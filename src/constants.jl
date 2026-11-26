@@ -1408,7 +1408,7 @@ end
 @parity "dart2wasm/lib/constants.dart:1729 TypeOfConstantVisitor.visitSetConstant" visit_set_constant(self::TypeOfConstantVisitor, constant::NoCounterpart)::WasmBuilder.IR.RefType =
     reject!(Internal("dart2wasm/lib/constants.dart:1729 TypeOfConstantVisitor.visitSetConstant: Julia has no constant set"), "TypeOfConstantVisitor.visitSetConstant")
 
-@parity "dart2wasm/lib/constants.dart:1734 TypeOfConstantVisitor.visitTypeLiteralConstant" visit_type_literal_constant(self::TypeOfConstantVisitor, constant::Type)::WasmBuilder.IR.RefType =
+@parity "dart2wasm/lib/constants.dart:1734 TypeOfConstantVisitor.visitTypeLiteralConstant" visit_type_literal_constant(self::TypeOfConstantVisitor, constant::Type)::Union{} =
     reject!(Internal("dart2wasm/lib/constants.dart:1735 TypeOfConstantVisitor.visitTypeLiteralConstant: Type literal constants should've been lowered already."), "TypeOfConstantVisitor.visitTypeLiteralConstant")
 
 @parity "dart2wasm/lib/constants.dart:1739 TypeOfConstantVisitor.visitSymbolConstant" visit_symbol_constant(self::TypeOfConstantVisitor, constant::Symbol)::WasmBuilder.IR.RefType = _type_of_class(self, Symbol)
