@@ -161,7 +161,7 @@ import ..@closed, ..@exhaustive, ..@late_str, ..@parity, ..@quarantine, ..Abstra
        ..nir_method_nargs, ..nir_operands, ..nir_parameter_types, ..nir_reads_exception_stack,
        ..nir_runtime_member, ..nir_tuple_type, ..nir_used_statements, ..nir_value_type,
        ..nir_vararg_call_tuple, ..nir_vararg_packing, ..no_counterpart_rejection,
-       ..open_tuple_holds, ..open_type_value_kinds, ..primitive_value_type, ..record_arities,
+       ..open_tuple_holds, ..open_type_value_kinds, ..primitive_register, ..record_arities,
        ..record_member_tests, ..record_typeof, ..record_typeof_message, ..record_typeof_unmade,
        ..reg_operands, ..register_constant_class, ..reject!, ..run_time_type_gap,
        ..run_time_type_test!, ..run_time_type_value!, ..run_wasm_opt, ..sd_get,

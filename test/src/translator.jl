@@ -120,7 +120,7 @@ end
     # LLVM type to (bitstype_to_llvm, then TypePromoteInteger): an 8-bit Core.AddrSpace an i32, a 24-bit
     # primitive type an i32, a 40-bit one an i64, a Float16 the i32 of its soft-promoted half's i16
     # (TypeSoftPromoteHalf); a Ptr is none, a managed pointer, its class's struct (src/julia/classes.jl managed_pointer)
-    @test W.type_promote_integer(Ptr{Nothing}) === nothing && W.primitive_value_type(t, Ptr{UInt8}) === nothing
+    @test W.type_promote_integer(Ptr{Nothing}) === nothing && W.primitive_register(t, Ptr{UInt8}) === nothing
     for (T, w) in ((Core.AddrSpace{Core}, IR.NumType_i32),
                    (TypeCases.P24, IR.NumType_i32), (TypeCases.P40, IR.NumType_i64), (Float16, IR.NumType_i32))
         @test D.translate_storage_type(t, T) == w && D.translate_type(t, T) == w
@@ -788,7 +788,7 @@ end
     end
 end
 
-@testset "translator.dart: preciseThisFor, a promoted primitive class's `this` is primitive_value_type's register, its box its own class" begin
+@testset "translator.dart: preciseThisFor, a promoted primitive class's `this` is translateStorageType's register, its box its own class" begin
     local W = WasmTarget
     local data = D.build_module_output_data(D.DefaultModuleStrategy(D.WasmCompilerOptions_default_options()))
     local t = D.Translator(W.build_nir(W.check_subset(ClosureThisCases.call_p, (Int, Int), "translator", Base.get_world_counter()), "test"), data, D.TranslatorOptions())
@@ -797,7 +797,7 @@ end
     local P = ClosureThisCases.CallP64
     local mi = only(b.ci.def for b in t.component if b.ci.def.specTypes == Tuple{P, Int})
     # the one answer translateStorageType gives an argument of the class: unboxed its register, nullable its box
-    @test D.precise_this_for(t, mi) == D.primitive_value_type(t, P) == D.translate_storage_type(t, P)
+    @test D.precise_this_for(t, mi) == D.translate_storage_type(t, P) == t.builtin_types[][D.primitive_register(t, P)]
     @test D.precise_this_for(t, mi; nullable = true) == W.WasmBuilder.with_nullability(D.repr(t.class_info[P]), true)
 end
 

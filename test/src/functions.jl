@@ -199,7 +199,7 @@ f(n::Int64) = (v = Any[n, Ptr{Nothing}(UInt64(n))]; kind(id_any(v, 2)) + 3 * kin
 end
 
 # Value classes are always implicitly allocated (functions.dart:71): every primitive class with a
-# wasm value type, builtin or promoted (primitive_value_type), has its box recorded allocated, so a target
+# wasm value type, builtin or promoted (primitive_register), has its box recorded allocated, so a target
 # pending on its class is compiled; a 128-bit integer, two halves, and a Ptr, a managed pointer's base and
 # offset (src/julia/classes.jl managed_pointer), have none: each is recorded where a struct.new builds one
 @testset "FunctionCollector.initialize: a primitive class's box, builtin or promoted, is allocated" begin

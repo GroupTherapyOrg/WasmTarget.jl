@@ -1044,19 +1044,18 @@ apart; one not ported rejects there, located."""
     return nothing
 end
 
-"""    primitive_value_type(translator, cls) -> Union{WasmBuilder.IR.StorageType,Nothing}
+"""    primitive_register(translator, cls) -> Union{DataType,Nothing}
 
-The wasm type that holds a value of the primitive class `cls` unboxed, or `nothing` where it has none:
-its builtin type (Translator.builtinTypes), else the builtin type of the register LLVM promotes it to
-(type_promote_integer). The one source of which primitive classes are value classes: translateStorageType
-unboxes a value by it, preciseThisFor unboxes a promoted class's `this` by it, and
+The class whose builtin type (Translator.builtinTypes) holds a value of the primitive class `cls` unboxed,
+or `nothing` where none does: `cls` itself where it has a builtin type, else the integer class of the
+register LLVM promotes it to (type_promote_integer). A class, never a wasm type: translateStorageType alone
+reads the builtin type of it (L216, the translators the only methods from a Julia type to a wasm type). The
+one source of which primitive classes are value classes: translateStorageType unboxes a value by it,
 FunctionCollector.initialize records each one's box allocated, as dart records its value classes
-(functions.dart:71)."""
-@quarantine pin"julia/src/cgutils.cpp:668 bitstype_to_llvm" "a Julia primitive class holds its value in a wasm number type, a builtin one or the register LLVM promotes its LLVM integer to; dart's value classes are a closed set of builtin types" Base.get function primitive_value_type(translator, cls::DataType)::Union{WasmBuilder.IR.StorageType,Nothing}
-    local builtin = get(translator.builtin_types[], cls, nothing)
-    builtin === nothing || return builtin
-    local promoted = type_promote_integer(cls)
-    return promoted === nothing ? nothing : translator.builtin_types[][promoted]
+(functions.dart:71), and register_constant_class reads it."""
+@quarantine pin"julia/src/cgutils.cpp:668 bitstype_to_llvm" "a Julia primitive class holds its value in a wasm number type, a builtin one or the register LLVM promotes its LLVM integer to; dart's value classes are a closed set of builtin types" Base.haskey function primitive_register(translator, cls::DataType)::Union{DataType,Nothing}
+    haskey(translator.builtin_types[], cls) && return cls
+    return type_promote_integer(cls)
 end
 
 """    register_constant_class(translator, cls) -> Bool
@@ -1068,10 +1067,10 @@ LLVM promotes its integer to (type_promote_integer: an enum, `Core.AddrSpace`, a
 is a managed pointer, its class's struct, managed_pointer). Julia's codegen makes such a constant the integer of its bits (julia/src/intrinsics.cpp:188
 julia_const_to_llvm: an APInt of 8 * jl_datatype_size bits, a pointer its inttoptr). The one source of
 which instance constants are a register's literal: constants.jl's instantiator pushes them, its
-creator makes none, and constant_unmade reads it. Read from primitive_value_type, the one source of a
+creator makes none, and constant_unmade reads it. Read from primitive_register, the one source of a
 primitive class's register: a class it gives one that is no builtin type's."""
 @quarantine pin"julia/src/intrinsics.cpp:188 julia_const_to_llvm" "a Julia constant of a primitive class held in an integer register is the integer of its bits, as dart's wasm value classes' instance constants are their register's literal; dart's are a closed set of classes, Julia's every primitive class with no builtin type held in i32 or i64" Base.haskey register_constant_class(translator, cls::DataType)::Bool =
-    primitive_value_type(translator, cls) !== nothing && !haskey(translator.builtin_types[], cls)
+    primitive_register(translator, cls) !== nothing && !haskey(translator.builtin_types[], cls)
 
 """
     class_field_type(c, i) -> Type

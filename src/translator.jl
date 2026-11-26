@@ -1031,8 +1031,9 @@ the representation here is a reference to the join's struct, each value boxed in
     if isprimitivetype(cls)
         # Built-in type? Its box is the primitive class itself
         # its builtin type, or, with none (a Ptr, a primitive type of its own width), the integer register
-        # LLVM's wasm target promotes Julia's LLVM type to; boxed as the class itself (primitive_value_type)
-        local builtin = unbox ? primitive_value_type(self, cls) : nothing
+        # LLVM's wasm target promotes Julia's LLVM type to (primitive_register); boxed as the class itself
+        local register = unbox ? primitive_register(self, cls) : nothing
+        local builtin = register === nothing ? nothing : self.builtin_types[][register]
         if builtin !== nothing
             nullable || return builtin
             local box = get(self.class_info, cls, nothing)
