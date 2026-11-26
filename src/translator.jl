@@ -1464,9 +1464,8 @@ passes, isconstType) have none: a Julia constructor compiles as a method of its 
 its own `new`, never a dart constructor with a `this` (constructor_info.jl), so dart's assert of an
 instance member rejects Internal, located. dart's unboxed `this` follows: a class with a builtin type whose box class
 `boxedClasses` names is its builtin type, or, nullable, its box; a primitive class with no builtin type
-(a `Ptr`, a `primitive type` of its own width) is the register primitive_value_type gives it, or,
-nullable, its own class, the box translateStorageType gives it, so `this` and an argument of the class
-read one answer.
+(a `Ptr`, a `primitive type` of its own width) is translateType's answer for it (its register, or,
+nullable, its own class's box), so `this` and an argument of the class read one answer.
 """
 @parity "dart2wasm/lib/translator.dart:1909 Translator.preciseThisFor" function precise_this_for(self::Translator, member::Core.MethodInstance; nullable::Bool = false)::WasmBuilder.IR.ValueType
     local at = "dart2wasm/lib/translator.dart:1909 Translator.preciseThisFor"
@@ -1474,13 +1473,10 @@ read one answer.
     (cls isa DataType && nir_carries_data(cls)) ||
         reject!(Internal("$at: $member, a method of a function or a constructor, has no `this`"), at)
     local builtin = get(self.builtin_types[], cls, nothing)
+    # a primitive class with no builtin type is translateStorageType's: its register, or, nullable, its own
+    # class's box, the answer an argument of the class reads
+    builtin === nothing && isprimitivetype(cls) && return translate_type(self, nullable ? Union{cls,Nothing} : cls)
     local box_class = builtin === nothing ? nothing : get(self.boxed_classes[], builtin, nothing)
-    if builtin === nothing && isprimitivetype(cls)
-        # a primitive class with no builtin type is held in the register primitive_value_type gives, the
-        # one source translateStorageType unboxes by, and is its own box, as translateStorageType boxes it
-        builtin = primitive_value_type(self, cls)
-        builtin === nothing || (box_class = cls)
-    end
     if box_class !== nothing
         # We represent `this` as an unboxed type.
         nullable || return builtin::WasmBuilder.IR.ValueType
