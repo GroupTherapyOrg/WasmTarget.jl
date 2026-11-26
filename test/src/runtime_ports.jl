@@ -31,4 +31,23 @@ end
     @test isempty(WasmTarget.check_subset(PortCases.without, (Int64,), "runtime_ports", w).ports)
 end
 
+# the standalone build's own roots (STANDALONE_ROOTS: the fatal arm's printer, the standalone patch's printToConsole)
+# are queued only for a standalone build, as dart compiles the standalone target's patch libraries only for one
+# (pkg/dart2wasm/lib/target.dart:156 WasmTarget.extraRequiredLibraries); the closed world records the build's option
+@testset "the standalone build's roots, in a standalone build's closed world alone" begin
+    @test ((:Runtime,), :printToConsole) in WasmTarget.STANDALONE_ROOTS
+    @test !(((:Runtime,), :printToConsole) in WasmTarget.RUNTIME_ROOTS)
+    local w = Base.get_world_counter()
+    local printer = only(methods(WasmTarget.Runtime.printToConsole))
+    local holds(cw) = any(x -> x isa Core.CodeInstance && x.def.def === printer, cw.codeinfos)
+    local js = WasmTarget.check_subset(PortCases.without, (Int64,), "runtime_ports", w; standalone = false)
+    local sa = WasmTarget.check_subset(PortCases.without, (Int64,), "runtime_ports", w; standalone = true)
+    @test !js.standalone && !holds(js)
+    @test sa.standalone && holds(sa)
+    # the default is the product entry's own build, standalone, and compile's module is compile_world's over a
+    # standalone closed world
+    @test WasmTarget.check_subset(PortCases.without, (Int64,), "runtime_ports", w).standalone
+    @test WasmTarget.compile(PortCases.without, (Int64,); world = w) == WasmTarget.compile_world(sa, string(PortCases.without, (Int64,)))
+end
+
 end # module

@@ -30,8 +30,12 @@ statement of the world; and `world`, the world age the closed world was inferred
 the world a compiled program's task runs at: an embedded or juliac image's task runs at the world its
 code was inferred in (julia/src/jlapi.c:316 jl_call sets ct->world_age to jl_get_world_counter(), the
 image's; a juliac image's @ccallable wrapper stores jl_world_counter into the task's world age,
-julia/src/codegen.cpp:7190 emit_abi_call); and `ports`, the runtime ports its foreign calls reach
-(reached_runtime_ports, over libjulia_ports), each queued into it, found once here and read by every later stage.
+julia/src/codegen.cpp:7190 emit_abi_call); `ports`, the runtime ports its foreign calls reach
+(reached_runtime_ports, over libjulia_ports), each queued into it, found once here and read by every later stage; and
+`standalone`, whether the build is standalone (dart's TranslatorOptions.standalone), the one source of that option for
+the compile's stages (compile_world sets the translator's from it), which decided whether the standalone build's roots
+(STANDALONE_ROOTS) were queued into it, as dart compiles the standalone target's patch libraries only for a standalone
+build (pkg/dart2wasm/lib/target.dart:156 WasmTarget.extraRequiredLibraries).
 
 A typestate by construction: its one constructor takes the token `_SubsetToken`, which only this
 file holds, and `check_subset` is its only caller, so every stage after the subset check takes a
@@ -48,9 +52,11 @@ by reflection when the package loads (check_sole_constructor).
     parents::IdDict{Core.CodeInstance,Tuple{Core.CodeInstance,Int}}
     world::UInt
     ports::Vector{Function}
+    standalone::Bool
     ClosedWorld(::_SubsetToken, entry::Core.MethodInstance, codeinfos::Vector{Any}, notes::Vector{TrimError},
-                parents::IdDict{Core.CodeInstance,Tuple{Core.CodeInstance,Int}}, world::UInt, ports::Vector{Function}) =
-        new(entry, codeinfos, notes, parents, world, ports)
+                parents::IdDict{Core.CodeInstance,Tuple{Core.CodeInstance,Int}}, world::UInt, ports::Vector{Function},
+                standalone::Bool) =
+        new(entry, codeinfos, notes, parents, world, ports, standalone)
 end
 
 # Julia's closed-world inference for trimming at `world`, of its queue: the entry's MethodInstance and
@@ -285,7 +291,11 @@ end
 # (pkg/vm/lib/transformations/type_flow/native_code.dart:144 PragmaEntryPointsVisitor.visitProcedure),
 # so the code generator finds each one's method wherever it lowers a call of it. Julia differs: libjulia
 # is linked whole, no demand keeping one of its functions out, and the code generator emits a root only
-# where its code calls it.
+# where its code calls it. STANDALONE_ROOTS, the same block's second list, holds each standalone-patch port a
+# KernelNodes accessor resolves to (the fatal arm's printer, KernelNodes.printToConsole's port): a root of a
+# standalone build alone, queued after RUNTIME_ROOTS only where the build is standalone, as dart compiles the
+# standalone target's patch libraries only for one (pkg/dart2wasm/lib/target.dart:156
+# WasmTarget.extraRequiredLibraries) and never a standalone printer into a JS-target program.
 
 # a root's function, resolved in `mod` along its module path, or nothing
 @quarantine pin"pkg/vm/lib/transformations/type_flow/native_code.dart:144 PragmaEntryPointsVisitor.visitProcedure" "a root names its function by module path and name, resolved where the package loaded, as dart's visitor reads each annotated procedure (pkg/vm/lib/transformations/type_flow/native_code.dart:144 PragmaEntryPointsVisitor.visitProcedure)" Core.getglobal function _runtime_entry_function(mod::Module, path::Tuple{Vararg{Symbol}}, name::Symbol)::Union{Function,Nothing}
@@ -303,8 +313,8 @@ end
 """
     check_runtime_roots(mod, roots) -> Int
 
-The runtime roots' check: each of `roots` (RUNTIME_ROOTS' form) names a function of `mod` with exactly
-one method, its signature the root `check_subset` queues; throws a `ConstructionViolation` naming the
+The runtime roots' check: each of `roots` (RUNTIME_ROOTS' form, STANDALONE_ROOTS' too) names a function of `mod`
+with exactly one method, its signature the root `check_subset` queues; throws a `ConstructionViolation` naming the
 first that does not.
 
 precedent(juliac: an entrypoint with no matching method fails the build, jl_add_ccallable_entrypoints
@@ -321,10 +331,10 @@ and Base.Experimental.entrypoint). Julia's differs: the roots are data, so the l
 end
 
 # the MethodInstance of each runtime root at `world`, its one method's compileable specialization, as
-# the entry's
-@quarantine pin"pkg/vm/lib/transformations/type_flow/native_code.dart:144 PragmaEntryPointsVisitor.visitProcedure" "a runtime root is the specialization Julia compiles for it, as juliac's entrypoint takes it, and every one is a root, as dart's visitor roots each (pkg/vm/lib/transformations/type_flow/native_code.dart:144 PragmaEntryPointsVisitor.visitProcedure)" Base.methods function _runtime_roots(world::UInt)::Vector{Any}
+# the entry's: RUNTIME_ROOTS', then, for a standalone build alone, STANDALONE_ROOTS'
+@quarantine pin"pkg/vm/lib/transformations/type_flow/native_code.dart:144 PragmaEntryPointsVisitor.visitProcedure" "a runtime root is the specialization Julia compiles for it, as juliac's entrypoint takes it, and every one is a root, as dart's visitor roots each (pkg/vm/lib/transformations/type_flow/native_code.dart:144 PragmaEntryPointsVisitor.visitProcedure)" Base.methods function _runtime_roots(world::UInt, standalone::Bool)::Vector{Any}
     local out = Any[]
-    for (path, name) in RUNTIME_ROOTS
+    for (path, name) in (standalone ? (RUNTIME_ROOTS..., STANDALONE_ROOTS...) : RUNTIME_ROOTS)
         local f = something(_runtime_entry_function(@__MODULE__, path, name))
         push!(out, something(_entry_specialization(only(methods(f)).sig, world)))
     end
@@ -413,7 +423,7 @@ end
 end
 
 """
-    check_subset(f, argtypes::Tuple, at::String, world::UInt) -> ClosedWorld
+    check_subset(f, argtypes::Tuple, at::String, world::UInt; standalone::Bool = true) -> ClosedWorld
 
 Infer the program `f(argtypes...)` once, at `world` (compile's, the one world of a compile: the verifier and every
 later stage read it from here and from the ClosedWorld), as Julia's trimming does, from the specialization Julia
@@ -422,9 +432,16 @@ closed world it accepts; rejects with `OutsideSubset` when the entry has no uniq
 `which` text) or no compileable specialization, or the verifier reports errors, each a `TrimError`
 holding Julia's own record, its statement and its stack frames.
 
+`standalone` is the build's option (dart's TranslatorOptions.standalone), recorded in the ClosedWorld, which the
+compile's stages read: a standalone build's closed world holds the standalone build's roots (STANDALONE_ROOTS, the
+fatal arm's printer), queued after RUNTIME_ROOTS; a JS-target program's holds none, as dart compiles the standalone
+target's patch libraries only for a standalone build (pkg/dart2wasm/lib/target.dart:156
+WasmTarget.extraRequiredLibraries). The default, `true`, is the product entry's own build: `compile`
+(src/julia/entry.jl) builds standalone.
+
 formal(dev/formal/NirHandoff.tla): every reached ccallable's record queued and judged, none the entry never reaches
 """
-@quarantine pin"julia/Compiler/src/verifytrim.jl:300 get_verify_typeinf_trim" "the strict subset is the one Julia's trim verifier accepts over unmodified Base, never re-guessed (julia/Compiler/src/verifytrim.jl:300 get_verify_typeinf_trim), its roots the entry and the runtime's, as juliac adds each entrypoint (julia/src/gf.c:3910 jl_add_entrypoint)" Base.signature_type function check_subset(@nospecialize(f), argtypes::Tuple, at::String, world::UInt)::ClosedWorld
+@quarantine pin"julia/Compiler/src/verifytrim.jl:300 get_verify_typeinf_trim" "the strict subset is the one Julia's trim verifier accepts over unmodified Base, never re-guessed (julia/Compiler/src/verifytrim.jl:300 get_verify_typeinf_trim), its roots the entry and the runtime's, as juliac adds each entrypoint (julia/src/gf.c:3910 jl_add_entrypoint)" Base.signature_type function check_subset(@nospecialize(f), argtypes::Tuple, at::String, world::UInt; standalone::Bool = true)::ClosedWorld
     local sig = Base.signature_type(f, argtypes)
     local mi = _entry_specialization(sig, world)
     if mi === nothing
@@ -441,12 +458,9 @@ formal(dev/formal/NirHandoff.tla): every reached ccallable's record queued and j
     local entry = mi
     # the runtime's roots, every one queued beside the entry (RUNTIME_ROOTS), before it, so Julia's
     # inference returns the program's bodies first and the closed world keeps program order (its classes
-    # met from the entry's callable on)
-    # and the standalone patch's printToConsole, dart's debugRuntimePrint's callee (code_generator.dart:3390,
-    # kernel_nodes.dart:845 KernelNodes.printToConsole), which the code generator's fatal arm calls: dart's translator
-    # compiles a member it calls during codegen (functions.dart getFunction), while WasmTarget's closed world is fixed
-    # before codegen, so the port is queued with the roots in every program, as Julia's runtime holds its printer
-    local roots = Any[_runtime_roots(world); something(_entry_specialization(only(methods(Runtime.printToConsole)).sig, world))]
+    # met from the entry's callable on); a standalone build's own roots (STANDALONE_ROOTS: the standalone patch's
+    # printer the fatal arm calls, KernelNodes.printToConsole's port) after them, a JS-target program's none
+    local roots = _runtime_roots(world, standalone)
     local codeinfos, notes, parents = _infer_verified(Any[roots; entry], world, at)
     # the ccallables the entry reaches, queued beside it as juliac queues each, so the verifier judges
     # each declared signature and return (CCallableMissing); the inference's cache answers the rest
@@ -464,7 +478,7 @@ formal(dev/formal/NirHandoff.tla): every reached ccallable's record queued and j
         any(x -> x isa Core.CodeInstance && x.def === r, codeinfos) ||
             reject!(Internal("src/julia/subset.jl check_subset: the runtime entry point $r is not in the closed world"), at)
     end
-    return ClosedWorld(_SubsetToken(), entry, codeinfos, notes, parents, world, reached)
+    return ClosedWorld(_SubsetToken(), entry, codeinfos, notes, parents, world, reached, standalone)
 end
 
 # the typestate's assertion, run when the package loads: ClosedWorld and its token each have one
@@ -473,13 +487,16 @@ end
 @quarantine pin"julia/src/gf.c:3910 jl_add_entrypoint" "the typestate's assertion, run when the package loads, its runtime roots each resolved to one method as juliac resolves an entrypoint (julia/src/gf.c:3910 jl_add_entrypoint)" Base.Val construction_check(::Val{:ClosedWorld})::Int =
     check_sole_constructor(ClosedWorld, _SubsetToken, @__FILE__) +
     check_sole_constructor(NirWorld, _NirToken, joinpath(@__DIR__, "nir.jl")) +
-    # a ClosedWorld holds every runtime root: each one names one method
-    check_runtime_roots(@__MODULE__, RUNTIME_ROOTS)
+    # a ClosedWorld holds every runtime root, a standalone build's its own roots too: each one names one method
+    check_runtime_roots(@__MODULE__, RUNTIME_ROOTS) + check_runtime_roots(@__MODULE__, STANDALONE_ROOTS)
 
 # no method of WasmTarget but check_subset names the token or makes either: read in every method's
 # lowered code when the package loads. A stopgap, not a construction (L224): Julia has no module
-# privacy, so the wrong choice stays writable and this read finds it (A36S3, A37S1, A38)
-@quarantine unpinned "Julia has no module privacy; WasmTarget's own lowered code is read when the package loads" Base.moduleroot check_closed_world_makers()::Int =
-    check_sole_maker(Base.moduleroot(@__MODULE__), ClosedWorld, _SubsetToken, (only(methods(check_subset)),),
+# privacy, so the wrong choice stays writable and this read finds it (A36S3, A37S1, A38). The maker is
+# check_subset's keyword body (it takes `standalone`), the method Julia's lowering puts a keyword method's
+# body in, found as Julia's reflection finds it (Base.bodyfunction), its one method
+@quarantine pin"precedent(julia: base/reflection.jl:1062 bodyfunction)" "Julia has no module privacy; WasmTarget's own lowered code is read when the package loads, the maker check_subset's keyword body, found as Julia's reflection finds a keyword method's body (precedent(julia: base/reflection.jl:1062 bodyfunction))" Base.bodyfunction check_closed_world_makers()::Int =
+    check_sole_maker(Base.moduleroot(@__MODULE__), ClosedWorld, _SubsetToken,
+                     (only(methods(something(Base.bodyfunction(only(methods(check_subset)))))),),
                      (which(check_closed_world_makers, Tuple{}), which(construction_check, Tuple{Val{:ClosedWorld}})),
                      (joinpath(@__DIR__, "parity.jl"), joinpath(@__DIR__, "construction.jl")))

@@ -24,19 +24,21 @@ program's world itself.
 """
 @quarantine pin"precedent(dart: pkg/dart2wasm/lib/compile.dart:216 compile)" "a Julia program is a callable, its argument types and the world its methods are read in, where dart's is a Kernel component" Core.Tuple function compile(@nospecialize(f), argtypes::Tuple; optimize::Bool = true, world::UInt = Base.get_world_counter())::Vector{UInt8}
     local at = string(f, argtypes)
-    return compile_world(check_subset(f, argtypes, at, world), at; optimize = optimize)
+    # a standalone build, the one this entry makes: the closed world records it, and the stages read it from there
+    return compile_world(check_subset(f, argtypes, at, world; standalone = true), at; optimize = optimize)
 end
 
 # the stages after the subset check take the ClosedWorld check_subset alone makes: dart's compile
-# (dart2wasm/lib/compile.dart:216) runs them, standalone, and the main module's bytes are the result:
+# (dart2wasm/lib/compile.dart:216) runs them, standalone where the closed world was built standalone (its
+# `standalone`, the one source of the option), and the main module's bytes are the result:
 # a module that imports the JS runtime needs that runtime file beside it (compile's RuntimeFinalizer),
 # which this entry, returning bytes alone, does not hand its caller. The phases are the user-facing default,
 # dartdev's `dart compile wasm` (pkg/dartdev/lib/src/commands/compile.dart:874-875): cfe, tfa,
 # codegen and opt; `optimize = false` leaves opt out, as dartdev's optimization level 0 does
 # (:1002-1010), the library's default phases (compiler_options.dart:64)
-@quarantine unpinned "the compile's stages take the ClosedWorld Julia's verifier accepted, a typestate dart's driver has no need of" Core.String function compile_world(world::ClosedWorld, at::String; optimize::Bool = true)::Vector{UInt8}
+@quarantine pin"pkg/dart2wasm/lib/compile.dart:216 compile" "the compile's stages take the ClosedWorld Julia's verifier accepted, a typestate dart's driver has no need of; dart's compile (pkg/dart2wasm/lib/compile.dart:216 compile) reads translatorOptions.standalone once, for the target's mode (its patch libraries) and the translator alike, where Julia differs: the closed world is built before these stages, so the option it was built with (ClosedWorld.standalone) sets the translator's" Core.String function compile_world(world::ClosedWorld, at::String; optimize::Bool = true)::Vector{UInt8}
     local options = Dart2Wasm.WasmCompilerOptions(; main_uri = "", output_file = "main.wasm")
-    options.translator_options.standalone = true
+    options.translator_options.standalone = world.standalone
     options.translator_options.generate_source_maps = false
     optimize && push!(options.phases, Dart2Wasm.CompilerPhase_opt)
     local result = Dart2Wasm.compile(options, world)

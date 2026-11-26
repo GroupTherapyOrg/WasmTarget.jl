@@ -34,7 +34,6 @@ julia/construction.jl check_sum_matched
 julia/construction.jl construction_check(::Val{:check_no_open_abstract})::Int
 julia/construction.jl construction_check(::Val{:closed})::Int
 julia/construction.jl core_kinds
-julia/entry.jl compile_world
 julia/exports.jl @dart_export
 julia/exports.jl DART_EXPORTS
 julia/exports.jl _dart2wasm_methods
@@ -297,7 +296,6 @@ julia/subset.jl _check_export_names
 julia/subset.jl _entry_specialization
 julia/subset.jl _reached_ccallables
 julia/subset.jl _trim_infer
-julia/subset.jl check_closed_world_makers
 julia/subset.jl program_export_name
 julia/union_find.jl UnionFind
 julia/union_find.jl uf_add!
