@@ -7,8 +7,14 @@
 """
     eliminate_phi_nodes(mf, jcfg) -> Bool
 
-Lowers the PhiNodes at the start of every block (the first statements of its STMTS), `jcfg` Julia's
-CFG of the statements; whether there were any.
+Lowers the PhiNodes of every block (its STMTS), `jcfg` Julia's CFG of the statements; whether there
+were any. A block's PhiNodes are those of Julia's phi block, its statements up to the first that
+Julia's verifier ends it with (nir_valid_phiblock_stmt; Compiler/src/ssair/verify.jl:289, "φ node
+... is not at the beginning of the basic block"): a PhiNode after a statement the verifier admits there
+is lowered as one before it, Julia's codegen placing every PHI at its block's start
+(julia/src/codegen.cpp:5820 emit_phinode_assign, getFirstInsertionPt), and one after the statement
+that ends the phi block, which Julia's verifier refuses, rejects as WasmTarget's own defect, located,
+never left unlowered to read a register no edge wrote.
 
 formal(dev/formal/PhiElimination.tla) Agrees, Terminates: every PHI of every block of the layout lowered, each edge once
 """
@@ -20,10 +26,18 @@ formal(dev/formal/PhiElimination.tla) Agrees, Terminates: every PHI of every blo
         i === nothing && continue
         local first_ = (instrs[i].operands[1]::MOImm).imm
         local last_ = (instrs[i].operands[2]::MOImm).imm
+        # the statement that ended Julia's phi block, 0 while it lasts
+        local ended = 0
         for k in first_:last_
-            mf.stmts[k] isa NirPhi || break
-            lower_phi_node(mf, jcfg, mbb, k)
-            changed = true
+            local st = mf.stmts[k]
+            if st isa NirPhi
+                ended == 0 || reject!(Internal("src/llvm/phi_elimination.jl eliminate_phi_nodes: statement $k, a PhiNode of Julia's block $(mbb - 1), follows statement $ended, a $(stmt_form(mf.stmts[ended])), which ends the block's phi block: Julia's verifier refuses it (Compiler/src/ssair/verify.jl:289, \"φ node $k is not at the beginning of the basic block $(mbb - 1)\")"),
+                                      "llvm/lib/CodeGen/PHIElimination.cpp:317 PHIEliminationImpl::EliminatePHINodes")
+                lower_phi_node(mf, jcfg, mbb, k)
+                changed = true
+            elseif ended == 0 && !nir_valid_phiblock_stmt(st)
+                ended = k
+            end
         end
     end
     return changed

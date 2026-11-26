@@ -86,8 +86,9 @@ import ..@parity, ..BLOCK, ..BLOCK_TYPE_CATCH, ..BLOCK_TYPE_EXNREF, ..BLOCK_TYPE
        ..STMTS, ..THROW_REF, ..TRY_TABLE, ..UNREACHABLE, ..WASM_OPCODE_CATCH,
        ..WASM_OPCODE_CATCH_ALL_REF, ..create_label_register!, ..create_machine_basic_block!,
        ..get_block_numbered, ..get_prev_node, ..is_barrier, ..is_terminator, ..machine_function,
-       ..post_order, ..pq_empty, ..pq_pop!, ..pq_push!, ..recompute_domtree!, ..reg_operands,
-       ..reject!, ..renumber_blocks!, ..sd_get, ..strongly_connected_components, ..terminators
+       ..nir_valid_phiblock_stmt, ..post_order, ..pq_empty, ..pq_pop!, ..pq_push!,
+       ..recompute_domtree!, ..reg_operands, ..reject!, ..renumber_blocks!, ..sd_get, ..stmt_form,
+       ..strongly_connected_components, ..terminators
 import ..WasmBuilder
 # ---- end of LLVM's imports ----
 end

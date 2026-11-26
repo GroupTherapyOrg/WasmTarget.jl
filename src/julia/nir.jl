@@ -284,6 +284,47 @@ loads.
 end
 
 """
+    nir_valid_phiblock_stmt(st) -> Bool
+
+Whether Julia's phi block lasts past the statement, Julia's is_valid_phiblock_stmt
+(Compiler/src/ssair/ir.jl:153), which its verifier reads (Compiler/src/ssair/verify.jl:336-347, a
+`nothing` passed over at :286): a PhiNode, and every statement that is no Expr, UpsilonNode, PhiCNode
+or SSAValue (`nothing`, a GlobalRef, a PiNode; a GotoNode, GotoIfNot, ReturnNode or EnterNode, each
+its block's last statement, so no PhiNode follows it); of the Exprs only one of head
+:static_parameter, which the NIR holds none of. NIR reads a getglobal call of a constant module and
+name as the GlobalRef it names (nir_getglobal_ref), so a NirGlobalRead is the GlobalRef's.
+"""
+@quarantine pin"julia/Compiler/src/ssair/ir.jl:153 is_valid_phiblock_stmt" "Julia's verifier admits a PhiNode after the statements of its block's phi block, which Julia's codegen places at the block's start (julia/src/codegen.cpp:5820 emit_phinode_assign)" Core.Bool function nir_valid_phiblock_stmt(st::NirStmt)::Bool
+    @exhaustive st::NirStmt begin
+        NirCall => false
+        NirInvoke => false
+        NirNew => false
+        NirForeignCall => false
+        NirBoundscheck => false
+        NirGCPreserveBegin => false
+        NirGCPreserveEnd => false
+        NirLeave => false
+        NirPopException => false
+        NirTheException => false
+        NirLoopInfo => false
+        NirThrowUndefIfNot => false
+        NirCFunction => false
+        NirInvokeModify => false
+        NirGoto => true
+        NirGotoIfNot => true
+        NirReturn => true
+        NirUnreachable => true
+        NirPhi => true
+        NirPi => true
+        NirEnter => true
+        NirUpsilon => false
+        NirPhiC => false
+        NirNothing => true
+        NirGlobalRead => true
+    end
+end
+
+"""
     NirHandlers
 
 A body's try regions as Julia's compiler answers them: `handler_at[i]`, the statement of the
