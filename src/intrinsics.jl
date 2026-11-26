@@ -1627,6 +1627,7 @@ end
 # (_InterfaceType.classId), so the closed world's table of each class's TypeName, an index per distinct TypeName in
 # class id order (an immutable i32 array constant, made as RuntimeTypeInformation makes its tables, types.dart),
 # read at each operand's class id, the two indices equal
+# formal(dev/formal/DataTypeEgal.tla): NameTable, two classes' indices equal exactly when their TypeNames are, in every order
 @parity "dart2wasm/lib/intrinsics.dart:1194 Intrinsifier.generateStaticIntrinsic" function generate_static_intrinsic(self::Intrinsifier, ::Val{:datatype_same_name}, args::Vector{NirValue})::WasmBuilder.IR.ValueType
     local t = translator(self)
     local b = self.code_gen.b[]

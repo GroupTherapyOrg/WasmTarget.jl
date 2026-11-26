@@ -141,6 +141,7 @@ value by jl_egal (a Vararg, egal_types' last arm, is a value of no class of a cl
 variable's `===` a reference compare), so no comparison here calls jl_egal on two type values again.
 
 formal(dev/formal/TypesEgal.tla): the walk answers Julia's egal of two types, up to renaming of bound variables
+formal(dev/formal/DataTypeEgal.tla): Agrees, Ends: with the DataType arm (the TypeName through the class-id table, as many parameters, each pair) the walk answers Julia's egal_types on every pair, with no gap
 """
 @quarantine pin"julia/src/builtins.c:167 egal_types" "Julia's egal of two types compares them structurally, a type variable by the environment of the UnionAlls enclosing it" Core.UnionAll function jl_egal_types(@nospecialize(a::Any), @nospecialize(b::Any), @nospecialize(env::Any), tvar_names::Bool)::Bool
     local ta = typeof(a)
@@ -192,6 +193,8 @@ Whether two DataTypes share their TypeName (`dta->name == dtb->name`, julia/src/
 `name` fields, in a module the closed world's table of each class's TypeName, indexed by the class id each
 DataType value holds (src/intrinsics.jl, the datatype_same_name arm), since a DataType value's layout holds no
 TypeName (src/julia/classes.jl _kind_instance_fields).
+
+formal(dev/formal/DataTypeEgal.tla): NameTable: two classes' table indices are equal exactly when their TypeNames are, in every order the numbering iterates the classes
 """
 @quarantine pin"julia/src/builtins.c:167 egal_types" "Julia compares two DataTypes' TypeNames; a WasmTarget DataType value holds its class id, the closed world's table maps each class id to its TypeName's index" Core.DataType @noinline jl_datatype_same_name(a::DataType, b::DataType)::Bool =
     a.name === b.name
