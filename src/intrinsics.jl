@@ -5100,7 +5100,7 @@ end
     local I = Core.Intrinsics
     local t = dart_type_of(self, args[1])
     (t isa DataType && t <: Base.BitInteger && sizeof(t) <= 8 && dart_type_of(self, args[2]) === t) || return nothing
-    local w = sizeof(t) == 8 ? WasmBuilder.IR.NumType_i64 : WasmBuilder.IR.NumType_i32
+    local w = translate_type(translator(self), t)
     local narrow = sizeof(t) < 4
     local signed = f === I.checked_sdiv_int || f === I.checked_srem_int
     local raw = f === I.checked_sdiv_int ? I.sdiv_int : f === I.checked_srem_int ? I.srem_int :
@@ -5186,7 +5186,7 @@ end
     (t isa DataType && t <: Base.BitInteger && sizeof(t) <= 8 && dart_type_of(self, args[2]) === t) || return nothing
     sizeof(t) < 4 && reject!(Unported(mulo ? "llvm/lib/CodeGen/SelectionDAG/LegalizeIntegerTypes.cpp:2018 DAGTypeLegalizer::PromoteIntRes_XMULO" :
                                              "llvm/lib/CodeGen/SelectionDAG/LegalizeIntegerTypes.cpp:1397 DAGTypeLegalizer::PromoteIntRes_SADDSUBO"), "$at on $t")
-    local w = sizeof(t) == 8 ? WasmBuilder.IR.NumType_i64 : WasmBuilder.IR.NumType_i32
+    local w = translate_type(translator(self), t)
     local x = add_local(code_gen, w)
     translate_expression(code_gen, args[1], w)
     WasmBuilder.local_set(b, x)
