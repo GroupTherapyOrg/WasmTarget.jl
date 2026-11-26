@@ -1220,12 +1220,8 @@ end
         return t.top_type[]
     elseif op === :symbol_name
         # Symbol.getName (sdk/lib/internal/symbol.dart:35), an InstanceGet of the Symbol class's one
-        # field, `_name`, the String (src/julia/classes.jl _symbol_instance_fields). Under minify a symbol
-        # constant's `_name` is its ordinal (src/symbols.jl get_mangled_symbol_name), dart's choice, since
-        # dart keeps no promise a Symbol's name is observable; Julia's String(::Symbol) is the name, so a
-        # read of it there rejects, located, never the ordinal
-        minify(t.options) &&
-            reject!(Unquarantined("src/symbols.jl get_mangled_symbol_name: a Symbol's name read under minify, where a symbol constant's name is its ordinal and Julia's String(::Symbol) is its name"), at)
+        # field, `_name`, the String (src/julia/classes.jl _symbol_instance_fields), the symbol's name, minified
+        # or not (src/symbols.jl get_mangled_symbol_name)
         local yinfo = get(t.class_info, Symbol, nothing)
         yinfo === nothing && reject!(Internal("src/intrinsics.jl generateStaticIntrinsic: a Symbol's name where Symbol has no class info"), at)
         local yname = only(f for f in class_instance_fields(Symbol, at) if f.name == "_name")

@@ -196,12 +196,10 @@ end
     local s = D.Symbols(false)
     @test D.method_symbol_from_name(s, :f) === :f && D.getter_symbol_from_name(s, :x) === :x
     @test D.setter_symbol_from_name(s, :x) === Symbol("x=") && D.symbol_for_named_parameter(s, "k") === :k
-    @test D.get_mangled_symbol_name(s, :foo) == "foo" && isempty(s.symbol_ordinals)
-    # minified, each symbol its ordinal in order of first use, in dart's base 64
+    @test D.get_mangled_symbol_name(s, :foo) == "foo"
+    # minified, each symbol keeps its name, which a Julia program observes, where dart's is its ordinal
     local m = D.Symbols(true)
-    local names = [D.get_mangled_symbol_name(m, x) for x in (:a, :b, :a, :c)]
-    @test names == [D.Util.int_to_base64(0), D.Util.int_to_base64(1), D.Util.int_to_base64(0), D.Util.int_to_base64(2)]
-    @test m.symbol_ordinals == Dict(:a => 0, :b => 1, :c => 2)
+    @test m.minify && [D.get_mangled_symbol_name(m, x) for x in (:a, :b, :a, :héllo)] == ["a", "b", "a", "héllo"]
 end
 
 module InstanceCases

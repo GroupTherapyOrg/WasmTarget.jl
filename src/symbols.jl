@@ -3,13 +3,13 @@
 
 """
 The symbols of member names: dart's SymbolConstant is Julia's `Symbol`, a name with no library
-(Julia has no library-private names); `minify` whether a symbol's mangled name is its ordinal.
+(Julia has no library-private names). `minify` is dart's flag; a Julia symbol's mangled name is its
+name under minify too (get_mangled_symbol_name), so no ordinal is kept.
 """
 @parity "dart2wasm/lib/symbols.dart:9 Symbols" struct Symbols
     minify::Bool
-    symbol_ordinals::Dict{Symbol,Int}
     # dart's field initializer, the struct's one constructor; dart's constructor at :11 its outer function
-    Symbols(::Val{:_}, minify::Bool) = new(minify, Dict{Symbol,Int}())
+    Symbols(::Val{:_}, minify::Bool) = new(minify)
 end
 
 @parity "dart2wasm/lib/symbols.dart:11 Symbols" Symbols(minify::Bool)::Symbols = Symbols(Val(:_), minify)
@@ -22,10 +22,10 @@ end
 
 @parity "dart2wasm/lib/symbols.dart:25 Symbols.symbolForNamedParameter" symbol_for_named_parameter(self::Symbols, name::String)::Symbol = Symbol(name)
 
-# a Julia symbol has no library, so it is never dart's private symbol: its name, or its ordinal
-@parity "dart2wasm/lib/symbols.dart:30 Symbols.getMangledSymbolName" function get_mangled_symbol_name(self::Symbols, symbol::Symbol)::String
-    if self.minify
-        return Util.int_to_base64(get!(() -> length(self.symbol_ordinals), self.symbol_ordinals, symbol))
-    end
-    return string(symbol)
-end
+# a Julia symbol has no library, so it is never dart's private symbol: its name. Julia differs from dart under
+# minify: dart names a minified symbol by its ordinal (symbolOrdinals, intToBase64), since a Dart program
+# observes a Symbol only by identity; a Julia program observes its name (String(::Symbol), show, write) and
+# its hash (julia/src/symbol.c:23 hash_symbol of the name, which objectid and hash(::Symbol) read), and the
+# module's symbol table interns a run-time Symbol(::String) by its bytes, so the constant :foo is the one
+# object of the name "foo" only where its name is "foo". The name is kept, minified or not (Julia's answer, C3)
+@parity "dart2wasm/lib/symbols.dart:30 Symbols.getMangledSymbolName" get_mangled_symbol_name(self::Symbols, symbol::Symbol)::String = string(symbol)

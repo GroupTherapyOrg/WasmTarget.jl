@@ -452,8 +452,7 @@ Reshaped: the String returned is the symbol's own name, shared as dart's getName
 Julia's copies it into a fresh String; only a write through `unsafe_wrap` of it, which Julia leaves
 undefined, tells the two apart. dart's getName is a static method whose body is the InstanceGet; here
 the code generator lowers the call (src/intrinsics.jl, its string-data arm), because Julia's body is a
-foreigncall no host supplies. Under minify a symbol constant's `_name` is its ordinal
-(src/symbols.jl get_mangled_symbol_name), so the read rejects there, located.
+foreigncall no host supplies.
 """
 @quarantine pin"sdk/lib/internal/symbol.dart:35 Symbol.getName" "dart's getName reads the symbol's _name (sdk/lib/internal/symbol.dart:35 Symbol.getName); Julia's name lies at jl_symbol_name's pointer, WasmTarget's in the Symbol class's _name field" Base.String @noinline wasm_symbol_name(s::Symbol)::String =
     GC.@preserve s unsafe_string(Base.unsafe_convert(Ptr{UInt8}, s))

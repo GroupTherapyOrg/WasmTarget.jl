@@ -185,24 +185,37 @@ end
     @test e isa WasmTarget.RejectionError && e.rejection isa WasmTarget.Unquarantined && occursin("jl_string_ptr", sprint(showerror, e))
 end
 
-# under minify a symbol constant's name is its ordinal (src/symbols.jl get_mangled_symbol_name), so a read
-# of a Symbol's name rejects there, located, never answering the ordinal; unminified it translates
-@testset "a Symbol's name read under minify rejects, located" begin
+# under minify a symbol constant keeps its name (src/symbols.jl get_mangled_symbol_name), so a Symbol's name read,
+# written and compared, a run-time Symbol of the same bytes the constant itself, and its objectid (the hash of its
+# name) answer as native Julia, both modules
+module MinifiedSymbolCases
+symi(n::Int64) = (y = Symbol(n > 0 ? "héllo" : "de"); Int64(y === :héllo) * 10^4 + Int64(y === :de) * 1000 +
+    Int64(objectid(y) == objectid(n > 0 ? :héllo : :de)) * 100 + Int64(objectid(:ab) % 97))
+end
+@testset "a Symbol under minify answers as native Julia" begin
     local DI = WasmTarget.Dart2Wasm
     # WasmTarget's compile (src/julia/entry.jl compile_world), its translator's minify overridden
-    local translated(minify::Bool) = try
+    local minified(f, argtypes::Tuple; optimize::Bool = true) = begin
         local options = DI.WasmCompilerOptions(; main_uri = "", output_file = "main.wasm")
         options.translator_options.standalone = true
         options.translator_options.generate_source_maps = false
-        options.translator_options.minify_override = minify
-        DI.compile(options, WasmTarget.check_subset(StringOpCases.symn, (Int64,), "string_ops", Base.get_world_counter()))
-        nothing
-    catch e
-        e isa WasmTarget.RejectionError ? e : rethrow()
+        options.translator_options.minify_override = true
+        optimize && push!(options.phases, DI.CompilerPhase_opt)
+        local result = DI.compile(options, WasmTarget.check_subset(f, argtypes, "string_ops", Base.get_world_counter()))
+        result.wasm_files[basename(result.main_wasm_file)]
     end
-    local e = translated(true)
-    @test e isa WasmTarget.RejectionError && e.rejection isa WasmTarget.Unquarantined && occursin("get_mangled_symbol_name", sprint(showerror, e))
-    @test translated(false) === nothing
+    local runs = Main.WTChild.RunCase[]
+    for (name, f, args) in (("symn", StringOpCases.symn, (Int64(1),)), ("symn", StringOpCases.symn, (Int64(0),)),
+                            ("symi", MinifiedSymbolCases.symi, (Int64(1),)), ("symi", MinifiedSymbolCases.symi, (Int64(0),)))
+        local label = "string_ops/minified/$name$args"
+        @testset "$label compiles" begin
+            append!(runs, first(Main.WTChild.answer_cases(label, minified, f, args)))
+        end
+    end
+    @test length(runs) >= 4
+    for r in Main.WTChild.run_cases(runs)
+        @test (r.label => r.why) == (r.label => "")
+    end
 end
 
 # string(::Int) answers as native Julia, every sign and width: Base's own dec over the overlays of

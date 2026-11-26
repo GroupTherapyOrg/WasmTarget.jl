@@ -450,8 +450,6 @@ end
 
 # jl_symbol_n (julia/src/symbol.c:113), the Symbol a program makes of a name's bytes, Core's _Symbol
 # (julia/base/boot.jl:683): a name holding a NUL raises ArgumentError (:115-116), else _jl_symbol's.
-# Under minify a symbol constant's name is its ordinal (src/symbols.jl get_mangled_symbol_name), so the
-# walk's read of a name rejects there, located (src/intrinsics.jl, the symbol_name arm)
 @quarantine pin"julia/src/symbol.c:113 jl_symbol_n" "Julia's jl_symbol_n refuses a name holding a NUL and interns the rest (_jl_symbol)" Core.Symbol function jl_symbol_n(name::String)::Symbol
     for i in 0:ncodeunits(name)-1
         wasm_string_codeunit(name, i) == 0x00 &&
