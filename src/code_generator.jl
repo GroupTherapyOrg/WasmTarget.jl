@@ -3628,8 +3628,9 @@ end
 
 """
 The accessor's body: `this` the first parameter, cast to the field's class; the getter reads the
-field (a packed field by its Julia type's signedness) and converts it to the return type; the setter
-writes the second parameter, converted to the field's type. A field accessor has no code of its own,
+field (a packed field by its Julia type's signedness) and converts it to the return type, a primitive
+boxed in its own class's box where the selector's return is a reference (SelectorInfo._upperBound);
+the setter writes the second parameter, converted to the field's type. A field accessor has no code of its own,
 so it captures nothing and `closures` stays unassigned, and a Julia field carries no source position.
 Julia checks no covariant value, so no setter type-checks its argument (needToCheckTypesFor).
 """
@@ -3675,13 +3676,14 @@ Julia checks no covariant value, so no setter type-checks its argument (needToCh
         else
             WasmBuilder.struct_get(b, struct_, field_index)
         end
-        convert_type(translator, b, field_type, return_type(self))
+        # the selector's return boxes a primitive field in its own class's box (SelectorInfo._upperBound)
+        convert_type(translator, b, field_type, return_type(self); boxed_class = field.type isa DataType ? field.type : nothing)
     else
         # Implicit setter
         local value_local = param_locals[2]
         get_this()
         WasmBuilder.local_get(b, value_local)
-        convert_type(translator, b, value_local.type, field_type)
+        convert_type(translator, b, value_local.type, field_type; boxed_class = field.type isa DataType ? field.type : nothing)
         WasmBuilder.struct_set(b, struct_, field_index)
         isempty(self.function_type.outputs) ||
             reject!(Internal("dart2wasm/lib/code_generator.dart:4995 ImplicitFieldAccessorCodeGenerator.generateInternal: a setter of $(field.name) with outputs"), "$(julia_text(self.enclosing_member))")

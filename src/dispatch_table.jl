@@ -178,6 +178,13 @@ takes the default-value sentinel.
     local n_inputs = 1 + param_count(param_info)
     local input_sets = [Set{WasmBuilder.IR.ValueType}() for _ in 1:n_inputs]
     local output_sets = [Set{WasmBuilder.IR.ValueType}() for _ in 1:return_count]
+    # each primitive wasm type of a set, the Julia classes it stands for: dart boxes a primitive in the one class
+    # its wasm type names (boxedClasses); a Julia wasm primitive is the builtin type of several classes (i64 is
+    # Int64's and UInt64's), so the box is read from the class the target's type is (_upperBound)
+    local input_classes = [Dict{WasmBuilder.IR.ValueType,Set{Type}}() for _ in 1:n_inputs]
+    local output_classes = [Dict{WasmBuilder.IR.ValueType,Set{Type}}() for _ in 1:return_count]
+    local add!(set::Set{WasmBuilder.IR.ValueType}, classes::Dict{WasmBuilder.IR.ValueType,Set{Type}}, T::Type, w::WasmBuilder.IR.ValueType) =
+        (push!(set, w); WasmBuilder.is_primitive(w) && push!(get!(() -> Set{Type}(), classes, w), T); nothing)
     local ensure_boxed = fill(false, n_inputs)
     local is_sentinel(c::Union{Nothing,NirConst})::Bool = c !== nothing && c === ParameterInfo_default_value_sentinel()
     for (_, target) in targets(self; unchecked = false).all_target_ranges
@@ -204,29 +211,35 @@ takes the default-value sentinel.
         local named = LinkedHashMap{String,Type}()
         length(returns) <= length(output_sets) ||
             reject!(Internal("dart2wasm/lib/dispatch_table.dart:118 SelectorInfo._computeSignature: more returns than the selector has"), "SelectorInfo._computeSignature")
-        push!(input_sets[1], translate_type(translator_, receiver))
+        add!(input_sets[1], input_classes[1], receiver, translate_type(translator_, receiver))
         for i in 1:length(positional)
-            push!(input_sets[1 + i], translate_type(translator_, positional[i]))
+            add!(input_sets[1 + i], input_classes[1 + i], positional[i], translate_type(translator_, positional[i]))
             ensure_boxed[1 + i] |= is_sentinel(param_info.positional[i])
         end
         for (name_, type_) in named
             local i = name_index[name_]
-            push!(input_sets[1 + i + 1], translate_type(translator_, type_))
+            add!(input_sets[1 + i + 1], input_classes[1 + i + 1], type_, translate_type(translator_, type_))
             ensure_boxed[1 + i + 1] |= is_sentinel(param_info.named[name_])
         end
         for i in 1:return_count
-            push!(output_sets[i], i <= length(returns) ? translate_return_type(translator_, returns[i]) : translator_.top_type[])
+            i <= length(returns) ? add!(output_sets[i], output_classes[i], returns[i], translate_return_type(translator_, returns[i])) :
+                push!(output_sets[i], translator_.top_type[])
         end
     end
     # read only when there are type parameters: a Julia program's Type{T} class exists only when it holds a type value
     local type_parameters = param_info.type_param_count == 0 ? WasmBuilder.IR.ValueType[] :
         fill(non_nullable_type_type(translator_.types[]), param_info.type_param_count)
-    local inputs = WasmBuilder.IR.ValueType[_upper_bound(self, input_sets[i]; ensure_boxed = ensure_boxed[i], is_receiver = i == 1) for i in 1:n_inputs]
+    local inputs = WasmBuilder.IR.ValueType[_upper_bound(self, input_sets[i], input_classes[i]; ensure_boxed = ensure_boxed[i], is_receiver = i == 1) for i in 1:n_inputs]
+    # a setter's value boxed: Julia's jl_f_setfield checks the value against the target's own field type and raises
+    # TypeError (julia/src/builtins.c:1073), a check the setter's call does not make, so its targets' field types
+    # differing is a located rejection, never a store a target's unboxing would trap on
+    self.is_setter && length(inputs) == 2 && any(WasmBuilder.is_primitive, input_sets[2]) && !WasmBuilder.is_primitive(inputs[2]) &&
+        reject!(Unquarantined("src/dispatch_table.jl _computeSignature: the setter $(self.name)'s value, boxed where its targets' field types $(join(sort!(collect(string.(union(values(input_classes[2])...)))), ", ")) differ, where Julia checks the value against each target's own (julia/src/builtins.c:1073 jl_f_setfield)"), "SelectorInfo._computeSignature")
     if self.name == "=="
         # == can't be called with null
         inputs[2] = WasmBuilder.with_nullability(inputs[2], false)
     end
-    local outputs = WasmBuilder.IR.ValueType[_upper_bound(self, output_sets[i]; ensure_boxed = false) for i in 1:return_count]
+    local outputs = WasmBuilder.IR.ValueType[_upper_bound(self, output_sets[i], output_classes[i]; ensure_boxed = false) for i in 1:return_count]
     if length(outputs) == 1 && outputs[1] isa WasmBuilder.IR.RefType && outputs[1].heap_type === WasmBuilder.IR.HeapType_none
         # All functions are guaranteed to return null or are unreachable. => Prune signature to not
         # return anything => Tell callers to synthesize `null` or emit `unreachable`.
@@ -243,12 +256,15 @@ end
 
 """
 The least upper bound of the wasm types of one parameter or return across the targets: the top type
-for none, an unboxed primitive for one primitive, else the nearest common struct by depth. dart
-boxes a primitive in its boxed class (`boxedClasses`); a Julia wasm primitive is the builtin type of
-several classes (i32 is `Int32`, `UInt32`, `Bool` and `Char`), so its box needs the Julia type, which
-the wasm type no longer holds, and a primitive to box rejects, located.
+for none, an unboxed primitive for one primitive, else the nearest common struct by depth, a primitive
+taken as its box's struct. dart boxes a primitive in its boxed class (`boxedClasses[type]`, the one
+class its wasm type names); a Julia wasm primitive is the builtin type of several classes (i32 is
+`Int32`, `UInt32`, `Bool` and `Char`), so `classes` holds, for each primitive of `types`, the Julia
+classes the targets' types are, and each is boxed in its own class's struct (a Julia primitive class
+is its own box, as convertType boxes it); a primitive no class of which has class info rejects,
+located.
 """
-@parity "dart2wasm/lib/dispatch_table.dart:239 SelectorInfo._upperBound" function _upper_bound(self::SelectorInfo, types::Set{WasmBuilder.IR.ValueType}; ensure_boxed::Bool, is_receiver::Bool = false)::WasmBuilder.IR.ValueType
+@parity "dart2wasm/lib/dispatch_table.dart:239 SelectorInfo._upperBound" function _upper_bound(self::SelectorInfo, types::Set{WasmBuilder.IR.ValueType}, classes::Dict{WasmBuilder.IR.ValueType,Set{Type}}; ensure_boxed::Bool, is_receiver::Bool = false)::WasmBuilder.IR.ValueType
     local at = "dart2wasm/lib/dispatch_table.dart:239 SelectorInfo._upperBound"
     local translator_ = translator(self)
     # A selector with no targets: its call sites are unreachable, but still evaluate their operands,
@@ -261,11 +277,24 @@ the wasm type no longer holds, and a primitive to box rejects, located.
     local heap_types = Set{WasmBuilder.IR.DefType}()
     for t in types
         (t isa WasmBuilder.IR.RefType && !(t.heap_type isa WasmBuilder.IR.DefType)) && continue
-        t isa WasmBuilder.IR.RefType ||
-            reject!(Unquarantined("src/dispatch_table.jl _upperBound: the primitive $t to box, the builtin type of several Julia classes"), at)
-        local def = t.heap_type::WasmBuilder.IR.DefType
-        min_depth = min(min_depth, def.depth)
-        push!(heap_types, def)
+        local defs = if t isa WasmBuilder.IR.RefType
+            WasmBuilder.IR.DefType[t.heap_type::WasmBuilder.IR.DefType]
+        else
+            # the box of each Julia class the primitive stands for (dart's classInfo[boxedClasses[type]].struct)
+            local boxes = WasmBuilder.IR.DefType[]
+            for cls in get(classes, t, Set{Type}())
+                local info = cls isa DataType && isprimitivetype(cls) ? get(translator_.class_info, cls, nothing) : nothing
+                info === nothing &&
+                    reject!(Internal("$at: the primitive $t of $cls, no primitive class with class info to box it in"), at)
+                push!(boxes, info.struct_)
+            end
+            isempty(boxes) && reject!(Internal("$at: the primitive $t, which no target's type stands for"), at)
+            boxes
+        end
+        for def in defs
+            min_depth = min(min_depth, def.depth)
+            push!(heap_types, def)
+        end
     end
     if isempty(heap_types)
         # Only abstract heap types.

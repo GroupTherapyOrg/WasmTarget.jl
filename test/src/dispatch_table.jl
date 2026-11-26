@@ -9,6 +9,8 @@ module DispatchCases
 f(x::Int) = x + 1
 g(x::Float64) = x * 2
 h(x::Int32) = x - Int32(1)
+# a primitive class no closed world here holds
+primitive type Unheld32 32 end
 end
 
 # a member: Julia's MethodInstance of `f` at `T`, as Julia's own dispatch answers it
@@ -122,16 +124,20 @@ end
     local e = try; DD.targets(s2; unchecked = true); nothing; catch x; x; end
     @test e isa W.RejectionError && e.rejection isa W.Internal
     # the upper bound: an unboxed primitive alone; else the nearest common struct, nullable if any is
-    @test DD._upper_bound(s, Set{IR.ValueType}([IR.NumType_i64]); ensure_boxed = false) === IR.NumType_i64
+    local none = Dict{IR.ValueType,Set{Type}}()
+    @test DD._upper_bound(s, Set{IR.ValueType}([IR.NumType_i64]), Dict{IR.ValueType,Set{Type}}(IR.NumType_i64 => Set{Type}([Int64])); ensure_boxed = false) === IR.NumType_i64
     local a = IR.StructType("A"); local b = IR.StructType("B"; super_type = a); local c = IR.StructType("C"; super_type = a)
     local d = IR.StructType("D"; super_type = b)
-    local ub = DD._upper_bound(s, Set{IR.ValueType}([IR.RefType_def(d; nullable = false), IR.RefType_def(c; nullable = true)]); ensure_boxed = false)
+    local ub = DD._upper_bound(s, Set{IR.ValueType}([IR.RefType_def(d; nullable = false), IR.RefType_def(c; nullable = true)]), none; ensure_boxed = false)
     @test ub.heap_type === a && ub.nullable
-    @test DD._upper_bound(s, Set{IR.ValueType}([IR.RefType_def(b; nullable = false), IR.RefType_def(d; nullable = false)]); ensure_boxed = false).heap_type === b
-    @test DD._upper_bound(s, Set{IR.ValueType}(); ensure_boxed = false) == t.top_type[]
-    # a primitive to box: several Julia classes share its wasm type, a located rejection
-    local e2 = try; DD._upper_bound(s, Set{IR.ValueType}([IR.NumType_i32]); ensure_boxed = true); nothing; catch x; x; end
-    @test e2 isa W.RejectionError && e2.rejection isa W.Unquarantined
+    @test DD._upper_bound(s, Set{IR.ValueType}([IR.RefType_def(b; nullable = false), IR.RefType_def(d; nullable = false)]), none; ensure_boxed = false).heap_type === b
+    @test DD._upper_bound(s, Set{IR.ValueType}(), none; ensure_boxed = false) == t.top_type[]
+    # a primitive to box is boxed in the box of the Julia class it stands for (test/src/field_selector_boxing.jl);
+    # one whose class has no class info, or that no class stands for, is WasmTarget's own defect, located
+    local e2 = try; DD._upper_bound(s, Set{IR.ValueType}([IR.NumType_i32]), Dict{IR.ValueType,Set{Type}}(IR.NumType_i32 => Set{Type}([DispatchCases.Unheld32])); ensure_boxed = true); nothing; catch x; x; end
+    @test e2 isa W.RejectionError && e2.rejection isa W.Internal && occursin("no primitive class with class info", e2.rejection.site)
+    local e3 = try; DD._upper_bound(s, Set{IR.ValueType}([IR.NumType_i32]), none; ensure_boxed = true); nothing; catch x; x; end
+    @test e3 isa W.RejectionError && e3.rejection isa W.Internal && occursin("which no target's type stands for", e3.rejection.site)
     # an entry of the class ids table: the constant i31 reference of the class id
     local ce = DD.build_integer_expression(DD.main_module(t), 7)
     @test ce isa W.WasmBuilder.InstructionsBuilder
