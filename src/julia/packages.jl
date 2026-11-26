@@ -71,6 +71,9 @@ end
     ((), :umodti3),
     ((), :wasm_egal),
 )
+@quarantine pin"pkg/dart2wasm/lib/target.dart:156 WasmTarget.extraRequiredLibraries" "dart compiles the standalone target's patch libraries only for a standalone build (pkg/dart2wasm/lib/target.dart:156 WasmTarget.extraRequiredLibraries: dart:_embedder only where the mode is standalone), and its translator compiles a member its code generator calls on demand, where Julia differs: the closed world is fixed before codegen, so each standalone-patch port a KernelNodes accessor resolves to in its is_standalone branch (dart2wasm/lib/kernel_nodes.dart:845 KernelNodes.printToConsole) is a root of a standalone build alone, never of a JS-target program" Core.Symbol const STANDALONE_ROOTS::Tuple{Vararg{Tuple{Tuple{Vararg{Symbol}},Symbol}}} = (
+    ((:Runtime,), :printToConsole),
+)
 # ---- end of the runtime's roots ----
 
 @quarantine pin"precedent(julia: base/ryu/Ryu.jl:1 Ryu)" "Julia has no per-file namespace; the ports of LLVM's WebAssembly backend, the second oracle (dev/LEDGER.md D42), and of the compiler-rt builtins its libcalls name are one module, as Julia keeps its port of the Ryu algorithm, an external code base (Ulf Adams' reference C implementation), in one module of its own (precedent(julia: base/ryu/Ryu.jl:1 Ryu))" Core.Module module LLVM
