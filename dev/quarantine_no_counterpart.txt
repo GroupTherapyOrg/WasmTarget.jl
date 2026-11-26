@@ -13,3 +13,7 @@
 # only shrinks.
 julia/parity.jl _jl_rel — WasmTarget's own map from a pinned source file to its port's file under src/ (dev/MARCH.md 1.A4); no ecosystem defines it
 julia/parity.jl _quarantine_debt — reads the debt list's lines, WasmTarget's own format
+julia/parity.jl _anchor_fault — resolves an anchor in WasmTarget's own `<file>:<line> <X>` form against its pin's checkout and pin table, WasmTarget's own records; no ecosystem defines it (A108E3)
+julia/parity.jl _c_pin_checkout — finds the checkout WasmTarget's own pin record names, at its commit; no ecosystem defines it (A108E3)
+julia/parity.jl _c_pin_missing — refuses a pin WasmTarget's own records name with no checkout, naming its dev/fetch_*.sh; no ecosystem defines it (A108E3)
+julia/parity.jl _reason_unpinned — reads a quarantine reason's citations in WasmTarget's own anchor, precedent and dart-path forms; no ecosystem defines it (A108E3)
