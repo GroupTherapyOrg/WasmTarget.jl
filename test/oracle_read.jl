@@ -132,11 +132,20 @@ function _restore(s::AbstractString)
     error("a stored value names no value kind $k")
 end
 
+# a named tuple's field step, `f<k>.<name>…` (test/oracle.jl's _path_code): its index and its names, each name in base64
+function _named_step(t::AbstractString)::Tuple{Int,Tuple}
+    local f = split(t[2:end], '.')
+    length(f) >= 2 || error("a stored path holds the named field step $t, which names no name")
+    local i, names = parse(Int, f[1]), Tuple(Symbol(_unb64(n)) for n in f[2:end])
+    1 <= i <= length(names) || error("a stored path holds the named field step $t, its field past its names")
+    return (i, names)
+end
 function _path_read(s::AbstractString)::Tuple
     s == "-" && return ()
     return Tuple(begin
         t == "len" ? :len : t == "ncu" ? :ncu : t[1] == 'i' ? parse(Int, t[2:end]) :
-        t[1] == 'x' ? (:ix, parse(Int, t[2:end])) : t[1] == 'c' ? (:cu, parse(Int, t[2:end])) : error("a stored path holds the step $t")
+        t[1] == 'x' ? (:ix, parse(Int, t[2:end])) : t[1] == 'c' ? (:cu, parse(Int, t[2:end])) :
+        t[1] == 'f' ? _named_step(t) : error("a stored path holds the step $t")
     end for t in split(s, ','))
 end
 

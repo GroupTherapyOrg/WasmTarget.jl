@@ -83,21 +83,25 @@ end
 # by a reader (test/runner.jl's Leaves), one per leaf type, each leaf named by its path in the answer. A vector's
 # length is a leaf, each element a leaf (or a nest); a String's ncodeunits is a leaf, each codeunit (a UInt8) a leaf.
 # A path's steps: an Int, a tuple's field; (:ix, i), a vector's element; :len, a vector's length; (:cu, i), a
-# String's codeunit; :ncu, its ncodeunits.
+# String's codeunit; :ncu, its ncodeunits; (i, names), a NamedTuple's field i, read as a tuple's field is, the
+# NamedTuple's names beside it, so a path names the names as its type does (a NamedTuple is a tuple and its names,
+# base/namedtuple.jl: `NamedTuple{names, T<:Tuple}`, getfield by index as a Tuple's).
 _step(x, i::Int) = getfield(x, i)
 _step(x, s::Tuple{Symbol,Int}) = s[1] === :cu ? codeunit(x, s[2]) : x[s[2]]
+_step(x, s::Tuple{Int,Tuple}) = getfield(x::NamedTuple{s[2]}, s[1])
 _step(x, s::Symbol) = s === :ncu ? Int64(ncodeunits(x)) : Int64(length(x))
 _string_step(s) = s === :ncu || (s isa Tuple && s[1] === :cu)
 _on_string(p::Tuple) = any(_string_step, p)
 _string_of(p::Tuple) = p[1:findfirst(_string_step, p)-1]   # the path of the String a leaf reads
-# each leaf's path in a nest of tuples, vectors and Strings, in order
+# each leaf's path in a nest of tuples, named tuples, vectors and Strings, in order
 _leaves(x, p::Tuple = ())::Vector{Tuple} =
     x isa Tuple ? reduce(vcat, (_leaves(y, (p..., i)) for (i, y) in enumerate(x)); init = Tuple[]) :
+    x isa NamedTuple ? reduce(vcat, (_leaves(y, (p..., (i, keys(x)))) for (i, y) in enumerate(x)); init = Tuple[]) :
     x isa Vector ? reduce(vcat, (_leaves(y, (p..., (:ix, i))) for (i, y) in enumerate(x)); init = Tuple[(p..., :len)]) :
     x isa String ? Tuple[(p..., :ncu); [(p..., (:cu, i)) for i in 1:ncodeunits(x)]] :
     Tuple[p]
-# an answer read by readers, not by its own module's return: a tuple (not empty), a vector or a String
-_aggregate(x) = (x isa Tuple && !isempty(x)) || x isa Vector || x isa String
+# an answer read by readers, not by its own module's return: a tuple or a named tuple (not empty), a vector or a String
+_aggregate(x) = ((x isa Tuple || x isa NamedTuple) && !isempty(x)) || x isa Vector || x isa String
 
 # ---- a type named by its structure (the oracle, 6e): read by field access alone, never by show (a corpus
 # `Base.show(::IO, ::Type{_T})` chooses that text), and found again by lookups alone (getglobal and Core.apply_type, no
@@ -188,7 +192,7 @@ _key(argtypes) = join(map(type_path, argtypes), " ; ")
 
 The one code that calls a case's function natively (native_answer, once, at `world`, the case's own: the world just
 after its unit loaded), and reads its answer's leaves where it is called (test/smoke.jl calls it at the judge's world,
-before the corpus): by structure alone (a tuple's fields, a vector's elements and length, a String's code units, each
+before the corpus): by structure alone (a tuple's or a named tuple's fields, a vector's elements and length, a String's code units, each
 by `isa` and Base's own methods on Base's types, a type by its fields), so no method the corpus defines (a `show`, a
 `hash`, an `iterate` of its own type) runs as the answer is read.
 """
@@ -210,8 +214,10 @@ function answer_of(label::String, f, args::Tuple; world::UInt = Base.get_world_c
     return Answer(label′, P, S, args′, native, key, rkey, true, groups)
 end
 
-# a path as one field: its steps joined by ',' (i<k> a field, x<k> an element, c<k> a codeunit, len, ncu), `-` for none
-_path_code(p::Tuple) = isempty(p) ? "-" : join((s isa Int ? "i$s" : s isa Symbol ? String(s) : (s[1] === :ix ? "x" : "c") * string(s[2]) for s in p), ',')
+# a path as one field: its steps joined by ',' (i<k> a field, x<k> an element, c<k> a codeunit, len, ncu, f<k>.<name>…
+# a named tuple's field k and its names, each in base64), `-` for none
+_path_code(p::Tuple) = isempty(p) ? "-" : join((s isa Int ? "i$s" : s isa Symbol ? String(s) :
+    s[1] isa Int ? "f$(s[1])." * join((_b64(String(n)) for n in s[2]), '.') : (s[1] === :ix ? "x" : "c") * string(s[2]) for s in p), ',')
 _opt(xs) = isempty(xs) ? "-" : join(xs, ';')
 
 """

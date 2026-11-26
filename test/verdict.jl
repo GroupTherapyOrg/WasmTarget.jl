@@ -69,15 +69,6 @@ _group_kind(kind::Symbol, tpath::String) = kind === :void ? :void : kind === :bi
 """A group of an answer's leaves is read by a reader when its leaves have a leaf kind and the case has at most 3 wire
 arguments (Leaves's arities)."""
 _readable(s::Shape, g::ShapeGroup) = s.nargs <= 3 && _group_kind(g.kind, g.tpath) !== nothing
-# the most leaves one reader reads (hold 5cf92f1ddb; D17, a target with its reason): a group of more is no reader the
-# judge builds, booked judge-gap at once, its count and this bound named (D9: a located rejection, never a reader run to
-# its budget). Its reason, measured: the largest group of a case passing at 9d9986d4 is 540 leaves
-# (dart_operator/modulo), then 369, 189 and 133; WasmTarget compiled a 1,000-leaf reader in 416 s at background QoS,
-# inside the 900 s a case is given at least (dev/climb/defaults.py case_min_s), and its compile grows near
-# quadratically past it (300 leaves 42 s, 1,000 leaves 416 s: council/judge3-review.md), so a larger reader runs its
-# case to its budget at every score and reads nothing. Over it at 9d9986d4: dart_set_literals' big sets (78,890 leaves)
-# and dart_operator/bit_operations (1,723, unported)
-const LEAVES_MAX = 1000
 _width(k::Symbol) = k === :i32 || k === :f32 ? 32 : 64
 _hexbits(k::Symbol, v::UInt64) = string(v; base = 16, pad = _width(k) ÷ 4)
 _unsigned(x) = sizeof(x) == 1 ? UInt64(reinterpret(UInt8, x)) : sizeof(x) == 4 ? UInt64(reinterpret(UInt32, x)) : reinterpret(UInt64, x)
@@ -318,26 +309,98 @@ end
 
 # ---- the binding: an answer's cases, each with its modules. A tuple answer leaves the module as a reference to a wasm
 # struct, which no wire reads: its facts are read in wasm by a reader, a program calling the case's function and
-# returning the fact a run-time index picks, one reader per leaf group, its index chain over the leaves' paths spelt out
-# by Julia's own @generated (the paths and their steps are test/oracle.jl's _leaves and _step; _step_ex is _step as an
-# expression). The precedent is dart's own test: its main reads the facts it asserts inside the program (Expect).
+# returning the fact a run-time index picks, one reader per leaf group, spelt out by Julia's own @generated from the
+# leaves' paths (the paths and their steps are test/oracle.jl's _leaves and _step; _step_ex is _step as an expression).
+# The precedent is dart's own test: its main reads the facts it asserts inside the program (Expect).
 _step_ex(e, i::Int) = :(getfield($e, $i))
 _step_ex(e, s::Tuple{Symbol,Int}) = s[1] === :cu ? :(codeunit($e, $(s[2]))) : :(getindex($e, $(s[2])))
 _step_ex(e, s::Symbol) = s === :ncu ? :(Int64(ncodeunits($e))) : :(Int64(length($e)))
-# a reader's pick is typeasserted to its leaves' type, native's, so its export returns that type even where the answer
-# holds the leaf as Any (a record of Any fields).
-# Leaf k is found by one test per leaf in turn, `k == i && return leaf i`, the last leaf returned past them: a flat
-# block, whose nesting is constant in the number of leaves. The nest `k == 1 ? leaf 1 : (k == 2 ? … : leaf n)` that
-# this replaces lowers to the same IR (test/src/verdict.jl compares their code_ircode statement for statement), so every
-# leaf is read by the compiled path the judge's tests prove; but flisp's lowering recursed as deep as the nest and ran
-# out of GC handles near 9,000 leaves (dart_set_literals' big sets, 10,004 and 78,890), so the generator yielded
-# nothing, the reader inferred Any and WasmTarget rejected it: the judge's reader, never src (hold 5cf92f1ddb).
-# A balanced split on k (`k <= mid ? … : …`), the other construction of logarithmic depth, changes the IR, and
-# WasmTarget compiled a 200-leaf reader about 3 times slower split than chained (salvage commit 6c210483's measurement)
+# a named tuple's field (test/oracle.jl's `(i, names)`): read as a tuple's field, by index, from the value asserted to
+# be a NamedTuple of exactly those names, so a value of other names (another order included: another type) is no read
+# value but a TypeError, where Julia's inference folds the assertion away for a value of those names
+_step_ex(e, s::Tuple{Int,Tuple}) = :(getfield(typeassert($e, $(NamedTuple{s[2]})), $(s[1])))
+# A group's leaves are read by templates (any number of leaves, the reader's size the answer's structure, never its
+# count): a template is a path whose vector-element and codeunit indices are run-time indices, a step `(:ix, r, :run)`
+# or `(:cu, r, :run)` whose `r` is its radix, the largest index the group's leaves take there. The leaves of one
+# template are numbered by their indices in mixed radix (the first index most significant), and the templates follow
+# each other in the order their first leaf comes in the group: leaf k of template t is k - k0(t), its indices
+# decoded by rem and div. A template with no run-time index is one leaf, its path read exactly as before (`k == i`), so a
+# group of tuple fields alone is the flat block below, statement for statement (test/src/verdict.jl). The reader
+# before this one spelt out every leaf's own path as one test each, and WasmTarget's compile of it grew near
+# quadratically in the leaves (300 leaves 42 s, 1,000 leaves 416 s: council/judge3-review.md), so a group of more than
+# 1,000 was no reader (LEAVES_MAX, hold 5cf92f1ddb) and dart_set_literals' big sets (78,890 leaves of UInt8) and
+# dart_operator/bit_operations (1,723 of Bool) read judge-gap; chunking that reader by any number of leaves still
+# compiles each chunk's F again and its tests quadratically, so no bound on the leaves stands in for it (D17). The one
+# limit the index has is the wire's: k an Int64 (`_reader_index`, Base.checked_mul and checked_add; past it judge-gap,
+# named). Leaf k is found by one test per template in turn, the last template returned past them: a flat block, whose
+# nesting is constant in the number of templates (flisp's lowering of a nest ran out of GC handles near 9,000 leaves).
+_run_step(s) = s isa Tuple{Symbol,Int} && (s[1] === :ix || s[1] === :cu)
+_span(t::Tuple) = prod((s[2] for s in t if s isa Tuple{Symbol,Int,Symbol}); init = Int64(1))
+"""    _reader_index(paths) -> (templates, ks), or nothing
+
+A leaf group's reader: its templates (above), in the order their first leaf comes, and each leaf's index k as the reader
+reads it, 1 for the first; nothing where the indices pass an Int64 (the wire's index), Base.checked_mul's OverflowError."""
+function _reader_index(paths::AbstractVector)
+    local order, members = Tuple[], Dict{Tuple,Vector{Int}}()
+    for (i, p) in enumerate(paths)
+        local key = map(s -> _run_step(s) ? (s[1], 0, :run) : s, p)
+        haskey(members, key) || (push!(order, key); members[key] = Int[])
+        push!(members[key], i)
+    end
+    local templates, ks, next = Tuple[], Vector{Int64}(undef, length(paths)), Int64(1)
+    try
+        for key in order
+            local at = [Int64[s[2] for s in paths[i] if _run_step(s)] for i in members[key]]
+            local radix = Int64[maximum(h[d] for h in at) for d in eachindex(at[1])]
+            local span = foldl(Base.checked_mul, radix; init = Int64(1))
+            for (i, h) in zip(members[key], at)
+                ks[i] = next + foldl((c, (x, r)) -> c * r + (x - 1), zip(h, radix); init = Int64(0))
+            end
+            local d = 0
+            push!(templates, map(s -> s isa Tuple{Symbol,Int,Symbol} ? (s[1], radix[d += 1], :run) : s, key))
+            next = Base.checked_add(next, span)
+        end
+    catch e
+        e isa OverflowError || rethrow()
+        return nothing
+    end
+    return (templates = Tuple(templates), ks = ks)
+end
+# a template's leaf as an expression of the reader's `x` and `k`, typeasserted to its leaves' type, native's, so its export
+# returns that type even where the answer holds the leaf as Any (a record of Any fields): its run-time indices decoded
+# from k - k0 (a radix of 1 is the index 1, no operation)
+function _read_ex(t::Tuple, k0::Int64, @nospecialize(T))
+    local radix = Int64[s[2] for s in t if s isa Tuple{Symbol,Int,Symbol}]
+    local c, dec, h = gensym(:c), Any[], Vector{Any}(undef, length(radix))
+    isempty(radix) || push!(dec, :($c = k - $k0))
+    for d in length(radix):-1:1
+        local r = radix[d]
+        if r == 1
+            h[d] = 1
+        else
+            local v = gensym(:i)
+            d == 1 ? push!(dec, :($v = $c + 1)) : push!(dec, :($v = rem($c, $r) + 1), :($c = div($c, $r)))
+            h[d] = v
+        end
+    end
+    local j = 0
+    local e = foldl(t; init = :x) do e, s
+        s isa Tuple{Symbol,Int,Symbol} || return _step_ex(e, s)
+        j += 1
+        return s[1] === :cu ? :(codeunit($e, $(h[j]))) : :(getindex($e, $(h[j])))
+    end
+    return isempty(dec) ? :($e::$T) : Expr(:block, dec..., :($e::$T))
+end
 struct Leaves{F,P,T} <: Function end
 @generated function _pick(x, ::Val{P}, ::Type{T}, k::Int64) where {P,T}
-    local at(p) = :($(foldl(_step_ex, p; init = :x))::$T)
-    return Expr(:block, (:(k == $i && return $(at(P[i]))) for i in 1:length(P)-1)..., :(return $(at(P[end]))))
+    local k0, tests = Int64(1), Any[]
+    for t in P[1:end-1]
+        local n = _span(t)
+        push!(tests, n == 1 ? :(k == $k0 && return $(_read_ex(t, k0, T))) :
+                              :(k <= $(k0 + n - 1) && return $(_read_ex(t, k0, T))))
+        k0 += n
+    end
+    return Expr(:block, tests..., :(return $(_read_ex(P[end], k0, T))))
 end
 # fixed arities: a varargs method of an open count reads its tuple by a run-time index, not yet compiled
 (::Leaves{F,P,T})(k::Int64) where {F,P,T} = _pick(F(), Val(P), T, k)
@@ -620,26 +683,23 @@ function bind(s::Shape, args::Tuple, compile; a::Union{Answer,Nothing} = nothing
     for (gi, g) in enumerate(s.groups)
         local leaves = a === nothing ? nothing : a.groups[gi].leaves
         local leaf(k) = leaves === nothing ? nothing : leaves[k]
-        if length(g.paths) > LEAVES_MAX   # no reader built: one fact for the group, its count and the bound named
-            local name = WTOracleRead._path_name(g.tpath)
-            push!(out, RunCase("$(s.label)(its $(length(g.paths)) leaves of $name)", UInt8[], UInt8[], (args′..., Int64(1)),
-                               nothing, "", "the judge builds no reader of more than LEAVES_MAX = $LEAVES_MAX leaves, and this " *
-                               "group of $name has $(length(g.paths))", JUDGE_GAP))
-            continue
-        end
         local readable = _readable(s, g)
-        local reader, why = nothing, ""
+        local index = readable ? _reader_index(g.paths) : nothing
+        local reader, why, gap = nothing, "", JUDGE_GAP
         if !readable   # no reader: each leaf unread, the judge's reason named
             why = s.nargs > 3 ? "the judge reads a tuple's leaves for a case of at most 3 arguments, this one has $(s.nargs)" :
                 "the judge's wire has no leaf kind for $(WTOracleRead._path_name(g.tpath)) (a new leaf kind is the judge's edit)"
+        elseif index === nothing
+            why = "the judge's reader index, an Int64, cannot address the $(length(g.paths)) leaves of " *
+                "$(WTOracleRead._path_name(g.tpath)): their run-time indices' ranges multiply past typemax(Int64)"
         else
             try
-                local prog = f === nothing ? nothing : Leaves{f′,Tuple(g.paths),resolve_type_path(g.tpath; world)}()
+                local prog = f === nothing ? nothing : Leaves{f′,index.templates,resolve_type_path(g.tpath; world)}()
                 local rp, ro = mods(prog, (args′..., Int64(1)), s.rkey)
                 reader = (bytes = rp, optimized = ro)
             catch e
                 _reader_rejected(e) || rethrow()
-                why = "the runner does not read it yet, its reader is rejected: " * first(sprint(showerror, e), 300)
+                why, gap = "the runner does not read it yet, its reader is rejected: " * first(sprint(showerror, e), 300), :unported
             end
         end
         if !isempty(why)   # each leaf unread, a String's once, by its cause: a reader rejected is the port's
@@ -647,12 +707,12 @@ function bind(s::Shape, args::Tuple, compile; a::Union{Answer,Nothing} = nothing
                 any(c -> c.label == "$(s.label)$p", out) ||
                     push!(out, RunCase("$(s.label)$p", UInt8[], UInt8[], (args′..., Int64(1)),
                                        a === nothing ? nothing : g.on_string ? _string_at(a, p) : leaf(findfirst(==(p), g.paths)),
-                                       "", why, readable ? :unported : JUDGE_GAP))
+                                       "", why, gap))
             end
             continue
         end
         for (k, p) in enumerate(g.paths)
-            push!(out, RunCase("$(s.label)$p", reader.bytes, reader.optimized, (args′..., Int64(k)), leaf(k), ""))
+            push!(out, RunCase("$(s.label)$p", reader.bytes, reader.optimized, (args′..., index.ks[k]), leaf(k), ""))
         end
     end
     return out

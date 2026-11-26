@@ -378,42 +378,137 @@ end
 
 # a value of exactly n Int64 leaves: an Int64 and a vector of n - 2 (its length a leaf too)
 _v_n_leaves(n) = (Int64(7), collect(Int64, 1:n-2))
-_v_bound_at(x::Int64) = _v_n_leaves(WV.LEAVES_MAX)
-_v_bound_past(x::Int64) = _v_n_leaves(WV.LEAVES_MAX + 1)
-
-@testset "a reader of at most LEAVES_MAX leaves is built; one more is judge-gap, never compiled (hold 5cf92f1ddb)" begin
-    for (f, n) in ((_v_bound_at, WV.LEAVES_MAX), (_v_bound_past, WV.LEAVES_MAX + 1))
-        local a = WVO.answer_of("", f, (Int64(1),))
-        local s = WVR.Shape(a)
-        @test (n, only(length(g.paths) for g in s.groups)) == (n, n)
-        # the compiling side, its compile recorded; a reader's compile is the one whose argument types end in the index
-        local readers, recorded = Ref(0), Tuple{String,Vector{UInt8}}[]
-        local comp(g, ts; optimize::Bool = true) = (length(ts) == 2 && (readers[] += 1);
-            b = UInt8[length(recorded)]; push!(recorded, (WVO._key(ts) * (optimize ? "" : " unoptimized"), b)); b)
-        local mine = WV.bind(s, (Int64(1),), comp; f)
-        # the verdict pops the same compiles
-        local q = copy(recorded)
-        local pop(key; optimize::Bool = true) = (r = popfirst!(q); r[1] == key * (optimize ? "" : " unoptimized") || error("key"); r[2])
-        local theirs = WV.bind(s, a.args, pop; a)
-        @test isempty(q) && [(c.label, c.args) for c in mine] == [(c.label, c.args) for c in theirs]
-        if n == WV.LEAVES_MAX   # read: one reader, every leaf a fact of it
-            @test readers[] == 2 && length(theirs) == 1 + n && all(c -> isempty(c.unread), theirs)
-        else   # one fact, judge-gap, its count and the bound named; no reader compiled on either side
-            @test readers[] == 0 && length(theirs) == 2 && theirs[2].gap === WV.JUDGE_GAP && isempty(theirs[2].bytes)
-            @test occursin("more than LEAVES_MAX = $(WV.LEAVES_MAX) leaves", theirs[2].unread) && occursin("has $n", theirs[2].unread)
-            local cs, (ps, dec) = theirs, WV.plan(theirs)
-            @test length(ps) == 2 &&   # the own modules' calls alone
-                  WV.case_outcome(WV.verdicts(cs, ps, dec, Any[WV.read_raw("ret ref - 0"), WV.read_raw("ret ref - 0")]))[1] === WV.JUDGE_GAP
+_v_2500(x::Int64) = _v_n_leaves(2_500)
+_v_10000(x::Int64) = _v_n_leaves(10_000)
+_v_ragged(x::Int64) = (["ab", "", "cdé"], [[x, Int64(2)], Int64[], [Int64(3)]], (x, "é"))
+# the one binding run both ways on an answer (the compiling side from its shape, the verdict popping what it recorded):
+# (the compiling side's cases, the verdict's, how many reader compiles the compiling side made)
+function _v_bind_both(f, a)
+    local s = WVR.Shape(a)
+    local readers, recorded = Ref(0), Tuple{String,Vector{UInt8}}[]
+    local comp(g, ts; optimize::Bool = true) = (g isa WV.Leaves && (readers[] += 1);
+        b = UInt8[length(recorded) % 256, length(recorded) ÷ 256]; push!(recorded, (WVO._key(ts) * (optimize ? "" : " unoptimized"), b)); b)
+    local mine = WV.bind(s, a.args, comp; f)
+    local q = copy(recorded)
+    local pop(key; optimize::Bool = true) = (r = popfirst!(q); r[1] == key * (optimize ? "" : " unoptimized") || error("key"); r[2])
+    local theirs = WV.bind(s, a.args, pop; a)
+    @test isempty(q) && [(c.label, c.args) for c in mine] == [(c.label, c.args) for c in theirs]
+    @test [(c.args, c.entry) for c in first(WV.plan(mine))] == [(c.args, c.entry) for c in first(WV.plan(theirs))]
+    return mine, theirs, readers[]
+end
+# every leaf of answer `a` as the verdict judges it when the modules' run of its readers reads value `v`: each reader run
+# natively (its own pick, the module's stand-in) at the index its call passes, an exception where native answers a value
+# read as the module's exception; {label => outcome}
+function _v_outcomes(a, v)
+    local out = Dict{String,Symbol}()
+    for g in a.groups
+        local ix, T = WV._reader_index(g.paths), WVR.resolve_type_path(g.tpath)
+        for (i, p) in enumerate(g.paths)
+            local got = try
+                WV._pick(v, Val(ix.templates), T, ix.ks[i])
+            catch e
+                e isa TypeError || rethrow()
+                out[string(p)] = _v_judge(g.leaves[i], "exc $(typeof(e))").outcome; continue
+            end
+            out[string(p)] = _v_read(g.leaves[i], got)
         end
     end
-    # the pick at LEAVES_MAX leaves, run: its last leaf read right passes, wrong reads wrong
-    local good = _v_n_leaves(WV.LEAVES_MAX)
-    local P = _v_leaves(good)
-    local bad = (good[1], [i == length(good[2]) ? Int64(-1) : v for (i, v) in enumerate(good[2])])
-    local n = length(P)
-    @test n == WV.LEAVES_MAX
-    @test _v_read(foldl(WVO._step, P[n]; init = good), WV._pick(good, Val(P), Int64, Int64(n))) === :passed
-    @test _v_read(foldl(WVO._step, P[n]; init = good), WV._pick(bad, Val(P), Int64, Int64(n))) === :wrong
+    return out
+end
+
+@testset "a group of any number of leaves is one reader, read in full, its size the answer's structure (LEAVES_MAX gone)" begin
+    local lowered = Int[]
+    for (f, n) in ((_v_2500, 2_500), (_v_10000, 10_000))
+        local a = WVO.answer_of("", f, (Int64(1),))
+        @test (n, only(length(g.paths) for g in a.groups)) == (n, n)
+        local mine, theirs, readers = _v_bind_both(f, a)
+        # one reader (both modules), every leaf a case of it, each a call of its own index
+        @test readers == 2 && length(theirs) == 1 + n && all(c -> isempty(c.unread), theirs)
+        @test allunique(c.args for c in theirs[2:end])
+        # its templates: the Int64, the vector's length, its elements at a run-time index; the same code at any count
+        local ix = WV._reader_index(only(a.groups).paths)
+        @test ix.templates == ((1,), (2, :len), (2, (:ix, n - 2, :run))) && ix.ks == 1:n
+        push!(lowered, length(only(Base.code_lowered(WV._pick, (typeof(f(1)), Val{ix.templates}, Type{Int64}, Int64))).code))
+        # the verdict on every call: each reader call answering what the reader reads of the value, a module's run of it;
+        # the right value passes, one leaf wrong in the middle is wrong at that leaf alone, named by its path
+        local ps, dec = WV.plan(theirs)
+        local wire(v) = Any[WV.read_raw(c.case == 1 ? "ret ref - 0" :
+                            "ret i64 $(WV._hexbits(:i64, WV.wire_bits(WV._pick(v, Val(ix.templates), Int64, last(theirs[c.case].args)))[2])) 0")
+                            for c in ps]
+        @test length(ps) == 2 + 2n && WV.case_outcome(WV.verdicts(theirs, ps, dec, wire(f(1)))) == (:passed, "")
+        local bad = (Int64(7), [i == n ÷ 2 ? Int64(-1) : v for (i, v) in enumerate(f(1)[2])])
+        local r = WV.verdicts(theirs, ps, dec, wire(bad))
+        @test [(x.label, x.outcome) for x in r if !x.ok] == [("(2, (:ix, $(n ÷ 2)))", :wrong)]
+        @test occursin("answers -1, native Julia $(n ÷ 2)", only(x.why for x in r if !x.ok))
+    end
+    @test lowered[1] == lowered[2]
+    # ragged nests: Strings of other lengths, an empty one, vectors of vectors; each leaf its own index, read as native's
+    local a = WVO.answer_of("", _v_ragged, (Int64(1),))
+    for g in a.groups
+        local ix, T = WV._reader_index(g.paths), WVR.resolve_type_path(g.tpath)
+        @test (g.tpath, allunique(ix.ks)) == (g.tpath, true)
+        @test (g.tpath, [WV._pick(_v_ragged(1), Val(ix.templates), T, k) for k in ix.ks]) == (g.tpath, g.leaves)
+    end
+    @test all(==(:passed), values(_v_outcomes(a, _v_ragged(1))))
+    local o = _v_outcomes(a, (["ab", "", "cdè"], [[Int64(1), Int64(5)], Int64[], [Int64(3)]], (Int64(1), "é")))
+    @test sort([p for (p, x) in o if x !== :passed]) == ["(1, (:ix, 3), (:cu, 4))", "(2, (:ix, 1), (:ix, 2))"]
+    local mine, theirs, readers = _v_bind_both(_v_ragged, a)
+    @test readers == 2 * length(a.groups) && all(c -> isempty(c.unread), theirs)
+    # the one limit, the wire's: indices whose ranges multiply past an Int64 are no reader, judge-gap, named
+    @test WV._reader_index(Tuple[((:ix, 2^31), (:ix, 2^31), (:ix, 4))]) === nothing
+    local s = WVR.Shape("w", (), (), 1, a.key, a.rkey, true,
+                        [WVR.ShapeGroup(WVO.type_path(Int64), :bits, false, Tuple[((:ix, 2^31), (:ix, 2^31), (:ix, 4))])])
+    local comp(g, ts; optimize::Bool = true) = (g isa WV.Leaves && error("a reader compiled"); UInt8[optimize])
+    local cs = WV.bind(s, (Int64(1),), comp; f = _v_ragged)
+    @test length(cs) == 2 && cs[2].gap === WV.JUDGE_GAP && isempty(cs[2].bytes) &&
+          occursin("cannot address the 1 leaves of Int64", cs[2].unread)
+end
+
+# a NamedTuple answer: its values leaf by leaf, each a tuple's field, and its names in each value's path
+_v_nt(x::Int64) = (x, 2, (a = x + 2, b = x + 3), [(c = true, d = "é")], (e = (f = Int64(9),),))
+_v_nt_vals(x::Int64) = (x, 2, (a = x + 2, b = x + 4), [(c = true, d = "é")], (e = (f = Int64(9),),))
+_v_nt_names(x::Int64) = (x, 2, (b = x + 2, a = x + 3), [(c = true, d = "é")], (e = (f = Int64(9),),))
+_v_nt_inner(x::Int64) = (x, 2, (a = x + 2, b = x + 3), [(c = true, d = "é")], (e = (g = Int64(9),),))
+_v_nt_top(x::Int64) = (a = x, b = (c = x > 0,))
+@testset "a NamedTuple: a tuple of its values, each a leaf of its own kind, and its names, compared as its type" begin
+    local a = WVO.answer_of("", _v_nt, (Int64(1),))
+    local paths = [p for g in a.groups for p in g.paths]
+    @test a.aggregate && (3, (1, (:a, :b))) in paths && (3, (2, (:a, :b))) in paths && (5, (1, (:e,)), (1, (:f,))) in paths &&
+          (4, (:ix, 1), (1, (:c, :d))) in paths && (4, (:ix, 1), (2, (:c, :d)), (:cu, 2)) in paths
+    @test [g.leaves[findfirst(==(p), g.paths)] for p in ((3, (1, (:a, :b))), (3, (2, (:a, :b))), (5, (1, (:e,)), (1, (:f,))))
+           for g in a.groups if p in g.paths] == Any[3, 4, 9]
+    # the store's records and the shape read back, names and all
+    local back = WVR.read_answers(WVO.answer_lines("g/n", a))["g/n"]
+    @test back isa WVO.Answer && [(g.tpath, g.paths, g.leaves) for g in back.groups] == [(g.tpath, g.paths, g.leaves) for g in a.groups]
+    local s = WVR.Shape(a)
+    local bs = WVR.read_shapes(WVR.shape_lines("g/n", s))["g/n"]
+    @test bs isa WVR.Shape && [(g.tpath, g.kind, g.paths) for g in bs.groups] == [(g.tpath, g.kind, g.paths) for g in s.groups]
+    @test WVR._path_read("i3,f2.$(WVO._b64("a")).$(WVO._b64("b"))") == (3, (2, (:a, :b)))
+    @test_throws ErrorException WVR._path_read("f1")
+    @test_throws ErrorException WVR._path_read("f3.$(WVO._b64("a"))")
+    # one binding both ways, every leaf a case of a reader (none unread), labelled by its path
+    local mine, theirs, readers = _v_bind_both(_v_nt, a)
+    @test readers == 2 * length(a.groups) && all(c -> isempty(c.unread), theirs) &&
+          "(3, (1, (:a, :b)))" in [c.label for c in theirs]
+    # equal: every leaf passes; a value differing: that leaf alone wrong; other names (the same fields, swapped) or a
+    # nested NamedTuple of another name: no value read, the module's exception where native answers, wrong
+    @test all(==(:passed), values(_v_outcomes(a, _v_nt(1))))
+    @test sort([p for (p, x) in _v_outcomes(a, _v_nt_vals(1)) if x !== :passed]) == ["(3, (2, (:a, :b)))"]
+    local swapped = _v_outcomes(a, _v_nt_names(1))
+    @test sort([p for (p, x) in swapped if x !== :passed]) == ["(3, (1, (:a, :b)))", "(3, (2, (:a, :b)))"] &&
+          all(x -> x in (:passed, :wrong), values(swapped))
+    @test sort([p for (p, x) in _v_outcomes(a, _v_nt_inner(1)) if x !== :passed]) == ["(5, (1, (:e,)), (1, (:f,)))"]
+    # Julia folds a right name's assertion away: the reader of a NamedTuple field is a tuple's getfield
+    local g = a.groups[findfirst(g -> (3, (1, (:a, :b))) in g.paths, a.groups)]
+    local ir = only(Base.code_typed(WV._pick, (typeof(_v_nt(1)), Val{WV._reader_index(g.paths).templates}, Type{Int64}, Int64))).first
+    @test !any(st -> st isa Expr && st.head === :call && any(x -> x === Core.typeassert || x == GlobalRef(Core, :typeassert), st.args), ir.code)
+    # a NamedTuple answer itself is read as a tuple's is: its own module a non-null reference, then its leaves
+    local t = WVO.answer_of("", _v_nt_top, (Int64(1),))
+    @test t.aggregate && [p for g in t.groups for p in g.paths] == [((1, (:a, :b)),), ((2, (:a, :b)), (1, (:c,)))]
+    local _, tt, _ = _v_bind_both(_v_nt_top, t)
+    @test tt[1].native === WV.ReturnsRef() && [c.native for c in tt[2:end]] == Any[1, true]
+    @test all(==(:passed), values(_v_outcomes(t, _v_nt_top(1)))) &&
+          sort([p for (p, x) in _v_outcomes(t, _v_nt_top(-1)) if x !== :passed]) == ["((1, (:a, :b)),)", "((2, (:a, :b)), (1, (:c,)))"]
 end
 
 @testset "a shape the runner cannot call or read is the judge's gap, never wrong (spec v18 P2)" begin
