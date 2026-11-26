@@ -6880,10 +6880,65 @@ kind = "behavior"
 what = "spread elements in collection literals"
 cases = []
 
-["tests/language/stack_trace/"]
+["tests/language/stack_trace/custom_await_test.dart"]
+kind = "not_portable"
+what = "an async main awaits a Future.error carrying a custom StackTrace and checks the trace it catches"
+reason = "async and tasks are outside WT's scope (dev/PARITY_MASTER.md)"
+
+["tests/language/stack_trace/demangle_ctors_test.dart"]
+kind = "not_portable"
+what = "a named, an unnamed and a factory constructor each throw, and the caught trace names each constructor"
+reason = "its checks are the frames of the stack trace (function names in order); a WasmTarget module's trace is its host's, not Julia's backtrace, so nothing of Julia's is compared"
+
+["tests/language/stack_trace/error_runtime_test.dart"]
 kind = "behavior"
-what = "stack traces of thrown errors"
-cases = []
+what = "an ArgumentError thrown four calls down is caught by its type, the try's result 100 and 200 by the catch's assignment; the checks that the Error carries a non-null stackTrace equal to the catch's are not ported (a WasmTarget module's trace is its host's)"
+cases = ["dart_stack_trace/error_runtime_helper1", "dart_stack_trace/error_runtime_helper2"]
+
+["tests/language/stack_trace/full1_test.dart"]
+kind = "not_portable"
+what = "an exception thrown five calls down, and the caught trace lists every frame"
+reason = "its checks are the frames of the stack trace (function names in order); a WasmTarget module's trace is its host's, not Julia's backtrace, so nothing of Julia's is compared"
+
+["tests/language/stack_trace/full2_test.dart"]
+kind = "not_portable"
+what = "an exception rethrown through nested catches, and the caught trace lists every frame"
+reason = "its checks are the frames of the stack trace (function names in order); a WasmTarget module's trace is its host's, not Julia's backtrace, so nothing of Julia's is compared"
+
+["tests/language/stack_trace/full3_test.dart"]
+kind = "not_portable"
+what = "an exception thrown anew from catches, and the caught trace lists every frame from the last throw"
+reason = "its checks are the frames of the stack trace (function names in order); a WasmTarget module's trace is its host's, not Julia's backtrace, so nothing of Julia's is compared"
+
+["tests/language/stack_trace/non_web_helper.dart"]
+kind = "helper"
+of = ["tests/language/stack_trace/full2_test.dart", "tests/language/stack_trace/full3_test.dart", "tests/language/stack_trace/rethrow_error_test.dart", "tests/language/stack_trace/rethrow_nonerror_test.dart"]
+what = "configureStackFrameLimit, a no-op off the web"
+
+["tests/language/stack_trace/rethrow_error_test.dart"]
+kind = "not_portable"
+what = "an Error rethrown through catches filtered by type, and the caught trace lists the frames of the first throw"
+reason = "its checks are the frames of the stack trace (function names in order); a WasmTarget module's trace is its host's, not Julia's backtrace, so nothing of Julia's is compared"
+
+["tests/language/stack_trace/rethrow_nonerror_test.dart"]
+kind = "not_portable"
+what = "a non-Error value rethrown through catches filtered by type, and the caught trace lists the frames of the first throw"
+reason = "its checks are the frames of the stack trace (function names in order); a WasmTarget module's trace is its host's, not Julia's backtrace, so nothing of Julia's is compared"
+
+["tests/language/stack_trace/stack_trace_test.dart"]
+kind = "behavior"
+what = "Helper.f1: three trys over a throw, a catch throwing anew and a catch rethrowing, the last with a finally, give 850; a String rethrown through a catch that binds it and one that does not reaches the outer catch as the same value; the printed traces and the trace naming issue12940 are not ported (a WasmTarget module's trace is its host's)"
+cases = ["dart_stack_trace/stack_trace_helper_f1", "dart_stack_trace/stack_trace_rethrow_bound", "dart_stack_trace/stack_trace_rethrow_unbound"]
+
+["tests/language/stack_trace/stacktrace_test.dart"]
+kind = "behavior"
+what = "the exception a catch receives is the one thrown; the check that the trace's text is non-empty is not ported (a WasmTarget module's trace is its host's)"
+cases = ["dart_stack_trace/stacktrace_caught_is_thrown"]
+
+["tests/language/stack_trace/web_helper.dart"]
+kind = "helper"
+of = ["tests/language/stack_trace/full2_test.dart", "tests/language/stack_trace/full3_test.dart", "tests/language/stack_trace/rethrow_error_test.dart", "tests/language/stack_trace/rethrow_nonerror_test.dart"]
+what = "configureStackFrameLimit, which raises the browser's stack frame limit through JS interop"
 
 ["tests/language/static/"]
 kind = "behavior"
