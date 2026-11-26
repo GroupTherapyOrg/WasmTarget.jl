@@ -3846,6 +3846,7 @@ end
 end
 
 # `[i32] -> [i32]`: a class id consumed, whether it lies in one of `ranges` left as a bool
+# formal(dev/formal/ClassIdSearch.tla) Routes, Misses: 1 exactly when the id lies in a range
 @parity "dart2wasm/lib/code_generator.dart:5684 MacroAssembler.emitClassIdRangeCheck" function emit_class_id_range_check(self::WasmBuilder.InstructionsBuilder, ranges::Vector{Range})::Nothing
     local range_values = [(range = r, value = nothing) for r in ranges]
     class_id_search(self, range_values, WasmBuilder.IR.ValueType[WasmBuilder.IR.NumType_i32],
@@ -3856,6 +3857,7 @@ end
 # `[i32] -> [outputs]`: a class id consumed, searched linearly or by bisection among `ranges`
 # (non-empty, non-overlapping and sorted); `match` called on a matching value, `miss` (if given) when
 # none matches, each leaving `outputs`
+# formal(dev/formal/ClassIdSearch.tla) Routes, Misses, Depth: with no miss, the id lies in a range (the caller's premise)
 @parity "dart2wasm/lib/code_generator.dart:5709 MacroAssembler.classIdSearch" function class_id_search(self::WasmBuilder.InstructionsBuilder, ranges::Vector{NamedTuple{(:range, :value), Tuple{Range, T}}}, outputs::Vector{WasmBuilder.IR.ValueType}, match::Function, miss::Union{Nothing,Function})::Nothing where {T}
     local linear_search = length(ranges) <= 3
     if self.trace_enabled
@@ -3872,6 +3874,7 @@ end
     return nothing
 end
 
+# formal(dev/formal/ClassIdSearch.tla) Routes, Misses, AreaSound, Depth: each leaf's range inside its search area
 @parity "dart2wasm/lib/code_generator.dart:5729 MacroAssembler._binaryClassIdSearch" function _binary_class_id_search(self::WasmBuilder.InstructionsBuilder, ranges::Vector{NamedTuple{(:range, :value), Tuple{Range, T}}}, outputs::Vector{WasmBuilder.IR.ValueType}, match::Function, miss::Union{Nothing,Function})::Nothing where {T}
     local at = "dart2wasm/lib/code_generator.dart:5729 MacroAssembler._binaryClassIdSearch"
     isempty(ranges) && miss === nothing && reject!(Internal("$at: no range and no miss"), at)
@@ -3943,6 +3946,7 @@ end
     return nothing
 end
 
+# formal(dev/formal/ClassIdSearch.tla) Routes, Misses, Depth: `(id - start) <u length`, unsigned
 @parity "dart2wasm/lib/code_generator.dart:5805 MacroAssembler._linearClassIdSearch" function _linear_class_id_search(self::WasmBuilder.InstructionsBuilder, ranges::Vector{NamedTuple{(:range, :value), Tuple{Range, T}}}, outputs::Vector{WasmBuilder.IR.ValueType}, match::Function, miss::Union{Nothing,Function})::Nothing where {T}
     local at = "dart2wasm/lib/code_generator.dart:5805 MacroAssembler._linearClassIdSearch"
     isempty(ranges) && miss === nothing && reject!(Internal("$at: no range and no miss"), at)
