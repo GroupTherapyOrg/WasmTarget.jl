@@ -9,6 +9,8 @@
 
 Lowers the PhiNodes at the start of every block (the first statements of its STMTS), `jcfg` Julia's
 CFG of the statements; whether there were any.
+
+formal(dev/formal/PhiElimination.tla) Agrees, Terminates: every PHI of every block of the layout lowered, each edge once
 """
 @parity "llvm/lib/CodeGen/PHIElimination.cpp:317 PHIEliminationImpl::EliminatePHINodes" function eliminate_phi_nodes(mf::MachineFunction, jcfg::Core.Compiler.CFG)::Bool
     local changed = false
@@ -36,6 +38,8 @@ findPHICopyInsertPoint); the PHI itself reads IncomingReg where its statement st
 no value (an undefined incoming value) copies nothing, as LLVM's IMPLICIT_DEF source does; an edge
 from a block no path reaches is skipped, UnreachableMachineBlockElim's removal; an edge from any
 other block that is no predecessor rejects as WasmTarget's own defect, located.
+
+formal(dev/formal/PhiElimination.tla) Agrees, EdgeRule: each PHI holds the taken edge's value, all of a block's at once
 """
 @parity "llvm/lib/CodeGen/PHIElimination.cpp:365 PHIEliminationImpl::LowerPHINode" function lower_phi_node(mf::MachineFunction, jcfg::Core.Compiler.CFG, mbb::Int, phi::Int)::Nothing
     local p = mf.stmts[phi]::NirPhi

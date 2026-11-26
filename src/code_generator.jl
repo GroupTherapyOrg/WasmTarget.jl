@@ -1175,6 +1175,7 @@ end
 # each PhiC naming it, which the PhiC reads, as Julia's codegen does; UNREACHABLE is wasm's. A nested
 # try_table fixing an unwind mismatch catches every exception's exnref to a trampoline, a BLOCK of
 # type exnref, whose end THROW_REF follows
+# formal(dev/formal/PhiElimination.tla) Agrees: a PHI reads its IncomingReg at its block's start, a COPY writes it
 @parity "dart2wasm/lib/code_generator.dart:768 AstCodeGenerator.visitBlock" function visit_block(self::AstCodeGenerator, node::NirBody)::Bool
     local at = "$(julia_text(self.enclosing_member))"
     local mf = LLVM.add_pre_emit_pass(node.stmts, node.cfg, node.handlers, at, !isempty(outputs(self)))
