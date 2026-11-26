@@ -1135,7 +1135,8 @@ allocation may leave undefined whose type admits `nothing`, dart's late lowering
     end
     c <: Core.GenericMemory && return _memory_instance_fields(c, at)
     c <: Core.GenericMemoryRef && return _memoryref_instance_fields(c, at)
-    local fields = ClassField[ClassField(c, i, string(fieldname(c, i)), class_field_type(c, i), ismutabletype(c) && !isconst(c, i)) for i in 1:fieldcount(c)]
+    local fields = ClassField[ClassField(c, i, string(fieldname(c, i)), class_field_type(c, i), ismutabletype(c) && !isconst(c, i),
+                                         (c, fieldname(c, i)) in RUNTIME_WRITTEN_FIELDS) for i in 1:fieldcount(c)]
     for i in 1:fieldcount(c)
         local flag = class_is_set_field(fields[i])
         flag === nothing || push!(fields, flag)
@@ -1658,6 +1659,53 @@ by its own hash (cache_insert_type_set!); a table one insert cannot fit doubles 
         all_in && return newa
         newsz <<= 1
     end
+end
+
+# a struct's const fields Julia's runtime writes after allocation, each pinned to the C that writes it (beside a byte
+# memory's `length`, _memory_instance_fields'): Core.Binding's globalref, which new_binding writes after making the
+# GlobalRef that holds the binding (julia/src/module.c:780 `b->globalref = jl_new_globalref(mod, name, b)`). Its wasm
+# field is mutable (ClassField.runtime_written, class_info.jl's FieldType), so a constant Binding and its GlobalRef, a
+# cycle, are built allocate-then-set (src/constants.jl visitInstanceConstant). Each a field of its struct, checked when
+# the package loads
+@quarantine pin"julia/src/module.c:769 new_binding" "Julia's runtime allocates a Binding with globalref NULL and writes the const field after making the GlobalRef that holds the binding (julia/src/module.c:780)" Core.Binding const RUNTIME_WRITTEN_FIELDS::Tuple{Tuple{DataType,Symbol}} = let fs = ((Core.Binding, :globalref),)
+    for (T, n) in fs
+        n in fieldnames(T) && isconst(T, n) ||
+            throw(ConstructionViolation("RUNTIME_WRITTEN_FIELDS", "$n is no const field of $T in this Julia ($(join(fieldnames(T), ", "))): the const field Julia's runtime writes after allocation (julia/src/module.c:780) is not where src/julia/classes.jl reads it"))
+    end
+    fs
+end
+
+# whether the object `w` holds `v` in one of its fields (a GlobalRef holding its Binding): the cycle a runtime_written
+# field of v's closes (RUNTIME_WRITTEN_FIELDS)
+@quarantine pin"julia/src/module.c:769 new_binding" "a const field Julia's runtime writes after allocation closes the cycle its value makes with the object (the GlobalRef holding its Binding)" Core.isdefined function _holds_back(@nospecialize(w), @nospecialize(v))::Bool
+    isstructtype(typeof(w)) && !isprimitivetype(typeof(w)) || return false
+    return any(i -> isdefined(w, i) && getfield(w, i) === v, 1:nfields(w))
+end
+
+# the object and its runtime_written field (RUNTIME_WRITTEN_FIELDS) holding `v`, which that object builds with itself
+# (src/constants.jl visitInstanceConstant), or nothing
+@quarantine pin"julia/src/module.c:769 new_binding" "an object a runtime_written field holds is made by that field's object (the GlobalRef a Binding's globalref holds)" Core.isdefined function _runtime_written_holder(@nospecialize(v), at::String)::Union{Nothing,Tuple{Any,ClassField}}
+    isstructtype(typeof(v)) && !isprimitivetype(typeof(v)) || return nothing
+    for i in 1:nfields(v)
+        isdefined(v, i) || continue
+        local X = getfield(v, i)
+        for (T, n) in RUNTIME_WRITTEN_FIELDS
+            typeof(X) === T && isdefined(X, n) && getfield(X, n) === v || continue
+            return (X, only(f for f in class_instance_fields(T, at) if f.name == string(n)))
+        end
+    end
+    return nothing
+end
+
+# the fields Julia's trimmed image writer resets to NULL (julia/src/staticdata.c:841-842, `jl_options.trim`): a Binding's
+# backedges, the code that read it, which a trimmed image keeps none of; a constant Binding holds no value there
+# (src/constants.jl visitInstanceConstant). Each a field of its struct, checked when the package loads
+@quarantine pin"julia/src/staticdata.c:768 jl_insert_into_serialization_queue" "Julia's trimmed image writer resets a Binding's backedges to NULL (julia/src/staticdata.c:841-842)" Core.Binding const TRIM_RESET_FIELDS::Tuple{Tuple{DataType,Symbol}} = let fs = ((Core.Binding, :backedges),)
+    for (T, n) in fs
+        n in fieldnames(T) ||
+            throw(ConstructionViolation("TRIM_RESET_FIELDS", "$n is no field of $T in this Julia ($(join(fieldnames(T), ", "))): the field Julia's trimmed image writer resets (julia/src/staticdata.c:841-842) is not where src/julia/classes.jl reads it"))
+    end
+    fs
 end
 
 """

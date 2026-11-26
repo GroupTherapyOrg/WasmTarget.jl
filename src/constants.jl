@@ -900,6 +900,23 @@ A field Julia holds no value in (`#undef`) holds the null, its set flag false wh
     record_class_allocation(translator.functions[], info._class_id)
     local type_ = info.non_nullable_type
 
+    # an object a runtime_written field of one of its own fields holds (a GlobalRef its Binding's globalref holds,
+    # julia/src/module.c:780): the holder builds it with itself (below), so its constant is read back from the holder's
+    # field, one object (dev/formal/CyclicConstant.tla)
+    local holder = _runtime_written_holder(v, at)
+    if holder !== nothing
+        local (X, f) = holder
+        local xinfo = get(translator.class_info, typeof(X), nothing)
+        xinfo === nothing && reject!(Internal("$at: the class $(typeof(X)) of the constant's holder has no class info"), at)
+        local xc = NirConst(Core.Const(X))
+        local xsub = ensure_constant(self, xc)
+        return create_constant(self, constant, xsub === nothing ? ConstantInfo[] : ConstantInfo[xsub], type_, function (_::ConstantInfo, b::WasmBuilder.InstructionsBuilder, _::Bool)
+            instantiate_constant(self.constants, b, xc, xinfo.non_nullable_type)
+            WasmBuilder.struct_get(b, xinfo.struct_, translator.field_index[f])
+            WasmBuilder.ref_as_non_null(b)
+        end; can_be_eager = false)
+    end
+
     # Collect sub-constants for field values.
     local field_count = length(info.struct_.fields)
     local sub_constants = Union{NirConst,Nothing}[nothing for _ in 1:field_count]
@@ -914,6 +931,8 @@ A field Julia holds no value in (`#undef`) holds the null, its set flag false wh
     # where the constant is its live copy (src/julia/classes.jl memory_constant_object), else the value itself
     local statics = self.constants._constant_accessor[].statics
     local key_object = v isa GenericMemory ? memory_constant_object(statics, v) : v
+    # the fields closed after the allocation (a runtime_written field whose value holds this object)
+    local closings = Tuple{ClassField,Any,ClassInfo,Vector{Union{NirConst,Nothing}}}[]
     for field in class_instance_fields(cls, at)
         local index = translator.field_index[field]
         sub_constants[index + 1] === nothing || reject!(Internal("$at: the field index $index of $cls is given twice"), at)
@@ -1006,6 +1025,32 @@ A field Julia holds no value in (`#undef`) holds the null, its set flag false wh
             # from its ref's offset, a Dict's filled slots; the rest of its memory (a capacity tail after sizehint!, a
             # popped isbits element's bytes, an unfilled slot) holds none, whatever bytes Julia left there
             owner_of(self.constants._constant_accessor[].statics, v, field.name, at)
+        elseif field.index != 0 && (cls, Symbol(field.name)) in TRIM_RESET_FIELDS
+            # a field Julia's trimmed image writer resets (src/julia/classes.jl TRIM_RESET_FIELDS, julia/src/staticdata.c:841-842)
+            nothing
+        elseif field.runtime_written && field.index != 0 && isdefined(v, field.index) && _holds_back(getfield(v, field.index), v)
+            # a const field Julia's runtime writes after allocation whose value holds this object (a Binding's globalref,
+            # its GlobalRef holding the binding, julia/src/module.c:769-780): null at the allocation, its value built
+            # with this object and the field set after it, allocate-then-set (dev/formal/CyclicConstant.tla)
+            local w = getfield(v, field.index)
+            local winfo = get(translator.class_info, typeof(w), nothing)
+            winfo === nothing && reject!(Internal("$at: the class $(typeof(w)) of the field $(field.name)'s value has no class info"), at)
+            local plan = Union{NirConst,Nothing}[]
+            for wf in class_instance_fields(typeof(w), at)
+                wf.index != 0 && isdefined(w, wf.index) ||
+                    reject!(Unquarantined("src/constants.jl visitInstanceConstant: the field $(field.name) of a $cls constant holds a $(typeof(w)) whose field $(wf.name) is no plain defined field, which its allocate-then-set build does not make"), at)
+                local x = getfield(w, wf.index)
+                if x === v
+                    push!(plan, nothing)
+                else
+                    local xc = NirConst(Core.Const(x))
+                    push!(plan, xc)
+                    local xsub = ensure_constant(self, xc)
+                    xsub === nothing || push!(child_constants, xsub)
+                end
+            end
+            push!(closings, (field, w, winfo, plan))
+            nothing
         elseif isdefined(v, field.index)
             # a value outside its field's type (src/julia/classes.jl class_field_type, the type Julia's runtime
             # holds there: Julia 1.12's TypeName linearcache a SimpleVector, julia/src/julia.h:534): the class's struct
@@ -1053,7 +1098,30 @@ A field Julia holds no value in (`#undef`) holds the null, its set flag false wh
             instantiate_constant(self.constants, b, sub_constant, WasmBuilder.unpacked(info.struct_.fields[i + 1].type))
         end
         WasmBuilder.struct_new(b, info.struct_)
-    end; can_be_eager = true)
+        isempty(closings) && return nothing
+        # allocate-then-set (julia/src/module.c:769-780 new_binding): each closing field's value made with this object,
+        # then written, and the object returned only after the last (dev/formal/CyclicConstant.tla NoEarlyRead)
+        local obj = WasmBuilder.add_local(b, type_)
+        WasmBuilder.local_set(b, obj)
+        for (field, w, winfo, plan) in closings
+            WasmBuilder.local_get(b, obj)
+            record_class_allocation(translator.functions[], winfo._class_id)
+            local wimage = image_slot!(statics, translator.component, w, at)
+            wimage === nothing ? push_object_header_fields(b, translator, winfo) : push_object_header_fields(b, translator, winfo, Int(wimage))
+            for (k, wf) in enumerate(class_instance_fields(typeof(w), at))
+                local slot = WasmBuilder.unpacked(winfo.struct_.fields[translator.field_index[wf] + 1].type)
+                if plan[k] === nothing
+                    WasmBuilder.local_get(b, obj)
+                else
+                    instantiate_constant(self.constants, b, something(plan[k]), slot)
+                end
+            end
+            WasmBuilder.struct_new(b, winfo.struct_)
+            WasmBuilder.struct_set(b, info.struct_, translator.field_index[field])
+        end
+        WasmBuilder.local_get(b, obj)
+        return nothing
+    end; can_be_eager = isempty(closings))
 end
 
 @parity "dart2wasm/lib/constants.dart:984 ConstantCreator._makeWasmArrayLiteral" function _make_wasm_array_literal(self::ConstantCreator, constant::NirConst; mutable_::Bool)::Union{ConstantInfo,Nothing}
