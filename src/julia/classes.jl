@@ -745,6 +745,33 @@ end
     return nothing
 end
 
+"""
+    open_type_value_kinds(t) -> Tuple{Vararg{DataType}}
+
+The kinds a value of `t` may be, `t` a UnionAll under `Type`, a type value whose parameter Julia left open
+(`Type{NTuple{N,Int64}} where N`, `Type{<:Integer}`, `Type` itself): `DataType` alone where Julia's inference
+folds `isa(v, DataType)` to true for a `v` of `t` (Compiler/src/tfuncs.jl:891-893, isa_tfunc: `t` under
+`DataType` and isnotbrokensubtype), which Julia's subtyping answers by the kind of the body's parameter
+(julia/src/subtype.c:1419 subtype, its arm at line 1550: `Type{X}` is under a kind where X is no type
+variable and `typeof(X)` is that kind), as each value `NTuple{k,Int64}` of `Type{NTuple{N,Int64}} where N`
+is a DataType; else every kind (_KINDS), as for `Type{<:Integer}`, a value of which is the Union
+`Union{Int8,Int16}`. The one answer of the class walk (_meet_value!) and of the translator's
+toMostSpecificInterfaceType, which takes the one kind, or of every kind their nearest common superclass,
+the open `Type{T}`.
+
+Julia differs: its inference folds `isa` true for the kind Union the same way, which this does not take,
+since subtyping reads the kind of the body's parameter with its type variables free: `Type{Union{Int64,T}}
+where T` is under `Union`, yet `Int64`, a DataType, is a value of it (T the empty Union), natively. A value
+subtyping counts by type equality (`Vector{S} where S<:Union{}`, a UnionAll, is a value of `Type{Vector{T}}
+where T` as of `Type{Vector{Union{}}}`) is subtype.c:1550's own stated imprecision, which the walk's and the
+translator's `Type{X}` arm (its kind `typeof(X)`) already takes; Julia's inference specializes a call on
+such a value by its own `Type{X}`.
+"""
+@quarantine pin"julia/Compiler/src/typeutils.jl:49 isnotbrokensubtype" "a type value Julia left open is a DataType where Julia's inference folds its isa DataType to true, by subtyping guarded by isnotbrokensubtype as isa_tfunc guards it; any kind otherwise" Core.Compiler.isnotbrokensubtype function open_type_value_kinds(@nospecialize(t::UnionAll))::Tuple{Vararg{DataType}}
+    t <: DataType && Core.Compiler.isnotbrokensubtype(t, DataType) && return (DataType,)
+    return _KINDS
+end
+
 # a value's type met by the walk, by Julia's inferred form
 @quarantine pin"julia/base/runtime_internals.jl:924 isType" "a value's type is Julia's inferred form: a DataType, a Union of them, a Vararg's element, or a type as a value, Julia's isType, whose parameter names the classes the value denotes" Base.isType function _meet_value!(out::Vector{DataType}, seen::Base.IdSet{DataType}, @nospecialize(t), at::String)::Nothing
     t === Union{} && return nothing
@@ -753,7 +780,7 @@ end
     elseif t isa Core.TypeofVararg
         _meet_value!(out, seen, isdefined(t, :T) ? t.T : Any, at)
     elseif t isa UnionAll && t <: Type
-        foreach(k -> _meet_class!(out, seen, k, at), _KINDS)
+        foreach(k -> _meet_class!(out, seen, k, at), open_type_value_kinds(t))
     elseif t isa UnionAll
         # a value of one of the UnionAll's instances, each a class of its own met where the value is made: the
         # class representing them all (unionall_class), as an abstract class's value meets that class

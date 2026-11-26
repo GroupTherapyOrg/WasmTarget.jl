@@ -895,9 +895,11 @@ given (an open instance of one parametric type, `F{A} where B`, dart's generic `
 or a join that is no class (two instances of one parametric type, `F{Any}` and `F{String}`, join to the
 `UnionAll` `F`), is no class either: its instances' nearest common superclass by Julia's `supertype`, the
 chain the class walk numbers (src/julia/classes.jl unionall_class, the walk's one answer); a type as a
-value is its kind (`typeof(X)`), and of a type Julia left open (`Type`, `Type{T}`, a UnionAll under `Type`
-such as `Type{<:Tuple{Int64}}`, whose values the class walk meets as every kind) the open `Type{T}` every
-kind is under, the kinds' nearest common superclass. Julia's types carry no free type variable here, so
+value is its kind (`typeof(X)`); of a UnionAll under `Type` whose every value Julia's inference holds a
+DataType (`Type{NTuple{N,Int64}} where N`), DataType; and of any other type Julia left open (`Type`,
+`Type{T}`, a UnionAll under `Type` such as `Type{<:Tuple{Int64}}`, whose values the class walk meets as
+every kind) the open `Type{T}` every kind is under, the kinds' nearest common superclass (src/julia/classes.jl
+open_type_value_kinds, the walk's one answer). Julia's types carry no free type variable here, so
 dart's walk to a type parameter's bound has nothing to walk.
 """
 @parity "dart2wasm/lib/translator.dart:940 Translator.toMostSpecificInterfaceType" function to_most_specific_interface_type(self::Translator, original_type::Type)::Type
@@ -908,9 +910,14 @@ dart's walk to a type parameter's bound has nothing to walk.
     # a UnionAll not under Type, given or a Union's join, is no class: the nearest common superclass of its
     # instances on Julia's supertype chain (src/julia/classes.jl unionall_class, the walk's one answer)
     cls isa UnionAll && !(cls <: Type) && (cls = unionall_class(cls, at))
-    # a type as a value: its kind, or, of a type Julia left open (`Type`, a UnionAll under Type, `Type{T}`), the
-    # open Type{T} above every kind, as the class walk meets every kind for it (src/julia/classes.jl _meet_value!)
-    ((cls isa UnionAll && cls <: Type) || (cls isa DataType && Base.isType(cls) && cls.parameters[1] isa TypeVar)) && (cls = supertype(DataType))
+    # a type as a value: its kind; of a UnionAll under Type, the kinds its values may be (src/julia/classes.jl
+    # open_type_value_kinds, the class walk's one answer), DataType alone or every kind; and of every kind (`Type{T}`
+    # too), their nearest common superclass, the open Type{T}
+    if cls isa UnionAll && cls <: Type
+        local kinds = open_type_value_kinds(cls)
+        cls = length(kinds) == 1 ? kinds[1] : supertype(DataType)
+    end
+    cls isa DataType && Base.isType(cls) && cls.parameters[1] isa TypeVar && (cls = supertype(DataType))
     cls isa DataType && Base.isType(cls) && !(cls.parameters[1] isa TypeVar) && (cls = typeof(cls.parameters[1]))
     cls isa DataType || reject!(Unquarantined("src/translator.jl toMostSpecificInterfaceType: $original_type, no class but a $(typeof(cls))"), at)
     return Nothing <: original_type && cls !== Any ? Union{Nothing,cls} : cls
