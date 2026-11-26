@@ -81,6 +81,46 @@ end
     return h
 end
 
+# compiler-rt's __extendhfsf2 (compiler-rt/lib/builtins/extendhfsf2.c over fp_extend_impl.inc:44 __extendXfYf2__, SRC_HALF
+# and DST_SINGLE), the routine LLVM's wasm libcall FPEXT_F16_F32 names, which an operand of a soft-promoted half's
+# add, sub, mul or div is extended by (src/intrinsics.jl Val(:half)): a signalling NaN kept signalling, so the f32
+# operation chooses among NaN operands as the half operation does (a signalling one first), the native host's
+# answer, where Julia's half_to_float, quieting every NaN, chooses the first
+@quarantine pin"compiler-rt/lib/builtins/extendhfsf2.c:15 __extendhfsf2" "LLVM's soft-promoted half extends an arithmetic operand by the libcall __extendhfsf2, compiler-rt's routine, which keeps a signalling NaN signalling as the native half operation sees it; a wasm module has no compiler-rt, so its body is ported" Core.Float32 @noinline function extendhfsf2(a::UInt16)::Float32
+    # Various constants whose values follow from the type parameters.
+    local srcInfExp = UInt32(31)
+    local srcExpBias = UInt32(15)
+    local dstInfExp = UInt32(255)
+    local dstExpBias = UInt32(127)
+    # Break a into a sign and representation of the absolute value.
+    local srcSign = UInt32((a & 0x8000) >> 15)
+    local srcExp = UInt32((a & 0x7c00) >> 10)
+    local srcSigFrac = UInt32(a & 0x03ff)
+    local dstExp::UInt32
+    local dstSigFrac::UInt32
+    if srcExp >= 1 && srcExp < srcInfExp
+        # a is a normal number.
+        dstExp = srcExp + (dstExpBias - srcExpBias)
+        dstSigFrac = srcSigFrac << (23 - 10)
+    elseif srcExp == srcInfExp
+        # a is NaN or infinity.
+        dstExp = dstInfExp
+        dstSigFrac = srcSigFrac << (23 - 10)
+    elseif srcSigFrac != 0
+        # a is denormal. Renormalize the significand and clear the leading bit.
+        local scale = (leading_zeros(UInt16(srcSigFrac)) - (1 + 5)) + 1
+        dstExp = UInt32(Int(dstExpBias) - Int(srcExpBias) - scale + 1)
+        dstSigFrac = srcSigFrac << (23 - 10 + scale)
+        dstSigFrac ⊻= UInt32(1) << (32 - 1 - 8)
+    else
+        # a is zero.
+        dstExp = UInt32(0)
+        dstSigFrac = UInt32(0)
+    end
+    return reinterpret(Float32, (srcSign << 31) | (dstExp << (32 - 1 - 8)) | dstSigFrac)
+end
+
+
 # runtime_intrinsics.c:71 basetable and :120 shifttable, float_to_half's tables (julia_float_to_half), indexed by
 # a float's sign and exponent, copied from the pinned file
 @quarantine pin"julia/src/runtime_intrinsics.c:71 basetable" "float_to_half's table of each float exponent's half sign and exponent bits; a wasm module has no libjulia whose runtime_intrinsics.c holds it, so its entries are copied from the pinned file" Core.UInt16 const HALF_BASETABLE = UInt16[

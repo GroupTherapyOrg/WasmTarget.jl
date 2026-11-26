@@ -4489,14 +4489,14 @@ end
 #     (:3078 SoftPromoteHalfRes_UnaryOp): each operand extended, f32's operation (the binary and unary
 #     maps' f32 entries), the result truncated; f32 holds 2 × 11 + 2 bits, so the f32 result rounded
 #     again to half is the half operation's correctly rounded result; add_float, sub_float, mul_float and
-#     div_float, whose operands LLVM extends by compiler-rt's __extendhfsf2 (below), reject, located
+#     div_float extend their operands by compiler-rt's __extendhfsf2 (extend_operand, below), any other by Julia's
 #   eq_float, ne_float, lt_float, le_float (:3381 SoftPromoteHalfOp_SETCC): both extended, f32's compare
 #   fpiseq (julia/src/intrinsics.cpp:1639: fcmp uno of each, and'ed, or'ed with the bits' icmp eq): the
 #     unordered compares on the extensions (SETCC), the bits compared zero-extended
 #   neg_float (:3102 SoftPromoteHalfRes_FNEG): the bits xor 0x8000; abs_float (:3093
 #     SoftPromoteHalfRes_FABS): the bits and 0x7fff; copysign_float (:2819 SoftPromoteHalfRes_FCOPYSIGN):
 #     the first's bits and 0x7fff, or'ed with the second's and 0x8000
-# Any other intrinsic on a Float16 (rem_float, whose f32 FREM is a libcall not ported; fma_float and
+# Any other intrinsic on a Float16 (min_float and max_float, below; rem_float, whose f32 FREM is a libcall not ported; fma_float and
 # muladd_float, whose f16 FMA LLVM widens to f64, :2867 SoftPromoteHalfRes_FMAD, not ported; an
 # integer intrinsic on its bits; a conversion from or to a 128-bit integer) rejects at its statement,
 # located: never an f32 operation on the i32 that holds the bits
@@ -4514,11 +4514,13 @@ end
     local bits(a::NirValue) = (translate_expression(code_gen, a, i32); generate_static_intrinsic(Val(:extended_view), b, H))
     # FP16_TO_FP to f32: __extendhfsf2, Julia's half_to_float, which quiets a NaN as a conversion does
     local extend(a::NirValue) = (bits(a); call(code_gen, nir_runtime_member(t.component, first(libjulia_ports(:julia__gnu_h2f_ieee)), at)))
-    # add_float, sub_float, mul_float, div_float and their fast forms: their operands' extension is compiler-rt's
-    # own __extendhfsf2, which keeps a signalling NaN signalling, so the f32 operation picks among NaN operands as the
-    # native half operation does (measured on the native host: Julia's quieting half_to_float answers 3069 of the
-    # 65536 × 26 sampled additions differently, compiler-rt's none); compiler-rt/lib/builtins/extendhfsf2.c is no
-    # file of the LLVM pin's checkout (dev/fetch_llvm.sh), so the four reject, located, until it is
+    # add_float, sub_float, mul_float, div_float and their fast forms: each operand extended by compiler-rt's own
+    # __extendhfsf2 (src/julia/runtime/rtutils.jl extendhfsf2), the routine LLVM's wasm libcall FPEXT_F16_F32 names,
+    # which keeps a signalling NaN signalling, so the f32 operation picks among NaN operands as the native half
+    # operation does (measured on the native aarch64 host: Julia's quieting half_to_float answers 3069 of 65536 × 26
+    # sampled additions differently, compiler-rt's none); the result truncated by __truncsfhf2, Julia's float_to_half
+    # (compiler-rt's truncsfhf2.c is no file of the LLVM pin's checkout; the two answer alike at every float)
+    local extend_operand(a::NirValue) = (bits(a); call(code_gen, nir_runtime_member(t.component, first(libjulia_ports(:__extendhfsf2)), at)))
     local arithmetic = (I.add_float, I.sub_float, I.mul_float, I.div_float, I.add_float_fast, I.sub_float_fast, I.mul_float_fast, I.div_float_fast)
     # FP_TO_FP16 of the f32 on the stack: __truncsfhf2, Julia's float_to_half; of an f64, first rounded to an f32
     # inexact-to-odd (TargetLowering.cpp:13491 TargetLowering::expandRoundInexactToOdd, LLVM's own two-step narrowing:
@@ -4627,9 +4629,9 @@ end
         # with a NaN differ), so the two reject, located; the f32 and f64 maps. own entries answer the same canonical NaN
         (f === I.min_float || f === I.max_float || f === I.min_float_fast || f === I.max_float_fast) &&
             reject!(Unquarantined("src/intrinsics.jl generateStaticIntrinsic: Julia's $f on a Float16, whose f32 operation wasm answers with the canonical NaN where Julia's native propagates an operand's payload"), at)
-        f in arithmetic && reject!(Unquarantined("src/intrinsics.jl generateStaticIntrinsic: Julia's $f on a Float16, whose operands LLVM extends by compiler-rt's __extendhfsf2 (a signalling NaN kept signalling), not ported: compiler-rt/lib/builtins/extendhfsf2.c is no file of the LLVM pin's checkout"), at)
-        extend(args[1])
-        extend(args[2])
+        local operand = f in arithmetic ? extend_operand : extend
+        operand(args[1])
+        operand(args[2])
         code(code_gen)
         Intrinsifier_is_comparison(f) && return i32
         truncate(f32)

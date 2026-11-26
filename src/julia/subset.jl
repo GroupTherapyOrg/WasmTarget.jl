@@ -174,6 +174,9 @@ jl_f_isdefinedglobal) to its port jl_f_isdefinedglobal, each reading the module 
     # :292 julia__gnu_f2h_ieee), the libcalls a soft-promoted half's conversions make (half_ports)
     name === :julia__gnu_h2f_ieee && return (julia_half_to_float,)
     name === :julia__gnu_f2h_ieee && return (julia_float_to_half,)
+    # compiler-rt's own __extendhfsf2 (compiler-rt/lib/builtins/extendhfsf2.c), an arithmetic operand's extension, which
+    # keeps a signalling NaN signalling
+    name === :__extendhfsf2 && return (extendhfsf2,)
     return ()
 end
 # the table's entries for builtins, each keyed by the builtin itself (libjulia_ports' docstring); a call naming one by
@@ -222,10 +225,10 @@ end
 end
 
 # The routines a soft-promoted half's lowering calls (src/intrinsics.jl Val(:half)): Julia's half_to_float and
-# float_to_half (src/julia/runtime/runtime_intrinsics.jl), the libcalls __extendhfsf2 and __truncsfhf2 LLVM's wasm
+# float_to_half and compiler-rt's __extendhfsf2 (src/julia/runtime/runtime_intrinsics.jl), the libcalls LLVM's wasm
 # target makes, their entries of the one table (libjulia_ports), linked where a statement references them as a static link pulls an archive member (a function: the
 # ports load after this file)
-@quarantine pin"julia/src/ccall.cpp:1419 emit_ccall" "a WasmTarget module holds a runtime port where a statement of its program reaches it, as Julia's codegen calls its runtime's function where it emits the call; a soft-promoted half's libcalls are reached by an intrinsic on a Float16" Core.Function half_ports()::Vector{Function} = Function[p for k in (:julia__gnu_h2f_ieee, :julia__gnu_f2h_ieee) for p in libjulia_ports(k)]
+@quarantine pin"julia/src/ccall.cpp:1419 emit_ccall" "a WasmTarget module holds a runtime port where a statement of its program reaches it, as Julia's codegen calls its runtime's function where it emits the call; a soft-promoted half's libcalls are reached by an intrinsic on a Float16" Core.Function half_ports()::Vector{Function} = Function[p for k in (:julia__gnu_h2f_ieee, :julia__gnu_f2h_ieee, :__extendhfsf2) for p in libjulia_ports(k)]
 
 # whether a statement of `x` is an intrinsic call with a Float16 operand or result, read from Julia's inferred types:
 # an SSA value's ssavaluetypes, an argument's slottypes, a literal's own type

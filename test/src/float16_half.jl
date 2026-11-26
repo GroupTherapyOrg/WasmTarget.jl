@@ -7,7 +7,7 @@
 # Float64 (ties, one ulp either side, the double whose float rounding lands on a tie, subnormals, overflow, NaN
 # payloads); the comparisons, rounding and sign operations over every half against a set of
 # operands; the integer conversions both ways; a Float16 in a Vector, a struct field, an Any slot and a dynamic
-# call. An intrinsic the port leaves out (rem_float; add_float and its kin, whose operand extension is compiler-rt's; min_float and max_float)
+# call. An intrinsic the port leaves out (rem_float; min_float and max_float)
 # rejects at its statement, located.
 module Float16HalfTest
 using Test, WasmTarget
@@ -160,7 +160,6 @@ end
 
 rem_half(x::Int64) = Core.Intrinsics.rem_float(half(x), half(x + 1))
 no_half(x::Int64) = x * 3 + 1
-add_half(x::Int64) = Float64(half(x) + half(x + 1))
 min_half(x::Int64) = Float64(Core.Intrinsics.min_float(half(x), half(x + 1)))
 end
 
@@ -221,9 +220,6 @@ end
 @testset "an intrinsic on a Float16 the port leaves out rejects at its statement, located" begin
     local e = try; W.compile(Cases.rem_half, (Int64,)); nothing; catch err; err isa W.RejectionError ? err : rethrow(); end
     @test e !== nothing && occursin("rem_float", sprint(show, e.rejection))
-    # an add's operands are extended by compiler-rt's __extendhfsf2, not ported (no file of the LLVM pin's checkout)
-    local a = try; W.compile(Cases.add_half, (Int64,)); nothing; catch err; err isa W.RejectionError ? err : rethrow(); end
-    @test a !== nothing && a.rejection isa W.Unquarantined && occursin("add_float on a Float16, whose operands LLVM extends by compiler-rt's __extendhfsf2", a.rejection.row)
     # min_float's f32 operation answers wasm's canonical NaN where native propagates a payload
     local m = try; W.compile(Cases.min_half, (Int64,)); nothing; catch err; err isa W.RejectionError ? err : rethrow(); end
     @test m !== nothing && m.rejection isa W.Unquarantined && occursin("min_float on a Float16", m.rejection.row)
