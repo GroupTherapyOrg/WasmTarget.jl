@@ -404,7 +404,7 @@ class of the closed world has no id, and it rejects, located.
     WasmBuilder.i32_const(b, encoded_nullability(type_))
     WasmBuilder.i32_const(b, class_id(info))
     Base.has_free_typevars(type_) &&
-        reject!(Unquarantined("src/types.jl _makeInterfaceType: the parameters of $type_, whose free type variables an unspecialized method leaves to run time"), "Types._makeInterfaceType")
+        reject!(Unquarantined("src/types.jl _makeInterfaceType: the parameters of $type_, whose free type variables only run time binds (dart's TypeParameterType, the non-constant arm of types.dart:121 isTypeConstant, not ported)"), "Types._makeInterfaceType")
     instantiate_constant(self.translator.constants[], b, NirConst(Core.Const(type_.parameters)), translate_type(self.translator, Core.SimpleVector))
     return nothing
 end
