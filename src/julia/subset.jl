@@ -225,7 +225,7 @@ end
             end
         end
         # an intrinsic on a Float16, an operand's or its result's: the half routines its soft-promoted lowering calls
-        _half_intrinsic(x) && foreach(p -> p in out || push!(out, p), half_ports())
+        _half_intrinsic(x, world) && foreach(p -> p in out || push!(out, p), half_ports())
     end
     return out
 end
@@ -238,7 +238,7 @@ end
 
 # whether a statement of `x` is an intrinsic call with a Float16 operand or result, read from Julia's inferred types:
 # an SSA value's ssavaluetypes, an argument's slottypes, a literal's own type
-@quarantine pin"julia/src/ccall.cpp:1419 emit_ccall" "a soft-promoted half's libcall is reached where Julia's inferred code holds an intrinsic on a Float16, its types the CodeInfo's" Core.CodeInfo function _half_intrinsic(x::Core.CodeInfo)::Bool
+@quarantine pin"julia/src/ccall.cpp:1419 emit_ccall" "a soft-promoted half's libcall is reached where Julia's inferred code holds an intrinsic on a Float16, its types the CodeInfo's" Core.CodeInfo function _half_intrinsic(x::Core.CodeInfo, world::UInt)::Bool
     local types = x.ssavaluetypes
     types isa Vector{Any} || return false
     local slots = x.slottypes isa Vector{Any} ? x.slottypes : Any[]
@@ -248,7 +248,12 @@ end
     for (i, st) in enumerate(x.code)
         Meta.isexpr(st, :call) || continue
         local f = st.args[1]
-        f isa GlobalRef && isdefined(f.mod, f.name) && isconst(f.mod, f.name) && (f = getglobal(f.mod, f.name))
+        # a GlobalRef callee is the value its const binding holds at the program's world, read by _binding_at, the one
+        # reader of a binding's facts (src/julia/nir.jl)
+        if f isa GlobalRef
+            local fb = _binding_at(world, f)
+            fb.defined && fb.constant && (f = fb.value)
+        end
         f isa Core.IntrinsicFunction || continue
         (half(types[i]) || any(a -> half(operand_type(a)), st.args[2:end])) && return true
     end
