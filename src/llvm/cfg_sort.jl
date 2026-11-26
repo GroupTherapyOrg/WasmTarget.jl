@@ -69,6 +69,7 @@ innermost active region's header (a loop's, `mli`, or an exception's, `wei`) doe
 waits until the region's last block is placed. Then checks what LLVM asserts of the result: a
 block's predecessors are above it but a loop header's back edges, and every region's blocks lie
 within its header and bottom, regions nested.
+formal(dev/formal/CFGStackify.tla) EveryBlockOnce, Topological, LoopsContiguous: the layout a topological order of the CFG without its back edges, each loop's blocks contiguous, every block placed once
 """
 @parity "llvm/lib/Target/WebAssembly/WebAssemblyCFGSort.cpp:183 sortBlocks" function sort_blocks(mf::MachineFunction, mli::LoopInfoBase, wei::WebAssemblyExceptionInfo)::Nothing
     local mdt = mf.domtree

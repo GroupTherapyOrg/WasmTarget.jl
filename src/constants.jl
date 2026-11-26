@@ -793,6 +793,7 @@ end
     return info
 end
 
+# formal(dev/formal/Constants.tla) SharesOnlyEgal, NoFabrication: one info per === constant, none made for a value no field holds
 @parity "dart2wasm/lib/constants.dart:820 ConstantCreator.createConstant" function create_constant(self::ConstantCreator, constant::Union{NirConst,DummyValueConstant}, child_constants::Vector{ConstantInfo}, type_::WasmBuilder.IR.RefType,
         generator::Function; can_be_eager::Bool, force_lazy_constant::Union{Function,Nothing} = nothing)::ConstantInfo
     type_.nullable && reject!(Internal("dart2wasm/lib/constants.dart:828 ConstantCreator.createConstant: the nullable type $type_"), "ConstantCreator.createConstant")
@@ -1512,6 +1513,7 @@ end
 """
 If `assigned_module` is not `nothing` assigns all undefined constants to that module. Otherwise takes
 into account the uses of a constant to determine where to place it.
+formal(dev/formal/Constants.tla) ChildrenFirst, CyclesReject: each constant defined after the constants it holds, a cycle rejected
 """
 @parity "dart2wasm/lib/constants.dart:1978 _ConstantAccessor._defineConstantInModuleRecursive" function _define_constant_in_module_recursive(self::_ConstantAccessor, assigned_module::Union{Nothing,WasmBuilder.ModuleBuilder}, info::ConstantInfo)::ConstantDefinition
     local at = "_ConstantAccessor._defineConstantInModuleRecursive"
@@ -1549,6 +1551,7 @@ into account the uses of a constant to determine where to place it.
     return _define_constant_in_module(self, assigned_module, deferred_uses, info)
 end
 
+# formal(dev/formal/Constants.tla) ChildrenFirst, EagerChildrenEager: a constant's children defined first, an eager constant's children eager
 @parity "dart2wasm/lib/constants.dart:2016 _ConstantAccessor._defineConstantInModule" function _define_constant_in_module(self::_ConstantAccessor, target_module::Union{Nothing,WasmBuilder.ModuleBuilder}, deferred_uses::Union{Nothing,LinkedHashSet{WasmBuilder.ModuleBuilder}}, info::ConstantInfo)::ConstantDefinition
     local at = "_ConstantAccessor._defineConstantInModule"
     local translator = self.translator

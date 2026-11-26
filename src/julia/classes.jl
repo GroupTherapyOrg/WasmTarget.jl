@@ -517,6 +517,8 @@ formal(dev/formal/TypeParamClasses.tla): where a type value is held, every liste
     # Symbol; a tuple of them), each of whose classes the type value's constant holds an instance of; a
     # Vararg (the abstract Tuple's parameter) is of no class, its type value unmade (type_value_unmade); and
     # each class it brings is passed over in turn, to the fixpoint
+    # formal(dev/formal/TypeParamValues.tla) TypeValuesMade, NoVarargClass: where a type value is held, each listed class's
+    # parameter values have their classes listed, so its type value is made; a Vararg parameter, of no class, never met
     local held = DataType in seen
     local k = 0
     while k < length(out)
@@ -639,6 +641,7 @@ end
 # jl_f_tuple would find or make at run time (julia/src/builtins.c:946), which src/intrinsics.jl to_typeof
 # raises for (formal(dev/formal/TupleRecordSplat.tla) TypeofAgrees); the array class's arity only run
 # time knows, so no type of its pins one
+# formal(dev/formal/TupleRecordTypeof.tla) TypeofAgrees, PinnedAnswers: the tuple type the operand pins at a record's arity, Julia's typeof of its value
 @quarantine pin"julia/src/builtins.c:946 jl_f_tuple" "julia/src/builtins.c:946 jl_f_tuple: a tuple's type is the tuple type of its elements' types; where Julia's inferred type of the value holds one tuple type of its arity, that leaf type is every such tuple's" Base.typeintersect function record_typeof(@nospecialize(T), @nospecialize(c))::Union{DataType,Nothing}
     return @exhaustive something(tuple_record_arity(c))::RecordArity begin
         (f::FixedArity) => (local shape = typeintersect(T, NTuple{f.n,Any}); shape isa DataType && isconcretetype(shape) ? shape : nothing)

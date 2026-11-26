@@ -714,6 +714,7 @@ end
 
 # APFloat.cpp:1522 IEEEFloat::roundAwayFromZero: whether truncating at bit BIT with the lost fraction rounds
 # away from zero under the rounding mode; its callers never pass lfExactlyZero
+# formal(dev/formal/APFloatRound.tla) RoundsCorrectly: the rounding direction of the lost fraction, as APFloat decides it
 @quarantine pin"precedent(llvm: llvm/lib/Support/APFloat.cpp:1522 IEEEFloat::roundAwayFromZero)" "whether a truncation rounds away from zero, as APFloat's roundAwayFromZero decides it" Base.:(==) function apfloat_roundAwayFromZero(f::APFloatIEEE, rounding_mode::Int, lost_fraction::Int, bit::UInt32)::Bool
     lost_fraction != APF_lostFraction.lfExactlyZero || throw(ErrorException("WasmTarget: APFloat roundAwayFromZero (llvm/lib/Support/APFloat.cpp): an exact fraction"))
     if rounding_mode == APF_roundingMode.rmNearestTiesToAway
@@ -736,6 +737,7 @@ end
 # APFloat.cpp:1560 IEEEFloat::normalize: the significand's MSB placed at the precision's integer bit, the
 # exponent adjusted, a denormal's MSB forced by minExponent, overflow handled, and the number rounded by the
 # lost fraction, an increment that carries renormalized
+# formal(dev/formal/APFloatRound.tla) Canonical, NormalizeAsserts, RoundsCorrectly: the significand normalized and rounded, its exponent canonical
 @quarantine pin"precedent(llvm: llvm/lib/Support/APFloat.cpp:1560 IEEEFloat::normalize)" "a float normalized and rounded, as APFloat's normalize rounds it" Base.:- function apfloat_normalize!(f::APFloatIEEE, rounding_mode::Int, lost_fraction::Int)::Int
     f.category == APF_fltCategory.fcNormal || return APF_opStatus.opOK
     local precision = f.semantics.precision

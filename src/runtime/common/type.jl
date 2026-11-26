@@ -227,6 +227,7 @@ is.
 """
 Whether `o` is of the run-time type `t`: null answers the type's nullability, any other value the
 type's `_checkInstance`.
+formal(dev/formal/InstanceCheck.tla) CheckIsJuliaIsa: the run-time instance check answers Julia's isa
 """
 @parity "sdk/lib/_internal/wasm/common/type.dart:1484 _isSubtype" function _is_subtype(@nospecialize(o::Any), t::Type)::Bool
     o === nothing && return _Type_is_declared_nullable(t)

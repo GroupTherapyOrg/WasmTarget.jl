@@ -33,7 +33,10 @@ end
 
 """    update_scope_tops(pass, mf, begin_, end_) -> Nothing
 
-Records that a scope from block `begin_` ends at block `end_`, keeping the farthest-spanning."""
+Records that a scope from block `begin_` ends at block `end_`, keeping the farthest-spanning.
+
+formal(dev/formal/CFGStackify.tla) WellNested: the scopes recorded so markers placed later nest inside them
+"""
 @parity "llvm/lib/Target/WebAssembly/WebAssemblyCFGStackify.cpp:67 WebAssemblyCFGStackify::updateScopeTops" function update_scope_tops(pass::WebAssemblyCFGStackify, mf::MachineFunction, begin_::Int, end_::Int)::Nothing
     local begin_no = mf.blocks[begin_].number
     local end_no = mf.blocks[end_].number
@@ -182,6 +185,7 @@ A BLOCK for the branches to `mbb` from above, when one branches to it explicitly
 common dominator of its forward predecessors, walked out to the nearest scope not more deeply
 nested, before the markers of scopes it encloses and the terminators; its END_BLOCK at the start of
 `mbb`, after the END_LOOPs of loops beginning inside it.
+formal(dev/formal/CFGStackify.tla) WellNested, BranchTargetsEnclosingLabel: a BLOCK opened where every forward branch to its block sees it enclosing
 """
 @parity "llvm/lib/Target/WebAssembly/WebAssemblyCFGStackify.cpp:283 WebAssemblyCFGStackify::placeBlockMarker" function place_block_marker(pass::WebAssemblyCFGStackify, mf::MachineFunction, mbb::Int)::Nothing
     mf.blocks[mbb].ehpad && reject!(Internal("src/llvm/cfg_stackify.jl place_block_marker: an EH pad"), "placeBlockMarker")
@@ -264,6 +268,7 @@ end
 
 A LOOP at `mbb` when it heads a loop: after the END_LOOPs of loops ending there; its END_LOOP at the
 start of the block after the loop's bottom (the appendix block when the bottom is the last).
+formal(dev/formal/CFGStackify.tla) WellNested, LoopsContiguous: a LOOP over exactly its loop's contiguous blocks
 """
 @parity "llvm/lib/Target/WebAssembly/WebAssemblyCFGStackify.cpp:434 WebAssemblyCFGStackify::placeLoopMarker" function place_loop_marker(pass::WebAssemblyCFGStackify, mf::MachineFunction, mli::LoopInfoBase, wei::WebAssemblyExceptionInfo, mbb::Int)::Nothing
     local sri = SortRegionInfo(mli, wei)
@@ -440,6 +445,7 @@ end
 An UNREACHABLE after each END_TRY_TABLE, in a block of its own split off before the END_TRY_TABLE's:
 the catch destination BLOCK returns the caught value, which its body, ending with the try_table, does
 not leave, so wasm checks the body against a value it never has unless the end is unreachable.
+formal(dev/formal/CFGStackifyEH.tla) WellNested, PathsPreserved: the unreachable after a try_table changes no path
 """
 @parity "llvm/lib/Target/WebAssembly/WebAssemblyCFGStackify.cpp:2487 addUnreachableAfterTryTables" function add_unreachable_after_try_tables(mf::MachineFunction)::Nothing
     local end_try_tables = MachineInstr[mi for mbb in mf.layout for mi in mf.blocks[mbb].instrs if mi.opcode == END_TRY_TABLE]
@@ -471,6 +477,7 @@ THROW_REF, which rethrows it. For the caller the BLOCK opens the function and th
 caller trampoline, last; for an EH pad the BLOCK follows the pad's TRY_TABLE and the trampoline goes
 before the block holding its END_TRY_TABLE, so the rethrow lands in that try_table's catch. An
 UNREACHABLE ends the block before the trampoline, whose fallthrough has no exnref.
+formal(dev/formal/CFGStackifyEH.tla) UnwindEdgesExact, UnwindPreserved: the trampoline carries an unwind edge to the pad it names, and only it
 """
 @parity "llvm/lib/Target/WebAssembly/WebAssemblyCFGStackify.cpp:1312 WebAssemblyCFGStackify::getTrampolineBlock" function get_trampoline_block(pass::WebAssemblyCFGStackify, mf::MachineFunction, unwind_dest::Int)::Int
     # We need one trampoline BB per unwind destination, even though there are multiple try_tables
@@ -599,6 +606,7 @@ end
 
 An END_LOOP before the END_TRY_TABLE in its block moves to a block of its own before it, so a branch
 to the try_table's end does not land inside the loop.
+formal(dev/formal/CFGStackifyEH.tla) WellNested, PathsPreserved: the split keeps the markers nested and every path
 """
 @parity "llvm/lib/Target/WebAssembly/WebAssemblyCFGStackify.cpp:1556 splitEndLoopBB" function split_end_loop_bb(mf::MachineFunction, end_try_table_bb::Int)::Nothing
     local instrs = mf.blocks[end_try_table_bb].instrs
@@ -736,6 +744,7 @@ than its own unwind destination gets a nested try_table around its try_table. A 
 every exception, a JS one too (dart's guardCanMatchJSException for a guard matching every object),
 so each CATCH is LLVM's catch-all, which passes no exception on: the walk finds no mismatch, and the
 arms for a catch that passes exceptions on have no Julia counterpart. Whether there were any.
+formal(dev/formal/CFGStackifyEH.tla) CatchDepthCorrect, UnwindPreserved: an exception caught astray is sent on to the pad Julia's handler names
 """
 @parity "llvm/lib/Target/WebAssembly/WebAssemblyCFGStackify.cpp:2076 WebAssemblyCFGStackify::fixCatchUnwindMismatches" function fix_catch_unwind_mismatches(pass::WebAssemblyCFGStackify, mf::MachineFunction)::Bool
     local eh_pad_stack = Int[]
@@ -780,6 +789,7 @@ end
 Every LOOP first, then, in layout order, a TRY_TABLE for each EH pad and a BLOCK for each block
 branched to from above; with EH pads, an UNREACHABLE after each END_TRY_TABLE, the unwind mismatches
 fixed, and the scope tops recalculated over the blocks those made.
+formal(dev/formal/CFGStackify.tla) WellNested, DepthCorrect, PathsPreserved: the markers well nested, each branch's depth naming its label, every path of the CFG kept
 """
 @parity "llvm/lib/Target/WebAssembly/WebAssemblyCFGStackify.cpp:2509 WebAssemblyCFGStackify::placeMarkers" function place_markers(pass::WebAssemblyCFGStackify, mf::MachineFunction, mli::LoopInfoBase, wei::WebAssemblyExceptionInfo)::Nothing
     # one more than the blocks, for the appendix block a loop may add
@@ -813,7 +823,10 @@ end
 
 """    get_branch_depth(stack, mbb) -> Int
 
-The depth of `mbb`'s label: the scopes counted from the innermost until the one targeting `mbb`."""
+The depth of `mbb`'s label: the scopes counted from the innermost until the one targeting `mbb`.
+
+formal(dev/formal/CFGStackify.tla) DepthCorrect: a branch's depth names the label of its destination
+"""
 @parity "llvm/lib/Target/WebAssembly/WebAssemblyCFGStackify.cpp:2551 WebAssemblyCFGStackify::getBranchDepth" function get_branch_depth(stack::Vector{Tuple{Int,MachineInstr}}, mbb::Int)::Int
     local depth = 0
     for x in Iterators.reverse(stack)
@@ -830,6 +843,7 @@ end
 Each branch's target block becomes its depth, walking the function backward with the stack of the
 scopes open there: an END_BLOCK or END_TRY_TABLE pushes its block, an END_LOOP its loop's header, a
 BLOCK, LOOP or TRY_TABLE pops, a TRY_TABLE's catch destination rewritten as it pops.
+formal(dev/formal/CFGStackify.tla) DepthCorrect, BranchTargetsEnclosingLabel: each branch rewritten to the depth of its enclosing label
 """
 @parity "llvm/lib/Target/WebAssembly/WebAssemblyCFGStackify.cpp:2615 WebAssemblyCFGStackify::rewriteDepthImmediates" function rewrite_depth_immediates(pass::WebAssemblyCFGStackify, mf::MachineFunction)::Nothing
     local stack = Tuple{Int,MachineInstr}[]

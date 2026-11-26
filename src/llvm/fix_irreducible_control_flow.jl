@@ -66,6 +66,7 @@ end
 
 The nodes and their region successors; then, SCC by SCC (Tarjan's, as LLVM's scc_iterator), each
 node's SCC index, and for an SCC of two or more blocks or a self loop its entries.
+formal(dev/formal/FixIrreducible.tla) Reducible, Terminates: the reachability the region's loops are read from, to a fixpoint
 """
 @parity "llvm/lib/Target/WebAssembly/WebAssemblyFixIrreducibleControlFlow.cpp:163 ReachabilityGraph::calculate" function calculate(g::ReachabilityGraph, mf::MachineFunction)::Nothing
     for mbb in g.blocks
@@ -124,6 +125,7 @@ end
 Fixes the region `blocks` with the one entry `entry`: while an SCC has two or more entries, makes
 it single-entry and analyzes again; then recurses into each loop, the region of its SCC entered at
 its entry. Whether it changed the function.
+formal(dev/formal/FixIrreducible.tla) Reducible, PathsPreserved, Terminates: every loop of two or more entries made single-entry, the paths kept, the walk ending
 """
 @parity "llvm/lib/Target/WebAssembly/WebAssemblyFixIrreducibleControlFlow.cpp:264 WebAssemblyFixIrreducibleControlFlow::processRegion" function process_region(pass::WebAssemblyFixIrreducibleControlFlow, mf::MachineFunction, entry::Int, blocks::Set{Int})::Bool
     local changed = false
@@ -163,6 +165,7 @@ inside the loop and one for those outside (CONST_I32 of the entry's index into t
 the dispatch), placed before the entry when its layout predecessor uses it, else at the end; each
 predecessor's branches and successors to an entry go to its routing block. The new blocks join
 `blocks`.
+formal(dev/formal/FixIrreducible.tla) Reducible, PathsPreserved: one dispatch block entering the loop, every former entry reached through it
 """
 @parity "llvm/lib/Target/WebAssembly/WebAssemblyFixIrreducibleControlFlow.cpp:352 WebAssemblyFixIrreducibleControlFlow::makeSingleEntryLoop" function make_single_entry_loop(pass::WebAssemblyFixIrreducibleControlFlow, mf::MachineFunction, entries::Set{Int}, blocks::Set{Int}, graph::ReachabilityGraph)::Nothing
     length(entries) >= 2 || reject!(Internal("src/llvm/fix_irreducible_control_flow.jl make_single_entry_loop: fewer than two entries"), "makeSingleEntryLoop")

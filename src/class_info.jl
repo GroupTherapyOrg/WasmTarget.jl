@@ -593,6 +593,7 @@ end
     ClassIdNumbering(Val(:_), translator, _subclasses, _implementors, _concrete_subclass_id_range, _masqueraded, dfs_order,
                      class_ids, max_concrete_class_id, max_class_id)
 
+# formal(dev/formal/ClassIdNumbering.tla) RangeIsa: a class's implementors, transitively, whose ids its ranges hold
 @parity "dart2wasm/lib/class_info.dart:805 ClassIdNumbering._getTransitiveImplementors" function _get_transitive_implementors(self::ClassIdNumbering, klass::DataType)::Base.IdSet{DataType}
     local cached = get(self._transitive_implementors, klass, nothing)
     cached === nothing || return cached
@@ -633,6 +634,7 @@ holds the concrete classes Julia puts under it (`c <: klass`), each its own rang
 `klass` is always a class of its hierarchy; an open tuple type (`Tuple{String,Vararg{String}}`), a
 Union of tuple types among them, holds the record classes of the arities it admits (src/julia/classes.jl
 TupleRecord), its values' classes.
+formal(dev/formal/ClassIdNumbering.tla) ConcreteDense, RangeIsa: a class's ranges exactly its concrete subtypes' dense ids
 """
 @parity "dart2wasm/lib/class_info.dart:831 ClassIdNumbering.getConcreteClassIdRange" function get_concrete_class_id_range(self::ClassIdNumbering, klass::Type)::Vector{Range}
     # a singleton type Type{X}: the classes of its one member, X's kind (jl_isa's Type{T} arm)
@@ -805,7 +807,10 @@ end
 # dart's toString; Julia's show writes to the stream it is given
 @parity "dart2wasm/lib/class_info.dart:1089 Range.toString" Base.show(io::IO, self::Range)::Nothing = print(io, is_empty(self) ? "[]" : "[$(self.start), $(self.end_)]")
 
-"""Merge the ranges of `self` in place: sorted by start, each overlapping or adjacent run one range."""
+"""Merge the ranges of `self` in place: sorted by start, each overlapping or adjacent run one range.
+
+formal(dev/formal/ClassIdNumbering.tla) Normalized: the ranges sorted, adjacent ones merged
+"""
 @parity "dart2wasm/lib/class_info.dart:1093 RangeListExtention.normalize" function normalize(self::Vector{Range})::Nothing
     isempty(self) && return nothing
     # Ensure we sort ranges by start of the range.
