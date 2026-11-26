@@ -579,7 +579,7 @@ id and the value, no identity hash: dart's box, `i32.const classId`, then the va
     # the value's bits as the wasm instruction's operand: a 64-bit value reinterpreted as Int64, a
     # 32-bit one (Char's bits among them) as Int32, an 8- or 16-bit one by its value
     local bits = sizeof(v) == 8 ? reinterpret(Int64, v) : sizeof(v) == 4 ? Int64(reinterpret(Int32, v)) : Int64(v)
-    local num_type = WasmBuilder.unpacked(translator.builtin_types[][typeof(v)])
+    local num_type = translate_type(translator, typeof(v))
     if self.expected_type isa WasmBuilder.IR.RefType
         local module_map = get!(() -> LinkedHashMap{WasmBuilder.ModuleBuilder,WasmBuilder.IR.Global}(), self.constants.value_type_constants, NirConst(Core.Const(v)))
         local per_module_global = get(module_map, b.module_builder, nothing)
@@ -637,7 +637,7 @@ each Julia float type is its own class, its box the class id and the value as da
         return per_module_global.type.type
     end
     push(b)
-    return v isa Float32 ? WasmBuilder.IR.NumType_f32 : WasmBuilder.IR.NumType_f64
+    return translate_type(translator, typeof(v))
 end
 
 """
@@ -668,7 +668,7 @@ rule keeps) is rejected, located.
     local v = constant.c.val
     local cls = typeof(v)
     register_constant_class(translator, cls) || return default_constant(self, constant)
-    local num_type = WasmBuilder.unpacked(primitive_value_type(translator, cls))
+    local num_type = translate_type(translator, cls)
     local width = 8 * WasmBuilder.byte_size(num_type)
     # the constant's bits, Julia's APInt of its 8 * jl_datatype_size bits
     local nbits = 8 * sizeof(v)
