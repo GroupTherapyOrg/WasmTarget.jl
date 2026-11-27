@@ -5800,10 +5800,210 @@ kind = "behavior"
 what = "instance creation without new or const"
 cases = []
 
-["tests/language/implicit_downcast_during/"]
-kind = "behavior"
-what = "implicit downcasts in assignments, calls and returns"
-cases = []
+["tests/language/implicit_downcast_during/assert_initializer_test.dart"]
+kind = "not_portable"
+what = "a static error test of dart implicit downcasts: assert initializer test"
+reason = "static error test: each implicit downcast from dynamic or a supertype is a compile-time diagnostic (an [analyzer] or [cfe] mark), checked by dart before any run"
+
+["tests/language/implicit_downcast_during/assert_statement_test.dart"]
+kind = "not_portable"
+what = "a static error test of dart implicit downcasts: assert statement test"
+reason = "static error test: each implicit downcast from dynamic or a supertype is a compile-time diagnostic (an [analyzer] or [cfe] mark), checked by dart before any run"
+
+["tests/language/implicit_downcast_during/assignment_test.dart"]
+kind = "not_portable"
+what = "a static error test of dart implicit downcasts: assignment test"
+reason = "static error test: each implicit downcast from dynamic or a supertype is a compile-time diagnostic (an [analyzer] or [cfe] mark), checked by dart before any run"
+
+["tests/language/implicit_downcast_during/combiner_test.dart"]
+kind = "not_portable"
+what = "a static error test of dart implicit downcasts: combiner test"
+reason = "static error test: each implicit downcast from dynamic or a supertype is a compile-time diagnostic (an [analyzer] or [cfe] mark), checked by dart before any run"
+
+["tests/language/implicit_downcast_during/compound_assignment_test.dart"]
+kind = "not_portable"
+what = "a static error test of dart implicit downcasts: compound assignment test"
+reason = "static error test: each implicit downcast from dynamic or a supertype is a compile-time diagnostic (an [analyzer] or [cfe] mark), checked by dart before any run"
+
+["tests/language/implicit_downcast_during/conditional_expression_test.dart"]
+kind = "not_portable"
+what = "a static error test of dart implicit downcasts: conditional expression test"
+reason = "static error test: each implicit downcast from dynamic or a supertype is a compile-time diagnostic (an [analyzer] or [cfe] mark), checked by dart before any run"
+
+["tests/language/implicit_downcast_during/constructor_initializer_test.dart"]
+kind = "not_portable"
+what = "a static error test of dart implicit downcasts: constructor initializer test"
+reason = "static error test: each implicit downcast from dynamic or a supertype is a compile-time diagnostic (an [analyzer] or [cfe] mark), checked by dart before any run"
+
+["tests/language/implicit_downcast_during/constructor_invocation_test.dart"]
+kind = "not_portable"
+what = "a static error test of dart implicit downcasts: constructor invocation test"
+reason = "static error test: each implicit downcast from dynamic or a supertype is a compile-time diagnostic (an [analyzer] or [cfe] mark), checked by dart before any run"
+
+["tests/language/implicit_downcast_during/do_test.dart"]
+kind = "not_portable"
+what = "a static error test of dart implicit downcasts: do test"
+reason = "static error test: each implicit downcast from dynamic or a supertype is a compile-time diagnostic (an [analyzer] or [cfe] mark), checked by dart before any run"
+
+["tests/language/implicit_downcast_during/factory_constructor_invocation_test.dart"]
+kind = "not_portable"
+what = "a static error test of dart implicit downcasts: factory constructor invocation test"
+reason = "static error test: each implicit downcast from dynamic or a supertype is a compile-time diagnostic (an [analyzer] or [cfe] mark), checked by dart before any run"
+
+["tests/language/implicit_downcast_during/field_declaration_test.dart"]
+kind = "not_portable"
+what = "a static error test of dart implicit downcasts: field declaration test"
+reason = "static error test: each implicit downcast from dynamic or a supertype is a compile-time diagnostic (an [analyzer] or [cfe] mark), checked by dart before any run"
+
+["tests/language/implicit_downcast_during/for_condition_test.dart"]
+kind = "not_portable"
+what = "a static error test of dart implicit downcasts: for condition test"
+reason = "static error test: each implicit downcast from dynamic or a supertype is a compile-time diagnostic (an [analyzer] or [cfe] mark), checked by dart before any run"
+
+["tests/language/implicit_downcast_during/for_in_element_test.dart"]
+kind = "not_portable"
+what = "a static error test of dart implicit downcasts: for in element test"
+reason = "static error test: each implicit downcast from dynamic or a supertype is a compile-time diagnostic (an [analyzer] or [cfe] mark), checked by dart before any run"
+
+["tests/language/implicit_downcast_during/for_in_iterable_test.dart"]
+kind = "not_portable"
+what = "a static error test of dart implicit downcasts: for in iterable test"
+reason = "static error test: each implicit downcast from dynamic or a supertype is a compile-time diagnostic (an [analyzer] or [cfe] mark), checked by dart before any run"
+
+["tests/language/implicit_downcast_during/for_initializer_expression_test.dart"]
+kind = "not_portable"
+what = "a static error test of dart implicit downcasts: for initializer expression test"
+reason = "static error test: each implicit downcast from dynamic or a supertype is a compile-time diagnostic (an [analyzer] or [cfe] mark), checked by dart before any run"
+
+["tests/language/implicit_downcast_during/for_initializer_var_test.dart"]
+kind = "not_portable"
+what = "a static error test of dart implicit downcasts: for initializer var test"
+reason = "static error test: each implicit downcast from dynamic or a supertype is a compile-time diagnostic (an [analyzer] or [cfe] mark), checked by dart before any run"
+
+["tests/language/implicit_downcast_during/function_literal_arrow_test.dart"]
+kind = "not_portable"
+what = "a static error test of dart implicit downcasts: function literal arrow test"
+reason = "static error test: each implicit downcast from dynamic or a supertype is a compile-time diagnostic (an [analyzer] or [cfe] mark), checked by dart before any run"
+
+["tests/language/implicit_downcast_during/function_literal_return_test.dart"]
+kind = "not_portable"
+what = "a static error test of dart implicit downcasts: function literal return test"
+reason = "static error test: each implicit downcast from dynamic or a supertype is a compile-time diagnostic (an [analyzer] or [cfe] mark), checked by dart before any run"
+
+["tests/language/implicit_downcast_during/if_null_assignment_test.dart"]
+kind = "not_portable"
+what = "a static error test of dart implicit downcasts: if null assignment test"
+reason = "static error test: each implicit downcast from dynamic or a supertype is a compile-time diagnostic (an [analyzer] or [cfe] mark), checked by dart before any run"
+
+["tests/language/implicit_downcast_during/if_statement_test.dart"]
+kind = "not_portable"
+what = "a static error test of dart implicit downcasts: if statement test"
+reason = "static error test: each implicit downcast from dynamic or a supertype is a compile-time diagnostic (an [analyzer] or [cfe] mark), checked by dart before any run"
+
+["tests/language/implicit_downcast_during/indexed_assignment_test.dart"]
+kind = "not_portable"
+what = "a static error test of dart implicit downcasts: indexed assignment test"
+reason = "static error test: each implicit downcast from dynamic or a supertype is a compile-time diagnostic (an [analyzer] or [cfe] mark), checked by dart before any run"
+
+["tests/language/implicit_downcast_during/indexed_compound_assignment_test.dart"]
+kind = "not_portable"
+what = "a static error test of dart implicit downcasts: indexed compound assignment test"
+reason = "static error test: each implicit downcast from dynamic or a supertype is a compile-time diagnostic (an [analyzer] or [cfe] mark), checked by dart before any run"
+
+["tests/language/implicit_downcast_during/indexed_get_test.dart"]
+kind = "not_portable"
+what = "a static error test of dart implicit downcasts: indexed get test"
+reason = "static error test: each implicit downcast from dynamic or a supertype is a compile-time diagnostic (an [analyzer] or [cfe] mark), checked by dart before any run"
+
+["tests/language/implicit_downcast_during/indexed_if_null_assignment_test.dart"]
+kind = "not_portable"
+what = "a static error test of dart implicit downcasts: indexed if null assignment test"
+reason = "static error test: each implicit downcast from dynamic or a supertype is a compile-time diagnostic (an [analyzer] or [cfe] mark), checked by dart before any run"
+
+["tests/language/implicit_downcast_during/invocation_test.dart"]
+kind = "not_portable"
+what = "a static error test of dart implicit downcasts: invocation test"
+reason = "static error test: each implicit downcast from dynamic or a supertype is a compile-time diagnostic (an [analyzer] or [cfe] mark), checked by dart before any run"
+
+["tests/language/implicit_downcast_during/list_literal_test.dart"]
+kind = "not_portable"
+what = "a static error test of dart implicit downcasts: list literal test"
+reason = "static error test: each implicit downcast from dynamic or a supertype is a compile-time diagnostic (an [analyzer] or [cfe] mark), checked by dart before any run"
+
+["tests/language/implicit_downcast_during/logical_expression_test.dart"]
+kind = "not_portable"
+what = "a static error test of dart implicit downcasts: logical expression test"
+reason = "static error test: each implicit downcast from dynamic or a supertype is a compile-time diagnostic (an [analyzer] or [cfe] mark), checked by dart before any run"
+
+["tests/language/implicit_downcast_during/map_literal_test.dart"]
+kind = "not_portable"
+what = "a static error test of dart implicit downcasts: map literal test"
+reason = "static error test: each implicit downcast from dynamic or a supertype is a compile-time diagnostic (an [analyzer] or [cfe] mark), checked by dart before any run"
+
+["tests/language/implicit_downcast_during/method_invocation_test.dart"]
+kind = "not_portable"
+what = "a static error test of dart implicit downcasts: method invocation test"
+reason = "static error test: each implicit downcast from dynamic or a supertype is a compile-time diagnostic (an [analyzer] or [cfe] mark), checked by dart before any run"
+
+["tests/language/implicit_downcast_during/not_test.dart"]
+kind = "not_portable"
+what = "a static error test of dart implicit downcasts: not test"
+reason = "static error test: each implicit downcast from dynamic or a supertype is a compile-time diagnostic (an [analyzer] or [cfe] mark), checked by dart before any run"
+
+["tests/language/implicit_downcast_during/null_aware_method_invocation_test.dart"]
+kind = "not_portable"
+what = "a static error test of dart implicit downcasts: null aware method invocation test"
+reason = "static error test: each implicit downcast from dynamic or a supertype is a compile-time diagnostic (an [analyzer] or [cfe] mark), checked by dart before any run"
+
+["tests/language/implicit_downcast_during/redirecting_initializer_test.dart"]
+kind = "not_portable"
+what = "a static error test of dart implicit downcasts: redirecting initializer test"
+reason = "static error test: each implicit downcast from dynamic or a supertype is a compile-time diagnostic (an [analyzer] or [cfe] mark), checked by dart before any run"
+
+["tests/language/implicit_downcast_during/return_async_test.dart"]
+kind = "not_portable"
+what = "a static error test of dart implicit downcasts: return async test"
+reason = "static error test: each implicit downcast from dynamic or a supertype is a compile-time diagnostic (an [analyzer] or [cfe] mark), checked by dart before any run"
+
+["tests/language/implicit_downcast_during/return_test.dart"]
+kind = "not_portable"
+what = "a static error test of dart implicit downcasts: return test"
+reason = "static error test: each implicit downcast from dynamic or a supertype is a compile-time diagnostic (an [analyzer] or [cfe] mark), checked by dart before any run"
+
+["tests/language/implicit_downcast_during/static_method_invocation_test.dart"]
+kind = "not_portable"
+what = "a static error test of dart implicit downcasts: static method invocation test"
+reason = "static error test: each implicit downcast from dynamic or a supertype is a compile-time diagnostic (an [analyzer] or [cfe] mark), checked by dart before any run"
+
+["tests/language/implicit_downcast_during/super_initializer_test.dart"]
+kind = "not_portable"
+what = "a static error test of dart implicit downcasts: super initializer test"
+reason = "static error test: each implicit downcast from dynamic or a supertype is a compile-time diagnostic (an [analyzer] or [cfe] mark), checked by dart before any run"
+
+["tests/language/implicit_downcast_during/super_method_invocation_test.dart"]
+kind = "not_portable"
+what = "a static error test of dart implicit downcasts: super method invocation test"
+reason = "static error test: each implicit downcast from dynamic or a supertype is a compile-time diagnostic (an [analyzer] or [cfe] mark), checked by dart before any run"
+
+["tests/language/implicit_downcast_during/variable_declaration_test.dart"]
+kind = "not_portable"
+what = "a static error test of dart implicit downcasts: variable declaration test"
+reason = "static error test: each implicit downcast from dynamic or a supertype is a compile-time diagnostic (an [analyzer] or [cfe] mark), checked by dart before any run"
+
+["tests/language/implicit_downcast_during/while_statement_test.dart"]
+kind = "not_portable"
+what = "a static error test of dart implicit downcasts: while statement test"
+reason = "static error test: each implicit downcast from dynamic or a supertype is a compile-time diagnostic (an [analyzer] or [cfe] mark), checked by dart before any run"
+
+["tests/language/implicit_downcast_during/yield_star_test.dart"]
+kind = "not_portable"
+what = "a static error test of dart implicit downcasts: yield star test"
+reason = "static error test: each implicit downcast from dynamic or a supertype is a compile-time diagnostic (an [analyzer] or [cfe] mark), checked by dart before any run"
+
+["tests/language/implicit_downcast_during/yield_test.dart"]
+kind = "not_portable"
+what = "a static error test of dart implicit downcasts: yield test"
+reason = "static error test: each implicit downcast from dynamic or a supertype is a compile-time diagnostic (an [analyzer] or [cfe] mark), checked by dart before any run"
 
 ["tests/language/import/"]
 kind = "behavior"
