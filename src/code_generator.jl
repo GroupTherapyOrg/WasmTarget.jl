@@ -1415,9 +1415,13 @@ end
     return nothing
 end
 
-# a NIR condition is an operand, never Kernel's Not or LogicalExpression: Julia lowers `!`, `&&` and
-# `||` to calls and jumps before its IR, so no condition has a logical operator to fold
-@parity "dart2wasm/lib/code_generator.dart:1201 AstCodeGenerator._hasLogicalOperator" _has_logical_operator(self::AstCodeGenerator, condition::NirValue)::Bool = false
+# dart's _hasLogicalOperator (code_generator.dart:1201) asks whether a condition is Kernel's LogicalExpression under
+# Nots, for its one caller, _conditional (:1248), which the port answers as its Kernel row's rejection (Julia lowers
+# `if`, `&&`, `||` and `?:` to GotoIfNot): Julia lowers `!`, `&&` and `||` to calls and jumps before its IR, so no NIR
+# condition has a logical operator to fold, and no port reaches it. A call is WasmTarget's own defect, an Internal at
+# the pin, never a plausible `false` (D9)
+@parity "dart2wasm/lib/code_generator.dart:1201 AstCodeGenerator._hasLogicalOperator" _has_logical_operator(self::AstCodeGenerator, condition::NirValue)::Union{} =
+    reject!(Internal("dart2wasm/lib/code_generator.dart:1201 AstCodeGenerator._hasLogicalOperator: Julia lowers `!`, `&&` and `||` to calls and jumps before its IR, so no NIR condition is Kernel's Not or LogicalExpression; its one dart caller, _conditional (:1248), is its Kernel row's rejection, so no port asks"), "$(julia_text(self.enclosing_member))")
 
 # a NIR condition is an operand (_hasLogicalOperator): no Not to fold, no LogicalExpression to split,
 # so the branch is the condition, negated where asked, and br_if.
