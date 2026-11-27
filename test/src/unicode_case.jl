@@ -31,14 +31,7 @@ include(joinpath(@__DIR__, "..", "pinned_tables.jl"))
         local seq = pinned_entries(lines, "static const utf8proc_uint16_t utf8proc_sequences[] = {")
         @test parse.(UInt16, seq) == W.UTF8PROC_SEQUENCES
         # each property entry's fields: utf8proc.h's utf8proc_property_t, 21 of them in every entry
-        local p = findfirst(==("static const utf8proc_property_t utf8proc_properties[] = {"), lines)
-        local rows = Vector{String}[]
-        for l in lines[p + 1:end]
-            l == "};" && break
-            local m = match(r"^  \{(.*)\},$", l)
-            @test m !== nothing
-            m === nothing || push!(rows, String.(strip.(split(m[1], ','))))
-        end
+        local rows = pinned_property_rows(lines)
         @test all(r -> length(r) == 21, rows)
         @test length(rows) == length(W.UTF8PROC_PROPERTIES_CATEGORY)
         local u16(t) = t == "UINT16_MAX" ? typemax(UInt16) : parse(UInt16, t)

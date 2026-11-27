@@ -40,19 +40,7 @@ function breaks(i::Int64)::Int64
 end
 end
 
-# the pinned utf8proc_data.c's property lines, each its fields
-function pinned_property_fields(dir::String)::Vector{Vector{String}}
-    local lines = readlines(joinpath(dir, "utf8proc_data.c"))
-    local p = findfirst(==("static const utf8proc_property_t utf8proc_properties[] = {"), lines)
-    @test p !== nothing
-    local out = Vector{String}[]
-    for l in lines[p + 1:end]
-        l == "};" && break
-        @test startswith(l, "  {") && endswith(l, "},")
-        push!(out, String.(strip.(split(l[4:end-2], ','))))
-    end
-    return out
-end
+include(joinpath(@__DIR__, "..", "pinned_tables.jl"))
 
 @testset "the boundclass and indic_conjunct_break columns are the pinned file's, entry for entry" begin
     local dir = WasmTarget._c_pin_checkout(:utf8proc)
@@ -65,7 +53,7 @@ end
             isdefined(WasmTarget, Symbol(k)) && @test getfield(WasmTarget, Symbol(k)) === Int32(v)
         end
         @test count(k -> isdefined(WasmTarget, Symbol(k)), keys(enum)) == 21
-        local rows = pinned_property_fields(dir)
+        local rows = pinned_property_rows(readlines(joinpath(dir, "utf8proc_data.c")))
         @test all(r -> length(r) == 21, rows)
         @test length(rows) == length(WasmTarget.UTF8PROC_PROPERTIES_CATEGORY)
         @test [UInt8(enum[r[20]]) for r in rows] == WasmTarget.UTF8PROC_PROPERTIES_BOUNDCLASS

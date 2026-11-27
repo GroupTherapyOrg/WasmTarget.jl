@@ -51,15 +51,11 @@ include(joinpath(@__DIR__, "..", "pinned_parser.jl"))   # the pinned parser's de
         local enum = Dict(m[1] => parse(Int16, m[2]) for m in
                           eachmatch(r"(UTF8PROC_CATEGORY_[A-Z]{2})\s*=\s*(\d+)", read(joinpath(dir, "utf8proc.h"), String)))
         @test length(enum) == 30 && all(k -> getfield(Base.Unicode, Symbol(k)) == enum[k], keys(enum))
-        local p = findfirst(==("static const utf8proc_property_t utf8proc_properties[] = {"), lines)
-        local cats = Int16[]
-        local unread = String[]   # a property line whose first field is no category this reads
-        for l in lines[p + 1:end]
-            l == "};" && break
-            local m = match(r"^  \{([A-Z0-9_]+),", l)
-            m === nothing || !(m[1] == "0" || haskey(enum, m[1])) ? push!(unread, l) : push!(cats, m[1] == "0" ? Int16(0) : enum[m[1]])
-        end
-        @test isempty(unread)
+        local rows = pinned_property_rows(lines)
+        # a property entry whose first field is no category this reads
+        local read_(r) = r[1] == "0" || haskey(enum, r[1])
+        @test all(read_, rows)
+        local cats = Int16[r[1] == "0" ? Int16(0) : enum[r[1]] for r in rows if read_(r)]
         @test cats == WasmTarget.UTF8PROC_PROPERTIES_CATEGORY
         # every stage-2 entry indexes the property table, every stage-1 offset a full block of stage 2
         @test maximum(WasmTarget.UTF8PROC_STAGE2TABLE) < length(cats)
