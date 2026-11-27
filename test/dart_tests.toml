@@ -2845,10 +2845,315 @@ kind = "behavior"
 what = "library exports and combinators"
 cases = []
 
-["tests/language/extension_methods/"]
-kind = "behavior"
-what = "extension methods"
-cases = []
+["tests/language/extension_methods/basic_static_extension_test.dart"]
+kind = "not_portable"
+what = "a run-time test of dart extension methods: basic static extension test"
+reason = "dart extension methods, members added to a type outside its declaration and resolved by the static type of the receiver; Julia has no static receiver types (a method is chosen by the run-time types of all arguments), so the program has no Julia form"
+
+["tests/language/extension_methods/extension_operation_in_const_test.dart"]
+kind = "not_portable"
+what = "a static error test of dart extension methods: extension operation in const test"
+reason = "dart extension methods, members added to a type outside its declaration and resolved by the static type of the receiver; Julia has no static receiver types (a method is chosen by the run-time types of all arguments), so the program has no Julia form"
+
+["tests/language/extension_methods/helpers/also_on_object.dart"]
+kind = "helper"
+of = ["tests/language/extension_methods/static_extension_prefix_import_conflict_test.dart"]
+what = "a library of dart extension methods: also on object"
+
+["tests/language/extension_methods/helpers/class_no_shadow.dart"]
+kind = "helper"
+of = ["tests/language/extension_methods/helpers/class_shadow.dart", "tests/language/extension_methods/helpers/extension_all.dart", "tests/language/extension_methods/helpers/extension_global_instance.dart", "tests/language/extension_methods/helpers/extension_only.dart", "tests/language/extension_methods/static_extension_internal_resolution_0_test.dart", "tests/language/extension_methods/static_extension_internal_resolution_1_test.dart", "tests/language/extension_methods/static_extension_internal_resolution_2_test.dart", "tests/language/extension_methods/static_extension_internal_resolution_3_error_test.dart", "tests/language/extension_methods/static_extension_internal_resolution_3_test.dart", "tests/language/extension_methods/static_extension_internal_resolution_4_error_test.dart", "tests/language/extension_methods/static_extension_internal_resolution_4_test.dart", "tests/language/extension_methods/static_extension_internal_resolution_5_test.dart"]
+what = "a library of dart extension methods: class no shadow"
+
+["tests/language/extension_methods/helpers/class_shadow.dart"]
+kind = "helper"
+of = ["tests/language/extension_methods/static_extension_internal_resolution_5_test.dart", "tests/language/extension_methods/static_extension_internal_resolution_6_error_test.dart", "tests/language/extension_methods/static_extension_internal_resolution_6_test.dart"]
+what = "a library of dart extension methods: class shadow"
+
+["tests/language/extension_methods/helpers/extension_all.dart"]
+kind = "helper"
+of = ["tests/language/extension_methods/static_extension_internal_resolution_4_error_test.dart", "tests/language/extension_methods/static_extension_internal_resolution_4_test.dart"]
+what = "a library of dart extension methods: extension all"
+
+["tests/language/extension_methods/helpers/extension_global_instance.dart"]
+kind = "helper"
+of = ["tests/language/extension_methods/static_extension_internal_resolution_1_test.dart", "tests/language/extension_methods/static_extension_internal_resolution_3_error_test.dart", "tests/language/extension_methods/static_extension_internal_resolution_3_test.dart"]
+what = "a library of dart extension methods: extension global instance"
+
+["tests/language/extension_methods/helpers/extension_only.dart"]
+kind = "helper"
+of = ["tests/language/extension_methods/static_extension_internal_resolution_0_test.dart", "tests/language/extension_methods/static_extension_internal_resolution_2_test.dart"]
+what = "a library of dart extension methods: extension only"
+
+["tests/language/extension_methods/helpers/global_scope.dart"]
+kind = "helper"
+of = ["tests/language/extension_methods/static_extension_internal_resolution_0_test.dart", "tests/language/extension_methods/static_extension_internal_resolution_1_test.dart", "tests/language/extension_methods/static_extension_internal_resolution_2_test.dart", "tests/language/extension_methods/static_extension_internal_resolution_3_error_test.dart", "tests/language/extension_methods/static_extension_internal_resolution_3_test.dart", "tests/language/extension_methods/static_extension_internal_resolution_4_error_test.dart", "tests/language/extension_methods/static_extension_internal_resolution_4_test.dart", "tests/language/extension_methods/static_extension_internal_resolution_5_test.dart", "tests/language/extension_methods/static_extension_internal_resolution_6_error_test.dart", "tests/language/extension_methods/static_extension_internal_resolution_6_test.dart"]
+what = "a library of dart extension methods: global scope"
+
+["tests/language/extension_methods/helpers/on_int.dart"]
+kind = "helper"
+of = ["tests/language/extension_methods/static_extension_import_hide_error_test.dart", "tests/language/extension_methods/static_extension_import_hide_test.dart", "tests/language/extension_methods/static_extension_import_prefixed_hide_error_test.dart", "tests/language/extension_methods/static_extension_import_prefixed_hide_test.dart", "tests/language/extension_methods/static_extension_import_prefixed_show_test.dart", "tests/language/extension_methods/static_extension_import_prefixed_test.dart", "tests/language/extension_methods/static_extension_import_test.dart", "tests/language/extension_methods/static_extension_import_unprefixed_show_test.dart", "tests/language/extension_methods/static_extension_prefix_import_show_test.dart", "tests/language/extension_methods/static_extension_prefix_import_test.dart"]
+what = "a library of dart extension methods: on int"
+
+["tests/language/extension_methods/helpers/on_object.dart"]
+kind = "helper"
+of = ["tests/language/extension_methods/helpers/also_on_object.dart", "tests/language/extension_methods/static_extension_deferred_double_import_test.dart", "tests/language/extension_methods/static_extension_deferred_import_error_test.dart", "tests/language/extension_methods/static_extension_deferred_import_resolution_error_test.dart", "tests/language/extension_methods/static_extension_deferred_import_test.dart", "tests/language/extension_methods/static_extension_import_hide_error_test.dart", "tests/language/extension_methods/static_extension_import_hide_test.dart", "tests/language/extension_methods/static_extension_import_prefixed_hide_error_test.dart", "tests/language/extension_methods/static_extension_import_prefixed_hide_test.dart", "tests/language/extension_methods/static_extension_import_prefixed_show_test.dart", "tests/language/extension_methods/static_extension_import_prefixed_test.dart", "tests/language/extension_methods/static_extension_import_test.dart", "tests/language/extension_methods/static_extension_import_unprefixed_show_test.dart", "tests/language/extension_methods/static_extension_prefix_double_import_test.dart", "tests/language/extension_methods/static_extension_prefix_import_conflict_test.dart", "tests/language/extension_methods/static_extension_prefix_import_show_test.dart", "tests/language/extension_methods/static_extension_prefix_import_test.dart"]
+what = "a library of dart extension methods: on object"
+
+["tests/language/extension_methods/issue_45551_error_test.dart"]
+kind = "not_portable"
+what = "a static error test of dart extension methods: issue 45551 error test"
+reason = "dart extension methods, members added to a type outside its declaration and resolved by the static type of the receiver; Julia has no static receiver types (a method is chosen by the run-time types of all arguments), so the program has no Julia form"
+
+["tests/language/extension_methods/null_aware_promotion_test.dart"]
+kind = "not_portable"
+what = "a run-time test of dart extension methods: null aware promotion test"
+reason = "dart extension methods, members added to a type outside its declaration and resolved by the static type of the receiver; Julia has no static receiver types (a method is chosen by the run-time types of all arguments), so the program has no Julia form"
+
+["tests/language/extension_methods/null_aware_reachability_test.dart"]
+kind = "not_portable"
+what = "a run-time test of dart extension methods: null aware reachability test"
+reason = "dart extension methods, members added to a type outside its declaration and resolved by the static type of the receiver; Julia has no static receiver types (a method is chosen by the run-time types of all arguments), so the program has no Julia form"
+
+["tests/language/extension_methods/static_extension_bounds_error_test.dart"]
+kind = "not_portable"
+what = "a static error test of dart extension methods: static extension bounds error test"
+reason = "dart extension methods, members added to a type outside its declaration and resolved by the static type of the receiver; Julia has no static receiver types (a method is chosen by the run-time types of all arguments), so the program has no Julia form"
+
+["tests/language/extension_methods/static_extension_constant_error_test.dart"]
+kind = "not_portable"
+what = "a static error test of dart extension methods: static extension constant error test"
+reason = "dart extension methods, members added to a type outside its declaration and resolved by the static type of the receiver; Julia has no static receiver types (a method is chosen by the run-time types of all arguments), so the program has no Julia form"
+
+["tests/language/extension_methods/static_extension_constant_lib.dart"]
+kind = "helper"
+of = ["tests/language/extension_methods/static_extension_constant_error_test.dart", "tests/language/extension_methods/static_extension_constant_test.dart"]
+what = "a library of dart extension methods: static extension constant lib"
+
+["tests/language/extension_methods/static_extension_constant_test.dart"]
+kind = "not_portable"
+what = "a run-time test of dart extension methods: static extension constant test"
+reason = "dart extension methods, members added to a type outside its declaration and resolved by the static type of the receiver; Julia has no static receiver types (a method is chosen by the run-time types of all arguments), so the program has no Julia form"
+
+["tests/language/extension_methods/static_extension_deferred_double_import_test.dart"]
+kind = "not_portable"
+what = "a run-time test of dart extension methods: static extension deferred double import test"
+reason = "dart extension methods, members added to a type outside its declaration and resolved by the static type of the receiver; Julia has no static receiver types (a method is chosen by the run-time types of all arguments), so the program has no Julia form"
+
+["tests/language/extension_methods/static_extension_deferred_import_error_test.dart"]
+kind = "not_portable"
+what = "a static error test of dart extension methods: static extension deferred import error test"
+reason = "dart extension methods, members added to a type outside its declaration and resolved by the static type of the receiver; Julia has no static receiver types (a method is chosen by the run-time types of all arguments), so the program has no Julia form"
+
+["tests/language/extension_methods/static_extension_deferred_import_resolution_error_test.dart"]
+kind = "not_portable"
+what = "a static error test of dart extension methods: static extension deferred import resolution error test"
+reason = "dart extension methods, members added to a type outside its declaration and resolved by the static type of the receiver; Julia has no static receiver types (a method is chosen by the run-time types of all arguments), so the program has no Julia form"
+
+["tests/language/extension_methods/static_extension_deferred_import_test.dart"]
+kind = "not_portable"
+what = "a run-time test of dart extension methods: static extension deferred import test"
+reason = "dart extension methods, members added to a type outside its declaration and resolved by the static type of the receiver; Julia has no static receiver types (a method is chosen by the run-time types of all arguments), so the program has no Julia form"
+
+["tests/language/extension_methods/static_extension_getter_setter_conflicts_test.dart"]
+kind = "not_portable"
+what = "a static error test of dart extension methods: static extension getter setter conflicts test"
+reason = "dart extension methods, members added to a type outside its declaration and resolved by the static type of the receiver; Julia has no static receiver types (a method is chosen by the run-time types of all arguments), so the program has no Julia form"
+
+["tests/language/extension_methods/static_extension_getter_setter_test.dart"]
+kind = "not_portable"
+what = "a run-time test of dart extension methods: static extension getter setter test"
+reason = "dart extension methods, members added to a type outside its declaration and resolved by the static type of the receiver; Julia has no static receiver types (a method is chosen by the run-time types of all arguments), so the program has no Julia form"
+
+["tests/language/extension_methods/static_extension_import_hide_error_test.dart"]
+kind = "not_portable"
+what = "a static error test of dart extension methods: static extension import hide error test"
+reason = "dart extension methods, members added to a type outside its declaration and resolved by the static type of the receiver; Julia has no static receiver types (a method is chosen by the run-time types of all arguments), so the program has no Julia form"
+
+["tests/language/extension_methods/static_extension_import_hide_test.dart"]
+kind = "not_portable"
+what = "a run-time test of dart extension methods: static extension import hide test"
+reason = "dart extension methods, members added to a type outside its declaration and resolved by the static type of the receiver; Julia has no static receiver types (a method is chosen by the run-time types of all arguments), so the program has no Julia form"
+
+["tests/language/extension_methods/static_extension_import_prefixed_hide_error_test.dart"]
+kind = "not_portable"
+what = "a static error test of dart extension methods: static extension import prefixed hide error test"
+reason = "dart extension methods, members added to a type outside its declaration and resolved by the static type of the receiver; Julia has no static receiver types (a method is chosen by the run-time types of all arguments), so the program has no Julia form"
+
+["tests/language/extension_methods/static_extension_import_prefixed_hide_test.dart"]
+kind = "not_portable"
+what = "a run-time test of dart extension methods: static extension import prefixed hide test"
+reason = "dart extension methods, members added to a type outside its declaration and resolved by the static type of the receiver; Julia has no static receiver types (a method is chosen by the run-time types of all arguments), so the program has no Julia form"
+
+["tests/language/extension_methods/static_extension_import_prefixed_show_test.dart"]
+kind = "not_portable"
+what = "a run-time test of dart extension methods: static extension import prefixed show test"
+reason = "dart extension methods, members added to a type outside its declaration and resolved by the static type of the receiver; Julia has no static receiver types (a method is chosen by the run-time types of all arguments), so the program has no Julia form"
+
+["tests/language/extension_methods/static_extension_import_prefixed_test.dart"]
+kind = "not_portable"
+what = "a run-time test of dart extension methods: static extension import prefixed test"
+reason = "dart extension methods, members added to a type outside its declaration and resolved by the static type of the receiver; Julia has no static receiver types (a method is chosen by the run-time types of all arguments), so the program has no Julia form"
+
+["tests/language/extension_methods/static_extension_import_test.dart"]
+kind = "not_portable"
+what = "a run-time test of dart extension methods: static extension import test"
+reason = "dart extension methods, members added to a type outside its declaration and resolved by the static type of the receiver; Julia has no static receiver types (a method is chosen by the run-time types of all arguments), so the program has no Julia form"
+
+["tests/language/extension_methods/static_extension_import_unprefixed_show_test.dart"]
+kind = "not_portable"
+what = "a run-time test of dart extension methods: static extension import unprefixed show test"
+reason = "dart extension methods, members added to a type outside its declaration and resolved by the static type of the receiver; Julia has no static receiver types (a method is chosen by the run-time types of all arguments), so the program has no Julia form"
+
+["tests/language/extension_methods/static_extension_inference_test.dart"]
+kind = "not_portable"
+what = "a run-time test of dart extension methods: static extension inference test"
+reason = "dart extension methods, members added to a type outside its declaration and resolved by the static type of the receiver; Julia has no static receiver types (a method is chosen by the run-time types of all arguments), so the program has no Julia form"
+
+["tests/language/extension_methods/static_extension_internal_basename_shadowing_error_test.dart"]
+kind = "not_portable"
+what = "a static error test of dart extension methods: static extension internal basename shadowing error test"
+reason = "dart extension methods, members added to a type outside its declaration and resolved by the static type of the receiver; Julia has no static receiver types (a method is chosen by the run-time types of all arguments), so the program has no Julia form"
+
+["tests/language/extension_methods/static_extension_internal_basename_shadowing_test.dart"]
+kind = "not_portable"
+what = "a run-time test of dart extension methods: static extension internal basename shadowing test"
+reason = "dart extension methods, members added to a type outside its declaration and resolved by the static type of the receiver; Julia has no static receiver types (a method is chosen by the run-time types of all arguments), so the program has no Julia form"
+
+["tests/language/extension_methods/static_extension_internal_name_conflict_error_test.dart"]
+kind = "not_portable"
+what = "a static error test of dart extension methods: static extension internal name conflict error test"
+reason = "dart extension methods, members added to a type outside its declaration and resolved by the static type of the receiver; Julia has no static receiver types (a method is chosen by the run-time types of all arguments), so the program has no Julia form"
+
+["tests/language/extension_methods/static_extension_internal_resolution_0_test.dart"]
+kind = "not_portable"
+what = "a run-time test of dart extension methods: static extension internal resolution 0 test"
+reason = "dart extension methods, members added to a type outside its declaration and resolved by the static type of the receiver; Julia has no static receiver types (a method is chosen by the run-time types of all arguments), so the program has no Julia form"
+
+["tests/language/extension_methods/static_extension_internal_resolution_1_test.dart"]
+kind = "not_portable"
+what = "a run-time test of dart extension methods: static extension internal resolution 1 test"
+reason = "dart extension methods, members added to a type outside its declaration and resolved by the static type of the receiver; Julia has no static receiver types (a method is chosen by the run-time types of all arguments), so the program has no Julia form"
+
+["tests/language/extension_methods/static_extension_internal_resolution_2_test.dart"]
+kind = "not_portable"
+what = "a run-time test of dart extension methods: static extension internal resolution 2 test"
+reason = "dart extension methods, members added to a type outside its declaration and resolved by the static type of the receiver; Julia has no static receiver types (a method is chosen by the run-time types of all arguments), so the program has no Julia form"
+
+["tests/language/extension_methods/static_extension_internal_resolution_3_error_test.dart"]
+kind = "not_portable"
+what = "a static error test of dart extension methods: static extension internal resolution 3 error test"
+reason = "dart extension methods, members added to a type outside its declaration and resolved by the static type of the receiver; Julia has no static receiver types (a method is chosen by the run-time types of all arguments), so the program has no Julia form"
+
+["tests/language/extension_methods/static_extension_internal_resolution_3_test.dart"]
+kind = "not_portable"
+what = "a run-time test of dart extension methods: static extension internal resolution 3 test"
+reason = "dart extension methods, members added to a type outside its declaration and resolved by the static type of the receiver; Julia has no static receiver types (a method is chosen by the run-time types of all arguments), so the program has no Julia form"
+
+["tests/language/extension_methods/static_extension_internal_resolution_4_error_test.dart"]
+kind = "not_portable"
+what = "a static error test of dart extension methods: static extension internal resolution 4 error test"
+reason = "dart extension methods, members added to a type outside its declaration and resolved by the static type of the receiver; Julia has no static receiver types (a method is chosen by the run-time types of all arguments), so the program has no Julia form"
+
+["tests/language/extension_methods/static_extension_internal_resolution_4_test.dart"]
+kind = "not_portable"
+what = "a run-time test of dart extension methods: static extension internal resolution 4 test"
+reason = "dart extension methods, members added to a type outside its declaration and resolved by the static type of the receiver; Julia has no static receiver types (a method is chosen by the run-time types of all arguments), so the program has no Julia form"
+
+["tests/language/extension_methods/static_extension_internal_resolution_5_test.dart"]
+kind = "not_portable"
+what = "a run-time test of dart extension methods: static extension internal resolution 5 test"
+reason = "dart extension methods, members added to a type outside its declaration and resolved by the static type of the receiver; Julia has no static receiver types (a method is chosen by the run-time types of all arguments), so the program has no Julia form"
+
+["tests/language/extension_methods/static_extension_internal_resolution_6_error_test.dart"]
+kind = "not_portable"
+what = "a static error test of dart extension methods: static extension internal resolution 6 error test"
+reason = "dart extension methods, members added to a type outside its declaration and resolved by the static type of the receiver; Julia has no static receiver types (a method is chosen by the run-time types of all arguments), so the program has no Julia form"
+
+["tests/language/extension_methods/static_extension_internal_resolution_6_test.dart"]
+kind = "not_portable"
+what = "a run-time test of dart extension methods: static extension internal resolution 6 test"
+reason = "dart extension methods, members added to a type outside its declaration and resolved by the static type of the receiver; Julia has no static receiver types (a method is chosen by the run-time types of all arguments), so the program has no Julia form"
+
+["tests/language/extension_methods/static_extension_method_context_test.dart"]
+kind = "not_portable"
+what = "a run-time test of dart extension methods: static extension method context test"
+reason = "dart extension methods, members added to a type outside its declaration and resolved by the static type of the receiver; Julia has no static receiver types (a method is chosen by the run-time types of all arguments), so the program has no Julia form"
+
+["tests/language/extension_methods/static_extension_operator_override_error_test.dart"]
+kind = "not_portable"
+what = "a static error test of dart extension methods: static extension operator override error test"
+reason = "dart extension methods, members added to a type outside its declaration and resolved by the static type of the receiver; Julia has no static receiver types (a method is chosen by the run-time types of all arguments), so the program has no Julia form"
+
+["tests/language/extension_methods/static_extension_operators_test.dart"]
+kind = "not_portable"
+what = "a run-time test of dart extension methods: static extension operators test"
+reason = "dart extension methods, members added to a type outside its declaration and resolved by the static type of the receiver; Julia has no static receiver types (a method is chosen by the run-time types of all arguments), so the program has no Julia form"
+
+["tests/language/extension_methods/static_extension_prefix_double_import_test.dart"]
+kind = "not_portable"
+what = "a run-time test of dart extension methods: static extension prefix double import test"
+reason = "dart extension methods, members added to a type outside its declaration and resolved by the static type of the receiver; Julia has no static receiver types (a method is chosen by the run-time types of all arguments), so the program has no Julia form"
+
+["tests/language/extension_methods/static_extension_prefix_import_conflict_test.dart"]
+kind = "not_portable"
+what = "a static error test of dart extension methods: static extension prefix import conflict test"
+reason = "dart extension methods, members added to a type outside its declaration and resolved by the static type of the receiver; Julia has no static receiver types (a method is chosen by the run-time types of all arguments), so the program has no Julia form"
+
+["tests/language/extension_methods/static_extension_prefix_import_show_test.dart"]
+kind = "not_portable"
+what = "a run-time test of dart extension methods: static extension prefix import show test"
+reason = "dart extension methods, members added to a type outside its declaration and resolved by the static type of the receiver; Julia has no static receiver types (a method is chosen by the run-time types of all arguments), so the program has no Julia form"
+
+["tests/language/extension_methods/static_extension_prefix_import_test.dart"]
+kind = "not_portable"
+what = "a run-time test of dart extension methods: static extension prefix import test"
+reason = "dart extension methods, members added to a type outside its declaration and resolved by the static type of the receiver; Julia has no static receiver types (a method is chosen by the run-time types of all arguments), so the program has no Julia form"
+
+["tests/language/extension_methods/static_extension_property_set_context_test.dart"]
+kind = "not_portable"
+what = "a run-time test of dart extension methods: static extension property set context test"
+reason = "dart extension methods, members added to a type outside its declaration and resolved by the static type of the receiver; Julia has no static receiver types (a method is chosen by the run-time types of all arguments), so the program has no Julia form"
+
+["tests/language/extension_methods/static_extension_resolution_7_test.dart"]
+kind = "not_portable"
+what = "a run-time test of dart extension methods: static extension resolution 7 test"
+reason = "dart extension methods, members added to a type outside its declaration and resolved by the static type of the receiver; Julia has no static receiver types (a method is chosen by the run-time types of all arguments), so the program has no Julia form"
+
+["tests/language/extension_methods/static_extension_resolution_failures_test.dart"]
+kind = "not_portable"
+what = "a static error test of dart extension methods: static extension resolution failures test"
+reason = "dart extension methods, members added to a type outside its declaration and resolved by the static type of the receiver; Julia has no static receiver types (a method is chosen by the run-time types of all arguments), so the program has no Julia form"
+
+["tests/language/extension_methods/static_extension_resolution_test.dart"]
+kind = "not_portable"
+what = "a run-time test of dart extension methods: static extension resolution test"
+reason = "dart extension methods, members added to a type outside its declaration and resolved by the static type of the receiver; Julia has no static receiver types (a method is chosen by the run-time types of all arguments), so the program has no Julia form"
+
+["tests/language/extension_methods/static_extension_setter_getter_assignability_error_test.dart"]
+kind = "not_portable"
+what = "a run-time test of dart extension methods: static extension setter getter assignability error test"
+reason = "dart extension methods, members added to a type outside its declaration and resolved by the static type of the receiver; Julia has no static receiver types (a method is chosen by the run-time types of all arguments), so the program has no Julia form"
+
+["tests/language/extension_methods/static_extension_silly_types_test.dart"]
+kind = "not_portable"
+what = "a static error test of dart extension methods: static extension silly types test"
+reason = "dart extension methods, members added to a type outside its declaration and resolved by the static type of the receiver; Julia has no static receiver types (a method is chosen by the run-time types of all arguments), so the program has no Julia form"
+
+["tests/language/extension_methods/static_extension_syntax_test.dart"]
+kind = "not_portable"
+what = "a run-time test of dart extension methods: static extension syntax test"
+reason = "dart extension methods, members added to a type outside its declaration and resolved by the static type of the receiver; Julia has no static receiver types (a method is chosen by the run-time types of all arguments), so the program has no Julia form"
+
+["tests/language/extension_methods/static_extension_this_not_promoted_error_test.dart"]
+kind = "not_portable"
+what = "a static error test of dart extension methods: static extension this not promoted error test"
+reason = "dart extension methods, members added to a type outside its declaration and resolved by the static type of the receiver; Julia has no static receiver types (a method is chosen by the run-time types of all arguments), so the program has no Julia form"
+
+["tests/language/extension_methods/syntax/extension_methods_test.dart"]
+kind = "not_portable"
+what = "a run-time test of dart extension methods: extension methods test"
+reason = "dart extension methods, members added to a type outside its declaration and resolved by the static type of the receiver; Julia has no static receiver types (a method is chosen by the run-time types of all arguments), so the program has no Julia form"
 
 ["tests/language/extension_type/"]
 kind = "behavior"
@@ -10419,7 +10724,7 @@ what = "checks of a value's dynamic type"
 
 ["tests/language/static_type_helper.dart"]
 kind = "helper"
-of = ["tests/language/anonymous_methods/", "tests/language/async/", "tests/language/async_star/", "tests/language/await/", "tests/language/call/implicit_tearoff_assignment_test.dart", "tests/language/call/implicit_tearoff_error_test.dart", "tests/language/call/implicit_tearoff_exceptions_test.dart", "tests/language/call/implicit_tearoff_local_assignment_test.dart", "tests/language/call/implicit_tearoff_test.dart", "tests/language/call/implicit_tearoff_type_variable_error_test.dart", "tests/language/call/implicit_tearoff_type_variable_test.dart", "tests/language/closure/parameter_default_type_inference_test.dart", "tests/language/constructor/tear_off_test.dart", "tests/language/extension_methods/", "tests/language/extension_type/", "tests/language/generic/generic_function_type_argument_test.dart", "tests/language/generic_methods/", "tests/language/if_null/if_null_with_dynamic_context_test.dart", "tests/language/inference/", "tests/language/inference_update_1/", "tests/language/inference_update_2/", "tests/language/inference_update_3/", "tests/language/inference_update_4/", "tests/language/inference_using_bounds/", "tests/language/least_upper_bound/", "tests/language/mixin/type_parameter_inference_previous_mixin_test.dart", "tests/language/mixin/type_parameter_inference_test.dart", "tests/language/nnbd/flow_analysis/boolean_parameter_test.dart", "tests/language/nnbd/flow_analysis/demotion_and_type_of_interest_promotion_test.dart", "tests/language/nnbd/flow_analysis/expr_property_not_promoted_test.dart", "tests/language/nnbd/flow_analysis/identical_test.dart", "tests/language/nnbd/flow_analysis/local_boolean_compound_assignment_test.dart", "tests/language/nnbd/flow_analysis/local_boolean_defeated_by_assignment_test.dart", "tests/language/nnbd/flow_analysis/local_boolean_defeated_by_capture_test.dart", "tests/language/nnbd/flow_analysis/local_boolean_does_not_detect_aliases_test.dart", "tests/language/nnbd/flow_analysis/local_boolean_expression_types_test.dart", "tests/language/nnbd/flow_analysis/local_boolean_implicitly_typed_new_test.dart", "tests/language/nnbd/flow_analysis/local_boolean_implicitly_typed_test.dart", "tests/language/nnbd/flow_analysis/local_boolean_join_equivalent_test.dart", "tests/language/nnbd/flow_analysis/local_boolean_logical_op_test.dart", "tests/language/nnbd/flow_analysis/local_boolean_null_test.dart", "tests/language/nnbd/flow_analysis/local_boolean_promoted_on_assignment_test.dart", "tests/language/nnbd/flow_analysis/local_boolean_promoted_test.dart", "tests/language/nnbd/flow_analysis/local_boolean_test.dart", "tests/language/nnbd/flow_analysis/local_boolean_try_finally_test.dart", "tests/language/nnbd/flow_analysis/local_boolean_undefeated_by_assignment_test.dart", "tests/language/nnbd/flow_analysis/null_shorting_in_cascade_test.dart", "tests/language/nnbd/flow_analysis/null_shorting_in_conditional_test.dart", "tests/language/nnbd/flow_analysis/postfix_increment_decrement_test.dart", "tests/language/nnbd/flow_analysis/this_not_promoted_test.dart", "tests/language/nnbd/flow_analysis/this_property_not_promoted_test.dart", "tests/language/nnbd/flow_analysis/unreachable_via_expr_property_test.dart", "tests/language/nnbd/flow_analysis/unreachable_via_never_test.dart", "tests/language/nnbd/flow_analysis/unreachable_via_this_property_test.dart", "tests/language/nnbd/flow_analysis/unreachable_via_this_test.dart", "tests/language/nnbd/flow_analysis/unreachable_via_variable_property_test.dart", "tests/language/nnbd/flow_analysis/variable_property_not_promoted_test.dart", "tests/language/nnbd/inference/late_variable_type_for_promotion_test.dart", "tests/language/nnbd/inference/variable_initialization_promotion_test.dart", "tests/language/nonfunction_type_aliases/private_names/private_name_static_methods_test.dart", "tests/language/null_aware/null_shortening_invocation_test.dart", "tests/language/null_aware/null_shortening_test.dart", "tests/language/null_aware/null_shorting_getter_invocation_test.dart", "tests/language/null_aware_elements/", "tests/language/operator/number_operator_context_test.dart", "tests/language/operator/number_operator_error_test.dart", "tests/language/operator/number_operator_typing_test.dart", "tests/language/patterns/empty_switch_expression_test.dart", "tests/language/patterns/flow_analysis/boolean_condition_test.dart", "tests/language/patterns/flow_analysis/cast_pattern_error_test.dart", "tests/language/patterns/flow_analysis/constant_pattern_error_test.dart", "tests/language/patterns/flow_analysis/for_in_collection_element_error_test.dart", "tests/language/patterns/flow_analysis/for_in_statement_error_test.dart", "tests/language/patterns/flow_analysis/if_case_element_error_test.dart", "tests/language/patterns/flow_analysis/if_case_statement_error_test.dart", "tests/language/patterns/flow_analysis/list_pattern_error_test.dart", "tests/language/patterns/flow_analysis/list_pattern_with_nullable_list_scrutinee_test.dart", "tests/language/patterns/flow_analysis/logical_and_pattern_error_test.dart", "tests/language/patterns/flow_analysis/logical_or_pattern_error_test.dart", "tests/language/patterns/flow_analysis/map_pattern_error_test.dart", "tests/language/patterns/flow_analysis/null_assert_pattern_error_test.dart", "tests/language/patterns/flow_analysis/null_check_in_guard_test.dart", "tests/language/patterns/flow_analysis/null_check_pattern_error_test.dart", "tests/language/patterns/flow_analysis/object_pattern_error_test.dart", "tests/language/patterns/flow_analysis/pattern_assignment_error_test.dart", "tests/language/patterns/flow_analysis/pattern_inside_guard_error_test.dart", "tests/language/patterns/flow_analysis/pattern_variable_declaration_error_test.dart", "tests/language/patterns/flow_analysis/record_pattern_error_test.dart", "tests/language/patterns/flow_analysis/relational_pattern_error_test.dart", "tests/language/patterns/flow_analysis/split_point_test.dart", "tests/language/patterns/flow_analysis/switch_expression_error_test.dart", "tests/language/patterns/flow_analysis/switch_statement_error_test.dart", "tests/language/patterns/flow_analysis/variable_pattern_error_test.dart", "tests/language/patterns/flow_analysis/wildcard_pattern_error_test.dart", "tests/language/patterns/issue52409_test.dart", "tests/language/patterns/object_pattern_inference_test.dart", "tests/language/patterns/schema_test.dart", "tests/language/patterns/switch_trivial_exhaustiveness_error_test.dart", "tests/language/patterns/type_question_before_when_test.dart", "tests/language/primary_constructors/", "tests/language/private_named_parameters/", "tests/language/records/", "tests/language/regress/", "tests/language/sound_flow_analysis/", "tests/language/spread_collections/", "tests/language/switch/case_null_legacy_flow_analysis_test.dart", "tests/language/sync_star/", "tests/language/this_promotion/", "tests/language/type_object/explicit_instantiated_type_literal_test.dart", "tests/language/type_promotion/", "tests/language/typedef/"]
+of = ["tests/language/anonymous_methods/", "tests/language/async/", "tests/language/async_star/", "tests/language/await/", "tests/language/call/implicit_tearoff_assignment_test.dart", "tests/language/call/implicit_tearoff_error_test.dart", "tests/language/call/implicit_tearoff_exceptions_test.dart", "tests/language/call/implicit_tearoff_local_assignment_test.dart", "tests/language/call/implicit_tearoff_test.dart", "tests/language/call/implicit_tearoff_type_variable_error_test.dart", "tests/language/call/implicit_tearoff_type_variable_test.dart", "tests/language/closure/parameter_default_type_inference_test.dart", "tests/language/constructor/tear_off_test.dart", "tests/language/extension_methods/null_aware_promotion_test.dart", "tests/language/extension_methods/null_aware_reachability_test.dart", "tests/language/extension_methods/static_extension_method_context_test.dart", "tests/language/extension_methods/static_extension_property_set_context_test.dart", "tests/language/extension_type/", "tests/language/generic/generic_function_type_argument_test.dart", "tests/language/generic_methods/", "tests/language/if_null/if_null_with_dynamic_context_test.dart", "tests/language/inference/", "tests/language/inference_update_1/", "tests/language/inference_update_2/", "tests/language/inference_update_3/", "tests/language/inference_update_4/", "tests/language/inference_using_bounds/", "tests/language/least_upper_bound/", "tests/language/mixin/type_parameter_inference_previous_mixin_test.dart", "tests/language/mixin/type_parameter_inference_test.dart", "tests/language/nnbd/flow_analysis/boolean_parameter_test.dart", "tests/language/nnbd/flow_analysis/demotion_and_type_of_interest_promotion_test.dart", "tests/language/nnbd/flow_analysis/expr_property_not_promoted_test.dart", "tests/language/nnbd/flow_analysis/identical_test.dart", "tests/language/nnbd/flow_analysis/local_boolean_compound_assignment_test.dart", "tests/language/nnbd/flow_analysis/local_boolean_defeated_by_assignment_test.dart", "tests/language/nnbd/flow_analysis/local_boolean_defeated_by_capture_test.dart", "tests/language/nnbd/flow_analysis/local_boolean_does_not_detect_aliases_test.dart", "tests/language/nnbd/flow_analysis/local_boolean_expression_types_test.dart", "tests/language/nnbd/flow_analysis/local_boolean_implicitly_typed_new_test.dart", "tests/language/nnbd/flow_analysis/local_boolean_implicitly_typed_test.dart", "tests/language/nnbd/flow_analysis/local_boolean_join_equivalent_test.dart", "tests/language/nnbd/flow_analysis/local_boolean_logical_op_test.dart", "tests/language/nnbd/flow_analysis/local_boolean_null_test.dart", "tests/language/nnbd/flow_analysis/local_boolean_promoted_on_assignment_test.dart", "tests/language/nnbd/flow_analysis/local_boolean_promoted_test.dart", "tests/language/nnbd/flow_analysis/local_boolean_test.dart", "tests/language/nnbd/flow_analysis/local_boolean_try_finally_test.dart", "tests/language/nnbd/flow_analysis/local_boolean_undefeated_by_assignment_test.dart", "tests/language/nnbd/flow_analysis/null_shorting_in_cascade_test.dart", "tests/language/nnbd/flow_analysis/null_shorting_in_conditional_test.dart", "tests/language/nnbd/flow_analysis/postfix_increment_decrement_test.dart", "tests/language/nnbd/flow_analysis/this_not_promoted_test.dart", "tests/language/nnbd/flow_analysis/this_property_not_promoted_test.dart", "tests/language/nnbd/flow_analysis/unreachable_via_expr_property_test.dart", "tests/language/nnbd/flow_analysis/unreachable_via_never_test.dart", "tests/language/nnbd/flow_analysis/unreachable_via_this_property_test.dart", "tests/language/nnbd/flow_analysis/unreachable_via_this_test.dart", "tests/language/nnbd/flow_analysis/unreachable_via_variable_property_test.dart", "tests/language/nnbd/flow_analysis/variable_property_not_promoted_test.dart", "tests/language/nnbd/inference/late_variable_type_for_promotion_test.dart", "tests/language/nnbd/inference/variable_initialization_promotion_test.dart", "tests/language/nonfunction_type_aliases/private_names/private_name_static_methods_test.dart", "tests/language/null_aware/null_shortening_invocation_test.dart", "tests/language/null_aware/null_shortening_test.dart", "tests/language/null_aware/null_shorting_getter_invocation_test.dart", "tests/language/null_aware_elements/", "tests/language/operator/number_operator_context_test.dart", "tests/language/operator/number_operator_error_test.dart", "tests/language/operator/number_operator_typing_test.dart", "tests/language/patterns/empty_switch_expression_test.dart", "tests/language/patterns/flow_analysis/boolean_condition_test.dart", "tests/language/patterns/flow_analysis/cast_pattern_error_test.dart", "tests/language/patterns/flow_analysis/constant_pattern_error_test.dart", "tests/language/patterns/flow_analysis/for_in_collection_element_error_test.dart", "tests/language/patterns/flow_analysis/for_in_statement_error_test.dart", "tests/language/patterns/flow_analysis/if_case_element_error_test.dart", "tests/language/patterns/flow_analysis/if_case_statement_error_test.dart", "tests/language/patterns/flow_analysis/list_pattern_error_test.dart", "tests/language/patterns/flow_analysis/list_pattern_with_nullable_list_scrutinee_test.dart", "tests/language/patterns/flow_analysis/logical_and_pattern_error_test.dart", "tests/language/patterns/flow_analysis/logical_or_pattern_error_test.dart", "tests/language/patterns/flow_analysis/map_pattern_error_test.dart", "tests/language/patterns/flow_analysis/null_assert_pattern_error_test.dart", "tests/language/patterns/flow_analysis/null_check_in_guard_test.dart", "tests/language/patterns/flow_analysis/null_check_pattern_error_test.dart", "tests/language/patterns/flow_analysis/object_pattern_error_test.dart", "tests/language/patterns/flow_analysis/pattern_assignment_error_test.dart", "tests/language/patterns/flow_analysis/pattern_inside_guard_error_test.dart", "tests/language/patterns/flow_analysis/pattern_variable_declaration_error_test.dart", "tests/language/patterns/flow_analysis/record_pattern_error_test.dart", "tests/language/patterns/flow_analysis/relational_pattern_error_test.dart", "tests/language/patterns/flow_analysis/split_point_test.dart", "tests/language/patterns/flow_analysis/switch_expression_error_test.dart", "tests/language/patterns/flow_analysis/switch_statement_error_test.dart", "tests/language/patterns/flow_analysis/variable_pattern_error_test.dart", "tests/language/patterns/flow_analysis/wildcard_pattern_error_test.dart", "tests/language/patterns/issue52409_test.dart", "tests/language/patterns/object_pattern_inference_test.dart", "tests/language/patterns/schema_test.dart", "tests/language/patterns/switch_trivial_exhaustiveness_error_test.dart", "tests/language/patterns/type_question_before_when_test.dart", "tests/language/primary_constructors/", "tests/language/private_named_parameters/", "tests/language/records/", "tests/language/regress/", "tests/language/sound_flow_analysis/", "tests/language/spread_collections/", "tests/language/switch/case_null_legacy_flow_analysis_test.dart", "tests/language/sync_star/", "tests/language/this_promotion/", "tests/language/type_object/explicit_instantiated_type_literal_test.dart", "tests/language/type_promotion/", "tests/language/typedef/"]
 what = "checks of an expression's static type"
 
 ["tests/language/syntax_helper.dart"]
