@@ -5325,10 +5325,360 @@ kind = "behavior"
 what = "constructors forwarded through mixin applications"
 cases = []
 
-["tests/language/mixin_declaration/"]
-kind = "behavior"
-what = "mixin declarations"
-cases = []
+["tests/language/mixin_declaration/mixin_declaration_constructor_error_test.dart"]
+kind = "not_portable"
+what = "a static error test of a dart mixin application: mixin declaration constructor error test"
+reason = "dart mixins, a class's members applied to another by with; Julia has no mixins (a struct has no methods of its own and inherits no fields), so the program has no Julia form"
+
+["tests/language/mixin_declaration/mixin_declaration_constructor_legacy_error_test.dart"]
+kind = "not_portable"
+what = "a static error test of a dart mixin application: mixin declaration constructor legacy error test"
+reason = "dart mixins, a class's members applied to another by with; Julia has no mixins (a struct has no methods of its own and inherits no fields), so the program has no Julia form"
+
+["tests/language/mixin_declaration/mixin_declaration_factory_test.dart"]
+kind = "not_portable"
+what = "a run-time test of a dart mixin application: mixin declaration factory test"
+reason = "dart mixins, a class's members applied to another by with; Julia has no mixins (a struct has no methods of its own and inherits no fields), so the program has no Julia form"
+
+["tests/language/mixin_declaration/mixin_declaration_inference_invalid_00_test.dart"]
+kind = "not_portable"
+what = "a static error test of a dart mixin application: mixin declaration inference invalid 00 test"
+reason = "dart mixins, a class's members applied to another by with; Julia has no mixins (a struct has no methods of its own and inherits no fields), so the program has no Julia form"
+
+["tests/language/mixin_declaration/mixin_declaration_inference_invalid_01_test.dart"]
+kind = "not_portable"
+what = "a static error test of a dart mixin application: mixin declaration inference invalid 01 test"
+reason = "dart mixins, a class's members applied to another by with; Julia has no mixins (a struct has no methods of its own and inherits no fields), so the program has no Julia form"
+
+["tests/language/mixin_declaration/mixin_declaration_inference_invalid_02_test.dart"]
+kind = "not_portable"
+what = "a static error test of a dart mixin application: mixin declaration inference invalid 02 test"
+reason = "dart mixins, a class's members applied to another by with; Julia has no mixins (a struct has no methods of its own and inherits no fields), so the program has no Julia form"
+
+["tests/language/mixin_declaration/mixin_declaration_inference_invalid_03_test.dart"]
+kind = "not_portable"
+what = "a static error test of a dart mixin application: mixin declaration inference invalid 03 test"
+reason = "dart mixins, a class's members applied to another by with; Julia has no mixins (a struct has no methods of its own and inherits no fields), so the program has no Julia form"
+
+["tests/language/mixin_declaration/mixin_declaration_inference_invalid_04_test.dart"]
+kind = "not_portable"
+what = "a static error test of a dart mixin application: mixin declaration inference invalid 04 test"
+reason = "dart mixins, a class's members applied to another by with; Julia has no mixins (a struct has no methods of its own and inherits no fields), so the program has no Julia form"
+
+["tests/language/mixin_declaration/mixin_declaration_inference_invalid_05_test.dart"]
+kind = "not_portable"
+what = "a static error test of a dart mixin application: mixin declaration inference invalid 05 test"
+reason = "dart mixins, a class's members applied to another by with; Julia has no mixins (a struct has no methods of its own and inherits no fields), so the program has no Julia form"
+
+["tests/language/mixin_declaration/mixin_declaration_inference_invalid_06_test.dart"]
+kind = "not_portable"
+what = "a static error test of a dart mixin application: mixin declaration inference invalid 06 test"
+reason = "dart mixins, a class's members applied to another by with; Julia has no mixins (a struct has no methods of its own and inherits no fields), so the program has no Julia form"
+
+["tests/language/mixin_declaration/mixin_declaration_inference_invalid_07_test.dart"]
+kind = "not_portable"
+what = "a static error test of a dart mixin application: mixin declaration inference invalid 07 test"
+reason = "dart mixins, a class's members applied to another by with; Julia has no mixins (a struct has no methods of its own and inherits no fields), so the program has no Julia form"
+
+["tests/language/mixin_declaration/mixin_declaration_inference_invalid_08_test.dart"]
+kind = "not_portable"
+what = "a static error test of a dart mixin application: mixin declaration inference invalid 08 test"
+reason = "dart mixins, a class's members applied to another by with; Julia has no mixins (a struct has no methods of its own and inherits no fields), so the program has no Julia form"
+
+["tests/language/mixin_declaration/mixin_declaration_inference_invalid_09_test.dart"]
+kind = "not_portable"
+what = "a static error test of a dart mixin application: mixin declaration inference invalid 09 test"
+reason = "dart mixins, a class's members applied to another by with; Julia has no mixins (a struct has no methods of its own and inherits no fields), so the program has no Julia form"
+
+["tests/language/mixin_declaration/mixin_declaration_inference_invalid_10_test.dart"]
+kind = "not_portable"
+what = "a static error test of a dart mixin application: mixin declaration inference invalid 10 test"
+reason = "dart mixins, a class's members applied to another by with; Julia has no mixins (a struct has no methods of its own and inherits no fields), so the program has no Julia form"
+
+["tests/language/mixin_declaration/mixin_declaration_inference_invalid_11_test.dart"]
+kind = "not_portable"
+what = "a static error test of a dart mixin application: mixin declaration inference invalid 11 test"
+reason = "dart mixins, a class's members applied to another by with; Julia has no mixins (a struct has no methods of its own and inherits no fields), so the program has no Julia form"
+
+["tests/language/mixin_declaration/mixin_declaration_inference_valid_A00_test.dart"]
+kind = "not_portable"
+what = "a run-time test of a dart mixin application: mixin declaration inference valid A00 test"
+reason = "dart mixins, a class's members applied to another by with; Julia has no mixins (a struct has no methods of its own and inherits no fields), so the program has no Julia form"
+
+["tests/language/mixin_declaration/mixin_declaration_inference_valid_A01_test.dart"]
+kind = "not_portable"
+what = "a run-time test of a dart mixin application: mixin declaration inference valid A01 test"
+reason = "dart mixins, a class's members applied to another by with; Julia has no mixins (a struct has no methods of its own and inherits no fields), so the program has no Julia form"
+
+["tests/language/mixin_declaration/mixin_declaration_inference_valid_A02_test.dart"]
+kind = "not_portable"
+what = "a run-time test of a dart mixin application: mixin declaration inference valid A02 test"
+reason = "dart mixins, a class's members applied to another by with; Julia has no mixins (a struct has no methods of its own and inherits no fields), so the program has no Julia form"
+
+["tests/language/mixin_declaration/mixin_declaration_inference_valid_A10_test.dart"]
+kind = "not_portable"
+what = "a run-time test of a dart mixin application: mixin declaration inference valid A10 test"
+reason = "dart mixins, a class's members applied to another by with; Julia has no mixins (a struct has no methods of its own and inherits no fields), so the program has no Julia form"
+
+["tests/language/mixin_declaration/mixin_declaration_inference_valid_A11_test.dart"]
+kind = "not_portable"
+what = "a run-time test of a dart mixin application: mixin declaration inference valid A11 test"
+reason = "dart mixins, a class's members applied to another by with; Julia has no mixins (a struct has no methods of its own and inherits no fields), so the program has no Julia form"
+
+["tests/language/mixin_declaration/mixin_declaration_inference_valid_A12_test.dart"]
+kind = "not_portable"
+what = "a run-time test of a dart mixin application: mixin declaration inference valid A12 test"
+reason = "dart mixins, a class's members applied to another by with; Julia has no mixins (a struct has no methods of its own and inherits no fields), so the program has no Julia form"
+
+["tests/language/mixin_declaration/mixin_declaration_inference_valid_A20_test.dart"]
+kind = "not_portable"
+what = "a run-time test of a dart mixin application: mixin declaration inference valid A20 test"
+reason = "dart mixins, a class's members applied to another by with; Julia has no mixins (a struct has no methods of its own and inherits no fields), so the program has no Julia form"
+
+["tests/language/mixin_declaration/mixin_declaration_inference_valid_A21_test.dart"]
+kind = "not_portable"
+what = "a run-time test of a dart mixin application: mixin declaration inference valid A21 test"
+reason = "dart mixins, a class's members applied to another by with; Julia has no mixins (a struct has no methods of its own and inherits no fields), so the program has no Julia form"
+
+["tests/language/mixin_declaration/mixin_declaration_inference_valid_A22_test.dart"]
+kind = "not_portable"
+what = "a run-time test of a dart mixin application: mixin declaration inference valid A22 test"
+reason = "dart mixins, a class's members applied to another by with; Julia has no mixins (a struct has no methods of its own and inherits no fields), so the program has no Julia form"
+
+["tests/language/mixin_declaration/mixin_declaration_inference_valid_A23_test.dart"]
+kind = "not_portable"
+what = "a run-time test of a dart mixin application: mixin declaration inference valid A23 test"
+reason = "dart mixins, a class's members applied to another by with; Julia has no mixins (a struct has no methods of its own and inherits no fields), so the program has no Julia form"
+
+["tests/language/mixin_declaration/mixin_declaration_inference_valid_A30_test.dart"]
+kind = "not_portable"
+what = "a run-time test of a dart mixin application: mixin declaration inference valid A30 test"
+reason = "dart mixins, a class's members applied to another by with; Julia has no mixins (a struct has no methods of its own and inherits no fields), so the program has no Julia form"
+
+["tests/language/mixin_declaration/mixin_declaration_inference_valid_A31_test.dart"]
+kind = "not_portable"
+what = "a run-time test of a dart mixin application: mixin declaration inference valid A31 test"
+reason = "dart mixins, a class's members applied to another by with; Julia has no mixins (a struct has no methods of its own and inherits no fields), so the program has no Julia form"
+
+["tests/language/mixin_declaration/mixin_declaration_inference_valid_A42_test.dart"]
+kind = "not_portable"
+what = "a run-time test of a dart mixin application: mixin declaration inference valid A42 test"
+reason = "dart mixins, a class's members applied to another by with; Julia has no mixins (a struct has no methods of its own and inherits no fields), so the program has no Julia form"
+
+["tests/language/mixin_declaration/mixin_declaration_inference_valid_B00_legacy_test.dart"]
+kind = "not_portable"
+what = "a run-time test of a dart mixin application: mixin declaration inference valid B00 legacy test"
+reason = "dart mixins, a class's members applied to another by with; Julia has no mixins (a struct has no methods of its own and inherits no fields), so the program has no Julia form"
+
+["tests/language/mixin_declaration/mixin_declaration_inference_valid_B00_test.dart"]
+kind = "not_portable"
+what = "a run-time test of a dart mixin application: mixin declaration inference valid B00 test"
+reason = "dart mixins, a class's members applied to another by with; Julia has no mixins (a struct has no methods of its own and inherits no fields), so the program has no Julia form"
+
+["tests/language/mixin_declaration/mixin_declaration_inference_valid_B01_legacy_test.dart"]
+kind = "not_portable"
+what = "a run-time test of a dart mixin application: mixin declaration inference valid B01 legacy test"
+reason = "dart mixins, a class's members applied to another by with; Julia has no mixins (a struct has no methods of its own and inherits no fields), so the program has no Julia form"
+
+["tests/language/mixin_declaration/mixin_declaration_inference_valid_B01_test.dart"]
+kind = "not_portable"
+what = "a run-time test of a dart mixin application: mixin declaration inference valid B01 test"
+reason = "dart mixins, a class's members applied to another by with; Julia has no mixins (a struct has no methods of its own and inherits no fields), so the program has no Julia form"
+
+["tests/language/mixin_declaration/mixin_declaration_inference_valid_B02_test.dart"]
+kind = "not_portable"
+what = "a run-time test of a dart mixin application: mixin declaration inference valid B02 test"
+reason = "dart mixins, a class's members applied to another by with; Julia has no mixins (a struct has no methods of its own and inherits no fields), so the program has no Julia form"
+
+["tests/language/mixin_declaration/mixin_declaration_inference_valid_B03_test.dart"]
+kind = "not_portable"
+what = "a run-time test of a dart mixin application: mixin declaration inference valid B03 test"
+reason = "dart mixins, a class's members applied to another by with; Julia has no mixins (a struct has no methods of its own and inherits no fields), so the program has no Julia form"
+
+["tests/language/mixin_declaration/mixin_declaration_inference_valid_B10_legacy_test.dart"]
+kind = "not_portable"
+what = "a run-time test of a dart mixin application: mixin declaration inference valid B10 legacy test"
+reason = "dart mixins, a class's members applied to another by with; Julia has no mixins (a struct has no methods of its own and inherits no fields), so the program has no Julia form"
+
+["tests/language/mixin_declaration/mixin_declaration_inference_valid_B10_test.dart"]
+kind = "not_portable"
+what = "a run-time test of a dart mixin application: mixin declaration inference valid B10 test"
+reason = "dart mixins, a class's members applied to another by with; Julia has no mixins (a struct has no methods of its own and inherits no fields), so the program has no Julia form"
+
+["tests/language/mixin_declaration/mixin_declaration_inference_valid_B11_legacy_test.dart"]
+kind = "not_portable"
+what = "a run-time test of a dart mixin application: mixin declaration inference valid B11 legacy test"
+reason = "dart mixins, a class's members applied to another by with; Julia has no mixins (a struct has no methods of its own and inherits no fields), so the program has no Julia form"
+
+["tests/language/mixin_declaration/mixin_declaration_inference_valid_B11_test.dart"]
+kind = "not_portable"
+what = "a run-time test of a dart mixin application: mixin declaration inference valid B11 test"
+reason = "dart mixins, a class's members applied to another by with; Julia has no mixins (a struct has no methods of its own and inherits no fields), so the program has no Julia form"
+
+["tests/language/mixin_declaration/mixin_declaration_inference_valid_B12_test.dart"]
+kind = "not_portable"
+what = "a run-time test of a dart mixin application: mixin declaration inference valid B12 test"
+reason = "dart mixins, a class's members applied to another by with; Julia has no mixins (a struct has no methods of its own and inherits no fields), so the program has no Julia form"
+
+["tests/language/mixin_declaration/mixin_declaration_inference_valid_B13_test.dart"]
+kind = "not_portable"
+what = "a run-time test of a dart mixin application: mixin declaration inference valid B13 test"
+reason = "dart mixins, a class's members applied to another by with; Julia has no mixins (a struct has no methods of its own and inherits no fields), so the program has no Julia form"
+
+["tests/language/mixin_declaration/mixin_declaration_inference_valid_C00_legacy_test.dart"]
+kind = "not_portable"
+what = "a run-time test of a dart mixin application: mixin declaration inference valid C00 legacy test"
+reason = "dart mixins, a class's members applied to another by with; Julia has no mixins (a struct has no methods of its own and inherits no fields), so the program has no Julia form"
+
+["tests/language/mixin_declaration/mixin_declaration_inference_valid_C00_test.dart"]
+kind = "not_portable"
+what = "a run-time test of a dart mixin application: mixin declaration inference valid C00 test"
+reason = "dart mixins, a class's members applied to another by with; Julia has no mixins (a struct has no methods of its own and inherits no fields), so the program has no Julia form"
+
+["tests/language/mixin_declaration/mixin_declaration_inference_valid_C01_legacy_test.dart"]
+kind = "not_portable"
+what = "a run-time test of a dart mixin application: mixin declaration inference valid C01 legacy test"
+reason = "dart mixins, a class's members applied to another by with; Julia has no mixins (a struct has no methods of its own and inherits no fields), so the program has no Julia form"
+
+["tests/language/mixin_declaration/mixin_declaration_inference_valid_C01_test.dart"]
+kind = "not_portable"
+what = "a run-time test of a dart mixin application: mixin declaration inference valid C01 test"
+reason = "dart mixins, a class's members applied to another by with; Julia has no mixins (a struct has no methods of its own and inherits no fields), so the program has no Julia form"
+
+["tests/language/mixin_declaration/mixin_declaration_inference_valid_C02_legacy_test.dart"]
+kind = "not_portable"
+what = "a run-time test of a dart mixin application: mixin declaration inference valid C02 legacy test"
+reason = "dart mixins, a class's members applied to another by with; Julia has no mixins (a struct has no methods of its own and inherits no fields), so the program has no Julia form"
+
+["tests/language/mixin_declaration/mixin_declaration_inference_valid_C02_test.dart"]
+kind = "not_portable"
+what = "a run-time test of a dart mixin application: mixin declaration inference valid C02 test"
+reason = "dart mixins, a class's members applied to another by with; Julia has no mixins (a struct has no methods of its own and inherits no fields), so the program has no Julia form"
+
+["tests/language/mixin_declaration/mixin_declaration_inference_valid_C03_test.dart"]
+kind = "not_portable"
+what = "a run-time test of a dart mixin application: mixin declaration inference valid C03 test"
+reason = "dart mixins, a class's members applied to another by with; Julia has no mixins (a struct has no methods of its own and inherits no fields), so the program has no Julia form"
+
+["tests/language/mixin_declaration/mixin_declaration_inference_valid_C10_legacy_test.dart"]
+kind = "not_portable"
+what = "a run-time test of a dart mixin application: mixin declaration inference valid C10 legacy test"
+reason = "dart mixins, a class's members applied to another by with; Julia has no mixins (a struct has no methods of its own and inherits no fields), so the program has no Julia form"
+
+["tests/language/mixin_declaration/mixin_declaration_inference_valid_C10_test.dart"]
+kind = "not_portable"
+what = "a run-time test of a dart mixin application: mixin declaration inference valid C10 test"
+reason = "dart mixins, a class's members applied to another by with; Julia has no mixins (a struct has no methods of its own and inherits no fields), so the program has no Julia form"
+
+["tests/language/mixin_declaration/mixin_declaration_inference_valid_C11_legacy_test.dart"]
+kind = "not_portable"
+what = "a run-time test of a dart mixin application: mixin declaration inference valid C11 legacy test"
+reason = "dart mixins, a class's members applied to another by with; Julia has no mixins (a struct has no methods of its own and inherits no fields), so the program has no Julia form"
+
+["tests/language/mixin_declaration/mixin_declaration_inference_valid_C11_test.dart"]
+kind = "not_portable"
+what = "a run-time test of a dart mixin application: mixin declaration inference valid C11 test"
+reason = "dart mixins, a class's members applied to another by with; Julia has no mixins (a struct has no methods of its own and inherits no fields), so the program has no Julia form"
+
+["tests/language/mixin_declaration/mixin_declaration_inference_valid_C12_legacy_test.dart"]
+kind = "not_portable"
+what = "a run-time test of a dart mixin application: mixin declaration inference valid C12 legacy test"
+reason = "dart mixins, a class's members applied to another by with; Julia has no mixins (a struct has no methods of its own and inherits no fields), so the program has no Julia form"
+
+["tests/language/mixin_declaration/mixin_declaration_inference_valid_C12_test.dart"]
+kind = "not_portable"
+what = "a run-time test of a dart mixin application: mixin declaration inference valid C12 test"
+reason = "dart mixins, a class's members applied to another by with; Julia has no mixins (a struct has no methods of its own and inherits no fields), so the program has no Julia form"
+
+["tests/language/mixin_declaration/mixin_declaration_inference_valid_C13_test.dart"]
+kind = "not_portable"
+what = "a run-time test of a dart mixin application: mixin declaration inference valid C13 test"
+reason = "dart mixins, a class's members applied to another by with; Julia has no mixins (a struct has no methods of its own and inherits no fields), so the program has no Julia form"
+
+["tests/language/mixin_declaration/mixin_declaration_inference_valid_mixin_applications_legacy_test.dart"]
+kind = "not_portable"
+what = "a run-time test of a dart mixin application: mixin declaration inference valid mixin applications legacy test"
+reason = "dart mixins, a class's members applied to another by with; Julia has no mixins (a struct has no methods of its own and inherits no fields), so the program has no Julia form"
+
+["tests/language/mixin_declaration/mixin_declaration_inference_valid_mixin_applications_test.dart"]
+kind = "not_portable"
+what = "a run-time test of a dart mixin application: mixin declaration inference valid mixin applications test"
+reason = "dart mixins, a class's members applied to another by with; Julia has no mixins (a struct has no methods of its own and inherits no fields), so the program has no Julia form"
+
+["tests/language/mixin_declaration/mixin_declaration_invalid_application_supertype_test.dart"]
+kind = "not_portable"
+what = "a static error test of a dart mixin application: mixin declaration invalid application supertype test"
+reason = "dart mixins, a class's members applied to another by with; Julia has no mixins (a struct has no methods of its own and inherits no fields), so the program has no Julia form"
+
+["tests/language/mixin_declaration/mixin_declaration_invalid_override_legacy_error_test.dart"]
+kind = "not_portable"
+what = "a static error test of a dart mixin application: mixin declaration invalid override legacy error test"
+reason = "dart mixins, a class's members applied to another by with; Julia has no mixins (a struct has no methods of its own and inherits no fields), so the program has no Julia form"
+
+["tests/language/mixin_declaration/mixin_declaration_invalid_override_test.dart"]
+kind = "not_portable"
+what = "a static error test of a dart mixin application: mixin declaration invalid override test"
+reason = "dart mixins, a class's members applied to another by with; Julia has no mixins (a struct has no methods of its own and inherits no fields), so the program has no Julia form"
+
+["tests/language/mixin_declaration/mixin_declaration_invalid_superinvocation_test.dart"]
+kind = "not_portable"
+what = "a static error test of a dart mixin application: mixin declaration invalid superinvocation test"
+reason = "dart mixins, a class's members applied to another by with; Julia has no mixins (a struct has no methods of its own and inherits no fields), so the program has no Julia form"
+
+["tests/language/mixin_declaration/mixin_declaration_invalid_syntax_test.dart"]
+kind = "not_portable"
+what = "a static error test of a dart mixin application: mixin declaration invalid syntax test"
+reason = "dart mixins, a class's members applied to another by with; Julia has no mixins (a struct has no methods of its own and inherits no fields), so the program has no Julia form"
+
+["tests/language/mixin_declaration/mixin_declaration_invalid_type_test.dart"]
+kind = "not_portable"
+what = "a static error test of a dart mixin application: mixin declaration invalid type test"
+reason = "dart mixins, a class's members applied to another by with; Julia has no mixins (a struct has no methods of its own and inherits no fields), so the program has no Julia form"
+
+["tests/language/mixin_declaration/mixin_declaration_invalid_usage_test.dart"]
+kind = "not_portable"
+what = "a static error test of a dart mixin application: mixin declaration invalid usage test"
+reason = "dart mixins, a class's members applied to another by with; Julia has no mixins (a struct has no methods of its own and inherits no fields), so the program has no Julia form"
+
+["tests/language/mixin_declaration/mixin_declaration_nsm_test.dart"]
+kind = "not_portable"
+what = "a run-time test of a dart mixin application: mixin declaration nsm test"
+reason = "dart mixins, a class's members applied to another by with; Julia has no mixins (a struct has no methods of its own and inherits no fields), so the program has no Julia form"
+
+["tests/language/mixin_declaration/mixin_declaration_on_implements_error_test.dart"]
+kind = "not_portable"
+what = "a static error test of a dart mixin application: mixin declaration on implements error test"
+reason = "dart mixins, a class's members applied to another by with; Julia has no mixins (a struct has no methods of its own and inherits no fields), so the program has no Julia form"
+
+["tests/language/mixin_declaration/mixin_declaration_on_keyword_test.dart"]
+kind = "not_portable"
+what = "a run-time test of a dart mixin application: mixin declaration on keyword test"
+reason = "dart mixins, a class's members applied to another by with; Julia has no mixins (a struct has no methods of its own and inherits no fields), so the program has no Julia form"
+
+["tests/language/mixin_declaration/mixin_declaration_static_scope_test.dart"]
+kind = "not_portable"
+what = "a run-time test of a dart mixin application: mixin declaration static scope test"
+reason = "dart mixins, a class's members applied to another by with; Julia has no mixins (a struct has no methods of its own and inherits no fields), so the program has no Julia form"
+
+["tests/language/mixin_declaration/mixin_declaration_subtype_test.dart"]
+kind = "not_portable"
+what = "a run-time test of a dart mixin application: mixin declaration subtype test"
+reason = "dart mixins, a class's members applied to another by with; Julia has no mixins (a struct has no methods of its own and inherits no fields), so the program has no Julia form"
+
+["tests/language/mixin_declaration/mixin_declaration_superinvocation_application_test.dart"]
+kind = "not_portable"
+what = "a static error test of a dart mixin application: mixin declaration superinvocation application test"
+reason = "dart mixins, a class's members applied to another by with; Julia has no mixins (a struct has no methods of its own and inherits no fields), so the program has no Julia form"
+
+["tests/language/mixin_declaration/mixin_declaration_supertype_compatible_test.dart"]
+kind = "not_portable"
+what = "a static error test of a dart mixin application: mixin declaration supertype compatible test"
+reason = "dart mixins, a class's members applied to another by with; Julia has no mixins (a struct has no methods of its own and inherits no fields), so the program has no Julia form"
+
+["tests/language/mixin_declaration/mixin_declaration_syntax_test.dart"]
+kind = "not_portable"
+what = "a run-time test of a dart mixin application: mixin declaration syntax test"
+reason = "dart mixins, a class's members applied to another by with; Julia has no mixins (a struct has no methods of its own and inherits no fields), so the program has no Julia form"
 
 ["tests/language/mixin_legacy/abstract_getter_test.dart"]
 kind = "not_portable"
