@@ -2500,10 +2500,350 @@ kind = "not_portable"
 what = "deferred imports and loadLibrary"
 reason = "deferred loading; dev/PARITY_MASTER.md scopes WT to one frozen closed-world module"
 
-["tests/language/dot_shorthands/"]
-kind = "behavior"
-what = "dot-shorthand syntax (.name for a context type's member)"
-cases = []
+["tests/language/dot_shorthands/constructor/constructor_abstract_class_error_test.dart"]
+kind = "not_portable"
+what = "a static error test of dart dot shorthands: constructor abstract class error test"
+reason = "dart dot shorthands: a leading-dot member (.red, .new, .parse) resolved against the expression's context type; Julia has no context types (a name resolves by its binding, a call by its arguments' run-time types), so the program has no Julia form"
+
+["tests/language/dot_shorthands/constructor/constructor_abstract_class_test.dart"]
+kind = "not_portable"
+what = "a run-time test of dart dot shorthands: constructor abstract class test"
+reason = "dart dot shorthands: a leading-dot member (.red, .new, .parse) resolved against the expression's context type; Julia has no context types (a name resolves by its binding, a call by its arguments' run-time types), so the program has no Julia form"
+
+["tests/language/dot_shorthands/constructor/constructor_cascade_test.dart"]
+kind = "not_portable"
+what = "a run-time test of dart dot shorthands: constructor cascade test"
+reason = "dart dot shorthands: a leading-dot member (.red, .new, .parse) resolved against the expression's context type; Julia has no context types (a name resolves by its binding, a call by its arguments' run-time types), so the program has no Julia form"
+
+["tests/language/dot_shorthands/constructor/constructor_collection_literal_test.dart"]
+kind = "not_portable"
+what = "a run-time test of dart dot shorthands: constructor collection literal test"
+reason = "dart dot shorthands: a leading-dot member (.red, .new, .parse) resolved against the expression's context type; Julia has no context types (a name resolves by its binding, a call by its arguments' run-time types), so the program has no Julia form"
+
+["tests/language/dot_shorthands/constructor/constructor_error_test.dart"]
+kind = "not_portable"
+what = "a static error test of dart dot shorthands: constructor error test"
+reason = "dart dot shorthands: a leading-dot member (.red, .new, .parse) resolved against the expression's context type; Julia has no context types (a name resolves by its binding, a call by its arguments' run-time types), so the program has no Julia form"
+
+["tests/language/dot_shorthands/constructor/constructor_future_or_test.dart"]
+kind = "not_portable"
+what = "a run-time test of dart dot shorthands: constructor future or test"
+reason = "dart dot shorthands: a leading-dot member (.red, .new, .parse) resolved against the expression's context type; Julia has no context types (a name resolves by its binding, a call by its arguments' run-time types), so the program has no Julia form"
+
+["tests/language/dot_shorthands/constructor/constructor_if_null_error_test.dart"]
+kind = "not_portable"
+what = "a static error test of dart dot shorthands: constructor if null error test"
+reason = "dart dot shorthands: a leading-dot member (.red, .new, .parse) resolved against the expression's context type; Julia has no context types (a name resolves by its binding, a call by its arguments' run-time types), so the program has no Julia form"
+
+["tests/language/dot_shorthands/constructor/constructor_if_null_test.dart"]
+kind = "not_portable"
+what = "a run-time test of dart dot shorthands: constructor if null test"
+reason = "dart dot shorthands: a leading-dot member (.red, .new, .parse) resolved against the expression's context type; Julia has no context types (a name resolves by its binding, a call by its arguments' run-time types), so the program has no Julia form"
+
+["tests/language/dot_shorthands/constructor/constructor_name_conflict_test.dart"]
+kind = "not_portable"
+what = "a run-time test of dart dot shorthands: constructor name conflict test"
+reason = "dart dot shorthands: a leading-dot member (.red, .new, .parse) resolved against the expression's context type; Julia has no context types (a name resolves by its binding, a call by its arguments' run-time types), so the program has no Julia form"
+
+["tests/language/dot_shorthands/constructor/constructor_test.dart"]
+kind = "not_portable"
+what = "a run-time test of dart dot shorthands: constructor test"
+reason = "dart dot shorthands: a leading-dot member (.red, .new, .parse) resolved against the expression's context type; Julia has no context types (a name resolves by its binding, a call by its arguments' run-time types), so the program has no Julia form"
+
+["tests/language/dot_shorthands/dot_shorthand_helper.dart"]
+kind = "helper"
+of = ["tests/language/dot_shorthands/constructor/constructor_cascade_test.dart", "tests/language/dot_shorthands/constructor/constructor_collection_literal_test.dart", "tests/language/dot_shorthands/constructor/constructor_error_test.dart", "tests/language/dot_shorthands/constructor/constructor_future_or_test.dart", "tests/language/dot_shorthands/constructor/constructor_if_null_error_test.dart", "tests/language/dot_shorthands/constructor/constructor_if_null_test.dart", "tests/language/dot_shorthands/constructor/constructor_test.dart", "tests/language/dot_shorthands/equality/equality_ctor_error_test.dart", "tests/language/dot_shorthands/equality/equality_ctor_test.dart", "tests/language/dot_shorthands/equality/equality_error_test.dart", "tests/language/dot_shorthands/equality/equality_member_error_test.dart", "tests/language/dot_shorthands/equality/equality_member_test.dart", "tests/language/dot_shorthands/equality/equality_selector_chain_error_test.dart", "tests/language/dot_shorthands/equality/equality_selector_chain_test.dart", "tests/language/dot_shorthands/equality/equality_test.dart", "tests/language/dot_shorthands/feature_disabled_error_test.dart", "tests/language/dot_shorthands/feature_enabled_test.dart", "tests/language/dot_shorthands/language_defined/bool_context_error_test.dart", "tests/language/dot_shorthands/member/static_method_cascade_test.dart", "tests/language/dot_shorthands/member/static_method_collection_literal_test.dart", "tests/language/dot_shorthands/member/static_method_extension_type_error_test.dart", "tests/language/dot_shorthands/member/static_method_future_or_test.dart", "tests/language/dot_shorthands/member/static_method_if_null_error_test.dart", "tests/language/dot_shorthands/member/static_method_if_null_test.dart", "tests/language/dot_shorthands/member/static_method_test.dart", "tests/language/dot_shorthands/member/static_method_type_parameter_error_test.dart", "tests/language/dot_shorthands/multiple/import_prefix_test.dart", "tests/language/dot_shorthands/multiple/nested_test.dart", "tests/language/dot_shorthands/multiple/selector_chain_test.dart", "tests/language/dot_shorthands/no_context/simple_identifier_no_context_error_test.dart", "tests/language/dot_shorthands/simple/issue60590_test.dart", "tests/language/dot_shorthands/simple/simple_identifier_cascade_test.dart", "tests/language/dot_shorthands/simple/simple_identifier_collection_literal_test.dart", "tests/language/dot_shorthands/simple/simple_identifier_error_test.dart", "tests/language/dot_shorthands/simple/simple_identifier_extends_error_test.dart", "tests/language/dot_shorthands/simple/simple_identifier_future_or_test.dart", "tests/language/dot_shorthands/simple/simple_identifier_if_null_error_test.dart", "tests/language/dot_shorthands/simple/simple_identifier_if_null_test.dart", "tests/language/dot_shorthands/simple/simple_identifier_nullable_test.dart", "tests/language/dot_shorthands/simple/simple_identifier_test.dart", "tests/language/dot_shorthands/type_parameter/type_parameter_error_test.dart", "tests/language/dot_shorthands/type_parameter/type_parameter_test.dart"]
+what = "a library of dart dot shorthands: dot shorthand helper"
+
+["tests/language/dot_shorthands/equality/equality_ctor_error_test.dart"]
+kind = "not_portable"
+what = "a static error test of dart dot shorthands: equality ctor error test"
+reason = "dart dot shorthands: a leading-dot member (.red, .new, .parse) resolved against the expression's context type; Julia has no context types (a name resolves by its binding, a call by its arguments' run-time types), so the program has no Julia form"
+
+["tests/language/dot_shorthands/equality/equality_ctor_test.dart"]
+kind = "not_portable"
+what = "a run-time test of dart dot shorthands: equality ctor test"
+reason = "dart dot shorthands: a leading-dot member (.red, .new, .parse) resolved against the expression's context type; Julia has no context types (a name resolves by its binding, a call by its arguments' run-time types), so the program has no Julia form"
+
+["tests/language/dot_shorthands/equality/equality_error_test.dart"]
+kind = "not_portable"
+what = "a static error test of dart dot shorthands: equality error test"
+reason = "dart dot shorthands: a leading-dot member (.red, .new, .parse) resolved against the expression's context type; Julia has no context types (a name resolves by its binding, a call by its arguments' run-time types), so the program has no Julia form"
+
+["tests/language/dot_shorthands/equality/equality_member_error_test.dart"]
+kind = "not_portable"
+what = "a static error test of dart dot shorthands: equality member error test"
+reason = "dart dot shorthands: a leading-dot member (.red, .new, .parse) resolved against the expression's context type; Julia has no context types (a name resolves by its binding, a call by its arguments' run-time types), so the program has no Julia form"
+
+["tests/language/dot_shorthands/equality/equality_member_test.dart"]
+kind = "not_portable"
+what = "a run-time test of dart dot shorthands: equality member test"
+reason = "dart dot shorthands: a leading-dot member (.red, .new, .parse) resolved against the expression's context type; Julia has no context types (a name resolves by its binding, a call by its arguments' run-time types), so the program has no Julia form"
+
+["tests/language/dot_shorthands/equality/equality_selector_chain_error_test.dart"]
+kind = "not_portable"
+what = "a static error test of dart dot shorthands: equality selector chain error test"
+reason = "dart dot shorthands: a leading-dot member (.red, .new, .parse) resolved against the expression's context type; Julia has no context types (a name resolves by its binding, a call by its arguments' run-time types), so the program has no Julia form"
+
+["tests/language/dot_shorthands/equality/equality_selector_chain_test.dart"]
+kind = "not_portable"
+what = "a run-time test of dart dot shorthands: equality selector chain test"
+reason = "dart dot shorthands: a leading-dot member (.red, .new, .parse) resolved against the expression's context type; Julia has no context types (a name resolves by its binding, a call by its arguments' run-time types), so the program has no Julia form"
+
+["tests/language/dot_shorthands/equality/equality_test.dart"]
+kind = "not_portable"
+what = "a run-time test of dart dot shorthands: equality test"
+reason = "dart dot shorthands: a leading-dot member (.red, .new, .parse) resolved against the expression's context type; Julia has no context types (a name resolves by its binding, a call by its arguments' run-time types), so the program has no Julia form"
+
+["tests/language/dot_shorthands/feature_disabled_error_test.dart"]
+kind = "not_portable"
+what = "a static error test of dart dot shorthands: feature disabled error test"
+reason = "dart dot shorthands: a leading-dot member (.red, .new, .parse) resolved against the expression's context type; Julia has no context types (a name resolves by its binding, a call by its arguments' run-time types), so the program has no Julia form"
+
+["tests/language/dot_shorthands/feature_enabled_test.dart"]
+kind = "not_portable"
+what = "a run-time test of dart dot shorthands: feature enabled test"
+reason = "dart dot shorthands: a leading-dot member (.red, .new, .parse) resolved against the expression's context type; Julia has no context types (a name resolves by its binding, a call by its arguments' run-time types), so the program has no Julia form"
+
+["tests/language/dot_shorthands/language_defined/bool_context_error_test.dart"]
+kind = "not_portable"
+what = "a static error test of dart dot shorthands: bool context error test"
+reason = "dart dot shorthands: a leading-dot member (.red, .new, .parse) resolved against the expression's context type; Julia has no context types (a name resolves by its binding, a call by its arguments' run-time types), so the program has no Julia form"
+
+["tests/language/dot_shorthands/language_defined/bool_from_environment_test.dart"]
+kind = "not_portable"
+what = "a run-time test of dart dot shorthands: bool from environment test"
+reason = "dart dot shorthands: a leading-dot member (.red, .new, .parse) resolved against the expression's context type; Julia has no context types (a name resolves by its binding, a call by its arguments' run-time types), so the program has no Julia form"
+
+["tests/language/dot_shorthands/language_defined/bool_parse_test.dart"]
+kind = "not_portable"
+what = "a run-time test of dart dot shorthands: bool parse test"
+reason = "dart dot shorthands: a leading-dot member (.red, .new, .parse) resolved against the expression's context type; Julia has no context types (a name resolves by its binding, a call by its arguments' run-time types), so the program has no Julia form"
+
+["tests/language/dot_shorthands/language_defined/bool_try_parse_test.dart"]
+kind = "not_portable"
+what = "a run-time test of dart dot shorthands: bool try parse test"
+reason = "dart dot shorthands: a leading-dot member (.red, .new, .parse) resolved against the expression's context type; Julia has no context types (a name resolves by its binding, a call by its arguments' run-time types), so the program has no Julia form"
+
+["tests/language/dot_shorthands/language_defined/iterable_context_test.dart"]
+kind = "not_portable"
+what = "a run-time test of dart dot shorthands: iterable context test"
+reason = "dart dot shorthands: a leading-dot member (.red, .new, .parse) resolved against the expression's context type; Julia has no context types (a name resolves by its binding, a call by its arguments' run-time types), so the program has no Julia form"
+
+["tests/language/dot_shorthands/member/static_method_cascade_test.dart"]
+kind = "not_portable"
+what = "a run-time test of dart dot shorthands: static method cascade test"
+reason = "dart dot shorthands: a leading-dot member (.red, .new, .parse) resolved against the expression's context type; Julia has no context types (a name resolves by its binding, a call by its arguments' run-time types), so the program has no Julia form"
+
+["tests/language/dot_shorthands/member/static_method_collection_literal_test.dart"]
+kind = "not_portable"
+what = "a run-time test of dart dot shorthands: static method collection literal test"
+reason = "dart dot shorthands: a leading-dot member (.red, .new, .parse) resolved against the expression's context type; Julia has no context types (a name resolves by its binding, a call by its arguments' run-time types), so the program has no Julia form"
+
+["tests/language/dot_shorthands/member/static_method_error_test.dart"]
+kind = "not_portable"
+what = "a static error test of dart dot shorthands: static method error test"
+reason = "dart dot shorthands: a leading-dot member (.red, .new, .parse) resolved against the expression's context type; Julia has no context types (a name resolves by its binding, a call by its arguments' run-time types), so the program has no Julia form"
+
+["tests/language/dot_shorthands/member/static_method_extension_type_error_test.dart"]
+kind = "not_portable"
+what = "a static error test of dart dot shorthands: static method extension type error test"
+reason = "dart dot shorthands: a leading-dot member (.red, .new, .parse) resolved against the expression's context type; Julia has no context types (a name resolves by its binding, a call by its arguments' run-time types), so the program has no Julia form"
+
+["tests/language/dot_shorthands/member/static_method_future_or_test.dart"]
+kind = "not_portable"
+what = "a run-time test of dart dot shorthands: static method future or test"
+reason = "dart dot shorthands: a leading-dot member (.red, .new, .parse) resolved against the expression's context type; Julia has no context types (a name resolves by its binding, a call by its arguments' run-time types), so the program has no Julia form"
+
+["tests/language/dot_shorthands/member/static_method_if_null_error_test.dart"]
+kind = "not_portable"
+what = "a static error test of dart dot shorthands: static method if null error test"
+reason = "dart dot shorthands: a leading-dot member (.red, .new, .parse) resolved against the expression's context type; Julia has no context types (a name resolves by its binding, a call by its arguments' run-time types), so the program has no Julia form"
+
+["tests/language/dot_shorthands/member/static_method_if_null_test.dart"]
+kind = "not_portable"
+what = "a run-time test of dart dot shorthands: static method if null test"
+reason = "dart dot shorthands: a leading-dot member (.red, .new, .parse) resolved against the expression's context type; Julia has no context types (a name resolves by its binding, a call by its arguments' run-time types), so the program has no Julia form"
+
+["tests/language/dot_shorthands/member/static_method_test.dart"]
+kind = "not_portable"
+what = "a run-time test of dart dot shorthands: static method test"
+reason = "dart dot shorthands: a leading-dot member (.red, .new, .parse) resolved against the expression's context type; Julia has no context types (a name resolves by its binding, a call by its arguments' run-time types), so the program has no Julia form"
+
+["tests/language/dot_shorthands/member/static_method_type_parameter_error_test.dart"]
+kind = "not_portable"
+what = "a static error test of dart dot shorthands: static method type parameter error test"
+reason = "dart dot shorthands: a leading-dot member (.red, .new, .parse) resolved against the expression's context type; Julia has no context types (a name resolves by its binding, a call by its arguments' run-time types), so the program has no Julia form"
+
+["tests/language/dot_shorthands/member/static_method_type_parameter_test.dart"]
+kind = "not_portable"
+what = "a run-time test of dart dot shorthands: static method type parameter test"
+reason = "dart dot shorthands: a leading-dot member (.red, .new, .parse) resolved against the expression's context type; Julia has no context types (a name resolves by its binding, a call by its arguments' run-time types), so the program has no Julia form"
+
+["tests/language/dot_shorthands/multiple/import_prefix_test.dart"]
+kind = "not_portable"
+what = "a run-time test of dart dot shorthands: import prefix test"
+reason = "dart dot shorthands: a leading-dot member (.red, .new, .parse) resolved against the expression's context type; Julia has no context types (a name resolves by its binding, a call by its arguments' run-time types), so the program has no Julia form"
+
+["tests/language/dot_shorthands/multiple/nested_test.dart"]
+kind = "not_portable"
+what = "a run-time test of dart dot shorthands: nested test"
+reason = "dart dot shorthands: a leading-dot member (.red, .new, .parse) resolved against the expression's context type; Julia has no context types (a name resolves by its binding, a call by its arguments' run-time types), so the program has no Julia form"
+
+["tests/language/dot_shorthands/multiple/null_assert_test.dart"]
+kind = "not_portable"
+what = "a run-time test of dart dot shorthands: null assert test"
+reason = "dart dot shorthands: a leading-dot member (.red, .new, .parse) resolved against the expression's context type; Julia has no context types (a name resolves by its binding, a call by its arguments' run-time types), so the program has no Julia form"
+
+["tests/language/dot_shorthands/multiple/selector_chain_test.dart"]
+kind = "not_portable"
+what = "a run-time test of dart dot shorthands: selector chain test"
+reason = "dart dot shorthands: a leading-dot member (.red, .new, .parse) resolved against the expression's context type; Julia has no context types (a name resolves by its binding, a call by its arguments' run-time types), so the program has no Julia form"
+
+["tests/language/dot_shorthands/multiple/type_alias_test.dart"]
+kind = "not_portable"
+what = "a run-time test of dart dot shorthands: type alias test"
+reason = "dart dot shorthands: a leading-dot member (.red, .new, .parse) resolved against the expression's context type; Julia has no context types (a name resolves by its binding, a call by its arguments' run-time types), so the program has no Julia form"
+
+["tests/language/dot_shorthands/no_context/simple_identifier_no_context_error_test.dart"]
+kind = "not_portable"
+what = "a static error test of dart dot shorthands: simple identifier no context error test"
+reason = "dart dot shorthands: a leading-dot member (.red, .new, .parse) resolved against the expression's context type; Julia has no context types (a name resolves by its binding, a call by its arguments' run-time types), so the program has no Julia form"
+
+["tests/language/dot_shorthands/private/private_class_error_test.dart"]
+kind = "not_portable"
+what = "a static error test of dart dot shorthands: private class error test"
+reason = "dart dot shorthands: a leading-dot member (.red, .new, .parse) resolved against the expression's context type; Julia has no context types (a name resolves by its binding, a call by its arguments' run-time types), so the program has no Julia form"
+
+["tests/language/dot_shorthands/private/private_class_lib.dart"]
+kind = "helper"
+of = ["tests/language/dot_shorthands/private/private_class_error_test.dart"]
+what = "a library of dart dot shorthands: private class lib"
+
+["tests/language/dot_shorthands/private/private_class_same_library_test.dart"]
+kind = "not_portable"
+what = "a run-time test of dart dot shorthands: private class same library test"
+reason = "dart dot shorthands: a leading-dot member (.red, .new, .parse) resolved against the expression's context type; Julia has no context types (a name resolves by its binding, a call by its arguments' run-time types), so the program has no Julia form"
+
+["tests/language/dot_shorthands/private/private_enum_error_test.dart"]
+kind = "not_portable"
+what = "a static error test of dart dot shorthands: private enum error test"
+reason = "dart dot shorthands: a leading-dot member (.red, .new, .parse) resolved against the expression's context type; Julia has no context types (a name resolves by its binding, a call by its arguments' run-time types), so the program has no Julia form"
+
+["tests/language/dot_shorthands/private/private_enum_lib.dart"]
+kind = "helper"
+of = ["tests/language/dot_shorthands/private/private_enum_error_test.dart"]
+what = "a library of dart dot shorthands: private enum lib"
+
+["tests/language/dot_shorthands/private/private_enum_same_library_test.dart"]
+kind = "not_portable"
+what = "a run-time test of dart dot shorthands: private enum same library test"
+reason = "dart dot shorthands: a leading-dot member (.red, .new, .parse) resolved against the expression's context type; Julia has no context types (a name resolves by its binding, a call by its arguments' run-time types), so the program has no Julia form"
+
+["tests/language/dot_shorthands/private/private_extension_type_error_test.dart"]
+kind = "not_portable"
+what = "a static error test of dart dot shorthands: private extension type error test"
+reason = "dart dot shorthands: a leading-dot member (.red, .new, .parse) resolved against the expression's context type; Julia has no context types (a name resolves by its binding, a call by its arguments' run-time types), so the program has no Julia form"
+
+["tests/language/dot_shorthands/private/private_extension_type_lib.dart"]
+kind = "helper"
+of = ["tests/language/dot_shorthands/private/private_extension_type_error_test.dart"]
+what = "a library of dart dot shorthands: private extension type lib"
+
+["tests/language/dot_shorthands/private/private_extension_type_same_library_test.dart"]
+kind = "not_portable"
+what = "a run-time test of dart dot shorthands: private extension type same library test"
+reason = "dart dot shorthands: a leading-dot member (.red, .new, .parse) resolved against the expression's context type; Julia has no context types (a name resolves by its binding, a call by its arguments' run-time types), so the program has no Julia form"
+
+["tests/language/dot_shorthands/private/private_mixin_error_test.dart"]
+kind = "not_portable"
+what = "a static error test of dart dot shorthands: private mixin error test"
+reason = "dart dot shorthands: a leading-dot member (.red, .new, .parse) resolved against the expression's context type; Julia has no context types (a name resolves by its binding, a call by its arguments' run-time types), so the program has no Julia form"
+
+["tests/language/dot_shorthands/private/private_mixin_lib.dart"]
+kind = "helper"
+of = ["tests/language/dot_shorthands/private/private_mixin_error_test.dart"]
+what = "a library of dart dot shorthands: private mixin lib"
+
+["tests/language/dot_shorthands/private/private_mixin_same_library_test.dart"]
+kind = "not_portable"
+what = "a run-time test of dart dot shorthands: private mixin same library test"
+reason = "dart dot shorthands: a leading-dot member (.red, .new, .parse) resolved against the expression's context type; Julia has no context types (a name resolves by its binding, a call by its arguments' run-time types), so the program has no Julia form"
+
+["tests/language/dot_shorthands/simple/call_error_test.dart"]
+kind = "not_portable"
+what = "a static error test of dart dot shorthands: call error test"
+reason = "dart dot shorthands: a leading-dot member (.red, .new, .parse) resolved against the expression's context type; Julia has no context types (a name resolves by its binding, a call by its arguments' run-time types), so the program has no Julia form"
+
+["tests/language/dot_shorthands/simple/call_test.dart"]
+kind = "not_portable"
+what = "a run-time test of dart dot shorthands: call test"
+reason = "dart dot shorthands: a leading-dot member (.red, .new, .parse) resolved against the expression's context type; Julia has no context types (a name resolves by its binding, a call by its arguments' run-time types), so the program has no Julia form"
+
+["tests/language/dot_shorthands/simple/issue60590_test.dart"]
+kind = "not_portable"
+what = "a run-time test of dart dot shorthands: issue60590 test"
+reason = "dart dot shorthands: a leading-dot member (.red, .new, .parse) resolved against the expression's context type; Julia has no context types (a name resolves by its binding, a call by its arguments' run-time types), so the program has no Julia form"
+
+["tests/language/dot_shorthands/simple/null_aware_element_test.dart"]
+kind = "not_portable"
+what = "a run-time test of dart dot shorthands: null aware element test"
+reason = "dart dot shorthands: a leading-dot member (.red, .new, .parse) resolved against the expression's context type; Julia has no context types (a name resolves by its binding, a call by its arguments' run-time types), so the program has no Julia form"
+
+["tests/language/dot_shorthands/simple/simple_identifier_cascade_test.dart"]
+kind = "not_portable"
+what = "a run-time test of dart dot shorthands: simple identifier cascade test"
+reason = "dart dot shorthands: a leading-dot member (.red, .new, .parse) resolved against the expression's context type; Julia has no context types (a name resolves by its binding, a call by its arguments' run-time types), so the program has no Julia form"
+
+["tests/language/dot_shorthands/simple/simple_identifier_collection_literal_test.dart"]
+kind = "not_portable"
+what = "a run-time test of dart dot shorthands: simple identifier collection literal test"
+reason = "dart dot shorthands: a leading-dot member (.red, .new, .parse) resolved against the expression's context type; Julia has no context types (a name resolves by its binding, a call by its arguments' run-time types), so the program has no Julia form"
+
+["tests/language/dot_shorthands/simple/simple_identifier_error_test.dart"]
+kind = "not_portable"
+what = "a static error test of dart dot shorthands: simple identifier error test"
+reason = "dart dot shorthands: a leading-dot member (.red, .new, .parse) resolved against the expression's context type; Julia has no context types (a name resolves by its binding, a call by its arguments' run-time types), so the program has no Julia form"
+
+["tests/language/dot_shorthands/simple/simple_identifier_extends_error_test.dart"]
+kind = "not_portable"
+what = "a static error test of dart dot shorthands: simple identifier extends error test"
+reason = "dart dot shorthands: a leading-dot member (.red, .new, .parse) resolved against the expression's context type; Julia has no context types (a name resolves by its binding, a call by its arguments' run-time types), so the program has no Julia form"
+
+["tests/language/dot_shorthands/simple/simple_identifier_future_or_test.dart"]
+kind = "not_portable"
+what = "a run-time test of dart dot shorthands: simple identifier future or test"
+reason = "dart dot shorthands: a leading-dot member (.red, .new, .parse) resolved against the expression's context type; Julia has no context types (a name resolves by its binding, a call by its arguments' run-time types), so the program has no Julia form"
+
+["tests/language/dot_shorthands/simple/simple_identifier_if_null_error_test.dart"]
+kind = "not_portable"
+what = "a static error test of dart dot shorthands: simple identifier if null error test"
+reason = "dart dot shorthands: a leading-dot member (.red, .new, .parse) resolved against the expression's context type; Julia has no context types (a name resolves by its binding, a call by its arguments' run-time types), so the program has no Julia form"
+
+["tests/language/dot_shorthands/simple/simple_identifier_if_null_test.dart"]
+kind = "not_portable"
+what = "a run-time test of dart dot shorthands: simple identifier if null test"
+reason = "dart dot shorthands: a leading-dot member (.red, .new, .parse) resolved against the expression's context type; Julia has no context types (a name resolves by its binding, a call by its arguments' run-time types), so the program has no Julia form"
+
+["tests/language/dot_shorthands/simple/simple_identifier_nullable_test.dart"]
+kind = "not_portable"
+what = "a run-time test of dart dot shorthands: simple identifier nullable test"
+reason = "dart dot shorthands: a leading-dot member (.red, .new, .parse) resolved against the expression's context type; Julia has no context types (a name resolves by its binding, a call by its arguments' run-time types), so the program has no Julia form"
+
+["tests/language/dot_shorthands/simple/simple_identifier_test.dart"]
+kind = "not_portable"
+what = "a run-time test of dart dot shorthands: simple identifier test"
+reason = "dart dot shorthands: a leading-dot member (.red, .new, .parse) resolved against the expression's context type; Julia has no context types (a name resolves by its binding, a call by its arguments' run-time types), so the program has no Julia form"
+
+["tests/language/dot_shorthands/type_parameter/type_parameter_error_test.dart"]
+kind = "not_portable"
+what = "a static error test of dart dot shorthands: type parameter error test"
+reason = "dart dot shorthands: a leading-dot member (.red, .new, .parse) resolved against the expression's context type; Julia has no context types (a name resolves by its binding, a call by its arguments' run-time types), so the program has no Julia form"
+
+["tests/language/dot_shorthands/type_parameter/type_parameter_test.dart"]
+kind = "not_portable"
+what = "a run-time test of dart dot shorthands: type parameter test"
+reason = "dart dot shorthands: a leading-dot member (.red, .new, .parse) resolved against the expression's context type; Julia has no context types (a name resolves by its binding, a call by its arguments' run-time types), so the program has no Julia form"
 
 ["tests/language/double/comparison_test.dart"]
 kind = "not_portable"
