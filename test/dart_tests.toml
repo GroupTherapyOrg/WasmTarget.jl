@@ -13025,10 +13025,205 @@ kind = "behavior"
 what = "variable declarations and their static rules"
 cases = []
 
-["tests/language/variance/"]
-kind = "behavior"
-what = "declaration-site variance"
-cases = []
+["tests/language/variance/syntax/variance_builtin_identifier_syntax_error_test.dart"]
+kind = "not_portable"
+what = "a static error test of dart declaration-site variance: variance builtin identifier syntax error test"
+reason = "dart's declaration-site variance (in, out and inout type parameters, the variance experiment), which changes subtyping between instantiations; Julia's parametric types are invariant and declare no variance, so the program has no Julia form"
+
+["tests/language/variance/syntax/variance_builtin_identifier_syntax_test.dart"]
+kind = "not_portable"
+what = "a run-time test of dart declaration-site variance: variance builtin identifier syntax test"
+reason = "dart's declaration-site variance (in, out and inout type parameters, the variance experiment), which changes subtyping between instantiations; Julia's parametric types are invariant and declare no variance, so the program has no Julia form"
+
+["tests/language/variance/syntax/variance_disabled_builtin_identifier_syntax_test.dart"]
+kind = "not_portable"
+what = "a run-time test of dart declaration-site variance: variance disabled builtin identifier syntax test"
+reason = "dart's declaration-site variance (in, out and inout type parameters, the variance experiment), which changes subtyping between instantiations; Julia's parametric types are invariant and declare no variance, so the program has no Julia form"
+
+["tests/language/variance/syntax/variance_disabled_syntax_test.dart"]
+kind = "not_portable"
+what = "a static error test of dart declaration-site variance: variance disabled syntax test"
+reason = "dart's declaration-site variance (in, out and inout type parameters, the variance experiment), which changes subtyping between instantiations; Julia's parametric types are invariant and declare no variance, so the program has no Julia form"
+
+["tests/language/variance/syntax/variance_syntax_test.dart"]
+kind = "not_portable"
+what = "a run-time test of dart declaration-site variance: variance syntax test"
+reason = "dart's declaration-site variance (in, out and inout type parameters, the variance experiment), which changes subtyping between instantiations; Julia's parametric types are invariant and declare no variance, so the program has no Julia form"
+
+["tests/language/variance/syntax/variance_type_parameter_error_syntax_test.dart"]
+kind = "not_portable"
+what = "a static error test of dart declaration-site variance: variance type parameter error syntax test"
+reason = "dart's declaration-site variance (in, out and inout type parameters, the variance experiment), which changes subtyping between instantiations; Julia's parametric types are invariant and declare no variance, so the program has no Julia form"
+
+["tests/language/variance/variance_downwards_inference_test.dart"]
+kind = "not_portable"
+what = "a run-time test of dart declaration-site variance: variance downwards inference test"
+reason = "dart's declaration-site variance (in, out and inout type parameters, the variance experiment), which changes subtyping between instantiations; Julia's parametric types are invariant and declare no variance, so the program has no Julia form"
+
+["tests/language/variance/variance_in_field_error_test.dart"]
+kind = "not_portable"
+what = "a static error test of dart declaration-site variance: variance in field error test"
+reason = "dart's declaration-site variance (in, out and inout type parameters, the variance experiment), which changes subtyping between instantiations; Julia's parametric types are invariant and declare no variance, so the program has no Julia form"
+
+["tests/language/variance/variance_in_field_test.dart"]
+kind = "not_portable"
+what = "a run-time test of dart declaration-site variance: variance in field test"
+reason = "dart's declaration-site variance (in, out and inout type parameters, the variance experiment), which changes subtyping between instantiations; Julia's parametric types are invariant and declare no variance, so the program has no Julia form"
+
+["tests/language/variance/variance_in_inference_error_test.dart"]
+kind = "not_portable"
+what = "a static error test of dart declaration-site variance: variance in inference error test"
+reason = "dart's declaration-site variance (in, out and inout type parameters, the variance experiment), which changes subtyping between instantiations; Julia's parametric types are invariant and declare no variance, so the program has no Julia form"
+
+["tests/language/variance/variance_in_inference_test.dart"]
+kind = "not_portable"
+what = "a run-time test of dart declaration-site variance: variance in inference test"
+reason = "dart's declaration-site variance (in, out and inout type parameters, the variance experiment), which changes subtyping between instantiations; Julia's parametric types are invariant and declare no variance, so the program has no Julia form"
+
+["tests/language/variance/variance_in_method_error_test.dart"]
+kind = "not_portable"
+what = "a static error test of dart declaration-site variance: variance in method error test"
+reason = "dart's declaration-site variance (in, out and inout type parameters, the variance experiment), which changes subtyping between instantiations; Julia's parametric types are invariant and declare no variance, so the program has no Julia form"
+
+["tests/language/variance/variance_in_method_test.dart"]
+kind = "not_portable"
+what = "a run-time test of dart declaration-site variance: variance in method test"
+reason = "dart's declaration-site variance (in, out and inout type parameters, the variance experiment), which changes subtyping between instantiations; Julia's parametric types are invariant and declare no variance, so the program has no Julia form"
+
+["tests/language/variance/variance_in_subclass_error_test.dart"]
+kind = "not_portable"
+what = "a static error test of dart declaration-site variance: variance in subclass error test"
+reason = "dart's declaration-site variance (in, out and inout type parameters, the variance experiment), which changes subtyping between instantiations; Julia's parametric types are invariant and declare no variance, so the program has no Julia form"
+
+["tests/language/variance/variance_in_subclass_test.dart"]
+kind = "not_portable"
+what = "a run-time test of dart declaration-site variance: variance in subclass test"
+reason = "dart's declaration-site variance (in, out and inout type parameters, the variance experiment), which changes subtyping between instantiations; Julia's parametric types are invariant and declare no variance, so the program has no Julia form"
+
+["tests/language/variance/variance_in_subtyping_error_test.dart"]
+kind = "not_portable"
+what = "a static error test of dart declaration-site variance: variance in subtyping error test"
+reason = "dart's declaration-site variance (in, out and inout type parameters, the variance experiment), which changes subtyping between instantiations; Julia's parametric types are invariant and declare no variance, so the program has no Julia form"
+
+["tests/language/variance/variance_in_subtyping_test.dart"]
+kind = "not_portable"
+what = "a run-time test of dart declaration-site variance: variance in subtyping test"
+reason = "dart's declaration-site variance (in, out and inout type parameters, the variance experiment), which changes subtyping between instantiations; Julia's parametric types are invariant and declare no variance, so the program has no Julia form"
+
+["tests/language/variance/variance_inout_field_test.dart"]
+kind = "not_portable"
+what = "a run-time test of dart declaration-site variance: variance inout field test"
+reason = "dart's declaration-site variance (in, out and inout type parameters, the variance experiment), which changes subtyping between instantiations; Julia's parametric types are invariant and declare no variance, so the program has no Julia form"
+
+["tests/language/variance/variance_inout_inference_error_test.dart"]
+kind = "not_portable"
+what = "a static error test of dart declaration-site variance: variance inout inference error test"
+reason = "dart's declaration-site variance (in, out and inout type parameters, the variance experiment), which changes subtyping between instantiations; Julia's parametric types are invariant and declare no variance, so the program has no Julia form"
+
+["tests/language/variance/variance_inout_inference_test.dart"]
+kind = "not_portable"
+what = "a run-time test of dart declaration-site variance: variance inout inference test"
+reason = "dart's declaration-site variance (in, out and inout type parameters, the variance experiment), which changes subtyping between instantiations; Julia's parametric types are invariant and declare no variance, so the program has no Julia form"
+
+["tests/language/variance/variance_inout_method_test.dart"]
+kind = "not_portable"
+what = "a run-time test of dart declaration-site variance: variance inout method test"
+reason = "dart's declaration-site variance (in, out and inout type parameters, the variance experiment), which changes subtyping between instantiations; Julia's parametric types are invariant and declare no variance, so the program has no Julia form"
+
+["tests/language/variance/variance_inout_subclass_test.dart"]
+kind = "not_portable"
+what = "a run-time test of dart declaration-site variance: variance inout subclass test"
+reason = "dart's declaration-site variance (in, out and inout type parameters, the variance experiment), which changes subtyping between instantiations; Julia's parametric types are invariant and declare no variance, so the program has no Julia form"
+
+["tests/language/variance/variance_inout_subtyping_error_test.dart"]
+kind = "not_portable"
+what = "a static error test of dart declaration-site variance: variance inout subtyping error test"
+reason = "dart's declaration-site variance (in, out and inout type parameters, the variance experiment), which changes subtyping between instantiations; Julia's parametric types are invariant and declare no variance, so the program has no Julia form"
+
+["tests/language/variance/variance_inout_subtyping_test.dart"]
+kind = "not_portable"
+what = "a run-time test of dart declaration-site variance: variance inout subtyping test"
+reason = "dart's declaration-site variance (in, out and inout type parameters, the variance experiment), which changes subtyping between instantiations; Julia's parametric types are invariant and declare no variance, so the program has no Julia form"
+
+["tests/language/variance/variance_method_tearoff_test.dart"]
+kind = "not_portable"
+what = "a run-time test of dart declaration-site variance: variance method tearoff test"
+reason = "dart's declaration-site variance (in, out and inout type parameters, the variance experiment), which changes subtyping between instantiations; Julia's parametric types are invariant and declare no variance, so the program has no Julia form"
+
+["tests/language/variance/variance_multi_subclass_error_test.dart"]
+kind = "not_portable"
+what = "a static error test of dart declaration-site variance: variance multi subclass error test"
+reason = "dart's declaration-site variance (in, out and inout type parameters, the variance experiment), which changes subtyping between instantiations; Julia's parametric types are invariant and declare no variance, so the program has no Julia form"
+
+["tests/language/variance/variance_multi_subclass_test.dart"]
+kind = "not_portable"
+what = "a run-time test of dart declaration-site variance: variance multi subclass test"
+reason = "dart's declaration-site variance (in, out and inout type parameters, the variance experiment), which changes subtyping between instantiations; Julia's parametric types are invariant and declare no variance, so the program has no Julia form"
+
+["tests/language/variance/variance_out_field_error_test.dart"]
+kind = "not_portable"
+what = "a static error test of dart declaration-site variance: variance out field error test"
+reason = "dart's declaration-site variance (in, out and inout type parameters, the variance experiment), which changes subtyping between instantiations; Julia's parametric types are invariant and declare no variance, so the program has no Julia form"
+
+["tests/language/variance/variance_out_field_test.dart"]
+kind = "not_portable"
+what = "a run-time test of dart declaration-site variance: variance out field test"
+reason = "dart's declaration-site variance (in, out and inout type parameters, the variance experiment), which changes subtyping between instantiations; Julia's parametric types are invariant and declare no variance, so the program has no Julia form"
+
+["tests/language/variance/variance_out_inference_error_test.dart"]
+kind = "not_portable"
+what = "a static error test of dart declaration-site variance: variance out inference error test"
+reason = "dart's declaration-site variance (in, out and inout type parameters, the variance experiment), which changes subtyping between instantiations; Julia's parametric types are invariant and declare no variance, so the program has no Julia form"
+
+["tests/language/variance/variance_out_inference_test.dart"]
+kind = "not_portable"
+what = "a run-time test of dart declaration-site variance: variance out inference test"
+reason = "dart's declaration-site variance (in, out and inout type parameters, the variance experiment), which changes subtyping between instantiations; Julia's parametric types are invariant and declare no variance, so the program has no Julia form"
+
+["tests/language/variance/variance_out_method_error_test.dart"]
+kind = "not_portable"
+what = "a static error test of dart declaration-site variance: variance out method error test"
+reason = "dart's declaration-site variance (in, out and inout type parameters, the variance experiment), which changes subtyping between instantiations; Julia's parametric types are invariant and declare no variance, so the program has no Julia form"
+
+["tests/language/variance/variance_out_method_test.dart"]
+kind = "not_portable"
+what = "a run-time test of dart declaration-site variance: variance out method test"
+reason = "dart's declaration-site variance (in, out and inout type parameters, the variance experiment), which changes subtyping between instantiations; Julia's parametric types are invariant and declare no variance, so the program has no Julia form"
+
+["tests/language/variance/variance_out_subclass_error_test.dart"]
+kind = "not_portable"
+what = "a static error test of dart declaration-site variance: variance out subclass error test"
+reason = "dart's declaration-site variance (in, out and inout type parameters, the variance experiment), which changes subtyping between instantiations; Julia's parametric types are invariant and declare no variance, so the program has no Julia form"
+
+["tests/language/variance/variance_out_subclass_test.dart"]
+kind = "not_portable"
+what = "a run-time test of dart declaration-site variance: variance out subclass test"
+reason = "dart's declaration-site variance (in, out and inout type parameters, the variance experiment), which changes subtyping between instantiations; Julia's parametric types are invariant and declare no variance, so the program has no Julia form"
+
+["tests/language/variance/variance_out_subtyping_error_test.dart"]
+kind = "not_portable"
+what = "a static error test of dart declaration-site variance: variance out subtyping error test"
+reason = "dart's declaration-site variance (in, out and inout type parameters, the variance experiment), which changes subtyping between instantiations; Julia's parametric types are invariant and declare no variance, so the program has no Julia form"
+
+["tests/language/variance/variance_out_subtyping_test.dart"]
+kind = "not_portable"
+what = "a run-time test of dart declaration-site variance: variance out subtyping test"
+reason = "dart's declaration-site variance (in, out and inout type parameters, the variance experiment), which changes subtyping between instantiations; Julia's parametric types are invariant and declare no variance, so the program has no Julia form"
+
+["tests/language/variance/variance_unconstrained_inference_test.dart"]
+kind = "not_portable"
+what = "a run-time test of dart declaration-site variance: variance unconstrained inference test"
+reason = "dart's declaration-site variance (in, out and inout type parameters, the variance experiment), which changes subtyping between instantiations; Julia's parametric types are invariant and declare no variance, so the program has no Julia form"
+
+["tests/language/variance/variance_upper_lower_bounds_error_test.dart"]
+kind = "not_portable"
+what = "a static error test of dart declaration-site variance: variance upper lower bounds error test"
+reason = "dart's declaration-site variance (in, out and inout type parameters, the variance experiment), which changes subtyping between instantiations; Julia's parametric types are invariant and declare no variance, so the program has no Julia form"
+
+["tests/language/variance/variance_upper_lower_bounds_test.dart"]
+kind = "not_portable"
+what = "a run-time test of dart declaration-site variance: variance upper lower bounds test"
+reason = "dart's declaration-site variance (in, out and inout type parameters, the variance experiment), which changes subtyping between instantiations; Julia's parametric types are invariant and declare no variance, so the program has no Julia form"
 
 ["tests/language/void/"]
 kind = "behavior"
