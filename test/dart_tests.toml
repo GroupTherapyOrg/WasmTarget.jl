@@ -9815,10 +9815,355 @@ kind = "not_portable"
 what = "the === and !== operators"
 reason = "its expectations are UNSUPPORTED_OPERATOR on every use; main has no runtime check once they are removed"
 
-["tests/language/optimize/"]
+["tests/language/optimize/allocation_sinking_inlining_test.dart"]
 kind = "behavior"
-what = "regressions of compiler optimizations on ordinary programs, to classify file by file when ported"
-cases = []
+what = "a method of either of two classes increments or decrements a new object field, before and after a warm-up"
+cases = ["dart_optimize/allocation_sinking_inlining"]
+
+["tests/language/optimize/bailout2_test.dart"]
+kind = "behavior"
+what = "a[a.length] on an object whose length and index operator answer 42"
+cases = ["dart_optimize/bailout2"]
+
+["tests/language/optimize/bailout3_test.dart"]
+kind = "behavior"
+what = "a map absent key reads as null, never 0, and a loop of stores leaves it one entry"
+cases = ["dart_optimize/bailout3"]
+
+["tests/language/optimize/bailout4_test.dart"]
+kind = "behavior"
+what = "an index operator answering 42 in three nested loops, run eight times"
+cases = ["dart_optimize/bailout4"]
+
+["tests/language/optimize/bailout5_test.dart"]
+kind = "behavior"
+what = "a global list or map read at key 0 through loops that skip a map and stop at null or a number"
+cases = ["dart_optimize/bailout5"]
+
+["tests/language/optimize/bailout6_test.dart"]
+kind = "behavior"
+what = "a field list then map read at key 0 after a loop that stops at a number"
+cases = ["dart_optimize/bailout6"]
+
+["tests/language/optimize/bailout7_test.dart"]
+kind = "behavior"
+what = "a list or map made from a global, read at key 0 in a do-while until its element is 2"
+cases = ["dart_optimize/bailout7"]
+
+["tests/language/optimize/bailout_container_type_test.dart"]
+kind = "behavior"
+what = "a phi of a list and an empty list takes the empty one"
+cases = ["dart_optimize/bailout_container_type"]
+
+["tests/language/optimize/bailout_test.dart"]
+kind = "behavior"
+what = "a subclass method reaches its superclass one through super (Julia invoke), an object whose + returns itself counting the calls"
+cases = ["dart_optimize/bailout"]
+
+["tests/language/optimize/cha_deopt1_deferred_lib.dart"]
+kind = "helper"
+of = ["tests/language/optimize/cha_deopt1_test.dart"]
+what = "a library loaded deferred by its test, declaring its classes"
+
+["tests/language/optimize/cha_deopt1_lib.dart"]
+kind = "helper"
+of = ["tests/language/optimize/cha_deopt1_deferred_lib.dart", "tests/language/optimize/cha_deopt1_test.dart"]
+what = "a library imported by its test, declaring its classes"
+
+["tests/language/optimize/cha_deopt1_test.dart"]
+kind = "not_portable"
+what = "class hierarchy deoptimisation when a deferred library adds a subclass"
+reason = "dart deferred loading (deferred as, loadLibrary and its Future); Julia has neither"
+
+["tests/language/optimize/cha_deopt2_deferred_lib.dart"]
+kind = "helper"
+of = ["tests/language/optimize/cha_deopt2_test.dart"]
+what = "a library loaded deferred by its test, declaring its classes"
+
+["tests/language/optimize/cha_deopt2_lib.dart"]
+kind = "helper"
+of = ["tests/language/optimize/cha_deopt2_deferred_lib.dart", "tests/language/optimize/cha_deopt2_test.dart"]
+what = "a library imported by its test, declaring its classes"
+
+["tests/language/optimize/cha_deopt2_test.dart"]
+kind = "not_portable"
+what = "is checks over a list when a deferred library adds a subclass"
+reason = "dart deferred loading (deferred as, loadLibrary and its Future); Julia has neither"
+
+["tests/language/optimize/cha_deopt3_deferred_lib.dart"]
+kind = "helper"
+of = ["tests/language/optimize/cha_deopt3_test.dart"]
+what = "a library loaded deferred by its test, declaring its classes"
+
+["tests/language/optimize/cha_deopt3_lib.dart"]
+kind = "helper"
+of = ["tests/language/optimize/cha_deopt3_deferred_lib.dart", "tests/language/optimize/cha_deopt3_test.dart"]
+what = "a library imported by its test, declaring its classes"
+
+["tests/language/optimize/cha_deopt3_test.dart"]
+kind = "not_portable"
+what = "is checks over a list when a deferred library adds an implementation"
+reason = "dart deferred loading (deferred as, loadLibrary and its Future); Julia has neither"
+
+["tests/language/optimize/code_motion_crash_test.dart"]
+kind = "behavior"
+what = "a final field initialised from a list element and a plain field, each read twice around calls"
+cases = ["dart_optimize/code_motion_crash"]
+
+["tests/language/optimize/constant_fold_equals_test.dart"]
+kind = "behavior"
+what = "a variable holding a string then an int compared to each"
+cases = ["dart_optimize/constant_fold_equals"]
+
+["tests/language/optimize/constant_propagation_phis_test.dart"]
+kind = "behavior"
+what = "a key value found by a backward search of a constant list"
+cases = ["dart_optimize/constant_propagation_phis"]
+
+["tests/language/optimize/critical_edge2_test.dart"]
+kind = "behavior"
+what = "a scan for a colon that breaks at code unit 1234"
+cases = ["dart_optimize/critical_edge"]
+
+["tests/language/optimize/critical_edge_test.dart"]
+kind = "behavior"
+what = "a scan for a colon that breaks at code unit 1234, with a state set at the break"
+cases = ["dart_optimize/critical_edge"]
+
+["tests/language/optimize/dead_field_access_test.dart"]
+kind = "behavior"
+what = "a function reading a field it discards answers its constant, and on null throws"
+cases = ["dart_optimize/dead_field_access", "dart_optimize/receiver_errors"]
+
+["tests/language/optimize/deopt_inlined_function_lazy_test.dart"]
+kind = "behavior"
+what = "a call reached only for a negative argument, inside a try, and the result assigned after it"
+cases = ["dart_optimize/deopt_inlined_function_lazy"]
+
+["tests/language/optimize/deopt_inlined_function_test.dart"]
+kind = "behavior"
+what = "a call on an object of either class inside an inlined function, the class changed after a warm-up"
+cases = ["dart_optimize/deopt_inlined_function"]
+
+["tests/language/optimize/deopt_lazy_finalization_test.dart"]
+kind = "behavior"
+what = "a loop summing a method that a sub-subclass overrides"
+cases = ["dart_optimize/deopt_lazy_finalization"]
+
+["tests/language/optimize/deopt_no_feedback_test.dart"]
+kind = "behavior"
+what = "an indexed store value and a local incremented, on branches first not taken"
+cases = ["dart_optimize/deopt_no_feedback"]
+
+["tests/language/optimize/deopt_smi_op_test.dart"]
+kind = "behavior"
+what = "products and negations past the small integer range, wrapping in 64 bits"
+cases = ["dart_optimize/deopt_smi_op"]
+
+["tests/language/optimize/deoptimized_function_on_stack_test.dart"]
+kind = "behavior"
+what = "a recursive sum of a method over a list of two classes"
+cases = ["dart_optimize/deoptimized_function_on_stack"]
+
+["tests/language/optimize/hoisting_checked_mode_assert_test.dart"]
+kind = "behavior"
+what = "a loop that never runs leaves its double local unassigned"
+cases = ["dart_optimize/hoisting_checked_mode_assert"]
+
+["tests/language/optimize/inferrer_closure_test.dart"]
+kind = "behavior"
+what = "a closure read through a getter, called on an int, prints it"
+cases = ["dart_optimize/inferrer_closure"]
+
+["tests/language/optimize/inferrer_constructor2_test.dart"]
+kind = "behavior"
+what = "a field a named constructor leaves null, + 42, throws; not ported: the closures stored in fields, which the checks never read"
+cases = ["dart_optimize/receiver_errors"]
+
+["tests/language/optimize/inferrer_constructor3_test.dart"]
+kind = "behavior"
+what = "a field set to null by a constructor, + 42, throws; not ported: the inlined constructor chain, which the checks never read"
+cases = ["dart_optimize/receiver_errors"]
+
+["tests/language/optimize/inferrer_constructor4_test.dart"]
+kind = "not_portable"
+what = "a superclass constructor passes this to a function reading a subclass field before it is set"
+reason = "a superclass constructor body running on the subclass instance before the subclass initialises it; Julia has no superclass constructors"
+
+["tests/language/optimize/inferrer_constructor5_test.dart"]
+kind = "not_portable"
+what = "a superclass constructor reading a field only its subclass declares"
+reason = "static error test: the read is an UNDEFINED_IDENTIFIER compile-time error ([analyzer] and [cfe] marks)"
+
+["tests/language/optimize/inferrer_constructor_test.dart"]
+kind = "behavior"
+what = "a field a constructor leaves null by an early return, + 42, throws"
+cases = ["dart_optimize/receiver_errors"]
+
+["tests/language/optimize/inferrer_named_parameter_test.dart"]
+kind = "behavior"
+what = "an omitted named parameter is null, no String"
+cases = ["dart_optimize/inferrer_named_parameter"]
+
+["tests/language/optimize/inferrer_synthesized_constructor_test.dart"]
+kind = "behavior"
+what = "an optional field parameter given, A(42).x + 42, and its string default + 42 throws"
+cases = ["dart_optimize/inferrer_synthesized_constructor", "dart_optimize/receiver_errors"]
+
+["tests/language/optimize/inferrer_synthesized_super_constructor2_test.dart"]
+kind = "not_portable"
+what = "a subclass constructor calls a named superclass constructor that sets a flag"
+reason = "a superclass constructor body running on the subclass instance before the subclass initialises it; Julia has no superclass constructors"
+
+["tests/language/optimize/inferrer_synthesized_super_constructor_test.dart"]
+kind = "not_portable"
+what = "a subclass synthesized constructor calls its superclass constructor with no argument"
+reason = "a superclass constructor body running on the subclass instance before the subclass initialises it; Julia has no superclass constructors"
+
+["tests/language/optimize/inferrer_this_access_test.dart"]
+kind = "not_portable"
+what = "a constructor decrementing a null field, and a superclass constructor calling a setter its subclass overrides"
+reason = "a superclass constructor body running on the subclass instance before the subclass initialises it; Julia has no superclass constructors"
+
+["tests/language/optimize/inline_add_constants_to_initial_env_test.dart"]
+kind = "not_portable"
+what = "an inlined call with optional parameter defaults"
+reason = "it asserts nothing at run time: a VM crash regression whose main only runs code"
+
+["tests/language/optimize/inline_argument_test.dart"]
+kind = "behavior"
+what = "an argument field++ is the old value, the field incremented"
+cases = ["dart_optimize/inline_argument"]
+
+["tests/language/optimize/inline_closure_with_constant_arguments_test.dart"]
+kind = "behavior"
+what = "a local closure on constant arguments"
+cases = ["dart_optimize/inline_closure_with_constant_arguments"]
+
+["tests/language/optimize/inline_conditional_test.dart"]
+kind = "behavior"
+what = "a function argument is a Function, so foo answers null; not ported: toString and hashCode of an Object, whose Julia string prints its type"
+cases = ["dart_optimize/inline_conditional"]
+
+["tests/language/optimize/inline_effect_context_test.dart"]
+kind = "behavior"
+what = "a field read of an object of either class inside an inlined call used for effect"
+cases = ["dart_optimize/inline_contexts"]
+
+["tests/language/optimize/inline_getter_test.dart"]
+kind = "behavior"
+what = "an inlined getter of a field set by three classes constructors"
+cases = ["dart_optimize/inline_getter"]
+
+["tests/language/optimize/inline_in_for_initializer_and_bailout_test.dart"]
+kind = "behavior"
+what = "a for loop initialiser an inlined call indexing a list"
+cases = ["dart_optimize/inline_in_for_initializer_and_bailout"]
+
+["tests/language/optimize/inline_super_field_lib.dart"]
+kind = "helper"
+of = ["tests/language/optimize/inline_super_field_test.dart"]
+what = "a mixin whose final field increments a library counter"
+
+["tests/language/optimize/inline_super_field_test.dart"]
+kind = "not_portable"
+what = "a mixin final field initialised by a library counter"
+reason = "dart mixins; Julia has none"
+
+["tests/language/optimize/inline_super_part.dart"]
+kind = "helper"
+of = ["tests/language/optimize/inline_super_test.dart"]
+what = "the part file declaring Player, a subclass of LivingActor"
+
+["tests/language/optimize/inline_super_test.dart"]
+kind = "behavior"
+what = "a subclass constructor reaching its grandparent one through its parent, which makes the field (Julia: the subtype constructor makes it)"
+cases = ["dart_optimize/inline_super"]
+
+["tests/language/optimize/inline_test.dart"]
+kind = "not_portable"
+what = "a do-while whose condition is an inlined identical"
+reason = "it asserts nothing at run time: a VM crash regression whose main only runs code"
+
+["tests/language/optimize/inline_test_context_test.dart"]
+kind = "behavior"
+what = "a field read of an object of either class inside an inlined call used as a test"
+cases = ["dart_optimize/inline_contexts"]
+
+["tests/language/optimize/inline_throw_test.dart"]
+kind = "behavior"
+what = "a throw in every expression and statement position, and whether a call before it ran"
+cases = ["dart_optimize/inline_throw_expressions", "dart_optimize/inline_throw_loops"]
+
+["tests/language/optimize/inline_value_context_test.dart"]
+kind = "behavior"
+what = "a field read of an object of either class inside an inlined call used as a value"
+cases = ["dart_optimize/inline_contexts"]
+
+["tests/language/optimize/isempty_test.dart"]
+kind = "behavior"
+what = "isEmpty of a string and of a list"
+cases = ["dart_optimize/isempty"]
+
+["tests/language/optimize/licm2_test.dart"]
+kind = "behavior"
+what = "null length throws inside a loop, after the loop store"
+cases = ["dart_optimize/receiver_errors"]
+
+["tests/language/optimize/licm3_test.dart"]
+kind = "behavior"
+what = "a field read cast to int summed three times, and a field of an int throws"
+cases = ["dart_optimize/licm3", "dart_optimize/receiver_errors"]
+
+["tests/language/optimize/licm_test.dart"]
+kind = "behavior"
+what = "a loop two nested breaks, each after a sum"
+cases = ["dart_optimize/licm"]
+
+["tests/language/optimize/lists_test.dart"]
+kind = "behavior"
+what = "a growable, a fixed-size and a constant list, each indexed"
+cases = ["dart_optimize/lists"]
+
+["tests/language/optimize/osr_test.dart"]
+kind = "not_portable"
+what = "on-stack replacement in a permutation loop over a ListBase subclass"
+reason = "it asserts nothing at run time: a VM crash regression whose main only runs code (its check returns at once)"
+
+["tests/language/optimize/phi_merge_test.dart"]
+kind = "not_portable"
+what = "an index operator setter with a switch on its value"
+reason = "it asserts nothing at run time: a VM crash regression whose main only runs code (it prints)"
+
+["tests/language/optimize/pure_function2_test.dart"]
+kind = "behavior"
+what = "calls through confused function values add to a trace in order, and their results traced"
+cases = ["dart_optimize/pure_function"]
+
+["tests/language/optimize/pure_function_test.dart"]
+kind = "behavior"
+what = "calls that add to a trace are kept in order and their results traced"
+cases = ["dart_optimize/pure_function"]
+
+["tests/language/optimize/redundant_array_load_test.dart"]
+kind = "behavior"
+what = "a list element incremented between two loads of it"
+cases = ["dart_optimize/redundant_array_load"]
+
+["tests/language/optimize/setter_test.dart"]
+kind = "behavior"
+what = "implicit setters of a field and an inherited one, and explicit setters whose getter answers 10"
+cases = ["dart_optimize/setter"]
+
+["tests/language/optimize/string_charat_test.dart"]
+kind = "behavior"
+what = "a string character at an index, of one-byte, two-byte and three-code-point strings, past the end throwing"
+cases = ["dart_optimize/string_charat"]
+
+["tests/language/optimize/string_charcodeat_test.dart"]
+kind = "behavior"
+what = "a string code unit at an index and their sums; not ported: the two checks of an int receiver, which has no length"
+cases = ["dart_optimize/string_charcodeat"]
 
 ["tests/language/override/"]
 kind = "behavior"
