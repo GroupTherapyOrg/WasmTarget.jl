@@ -7775,10 +7775,25 @@ kind = "behavior"
 what = "Type values matched against Type cases without calling the scrutinee custom =="
 cases = ["dart_switch/type_compare"]
 
-["tests/language/symbol/"]
+["tests/language/symbol/conflict_test.dart"]
+kind = "not_portable"
+what = "a class's noSuchMethod sees each dynamic member access's name, none of the one- and two-character symbols"
+reason = "dynamic calls are outside Julia's strict subset (D32) and noSuchMethod is dart's"
+
+["tests/language/symbol/literal_runtime_1_test.dart"]
 kind = "behavior"
-what = "symbols and symbol literals (Julia's Symbol)"
-cases = []
+what = "a Symbol made from its name is identical to the literal (a, ab, a.b, ==, a.toString), a switch over Symbols, and a Symbol-keyed const map's lookup"
+cases = ["dart_symbol/literal_identical", "dart_symbol/literal_switch", "dart_symbol/literal_map"]
+
+["tests/language/symbol/literal_runtime_test.dart"]
+kind = "behavior"
+what = "a switch over Symbols and a Symbol-keyed const map's lookup (its identity checks are switched off)"
+cases = ["dart_symbol/literal_switch", "dart_symbol/literal_map"]
+
+["tests/language/symbol/literal_test.dart"]
+kind = "behavior"
+what = "a Symbol made from its name is identical to the literal, a switch over Symbols and a Symbol-keyed const map's lookup; #a.toString() throwing NoSuchMethodError, dart's member lookup on a symbol literal, is not ported"
+cases = ["dart_symbol/literal_identical", "dart_symbol/literal_switch", "dart_symbol/literal_map"]
 
 ["tests/language/sync_star/"]
 kind = "not_portable"
