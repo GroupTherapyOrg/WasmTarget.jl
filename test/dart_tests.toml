@@ -6020,10 +6020,295 @@ kind = "behavior"
 what = "the first dart type inference update"
 cases = []
 
-["tests/language/inference_update_2/"]
-kind = "behavior"
-what = "the second dart type inference update (private field promotion)"
-cases = []
+["tests/language/inference_update_2/abstract_field_in_mixin_implemented_test.dart"]
+kind = "not_portable"
+what = "a run-time test of dart private field promotion: abstract field in mixin implemented test"
+reason = "dart private field promotion, a static flow analysis rule checked by expectStaticType or static errors; the program types nothing Julia decides at run time"
+
+["tests/language/inference_update_2/abstract_field_in_mixin_test.dart"]
+kind = "not_portable"
+what = "a run-time test of dart private field promotion: abstract field in mixin test"
+reason = "dart private field promotion, a static flow analysis rule checked by expectStaticType or static errors; the program types nothing Julia decides at run time"
+
+["tests/language/inference_update_2/abstract_field_test.dart"]
+kind = "not_portable"
+what = "a run-time test of dart private field promotion: abstract field test"
+reason = "dart private field promotion, a static flow analysis rule checked by expectStaticType or static errors; the program types nothing Julia decides at run time"
+
+["tests/language/inference_update_2/basic_field_promotion_test.dart"]
+kind = "not_portable"
+what = "a run-time test of dart private field promotion: basic field promotion test"
+reason = "dart private field promotion, a static flow analysis rule checked by expectStaticType or static errors; the program types nothing Julia decides at run time"
+
+["tests/language/inference_update_2/cascaded_field_promotion_null_aware_test.dart"]
+kind = "not_portable"
+what = "a run-time test of dart private field promotion: cascaded field promotion null aware test"
+reason = "dart private field promotion, a static flow analysis rule checked by expectStaticType or static errors; the program types nothing Julia decides at run time"
+
+["tests/language/inference_update_2/cascaded_field_promotion_test.dart"]
+kind = "not_portable"
+what = "a run-time test of dart private field promotion: cascaded field promotion test"
+reason = "dart private field promotion, a static flow analysis rule checked by expectStaticType or static errors; the program types nothing Julia decides at run time"
+
+["tests/language/inference_update_2/cascaded_field_promotion_unnecessary_null_aware_error_test.dart"]
+kind = "not_portable"
+what = "a static error test of dart private field promotion: cascaded field promotion unnecessary null aware error test"
+reason = "dart private field promotion, a static flow analysis rule checked by expectStaticType or static errors; the program types nothing Julia decides at run time"
+
+["tests/language/inference_update_2/cascaded_field_promotion_unstable_target_test.dart"]
+kind = "not_portable"
+what = "a run-time test of dart private field promotion: cascaded field promotion unstable target test"
+reason = "dart private field promotion, a static flow analysis rule checked by expectStaticType or static errors; the program types nothing Julia decides at run time"
+
+["tests/language/inference_update_2/condition_variable_test.dart"]
+kind = "not_portable"
+what = "a run-time test of dart private field promotion: condition variable test"
+reason = "dart private field promotion, a static flow analysis rule checked by expectStaticType or static errors; the program types nothing Julia decides at run time"
+
+["tests/language/inference_update_2/disabled_test.dart"]
+kind = "not_portable"
+what = "a run-time test of dart private field promotion: disabled test"
+reason = "dart private field promotion, a static flow analysis rule checked by expectStaticType or static errors; the program types nothing Julia decides at run time"
+
+["tests/language/inference_update_2/do_not_promote_methods_test.dart"]
+kind = "not_portable"
+what = "a run-time test of dart private field promotion: do not promote methods test"
+reason = "dart private field promotion, a static flow analysis rule checked by expectStaticType or static errors; the program types nothing Julia decides at run time"
+
+["tests/language/inference_update_2/do_promote_abstract_getters_test.dart"]
+kind = "not_portable"
+what = "a run-time test of dart private field promotion: do promote abstract getters test"
+reason = "dart private field promotion, a static flow analysis rule checked by expectStaticType or static errors; the program types nothing Julia decides at run time"
+
+["tests/language/inference_update_2/external_field_test.dart"]
+kind = "not_portable"
+what = "a run-time test of dart private field promotion: external field test"
+reason = "dart private field promotion, a static flow analysis rule checked by expectStaticType or static errors; the program types nothing Julia decides at run time"
+
+["tests/language/inference_update_2/field_in_mixin_test.dart"]
+kind = "not_portable"
+what = "a run-time test of dart private field promotion: field in mixin test"
+reason = "dart private field promotion, a static flow analysis rule checked by expectStaticType or static errors; the program types nothing Julia decides at run time"
+
+["tests/language/inference_update_2/field_invocation_promotion_test.dart"]
+kind = "not_portable"
+what = "a run-time test of dart private field promotion: field invocation promotion test"
+reason = "dart private field promotion, a static flow analysis rule checked by expectStaticType or static errors; the program types nothing Julia decides at run time"
+
+["tests/language/inference_update_2/field_of_dynamic_test.dart"]
+kind = "not_portable"
+what = "a private field read through dynamic, a nonexistent method on a branch not taken"
+reason = "a dynamic call on a value typed dynamic, outside the strict subset Julia's verifier defines (D32), on a branch never taken; it asserts nothing"
+
+["tests/language/inference_update_2/field_of_dynamic_with_nsm_test.dart"]
+kind = "not_portable"
+what = "a private field read through dynamic on a class with noSuchMethod"
+reason = "a dynamic call and noSuchMethod; Julia has no noSuchMethod and its verifier puts a call on a value typed Any outside the strict subset (D32)"
+
+["tests/language/inference_update_2/field_promotion_and_no_such_method_abstract_field_test.dart"]
+kind = "not_portable"
+what = "a run-time test of dart private field promotion: field promotion and no such method abstract field test"
+reason = "dart private field promotion, a static flow analysis rule checked by expectStaticType or static errors; the program types nothing Julia decides at run time"
+
+["tests/language/inference_update_2/field_promotion_and_no_such_method_inherited_abstract_field_test.dart"]
+kind = "not_portable"
+what = "a run-time test of dart private field promotion: field promotion and no such method inherited abstract field test"
+reason = "dart private field promotion, a static flow analysis rule checked by expectStaticType or static errors; the program types nothing Julia decides at run time"
+
+["tests/language/inference_update_2/field_promotion_and_no_such_method_lib.dart"]
+kind = "helper"
+of = ["tests/language/inference_update_2/field_promotion_and_no_such_method_test.dart"]
+what = "a library of dart private field promotion: field promotion and no such method lib"
+
+["tests/language/inference_update_2/field_promotion_and_no_such_method_library_cycle_lib.dart"]
+kind = "helper"
+of = ["tests/language/inference_update_2/field_promotion_and_no_such_method_library_cycle_test.dart"]
+what = "a library of dart private field promotion: field promotion and no such method library cycle lib"
+
+["tests/language/inference_update_2/field_promotion_and_no_such_method_library_cycle_test.dart"]
+kind = "not_portable"
+what = "a run-time test of dart private field promotion: field promotion and no such method library cycle test"
+reason = "dart private field promotion, a static flow analysis rule checked by expectStaticType or static errors; the program types nothing Julia decides at run time"
+
+["tests/language/inference_update_2/field_promotion_and_no_such_method_on_clause_test.dart"]
+kind = "not_portable"
+what = "a run-time test of dart private field promotion: field promotion and no such method on clause test"
+reason = "dart private field promotion, a static flow analysis rule checked by expectStaticType or static errors; the program types nothing Julia decides at run time"
+
+["tests/language/inference_update_2/field_promotion_and_no_such_method_test.dart"]
+kind = "not_portable"
+what = "a run-time test of dart private field promotion: field promotion and no such method test"
+reason = "dart private field promotion, a static flow analysis rule checked by expectStaticType or static errors; the program types nothing Julia decides at run time"
+
+["tests/language/inference_update_2/field_promotion_and_object_pattern_test.dart"]
+kind = "not_portable"
+what = "a run-time test of dart private field promotion: field promotion and object pattern test"
+reason = "dart private field promotion, a static flow analysis rule checked by expectStaticType or static errors; the program types nothing Julia decides at run time"
+
+["tests/language/inference_update_2/field_promotion_name_conflicts_mixin_test.dart"]
+kind = "not_portable"
+what = "a run-time test of dart private field promotion: field promotion name conflicts mixin test"
+reason = "dart private field promotion, a static flow analysis rule checked by expectStaticType or static errors; the program types nothing Julia decides at run time"
+
+["tests/language/inference_update_2/field_promotion_name_conflicts_part.dart"]
+kind = "helper"
+of = ["tests/language/inference_update_2/field_promotion_name_conflicts_test.dart"]
+what = "a library of dart private field promotion: field promotion name conflicts part"
+
+["tests/language/inference_update_2/field_promotion_name_conflicts_test.dart"]
+kind = "not_portable"
+what = "a run-time test of dart private field promotion: field promotion name conflicts test"
+reason = "dart private field promotion, a static flow analysis rule checked by expectStaticType or static errors; the program types nothing Julia decides at run time"
+
+["tests/language/inference_update_2/field_promotion_on_lhs_of_if_null_test.dart"]
+kind = "not_portable"
+what = "a run-time test of dart private field promotion: field promotion on lhs of if null test"
+reason = "dart private field promotion, a static flow analysis rule checked by expectStaticType or static errors; the program types nothing Julia decides at run time"
+
+["tests/language/inference_update_2/late_field_test.dart"]
+kind = "not_portable"
+what = "a run-time test of dart private field promotion: late field test"
+reason = "dart private field promotion, a static flow analysis rule checked by expectStaticType or static errors; the program types nothing Julia decides at run time"
+
+["tests/language/inference_update_2/no_such_method_restriction_disabled_lib.dart"]
+kind = "helper"
+of = ["tests/language/inference_update_2/no_such_method_restriction_disabled_test.dart"]
+what = "a library of dart private field promotion: no such method restriction disabled lib"
+
+["tests/language/inference_update_2/no_such_method_restriction_disabled_test.dart"]
+kind = "not_portable"
+what = "a run-time test of field promotion beside noSuchMethod forwarders, counting their calls, the feature disabled"
+reason = "dart noSuchMethod forwarding of a private member a library cannot reach; Julia has no noSuchMethod and no library privacy"
+
+["tests/language/inference_update_2/no_such_method_restriction_enabled_lib.dart"]
+kind = "helper"
+of = ["tests/language/inference_update_2/no_such_method_restriction_enabled_test.dart"]
+what = "a library of dart private field promotion: no such method restriction enabled lib"
+
+["tests/language/inference_update_2/no_such_method_restriction_enabled_test.dart"]
+kind = "not_portable"
+what = "a run-time test of field promotion beside noSuchMethod forwarders, counting their calls"
+reason = "dart noSuchMethod forwarding of a private member a library cannot reach; Julia has no noSuchMethod and no library privacy"
+
+["tests/language/inference_update_2/no_such_method_restriction_stack_trace_lib1.dart"]
+kind = "helper"
+of = ["tests/language/inference_update_2/no_such_method_restriction_stack_trace_test.dart"]
+what = "a library of dart private field promotion: no such method restriction stack trace lib1"
+
+["tests/language/inference_update_2/no_such_method_restriction_stack_trace_lib2.dart"]
+kind = "helper"
+of = ["tests/language/inference_update_2/no_such_method_restriction_stack_trace_lib1.dart", "tests/language/inference_update_2/no_such_method_restriction_stack_trace_test.dart"]
+what = "a library of dart private field promotion: no such method restriction stack trace lib2"
+
+["tests/language/inference_update_2/no_such_method_restriction_stack_trace_test.dart"]
+kind = "not_portable"
+what = "the stack trace of a noSuchMethod forwarder"
+reason = "dart noSuchMethod forwarding of a private member a library cannot reach; Julia has no noSuchMethod and no library privacy, and a stack trace a WasmTarget module takes from its host"
+
+["tests/language/inference_update_2/preserved_by_join_test.dart"]
+kind = "not_portable"
+what = "a run-time test of dart private field promotion: preserved by join test"
+reason = "dart private field promotion, a static flow analysis rule checked by expectStaticType or static errors; the program types nothing Julia decides at run time"
+
+["tests/language/inference_update_2/promoted_field_type_in_equality_test.dart"]
+kind = "not_portable"
+what = "a run-time test of dart private field promotion: promoted field type in equality test"
+reason = "dart private field promotion, a static flow analysis rule checked by expectStaticType or static errors; the program types nothing Julia decides at run time"
+
+["tests/language/inference_update_2/promotion_makes_new_extension_available_test.dart"]
+kind = "not_portable"
+what = "a run-time test of dart private field promotion: promotion makes new extension available test"
+reason = "dart private field promotion, a static flow analysis rule checked by expectStaticType or static errors; the program types nothing Julia decides at run time"
+
+["tests/language/inference_update_2/promotion_makes_new_extension_available_via_non_nullability_test.dart"]
+kind = "not_portable"
+what = "a run-time test of dart private field promotion: promotion makes new extension available via non nullability test"
+reason = "dart private field promotion, a static flow analysis rule checked by expectStaticType or static errors; the program types nothing Julia decides at run time"
+
+["tests/language/inference_update_2/promotion_makes_new_interface_available_test.dart"]
+kind = "not_portable"
+what = "a run-time test of dart private field promotion: promotion makes new interface available test"
+reason = "dart private field promotion, a static flow analysis rule checked by expectStaticType or static errors; the program types nothing Julia decides at run time"
+
+["tests/language/inference_update_2/promotion_narrows_interface_test.dart"]
+kind = "not_portable"
+what = "a run-time test of dart private field promotion: promotion narrows interface test"
+reason = "dart private field promotion, a static flow analysis rule checked by expectStaticType or static errors; the program types nothing Julia decides at run time"
+
+["tests/language/inference_update_2/scrutinee_promotion_if_case_test.dart"]
+kind = "not_portable"
+what = "a run-time test of dart private field promotion: scrutinee promotion if case test"
+reason = "dart private field promotion, a static flow analysis rule checked by expectStaticType or static errors; the program types nothing Julia decides at run time"
+
+["tests/language/inference_update_2/scrutinee_promotion_switch_test.dart"]
+kind = "not_portable"
+what = "a run-time test of dart private field promotion: scrutinee promotion switch test"
+reason = "dart private field promotion, a static flow analysis rule checked by expectStaticType or static errors; the program types nothing Julia decides at run time"
+
+["tests/language/inference_update_2/super_this_distinction_error_test.dart"]
+kind = "not_portable"
+what = "a static error test of dart private field promotion: super this distinction error test"
+reason = "dart private field promotion, a static flow analysis rule checked by expectStaticType or static errors; the program types nothing Julia decides at run time"
+
+["tests/language/inference_update_2/super_this_distinction_generic_error_test.dart"]
+kind = "not_portable"
+what = "a static error test of dart private field promotion: super this distinction generic error test"
+reason = "dart private field promotion, a static flow analysis rule checked by expectStaticType or static errors; the program types nothing Julia decides at run time"
+
+["tests/language/inference_update_2/super_this_distinction_generic_test.dart"]
+kind = "not_portable"
+what = "a run-time test of dart private field promotion: super this distinction generic test"
+reason = "dart private field promotion, a static flow analysis rule checked by expectStaticType or static errors; the program types nothing Julia decides at run time"
+
+["tests/language/inference_update_2/super_this_distinction_test.dart"]
+kind = "not_portable"
+what = "a run-time test of dart private field promotion: super this distinction test"
+reason = "dart private field promotion, a static flow analysis rule checked by expectStaticType or static errors; the program types nothing Julia decides at run time"
+
+["tests/language/inference_update_2/top_level_type_inference_test.dart"]
+kind = "not_portable"
+what = "a run-time test of dart private field promotion: top level type inference test"
+reason = "dart private field promotion, a static flow analysis rule checked by expectStaticType or static errors; the program types nothing Julia decides at run time"
+
+["tests/language/inference_update_2/try_finally_test.dart"]
+kind = "not_portable"
+what = "a run-time test of dart private field promotion: try finally test"
+reason = "dart private field promotion, a static flow analysis rule checked by expectStaticType or static errors; the program types nothing Julia decides at run time"
+
+["tests/language/inference_update_2/why_not_promoted_conflict_error_test.dart"]
+kind = "not_portable"
+what = "a static error test of dart private field promotion: why not promoted conflict error test"
+reason = "dart private field promotion, a static flow analysis rule checked by expectStaticType or static errors; the program types nothing Julia decides at run time"
+
+["tests/language/inference_update_2/why_not_promoted_disabled_error_test.dart"]
+kind = "not_portable"
+what = "a static error test of dart private field promotion: why not promoted disabled error test"
+reason = "dart private field promotion, a static flow analysis rule checked by expectStaticType or static errors; the program types nothing Julia decides at run time"
+
+["tests/language/inference_update_2/why_not_promoted_error_test.dart"]
+kind = "not_portable"
+what = "a static error test of dart private field promotion: why not promoted error test"
+reason = "dart private field promotion, a static flow analysis rule checked by expectStaticType or static errors; the program types nothing Julia decides at run time"
+
+["tests/language/inference_update_2/why_not_promoted_external_error_test.dart"]
+kind = "not_portable"
+what = "a static error test of dart private field promotion: why not promoted external error test"
+reason = "dart private field promotion, a static flow analysis rule checked by expectStaticType or static errors; the program types nothing Julia decides at run time"
+
+["tests/language/inference_update_2/why_not_promoted_mixin_error_test.dart"]
+kind = "not_portable"
+what = "a static error test of dart private field promotion: why not promoted mixin error test"
+reason = "dart private field promotion, a static flow analysis rule checked by expectStaticType or static errors; the program types nothing Julia decides at run time"
+
+["tests/language/inference_update_2/why_not_promoted_public_error_test.dart"]
+kind = "not_portable"
+what = "a static error test of dart private field promotion: why not promoted public error test"
+reason = "dart private field promotion, a static flow analysis rule checked by expectStaticType or static errors; the program types nothing Julia decides at run time"
+
+["tests/language/inference_update_2/why_not_promoted_public_lib.dart"]
+kind = "helper"
+of = ["tests/language/inference_update_2/why_not_promoted_public_error_test.dart"]
+what = "a library of dart private field promotion: why not promoted public lib"
 
 ["tests/language/inference_update_3/conditional_expression_disabled_test.dart"]
 kind = "not_portable"
@@ -12854,7 +13139,7 @@ what = "checks of a value's dynamic type"
 
 ["tests/language/static_type_helper.dart"]
 kind = "helper"
-of = ["tests/language/anonymous_methods/", "tests/language/async/", "tests/language/async_star/", "tests/language/await/", "tests/language/call/implicit_tearoff_assignment_test.dart", "tests/language/call/implicit_tearoff_error_test.dart", "tests/language/call/implicit_tearoff_exceptions_test.dart", "tests/language/call/implicit_tearoff_local_assignment_test.dart", "tests/language/call/implicit_tearoff_test.dart", "tests/language/call/implicit_tearoff_type_variable_error_test.dart", "tests/language/call/implicit_tearoff_type_variable_test.dart", "tests/language/closure/parameter_default_type_inference_test.dart", "tests/language/constructor/tear_off_test.dart", "tests/language/extension_methods/null_aware_promotion_test.dart", "tests/language/extension_methods/null_aware_reachability_test.dart", "tests/language/extension_methods/static_extension_method_context_test.dart", "tests/language/extension_methods/static_extension_property_set_context_test.dart", "tests/language/extension_type/", "tests/language/generic/generic_function_type_argument_test.dart", "tests/language/generic_methods/", "tests/language/if_null/if_null_with_dynamic_context_test.dart", "tests/language/inference/", "tests/language/inference_update_1/", "tests/language/inference_update_2/", "tests/language/inference_update_3/conditional_expression_disabled_test.dart", "tests/language/inference_update_3/conditional_expression_test.dart", "tests/language/inference_update_3/if_null_assignment_explicit_extension_index_expression_disabled_test.dart", "tests/language/inference_update_3/if_null_assignment_explicit_extension_index_expression_test.dart", "tests/language/inference_update_3/if_null_assignment_explicit_extension_null_aware_index_expression_disabled_test.dart", "tests/language/inference_update_3/if_null_assignment_explicit_extension_null_aware_index_expression_test.dart", "tests/language/inference_update_3/if_null_assignment_explicit_extension_null_aware_property_disabled_test.dart", "tests/language/inference_update_3/if_null_assignment_explicit_extension_null_aware_property_test.dart", "tests/language/inference_update_3/if_null_assignment_explicit_extension_property_disabled_test.dart", "tests/language/inference_update_3/if_null_assignment_explicit_extension_property_test.dart", "tests/language/inference_update_3/if_null_assignment_explicit_extension_this_property_disabled_test.dart", "tests/language/inference_update_3/if_null_assignment_explicit_extension_this_property_test.dart", "tests/language/inference_update_3/if_null_assignment_explicit_this_property_disabled_test.dart", "tests/language/inference_update_3/if_null_assignment_explicit_this_property_test.dart", "tests/language/inference_update_3/if_null_assignment_implicit_extension_explicit_this_property_disabled_test.dart", "tests/language/inference_update_3/if_null_assignment_implicit_extension_explicit_this_property_test.dart", "tests/language/inference_update_3/if_null_assignment_implicit_extension_implicit_this_property_disabled_test.dart", "tests/language/inference_update_3/if_null_assignment_implicit_extension_implicit_this_property_test.dart", "tests/language/inference_update_3/if_null_assignment_implicit_extension_index_expression_disabled_test.dart", "tests/language/inference_update_3/if_null_assignment_implicit_extension_index_expression_test.dart", "tests/language/inference_update_3/if_null_assignment_implicit_extension_null_aware_index_expression_disabled_test.dart", "tests/language/inference_update_3/if_null_assignment_implicit_extension_null_aware_index_expression_test.dart", "tests/language/inference_update_3/if_null_assignment_implicit_extension_null_aware_property_disabled_test.dart", "tests/language/inference_update_3/if_null_assignment_implicit_extension_null_aware_property_test.dart", "tests/language/inference_update_3/if_null_assignment_implicit_extension_property_disabled_test.dart", "tests/language/inference_update_3/if_null_assignment_implicit_extension_property_test.dart", "tests/language/inference_update_3/if_null_assignment_implicit_this_property_disabled_test.dart", "tests/language/inference_update_3/if_null_assignment_implicit_this_property_test.dart", "tests/language/inference_update_3/if_null_assignment_index_expression_disabled_test.dart", "tests/language/inference_update_3/if_null_assignment_index_expression_test.dart", "tests/language/inference_update_3/if_null_assignment_local_disabled_test.dart", "tests/language/inference_update_3/if_null_assignment_local_test.dart", "tests/language/inference_update_3/if_null_assignment_null_aware_index_expression_disabled_test.dart", "tests/language/inference_update_3/if_null_assignment_null_aware_index_expression_test.dart", "tests/language/inference_update_3/if_null_assignment_null_aware_property_disabled_test.dart", "tests/language/inference_update_3/if_null_assignment_null_aware_property_test.dart", "tests/language/inference_update_3/if_null_assignment_property_disabled_test.dart", "tests/language/inference_update_3/if_null_assignment_property_test.dart", "tests/language/inference_update_3/if_null_assignment_static_property_disabled_test.dart", "tests/language/inference_update_3/if_null_assignment_static_property_test.dart", "tests/language/inference_update_3/if_null_assignment_super_index_expression_disabled_test.dart", "tests/language/inference_update_3/if_null_assignment_super_index_expression_test.dart", "tests/language/inference_update_3/if_null_assignment_super_property_disabled_test.dart", "tests/language/inference_update_3/if_null_assignment_super_property_test.dart", "tests/language/inference_update_3/if_null_assignment_this_index_expression_disabled_test.dart", "tests/language/inference_update_3/if_null_assignment_this_index_expression_test.dart", "tests/language/inference_update_3/if_null_assignment_top_level_property_disabled_test.dart", "tests/language/inference_update_3/if_null_assignment_top_level_property_test.dart", "tests/language/inference_update_3/if_null_disabled_test.dart", "tests/language/inference_update_3/if_null_test.dart", "tests/language/inference_update_3/switch_expression_disabled_test.dart", "tests/language/inference_update_3/switch_expression_test.dart", "tests/language/inference_update_4/", "tests/language/inference_using_bounds/", "tests/language/least_upper_bound/", "tests/language/mixin/type_parameter_inference_previous_mixin_test.dart", "tests/language/mixin/type_parameter_inference_test.dart", "tests/language/nnbd/flow_analysis/boolean_parameter_test.dart", "tests/language/nnbd/flow_analysis/demotion_and_type_of_interest_promotion_test.dart", "tests/language/nnbd/flow_analysis/expr_property_not_promoted_test.dart", "tests/language/nnbd/flow_analysis/identical_test.dart", "tests/language/nnbd/flow_analysis/local_boolean_compound_assignment_test.dart", "tests/language/nnbd/flow_analysis/local_boolean_defeated_by_assignment_test.dart", "tests/language/nnbd/flow_analysis/local_boolean_defeated_by_capture_test.dart", "tests/language/nnbd/flow_analysis/local_boolean_does_not_detect_aliases_test.dart", "tests/language/nnbd/flow_analysis/local_boolean_expression_types_test.dart", "tests/language/nnbd/flow_analysis/local_boolean_implicitly_typed_new_test.dart", "tests/language/nnbd/flow_analysis/local_boolean_implicitly_typed_test.dart", "tests/language/nnbd/flow_analysis/local_boolean_join_equivalent_test.dart", "tests/language/nnbd/flow_analysis/local_boolean_logical_op_test.dart", "tests/language/nnbd/flow_analysis/local_boolean_null_test.dart", "tests/language/nnbd/flow_analysis/local_boolean_promoted_on_assignment_test.dart", "tests/language/nnbd/flow_analysis/local_boolean_promoted_test.dart", "tests/language/nnbd/flow_analysis/local_boolean_test.dart", "tests/language/nnbd/flow_analysis/local_boolean_try_finally_test.dart", "tests/language/nnbd/flow_analysis/local_boolean_undefeated_by_assignment_test.dart", "tests/language/nnbd/flow_analysis/null_shorting_in_cascade_test.dart", "tests/language/nnbd/flow_analysis/null_shorting_in_conditional_test.dart", "tests/language/nnbd/flow_analysis/postfix_increment_decrement_test.dart", "tests/language/nnbd/flow_analysis/this_not_promoted_test.dart", "tests/language/nnbd/flow_analysis/this_property_not_promoted_test.dart", "tests/language/nnbd/flow_analysis/unreachable_via_expr_property_test.dart", "tests/language/nnbd/flow_analysis/unreachable_via_never_test.dart", "tests/language/nnbd/flow_analysis/unreachable_via_this_property_test.dart", "tests/language/nnbd/flow_analysis/unreachable_via_this_test.dart", "tests/language/nnbd/flow_analysis/unreachable_via_variable_property_test.dart", "tests/language/nnbd/flow_analysis/variable_property_not_promoted_test.dart", "tests/language/nnbd/inference/late_variable_type_for_promotion_test.dart", "tests/language/nnbd/inference/variable_initialization_promotion_test.dart", "tests/language/nonfunction_type_aliases/private_names/private_name_static_methods_test.dart", "tests/language/null_aware/null_shortening_invocation_test.dart", "tests/language/null_aware/null_shortening_test.dart", "tests/language/null_aware/null_shorting_getter_invocation_test.dart", "tests/language/null_aware_elements/", "tests/language/operator/number_operator_context_test.dart", "tests/language/operator/number_operator_error_test.dart", "tests/language/operator/number_operator_typing_test.dart", "tests/language/patterns/empty_switch_expression_test.dart", "tests/language/patterns/flow_analysis/boolean_condition_test.dart", "tests/language/patterns/flow_analysis/cast_pattern_error_test.dart", "tests/language/patterns/flow_analysis/constant_pattern_error_test.dart", "tests/language/patterns/flow_analysis/for_in_collection_element_error_test.dart", "tests/language/patterns/flow_analysis/for_in_statement_error_test.dart", "tests/language/patterns/flow_analysis/if_case_element_error_test.dart", "tests/language/patterns/flow_analysis/if_case_statement_error_test.dart", "tests/language/patterns/flow_analysis/list_pattern_error_test.dart", "tests/language/patterns/flow_analysis/list_pattern_with_nullable_list_scrutinee_test.dart", "tests/language/patterns/flow_analysis/logical_and_pattern_error_test.dart", "tests/language/patterns/flow_analysis/logical_or_pattern_error_test.dart", "tests/language/patterns/flow_analysis/map_pattern_error_test.dart", "tests/language/patterns/flow_analysis/null_assert_pattern_error_test.dart", "tests/language/patterns/flow_analysis/null_check_in_guard_test.dart", "tests/language/patterns/flow_analysis/null_check_pattern_error_test.dart", "tests/language/patterns/flow_analysis/object_pattern_error_test.dart", "tests/language/patterns/flow_analysis/pattern_assignment_error_test.dart", "tests/language/patterns/flow_analysis/pattern_inside_guard_error_test.dart", "tests/language/patterns/flow_analysis/pattern_variable_declaration_error_test.dart", "tests/language/patterns/flow_analysis/record_pattern_error_test.dart", "tests/language/patterns/flow_analysis/relational_pattern_error_test.dart", "tests/language/patterns/flow_analysis/split_point_test.dart", "tests/language/patterns/flow_analysis/switch_expression_error_test.dart", "tests/language/patterns/flow_analysis/switch_statement_error_test.dart", "tests/language/patterns/flow_analysis/variable_pattern_error_test.dart", "tests/language/patterns/flow_analysis/wildcard_pattern_error_test.dart", "tests/language/patterns/issue52409_test.dart", "tests/language/patterns/object_pattern_inference_test.dart", "tests/language/patterns/schema_test.dart", "tests/language/patterns/switch_trivial_exhaustiveness_error_test.dart", "tests/language/patterns/type_question_before_when_test.dart", "tests/language/primary_constructors/", "tests/language/private_named_parameters/", "tests/language/records/", "tests/language/regress/", "tests/language/sound_flow_analysis/", "tests/language/spread_collections/", "tests/language/switch/case_null_legacy_flow_analysis_test.dart", "tests/language/sync_star/", "tests/language/this_promotion/", "tests/language/type_object/explicit_instantiated_type_literal_test.dart", "tests/language/type_promotion/", "tests/language/typedef/"]
+of = ["tests/language/anonymous_methods/", "tests/language/async/", "tests/language/async_star/", "tests/language/await/", "tests/language/call/implicit_tearoff_assignment_test.dart", "tests/language/call/implicit_tearoff_error_test.dart", "tests/language/call/implicit_tearoff_exceptions_test.dart", "tests/language/call/implicit_tearoff_local_assignment_test.dart", "tests/language/call/implicit_tearoff_test.dart", "tests/language/call/implicit_tearoff_type_variable_error_test.dart", "tests/language/call/implicit_tearoff_type_variable_test.dart", "tests/language/closure/parameter_default_type_inference_test.dart", "tests/language/constructor/tear_off_test.dart", "tests/language/extension_methods/null_aware_promotion_test.dart", "tests/language/extension_methods/null_aware_reachability_test.dart", "tests/language/extension_methods/static_extension_method_context_test.dart", "tests/language/extension_methods/static_extension_property_set_context_test.dart", "tests/language/extension_type/", "tests/language/generic/generic_function_type_argument_test.dart", "tests/language/generic_methods/", "tests/language/if_null/if_null_with_dynamic_context_test.dart", "tests/language/inference/", "tests/language/inference_update_1/", "tests/language/inference_update_2/abstract_field_in_mixin_implemented_test.dart", "tests/language/inference_update_2/abstract_field_in_mixin_test.dart", "tests/language/inference_update_2/abstract_field_test.dart", "tests/language/inference_update_2/basic_field_promotion_test.dart", "tests/language/inference_update_2/cascaded_field_promotion_null_aware_test.dart", "tests/language/inference_update_2/cascaded_field_promotion_test.dart", "tests/language/inference_update_2/cascaded_field_promotion_unnecessary_null_aware_error_test.dart", "tests/language/inference_update_2/cascaded_field_promotion_unstable_target_test.dart", "tests/language/inference_update_2/condition_variable_test.dart", "tests/language/inference_update_2/disabled_test.dart", "tests/language/inference_update_2/do_not_promote_methods_test.dart", "tests/language/inference_update_2/do_promote_abstract_getters_test.dart", "tests/language/inference_update_2/external_field_test.dart", "tests/language/inference_update_2/field_in_mixin_test.dart", "tests/language/inference_update_2/field_invocation_promotion_test.dart", "tests/language/inference_update_2/field_promotion_and_no_such_method_abstract_field_test.dart", "tests/language/inference_update_2/field_promotion_and_no_such_method_inherited_abstract_field_test.dart", "tests/language/inference_update_2/field_promotion_and_no_such_method_library_cycle_test.dart", "tests/language/inference_update_2/field_promotion_and_no_such_method_on_clause_test.dart", "tests/language/inference_update_2/field_promotion_and_no_such_method_test.dart", "tests/language/inference_update_2/field_promotion_and_object_pattern_test.dart", "tests/language/inference_update_2/field_promotion_name_conflicts_mixin_test.dart", "tests/language/inference_update_2/field_promotion_name_conflicts_test.dart", "tests/language/inference_update_2/field_promotion_on_lhs_of_if_null_test.dart", "tests/language/inference_update_2/late_field_test.dart", "tests/language/inference_update_2/preserved_by_join_test.dart", "tests/language/inference_update_2/promoted_field_type_in_equality_test.dart", "tests/language/inference_update_2/promotion_makes_new_extension_available_test.dart", "tests/language/inference_update_2/promotion_makes_new_extension_available_via_non_nullability_test.dart", "tests/language/inference_update_2/promotion_makes_new_interface_available_test.dart", "tests/language/inference_update_2/promotion_narrows_interface_test.dart", "tests/language/inference_update_2/scrutinee_promotion_if_case_test.dart", "tests/language/inference_update_2/scrutinee_promotion_switch_test.dart", "tests/language/inference_update_2/super_this_distinction_generic_test.dart", "tests/language/inference_update_2/super_this_distinction_test.dart", "tests/language/inference_update_2/top_level_type_inference_test.dart", "tests/language/inference_update_2/try_finally_test.dart", "tests/language/inference_update_3/conditional_expression_disabled_test.dart", "tests/language/inference_update_3/conditional_expression_test.dart", "tests/language/inference_update_3/if_null_assignment_explicit_extension_index_expression_disabled_test.dart", "tests/language/inference_update_3/if_null_assignment_explicit_extension_index_expression_test.dart", "tests/language/inference_update_3/if_null_assignment_explicit_extension_null_aware_index_expression_disabled_test.dart", "tests/language/inference_update_3/if_null_assignment_explicit_extension_null_aware_index_expression_test.dart", "tests/language/inference_update_3/if_null_assignment_explicit_extension_null_aware_property_disabled_test.dart", "tests/language/inference_update_3/if_null_assignment_explicit_extension_null_aware_property_test.dart", "tests/language/inference_update_3/if_null_assignment_explicit_extension_property_disabled_test.dart", "tests/language/inference_update_3/if_null_assignment_explicit_extension_property_test.dart", "tests/language/inference_update_3/if_null_assignment_explicit_extension_this_property_disabled_test.dart", "tests/language/inference_update_3/if_null_assignment_explicit_extension_this_property_test.dart", "tests/language/inference_update_3/if_null_assignment_explicit_this_property_disabled_test.dart", "tests/language/inference_update_3/if_null_assignment_explicit_this_property_test.dart", "tests/language/inference_update_3/if_null_assignment_implicit_extension_explicit_this_property_disabled_test.dart", "tests/language/inference_update_3/if_null_assignment_implicit_extension_explicit_this_property_test.dart", "tests/language/inference_update_3/if_null_assignment_implicit_extension_implicit_this_property_disabled_test.dart", "tests/language/inference_update_3/if_null_assignment_implicit_extension_implicit_this_property_test.dart", "tests/language/inference_update_3/if_null_assignment_implicit_extension_index_expression_disabled_test.dart", "tests/language/inference_update_3/if_null_assignment_implicit_extension_index_expression_test.dart", "tests/language/inference_update_3/if_null_assignment_implicit_extension_null_aware_index_expression_disabled_test.dart", "tests/language/inference_update_3/if_null_assignment_implicit_extension_null_aware_index_expression_test.dart", "tests/language/inference_update_3/if_null_assignment_implicit_extension_null_aware_property_disabled_test.dart", "tests/language/inference_update_3/if_null_assignment_implicit_extension_null_aware_property_test.dart", "tests/language/inference_update_3/if_null_assignment_implicit_extension_property_disabled_test.dart", "tests/language/inference_update_3/if_null_assignment_implicit_extension_property_test.dart", "tests/language/inference_update_3/if_null_assignment_implicit_this_property_disabled_test.dart", "tests/language/inference_update_3/if_null_assignment_implicit_this_property_test.dart", "tests/language/inference_update_3/if_null_assignment_index_expression_disabled_test.dart", "tests/language/inference_update_3/if_null_assignment_index_expression_test.dart", "tests/language/inference_update_3/if_null_assignment_local_disabled_test.dart", "tests/language/inference_update_3/if_null_assignment_local_test.dart", "tests/language/inference_update_3/if_null_assignment_null_aware_index_expression_disabled_test.dart", "tests/language/inference_update_3/if_null_assignment_null_aware_index_expression_test.dart", "tests/language/inference_update_3/if_null_assignment_null_aware_property_disabled_test.dart", "tests/language/inference_update_3/if_null_assignment_null_aware_property_test.dart", "tests/language/inference_update_3/if_null_assignment_property_disabled_test.dart", "tests/language/inference_update_3/if_null_assignment_property_test.dart", "tests/language/inference_update_3/if_null_assignment_static_property_disabled_test.dart", "tests/language/inference_update_3/if_null_assignment_static_property_test.dart", "tests/language/inference_update_3/if_null_assignment_super_index_expression_disabled_test.dart", "tests/language/inference_update_3/if_null_assignment_super_index_expression_test.dart", "tests/language/inference_update_3/if_null_assignment_super_property_disabled_test.dart", "tests/language/inference_update_3/if_null_assignment_super_property_test.dart", "tests/language/inference_update_3/if_null_assignment_this_index_expression_disabled_test.dart", "tests/language/inference_update_3/if_null_assignment_this_index_expression_test.dart", "tests/language/inference_update_3/if_null_assignment_top_level_property_disabled_test.dart", "tests/language/inference_update_3/if_null_assignment_top_level_property_test.dart", "tests/language/inference_update_3/if_null_disabled_test.dart", "tests/language/inference_update_3/if_null_test.dart", "tests/language/inference_update_3/switch_expression_disabled_test.dart", "tests/language/inference_update_3/switch_expression_test.dart", "tests/language/inference_update_4/", "tests/language/inference_using_bounds/", "tests/language/least_upper_bound/", "tests/language/mixin/type_parameter_inference_previous_mixin_test.dart", "tests/language/mixin/type_parameter_inference_test.dart", "tests/language/nnbd/flow_analysis/boolean_parameter_test.dart", "tests/language/nnbd/flow_analysis/demotion_and_type_of_interest_promotion_test.dart", "tests/language/nnbd/flow_analysis/expr_property_not_promoted_test.dart", "tests/language/nnbd/flow_analysis/identical_test.dart", "tests/language/nnbd/flow_analysis/local_boolean_compound_assignment_test.dart", "tests/language/nnbd/flow_analysis/local_boolean_defeated_by_assignment_test.dart", "tests/language/nnbd/flow_analysis/local_boolean_defeated_by_capture_test.dart", "tests/language/nnbd/flow_analysis/local_boolean_does_not_detect_aliases_test.dart", "tests/language/nnbd/flow_analysis/local_boolean_expression_types_test.dart", "tests/language/nnbd/flow_analysis/local_boolean_implicitly_typed_new_test.dart", "tests/language/nnbd/flow_analysis/local_boolean_implicitly_typed_test.dart", "tests/language/nnbd/flow_analysis/local_boolean_join_equivalent_test.dart", "tests/language/nnbd/flow_analysis/local_boolean_logical_op_test.dart", "tests/language/nnbd/flow_analysis/local_boolean_null_test.dart", "tests/language/nnbd/flow_analysis/local_boolean_promoted_on_assignment_test.dart", "tests/language/nnbd/flow_analysis/local_boolean_promoted_test.dart", "tests/language/nnbd/flow_analysis/local_boolean_test.dart", "tests/language/nnbd/flow_analysis/local_boolean_try_finally_test.dart", "tests/language/nnbd/flow_analysis/local_boolean_undefeated_by_assignment_test.dart", "tests/language/nnbd/flow_analysis/null_shorting_in_cascade_test.dart", "tests/language/nnbd/flow_analysis/null_shorting_in_conditional_test.dart", "tests/language/nnbd/flow_analysis/postfix_increment_decrement_test.dart", "tests/language/nnbd/flow_analysis/this_not_promoted_test.dart", "tests/language/nnbd/flow_analysis/this_property_not_promoted_test.dart", "tests/language/nnbd/flow_analysis/unreachable_via_expr_property_test.dart", "tests/language/nnbd/flow_analysis/unreachable_via_never_test.dart", "tests/language/nnbd/flow_analysis/unreachable_via_this_property_test.dart", "tests/language/nnbd/flow_analysis/unreachable_via_this_test.dart", "tests/language/nnbd/flow_analysis/unreachable_via_variable_property_test.dart", "tests/language/nnbd/flow_analysis/variable_property_not_promoted_test.dart", "tests/language/nnbd/inference/late_variable_type_for_promotion_test.dart", "tests/language/nnbd/inference/variable_initialization_promotion_test.dart", "tests/language/nonfunction_type_aliases/private_names/private_name_static_methods_test.dart", "tests/language/null_aware/null_shortening_invocation_test.dart", "tests/language/null_aware/null_shortening_test.dart", "tests/language/null_aware/null_shorting_getter_invocation_test.dart", "tests/language/null_aware_elements/", "tests/language/operator/number_operator_context_test.dart", "tests/language/operator/number_operator_error_test.dart", "tests/language/operator/number_operator_typing_test.dart", "tests/language/patterns/empty_switch_expression_test.dart", "tests/language/patterns/flow_analysis/boolean_condition_test.dart", "tests/language/patterns/flow_analysis/cast_pattern_error_test.dart", "tests/language/patterns/flow_analysis/constant_pattern_error_test.dart", "tests/language/patterns/flow_analysis/for_in_collection_element_error_test.dart", "tests/language/patterns/flow_analysis/for_in_statement_error_test.dart", "tests/language/patterns/flow_analysis/if_case_element_error_test.dart", "tests/language/patterns/flow_analysis/if_case_statement_error_test.dart", "tests/language/patterns/flow_analysis/list_pattern_error_test.dart", "tests/language/patterns/flow_analysis/list_pattern_with_nullable_list_scrutinee_test.dart", "tests/language/patterns/flow_analysis/logical_and_pattern_error_test.dart", "tests/language/patterns/flow_analysis/logical_or_pattern_error_test.dart", "tests/language/patterns/flow_analysis/map_pattern_error_test.dart", "tests/language/patterns/flow_analysis/null_assert_pattern_error_test.dart", "tests/language/patterns/flow_analysis/null_check_in_guard_test.dart", "tests/language/patterns/flow_analysis/null_check_pattern_error_test.dart", "tests/language/patterns/flow_analysis/object_pattern_error_test.dart", "tests/language/patterns/flow_analysis/pattern_assignment_error_test.dart", "tests/language/patterns/flow_analysis/pattern_inside_guard_error_test.dart", "tests/language/patterns/flow_analysis/pattern_variable_declaration_error_test.dart", "tests/language/patterns/flow_analysis/record_pattern_error_test.dart", "tests/language/patterns/flow_analysis/relational_pattern_error_test.dart", "tests/language/patterns/flow_analysis/split_point_test.dart", "tests/language/patterns/flow_analysis/switch_expression_error_test.dart", "tests/language/patterns/flow_analysis/switch_statement_error_test.dart", "tests/language/patterns/flow_analysis/variable_pattern_error_test.dart", "tests/language/patterns/flow_analysis/wildcard_pattern_error_test.dart", "tests/language/patterns/issue52409_test.dart", "tests/language/patterns/object_pattern_inference_test.dart", "tests/language/patterns/schema_test.dart", "tests/language/patterns/switch_trivial_exhaustiveness_error_test.dart", "tests/language/patterns/type_question_before_when_test.dart", "tests/language/primary_constructors/", "tests/language/private_named_parameters/", "tests/language/records/", "tests/language/regress/", "tests/language/sound_flow_analysis/", "tests/language/spread_collections/", "tests/language/switch/case_null_legacy_flow_analysis_test.dart", "tests/language/sync_star/", "tests/language/this_promotion/", "tests/language/type_object/explicit_instantiated_type_literal_test.dart", "tests/language/type_promotion/", "tests/language/typedef/"]
 what = "checks of an expression's static type"
 
 ["tests/language/syntax_helper.dart"]
