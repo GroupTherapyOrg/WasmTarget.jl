@@ -1385,10 +1385,700 @@ kind = "behavior"
 what = "class declarations, members and their static rules"
 cases = []
 
-["tests/language/class_modifiers/"]
+["tests/language/class_modifiers/base/base_class_abstract_construct_error_test.dart"]
+kind = "not_portable"
+what = "constructing an abstract base class and an abstract base mixin application"
+reason = "static error test: NotConstructable() and AlsoNotConstructable() are INSTANTIATE_ABSTRACT_CLASS compile-time errors in main"
+
+["tests/language/class_modifiers/base/base_class_base_subtype_test.dart"]
 kind = "behavior"
-what = "sealed, base, interface and final class modifiers"
-cases = []
+what = "base subclasses extending and implementing a base class and mixing in a base mixin, each extended again, read foo from the declaring class: 0, 1, 0, 0; each class a Julia type (abstract where it is abstract, sealed or extended), each instance a struct holding foo from its declaring class's initializer, the getter a method on each class declaring foo; a mixin over Object is its own abstract type its users subtype, an application over another superclass an abstract type below it with the mixin's getter copied, an on clause adding nothing a run sees"
+cases = ["dart_class_modifiers/base_class_base_subtype"]
+
+["tests/language/class_modifiers/base/base_class_extend_lib.dart"]
+kind = "helper"
+of = ["tests/language/class_modifiers/base/base_class_extend_not_base_final_error_test.dart", "tests/language/class_modifiers/base/base_class_extend_outside_test.dart", "tests/language/class_modifiers/base/base_class_extend_test.dart"]
+what = "a base class with foo, an abstract base subclass and a base subclass"
+
+["tests/language/class_modifiers/base/base_class_extend_not_base_final_error_test.dart"]
+kind = "not_portable"
+what = "extending a base class from another library by a class that is not base, final or sealed"
+reason = "static error test: AOutside and BOutside are SUBTYPE_OF_BASE_OR_FINAL_IS_NOT_BASE_FINAL_OR_SEALED compile-time errors"
+
+["tests/language/class_modifiers/base/base_class_extend_outside_test.dart"]
+kind = "behavior"
+what = "base subclasses outside the library extending its base class read the inherited foo, 0; each class a Julia type (abstract where it is abstract, sealed or extended), each instance a struct holding foo from its declaring class's initializer, the getter a method on each class declaring foo"
+cases = ["dart_class_modifiers/base_class_extend_outside"]
+
+["tests/language/class_modifiers/base/base_class_extend_test.dart"]
+kind = "behavior"
+what = "a subclass of the library's abstract base A and its base B read the inherited foo, 0; each class a Julia type (abstract where it is abstract, sealed or extended), each instance a struct holding foo from its declaring class's initializer, the getter a method on each class declaring foo"
+cases = ["dart_class_modifiers/base_class_extend"]
+
+["tests/language/class_modifiers/base/base_class_implement_error_test.dart"]
+kind = "not_portable"
+what = "implementing a base class from another library, by classes and an enum"
+reason = "static error test: AOutside, BOutside and EnumOutside are INVALID_USE_OF_TYPE_OUTSIDE_LIBRARY compile-time errors"
+
+["tests/language/class_modifiers/base/base_class_implement_lib.dart"]
+kind = "helper"
+of = ["tests/language/class_modifiers/base/base_class_implement_error_test.dart", "tests/language/class_modifiers/base/base_class_implement_test.dart"]
+what = "a base class with foo, its implementers and an enum implementing a base class"
+
+["tests/language/class_modifiers/base/base_class_implement_test.dart"]
+kind = "behavior"
+what = "classes implementing a base class inside its library read their own foo, 1; each class a Julia type (abstract where it is abstract, sealed or extended), each instance a struct holding foo from its declaring class's initializer, the getter a method on each class declaring foo; the enum check (EnumInside.x.index) is not ported: a unit defines no enum"
+cases = ["dart_class_modifiers/base_class_implement"]
+
+["tests/language/class_modifiers/base/base_class_inside_not_base_final_sealed_error_test.dart"]
+kind = "not_portable"
+what = "subtypes of a base class or mixin inside its library that are not base, final or sealed"
+reason = "static error test: each class and mixin declaration is a SUBTYPE_OF_BASE_OR_FINAL_IS_NOT_BASE_FINAL_OR_SEALED compile-time error"
+
+["tests/language/class_modifiers/base/base_class_mixin_on_lib.dart"]
+kind = "helper"
+of = ["tests/language/class_modifiers/base/base_class_mixin_on_test.dart"]
+what = "a base class, its subclasses, a base mixin and classes mixing it in"
+
+["tests/language/class_modifiers/base/base_class_mixin_on_test.dart"]
+kind = "behavior"
+what = "base mixins on a base class and a base mixin applied over the library's classes, each concrete class reading its own foo, 0; each class a Julia type (abstract where it is abstract, sealed or extended), each instance a struct holding foo from its declaring class's initializer, the getter a method on each class declaring foo; a mixin over Object is its own abstract type its users subtype, an application over another superclass an abstract type below it with the mixin's getter copied, an on clause adding nothing a run sees"
+cases = ["dart_class_modifiers/base_class_mixin_on"]
+
+["tests/language/class_modifiers/base/base_class_part_lib.dart"]
+kind = "helper"
+of = ["tests/language/class_modifiers/base/base_class_part_test.dart"]
+what = "the part of base_class_part_test: a subclass and an implementer of its base class"
+
+["tests/language/class_modifiers/base/base_class_part_test.dart"]
+kind = "behavior"
+what = "a base class's subclass and implementer declared in a part file read foo, 0 and 1; each class a Julia type (abstract where it is abstract, sealed or extended), each instance a struct holding foo from its declaring class's initializer, the getter a method on each class declaring foo; the part is the same library"
+cases = ["dart_class_modifiers/base_class_part"]
+
+["tests/language/class_modifiers/base/base_class_subtype_base_final_or_sealed_test.dart"]
+kind = "behavior"
+what = "base, final and sealed classes extending, implementing and mixing in a base class and a base mixin, sealed classes' subclasses and a base mixin on the base class implemented, each reading foo, 0; each class a Julia type (abstract where it is abstract, sealed or extended), each instance a struct holding foo from its declaring class's initializer, the getter a method on each class declaring foo; a sealed class an abstract type; a mixin over Object is its own abstract type its users subtype, an application over another superclass an abstract type below it with the mixin's getter copied, an on clause adding nothing a run sees; the two enum checks (EnumWith.x.index, EnumImplements.x.index) are not ported: a unit defines no enum"
+cases = ["dart_class_modifiers/base_class_subtype_base_final_or_sealed"]
+
+["tests/language/class_modifiers/base/base_class_syntax_error_test.dart"]
+kind = "not_portable"
+what = "base as a modifier of members, locals, extensions, enums and twice on a class"
+reason = "static error test: each misuse of base is a syntactic or compile-time error (EXPECTED_TOKEN, NOT_A_TYPE, UNDEFINED_CLASS, BASE_ENUM)"
+
+["tests/language/class_modifiers/base/base_class_syntax_mixin_class_test.dart"]
+kind = "behavior"
+what = "a mixin class named base, instantiated, reads its x, 0; the class a struct under a prefixed name, since the point, base as an identifier, is dart syntax"
+cases = ["dart_class_modifiers/base_class_syntax_mixin_class"]
+
+["tests/language/class_modifiers/base/base_class_syntax_mixin_test.dart"]
+kind = "behavior"
+what = "a mixin named base mixed into Class reads x, 0; the mixin an abstract type Class subtypes, under a prefixed name"
+cases = ["dart_class_modifiers/base_class_syntax_mixin"]
+
+["tests/language/class_modifiers/base/base_class_syntax_test.dart"]
+kind = "behavior"
+what = "base as a class, a field, a method, a positional, optional and named parameter, a local and a type annotation: the values 0, 0, 1, 1, 1, 1, 2, 0, 0; each method a function whose first argument is the receiver, the optional parameter a positional default of nothing, the named one a keyword, the class under a prefixed name"
+cases = ["dart_class_modifiers/base_class_syntax"]
+
+["tests/language/class_modifiers/base/base_class_typedef_implement_error_test.dart"]
+kind = "not_portable"
+what = "implementing a base class through its library's typedef and a typedef of it, outside the library"
+reason = "static error test: BTypeDef and BTypeDef2 are INVALID_USE_OF_TYPE_OUTSIDE_LIBRARY compile-time errors"
+
+["tests/language/class_modifiers/base/base_class_typedef_lib.dart"]
+kind = "helper"
+of = ["tests/language/class_modifiers/base/base_class_typedef_implement_error_test.dart", "tests/language/class_modifiers/base/base_class_typedef_test.dart"]
+what = "a base class, a typedef of it, a subclass and an implementer through the typedef"
+
+["tests/language/class_modifiers/base/base_class_typedef_outside_of_library_lib.dart"]
+kind = "helper"
+of = ["tests/language/class_modifiers/base/base_class_typedef_outside_of_library_test.dart"]
+what = "a base class and a subclass and implementer through lib2's typedef"
+
+["tests/language/class_modifiers/base/base_class_typedef_outside_of_library_lib2.dart"]
+kind = "helper"
+of = ["tests/language/class_modifiers/base/base_class_typedef_outside_of_library_test.dart"]
+what = "a typedef of the base class of base_class_typedef_outside_of_library_lib"
+
+["tests/language/class_modifiers/base/base_class_typedef_outside_of_library_test.dart"]
+kind = "behavior"
+what = "a subclass and an implementer of a base class through a typedef in another library read foo, 0 and 1; each class a Julia type (abstract where it is abstract, sealed or extended), each instance a struct holding foo from its declaring class's initializer, the getter a method on each class declaring foo; the typedef a const naming the type"
+cases = ["dart_class_modifiers/base_class_typedef_outside_of_library"]
+
+["tests/language/class_modifiers/base/base_class_typedef_test.dart"]
+kind = "behavior"
+what = "a subclass and an implementer of a base class through a typedef read foo, 0 and 1; each class a Julia type (abstract where it is abstract, sealed or extended), each instance a struct holding foo from its declaring class's initializer, the getter a method on each class declaring foo; the typedef a const naming the type"
+cases = ["dart_class_modifiers/base_class_typedef"]
+
+["tests/language/class_modifiers/base/base_class_typedef_used_outside_error_test.dart"]
+kind = "not_portable"
+what = "implementing a base class through a typedef declared outside its library"
+reason = "static error test: B implements ATypeDef, an INVALID_USE_OF_TYPE_OUTSIDE_LIBRARY compile-time error"
+
+["tests/language/class_modifiers/base/base_class_typedef_used_outside_lib.dart"]
+kind = "helper"
+of = ["tests/language/class_modifiers/base/base_class_typedef_used_outside_error_test.dart"]
+what = "a base class with foo"
+
+["tests/language/class_modifiers/base/base_mixin_implement_error_test.dart"]
+kind = "not_portable"
+what = "implementing a base mixin from another library, by classes and an enum"
+reason = "static error test: AOutside, BOutside and EnumOutside are INVALID_USE_OF_TYPE_OUTSIDE_LIBRARY compile-time errors"
+
+["tests/language/class_modifiers/base/base_mixin_implement_lib.dart"]
+kind = "helper"
+of = ["tests/language/class_modifiers/base/base_mixin_implement_error_test.dart"]
+what = "a base mixin with foo and its implementers"
+
+["tests/language/class_modifiers/base/base_mixin_typedef_with_lib.dart"]
+kind = "helper"
+of = ["tests/language/class_modifiers/base/base_mixin_typedef_with_outside_test.dart", "tests/language/class_modifiers/base/base_mixin_typedef_with_test.dart"]
+what = "a base mixin, a typedef of it and a class mixing it in through the typedef"
+
+["tests/language/class_modifiers/base/base_mixin_typedef_with_outside_test.dart"]
+kind = "behavior"
+what = "classes outside the library mixing in a base mixin through its typedef read the mixin's foo, 0; each class a Julia type (abstract where it is abstract, sealed or extended), each instance a struct holding foo from its declaring class's initializer, the getter a method on each class declaring foo; a mixin over Object is its own abstract type its users subtype, an application over another superclass an abstract type below it with the mixin's getter copied, an on clause adding nothing a run sees; the typedef a const naming the type"
+cases = ["dart_class_modifiers/base_mixin_typedef_with_outside"]
+
+["tests/language/class_modifiers/base/base_mixin_typedef_with_test.dart"]
+kind = "behavior"
+what = "the library's class mixing in a base mixin through a typedef reads its own foo, 1; each class a Julia type (abstract where it is abstract, sealed or extended), each instance a struct holding foo from its declaring class's initializer, the getter a method on each class declaring foo; a mixin over Object is its own abstract type its users subtype, an application over another superclass an abstract type below it with the mixin's getter copied, an on clause adding nothing a run sees; the typedef a const naming the type"
+cases = ["dart_class_modifiers/base_mixin_typedef_with"]
+
+["tests/language/class_modifiers/base/base_mixin_with_lib.dart"]
+kind = "helper"
+of = ["tests/language/class_modifiers/base/base_mixin_with_not_base_final_error_test.dart", "tests/language/class_modifiers/base/base_mixin_with_outside_test.dart", "tests/language/class_modifiers/base/base_mixin_with_test.dart"]
+what = "a base mixin with foo, classes mixing it in and an enum mixing in a base mixin"
+
+["tests/language/class_modifiers/base/base_mixin_with_not_base_final_error_test.dart"]
+kind = "not_portable"
+what = "mixing in a base mixin from another library by a class that is not base, final or sealed"
+reason = "static error test: AOutside and BOutside are SUBTYPE_OF_BASE_OR_FINAL_IS_NOT_BASE_FINAL_OR_SEALED compile-time errors"
+
+["tests/language/class_modifiers/base/base_mixin_with_outside_test.dart"]
+kind = "behavior"
+what = "base classes outside the library mixing in its base mixin read the mixin's foo, 0; each class a Julia type (abstract where it is abstract, sealed or extended), each instance a struct holding foo from its declaring class's initializer, the getter a method on each class declaring foo; a mixin over Object is its own abstract type its users subtype, an application over another superclass an abstract type below it with the mixin's getter copied, an on clause adding nothing a run sees; the enum check (EnumOutside.x.index) is not ported: a unit defines no enum"
+cases = ["dart_class_modifiers/base_mixin_with_outside"]
+
+["tests/language/class_modifiers/base/base_mixin_with_test.dart"]
+kind = "behavior"
+what = "a subclass of the library's class mixing in a base mixin, and another such class, read the mixin's foo, 0; each class a Julia type (abstract where it is abstract, sealed or extended), each instance a struct holding foo from its declaring class's initializer, the getter a method on each class declaring foo; a mixin over Object is its own abstract type its users subtype, an application over another superclass an abstract type below it with the mixin's getter copied, an on clause adding nothing a run sees; the enum check (EnumInside.x.index) is not ported: a unit defines no enum"
+cases = ["dart_class_modifiers/base_mixin_with"]
+
+["tests/language/class_modifiers/base_transitivity/base_class_different_library_error_test.dart"]
+kind = "not_portable"
+what = "the invalid subtypes of a base class defined in another library, by extension, implementation, mixin application and on clauses"
+reason = "static error test: each declaration is an INVALID_USE_OF_TYPE_OUTSIDE_LIBRARY or SUBTYPE_OF_BASE_OR_FINAL_IS_NOT_BASE_FINAL_OR_SEALED compile-time error"
+
+["tests/language/class_modifiers/base_transitivity/base_class_different_library_test.dart"]
+kind = "not_portable"
+what = "the valid subtypes of a base class defined in another library, by extension, implementation, mixin application and on clauses"
+reason = "static error test: its last line, int x set to a String, is an INVALID_ASSIGNMENT compile-time error put there so no backend runs it; the file checks that its declarations compile"
+
+["tests/language/class_modifiers/base_transitivity/base_class_same_library_error_test.dart"]
+kind = "not_portable"
+what = "the invalid subtypes of a base class within its library, by extension, implementation, mixin application and on clauses"
+reason = "static error test: each declaration is a SUBTYPE_OF_BASE_OR_FINAL_IS_NOT_BASE_FINAL_OR_SEALED compile-time error"
+
+["tests/language/class_modifiers/base_transitivity/base_class_same_library_test.dart"]
+kind = "not_portable"
+what = "the valid subtypes of a base class within its library, by extension, implementation, mixin application and on clauses"
+reason = "static error test: its last line, int x set to a String, is an INVALID_ASSIGNMENT compile-time error put there so no backend runs it; the file checks that its declarations compile"
+
+["tests/language/class_modifiers/base_transitivity/base_mixin_class_different_library_error_test.dart"]
+kind = "not_portable"
+what = "the invalid subtypes of a base mixin class defined in another library, by extension, implementation, mixin application and on clauses"
+reason = "static error test: each declaration is an INVALID_USE_OF_TYPE_OUTSIDE_LIBRARY or SUBTYPE_OF_BASE_OR_FINAL_IS_NOT_BASE_FINAL_OR_SEALED compile-time error"
+
+["tests/language/class_modifiers/base_transitivity/base_mixin_class_different_library_test.dart"]
+kind = "not_portable"
+what = "the valid subtypes of a base mixin class defined in another library, by extension, implementation, mixin application and on clauses"
+reason = "static error test: its last line, int x set to a String, is an INVALID_ASSIGNMENT compile-time error put there so no backend runs it; the file checks that its declarations compile"
+
+["tests/language/class_modifiers/base_transitivity/base_mixin_class_same_library_error_test.dart"]
+kind = "not_portable"
+what = "the invalid subtypes of a base mixin class within its library, by extension, implementation, mixin application and on clauses"
+reason = "static error test: each declaration is a SUBTYPE_OF_BASE_OR_FINAL_IS_NOT_BASE_FINAL_OR_SEALED compile-time error"
+
+["tests/language/class_modifiers/base_transitivity/base_mixin_class_same_library_test.dart"]
+kind = "not_portable"
+what = "the valid subtypes of a base mixin class within its library, by extension, implementation, mixin application and on clauses"
+reason = "static error test: its last line, int x set to a String, is an INVALID_ASSIGNMENT compile-time error put there so no backend runs it; the file checks that its declarations compile"
+
+["tests/language/class_modifiers/base_transitivity/base_mixin_different_library_error_test.dart"]
+kind = "not_portable"
+what = "the invalid subtypes of a base mixin defined in another library, by extension, implementation, mixin application and on clauses"
+reason = "static error test: each declaration is an INVALID_USE_OF_TYPE_OUTSIDE_LIBRARY or SUBTYPE_OF_BASE_OR_FINAL_IS_NOT_BASE_FINAL_OR_SEALED compile-time error"
+
+["tests/language/class_modifiers/base_transitivity/base_mixin_different_library_test.dart"]
+kind = "not_portable"
+what = "the valid subtypes of a base mixin defined in another library, by extension, implementation, mixin application and on clauses"
+reason = "static error test: its last line, int x set to a String, is an INVALID_ASSIGNMENT compile-time error put there so no backend runs it; the file checks that its declarations compile"
+
+["tests/language/class_modifiers/base_transitivity/base_mixin_same_library_error_test.dart"]
+kind = "not_portable"
+what = "the invalid subtypes of a base mixin within its library, by extension, implementation, mixin application and on clauses"
+reason = "static error test: each declaration is a SUBTYPE_OF_BASE_OR_FINAL_IS_NOT_BASE_FINAL_OR_SEALED compile-time error"
+
+["tests/language/class_modifiers/base_transitivity/base_mixin_same_library_test.dart"]
+kind = "not_portable"
+what = "the valid subtypes of a base mixin within its library, by extension, implementation, mixin application and on clauses"
+reason = "static error test: its last line, int x set to a String, is an INVALID_ASSIGNMENT compile-time error put there so no backend runs it; the file checks that its declarations compile"
+
+["tests/language/class_modifiers/base_transitivity/final_class_different_library_error_test.dart"]
+kind = "not_portable"
+what = "the invalid subtypes of a final class defined in another library, by extension, implementation, mixin application and on clauses"
+reason = "static error test: each declaration is an INVALID_USE_OF_TYPE_OUTSIDE_LIBRARY compile-time error"
+
+["tests/language/class_modifiers/base_transitivity/final_class_same_library_error_test.dart"]
+kind = "not_portable"
+what = "the invalid subtypes of a final class within its library, by extension, implementation, mixin application and on clauses"
+reason = "static error test: each declaration is a SUBTYPE_OF_BASE_OR_FINAL_IS_NOT_BASE_FINAL_OR_SEALED compile-time error"
+
+["tests/language/class_modifiers/base_transitivity/final_class_same_library_test.dart"]
+kind = "not_portable"
+what = "the valid subtypes of a final class within its library, by extension, implementation, mixin application and on clauses"
+reason = "static error test: its last line, int x set to a String, is an INVALID_ASSIGNMENT compile-time error put there so no backend runs it; the file checks that its declarations compile"
+
+["tests/language/class_modifiers/base_transitivity/interface_class_different_library_error_test.dart"]
+kind = "not_portable"
+what = "the invalid subtypes of an interface class defined in another library, by extension, implementation, mixin application and on clauses"
+reason = "static error test: each declaration is an INVALID_USE_OF_TYPE_OUTSIDE_LIBRARY compile-time error"
+
+["tests/language/class_modifiers/base_transitivity/interface_class_different_library_test.dart"]
+kind = "not_portable"
+what = "the valid subtypes of an interface class defined in another library, by extension, implementation, mixin application and on clauses"
+reason = "static error test: its last line, int x set to a String, is an INVALID_ASSIGNMENT compile-time error put there so no backend runs it; the file checks that its declarations compile"
+
+["tests/language/class_modifiers/base_transitivity/interface_class_same_library_test.dart"]
+kind = "not_portable"
+what = "the valid subtypes of an interface class within its library, by extension, implementation, mixin application and on clauses"
+reason = "static error test: its last line, int x set to a String, is an INVALID_ASSIGNMENT compile-time error put there so no backend runs it; the file checks that its declarations compile"
+
+["tests/language/class_modifiers/base_transitivity/sealed_class_different_library_error_test.dart"]
+kind = "not_portable"
+what = "the invalid subtypes of a sealed class defined in another library, by extension, implementation, mixin application and on clauses"
+reason = "static error test: each declaration is an INVALID_USE_OF_TYPE_OUTSIDE_LIBRARY compile-time error"
+
+["tests/language/class_modifiers/base_transitivity/sealed_class_same_library_test.dart"]
+kind = "not_portable"
+what = "the valid subtypes of a sealed class within its library, by extension, implementation, mixin application and on clauses"
+reason = "static error test: its last line, int x set to a String, is an INVALID_ASSIGNMENT compile-time error put there so no backend runs it; the file checks that its declarations compile"
+
+["tests/language/class_modifiers/base_transitivity/shared_library_definitions.dart"]
+kind = "helper"
+of = ["tests/language/class_modifiers/base_transitivity/base_class_different_library_error_test.dart", "tests/language/class_modifiers/base_transitivity/base_class_different_library_test.dart", "tests/language/class_modifiers/base_transitivity/base_mixin_class_different_library_error_test.dart", "tests/language/class_modifiers/base_transitivity/base_mixin_class_different_library_test.dart", "tests/language/class_modifiers/base_transitivity/base_mixin_different_library_error_test.dart", "tests/language/class_modifiers/base_transitivity/base_mixin_different_library_test.dart", "tests/language/class_modifiers/base_transitivity/final_class_different_library_error_test.dart", "tests/language/class_modifiers/base_transitivity/interface_class_different_library_error_test.dart", "tests/language/class_modifiers/base_transitivity/interface_class_different_library_test.dart", "tests/language/class_modifiers/base_transitivity/sealed_class_different_library_error_test.dart"]
+what = "one class, mixin class and mixin of each modifier, for the different-library transitivity tests"
+
+["tests/language/class_modifiers/base_transitivity/shared_library_definitions_legacy.dart"]
+kind = "helper"
+of = ["tests/language/class_modifiers/base_transitivity/base_class_different_library_error_test.dart", "tests/language/class_modifiers/base_transitivity/final_class_different_library_error_test.dart"]
+what = "a 2.19 library implementing a final and a base core class"
+
+["tests/language/class_modifiers/class_modifiers_syntax_error_test.dart"]
+kind = "not_portable"
+what = "duplicate class modifiers, modifiers out of order and modifiers on mixins that admit none"
+reason = "static error test: each declaration is a syntactic or compile-time error (DUPLICATE_DEFINITION, EXPECTED_TOKEN, MODIFIER_OUT_OF_ORDER, SEALED_MIXIN, FINAL_MIXIN, INTERFACE_MIXIN)"
+
+["tests/language/class_modifiers/final/final_class_abstract_construct_error_test.dart"]
+kind = "not_portable"
+what = "constructing an abstract final class and an abstract final mixin application"
+reason = "static error test: NotConstructable() and AlsoNotConstructable() are INSTANTIATE_ABSTRACT_CLASS compile-time errors in main"
+
+["tests/language/class_modifiers/final/final_class_base_class_lib.dart"]
+kind = "helper"
+of = ["tests/language/class_modifiers/final/final_class_extends_base_outside_test.dart", "tests/language/class_modifiers/final/final_class_with_base_outside_test.dart"]
+what = "a base class and a base mixin, each with foo"
+
+["tests/language/class_modifiers/final/final_class_extend_lib.dart"]
+kind = "helper"
+of = ["tests/language/class_modifiers/final/final_class_extend_outside_error_test.dart", "tests/language/class_modifiers/final/final_class_extend_test.dart"]
+what = "a final class with foo, an abstract final subclass, its subclass and another final subclass"
+
+["tests/language/class_modifiers/final/final_class_extend_outside_error_test.dart"]
+kind = "not_portable"
+what = "extending a final class from another library"
+reason = "static error test: AOutside and BOutside are INVALID_USE_OF_TYPE_OUTSIDE_LIBRARY compile-time errors"
+
+["tests/language/class_modifiers/final/final_class_extend_test.dart"]
+kind = "behavior"
+what = "the library's final subclasses of a final class read the inherited foo, 0; each class a Julia type (abstract where it is abstract, sealed or extended), each instance a struct holding foo from its declaring class's initializer, the getter a method on each class declaring foo"
+cases = ["dart_class_modifiers/final_class_extend"]
+
+["tests/language/class_modifiers/final/final_class_extends_base_outside_test.dart"]
+kind = "behavior"
+what = "a final class outside the library extending its base class reads the inherited foo, 0; each class a Julia type (abstract where it is abstract, sealed or extended), each instance a struct holding foo from its declaring class's initializer, the getter a method on each class declaring foo"
+cases = ["dart_class_modifiers/final_class_extends_base_outside"]
+
+["tests/language/class_modifiers/final/final_class_final_subtype_test.dart"]
+kind = "behavior"
+what = "final subclasses extending and implementing a final class, each extended again, read foo, 0 and 1; each class a Julia type (abstract where it is abstract, sealed or extended), each instance a struct holding foo from its declaring class's initializer, the getter a method on each class declaring foo"
+cases = ["dart_class_modifiers/final_class_final_subtype"]
+
+["tests/language/class_modifiers/final/final_class_implement_lib.dart"]
+kind = "helper"
+of = ["tests/language/class_modifiers/final/final_class_implement_outside_error_test.dart", "tests/language/class_modifiers/final/final_class_implement_test.dart"]
+what = "a final class with foo, its implementers and an enum implementing a final class"
+
+["tests/language/class_modifiers/final/final_class_implement_outside_error_test.dart"]
+kind = "not_portable"
+what = "implementing a final class from another library, by classes and an enum"
+reason = "static error test: AOutside, BOutside and EnumOutside are INVALID_USE_OF_TYPE_OUTSIDE_LIBRARY compile-time errors"
+
+["tests/language/class_modifiers/final/final_class_implement_test.dart"]
+kind = "behavior"
+what = "classes implementing a final class inside its library read their own foo, 1; each class a Julia type (abstract where it is abstract, sealed or extended), each instance a struct holding foo from its declaring class's initializer, the getter a method on each class declaring foo; the enum check (EnumInside.x.index) is not ported: a unit defines no enum"
+cases = ["dart_class_modifiers/final_class_implement"]
+
+["tests/language/class_modifiers/final/final_class_inside_not_base_final_sealed_error_test.dart"]
+kind = "not_portable"
+what = "subtypes of a final class inside its library that are not base, final or sealed"
+reason = "static error test: each class and mixin declaration is a SUBTYPE_OF_BASE_OR_FINAL_IS_NOT_BASE_FINAL_OR_SEALED compile-time error"
+
+["tests/language/class_modifiers/final/final_class_part_lib.dart"]
+kind = "helper"
+of = ["tests/language/class_modifiers/final/final_class_part_test.dart"]
+what = "the part of final_class_part_test: a subclass and an implementer of its final class"
+
+["tests/language/class_modifiers/final/final_class_part_test.dart"]
+kind = "behavior"
+what = "a final class's subclass and implementer declared in a part file read foo, 0 and 1; each class a Julia type (abstract where it is abstract, sealed or extended), each instance a struct holding foo from its declaring class's initializer, the getter a method on each class declaring foo; the part is the same library"
+cases = ["dart_class_modifiers/final_class_part"]
+
+["tests/language/class_modifiers/final/final_class_subtype_base_final_or_sealed_test.dart"]
+kind = "behavior"
+what = "base, final and sealed classes extending and implementing a final class, sealed classes' subclasses and a base mixin on the final class implemented, each reading foo, 0; each class a Julia type (abstract where it is abstract, sealed or extended), each instance a struct holding foo from its declaring class's initializer, the getter a method on each class declaring foo; a sealed class an abstract type; the two enum checks (EnumWith.x.index, EnumImplements.x.index) are not ported: a unit defines no enum"
+cases = ["dart_class_modifiers/final_class_subtype_base_final_or_sealed"]
+
+["tests/language/class_modifiers/final/final_class_typedef_lib.dart"]
+kind = "helper"
+of = ["tests/language/class_modifiers/final/final_class_typedef_subtype_error_test.dart", "tests/language/class_modifiers/final/final_class_typedef_test.dart"]
+what = "a final class, a typedef of it, a subclass and an implementer through the typedef"
+
+["tests/language/class_modifiers/final/final_class_typedef_outside_of_library_lib.dart"]
+kind = "helper"
+of = ["tests/language/class_modifiers/final/final_class_typedef_outside_of_library_test.dart"]
+what = "a final class and a subclass and implementer through lib2's typedef"
+
+["tests/language/class_modifiers/final/final_class_typedef_outside_of_library_lib2.dart"]
+kind = "helper"
+of = ["tests/language/class_modifiers/final/final_class_typedef_outside_of_library_test.dart"]
+what = "a typedef of the final class of final_class_typedef_outside_of_library_lib"
+
+["tests/language/class_modifiers/final/final_class_typedef_outside_of_library_test.dart"]
+kind = "behavior"
+what = "a subclass and an implementer of a final class through a typedef in another library read foo, 0 and 1; each class a Julia type (abstract where it is abstract, sealed or extended), each instance a struct holding foo from its declaring class's initializer, the getter a method on each class declaring foo; the typedef a const naming the type"
+cases = ["dart_class_modifiers/final_class_typedef_outside_of_library"]
+
+["tests/language/class_modifiers/final/final_class_typedef_subtype_error_test.dart"]
+kind = "not_portable"
+what = "extending and implementing a final class through its library's typedef, outside the library"
+reason = "static error test: ATypeDef and BTypeDef are INVALID_USE_OF_TYPE_OUTSIDE_LIBRARY compile-time errors"
+
+["tests/language/class_modifiers/final/final_class_typedef_test.dart"]
+kind = "behavior"
+what = "a subclass and an implementer of a final class through a typedef read foo, 0 and 1; each class a Julia type (abstract where it is abstract, sealed or extended), each instance a struct holding foo from its declaring class's initializer, the getter a method on each class declaring foo; the typedef a const naming the type"
+cases = ["dart_class_modifiers/final_class_typedef"]
+
+["tests/language/class_modifiers/final/final_class_typedef_used_outside_error_test.dart"]
+kind = "not_portable"
+what = "extending and implementing a final class through a typedef declared outside its library"
+reason = "static error test: A and B are INVALID_USE_OF_TYPE_OUTSIDE_LIBRARY compile-time errors"
+
+["tests/language/class_modifiers/final/final_class_typedef_used_outside_lib.dart"]
+kind = "helper"
+of = ["tests/language/class_modifiers/final/final_class_typedef_used_outside_error_test.dart"]
+what = "a final class with foo"
+
+["tests/language/class_modifiers/final/final_class_with_base_outside_test.dart"]
+kind = "behavior"
+what = "a final class outside the library mixing in its base mixin reads the mixin's foo, 0; each class a Julia type (abstract where it is abstract, sealed or extended), each instance a struct holding foo from its declaring class's initializer, the getter a method on each class declaring foo; a mixin over Object is its own abstract type its users subtype, an application over another superclass an abstract type below it with the mixin's getter copied, an on clause adding nothing a run sees"
+cases = ["dart_class_modifiers/final_class_with_base_outside"]
+
+["tests/language/class_modifiers/interface/interface_class_abstract_construct_error_test.dart"]
+kind = "not_portable"
+what = "constructing an abstract interface class and an abstract interface mixin application"
+reason = "static error test: NotConstructable() and AlsoNotConstructable() are INSTANTIATE_ABSTRACT_CLASS compile-time errors in main"
+
+["tests/language/class_modifiers/interface/interface_class_extend_lib.dart"]
+kind = "helper"
+of = ["tests/language/class_modifiers/interface/interface_class_extend_outside_error_test.dart", "tests/language/class_modifiers/interface/interface_class_extend_test.dart"]
+what = "an interface class with foo and its subclasses"
+
+["tests/language/class_modifiers/interface/interface_class_extend_outside_error_test.dart"]
+kind = "not_portable"
+what = "extending an interface class from another library"
+reason = "static error test: AOutside and BOutside are INVALID_USE_OF_TYPE_OUTSIDE_LIBRARY compile-time errors"
+
+["tests/language/class_modifiers/interface/interface_class_extend_test.dart"]
+kind = "behavior"
+what = "a subclass of the library's abstract A and its B, subclasses of an interface class, read the inherited foo, 0; each class a Julia type (abstract where it is abstract, sealed or extended), each instance a struct holding foo from its declaring class's initializer, the getter a method on each class declaring foo"
+cases = ["dart_class_modifiers/interface_class_extend"]
+
+["tests/language/class_modifiers/interface/interface_class_implement_lib.dart"]
+kind = "helper"
+of = ["tests/language/class_modifiers/interface/interface_class_implement_outside_test.dart", "tests/language/class_modifiers/interface/interface_class_implement_test.dart"]
+what = "an interface class with foo, its implementers and an enum implementing an interface class"
+
+["tests/language/class_modifiers/interface/interface_class_implement_outside_test.dart"]
+kind = "behavior"
+what = "classes outside the library implementing its interface class, one of them extended, read foo, 1; each class a Julia type (abstract where it is abstract, sealed or extended), each instance a struct holding foo from its declaring class's initializer, the getter a method on each class declaring foo; the enum check (EnumOutside.x.index) is not ported: a unit defines no enum"
+cases = ["dart_class_modifiers/interface_class_implement_outside"]
+
+["tests/language/class_modifiers/interface/interface_class_implement_test.dart"]
+kind = "behavior"
+what = "a class implementing the library's abstract implementer of an interface class, and the library's implementer, read their own foo, 1; each class a Julia type (abstract where it is abstract, sealed or extended), each instance a struct holding foo from its declaring class's initializer, the getter a method on each class declaring foo; the enum check (EnumInside.x.index) is not ported: a unit defines no enum"
+cases = ["dart_class_modifiers/interface_class_implement"]
+
+["tests/language/class_modifiers/interface/interface_class_interface_subtype_test.dart"]
+kind = "behavior"
+what = "interface subclasses extending and implementing an interface class, each extended again, read foo, 0 and 1; each class a Julia type (abstract where it is abstract, sealed or extended), each instance a struct holding foo from its declaring class's initializer, the getter a method on each class declaring foo"
+cases = ["dart_class_modifiers/interface_class_interface_subtype"]
+
+["tests/language/class_modifiers/interface/interface_class_mixin_on_lib.dart"]
+kind = "helper"
+of = ["tests/language/class_modifiers/interface/interface_class_mixin_on_test.dart"]
+what = "an interface class and its subclasses"
+
+["tests/language/class_modifiers/interface/interface_class_mixin_on_test.dart"]
+kind = "behavior"
+what = "mixins on an interface class applied over its subclass, the concrete class reading its own foo, 0; each class a Julia type (abstract where it is abstract, sealed or extended), each instance a struct holding foo from its declaring class's initializer, the getter a method on each class declaring foo; a mixin over Object is its own abstract type its users subtype, an application over another superclass an abstract type below it with the mixin's getter copied, an on clause adding nothing a run sees"
+cases = ["dart_class_modifiers/interface_class_mixin_on"]
+
+["tests/language/class_modifiers/interface/interface_class_part_lib.dart"]
+kind = "helper"
+of = ["tests/language/class_modifiers/interface/interface_class_part_test.dart"]
+what = "the part of interface_class_part_test: a subclass and an implementer of its interface class"
+
+["tests/language/class_modifiers/interface/interface_class_part_test.dart"]
+kind = "behavior"
+what = "an interface class's subclass and implementer declared in a part file read foo, 0 and 1; each class a Julia type (abstract where it is abstract, sealed or extended), each instance a struct holding foo from its declaring class's initializer, the getter a method on each class declaring foo; the part is the same library"
+cases = ["dart_class_modifiers/interface_class_part"]
+
+["tests/language/class_modifiers/interface/interface_class_typedef_extend_error_test.dart"]
+kind = "not_portable"
+what = "extending an interface class through its library's typedef, outside the library"
+reason = "static error test: ATypeDef extends InterfaceClassTypeDef, an INVALID_USE_OF_TYPE_OUTSIDE_LIBRARY compile-time error"
+
+["tests/language/class_modifiers/interface/interface_class_typedef_lib.dart"]
+kind = "helper"
+of = ["tests/language/class_modifiers/interface/interface_class_typedef_extend_error_test.dart", "tests/language/class_modifiers/interface/interface_class_typedef_test.dart"]
+what = "an interface class, a typedef of it, a subclass and an implementer through the typedef"
+
+["tests/language/class_modifiers/interface/interface_class_typedef_outside_of_library_lib.dart"]
+kind = "helper"
+of = ["tests/language/class_modifiers/interface/interface_class_typedef_outside_of_library_test.dart"]
+what = "an interface class and a subclass and implementer through lib2's typedef"
+
+["tests/language/class_modifiers/interface/interface_class_typedef_outside_of_library_lib2.dart"]
+kind = "helper"
+of = ["tests/language/class_modifiers/interface/interface_class_typedef_outside_of_library_test.dart"]
+what = "a typedef of the interface class of interface_class_typedef_outside_of_library_lib"
+
+["tests/language/class_modifiers/interface/interface_class_typedef_outside_of_library_test.dart"]
+kind = "behavior"
+what = "a subclass and an implementer of an interface class through a typedef in another library read foo, 0 and 1; each class a Julia type (abstract where it is abstract, sealed or extended), each instance a struct holding foo from its declaring class's initializer, the getter a method on each class declaring foo; the typedef a const naming the type"
+cases = ["dart_class_modifiers/interface_class_typedef_outside_of_library"]
+
+["tests/language/class_modifiers/interface/interface_class_typedef_test.dart"]
+kind = "behavior"
+what = "a subclass and an implementer of an interface class through a typedef read foo, 0 and 1; each class a Julia type (abstract where it is abstract, sealed or extended), each instance a struct holding foo from its declaring class's initializer, the getter a method on each class declaring foo; the typedef a const naming the type"
+cases = ["dart_class_modifiers/interface_class_typedef"]
+
+["tests/language/class_modifiers/interface/interface_class_typedef_used_outside_error_test.dart"]
+kind = "not_portable"
+what = "extending an interface class through a typedef declared outside its library"
+reason = "static error test: A extends ATypeDef, an INVALID_USE_OF_TYPE_OUTSIDE_LIBRARY compile-time error"
+
+["tests/language/class_modifiers/interface/interface_class_typedef_used_outside_lib.dart"]
+kind = "helper"
+of = ["tests/language/class_modifiers/interface/interface_class_typedef_used_outside_error_test.dart"]
+what = "an interface class with foo"
+
+["tests/language/class_modifiers/legacy/base_class_syntax_disabled_error_test.dart"]
+kind = "not_portable"
+what = "the base class modifier in a 2.19 library, which predates class modifiers"
+reason = "static error test: each use of base is an EXPERIMENT_NOT_ENABLED syntactic error"
+
+["tests/language/class_modifiers/legacy/final_class_syntax_disabled_error_test.dart"]
+kind = "not_portable"
+what = "the final class modifier in a 2.19 library, which predates class modifiers"
+reason = "static error test: each use of final is an EXPERIMENT_NOT_ENABLED syntactic error"
+
+["tests/language/class_modifiers/legacy/interface_class_syntax_disabled_error_test.dart"]
+kind = "not_portable"
+what = "the interface class modifier in a 2.19 library, which predates class modifiers"
+reason = "static error test: each use of interface is an EXPERIMENT_NOT_ENABLED syntactic error"
+
+["tests/language/class_modifiers/legacy/mixin_class_syntax_disabled_error_test.dart"]
+kind = "not_portable"
+what = "the mixin class modifier in a 2.19 library, which predates class modifiers"
+reason = "static error test: each use of mixin is an EXPERIMENT_NOT_ENABLED syntactic error"
+
+["tests/language/class_modifiers/mixin/mixin_class_base_test.dart"]
+kind = "behavior"
+what = "a base mixin class instantiated reads foo, 0; the class a struct"
+cases = ["dart_class_modifiers/mixin_class_base"]
+
+["tests/language/class_modifiers/mixin/mixin_class_generative_constructor_error_test.dart"]
+kind = "not_portable"
+what = "mixin classes declaring generative constructors that are not trivial"
+reason = "static error test: each constructor is a MIXIN_CLASS_DECLARES_NON_TRIVIAL_GENERATIVE_CONSTRUCTOR compile-time error"
+
+["tests/language/class_modifiers/mixin/mixin_class_generative_constructor_trivial_test.dart"]
+kind = "behavior"
+what = "a mixin class's trivial unnamed and named constructors, const ones and factories redirecting to them or returning a new instance, each instance reading foo, 0; the const class an immutable struct, each named constructor and factory a function returning the instance"
+cases = ["dart_class_modifiers/mixin_class_generative_constructor_trivial"]
+
+["tests/language/class_modifiers/mixin/mixin_class_inside_library_test.dart"]
+kind = "behavior"
+what = "a mixin class and a mixin mixed in inside their library, alone, together, by a class alias and through a named mixin class application, each instance reading foo, 0; each class a Julia type (abstract where it is abstract, sealed or extended), each instance a struct holding foo from its declaring class's initializer, the getter a method on each class declaring foo; a mixin over Object is its own abstract type its users subtype, an application over another superclass an abstract type below it with the mixin's getter copied, an on clause adding nothing a run sees; where two foo fields are mixed in the struct holds the one the getter reads"
+cases = ["dart_class_modifiers/mixin_class_inside_library"]
+
+["tests/language/class_modifiers/mixin/mixin_class_invalid_modifier_error_test.dart"]
+kind = "not_portable"
+what = "final, interface and sealed mixin classes"
+reason = "static error test: A, B and C are FINAL_MIXIN_CLASS, INTERFACE_MIXIN_CLASS and SEALED_MIXIN_CLASS syntactic errors"
+
+["tests/language/class_modifiers/mixin/mixin_class_legacy_interactions_forward_error_test.dart"]
+kind = "not_portable"
+what = "a 2.19 library mixing in core and 3.0 classes, mixin classes and mixins"
+reason = "static error test: C with Error and D with NotAMixinClass are CLASS_USED_AS_MIXIN compile-time errors, and main is empty"
+
+["tests/language/class_modifiers/mixin/mixin_class_legacy_interactions_reverse_error_test.dart"]
+kind = "not_portable"
+what = "a 3.0 library mixing in core classes and classes a 2.19 library declares or exports"
+reason = "static error test: A, B and E are CLASS_USED_AS_MIXIN compile-time errors, and main is empty"
+
+["tests/language/class_modifiers/mixin/mixin_class_legacy_lib.dart"]
+kind = "helper"
+of = ["tests/language/class_modifiers/mixin/mixin_class_legacy_interactions_reverse_error_test.dart"]
+what = "a 2.19 library exporting two 3.0 classes and declaring two classes"
+
+["tests/language/class_modifiers/mixin/mixin_class_lib.dart"]
+kind = "helper"
+of = ["tests/language/class_modifiers/mixin/mixin_class_legacy_interactions_forward_error_test.dart", "tests/language/class_modifiers/mixin/mixin_class_legacy_interactions_reverse_error_test.dart", "tests/language/class_modifiers/mixin/mixin_class_on_outside_library_test.dart", "tests/language/class_modifiers/mixin/mixin_class_outside_library_test.dart"]
+what = "a mixin class, an abstract mixin class, a mixin, a named mixin class application and plain classes"
+
+["tests/language/class_modifiers/mixin/mixin_class_no_modifier_inside_library_error_test.dart"]
+kind = "not_portable"
+what = "mixing in a class that is not a mixin class inside its library"
+reason = "static error test: each mixin application of Class is a CLASS_USED_AS_MIXIN compile-time error"
+
+["tests/language/class_modifiers/mixin/mixin_class_no_modifier_lib.dart"]
+kind = "helper"
+of = ["tests/language/class_modifiers/mixin/mixin_class_no_modifier_outside_library_error_test.dart"]
+what = "a class, a mixin, an abstract class and a named mixin application, none a mixin class"
+
+["tests/language/class_modifiers/mixin/mixin_class_no_modifier_old_version_generative_constructor_error_test.dart"]
+kind = "not_portable"
+what = "mixing in a 2.19 library's class that declares a generative constructor"
+reason = "static error test: both classes are CLASS_USED_AS_MIXIN_DECLARES_GENERATIVE_CONSTRUCTOR compile-time errors"
+
+["tests/language/class_modifiers/mixin/mixin_class_no_modifier_old_version_lib.dart"]
+kind = "helper"
+of = ["tests/language/class_modifiers/mixin/mixin_class_no_modifier_old_version_generative_constructor_error_test.dart", "tests/language/class_modifiers/mixin/mixin_class_no_modifier_old_version_superclass_not_object_error_test.dart", "tests/language/class_modifiers/mixin/mixin_class_no_modifier_old_version_test.dart"]
+what = "a 2.19 library's classes, a mixin and a named mixin application, which 2.19 lets other libraries mix in"
+
+["tests/language/class_modifiers/mixin/mixin_class_no_modifier_old_version_superclass_not_object_error_test.dart"]
+kind = "not_portable"
+what = "mixing in a 2.19 library's class whose superclass is not Object"
+reason = "static error test: both classes are MIXIN_INHERITS_FROM_NOT_OBJECT compile-time errors"
+
+["tests/language/class_modifiers/mixin/mixin_class_no_modifier_old_version_test.dart"]
+kind = "behavior"
+what = "a 2.19 library's plain classes mixed in outside it, alone, together, by a class alias and through a named mixin application, each instance reading foo, 0; each class a Julia type (abstract where it is abstract, sealed or extended), each instance a struct holding foo from its declaring class's initializer, the getter a method on each class declaring foo; a mixin over Object is its own abstract type its users subtype, an application over another superclass an abstract type below it with the mixin's getter copied, an on clause adding nothing a run sees"
+cases = ["dart_class_modifiers/mixin_class_no_modifier_old_version"]
+
+["tests/language/class_modifiers/mixin/mixin_class_no_modifier_outside_library_error_test.dart"]
+kind = "not_portable"
+what = "mixing in another library's classes that are not mixin classes"
+reason = "static error test: each mixin application is a CLASS_USED_AS_MIXIN compile-time error"
+
+["tests/language/class_modifiers/mixin/mixin_class_on_inside_library_test.dart"]
+kind = "behavior"
+what = "mixins on a mixin class and a mixin of the same library applied over their subclasses, each concrete class reading its own foo, 0; each class a Julia type (abstract where it is abstract, sealed or extended), each instance a struct holding foo from its declaring class's initializer, the getter a method on each class declaring foo; a mixin over Object is its own abstract type its users subtype, an application over another superclass an abstract type below it with the mixin's getter copied, an on clause adding nothing a run sees"
+cases = ["dart_class_modifiers/mixin_class_on_inside_library"]
+
+["tests/language/class_modifiers/mixin/mixin_class_on_outside_library_test.dart"]
+kind = "behavior"
+what = "mixins on another library's mixin class and mixin applied over their subclasses, each concrete class reading its own foo, 0; each class a Julia type (abstract where it is abstract, sealed or extended), each instance a struct holding foo from its declaring class's initializer, the getter a method on each class declaring foo; a mixin over Object is its own abstract type its users subtype, an application over another superclass an abstract type below it with the mixin's getter copied, an on clause adding nothing a run sees"
+cases = ["dart_class_modifiers/mixin_class_on_outside_library"]
+
+["tests/language/class_modifiers/mixin/mixin_class_outside_library_test.dart"]
+kind = "behavior"
+what = "another library's mixin classes, mixin and named mixin class application mixed in, alone, together and by a class alias, each instance reading foo, 0; each class a Julia type (abstract where it is abstract, sealed or extended), each instance a struct holding foo from its declaring class's initializer, the getter a method on each class declaring foo; a mixin over Object is its own abstract type its users subtype, an application over another superclass an abstract type below it with the mixin's getter copied, an on clause adding nothing a run sees"
+cases = ["dart_class_modifiers/mixin_class_outside_library"]
+
+["tests/language/class_modifiers/mixin/mixin_class_part_lib.dart"]
+kind = "helper"
+of = ["tests/language/class_modifiers/mixin/mixin_class_part_test.dart"]
+what = "the part of mixin_class_part_test: classes mixing in its mixin class"
+
+["tests/language/class_modifiers/mixin/mixin_class_part_test.dart"]
+kind = "behavior"
+what = "classes declared in a part file mixing in a mixin class read its foo, 0; each class a Julia type (abstract where it is abstract, sealed or extended), each instance a struct holding foo from its declaring class's initializer, the getter a method on each class declaring foo; a mixin over Object is its own abstract type its users subtype, an application over another superclass an abstract type below it with the mixin's getter copied, an on clause adding nothing a run sees; the part is the same library"
+cases = ["dart_class_modifiers/mixin_class_part"]
+
+["tests/language/class_modifiers/mixin/mixin_class_superclass_not_object_error_test.dart"]
+kind = "not_portable"
+what = "mixin classes extending a class other than Object, mixed in, and a mixin class alias of two mixins"
+reason = "static error test: each declaration is a MIXIN_CLASS_DECLARATION_EXTENDS_NOT_OBJECT, MIXIN_INHERITS_FROM_NOT_OBJECT or MIXIN_MODIFIER_MIXIN_APPLICATION_CLASS_WITH_MULTIPLE_MIXINS compile-time error"
+
+["tests/language/class_modifiers/mixin/mixin_class_syntax_error_test.dart"]
+kind = "not_portable"
+what = "mixin as a modifier of members, locals and twice on a class or mixin"
+reason = "static error test: each misuse of mixin is a syntactic or compile-time error (EXPECTED_TOKEN, EXPECTED_BODY, MISSING_IDENTIFIER, BUILT_IN_IDENTIFIER_IN_DECLARATION)"
+
+["tests/language/class_modifiers/mixin/mixin_class_typedef_lib.dart"]
+kind = "helper"
+of = ["tests/language/class_modifiers/mixin/mixin_class_typedef_test.dart"]
+what = "a mixin class, a typedef of it and a class mixing it in through the typedef"
+
+["tests/language/class_modifiers/mixin/mixin_class_typedef_outside_of_library_lib.dart"]
+kind = "helper"
+of = ["tests/language/class_modifiers/mixin/mixin_class_typedef_outside_of_library_test.dart"]
+what = "a mixin class and classes mixing it in through lib2's typedef"
+
+["tests/language/class_modifiers/mixin/mixin_class_typedef_outside_of_library_lib2.dart"]
+kind = "helper"
+of = ["tests/language/class_modifiers/mixin/mixin_class_typedef_outside_of_library_test.dart"]
+what = "a typedef of the mixin class of mixin_class_typedef_outside_of_library_lib"
+
+["tests/language/class_modifiers/mixin/mixin_class_typedef_outside_of_library_test.dart"]
+kind = "behavior"
+what = "classes mixing in a mixin class through a typedef in another library read its foo, 0; each class a Julia type (abstract where it is abstract, sealed or extended), each instance a struct holding foo from its declaring class's initializer, the getter a method on each class declaring foo; a mixin over Object is its own abstract type its users subtype, an application over another superclass an abstract type below it with the mixin's getter copied, an on clause adding nothing a run sees; the typedef a const naming the type"
+cases = ["dart_class_modifiers/mixin_class_typedef_outside_of_library"]
+
+["tests/language/class_modifiers/mixin/mixin_class_typedef_test.dart"]
+kind = "behavior"
+what = "classes inside and outside a mixin class's library mixing it in through a typedef read its foo, 0; each class a Julia type (abstract where it is abstract, sealed or extended), each instance a struct holding foo from its declaring class's initializer, the getter a method on each class declaring foo; a mixin over Object is its own abstract type its users subtype, an application over another superclass an abstract type below it with the mixin's getter copied, an on clause adding nothing a run sees; the typedef a const naming the type"
+cases = ["dart_class_modifiers/mixin_class_typedef"]
+
+["tests/language/class_modifiers/mixin/mixin_class_typedef_used_outside_lib.dart"]
+kind = "helper"
+of = ["tests/language/class_modifiers/mixin/mixin_class_typedef_used_outside_test.dart"]
+what = "a mixin class with foo"
+
+["tests/language/class_modifiers/mixin/mixin_class_typedef_used_outside_test.dart"]
+kind = "behavior"
+what = "classes mixing in a mixin class through a typedef declared outside its library read its foo, 0; each class a Julia type (abstract where it is abstract, sealed or extended), each instance a struct holding foo from its declaring class's initializer, the getter a method on each class declaring foo; a mixin over Object is its own abstract type its users subtype, an application over another superclass an abstract type below it with the mixin's getter copied, an on clause adding nothing a run sees; the typedef a const naming the type"
+cases = ["dart_class_modifiers/mixin_class_typedef_used_outside"]
+
+["tests/language/class_modifiers/trans_legacy/legacy_lib.dart"]
+kind = "helper"
+of = ["tests/language/class_modifiers/trans_legacy/legacy_superdeclaration_error_test.dart", "tests/language/class_modifiers/trans_legacy/legacy_superdeclaration_test.dart"]
+what = "a 2.19 library whose classes, mixins and enums implement, extend and mix in final and base core classes"
+
+["tests/language/class_modifiers/trans_legacy/legacy_superdeclaration_error_test.dart"]
+kind = "not_portable"
+what = "implementing, or subtyping without base, final or sealed, a 2.19 library's classes that have a final or base core superclass"
+reason = "static error test: each declaration is a SUBTYPE_OF_BASE_OR_FINAL_IS_NOT_BASE_FINAL_OR_SEALED or INVALID_USE_OF_TYPE_OUTSIDE_LIBRARY compile-time error"
+
+["tests/language/class_modifiers/trans_legacy/legacy_superdeclaration_test.dart"]
+kind = "not_portable"
+what = "extending and mixing in a 2.19 library's classes that have a final or base core superclass"
+reason = "main is empty: the file checks that its declarations compile and asserts nothing at run time"
 
 ["tests/language/closure/bound_closure_equality_test.dart"]
 kind = "behavior"
