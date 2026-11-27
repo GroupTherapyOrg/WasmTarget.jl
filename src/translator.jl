@@ -383,8 +383,10 @@ end
 
 """
 The code of a closure's trampoline, from its vtable entry to its target. Julia makes no closure object
-(src/closures.jl: every call of a closure is an invoke of its method), so no trampoline is generated:
-its constructor and generate reject, Internal, naming Julia's closure conversion.
+(src/closures.jl: every call of a closure is an invoke of its method), so no trampoline is generated, by
+construction: the struct holds `_never::Union{}`, so no value of it exists, and its constructor, its
+generate and the translator's closure makers (getClosure, getTearOffClosure) each take one, so no call of
+them can be written (TRANSLATOR_NO_COUNTERPART's _ClosureTrampolineGenerator row, the reason).
 """
 @parity "dart2wasm/lib/translator.dart:2767 _ClosureTrampolineGenerator" struct _ClosureTrampolineGenerator <: CodeGenerator
     translator::KernelNodes
@@ -394,15 +396,19 @@ its constructor and generate reject, Internal, naming Julia's closure conversion
     pos_arg_count::Int
     arg_names::Vector{String}
     param_info::ParameterInfo
-    # the struct's one constructor, tagged; dart's constructor at :2776 is its outer function, which rejects
-    _ClosureTrampolineGenerator(::Val{:_}, translator::KernelNodes, trampoline::WasmBuilder.FunctionBuilder, target::CallTarget, type_count::Int,
-            pos_arg_count::Int, arg_names::Vector{String}, param_info::ParameterInfo) =
-        new(translator, trampoline, target, type_count, pos_arg_count, arg_names, param_info)
+    # no value: Julia makes no closure object (TRANSLATOR_NO_COUNTERPART's _ClosureTrampolineGenerator row)
+    _never::Union{}
+    # the struct's one constructor: Julia writes no default one for a field of type Union{}, and this one
+    # takes the object it would make, which has no value; dart's constructor is its outer function
+    _ClosureTrampolineGenerator(this::_ClosureTrampolineGenerator) = translator_no_counterpart_rejection("_ClosureTrampolineGenerator", "dart2wasm/lib/translator.dart:2767 _ClosureTrampolineGenerator", "_ClosureTrampolineGenerator")
 end
 
 """
-The code of a closure's dynamic call entry. Julia makes no closure object (src/closures.jl), so none is
-generated: its constructor and generate reject, Internal, naming Julia's closure conversion.
+The code of a closure's dynamic call entry, which dart makes only where the program calls Function.apply
+with named arguments. Julia's counterpart, a call of a value whose type only run time knows, is outside
+the strict subset, so none is generated, by construction: the struct holds `_never::Union{}`, so no value
+of it exists, and its constructor and generate each take one (TRANSLATOR_NO_COUNTERPART's
+_ClosureDynamicEntryGenerator row, the reason).
 """
 @parity "dart2wasm/lib/translator.dart:2864 _ClosureDynamicEntryGenerator" struct _ClosureDynamicEntryGenerator <: CodeGenerator
     translator::KernelNodes
@@ -411,16 +417,19 @@ generated: its constructor and generate reject, Internal, naming Julia's closure
     param_info::ParameterInfo
     name::String
     function_::WasmBuilder.FunctionBuilder
-    # the struct's one constructor, tagged; dart's constructor at :2872 is its outer function, which rejects
-    _ClosureDynamicEntryGenerator(::Val{:_}, translator::KernelNodes, function_node::NirBody, target::CallTarget, param_info::ParameterInfo,
-            name::String, function_::WasmBuilder.FunctionBuilder) = new(translator, function_node, target, param_info, name, function_)
+    # no value: a dynamic closure call is outside the strict subset (TRANSLATOR_NO_COUNTERPART's _ClosureDynamicEntryGenerator row)
+    _never::Union{}
+    # the struct's one constructor: Julia writes no default one for a field of type Union{}, and this one
+    # takes the object it would make, which has no value; dart's constructor is its outer function
+    _ClosureDynamicEntryGenerator(this::_ClosureDynamicEntryGenerator) = translator_no_counterpart_rejection("_ClosureDynamicEntryGenerator", "dart2wasm/lib/translator.dart:2864 _ClosureDynamicEntryGenerator", "_ClosureDynamicEntryGenerator")
 end
 
 """
 The code dispatching a closure call's argument arrays to its vtable entries. It is dead at the pin:
 dart2wasm at 898a1e4b never calls dart2wasm/lib/translator.dart:1330 Translator.getClosureArgumentsDispatcher,
-whose body (its line 1353) is the one place this generator is constructed, so no program reaches it, and its
-constructor and methods reject, Internal, saying so. The dynamic closure calls dart does make read the context
+whose body (its line 1353) is the one place this generator is constructed, so no program reaches it; by
+construction the struct holds `_never::Union{}`, so no value of it exists, and its constructor, its methods
+and getClosureArgumentsDispatcher each take one (TRANSLATOR_NO_COUNTERPART's row, the reason). The dynamic closure calls dart does make read the context
 through closureBaseStruct at FieldIndex.closureContext (in dart2wasm/lib/dynamic_dispatchers.dart:687
 generateDynamicClosureCallViaPositionalArgs, at its line 727), ported as src/dynamic_dispatchers.jl
 generate_dynamic_closure_call_via_positional_args; this generator alone read it through closureInfo.struct
@@ -431,9 +440,11 @@ generate_dynamic_closure_call_via_positional_args; this generator alone read it 
     translator::KernelNodes
     representation::ClosureRepresentation
     function_::WasmBuilder.FunctionBuilder
-    # the struct's one constructor, tagged; dart's constructor at :3066 is its outer function, which rejects
-    _ClosureArgumentsToVtableEntryDispatcherGenerator(::Val{:_}, translator::KernelNodes, representation::ClosureRepresentation,
-            function_::WasmBuilder.FunctionBuilder) = new(translator, representation, function_)
+    # no value: dead at the pin (TRANSLATOR_NO_COUNTERPART's _ClosureArgumentsToVtableEntryDispatcherGenerator row)
+    _never::Union{}
+    # the struct's one constructor: Julia writes no default one for a field of type Union{}, and this one
+    # takes the object it would make, which has no value; dart's constructor is its outer function
+    _ClosureArgumentsToVtableEntryDispatcherGenerator(this::_ClosureArgumentsToVtableEntryDispatcherGenerator) = translator_no_counterpart_rejection("_ClosureArgumentsToVtableEntryDispatcherGenerator", "dart2wasm/lib/translator.dart:3060 _ClosureArgumentsToVtableEntryDispatcherGenerator", "_ClosureArgumentsToVtableEntryDispatcherGenerator")
 end
 
 """
@@ -442,15 +453,19 @@ call's overhead (_shouldInlineProcedureCall). Julia's answer (ledger D3): Julia'
 what is inlined, by its own cost model, before the closed world reaches WasmTarget (Compiler's
 ssa_inlining_pass, which weighs each callee by inline_cost against the inlining threshold), so a call
 left in the NIR is one Julia judged not worth inlining and _shouldInlineProcedureCall answers it. No
-node is counted: the counter's construction and each visitor reject, located, naming Julia's inliner.
+node is counted, by construction: the struct holds `_never::Union{}`, so no NodeCounter exists, and
+dart's constructor (:3420) and every visitor take one, so no call of them can be written
+(TRANSLATOR_NO_COUNTERPART's NodeCounter row, the reason).
 """
 @parity "dart2wasm/lib/translator.dart:3417 NodeCounter" mutable struct NodeCounter
     const translator::KernelNodes
     had_return::Bool
     count::Int
-    # the struct's one constructor, tagged; dart's constructor at :3420 is its outer function, which
-    # rejects (the type's docstring)
-    NodeCounter(::Val{:_}, translator::KernelNodes) = new(translator, false, 0)
+    # no value: Julia's inliner decides inlining (TRANSLATOR_NO_COUNTERPART's NodeCounter row)
+    const _never::Union{}
+    # the struct's one constructor: Julia writes no default one for a field of type Union{}, and this one
+    # takes the object it would make, which has no value; dart's constructor is its outer function
+    NodeCounter(this::NodeCounter) = translator_no_counterpart_rejection("NodeCounter", "dart2wasm/lib/translator.dart:3417 NodeCounter", "NodeCounter")
 end
 
 """Whether a call is inlined, and why."""
@@ -465,17 +480,20 @@ end
 The forwarders a module makes to instantiate a generic function partially: the target called with
 one or two type arguments fixed as constants before its other arguments, one function per target
 and types. Julia instantiates no generic function value (a specialization is a MethodInstance, the
-Kernel table's InstantiationConstant row), so no program makes one.
+Kernel table's InstantiationConstant row), so no program makes one, by construction: the struct holds
+`_never::Union{}`, so no value of it exists, and its constructor, its forwarders and
+getPartialInstantiatorForModule each take one (TRANSLATOR_NO_COUNTERPART's PartialInstantiator row).
 """
 @parity "dart2wasm/lib/translator.dart:3602 PartialInstantiator" struct PartialInstantiator
     translator::KernelNodes
     calling_module::WasmBuilder.ModuleBuilder
     _one_type_argument::Dict{Tuple{Core.MethodInstance,Type},WasmBuilder.IR.BaseFunction}
     _two_type_arguments::Dict{Tuple{Core.MethodInstance,Type,Type},WasmBuilder.IR.BaseFunction}
-    # the struct's one constructor, tagged; dart's constructor at :3610 is its outer function
-    PartialInstantiator(::Val{:_}, translator::KernelNodes, calling_module::WasmBuilder.ModuleBuilder) =
-        new(translator, calling_module, Dict{Tuple{Core.MethodInstance,Type},WasmBuilder.IR.BaseFunction}(),
-            Dict{Tuple{Core.MethodInstance,Type,Type},WasmBuilder.IR.BaseFunction}())
+    # no value: Julia instantiates no generic function value (TRANSLATOR_NO_COUNTERPART's PartialInstantiator row)
+    _never::Union{}
+    # the struct's one constructor: Julia writes no default one for a field of type Union{}, and this one
+    # takes the object it would make, which has no value; dart's constructor is its outer function
+    PartialInstantiator(this::PartialInstantiator) = translator_no_counterpart_rejection("PartialInstantiator", "dart2wasm/lib/translator.dart:3602 PartialInstantiator", "PartialInstantiator")
 end
 
 """
@@ -609,12 +627,20 @@ end
         new(_translator, _export_prefix, LinkedHashMap{WasmBuilder.IR.Tag,LinkedHashMap{WasmBuilder.ModuleBuilder,WasmBuilder.IR.Tag}}())
 end
 
-"""The one target a closure call reaches and the parameter info its arguments are compiled by."""
+"""
+The one target a closure call reaches and the parameter info its arguments are compiled by: TFA's direct
+closure call. Julia's inference resolved each call of a closure to an invoke of its method, so none is
+made, by construction: the struct holds `_never::Union{}`, so no value of it exists, and its constructor
+takes one (TRANSLATOR_NO_COUNTERPART's SingleClosureTarget row, the reason).
+"""
 @parity "dart2wasm/lib/translator.dart:4062 SingleClosureTarget" struct SingleClosureTarget
     call_target::CallTarget
     param_info::ParameterInfo
-    # the struct's one constructor, tagged; dart's private constructor `_` at :4069 is its outer function
-    SingleClosureTarget(::Val{:_}, call_target::CallTarget, param_info::ParameterInfo) = new(call_target, param_info)
+    # no value: Julia resolves every closure call (TRANSLATOR_NO_COUNTERPART's SingleClosureTarget row)
+    _never::Union{}
+    # the struct's one constructor: Julia writes no default one for a field of type Union{}, and this one
+    # takes the object it would make, which has no value; dart's constructor is its outer function
+    SingleClosureTarget(this::SingleClosureTarget) = translator_no_counterpart_rejection("SingleClosureTarget", "dart2wasm/lib/translator.dart:4062 SingleClosureTarget", "SingleClosureTarget")
 end
 
 @parity "dart2wasm/lib/translator.dart:80 TranslatorOptions.inlining" inlining(self::TranslatorOptions)::Bool = something(self.inlining_override, self.optimization_level >= 1)
@@ -631,11 +657,11 @@ end
 
 @parity "dart2wasm/lib/translator.dart:112 Translator.isStandalone" is_standalone(self::Translator)::Bool = self.options.standalone
 
-@parity "dart2wasm/lib/translator.dart:214 Translator.ffiMemory" ffi_memory(self::Translator, using_module::WasmBuilder.ModuleBuilder)::Union{} =
-    reject!(Internal("dart2wasm/lib/translator.dart:214 Translator.ffiMemory: dart:ffi's memory; Julia has no dart:ffi, a foreign call being a quarantined host import (dev/MARCH.md 1.F)"), "Translator.ffiMemory")
+@parity "dart2wasm/lib/translator.dart:214 Translator.ffiMemory" ffi_memory(self::Translator, using_module::DartFfiMemory)::Union{} =
+    translator_no_counterpart_rejection("DartFfiMemory", "dart2wasm/lib/translator.dart:214 Translator.ffiMemory", "Translator.ffiMemory")
 
-@parity "dart2wasm/lib/translator.dart:316 Translator.getPartialInstantiatorForModule" get_partial_instantiator_for_module(self::Translator, module_::WasmBuilder.ModuleBuilder)::Union{} =
-    reject!(Internal("dart2wasm/lib/translator.dart:316 Translator.getPartialInstantiatorForModule: a partial instantiation's forwarders; Julia instantiates no generic function value, a specialization being a MethodInstance (the Kernel table's InstantiationConstant row)"), "Translator.getPartialInstantiatorForModule")
+@parity "dart2wasm/lib/translator.dart:316 Translator.getPartialInstantiatorForModule" get_partial_instantiator_for_module(self::Translator, module_::WasmBuilder.ModuleBuilder, instantiator::PartialInstantiator)::Union{} =
+    translator_no_counterpart_rejection("PartialInstantiator", "dart2wasm/lib/translator.dart:316 Translator.getPartialInstantiatorForModule", "Translator.getPartialInstantiatorForModule")
 
 @parity "dart2wasm/lib/translator.dart:322 Translator.getPolymorphicDispatchersForModule" get_polymorphic_dispatchers_for_module(self::Translator, module_::WasmBuilder.ModuleBuilder)::PolymorphicDispatchers =
     get!(() -> PolymorphicDispatchers(self, module_), self._polymorphic_dispatchers, module_)
@@ -664,11 +690,17 @@ The module builder of the module `reference` is placed in.
 @parity "dart2wasm/lib/translator.dart:427 Translator.moduleForReference" module_for_reference(self::Translator, reference::Reference)::WasmBuilder.ModuleBuilder =
     self._output_to_builder[module_for_reference(self._module_output_data, reference)]
 
-@parity "dart2wasm/lib/translator.dart:436 Translator.moduleForConstant" module_for_constant(self::Translator, constant::NirConst)::Union{} =
-    reject!(Internal("dart2wasm/lib/translator.dart:436 Translator.moduleForConstant: a constant's module in a deferred split; deferred loading is out of scope (dev/PARITY_MASTER.md), one module holds every constant"), "Translator.moduleForConstant")
+# dart's module for a constant, or null where the backend places it (ModuleOutputData.moduleForConstant);
+# deferred loading is out of scope (dev/PARITY_MASTER.md), so ModuleOutputData places no constant and the
+# backend places each in the one main module (constants.jl)
+@parity "dart2wasm/lib/translator.dart:436 Translator.moduleForConstant" function module_for_constant(self::Translator, constant::NirConst)::Union{WasmBuilder.ModuleBuilder,Nothing}
+    local module_ = module_for_constant(self._module_output_data, constant)
+    module_ === nothing && return nothing
+    return self._output_to_builder[module_]
+end
 
-@parity "dart2wasm/lib/translator.dart:442 Translator.modulesForLoadId" modules_for_load_id(self::Translator, enclosing_library::Module, load_id::Int64)::Union{} =
-    reject!(Internal("dart2wasm/lib/translator.dart:442 Translator.modulesForLoadId: deferred loading is out of scope (dev/PARITY_MASTER.md): one main module, no loading map"), "Translator.modulesForLoadId")
+@parity "dart2wasm/lib/translator.dart:442 Translator.modulesForLoadId" modules_for_load_id(self::Translator, enclosing_library::Module, load_id::DeferredLoad)::Union{} =
+    translator_no_counterpart_rejection("DeferredLoad", "dart2wasm/lib/translator.dart:442 Translator.modulesForLoadId", "Translator.modulesForLoadId")
 
 @parity "dart2wasm/lib/translator.dart:449 Translator.nameForModule" name_for_module(self::Translator, module_::WasmBuilder.ModuleBuilder)::String = self._builder_to_output[module_].module_import_name
 
@@ -785,20 +817,20 @@ neededForLoadList, the empty modules' removal and the loading map getters).
     return result
 end
 
-@parity "dart2wasm/lib/translator.dart:649 Translator._patchLoadingMapGetter" _patch_loading_map_getter(self::Translator, function_::WasmBuilder.FunctionBuilder)::Union{} =
-    reject!(Internal("dart2wasm/lib/translator.dart:649 Translator._patchLoadingMapGetter: deferred loading is out of scope (dev/PARITY_MASTER.md): one main module, no loading map"), "Translator._patchLoadingMapGetter")
+@parity "dart2wasm/lib/translator.dart:649 Translator._patchLoadingMapGetter" _patch_loading_map_getter(self::Translator, function_::DeferredLoad)::Union{} =
+    translator_no_counterpart_rejection("DeferredLoad", "dart2wasm/lib/translator.dart:649 Translator._patchLoadingMapGetter", "Translator._patchLoadingMapGetter")
 
-@parity "dart2wasm/lib/translator.dart:723 Translator.encodeLoadList" encode_load_list(self::Translator, module_list::Vector{ModuleMetadata})::Union{} =
-    reject!(Internal("dart2wasm/lib/translator.dart:723 Translator.encodeLoadList: deferred loading is out of scope (dev/PARITY_MASTER.md): one main module, no loading map"), "Translator.encodeLoadList")
+@parity "dart2wasm/lib/translator.dart:723 Translator.encodeLoadList" encode_load_list(self::Translator, module_list::DeferredLoad)::Union{} =
+    translator_no_counterpart_rejection("DeferredLoad", "dart2wasm/lib/translator.dart:723 Translator.encodeLoadList", "Translator.encodeLoadList")
 
-@parity "dart2wasm/lib/translator.dart:748 Translator._patchLoadingMapNamesGetter" _patch_loading_map_names_getter(self::Translator, function_::WasmBuilder.FunctionBuilder)::Union{} =
-    reject!(Internal("dart2wasm/lib/translator.dart:748 Translator._patchLoadingMapNamesGetter: deferred loading is out of scope (dev/PARITY_MASTER.md): one main module, no loading map"), "Translator._patchLoadingMapNamesGetter")
+@parity "dart2wasm/lib/translator.dart:748 Translator._patchLoadingMapNamesGetter" _patch_loading_map_names_getter(self::Translator, function_::DeferredLoad)::Union{} =
+    translator_no_counterpart_rejection("DeferredLoad", "dart2wasm/lib/translator.dart:748 Translator._patchLoadingMapNamesGetter", "Translator._patchLoadingMapNamesGetter")
 
-@parity "dart2wasm/lib/translator.dart:779 Translator._lazyInitializeGlobal" _lazy_initialize_global(self::Translator, f::WasmBuilder.FunctionBuilder, type_::WasmBuilder.IR.ValueType, name::String, gen::Function)::Union{} =
-    reject!(Internal("dart2wasm/lib/translator.dart:779 Translator._lazyInitializeGlobal: the loading map's lazily initialized getters; deferred loading is out of scope (dev/PARITY_MASTER.md), so no getter is patched"), "Translator._lazyInitializeGlobal")
+@parity "dart2wasm/lib/translator.dart:779 Translator._lazyInitializeGlobal" _lazy_initialize_global(self::Translator, f::DeferredLoad, type_::WasmBuilder.IR.ValueType, name::String, gen::Function)::Union{} =
+    translator_no_counterpart_rejection("DeferredLoad", "dart2wasm/lib/translator.dart:779 Translator._lazyInitializeGlobal", "Translator._lazyInitializeGlobal")
 
-@parity "dart2wasm/lib/translator.dart:805 Translator._replaceBody" _replace_body(self::Translator, function_::WasmBuilder.FunctionBuilder)::Union{} =
-    reject!(Internal("dart2wasm/lib/translator.dart:805 Translator._replaceBody: the loading map's patched getters' bodies; deferred loading is out of scope (dev/PARITY_MASTER.md), so no getter is patched"), "Translator._replaceBody")
+@parity "dart2wasm/lib/translator.dart:805 Translator._replaceBody" _replace_body(self::Translator, function_::DeferredLoad)::Union{} =
+    translator_no_counterpart_rejection("DeferredLoad", "dart2wasm/lib/translator.dart:805 Translator._replaceBody", "Translator._replaceBody")
 
 @parity "dart2wasm/lib/translator.dart:815 Translator._printFunction" function _print_function(self::Translator, function_::WasmBuilder.IR.BaseFunction, name::Union{String,NirConst,DummyValueConstant})::Nothing
     if self.options.print_wasm
@@ -1135,14 +1167,14 @@ end
     end
 end
 
-@parity "dart2wasm/lib/translator.dart:1302 Translator.getTearOffClosure" get_tear_off_closure(self::Translator, member::Core.MethodInstance, closure_module::WasmBuilder.ModuleBuilder)::Union{} =
-    reject!(Internal("dart2wasm/lib/translator.dart:1302 Translator.getTearOffClosure: a tear-off's closure object; a Julia function is already a value, the singleton instance of its type, and no closure object is made (src/closures.jl)"), "Translator.getTearOffClosure")
+@parity "dart2wasm/lib/translator.dart:1302 Translator.getTearOffClosure" get_tear_off_closure(self::Translator, member::Core.MethodInstance, closure_module::WasmBuilder.ModuleBuilder, trampoline::_ClosureTrampolineGenerator)::Union{} =
+    translator_no_counterpart_rejection("_ClosureTrampolineGenerator", "dart2wasm/lib/translator.dart:1302 Translator.getTearOffClosure", "Translator.getTearOffClosure")
 
-@parity "dart2wasm/lib/translator.dart:1330 Translator.getClosureArgumentsDispatcher" get_closure_arguments_dispatcher(self::Translator, module_::WasmBuilder.ModuleBuilder, r::ClosureRepresentation)::Union{} =
-    reject!(Internal("dart2wasm/lib/translator.dart:1330 Translator.getClosureArgumentsDispatcher: a closure object's code; a Julia closure is an instance of its own struct type (Julia lowering's closure conversion: its captures the struct's fields) and every call of one Julia's inference resolved to an invoke of its method (src/closures.jl), so no closure object, trampoline or vtable entry is made"), "Translator.getClosureArgumentsDispatcher")
+@parity "dart2wasm/lib/translator.dart:1330 Translator.getClosureArgumentsDispatcher" get_closure_arguments_dispatcher(self::Translator, module_::WasmBuilder.ModuleBuilder, r::ClosureRepresentation, dispatcher::_ClosureArgumentsToVtableEntryDispatcherGenerator)::Union{} =
+    translator_no_counterpart_rejection("_ClosureArgumentsToVtableEntryDispatcherGenerator", "dart2wasm/lib/translator.dart:1330 Translator.getClosureArgumentsDispatcher", "Translator.getClosureArgumentsDispatcher")
 
-@parity "dart2wasm/lib/translator.dart:1360 Translator.getClosure" get_closure(self::Translator, function_node::NirBody, target::CallTarget, closure_module::WasmBuilder.ModuleBuilder, param_info::ParameterInfo, name::String)::Union{} =
-    reject!(Internal("dart2wasm/lib/translator.dart:1360 Translator.getClosure: a closure object's code; a Julia closure is an instance of its own struct type (Julia lowering's closure conversion: its captures the struct's fields) and every call of one Julia's inference resolved to an invoke of its method (src/closures.jl), so no closure object, trampoline or vtable entry is made"), "Translator.getClosure")
+@parity "dart2wasm/lib/translator.dart:1360 Translator.getClosure" get_closure(self::Translator, function_node::NirBody, target::CallTarget, closure_module::WasmBuilder.ModuleBuilder, param_info::ParameterInfo, name::String, trampoline::_ClosureTrampolineGenerator)::Union{} =
+    translator_no_counterpart_rejection("_ClosureTrampolineGenerator", "dart2wasm/lib/translator.dart:1360 Translator.getClosure", "Translator.getClosure")
 
 @parity "dart2wasm/lib/translator.dart:1589 Translator.outputOrVoid" function output_or_void(self::Translator, outputs::Vector{WasmBuilder.IR.ValueType})::WasmBuilder.IR.ValueType
     isempty(outputs) && return self.void_marker[]
@@ -1378,12 +1410,12 @@ its arguments after the callee, each of the type its MethodInstance is specializ
 (nir_argument_type, where dart reads each parameter's declared type); and Julia's keyword body takes
 its keywords positionally, so it has no named ones. A Julia member is no forwarding stub.
 
-Reshaped: the positional types come from the specialization, where dart passes the parameters to _typesFromPositionalParameters: a NIR argument carries no type.
+Reshaped: the positional types are the specialization's, which _typesFromPositionalParameters reads beside the member: a NIR argument carries no type.
 """
 @parity "dart2wasm/lib/translator.dart:1773 Translator.getParametersToCheck" function get_parameters_to_check(self::Translator, member::Core.MethodInstance)
     local positional = NirArgument[NirArgument(i) for i in 2:nir_method_nargs(member)]
     return (type_parameters = TypeVar[], type_parameters_to_type_check = _types_from_type_parameter_bounds(self, TypeVar[]),
-            positional = positional, positional_to_type_check = Type[nir_argument_type(member, a) for a in positional],
+            positional = positional, positional_to_type_check = _types_from_positional_parameters(self, member, positional),
             named = NirArgument[], named_to_type_check = Type[])
 end
 
@@ -1391,10 +1423,14 @@ end
 @parity "dart2wasm/lib/translator.dart:1823 Translator._typesFromTypeParameterBounds" _types_from_type_parameter_bounds(self::Translator, type_parameters::Vector{TypeVar})::Vector{Type} =
     Type[tv.ub for tv in type_parameters]
 
-# dart reads each parameter's declared type; a NIR argument carries no type, its type the
-# specialization's, which getParametersToCheck reads (nir_argument_type)
-@parity "dart2wasm/lib/translator.dart:1830 Translator._typesFromPositionalParameters" _types_from_positional_parameters(self::Translator, type_parameters::Vector{Union{NirSSA,NirArgument}})::Union{} =
-    reject!(Internal("dart2wasm/lib/translator.dart:1830 Translator._typesFromPositionalParameters: a parameter's declared type; a NIR argument carries none, its type the specialization's (getParametersToCheck reads nir_argument_type)"), "Translator._typesFromPositionalParameters")
+"""
+The types of positional parameters. dart reads each parameter's declared type; Julia's type of an
+argument is the one its MethodInstance is specialized on (nir_argument_type), so the member names it.
+
+Reshaped: `typeParameters` — a NIR argument carries no type, so the member whose arguments they are is passed beside them.
+"""
+@parity "dart2wasm/lib/translator.dart:1830 Translator._typesFromPositionalParameters" _types_from_positional_parameters(self::Translator, member::Core.MethodInstance, type_parameters::Vector{NirArgument})::Vector{Type} =
+    Type[nir_argument_type(member, p) for p in type_parameters]
 
 # Julia's keyword body takes its keywords positionally (the Kernel table's NamedParameter row), so a
 # member has no named parameters: dart's first return
@@ -1499,7 +1535,7 @@ end
     node isa NirInvoke ? nir_invoke_target(node) : nothing
 
 @parity "dart2wasm/lib/translator.dart:1960 Translator.singleClosureTarget" single_closure_target(self::Translator, node::NirInvoke, representation::ClosureRepresentation, type_context::NoCounterpart)::Union{} =
-    reject!(Internal("dart2wasm/lib/translator.dart:1960 Translator.singleClosureTarget: TFA's direct closure call; Julia's inference resolved each call of a closure to an invoke of its method (singleTarget)"), "Translator.singleClosureTarget")
+    no_counterpart_rejection("StaticTypeContext", "dart2wasm/lib/translator.dart:1960 Translator.singleClosureTarget", "Translator.singleClosureTarget")
 
 # dart skips a parameter's check when TFA proved its argument's type (skipCheck); Julia's inference
 # proved every argument against the specialization called (canUseUncheckedEntry)
@@ -1530,14 +1566,10 @@ Reshaped: `node` — a NIR argument carries no type; the member and the argument
 end
 
 # dart reads TFA's inferred type of the checked parameter, else its declared type; a Julia
-# MethodInstance's specialization is exact, Julia's answer: the parameter's type in it, `index`
-# counting the callee as 1, so a parameter is 2 to n
-@parity "dart2wasm/lib/translator.dart:2072 Translator.typeOfCheckedParameterVariable" function type_of_checked_parameter_variable(self::Translator, member::Core.MethodInstance, index::Int)::Type
-    # its parameters, a varargs tail of open count one packed tuple (nir_parameter_types)
-    local params = nir_parameter_types(member)
-    2 <= index <= length(params) || reject!(Internal("dart2wasm/lib/translator.dart:2072 Translator.typeOfCheckedParameterVariable: $member has no parameter $index"), "type_of_checked_parameter_variable")
-    return params[index]
-end
+# MethodInstance's specialization is exact, Julia's answer (_inferredTypeOfParameterVariable), `index`
+# counting the callee as 1
+@parity "dart2wasm/lib/translator.dart:2072 Translator.typeOfCheckedParameterVariable" type_of_checked_parameter_variable(self::Translator, member::Core.MethodInstance, index::Int)::Type =
+    _inferred_type_of_parameter_variable(self, member, index)
 
 # dart reads TFA's inferred return type, else the declared one; a Julia member's is the return type
 # Julia inferred for it, its CodeInstance's rettype in the closed world
@@ -1545,7 +1577,7 @@ end
 # getterType); the import procedure dart's ffi transformer synthesizes returns its declared type
 @parity "dart2wasm/lib/translator.dart:2081 Translator.typeOfReturnValue" type_of_return_value(self::Translator, member::FunctionTarget)::Type =
     @exhaustive member::FunctionTarget begin
-        (m::MethodInstance) => nir_body_of(self.component, m).ci.rettype
+        (m::MethodInstance) => _inferred_type_of_return_value(self, m)
         (r::FieldReference) => type_of_field(self, r.field)
         (i::NirForeignImport) => i.rt
     end
@@ -1595,20 +1627,38 @@ Reshaped: `node` — the variable's type is the NIR body's, which the code gener
     return translate_type(self, type_)
 end
 
-@parity "dart2wasm/lib/translator.dart:2115 Translator._inferredTypeOfParameterVariable" _inferred_type_of_parameter_variable(self::Translator, node::Union{NirSSA,NirArgument})::Union{} =
-    reject!(Internal("dart2wasm/lib/translator.dart:2115 Translator._inferredTypeOfParameterVariable: TFA's inferred type, filtered against the declared one; Julia's inference typed every value of the closed world exactly, the NIR's own type (nir_value_type, typeOfCheckedParameterVariable, typeOfReturnValue), so no metadata refines it"), "Translator._inferredTypeOfParameterVariable")
+"""
+TFA's inferred type of a parameter. Julia's inference types it exactly: the type its MethodInstance is
+specialized on (`nir_parameter_types`, a varargs tail of open count one packed tuple), `index` counting
+the callee as 1, so a parameter is 2 to n. Julia's inference always answers, so dart's fallback to the
+declared type (typeOfCheckedParameterVariable's `??`) is never taken.
 
-@parity "dart2wasm/lib/translator.dart:2119 Translator._inferredTypeOfReturnValue" _inferred_type_of_return_value(self::Translator, node::Core.MethodInstance)::Union{} =
-    reject!(Internal("dart2wasm/lib/translator.dart:2119 Translator._inferredTypeOfReturnValue: TFA's inferred type, filtered against the declared one; Julia's inference typed every value of the closed world exactly, the NIR's own type (nir_value_type, typeOfCheckedParameterVariable, typeOfReturnValue), so no metadata refines it"), "Translator._inferredTypeOfReturnValue")
+Reshaped: `node` — a NIR argument carries no type; the member and the argument's position (the callee 1) name it, as typeOfCheckedParameterVariable takes them.
+"""
+@parity "dart2wasm/lib/translator.dart:2115 Translator._inferredTypeOfParameterVariable" function _inferred_type_of_parameter_variable(self::Translator, member::Core.MethodInstance, index::Int)::Type
+    local params = nir_parameter_types(member)
+    2 <= index <= length(params) || reject!(Internal("dart2wasm/lib/translator.dart:2115 Translator._inferredTypeOfParameterVariable: $member has no parameter $index"), "Translator._inferredTypeOfParameterVariable")
+    return params[index]
+end
 
-@parity "dart2wasm/lib/translator.dart:2126 Translator._inferredTypeOfField" _inferred_type_of_field(self::Translator, node::ClassField)::Union{} =
-    reject!(Internal("dart2wasm/lib/translator.dart:2126 Translator._inferredTypeOfField: TFA's inferred type, filtered against the declared one; Julia's inference typed every value of the closed world exactly, the NIR's own type (nir_value_type, typeOfCheckedParameterVariable, typeOfReturnValue), so no metadata refines it"), "Translator._inferredTypeOfField")
+# TFA's inferred return type; Julia's is its CodeInstance's rettype in the closed world, always given, so
+# dart's fallback to the declared return type (typeOfReturnValue's `??`) is never taken
+@parity "dart2wasm/lib/translator.dart:2119 Translator._inferredTypeOfReturnValue" _inferred_type_of_return_value(self::Translator, node::Core.MethodInstance)::Type =
+    nir_body_of(self.component, node).ci.rettype
 
-@parity "dart2wasm/lib/translator.dart:2130 Translator._inferredTypeOfLocalVariable" _inferred_type_of_local_variable(self::Translator, variable::Union{NirSSA,NirArgument})::Union{} =
-    reject!(Internal("dart2wasm/lib/translator.dart:2130 Translator._inferredTypeOfLocalVariable: TFA's inferred type, filtered against the declared one; Julia's inference typed every value of the closed world exactly, the NIR's own type (nir_value_type, typeOfCheckedParameterVariable, typeOfReturnValue), so no metadata refines it"), "Translator._inferredTypeOfLocalVariable")
+@parity "dart2wasm/lib/translator.dart:2126 Translator._inferredTypeOfField" _inferred_type_of_field(self::Translator, node::ClassField, metadata::TypeFlowMetadata)::Union{} =
+    translator_no_counterpart_rejection("TypeFlowMetadata", "dart2wasm/lib/translator.dart:2126 Translator._inferredTypeOfField", "Translator._inferredTypeOfField")
 
-@parity "dart2wasm/lib/translator.dart:2148 Translator._filterInferredType" _filter_inferred_type(self::Translator, default_type::Type, inferred_type::Union{Nothing,Type})::Union{} =
-    reject!(Internal("dart2wasm/lib/translator.dart:2148 Translator._filterInferredType: TFA's inferred type, filtered against the declared one; Julia's inference typed every value of the closed world exactly, the NIR's own type (nir_value_type, typeOfCheckedParameterVariable, typeOfReturnValue), so no metadata refines it"), "Translator._filterInferredType")
+@parity "dart2wasm/lib/translator.dart:2130 Translator._inferredTypeOfLocalVariable" _inferred_type_of_local_variable(self::Translator, variable::Union{NirSSA,NirArgument}, metadata::TypeFlowMetadata)::Union{} =
+    translator_no_counterpart_rejection("TypeFlowMetadata", "dart2wasm/lib/translator.dart:2130 Translator._inferredTypeOfLocalVariable", "Translator._inferredTypeOfLocalVariable")
+
+"""
+dart narrows a declared type by TFA's inferred one (TypeFlowMetadata, which has no value).
+
+Reshaped: `inferredType` — TFA's InferredType, its concrete class and nullability, is a metadata entry Julia has no counterpart for (TypeFlowMetadata's row); Julia's inferred type itself is read where dart reads it (_inferredTypeOfParameterVariable, _inferredTypeOfReturnValue).
+"""
+@parity "dart2wasm/lib/translator.dart:2148 Translator._filterInferredType" _filter_inferred_type(self::Translator, default_type::Type, inferred_type::TypeFlowMetadata)::Union{} =
+    translator_no_counterpart_rejection("TypeFlowMetadata", "dart2wasm/lib/translator.dart:2148 Translator._filterInferredType", "Translator._filterInferredType")
 
 """
 Whether a direct call to `target` is inlined. dart's pragmas are Julia's declarations: `@noinline`
@@ -1660,8 +1710,14 @@ binding's initializer is its session value (nir_binding_value), one literal, who
 """
 @parity "dart2wasm/lib/translator.dart:2272 Translator.neverInlineStaticFieldInitializer" never_inline_static_field_initializer(self::Translator, field::GlobalRef)::Bool = false
 
-@parity "dart2wasm/lib/translator.dart:2284 Translator._shouldInlineConstructorCall" _should_inline_constructor_call(self::Translator, target::Core.MethodInstance, signature::WasmBuilder.IR.FunctionType, constructor::Core.MethodInstance)::Union{} =
-    reject!(Internal("dart2wasm/lib/translator.dart:2284 Translator._shouldInlineConstructorCall: a constructor's inlining by its initializers' size; a Julia constructor is a method, and Julia's inliner decided inlining (Compiler's ssa_inlining_pass, inline_cost)"), "Translator._shouldInlineConstructorCall")
+"""
+Whether a call of a constructor's initializer or body is inlined, dart's node count of its body weighed
+against the call's overhead (NodeCounter).
+
+Reshaped: `target` — a reference to a generative constructor's initializer or body, a ConstructorPartReference, which has no value (its row).
+"""
+@parity "dart2wasm/lib/translator.dart:2284 Translator._shouldInlineConstructorCall" _should_inline_constructor_call(self::Translator, target::ConstructorPartReference, signature::WasmBuilder.IR.FunctionType, constructor::Core.MethodInstance)::Union{} =
+    translator_no_counterpart_rejection("ConstructorPartReference", "dart2wasm/lib/translator.dart:2284 Translator._shouldInlineConstructorCall", "Translator._shouldInlineConstructorCall")
 
 """
 dart's size estimate of a procedure's body against the call's overhead. Julia's optimizer has run its
@@ -1684,8 +1740,11 @@ end
     return true
 end
 
-@parity "dart2wasm/lib/translator.dart:2423 Translator.getPragma" get_pragma(self::Translator, node::Union{Core.MethodInstance,ClassField,GlobalRef,DataType,Module}, name::String, default_value::Union{Nothing,NirConst} = nothing)::Union{} =
-    reject!(Internal("dart2wasm/lib/translator.dart:2423 Translator.getPragma: a pragma's value; a Julia method declares no pragmas (the Kernel table's Annotatable row), its inlining Julia's @inline and @noinline (shouldInline)"), "Translator.getPragma")
+# util's getPragma, its coreTypes dropped (the Kernel table's CoreTypes row): Julia's declaration standing
+# for the pragma, the closed world the translator compiles holding the two records it reads (wasm:export,
+# wasm:pure-function)
+@parity "dart2wasm/lib/translator.dart:2423 Translator.getPragma" get_pragma(self::Translator, node::Union{Core.MethodInstance,ClassField,GlobalRef,DataType,Module}, name::String, default_value::Union{String,Bool,Nothing} = nothing)::Union{String,Bool,Nothing} =
+    Util.get_pragma(node, name; default_value = default_value, component = self.component)
 
 """
 Push a new array of `array_type` holding `length` items, each pushed by `generate_item(element_type,
@@ -1720,19 +1779,15 @@ i)`: by `array.new_fixed`, or past its limit as a default array whose elements a
     return array_type_ref
 end
 
-# dart2wasm at the pin calls indexList and getListLength nowhere (getListBaseArray alone, from
-# intrinsics.dart), so no compile reaches either: Internal (A55S14's rule)
-@parity "dart2wasm/lib/translator.dart:2462 Translator.indexList" index_list(self::Translator, b::WasmBuilder.InstructionsBuilder, push_index::Function)::Union{} =
-    reject!(Internal("dart2wasm/lib/translator.dart:2462 Translator.indexList: no caller in dart2wasm at the pin, so no compile reaches it"), "Translator.indexList")
+# dart's WasmListBase on the stack, which Julia's Array{T,1} is not (DartListBase, which has no value)
+@parity "dart2wasm/lib/translator.dart:2462 Translator.indexList" index_list(self::Translator, b::WasmBuilder.InstructionsBuilder, push_index::Function, list::DartListBase)::Union{} =
+    translator_no_counterpart_rejection("DartListBase", "dart2wasm/lib/translator.dart:2462 Translator.indexList", "Translator.indexList")
 
-@parity "dart2wasm/lib/translator.dart:2472 Translator.getListLength" get_list_length(self::Translator, b::WasmBuilder.InstructionsBuilder)::Union{} =
-    reject!(Internal("dart2wasm/lib/translator.dart:2472 Translator.getListLength: no caller in dart2wasm at the pin, so no compile reaches it"), "Translator.getListLength")
+@parity "dart2wasm/lib/translator.dart:2472 Translator.getListLength" get_list_length(self::Translator, b::WasmBuilder.InstructionsBuilder, list::DartListBase)::Union{} =
+    translator_no_counterpart_rejection("DartListBase", "dart2wasm/lib/translator.dart:2472 Translator.getListLength", "Translator.getListLength")
 
-# dart2wasm at the pin calls getListBaseArray only from the Function.apply intrinsic
-# (intrinsics.dart:3381), which no Julia call is, and its list base class is Julia's Array{T,1}, laid
-# out by its own fields (KernelNodes.listBaseClass): no compile reaches it, Internal (A55S14's rule)
-@parity "dart2wasm/lib/translator.dart:2479 Translator.getListBaseArray" get_list_base_array(self::Translator, b::WasmBuilder.InstructionsBuilder)::Union{} =
-    reject!(Internal("dart2wasm/lib/translator.dart:2479 Translator.getListBaseArray: dart:_list's WasmListBase is Julia's Array{T,1}, laid out by its own fields, and its one caller is dart's Function.apply intrinsic, which no Julia call is"), "Translator.getListBaseArray")
+@parity "dart2wasm/lib/translator.dart:2479 Translator.getListBaseArray" get_list_base_array(self::Translator, b::WasmBuilder.InstructionsBuilder, list::DartListBase)::Union{} =
+    translator_no_counterpart_rejection("DartListBase", "dart2wasm/lib/translator.dart:2479 Translator.getListBaseArray", "Translator.getListBaseArray")
 
 # dart's record class of the type's shape (recordClasses, generated per shape); a Julia record's class is
 # its own Tuple or NamedTuple type (Julia's answer: generateRecordClasses maps no shape), a class of
@@ -1747,9 +1802,10 @@ end
 # (constants.dart:895) and for the loading map's names (:719, :768). WasmTarget's String constant is
 # its UTF-8 bytes in both builds, a host string made only at the interop boundary (constants.jl's
 # visitStringConstant, its deliberate difference), and deferred loading is out of scope
-# (dev/PARITY_MASTER.md), so no string is internalized and `internalizedStringsForJSRuntime` stays empty
-@parity "dart2wasm/lib/translator.dart:2487 Translator.getInternalizedStringGlobal" get_internalized_string_global(self::Translator, module_::WasmBuilder.ModuleBuilder, s::String)::Union{} =
-    reject!(Internal("dart2wasm/lib/translator.dart:2487 Translator.getInternalizedStringGlobal: a JS string global for $(Base.repr(s)); a String constant is its bytes in both builds (constants.jl's visitStringConstant) and deferred loading's names are out of scope, so no string is internalized"), "Translator.getInternalizedStringGlobal")
+# (dev/PARITY_MASTER.md), so no string is internalized and `internalizedStringsForJSRuntime` stays empty:
+# the string it takes is an InternalizedJSString, which has no value
+@parity "dart2wasm/lib/translator.dart:2487 Translator.getInternalizedStringGlobal" get_internalized_string_global(self::Translator, module_::WasmBuilder.ModuleBuilder, s::InternalizedJSString)::Union{} =
+    translator_no_counterpart_rejection("InternalizedJSString", "dart2wasm/lib/translator.dart:2487 Translator.getInternalizedStringGlobal", "Translator.getInternalizedStringGlobal")
 
 """
 Push a string constant in standalone mode: its bytes appended to `data` and an array made from them
@@ -1777,14 +1833,22 @@ otherwise Julia's own transcoding (`transcode(UInt16, s)`).
     return nothing
 end
 
-@parity "dart2wasm/lib/translator.dart:2575 Translator.findMemory" find_memory(self::Translator, top_level_external_memory_getter::Core.MethodInstance, module_builder::WasmBuilder.ModuleBuilder)::Union{} =
-    reject!(Internal("dart2wasm/lib/translator.dart:2575 Translator.findMemory: an external memory getter's memory; a Julia binding declares no wasm:memory-type pragma, so no member names a memory"), "Translator.findMemory")
+"""
+A wasm memory a `wasm:memory-type` getter declares, imported into `moduleBuilder`.
 
-# dart reads the getter's wasm:memory-type pragma (MemoryLimits.readAnnotation, asserted present); a
-# Julia binding declares no pragmas (that reader is out of scope, "julia: Julia declares no pragmas"),
-# so no member names a wasm memory and a request is a located rejection, never a memory of guessed limits
-@parity "dart2wasm/lib/translator.dart:2587 Translator._findMemoryForMainModule" _find_memory_for_main_module(self::Translator, top_level_external_memory_getter::Core.MethodInstance)::WasmBuilder.IR.Memory =
-    reject!(Internal("dart2wasm/lib/translator.dart:2587 Translator._findMemoryForMainModule: $top_level_external_memory_getter declares no wasm memory; a Julia binding declares no pragmas"), "Translator._findMemoryForMainModule")
+Reshaped: `topLevelExternalMemoryGetter` — an ExternalMemoryGetter, which has no value (its row).
+"""
+@parity "dart2wasm/lib/translator.dart:2575 Translator.findMemory" find_memory(self::Translator, top_level_external_memory_getter::ExternalMemoryGetter, module_builder::WasmBuilder.ModuleBuilder)::Union{} =
+    translator_no_counterpart_rejection("ExternalMemoryGetter", "dart2wasm/lib/translator.dart:2575 Translator.findMemory", "Translator.findMemory")
+
+"""
+dart reads the getter's wasm:memory-type pragma (MemoryLimits.readAnnotation, asserted present); a Julia
+binding declares no pragmas, so no member names a wasm memory and no memory of guessed limits is made.
+
+Reshaped: `topLevelExternalMemoryGetter` — an ExternalMemoryGetter, which has no value (its row).
+"""
+@parity "dart2wasm/lib/translator.dart:2587 Translator._findMemoryForMainModule" _find_memory_for_main_module(self::Translator, top_level_external_memory_getter::ExternalMemoryGetter)::Union{} =
+    translator_no_counterpart_rejection("ExternalMemoryGetter", "dart2wasm/lib/translator.dart:2587 Translator._findMemoryForMainModule", "Translator._findMemoryForMainModule")
 
 # dart's struct heap type: an empty struct of its own; a defined struct its fields' dummies, an array
 # empty, a function type its trapping dummy function; another heap type, which dart leaves without a
@@ -1874,115 +1938,115 @@ end
 @parity "dart2wasm/lib/translator.dart:2744 AstCompilationTask._getNames" _get_names(self::AstCompilationTask, translator::Translator)::NamedTuple{(:name, :export_name),Tuple{String,Union{String,Nothing}}} =
     (name = get_function_name(translator.functions[], self.reference), export_name = get_export_name(translator.functions[], self.reference))
 
-@parity "dart2wasm/lib/translator.dart:2776 _ClosureTrampolineGenerator" _ClosureTrampolineGenerator(translator::KernelNodes, trampoline::WasmBuilder.FunctionBuilder, target::CallTarget, type_count::Int, pos_arg_count::Int, arg_names::Vector{String}, param_info::ParameterInfo)::Union{} =
-    reject!(Internal("dart2wasm/lib/translator.dart:2776 _ClosureTrampolineGenerator: a closure object's code; a Julia closure is an instance of its own struct type (Julia lowering's closure conversion: its captures the struct's fields) and every call of one Julia's inference resolved to an invoke of its method (src/closures.jl), so no closure object, trampoline or vtable entry is made"), "_ClosureTrampolineGenerator")
+@parity "dart2wasm/lib/translator.dart:2776 _ClosureTrampolineGenerator" _ClosureTrampolineGenerator(this::_ClosureTrampolineGenerator, translator::KernelNodes, trampoline::WasmBuilder.FunctionBuilder, target::CallTarget, type_count::Int, pos_arg_count::Int, arg_names::Vector{String}, param_info::ParameterInfo)::Union{} =
+    translator_no_counterpart_rejection("_ClosureTrampolineGenerator", "dart2wasm/lib/translator.dart:2776 _ClosureTrampolineGenerator", "_ClosureTrampolineGenerator")
 
 @parity "dart2wasm/lib/translator.dart:2787 _ClosureTrampolineGenerator.generate" generate(self::_ClosureTrampolineGenerator, b::WasmBuilder.InstructionsBuilder, param_locals::Vector{WasmBuilder.IR.Local}, return_label::Union{Nothing,WasmBuilder.Label})::Union{} =
-    reject!(Internal("dart2wasm/lib/translator.dart:2787 _ClosureTrampolineGenerator.generate: a closure object's code; a Julia closure is an instance of its own struct type (Julia lowering's closure conversion: its captures the struct's fields) and every call of one Julia's inference resolved to an invoke of its method (src/closures.jl), so no closure object, trampoline or vtable entry is made"), "_ClosureTrampolineGenerator.generate")
+    translator_no_counterpart_rejection("_ClosureTrampolineGenerator", "dart2wasm/lib/translator.dart:2787 _ClosureTrampolineGenerator.generate", "_ClosureTrampolineGenerator.generate")
 
-@parity "dart2wasm/lib/translator.dart:2872 _ClosureDynamicEntryGenerator" _ClosureDynamicEntryGenerator(translator::KernelNodes, function_node::NirBody, target::CallTarget, param_info::ParameterInfo, name::String, function_::WasmBuilder.FunctionBuilder)::Union{} =
-    reject!(Internal("dart2wasm/lib/translator.dart:2872 _ClosureDynamicEntryGenerator: a closure's dynamic call entry, which dart makes only where the program calls Function.apply with named arguments (translator.dart:1550 closureLayouter.usesFunctionApplyWithNamedArguments). Julia's counterpart, a call of a value whose type only run time knows, keyword (Core.kwcall) or positional, is an unresolved call Julia's trim verifier refuses: outside the strict subset (D32), so no program WasmTarget compiles reaches it (test/src/closure_dynamic_call.jl); every closure call it compiles is an invoke of its method (src/closures.jl)"), "_ClosureDynamicEntryGenerator")
+@parity "dart2wasm/lib/translator.dart:2872 _ClosureDynamicEntryGenerator" _ClosureDynamicEntryGenerator(this::_ClosureDynamicEntryGenerator, translator::KernelNodes, function_node::NirBody, target::CallTarget, param_info::ParameterInfo, name::String, function_::WasmBuilder.FunctionBuilder)::Union{} =
+    translator_no_counterpart_rejection("_ClosureDynamicEntryGenerator", "dart2wasm/lib/translator.dart:2872 _ClosureDynamicEntryGenerator", "_ClosureDynamicEntryGenerator")
 
 @parity "dart2wasm/lib/translator.dart:2882 _ClosureDynamicEntryGenerator.generate" generate(self::_ClosureDynamicEntryGenerator, b::WasmBuilder.InstructionsBuilder, param_locals::Vector{WasmBuilder.IR.Local}, return_label::Union{Nothing,WasmBuilder.Label})::Union{} =
-    reject!(Internal("dart2wasm/lib/translator.dart:2882 _ClosureDynamicEntryGenerator.generate: a closure's dynamic call entry, which dart makes only where the program calls Function.apply with named arguments (translator.dart:1550 closureLayouter.usesFunctionApplyWithNamedArguments). Julia's counterpart, a call of a value whose type only run time knows, keyword (Core.kwcall) or positional, is an unresolved call Julia's trim verifier refuses: outside the strict subset (D32), so no program WasmTarget compiles reaches it (test/src/closure_dynamic_call.jl); every closure call it compiles is an invoke of its method (src/closures.jl)"), "_ClosureDynamicEntryGenerator.generate")
+    translator_no_counterpart_rejection("_ClosureDynamicEntryGenerator", "dart2wasm/lib/translator.dart:2882 _ClosureDynamicEntryGenerator.generate", "_ClosureDynamicEntryGenerator.generate")
 
-@parity "dart2wasm/lib/translator.dart:3066 _ClosureArgumentsToVtableEntryDispatcherGenerator" _ClosureArgumentsToVtableEntryDispatcherGenerator(translator::KernelNodes, representation::ClosureRepresentation, function_::WasmBuilder.FunctionBuilder)::Union{} =
-    reject!(Internal("dart2wasm/lib/translator.dart:3066 _ClosureArgumentsToVtableEntryDispatcherGenerator: dead at the pin: dart2wasm at 898a1e4b never calls dart2wasm/lib/translator.dart:1330 Translator.getClosureArgumentsDispatcher, whose body (its line 1353) is the one place this generator is constructed, so no program reaches it; the dynamic closure calls dart does make read the context through closureBaseStruct at FieldIndex.closureContext (in dart2wasm/lib/dynamic_dispatchers.dart:687 generateDynamicClosureCallViaPositionalArgs, at its line 727), ported as src/dynamic_dispatchers.jl generate_dynamic_closure_call_via_positional_args"), "_ClosureArgumentsToVtableEntryDispatcherGenerator")
+@parity "dart2wasm/lib/translator.dart:3066 _ClosureArgumentsToVtableEntryDispatcherGenerator" _ClosureArgumentsToVtableEntryDispatcherGenerator(this::_ClosureArgumentsToVtableEntryDispatcherGenerator, translator::KernelNodes, representation::ClosureRepresentation, function_::WasmBuilder.FunctionBuilder)::Union{} =
+    translator_no_counterpart_rejection("_ClosureArgumentsToVtableEntryDispatcherGenerator", "dart2wasm/lib/translator.dart:3066 _ClosureArgumentsToVtableEntryDispatcherGenerator", "_ClosureArgumentsToVtableEntryDispatcherGenerator")
 
 @parity "dart2wasm/lib/translator.dart:3073 _ClosureArgumentsToVtableEntryDispatcherGenerator.generate" generate(self::_ClosureArgumentsToVtableEntryDispatcherGenerator, b::WasmBuilder.InstructionsBuilder, param_locals::Vector{WasmBuilder.IR.Local}, return_label::Union{Nothing,WasmBuilder.Label})::Union{} =
-    reject!(Internal("dart2wasm/lib/translator.dart:3073 _ClosureArgumentsToVtableEntryDispatcherGenerator.generate: dead at the pin: dart2wasm at 898a1e4b never calls dart2wasm/lib/translator.dart:1330 Translator.getClosureArgumentsDispatcher, whose body (its line 1353) is the one place this generator is constructed, so no program reaches it; the dynamic closure calls dart does make read the context through closureBaseStruct at FieldIndex.closureContext (in dart2wasm/lib/dynamic_dispatchers.dart:687 generateDynamicClosureCallViaPositionalArgs, at its line 727), ported as src/dynamic_dispatchers.jl generate_dynamic_closure_call_via_positional_args"), "_ClosureArgumentsToVtableEntryDispatcherGenerator.generate")
+    translator_no_counterpart_rejection("_ClosureArgumentsToVtableEntryDispatcherGenerator", "dart2wasm/lib/translator.dart:3073 _ClosureArgumentsToVtableEntryDispatcherGenerator.generate", "_ClosureArgumentsToVtableEntryDispatcherGenerator.generate")
 
 @parity "dart2wasm/lib/translator.dart:3157 _ClosureArgumentsToVtableEntryDispatcherGenerator._handleOptionalPositionalCase" _handle_optional_positional_case(self::_ClosureArgumentsToVtableEntryDispatcherGenerator, b::WasmBuilder.InstructionsBuilder, closure_local::WasmBuilder.IR.Local, type_args_local::WasmBuilder.IR.Local, pos_args_local::WasmBuilder.IR.Local, named_args_local::WasmBuilder.IR.Local, vtable_var::WasmBuilder.IR.Local, vtable_struct::WasmBuilder.IR.StructType, type_stack::Vector{WasmBuilder.IR.ValueType})::Union{} =
-    reject!(Internal("dart2wasm/lib/translator.dart:3157 _ClosureArgumentsToVtableEntryDispatcherGenerator._handleOptionalPositionalCase: dead at the pin: dart2wasm at 898a1e4b never calls dart2wasm/lib/translator.dart:1330 Translator.getClosureArgumentsDispatcher, whose body (its line 1353) is the one place this generator is constructed, so no program reaches it; the dynamic closure calls dart does make read the context through closureBaseStruct at FieldIndex.closureContext (in dart2wasm/lib/dynamic_dispatchers.dart:687 generateDynamicClosureCallViaPositionalArgs, at its line 727), ported as src/dynamic_dispatchers.jl generate_dynamic_closure_call_via_positional_args"), "_ClosureArgumentsToVtableEntryDispatcherGenerator._handleOptionalPositionalCase")
+    translator_no_counterpart_rejection("_ClosureArgumentsToVtableEntryDispatcherGenerator", "dart2wasm/lib/translator.dart:3157 _ClosureArgumentsToVtableEntryDispatcherGenerator._handleOptionalPositionalCase", "_ClosureArgumentsToVtableEntryDispatcherGenerator._handleOptionalPositionalCase")
 
 @parity "dart2wasm/lib/translator.dart:3199 _ClosureArgumentsToVtableEntryDispatcherGenerator._handleOptionalNamedCase" _handle_optional_named_case(self::_ClosureArgumentsToVtableEntryDispatcherGenerator, b::WasmBuilder.InstructionsBuilder, closure_local::WasmBuilder.IR.Local, type_args_local::WasmBuilder.IR.Local, pos_args_local::WasmBuilder.IR.Local, named_args_local::WasmBuilder.IR.Local, vtable_var::WasmBuilder.IR.Local, vtable_struct::WasmBuilder.IR.StructType, type_stack::Vector{WasmBuilder.IR.ValueType})::Union{} =
-    reject!(Internal("dart2wasm/lib/translator.dart:3199 _ClosureArgumentsToVtableEntryDispatcherGenerator._handleOptionalNamedCase: dead at the pin: dart2wasm at 898a1e4b never calls dart2wasm/lib/translator.dart:1330 Translator.getClosureArgumentsDispatcher, whose body (its line 1353) is the one place this generator is constructed, so no program reaches it; the dynamic closure calls dart does make read the context through closureBaseStruct at FieldIndex.closureContext (in dart2wasm/lib/dynamic_dispatchers.dart:687 generateDynamicClosureCallViaPositionalArgs, at its line 727), ported as src/dynamic_dispatchers.jl generate_dynamic_closure_call_via_positional_args"), "_ClosureArgumentsToVtableEntryDispatcherGenerator._handleOptionalNamedCase")
+    translator_no_counterpart_rejection("_ClosureArgumentsToVtableEntryDispatcherGenerator", "dart2wasm/lib/translator.dart:3199 _ClosureArgumentsToVtableEntryDispatcherGenerator._handleOptionalNamedCase", "_ClosureArgumentsToVtableEntryDispatcherGenerator._handleOptionalNamedCase")
 
 @parity "dart2wasm/lib/translator.dart:3365 _ClosureArgumentsToVtableEntryDispatcherGenerator._verifyAssumptions" _verify_assumptions(self::_ClosureArgumentsToVtableEntryDispatcherGenerator, b::WasmBuilder.InstructionsBuilder, closure_local::WasmBuilder.IR.Local, type_args_local::WasmBuilder.IR.Local, pos_args_local::WasmBuilder.IR.Local, named_args_local::WasmBuilder.IR.Local)::Union{} =
-    reject!(Internal("dart2wasm/lib/translator.dart:3365 _ClosureArgumentsToVtableEntryDispatcherGenerator._verifyAssumptions: dead at the pin: dart2wasm at 898a1e4b never calls dart2wasm/lib/translator.dart:1330 Translator.getClosureArgumentsDispatcher, whose body (its line 1353) is the one place this generator is constructed, so no program reaches it; the dynamic closure calls dart does make read the context through closureBaseStruct at FieldIndex.closureContext (in dart2wasm/lib/dynamic_dispatchers.dart:687 generateDynamicClosureCallViaPositionalArgs, at its line 727), ported as src/dynamic_dispatchers.jl generate_dynamic_closure_call_via_positional_args"), "_ClosureArgumentsToVtableEntryDispatcherGenerator._verifyAssumptions")
+    translator_no_counterpart_rejection("_ClosureArgumentsToVtableEntryDispatcherGenerator", "dart2wasm/lib/translator.dart:3365 _ClosureArgumentsToVtableEntryDispatcherGenerator._verifyAssumptions", "_ClosureArgumentsToVtableEntryDispatcherGenerator._verifyAssumptions")
 
-@parity "dart2wasm/lib/translator.dart:3420 NodeCounter" NodeCounter(translator::KernelNodes)::Union{} =
-    reject!(Internal("dart2wasm/lib/translator.dart:3420 NodeCounter: a body's node count for inlining; Julia's inliner decided inlining (Compiler's ssa_inlining_pass, inline_cost), so NodeCounter is never made"), "NodeCounter")
+@parity "dart2wasm/lib/translator.dart:3420 NodeCounter" NodeCounter(this::NodeCounter, translator::KernelNodes)::Union{} =
+    translator_no_counterpart_rejection("NodeCounter", "dart2wasm/lib/translator.dart:3420 NodeCounter", "NodeCounter")
 
 @parity "dart2wasm/lib/translator.dart:3429 NodeCounter.defaultTreeNode" default_tree_node(self::NodeCounter, node::NirStmt)::Union{} =
-    reject!(Internal("dart2wasm/lib/translator.dart:3429 NodeCounter.defaultTreeNode: a body's node count for inlining; Julia's inliner decided inlining (Compiler's ssa_inlining_pass, inline_cost), so NodeCounter is never made"), "NodeCounter.defaultTreeNode")
+    translator_no_counterpart_rejection("NodeCounter", "dart2wasm/lib/translator.dart:3429 NodeCounter.defaultTreeNode", "NodeCounter.defaultTreeNode")
 
 @parity "dart2wasm/lib/translator.dart:3436 NodeCounter.visitFieldInitializer" visit_field_initializer(self::NodeCounter, node::NoCounterpart)::Union{} =
-    reject!(Internal("dart2wasm/lib/translator.dart:3436 NodeCounter.visitFieldInitializer: a body's node count for inlining; Julia's inliner decided inlining (Compiler's ssa_inlining_pass, inline_cost), so NodeCounter is never made"), "NodeCounter.visitFieldInitializer")
+    translator_no_counterpart_rejection("NodeCounter", "dart2wasm/lib/translator.dart:3436 NodeCounter.visitFieldInitializer", "NodeCounter.visitFieldInitializer")
 
 @parity "dart2wasm/lib/translator.dart:3441 NodeCounter.visitLocalInitializer" visit_local_initializer(self::NodeCounter, node::NoCounterpart)::Union{} =
-    reject!(Internal("dart2wasm/lib/translator.dart:3441 NodeCounter.visitLocalInitializer: a body's node count for inlining; Julia's inliner decided inlining (Compiler's ssa_inlining_pass, inline_cost), so NodeCounter is never made"), "NodeCounter.visitLocalInitializer")
+    translator_no_counterpart_rejection("NodeCounter", "dart2wasm/lib/translator.dart:3441 NodeCounter.visitLocalInitializer", "NodeCounter.visitLocalInitializer")
 
 @parity "dart2wasm/lib/translator.dart:3446 NodeCounter.visitSuperInitializer" visit_super_initializer(self::NodeCounter, node::NoCounterpart)::Union{} =
-    reject!(Internal("dart2wasm/lib/translator.dart:3446 NodeCounter.visitSuperInitializer: a body's node count for inlining; Julia's inliner decided inlining (Compiler's ssa_inlining_pass, inline_cost), so NodeCounter is never made"), "NodeCounter.visitSuperInitializer")
+    translator_no_counterpart_rejection("NodeCounter", "dart2wasm/lib/translator.dart:3446 NodeCounter.visitSuperInitializer", "NodeCounter.visitSuperInitializer")
 
 @parity "dart2wasm/lib/translator.dart:3451 NodeCounter.visitRedirectingInitializer" visit_redirecting_initializer(self::NodeCounter, node::NoCounterpart)::Union{} =
-    reject!(Internal("dart2wasm/lib/translator.dart:3451 NodeCounter.visitRedirectingInitializer: a body's node count for inlining; Julia's inliner decided inlining (Compiler's ssa_inlining_pass, inline_cost), so NodeCounter is never made"), "NodeCounter.visitRedirectingInitializer")
+    translator_no_counterpart_rejection("NodeCounter", "dart2wasm/lib/translator.dart:3451 NodeCounter.visitRedirectingInitializer", "NodeCounter.visitRedirectingInitializer")
 
 @parity "dart2wasm/lib/translator.dart:3455 NodeCounter.handleFieldInitializerValue" handle_field_initializer_value(self::NodeCounter, value::Union{Nothing,NirValue})::Union{} =
-    reject!(Internal("dart2wasm/lib/translator.dart:3455 NodeCounter.handleFieldInitializerValue: a body's node count for inlining; Julia's inliner decided inlining (Compiler's ssa_inlining_pass, inline_cost), so NodeCounter is never made"), "NodeCounter.handleFieldInitializerValue")
+    translator_no_counterpart_rejection("NodeCounter", "dart2wasm/lib/translator.dart:3455 NodeCounter.handleFieldInitializerValue", "NodeCounter.handleFieldInitializerValue")
 
 @parity "dart2wasm/lib/translator.dart:3468 NodeCounter.visitBlock" visit_block(self::NodeCounter, node::NirBody)::Union{} =
-    reject!(Internal("dart2wasm/lib/translator.dart:3468 NodeCounter.visitBlock: a body's node count for inlining; Julia's inliner decided inlining (Compiler's ssa_inlining_pass, inline_cost), so NodeCounter is never made"), "NodeCounter.visitBlock")
+    translator_no_counterpart_rejection("NodeCounter", "dart2wasm/lib/translator.dart:3468 NodeCounter.visitBlock", "NodeCounter.visitBlock")
 
 @parity "dart2wasm/lib/translator.dart:3473 NodeCounter.visitEmptyStatement" visit_empty_statement(self::NodeCounter, node::NirNothing)::Union{} =
-    reject!(Internal("dart2wasm/lib/translator.dart:3473 NodeCounter.visitEmptyStatement: a body's node count for inlining; Julia's inliner decided inlining (Compiler's ssa_inlining_pass, inline_cost), so NodeCounter is never made"), "NodeCounter.visitEmptyStatement")
+    translator_no_counterpart_rejection("NodeCounter", "dart2wasm/lib/translator.dart:3473 NodeCounter.visitEmptyStatement", "NodeCounter.visitEmptyStatement")
 
 @parity "dart2wasm/lib/translator.dart:3478 NodeCounter.visitReturnStatement" visit_return_statement(self::NodeCounter, node::NirReturn)::Union{} =
-    reject!(Internal("dart2wasm/lib/translator.dart:3478 NodeCounter.visitReturnStatement: a body's node count for inlining; Julia's inliner decided inlining (Compiler's ssa_inlining_pass, inline_cost), so NodeCounter is never made"), "NodeCounter.visitReturnStatement")
+    translator_no_counterpart_rejection("NodeCounter", "dart2wasm/lib/translator.dart:3478 NodeCounter.visitReturnStatement", "NodeCounter.visitReturnStatement")
 
 @parity "dart2wasm/lib/translator.dart:3489 NodeCounter.visitLabeledStatement" visit_labeled_statement(self::NodeCounter, node::NoCounterpart)::Union{} =
-    reject!(Internal("dart2wasm/lib/translator.dart:3489 NodeCounter.visitLabeledStatement: a body's node count for inlining; Julia's inliner decided inlining (Compiler's ssa_inlining_pass, inline_cost), so NodeCounter is never made"), "NodeCounter.visitLabeledStatement")
+    translator_no_counterpart_rejection("NodeCounter", "dart2wasm/lib/translator.dart:3489 NodeCounter.visitLabeledStatement", "NodeCounter.visitLabeledStatement")
 
 @parity "dart2wasm/lib/translator.dart:3494 NodeCounter.visitBlockExpression" visit_block_expression(self::NodeCounter, node::NoCounterpart)::Union{} =
-    reject!(Internal("dart2wasm/lib/translator.dart:3494 NodeCounter.visitBlockExpression: a body's node count for inlining; Julia's inliner decided inlining (Compiler's ssa_inlining_pass, inline_cost), so NodeCounter is never made"), "NodeCounter.visitBlockExpression")
+    translator_no_counterpart_rejection("NodeCounter", "dart2wasm/lib/translator.dart:3494 NodeCounter.visitBlockExpression", "NodeCounter.visitBlockExpression")
 
 @parity "dart2wasm/lib/translator.dart:3499 NodeCounter.visitExpressionStatement" visit_expression_statement(self::NodeCounter, node::NirStmt)::Union{} =
-    reject!(Internal("dart2wasm/lib/translator.dart:3499 NodeCounter.visitExpressionStatement: a body's node count for inlining; Julia's inliner decided inlining (Compiler's ssa_inlining_pass, inline_cost), so NodeCounter is never made"), "NodeCounter.visitExpressionStatement")
+    translator_no_counterpart_rejection("NodeCounter", "dart2wasm/lib/translator.dart:3499 NodeCounter.visitExpressionStatement", "NodeCounter.visitExpressionStatement")
 
 @parity "dart2wasm/lib/translator.dart:3504 NodeCounter.visitLet" visit_let(self::NodeCounter, node::NoCounterpart)::Union{} =
-    reject!(Internal("dart2wasm/lib/translator.dart:3504 NodeCounter.visitLet: a body's node count for inlining; Julia's inliner decided inlining (Compiler's ssa_inlining_pass, inline_cost), so NodeCounter is never made"), "NodeCounter.visitLet")
+    translator_no_counterpart_rejection("NodeCounter", "dart2wasm/lib/translator.dart:3504 NodeCounter.visitLet", "NodeCounter.visitLet")
 
 @parity "dart2wasm/lib/translator.dart:3509 NodeCounter.visitArguments" visit_arguments(self::NodeCounter, node::Vector{NirValue})::Union{} =
-    reject!(Internal("dart2wasm/lib/translator.dart:3509 NodeCounter.visitArguments: a body's node count for inlining; Julia's inliner decided inlining (Compiler's ssa_inlining_pass, inline_cost), so NodeCounter is never made"), "NodeCounter.visitArguments")
+    translator_no_counterpart_rejection("NodeCounter", "dart2wasm/lib/translator.dart:3509 NodeCounter.visitArguments", "NodeCounter.visitArguments")
 
 @parity "dart2wasm/lib/translator.dart:3515 NodeCounter.visitNamedExpression" visit_named_expression(self::NodeCounter, node::NoCounterpart)::Union{} =
-    reject!(Internal("dart2wasm/lib/translator.dart:3515 NodeCounter.visitNamedExpression: a body's node count for inlining; Julia's inliner decided inlining (Compiler's ssa_inlining_pass, inline_cost), so NodeCounter is never made"), "NodeCounter.visitNamedExpression")
+    translator_no_counterpart_rejection("NodeCounter", "dart2wasm/lib/translator.dart:3515 NodeCounter.visitNamedExpression", "NodeCounter.visitNamedExpression")
 
 @parity "dart2wasm/lib/translator.dart:3520 NodeCounter.visitIsExpression" visit_is_expression(self::NodeCounter, node::NirCall)::Union{} =
-    reject!(Internal("dart2wasm/lib/translator.dart:3520 NodeCounter.visitIsExpression: a body's node count for inlining; Julia's inliner decided inlining (Compiler's ssa_inlining_pass, inline_cost), so NodeCounter is never made"), "NodeCounter.visitIsExpression")
+    translator_no_counterpart_rejection("NodeCounter", "dart2wasm/lib/translator.dart:3520 NodeCounter.visitIsExpression", "NodeCounter.visitIsExpression")
 
 @parity "dart2wasm/lib/translator.dart:3526 NodeCounter.visitAsExpression" visit_as_expression(self::NodeCounter, node::NirCall)::Union{} =
-    reject!(Internal("dart2wasm/lib/translator.dart:3526 NodeCounter.visitAsExpression: a body's node count for inlining; Julia's inliner decided inlining (Compiler's ssa_inlining_pass, inline_cost), so NodeCounter is never made"), "NodeCounter.visitAsExpression")
+    translator_no_counterpart_rejection("NodeCounter", "dart2wasm/lib/translator.dart:3526 NodeCounter.visitAsExpression", "NodeCounter.visitAsExpression")
 
 @parity "dart2wasm/lib/translator.dart:3532 NodeCounter.defaultDartType" default_dart_type(self::NodeCounter, node::Type)::Union{} =
-    reject!(Internal("dart2wasm/lib/translator.dart:3532 NodeCounter.defaultDartType: a body's node count for inlining; Julia's inliner decided inlining (Compiler's ssa_inlining_pass, inline_cost), so NodeCounter is never made"), "NodeCounter.defaultDartType")
+    translator_no_counterpart_rejection("NodeCounter", "dart2wasm/lib/translator.dart:3532 NodeCounter.defaultDartType", "NodeCounter.defaultDartType")
 
 @parity "dart2wasm/lib/translator.dart:3540 NodeCounter.visitInstanceGet" visit_instance_get(self::NodeCounter, node::NirCall)::Union{} =
-    reject!(Internal("dart2wasm/lib/translator.dart:3540 NodeCounter.visitInstanceGet: a body's node count for inlining; Julia's inliner decided inlining (Compiler's ssa_inlining_pass, inline_cost), so NodeCounter is never made"), "NodeCounter.visitInstanceGet")
+    translator_no_counterpart_rejection("NodeCounter", "dart2wasm/lib/translator.dart:3540 NodeCounter.visitInstanceGet", "NodeCounter.visitInstanceGet")
 
 @parity "dart2wasm/lib/translator.dart:3546 NodeCounter.visitInstanceSet" visit_instance_set(self::NodeCounter, node::NirCall)::Union{} =
-    reject!(Internal("dart2wasm/lib/translator.dart:3546 NodeCounter.visitInstanceSet: a body's node count for inlining; Julia's inliner decided inlining (Compiler's ssa_inlining_pass, inline_cost), so NodeCounter is never made"), "NodeCounter.visitInstanceSet")
+    translator_no_counterpart_rejection("NodeCounter", "dart2wasm/lib/translator.dart:3546 NodeCounter.visitInstanceSet", "NodeCounter.visitInstanceSet")
 
 @parity "dart2wasm/lib/translator.dart:3552 NodeCounter.visitInstanceInvocation" visit_instance_invocation(self::NodeCounter, node::NirInvoke)::Union{} =
-    reject!(Internal("dart2wasm/lib/translator.dart:3552 NodeCounter.visitInstanceInvocation: a body's node count for inlining; Julia's inliner decided inlining (Compiler's ssa_inlining_pass, inline_cost), so NodeCounter is never made"), "NodeCounter.visitInstanceInvocation")
+    translator_no_counterpart_rejection("NodeCounter", "dart2wasm/lib/translator.dart:3552 NodeCounter.visitInstanceInvocation", "NodeCounter.visitInstanceInvocation")
 
 @parity "dart2wasm/lib/translator.dart:3558 NodeCounter.visitEqualsCall" visit_equals_call(self::NodeCounter, node::NirInvoke)::Union{} =
-    reject!(Internal("dart2wasm/lib/translator.dart:3558 NodeCounter.visitEqualsCall: a body's node count for inlining; Julia's inliner decided inlining (Compiler's ssa_inlining_pass, inline_cost), so NodeCounter is never made"), "NodeCounter.visitEqualsCall")
+    translator_no_counterpart_rejection("NodeCounter", "dart2wasm/lib/translator.dart:3558 NodeCounter.visitEqualsCall", "NodeCounter.visitEqualsCall")
 
 @parity "dart2wasm/lib/translator.dart:3563 NodeCounter._countInstanceCallCost" _count_instance_call_cost(self::NodeCounter, node::NirStmt)::Union{} =
-    reject!(Internal("dart2wasm/lib/translator.dart:3563 NodeCounter._countInstanceCallCost: a body's node count for inlining; Julia's inliner decided inlining (Compiler's ssa_inlining_pass, inline_cost), so NodeCounter is never made"), "NodeCounter._countInstanceCallCost")
+    translator_no_counterpart_rejection("NodeCounter", "dart2wasm/lib/translator.dart:3563 NodeCounter._countInstanceCallCost", "NodeCounter._countInstanceCallCost")
 
 @parity "dart2wasm/lib/translator.dart:3576 InliningDecision" InliningDecision(should_inline::Bool, reason::Union{String,Nothing})::InliningDecision = InliningDecision(Val(:_), should_inline, reason)
 
-@parity "dart2wasm/lib/translator.dart:3610 PartialInstantiator" PartialInstantiator(translator::KernelNodes, calling_module::WasmBuilder.ModuleBuilder)::Union{} =
-    reject!(Internal("dart2wasm/lib/translator.dart:3610 PartialInstantiator: a partial instantiation's forwarders; Julia instantiates no generic function value, a specialization being a MethodInstance (the Kernel table's InstantiationConstant row)"), "PartialInstantiator")
+@parity "dart2wasm/lib/translator.dart:3610 PartialInstantiator" PartialInstantiator(this::PartialInstantiator, translator::KernelNodes, calling_module::WasmBuilder.ModuleBuilder)::Union{} =
+    translator_no_counterpart_rejection("PartialInstantiator", "dart2wasm/lib/translator.dart:3610 PartialInstantiator", "PartialInstantiator")
 
 @parity "dart2wasm/lib/translator.dart:3612 PartialInstantiator.getOneTypeArgumentForwarder" get_one_type_argument_forwarder(self::PartialInstantiator, target::Core.MethodInstance, type_::Type, name::String)::Union{} =
-    reject!(Internal("dart2wasm/lib/translator.dart:3612 PartialInstantiator.getOneTypeArgumentForwarder: a partial instantiation's forwarders; Julia instantiates no generic function value, a specialization being a MethodInstance (the Kernel table's InstantiationConstant row)"), "PartialInstantiator.getOneTypeArgumentForwarder")
+    translator_no_counterpart_rejection("PartialInstantiator", "dart2wasm/lib/translator.dart:3612 PartialInstantiator.getOneTypeArgumentForwarder", "PartialInstantiator.getOneTypeArgumentForwarder")
 
 @parity "dart2wasm/lib/translator.dart:3645 PartialInstantiator.getTwoTypeArgumentForwarder" get_two_type_argument_forwarder(self::PartialInstantiator, target::Core.MethodInstance, type1::Type, type2::Type, name::String)::Union{} =
-    reject!(Internal("dart2wasm/lib/translator.dart:3645 PartialInstantiator.getTwoTypeArgumentForwarder: a partial instantiation's forwarders; Julia instantiates no generic function value, a specialization being a MethodInstance (the Kernel table's InstantiationConstant row)"), "PartialInstantiator.getTwoTypeArgumentForwarder")
+    translator_no_counterpart_rejection("PartialInstantiator", "dart2wasm/lib/translator.dart:3645 PartialInstantiator.getTwoTypeArgumentForwarder", "PartialInstantiator.getTwoTypeArgumentForwarder")
 
 @parity "dart2wasm/lib/translator.dart:3692 PolymorphicDispatchers" PolymorphicDispatchers(translator::KernelNodes, calling_module::WasmBuilder.ModuleBuilder)::PolymorphicDispatchers =
     PolymorphicDispatchers(Val(:_), translator, calling_module)
@@ -2125,9 +2189,11 @@ heap type's dummy for a non-nullable one; any other type rejects, located, where
 end
 
 # dart's abstract class's constructor, which each importer's own sets the fields of; Julia's abstract type
-# holds no fields and makes no value, each concrete importer's tagged constructor its own
-@parity "dart2wasm/lib/translator.dart:3930 _WasmImporter" _WasmImporter(_translator::KernelNodes, _export_prefix::String)::Union{} =
-    reject!(Internal("dart2wasm/lib/translator.dart:3930 _WasmImporter: abstract; each importer (WasmFunctionImporter to WasmTagImporter) constructs its own"), "_WasmImporter")
+# holds no fields and makes no value, each concrete importer's tagged constructor its own. It runs only as
+# a subclass's super initializer, `initializer`, the Kernel table's SuperInitializer row, a NoCounterpart, so
+# no call is written
+@parity "dart2wasm/lib/translator.dart:3930 _WasmImporter" _WasmImporter(initializer::NoCounterpart, _translator::KernelNodes, _export_prefix::String)::Union{} =
+    no_counterpart_rejection("SuperInitializer", "dart2wasm/lib/translator.dart:3930 _WasmImporter", "_WasmImporter")
 
 # abstract in dart: each importer imports its kind of definition (the methods below)
 @parity "dart2wasm/lib/translator.dart:3932 _WasmImporter.import" var"import"(self::_WasmImporter, importing_module::WasmBuilder.ModuleBuilder,
@@ -2196,8 +2262,8 @@ end
         module_name::String, import_name::String)::WasmBuilder.IR.Tag =
     WasmBuilder.var"import"(importing_module.tags[], module_name, import_name, definition.type)
 
-@parity "dart2wasm/lib/translator.dart:4069 SingleClosureTarget._" SingleClosureTarget__(call_target::CallTarget, param_info::ParameterInfo)::Union{} =
-    reject!(Internal("dart2wasm/lib/translator.dart:4069 SingleClosureTarget._: TFA's direct closure call's target; Julia's inference resolved each call of a closure to an invoke of its method (singleTarget), so none is made"), "SingleClosureTarget._")
+@parity "dart2wasm/lib/translator.dart:4069 SingleClosureTarget._" SingleClosureTarget__(this::SingleClosureTarget, call_target::CallTarget, param_info::ParameterInfo)::Union{} =
+    translator_no_counterpart_rejection("SingleClosureTarget", "dart2wasm/lib/translator.dart:4069 SingleClosureTarget._", "SingleClosureTarget._")
 
 # dart's extension on BytesBuilder, its bytes appended to an IOBuffer, Julia's byte builder; dart's
 # assert on a negative value a located rejection

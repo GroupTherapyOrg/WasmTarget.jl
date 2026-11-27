@@ -351,35 +351,25 @@ end
     @test D.type_of_parameter_variable(t, mi, 2, true) === Int
     local eo2 = try; D.type_of_parameter_variable(t, mi, 2, false); nothing; catch x; x; end
     @test eo2 isa W.RejectionError && eo2.rejection isa W.Internal
-    # indexList and getListLength, which dart2wasm calls nowhere, reject Internal; the base array read
-    # reads the runtime's list class, not yet ported: Unported at its sdk definition; a standalone
-    # string constant outside standalone mode rejects
+    # indexList, getListLength and getListBaseArray read dart's WasmListBase, which Julia's Array{T,1} is
+    # not: each takes a DartListBase, which has no value (test/src/translator_no_counterpart.jl); a
+    # standalone string constant outside standalone mode rejects
     local bl = W.WasmBuilder.InstructionsBuilder(D.main_module(t), IR.ValueType[], IR.ValueType[])
-    local el2 = try; D.get_list_length(t, bl); nothing; catch x; x; end
-    @test el2 isa W.RejectionError && el2.rejection isa W.Internal
-    local ei = try; D.index_list(t, bl, b -> nothing); nothing; catch x; x; end
-    @test ei isa W.RejectionError && ei.rejection isa W.Internal
-    local eb = try; D.get_list_base_array(t, bl); nothing; catch x; x; end
-    @test eb isa W.RejectionError && eb.rejection isa W.Internal && occursin("Array{T,1}", eb.rejection.site)
+    @test !hasmethod(D.get_list_length, Tuple{D.Translator,W.WasmBuilder.InstructionsBuilder}) &&
+          !hasmethod(D.get_list_base_array, Tuple{D.Translator,W.WasmBuilder.InstructionsBuilder})
     local es = try; D.push_standalone_string_constant(t, bl, W.WasmBuilder.DataSegmentBuilder(0, UInt8[], nothing, nothing), "hi"); nothing; catch x; x; end
     @test es isa W.RejectionError && es.rejection isa W.Internal
     # a tear-off's runtime type is the specialization's signature after the callee
     @test D.get_tear_off_type(t, mi) === Tuple{Int}
-    # Julia makes no closure object: a tear-off's closure rejects, Internal; and the importers' abstract
-    # base makes no value
-    local ec2 = try; D.get_tear_off_closure(t, mi, D.main_module(t)); nothing; catch x; x; end
-    @test ec2 isa W.RejectionError && ec2.rejection isa W.Internal
-    local ew = try; D._WasmImporter(t, "x"); nothing; catch x; x; end
-    @test ew isa W.RejectionError && ew.rejection isa W.Internal
-    # a single closure target: Julia resolves every closure call, so none is made
-    local esc = try; D.SingleClosureTarget__(D.direct_call_target(t, mi), D.param_info_for_direct_call(t, mi)); nothing; catch x; x; end
-    @test esc isa W.RejectionError && esc.rejection isa W.Internal          # no Julia call makes one
-    # deferred loading is out of scope, and a Julia method declares no pragmas: located rejections
-    local el = try; D.encode_load_list(t, D.ModuleMetadata[]); nothing; catch x; x; end
-    @test el isa W.RejectionError && el.rejection isa W.Internal && occursin("deferred loading", el.rejection.site)
-    # TFA's inferred-type readers: Julia's inference typed every value, so none is read, located
-    local et = try; D._inferred_type_of_return_value(t, mi); nothing; catch x; x; end
-    @test et isa W.RejectionError && et.rejection isa W.Internal
+    # Julia makes no closure object, its importers' abstract base makes no value, Julia resolves every
+    # closure call and deferred loading is out of scope: none of these can be called with a translator's
+    # values (each takes a type of no value, test/src/translator_no_counterpart.jl)
+    @test !hasmethod(D.get_tear_off_closure, Tuple{D.Translator,Core.MethodInstance,W.WasmBuilder.ModuleBuilder})
+    @test !hasmethod(D._WasmImporter, Tuple{D.Translator,String})
+    @test !hasmethod(D.SingleClosureTarget__, Tuple{typeof(D.direct_call_target(t, mi)),typeof(D.param_info_for_direct_call(t, mi))})
+    @test !hasmethod(D.encode_load_list, Tuple{D.Translator,Vector{D.ModuleMetadata}})
+    # TFA's inferred return type is Julia's inference's
+    @test D._inferred_type_of_return_value(t, mi) === D.type_of_return_value(t, mi)
     # a member's return type is its body's, looked up by nir_body_of: a member with none rejects, located
     @test D.type_of_return_value(t, mi) === Union{ModuleCases.Circle, ModuleCases.Square}
     local other = Core.Compiler.specialize_method(Base._which(Base.signature_type(sin, (Float64,))))
@@ -614,11 +604,11 @@ end
     @test D.make_array(t, ab, a, 3, (et, i) -> (@assert et == IR.NumType_i64; B.i64_const(ab, i))) == IR.RefType_def(a; nullable = false)
     @test [typeof(x) for x in ab._instructions] == [IR.I64Const, IR.I64Const, IR.I64Const, IR.ArrayNewFixed]
     B.var"end"(ab)
-    # definitions Julia never reaches reject, Internal, naming Julia's replacement: dart:ffi's memory,
-    # a pragma'd memory, the loading map's lazy getters
-    local internal(f) = (e = try; f(); nothing; catch x; x; end; e isa W.RejectionError && e.rejection isa W.Internal)
-    @test internal(() -> D.ffi_memory(t, m)) && internal(() -> D.find_memory(t, t.component.entry, m))
-    @test internal(() -> D._replace_body(t, D.get_dummy_function(D.get_dummy_values_collector_for_module(t, m), B.define_function(m.types[], IR.ValueType[], IR.ValueType[]))))
+    # dart:ffi's memory, a pragma'd memory and the loading map's lazy getters take a type of no value
+    # (test/src/translator_no_counterpart.jl): no call with a module or a function can be written
+    @test !hasmethod(D.ffi_memory, Tuple{D.Translator,W.WasmBuilder.ModuleBuilder})
+    @test !hasmethod(D.find_memory, Tuple{D.Translator,Core.MethodInstance,W.WasmBuilder.ModuleBuilder})
+    @test !hasmethod(D._replace_body, Tuple{D.Translator,W.WasmBuilder.FunctionBuilder})
     # Julia has no WasmTable class, so no field is a table
     @test D.get_table(t, m, W.class_instance_fields(ModuleCases.Square, "t")[1]) === nothing
 end
@@ -672,10 +662,10 @@ end
     # the per-module and per-member helpers, each made once: dynamic dispatchers, the exception tag, a
     # member's closures, a function's reference global
     @test D.get_dynamic_dispatchers_for_module(t, m) === D.get_dynamic_dispatchers_for_module(t, m)
-    # a partial instantiation: no Julia program makes one, Internal; a module's polymorphic dispatchers,
-    # made once (test/src/dispatch_table.jl generates one)
-    local internal(f) = (e = try; f(); nothing; catch x; x; end; e isa W.RejectionError && e.rejection isa W.Internal)
-    @test D.get_polymorphic_dispatchers_for_module(t, m) === D.get_polymorphic_dispatchers_for_module(t, m) && internal(() -> D.get_partial_instantiator_for_module(t, m))
+    # a partial instantiation: no Julia program makes one, so no instantiator can be asked for; a module's
+    # polymorphic dispatchers, made once (test/src/dispatch_table.jl generates one)
+    @test D.get_polymorphic_dispatchers_for_module(t, m) === D.get_polymorphic_dispatchers_for_module(t, m) &&
+          !hasmethod(D.get_partial_instantiator_for_module, Tuple{D.Translator,W.WasmBuilder.ModuleBuilder})
     # the exception tag carries the stack trace, whose class outside standalone mode is not ported
     local et = try; D.get_dart_exception_tag(t, m); nothing; catch x; x; end
     @test et isa W.RejectionError && et.rejection isa W.Unported && et.rejection.anchor == "sdk/lib/_internal/wasm/js_common/js_helper.dart:830 JavaScriptStack"
@@ -685,10 +675,10 @@ end
     local g = D.make_function_ref(t, f)
     @test g === D.make_function_ref(t, f) && g.type == IR.GlobalType(IR.RefType_def(f.type; nullable = false); mutable = false)
     # a JS string's imported global: a String constant is its bytes in both builds (visitStringConstant)
-    # and deferred loading's names are out of scope, so nothing asks for one; reaching it is
-    # WasmTarget's defect, Internal, and no string is internalized
-    local ej = try; D.get_internalized_string_global(t, m, "hi"); nothing; catch x; x; end
-    @test ej isa W.RejectionError && ej.rejection isa W.Internal && occursin("visitStringConstant", ej.rejection.site)
+    # and deferred loading's names are out of scope, so nothing asks for one: it takes an
+    # InternalizedJSString, which has no value, and no string is internalized
+    @test !hasmethod(D.get_internalized_string_global, Tuple{D.Translator,W.WasmBuilder.ModuleBuilder,String})
+    @test occursin("visitStringConstant", only(r.second[2] for r in WasmTarget.TRANSLATOR_NO_COUNTERPART if r.first[2] == "InternalizedJSString"))
     @test isempty(t.internalized_strings_for_js_runtime) && isempty(t._internalized_string_globals)
     # a record's class is its own tuple type's, a class of the closed world; one the world lacks rejects
     local er = try; D.get_record_class_info(t, Tuple{Int8,Int8}); nothing; catch x; x; end
@@ -729,11 +719,10 @@ end
     push!(t.members_being_generated, h)
     @test !D.supports_inlining(t, h)
     @test !D.synthesize_null_return_value(t, t.component.entry) && !D.synthesize_no_return(t, t.component.entry)
-    # dart's node count is Julia's inliner's decision: the counter is never made, located
-    local en = try; D.NodeCounter(t); nothing; catch x; x; end
-    @test en isa WasmTarget.RejectionError && en.rejection isa WasmTarget.Internal && occursin("ssa_inlining_pass", en.rejection.site)
-    local ec = try; D._should_inline_constructor_call(t, h, sig, h); nothing; catch x; x; end
-    @test ec isa WasmTarget.RejectionError && ec.rejection isa WasmTarget.Internal && occursin("ssa_inlining_pass", ec.rejection.site)
+    # dart's node count is Julia's inliner's decision: no counter can be made, and no constructor part is
+    # weighed (test/src/translator_no_counterpart.jl)
+    @test !hasmethod(D.NodeCounter, Tuple{D.Translator}) && !hasmethod(D._should_inline_constructor_call, Tuple{D.Translator,typeof(h),typeof(sig),typeof(h)})
+    @test occursin("ssa_inlining_pass", only(r.second[2] for r in WasmTarget.TRANSLATOR_NO_COUNTERPART if r.first[2] == "NodeCounter"))
 end
 
 module ClosureThisCases
