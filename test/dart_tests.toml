@@ -7920,10 +7920,110 @@ kind = "behavior"
 what = "typedef equality and type checks of function types"
 cases = []
 
-["tests/language/type_object/"]
+["tests/language/type_object/constant_type_literal_runtime_test.dart"]
+kind = "not_portable"
+what = "a generic class's method declares a const empty list and main calls it"
+reason = "main calls a method whose only statement is a const declaration and asserts nothing"
+
+["tests/language/type_object/constant_type_literal_test.dart"]
+kind = "not_portable"
+what = "a const list of a type parameter in a generic class's method"
+reason = "static error test: the const list naming the type parameter is a compile-time error, and nothing is checked"
+
+["tests/language/type_object/explicit_instantiated_type_literal_error_test.dart"]
+kind = "not_portable"
+what = "instantiated type literals in invalid positions"
+reason = "static error test: every expectation is a compile-time error"
+
+["tests/language/type_object/explicit_instantiated_type_literal_test.dart"]
 kind = "behavior"
-what = "type literals and Type objects (Julia's typeof and DataType values)"
-cases = []
+what = "an instantiated type literal is one object, its bound's instantiation one too, and a type argument read back through a generic function is it; its expectStaticType checks are compile-time and not ported"
+cases = ["dart_type_object/explicit_instantiated_type_literal"]
+
+["tests/language/type_object/first_class_types_constants_test.dart"]
+kind = "behavior"
+what = "a type literal, a struct holding it and one holding another: identical where dart's are, and not equal across them"
+cases = ["dart_type_object/first_class_types_constants"]
+
+["tests/language/type_object/first_class_types_lib1.dart"]
+kind = "helper"
+of = ["tests/language/type_object/first_class_types_libraries_test.dart"]
+what = "a library declaring a class A"
+
+["tests/language/type_object/first_class_types_lib2.dart"]
+kind = "helper"
+of = ["tests/language/type_object/first_class_types_libraries_test.dart"]
+what = "a second library declaring its own class A"
+
+["tests/language/type_object/first_class_types_libraries_test.dart"]
+kind = "not_portable"
+what = "two libraries' classes of one name are distinct types, and so are a generic's instantiations with them"
+reason = "a corpus unit defines no module (test/corpus_loader.jl refuses `module`), so two same-named types of two libraries have no unit form"
+
+["tests/language/type_object/first_class_types_literals_runtime_1_test.dart"]
+kind = "behavior"
+what = "type literals compared, a literal's type a kind, a value's type its class, a kind's type its own, a class literal equal to its instance's type; the printed name's case is outside the strict subset (show of a Type is a call Julia's verifier leaves unresolved)"
+cases = ["dart_type_object/first_class_types_literals", "dart_type_object/first_class_types_literals_printed"]
+
+["tests/language/type_object/first_class_types_literals_runtime_2_test.dart"]
+kind = "behavior"
+what = "type literals compared, a literal's type a kind, a value's type its class, a kind's type its own, a class literal equal to its instance's type; the printed name's case is outside the strict subset (show of a Type is a call Julia's verifier leaves unresolved)"
+cases = ["dart_type_object/first_class_types_literals", "dart_type_object/first_class_types_literals_printed"]
+
+["tests/language/type_object/first_class_types_literals_runtime_test.dart"]
+kind = "behavior"
+what = "type literals compared, a literal's type a kind, a value's type its class, a kind's type its own; the printed name's case is outside the strict subset (show of a Type is a call Julia's verifier leaves unresolved)"
+cases = ["dart_type_object/first_class_types_literals", "dart_type_object/first_class_types_literals_printed"]
+
+["tests/language/type_object/first_class_types_literals_test.dart"]
+kind = "behavior"
+what = "the runtime checks of type literals compared and of values' types; its compile-time error sections are not ported, and the printed name's case is outside the strict subset (show of a Type is a call Julia's verifier leaves unresolved)"
+cases = ["dart_type_object/first_class_types_literals", "dart_type_object/first_class_types_literals_printed"]
+
+["tests/language/type_object/first_class_types_test.dart"]
+kind = "behavior"
+what = "two instances of one generic instantiation share a runtime type and of two do not; literals of one primitive share it; untyped list and map literals' types; typed lists of two element types differ; the untyped map literal's case is outside the strict subset (Dict{Any,Any}'s Any-keyed hashing is a call Julia's verifier leaves unresolved)"
+cases = ["dart_type_object/first_class_types", "dart_type_object/first_class_types_untyped_map"]
+
+["tests/language/type_object/futureor_tostring_test.dart"]
+kind = "not_portable"
+what = "FutureOr types' runtime types and their printed forms"
+reason = "every check is about FutureOr, dart's async union, with no Julia counterpart"
+
+["tests/language/type_object/literal_canonicalization_test.dart"]
+kind = "behavior"
+what = "a class literal and a generic class's literal are each one object, and a type argument read back is too; its typedef literals have no Julia counterpart and are not ported"
+cases = ["dart_type_object/literal_canonicalization"]
+
+["tests/language/type_object/literal_prefix_call_test.dart"]
+kind = "not_portable"
+what = "a core class constructed through an import prefix"
+reason = "main constructs a Map through a prefix and asserts nothing"
+
+["tests/language/type_object/literal_type_literal_test.dart"]
+kind = "not_portable"
+what = "type literals of every kind, their static members and their printed names"
+reason = "its checks are dart's printed names of type literals (generic function types, typedefs, prefixes) and dart's static member access on a type literal"
+
+["tests/language/type_object/reify_type_variable_test.dart"]
+kind = "behavior"
+what = "a generic instance's type argument, read back, is the type it was made with; a raw class's instance type is not ported (a Julia parametric type names its parameter)"
+cases = ["dart_type_object/reify_type_variable"]
+
+["tests/language/type_object/runtime_type_function_helper.dart"]
+kind = "helper"
+of = ["tests/language/type_object/runtime_type_function_test.dart"]
+what = "expectations on the printed runtime types of functions"
+
+["tests/language/type_object/runtime_type_function_test.dart"]
+kind = "not_portable"
+what = "the runtime types of functions, tear-offs and closures and their printed forms"
+reason = "dart's structural function types; a Julia function's type is its own singleton, with no structural function types"
+
+["tests/language/type_object/runtime_type_test.dart"]
+kind = "behavior"
+what = "an instance's runtime type is its class, a function's is no class's, a type value's is a kind shared by every class literal, and null's is Null"
+cases = ["dart_type_object/runtime_type"]
 
 ["tests/language/type_promotion/"]
 kind = "behavior"
@@ -8069,7 +8169,7 @@ what = "checks of a value's dynamic type"
 
 ["tests/language/static_type_helper.dart"]
 kind = "helper"
-of = ["tests/language/anonymous_methods/", "tests/language/async/", "tests/language/async_star/", "tests/language/await/", "tests/language/call/implicit_tearoff_assignment_test.dart", "tests/language/call/implicit_tearoff_error_test.dart", "tests/language/call/implicit_tearoff_exceptions_test.dart", "tests/language/call/implicit_tearoff_local_assignment_test.dart", "tests/language/call/implicit_tearoff_test.dart", "tests/language/call/implicit_tearoff_type_variable_error_test.dart", "tests/language/call/implicit_tearoff_type_variable_test.dart", "tests/language/closure/parameter_default_type_inference_test.dart", "tests/language/constructor/tear_off_test.dart", "tests/language/extension_methods/", "tests/language/extension_type/", "tests/language/generic/generic_function_type_argument_test.dart", "tests/language/generic_methods/", "tests/language/if_null/if_null_with_dynamic_context_test.dart", "tests/language/inference/", "tests/language/inference_update_1/", "tests/language/inference_update_2/", "tests/language/inference_update_3/", "tests/language/inference_update_4/", "tests/language/inference_using_bounds/", "tests/language/least_upper_bound/", "tests/language/mixin/", "tests/language/nnbd/flow_analysis/boolean_parameter_test.dart", "tests/language/nnbd/flow_analysis/demotion_and_type_of_interest_promotion_test.dart", "tests/language/nnbd/flow_analysis/expr_property_not_promoted_test.dart", "tests/language/nnbd/flow_analysis/identical_test.dart", "tests/language/nnbd/flow_analysis/local_boolean_compound_assignment_test.dart", "tests/language/nnbd/flow_analysis/local_boolean_defeated_by_assignment_test.dart", "tests/language/nnbd/flow_analysis/local_boolean_defeated_by_capture_test.dart", "tests/language/nnbd/flow_analysis/local_boolean_does_not_detect_aliases_test.dart", "tests/language/nnbd/flow_analysis/local_boolean_expression_types_test.dart", "tests/language/nnbd/flow_analysis/local_boolean_implicitly_typed_new_test.dart", "tests/language/nnbd/flow_analysis/local_boolean_implicitly_typed_test.dart", "tests/language/nnbd/flow_analysis/local_boolean_join_equivalent_test.dart", "tests/language/nnbd/flow_analysis/local_boolean_logical_op_test.dart", "tests/language/nnbd/flow_analysis/local_boolean_null_test.dart", "tests/language/nnbd/flow_analysis/local_boolean_promoted_on_assignment_test.dart", "tests/language/nnbd/flow_analysis/local_boolean_promoted_test.dart", "tests/language/nnbd/flow_analysis/local_boolean_test.dart", "tests/language/nnbd/flow_analysis/local_boolean_try_finally_test.dart", "tests/language/nnbd/flow_analysis/local_boolean_undefeated_by_assignment_test.dart", "tests/language/nnbd/flow_analysis/null_shorting_in_cascade_test.dart", "tests/language/nnbd/flow_analysis/null_shorting_in_conditional_test.dart", "tests/language/nnbd/flow_analysis/postfix_increment_decrement_test.dart", "tests/language/nnbd/flow_analysis/this_not_promoted_test.dart", "tests/language/nnbd/flow_analysis/this_property_not_promoted_test.dart", "tests/language/nnbd/flow_analysis/unreachable_via_expr_property_test.dart", "tests/language/nnbd/flow_analysis/unreachable_via_never_test.dart", "tests/language/nnbd/flow_analysis/unreachable_via_this_property_test.dart", "tests/language/nnbd/flow_analysis/unreachable_via_this_test.dart", "tests/language/nnbd/flow_analysis/unreachable_via_variable_property_test.dart", "tests/language/nnbd/flow_analysis/variable_property_not_promoted_test.dart", "tests/language/nnbd/inference/late_variable_type_for_promotion_test.dart", "tests/language/nnbd/inference/variable_initialization_promotion_test.dart", "tests/language/nonfunction_type_aliases/", "tests/language/null_aware/null_shortening_invocation_test.dart", "tests/language/null_aware/null_shortening_test.dart", "tests/language/null_aware/null_shorting_getter_invocation_test.dart", "tests/language/null_aware_elements/", "tests/language/operator/number_operator_context_test.dart", "tests/language/operator/number_operator_error_test.dart", "tests/language/operator/number_operator_typing_test.dart", "tests/language/patterns/empty_switch_expression_test.dart", "tests/language/patterns/flow_analysis/boolean_condition_test.dart", "tests/language/patterns/flow_analysis/cast_pattern_error_test.dart", "tests/language/patterns/flow_analysis/constant_pattern_error_test.dart", "tests/language/patterns/flow_analysis/for_in_collection_element_error_test.dart", "tests/language/patterns/flow_analysis/for_in_statement_error_test.dart", "tests/language/patterns/flow_analysis/if_case_element_error_test.dart", "tests/language/patterns/flow_analysis/if_case_statement_error_test.dart", "tests/language/patterns/flow_analysis/list_pattern_error_test.dart", "tests/language/patterns/flow_analysis/list_pattern_with_nullable_list_scrutinee_test.dart", "tests/language/patterns/flow_analysis/logical_and_pattern_error_test.dart", "tests/language/patterns/flow_analysis/logical_or_pattern_error_test.dart", "tests/language/patterns/flow_analysis/map_pattern_error_test.dart", "tests/language/patterns/flow_analysis/null_assert_pattern_error_test.dart", "tests/language/patterns/flow_analysis/null_check_in_guard_test.dart", "tests/language/patterns/flow_analysis/null_check_pattern_error_test.dart", "tests/language/patterns/flow_analysis/object_pattern_error_test.dart", "tests/language/patterns/flow_analysis/pattern_assignment_error_test.dart", "tests/language/patterns/flow_analysis/pattern_inside_guard_error_test.dart", "tests/language/patterns/flow_analysis/pattern_variable_declaration_error_test.dart", "tests/language/patterns/flow_analysis/record_pattern_error_test.dart", "tests/language/patterns/flow_analysis/relational_pattern_error_test.dart", "tests/language/patterns/flow_analysis/split_point_test.dart", "tests/language/patterns/flow_analysis/switch_expression_error_test.dart", "tests/language/patterns/flow_analysis/switch_statement_error_test.dart", "tests/language/patterns/flow_analysis/variable_pattern_error_test.dart", "tests/language/patterns/flow_analysis/wildcard_pattern_error_test.dart", "tests/language/patterns/issue52409_test.dart", "tests/language/patterns/object_pattern_inference_test.dart", "tests/language/patterns/schema_test.dart", "tests/language/patterns/switch_trivial_exhaustiveness_error_test.dart", "tests/language/patterns/type_question_before_when_test.dart", "tests/language/primary_constructors/", "tests/language/private_named_parameters/", "tests/language/records/", "tests/language/regress/", "tests/language/sound_flow_analysis/", "tests/language/spread_collections/", "tests/language/switch/case_null_legacy_flow_analysis_test.dart", "tests/language/sync_star/", "tests/language/this_promotion/", "tests/language/type_object/", "tests/language/type_promotion/", "tests/language/typedef/"]
+of = ["tests/language/anonymous_methods/", "tests/language/async/", "tests/language/async_star/", "tests/language/await/", "tests/language/call/implicit_tearoff_assignment_test.dart", "tests/language/call/implicit_tearoff_error_test.dart", "tests/language/call/implicit_tearoff_exceptions_test.dart", "tests/language/call/implicit_tearoff_local_assignment_test.dart", "tests/language/call/implicit_tearoff_test.dart", "tests/language/call/implicit_tearoff_type_variable_error_test.dart", "tests/language/call/implicit_tearoff_type_variable_test.dart", "tests/language/closure/parameter_default_type_inference_test.dart", "tests/language/constructor/tear_off_test.dart", "tests/language/extension_methods/", "tests/language/extension_type/", "tests/language/generic/generic_function_type_argument_test.dart", "tests/language/generic_methods/", "tests/language/if_null/if_null_with_dynamic_context_test.dart", "tests/language/inference/", "tests/language/inference_update_1/", "tests/language/inference_update_2/", "tests/language/inference_update_3/", "tests/language/inference_update_4/", "tests/language/inference_using_bounds/", "tests/language/least_upper_bound/", "tests/language/mixin/", "tests/language/nnbd/flow_analysis/boolean_parameter_test.dart", "tests/language/nnbd/flow_analysis/demotion_and_type_of_interest_promotion_test.dart", "tests/language/nnbd/flow_analysis/expr_property_not_promoted_test.dart", "tests/language/nnbd/flow_analysis/identical_test.dart", "tests/language/nnbd/flow_analysis/local_boolean_compound_assignment_test.dart", "tests/language/nnbd/flow_analysis/local_boolean_defeated_by_assignment_test.dart", "tests/language/nnbd/flow_analysis/local_boolean_defeated_by_capture_test.dart", "tests/language/nnbd/flow_analysis/local_boolean_does_not_detect_aliases_test.dart", "tests/language/nnbd/flow_analysis/local_boolean_expression_types_test.dart", "tests/language/nnbd/flow_analysis/local_boolean_implicitly_typed_new_test.dart", "tests/language/nnbd/flow_analysis/local_boolean_implicitly_typed_test.dart", "tests/language/nnbd/flow_analysis/local_boolean_join_equivalent_test.dart", "tests/language/nnbd/flow_analysis/local_boolean_logical_op_test.dart", "tests/language/nnbd/flow_analysis/local_boolean_null_test.dart", "tests/language/nnbd/flow_analysis/local_boolean_promoted_on_assignment_test.dart", "tests/language/nnbd/flow_analysis/local_boolean_promoted_test.dart", "tests/language/nnbd/flow_analysis/local_boolean_test.dart", "tests/language/nnbd/flow_analysis/local_boolean_try_finally_test.dart", "tests/language/nnbd/flow_analysis/local_boolean_undefeated_by_assignment_test.dart", "tests/language/nnbd/flow_analysis/null_shorting_in_cascade_test.dart", "tests/language/nnbd/flow_analysis/null_shorting_in_conditional_test.dart", "tests/language/nnbd/flow_analysis/postfix_increment_decrement_test.dart", "tests/language/nnbd/flow_analysis/this_not_promoted_test.dart", "tests/language/nnbd/flow_analysis/this_property_not_promoted_test.dart", "tests/language/nnbd/flow_analysis/unreachable_via_expr_property_test.dart", "tests/language/nnbd/flow_analysis/unreachable_via_never_test.dart", "tests/language/nnbd/flow_analysis/unreachable_via_this_property_test.dart", "tests/language/nnbd/flow_analysis/unreachable_via_this_test.dart", "tests/language/nnbd/flow_analysis/unreachable_via_variable_property_test.dart", "tests/language/nnbd/flow_analysis/variable_property_not_promoted_test.dart", "tests/language/nnbd/inference/late_variable_type_for_promotion_test.dart", "tests/language/nnbd/inference/variable_initialization_promotion_test.dart", "tests/language/nonfunction_type_aliases/", "tests/language/null_aware/null_shortening_invocation_test.dart", "tests/language/null_aware/null_shortening_test.dart", "tests/language/null_aware/null_shorting_getter_invocation_test.dart", "tests/language/null_aware_elements/", "tests/language/operator/number_operator_context_test.dart", "tests/language/operator/number_operator_error_test.dart", "tests/language/operator/number_operator_typing_test.dart", "tests/language/patterns/empty_switch_expression_test.dart", "tests/language/patterns/flow_analysis/boolean_condition_test.dart", "tests/language/patterns/flow_analysis/cast_pattern_error_test.dart", "tests/language/patterns/flow_analysis/constant_pattern_error_test.dart", "tests/language/patterns/flow_analysis/for_in_collection_element_error_test.dart", "tests/language/patterns/flow_analysis/for_in_statement_error_test.dart", "tests/language/patterns/flow_analysis/if_case_element_error_test.dart", "tests/language/patterns/flow_analysis/if_case_statement_error_test.dart", "tests/language/patterns/flow_analysis/list_pattern_error_test.dart", "tests/language/patterns/flow_analysis/list_pattern_with_nullable_list_scrutinee_test.dart", "tests/language/patterns/flow_analysis/logical_and_pattern_error_test.dart", "tests/language/patterns/flow_analysis/logical_or_pattern_error_test.dart", "tests/language/patterns/flow_analysis/map_pattern_error_test.dart", "tests/language/patterns/flow_analysis/null_assert_pattern_error_test.dart", "tests/language/patterns/flow_analysis/null_check_in_guard_test.dart", "tests/language/patterns/flow_analysis/null_check_pattern_error_test.dart", "tests/language/patterns/flow_analysis/object_pattern_error_test.dart", "tests/language/patterns/flow_analysis/pattern_assignment_error_test.dart", "tests/language/patterns/flow_analysis/pattern_inside_guard_error_test.dart", "tests/language/patterns/flow_analysis/pattern_variable_declaration_error_test.dart", "tests/language/patterns/flow_analysis/record_pattern_error_test.dart", "tests/language/patterns/flow_analysis/relational_pattern_error_test.dart", "tests/language/patterns/flow_analysis/split_point_test.dart", "tests/language/patterns/flow_analysis/switch_expression_error_test.dart", "tests/language/patterns/flow_analysis/switch_statement_error_test.dart", "tests/language/patterns/flow_analysis/variable_pattern_error_test.dart", "tests/language/patterns/flow_analysis/wildcard_pattern_error_test.dart", "tests/language/patterns/issue52409_test.dart", "tests/language/patterns/object_pattern_inference_test.dart", "tests/language/patterns/schema_test.dart", "tests/language/patterns/switch_trivial_exhaustiveness_error_test.dart", "tests/language/patterns/type_question_before_when_test.dart", "tests/language/primary_constructors/", "tests/language/private_named_parameters/", "tests/language/records/", "tests/language/regress/", "tests/language/sound_flow_analysis/", "tests/language/spread_collections/", "tests/language/switch/case_null_legacy_flow_analysis_test.dart", "tests/language/sync_star/", "tests/language/this_promotion/", "tests/language/type_object/explicit_instantiated_type_literal_test.dart", "tests/language/type_promotion/", "tests/language/typedef/"]
 what = "checks of an expression's static type"
 
 ["tests/language/syntax_helper.dart"]
