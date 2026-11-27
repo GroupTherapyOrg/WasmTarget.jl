@@ -3678,7 +3678,7 @@ const BOUNDED_BREAKS = (
      "        if o in GAPS and b[1] not in GAPS and not gap_admitted(l, o, w):", "        if o in GAPS and b[1] not in GAPS:", 36),
     ("an admission kept after the judge reads its case", "dev/climb/measure.py", "        elif a.get(\"seen\"):\n", "        elif False:\n", 36),
     ("an admission ended before its port lands", "dev/climb/measure.py", "        elif a.get(\"seen\"):\n", "        elif True:\n", 36),
-    ("a gap past LEAVES_MAX read as no kind", "dev/climb/measure.py", "|(no reader of more than LEAVES_MAX)", "", 36),
+    ("a gap past the reader's Int64 index read as no kind", "dev/climb/measure.py", "|(reader index, an Int64, cannot address)", "", 36),
     # a judged D14 red: the commit's own files dropped, else its own wait behind the others (2026-11-14 23:02:50Z)
     ("a waiting item tried before the items behind it", "dev/climb/lander.py",
      "        if item.get(\"not_before\", 0) > time.time():", "        if False:", 37),

@@ -2019,15 +2019,21 @@ finally:
 try:
     J36 = ("a" * 40, "j36")
     R36 = lambda l, o, w="": M.Row((l, o, 1.0, w), J36)
-    W36 = ("(its 1723 leaves of Bool) the judge builds no reader of more than LEAVES_MAX = 1000 leaves, and this case's "
-           "answer has more")
+    # test/verdict.jl's bind: a leaf group whose run-time indices' ranges multiply past the wire's Int64 index
+    W36 = ("the judge's reader index, an Int64, cannot address the 1723 leaves of Vector{Bool}: their run-time indices' "
+           "ranges multiply past typemax(Int64)")
+    # the judge's LEAVES_MAX bound and its judge-gap were deleted with it (bdec72a5): its text names no kind now
+    OLD36 = ("(its 1723 leaves of Bool) the judge builds no reader of more than LEAVES_MAX = 1000 leaves, and this case's "
+             "answer has more")
     before36 = {l: R36(l, "unported", "unported at x") for l in ("g/a", "g/b", "g/c")}
     after36 = {"g/a": R36("g/a", "judge-gap", W36), "g/c": R36("g/c", "outside"),
                "g/b": R36("g/b", "judge-gap", "the judge's wire has no leaf kind for Foo (a new leaf kind is the judge's edit)")}
     h36 = {"key": "k36", "cases": ["x/y"]}
     kind36 = M.gap_kind("judge-gap", W36)
-    if kind36 != "judge-gap: no reader of more than LEAVES_MAX":
-        fault(f"the kind of a gap past LEAVES_MAX reads {kind36!r}, not 'judge-gap: no reader of more than LEAVES_MAX'")
+    if kind36 != "judge-gap: reader index, an Int64, cannot address":
+        fault(f"the kind of a gap past the reader's Int64 index reads {kind36!r}, not 'judge-gap: reader index, an Int64, cannot address'")
+    if M.gap_kind("judge-gap", OLD36) != "judge-gap: unnamed":
+        fault(f"the deleted LEAVES_MAX gap's text reads the kind {M.gap_kind('judge-gap', OLD36)!r}, not 'judge-gap: unnamed'")
     p36 = M.regressions(h36, set(before36), before36, after36)
     if len(p36) != 3 or any(sum(f" {l} " in p_ + " " or f" {l}:" in p_ for p_ in p36) != 1 for l in ("g/a", "g/b", "g/c")) \
             or not any(f"climb.py admit-gap g/a '{kind36}'" in p_ for p_ in p36):
@@ -2037,7 +2043,7 @@ try:
             M.admit_gap("g/a", *bad36); fault(f"admit-gap took {bad36} (a malformed kind or an empty reason)")
         except core.ClimbError:
             pass
-    M.admit_gap("g/a", kind36, "a correct port of LLVM's expandSADDSUBO; the judge's leaf bound is the lead's to raise")
+    M.admit_gap("g/a", kind36, "a correct port of LLVM's expandSADDSUBO; the judge's index is the lead's to widen")
     M.admit_gap("g/c", "outside", "ruled outside the subset")
     p36b = M.regressions(h36, set(before36), before36, after36)
     if len(p36b) != 1 or "g/b" not in p36b[0]:

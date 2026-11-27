@@ -794,7 +794,7 @@ def run_files_are_origins(sha):
     at = lambda c: [git("rev-parse", f"{c}:{p}", check=False).strip() for p in paths]
     return at(sha) == at(f"origin/{MARCH}")
 
-JUDGE_GAP_KIND_RE = re.compile(r"no leaf kind for (?:the argument type )?([^(;]+?) \(|(at most 3 arguments)|(no reader of more than LEAVES_MAX)")
+JUDGE_GAP_KIND_RE = re.compile(r"no leaf kind for (?:the argument type )?([^(;]+?) \(|(at most 3 arguments)|(reader index, an Int64, cannot address)")
 RUNNER_GAP_KIND_RE = re.compile(r"(no entry|the runner passes no argument[^;(]*|the runner reads no result of [^;(]*|the module imports [^,;]+)")
 
 GAPS = ("judge-gap", "runner-gap")   # the outcomes that are the judge's to read (spec v17 Y2, v18 P2)
