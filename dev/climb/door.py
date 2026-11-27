@@ -1824,11 +1824,17 @@ def landing(tree, check=True):
     common = git_("rev-parse", "--path-format=absolute", "--git-common-dir", cwd=tree)
     sha = git_("rev-parse", "HEAD", cwd=tree)
     files = {n: open(os.path.join(tree, n)).read() for n in ("Manifest.toml", "LocalPreferences.toml") if os.path.isfile(os.path.join(tree, n))}
+    # the lead's no-counterpart admissions (A92E1, L227's third part): the git-ignored wt-no-counterpart-admit of the
+    # common dir dev/ship.sh runs in, which the ratchet reads from its own clone's common dir; the job re-clones
+    # ($HOME/c) every time, so the file is given here and copied into the clone's .git after it is made, never written
+    # by a build user (2026-11-26: B's A108E3 dropped L227 twice, its admission in the main common dir unread)
+    adm = os.path.join(common, "wt-no-counterpart-admit")
+    admit = {"wt-no-counterpart-admit": open(adm).read()} if check and os.path.isfile(adm) else {}
     sp, cp = os.environ.get(SET_ENV, ""), os.environ.get(COSTS_ENV, "")
     if check and (not sp or not os.path.isfile(sp)):
         raise DoorError(f"a landing's check runs the test set its lander chose, and {SET_ENV} names none ({sp!r})")
     given = {"src-set.txt": open(sp).read(), "src-costs.tsv": open(cp).read() if cp and os.path.isfile(cp) else ""} if check else {}
-    d = give("land", f"land-{sha[:12]}", {**files, **given})
+    d = give("land", f"land-{sha[:12]}", {**files, **given, **admit})
     repo(d, common, {"check": sha})
     return d, _shared(files, git_("rev-parse", "HEAD^", cwd=tree))
 
@@ -1897,6 +1903,7 @@ def land_job(tree, script, log, out_files=(), wall=DEFAULTS["ship_kill_s"], back
         h = home("land")
         p = popen("land", ["/bin/sh", "-c", 'rm -rf "$HOME/c" && mkdir -p "$WT_DEPOT_DIR" && git clone -q -b check "$1/repo.git" "$HOME/c" && '
                            'for f in Manifest.toml LocalPreferences.toml; do [ ! -f "$1/$f" ] || cp "$1/$f" "$HOME/c/"; done && '
+                           '{ [ ! -f "$1/wt-no-counterpart-admit" ] || cp "$1/wt-no-counterpart-admit" "$HOME/c/.git/"; } && '
                            'cd "$HOME/c" && ' + script,
                            "sh", d], profile=profile(f"{d}/check.sb", [h], kind="check"), background=background,
                   stdout=logf, stderr=subprocess.STDOUT,
