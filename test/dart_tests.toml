@@ -6485,10 +6485,455 @@ kind = "behavior"
 what = "noSuchMethod"
 cases = []
 
-["tests/language/nonfunction_type_aliases/"]
+["tests/language/nonfunction_type_aliases/aliased_cyclic_superclass_error_test.dart"]
+kind = "not_portable"
+what = "a static error test of a non-function type alias: aliased cyclic superclass error test"
+reason = "static error test: each error is a compile-time diagnostic (an [analyzer] or [cfe] mark), checked by dart before any run"
+
+["tests/language/nonfunction_type_aliases/basic_syntax_test.dart"]
+kind = "not_portable"
+what = "uses of a non-function type alias in every type position: basic syntax test"
+reason = "it asserts nothing at run time: main only declares and uses the alias, and dart checks each use statically"
+
+["tests/language/nonfunction_type_aliases/cyclic_bound_error_test.dart"]
+kind = "not_portable"
+what = "a static error test of a non-function type alias: cyclic bound error test"
+reason = "static error test: each error is a compile-time diagnostic (an [analyzer] or [cfe] mark), checked by dart before any run"
+
+["tests/language/nonfunction_type_aliases/cyclic_bound_unused_error_test.dart"]
+kind = "not_portable"
+what = "a static error test of a non-function type alias: cyclic bound unused error test"
+reason = "static error test: each error is a compile-time diagnostic (an [analyzer] or [cfe] mark), checked by dart before any run"
+
+["tests/language/nonfunction_type_aliases/cyclic_expansion_error_test.dart"]
+kind = "not_portable"
+what = "a static error test of a non-function type alias: cyclic expansion error test"
+reason = "static error test: each error is a compile-time diagnostic (an [analyzer] or [cfe] mark), checked by dart before any run"
+
+["tests/language/nonfunction_type_aliases/generic_aliased_supertype_test.dart"]
 kind = "behavior"
-what = "typedefs of non-function types"
-cases = []
+what = "a class whose supertype is a chain of generic aliases is a subtype of the expanded type (the unused parameter of A2 Julia drops)"
+cases = ["dart_nonfunction_type_aliases/generic_aliased_supertype"]
+
+["tests/language/nonfunction_type_aliases/generic_usage_class_error_test.dart"]
+kind = "not_portable"
+what = "a static error test of a non-function type alias: generic usage class error test"
+reason = "static error test: each error is a compile-time diagnostic (an [analyzer] or [cfe] mark), checked by dart before any run"
+
+["tests/language/nonfunction_type_aliases/generic_usage_class_test.dart"]
+kind = "not_portable"
+what = "uses of a non-function type alias in every type position: generic usage class test"
+reason = "it asserts nothing at run time: main only declares and uses the alias, and dart checks each use statically"
+
+["tests/language/nonfunction_type_aliases/generic_usage_dynamic_error_test.dart"]
+kind = "not_portable"
+what = "a static error test of a non-function type alias: generic usage dynamic error test"
+reason = "static error test: each error is a compile-time diagnostic (an [analyzer] or [cfe] mark), checked by dart before any run"
+
+["tests/language/nonfunction_type_aliases/generic_usage_dynamic_test.dart"]
+kind = "not_portable"
+what = "uses of a non-function type alias in every type position: generic usage dynamic test"
+reason = "it asserts nothing at run time: main only declares and uses the alias, and dart checks each use statically"
+
+["tests/language/nonfunction_type_aliases/generic_usage_function_error_test.dart"]
+kind = "not_portable"
+what = "a static error test of a non-function type alias: generic usage function error test"
+reason = "static error test: each error is a compile-time diagnostic (an [analyzer] or [cfe] mark), checked by dart before any run"
+
+["tests/language/nonfunction_type_aliases/generic_usage_function_test.dart"]
+kind = "not_portable"
+what = "uses of a non-function type alias in every type position: generic usage function test"
+reason = "it asserts nothing at run time: main only declares and uses the alias, and dart checks each use statically"
+
+["tests/language/nonfunction_type_aliases/generic_usage_futureor_error_test.dart"]
+kind = "not_portable"
+what = "a static error test of a non-function type alias: generic usage futureor error test"
+reason = "static error test: each error is a compile-time diagnostic (an [analyzer] or [cfe] mark), checked by dart before any run"
+
+["tests/language/nonfunction_type_aliases/generic_usage_futureor_test.dart"]
+kind = "not_portable"
+what = "uses of a non-function type alias in every type position: generic usage futureor test"
+reason = "it asserts nothing at run time: main only declares and uses the alias, and dart checks each use statically"
+
+["tests/language/nonfunction_type_aliases/generic_usage_null_error_test.dart"]
+kind = "not_portable"
+what = "a static error test of a non-function type alias: generic usage null error test"
+reason = "static error test: each error is a compile-time diagnostic (an [analyzer] or [cfe] mark), checked by dart before any run"
+
+["tests/language/nonfunction_type_aliases/generic_usage_null_test.dart"]
+kind = "not_portable"
+what = "uses of a non-function type alias in every type position: generic usage null test"
+reason = "it asserts nothing at run time: main only declares and uses the alias, and dart checks each use statically"
+
+["tests/language/nonfunction_type_aliases/generic_usage_object_error_test.dart"]
+kind = "not_portable"
+what = "a static error test of a non-function type alias: generic usage object error test"
+reason = "static error test: each error is a compile-time diagnostic (an [analyzer] or [cfe] mark), checked by dart before any run"
+
+["tests/language/nonfunction_type_aliases/generic_usage_object_test.dart"]
+kind = "not_portable"
+what = "uses of a non-function type alias in every type position: generic usage object test"
+reason = "it asserts nothing at run time: main only declares and uses the alias, and dart checks each use statically"
+
+["tests/language/nonfunction_type_aliases/generic_usage_type_variable_error_test.dart"]
+kind = "not_portable"
+what = "a static error test of a non-function type alias: generic usage type variable error test"
+reason = "static error test: each error is a compile-time diagnostic (an [analyzer] or [cfe] mark), checked by dart before any run"
+
+["tests/language/nonfunction_type_aliases/generic_usage_type_variable_test.dart"]
+kind = "not_portable"
+what = "uses of a non-function type alias in every type position: generic usage type variable test"
+reason = "it asserts nothing at run time: main only declares and uses the alias, and dart checks each use statically"
+
+["tests/language/nonfunction_type_aliases/generic_usage_void_error_test.dart"]
+kind = "not_portable"
+what = "a static error test of a non-function type alias: generic usage void error test"
+reason = "static error test: each error is a compile-time diagnostic (an [analyzer] or [cfe] mark), checked by dart before any run"
+
+["tests/language/nonfunction_type_aliases/generic_usage_void_test.dart"]
+kind = "not_portable"
+what = "uses of a non-function type alias in every type position: generic usage void test"
+reason = "it asserts nothing at run time: main only declares and uses the alias, and dart checks each use statically"
+
+["tests/language/nonfunction_type_aliases/infer_aliased_factory_invocation_01_test.dart"]
+kind = "behavior"
+what = "case 01: an instance made through a generic alias by a factory constructor checks its type arguments against the types it is given; dart infers the alias arguments from the declared type, Julia names them"
+cases = ["dart_nonfunction_type_aliases/infer_aliased_factory_invocation"]
+
+["tests/language/nonfunction_type_aliases/infer_aliased_factory_invocation_02_test.dart"]
+kind = "behavior"
+what = "case 02: an instance made through a generic alias by a factory constructor checks its type arguments against the types it is given; dart infers the alias arguments from the declared type, Julia names them"
+cases = ["dart_nonfunction_type_aliases/infer_aliased_factory_invocation"]
+
+["tests/language/nonfunction_type_aliases/infer_aliased_factory_invocation_03_test.dart"]
+kind = "behavior"
+what = "case 03: an instance made through a generic alias by a factory constructor checks its type arguments against the types it is given; dart infers the alias arguments from the declared type, Julia names them"
+cases = ["dart_nonfunction_type_aliases/infer_aliased_factory_invocation"]
+
+["tests/language/nonfunction_type_aliases/infer_aliased_factory_invocation_04_test.dart"]
+kind = "behavior"
+what = "case 04: an instance made through a generic alias by a factory constructor checks its type arguments against the types it is given; dart infers the alias arguments from the declared type, Julia names them"
+cases = ["dart_nonfunction_type_aliases/infer_aliased_factory_invocation"]
+
+["tests/language/nonfunction_type_aliases/infer_aliased_factory_invocation_05_test.dart"]
+kind = "behavior"
+what = "case 05: an instance made through a generic alias by a factory constructor checks its type arguments against the types it is given; dart infers the alias arguments from the declared type, Julia names them"
+cases = ["dart_nonfunction_type_aliases/infer_aliased_factory_invocation"]
+
+["tests/language/nonfunction_type_aliases/infer_aliased_factory_invocation_06_test.dart"]
+kind = "behavior"
+what = "case 06: an instance made through a generic alias by a factory constructor checks its type arguments against the types it is given; dart infers the alias arguments from the declared type, Julia names them"
+cases = ["dart_nonfunction_type_aliases/infer_aliased_factory_invocation"]
+
+["tests/language/nonfunction_type_aliases/infer_aliased_factory_invocation_07_test.dart"]
+kind = "behavior"
+what = "case 07: an instance made through a generic alias by a factory constructor checks its type arguments against the types it is given; dart infers the alias arguments from the declared type, Julia names them"
+cases = ["dart_nonfunction_type_aliases/infer_aliased_factory_invocation"]
+
+["tests/language/nonfunction_type_aliases/infer_aliased_factory_invocation_08_test.dart"]
+kind = "behavior"
+what = "case 08: an instance made through a generic alias by a factory constructor checks its type arguments against the types it is given; dart infers the alias arguments from the declared type, Julia names them"
+cases = ["dart_nonfunction_type_aliases/infer_aliased_factory_invocation"]
+
+["tests/language/nonfunction_type_aliases/infer_aliased_factory_invocation_09_test.dart"]
+kind = "behavior"
+what = "case 09: an instance made through a generic alias by a factory constructor checks its type arguments against the types it is given; dart infers the alias arguments from the declared type, Julia names them"
+cases = ["dart_nonfunction_type_aliases/infer_aliased_factory_invocation"]
+
+["tests/language/nonfunction_type_aliases/infer_aliased_factory_invocation_10_test.dart"]
+kind = "behavior"
+what = "case 10: an instance made through a generic alias by a factory constructor checks its type arguments against the types it is given; dart infers the alias arguments from the declared type, Julia names them"
+cases = ["dart_nonfunction_type_aliases/infer_aliased_factory_invocation"]
+
+["tests/language/nonfunction_type_aliases/infer_aliased_factory_invocation_11_test.dart"]
+kind = "behavior"
+what = "case 11: an instance made through a generic alias by a factory constructor checks its type arguments against the types it is given; dart infers the alias arguments from the declared type, Julia names them"
+cases = ["dart_nonfunction_type_aliases/infer_aliased_factory_invocation"]
+
+["tests/language/nonfunction_type_aliases/infer_aliased_factory_invocation_12_test.dart"]
+kind = "behavior"
+what = "case 12: an instance made through a generic alias by a factory constructor checks its type arguments against the types it is given; dart infers the alias arguments from the declared type, Julia names them"
+cases = ["dart_nonfunction_type_aliases/infer_aliased_factory_invocation"]
+
+["tests/language/nonfunction_type_aliases/infer_aliased_instance_creation_01_test.dart"]
+kind = "behavior"
+what = "case 01: an instance made through a generic alias by a constructor checks its type arguments against the types it is given; dart infers the alias arguments from the declared type, Julia names them"
+cases = ["dart_nonfunction_type_aliases/infer_aliased_instance_creation"]
+
+["tests/language/nonfunction_type_aliases/infer_aliased_instance_creation_02_test.dart"]
+kind = "behavior"
+what = "case 02: an instance made through a generic alias by a constructor checks its type arguments against the types it is given; dart infers the alias arguments from the declared type, Julia names them"
+cases = ["dart_nonfunction_type_aliases/infer_aliased_instance_creation"]
+
+["tests/language/nonfunction_type_aliases/infer_aliased_instance_creation_03_test.dart"]
+kind = "behavior"
+what = "case 03: an instance made through a generic alias by a constructor checks its type arguments against the types it is given; dart infers the alias arguments from the declared type, Julia names them"
+cases = ["dart_nonfunction_type_aliases/infer_aliased_instance_creation"]
+
+["tests/language/nonfunction_type_aliases/infer_aliased_instance_creation_04_test.dart"]
+kind = "behavior"
+what = "case 04: an instance made through a generic alias by a constructor checks its type arguments against the types it is given; dart infers the alias arguments from the declared type, Julia names them"
+cases = ["dart_nonfunction_type_aliases/infer_aliased_instance_creation"]
+
+["tests/language/nonfunction_type_aliases/infer_aliased_instance_creation_05_test.dart"]
+kind = "behavior"
+what = "case 05: an instance made through a generic alias by a constructor checks its type arguments against the types it is given; dart infers the alias arguments from the declared type, Julia names them"
+cases = ["dart_nonfunction_type_aliases/infer_aliased_instance_creation"]
+
+["tests/language/nonfunction_type_aliases/infer_aliased_instance_creation_06_test.dart"]
+kind = "behavior"
+what = "case 06: an instance made through a generic alias by a constructor checks its type arguments against the types it is given; dart infers the alias arguments from the declared type, Julia names them"
+cases = ["dart_nonfunction_type_aliases/infer_aliased_instance_creation"]
+
+["tests/language/nonfunction_type_aliases/infer_aliased_instance_creation_07_test.dart"]
+kind = "behavior"
+what = "case 07: an instance made through a generic alias by a constructor checks its type arguments against the types it is given; dart infers the alias arguments from the declared type, Julia names them"
+cases = ["dart_nonfunction_type_aliases/infer_aliased_instance_creation"]
+
+["tests/language/nonfunction_type_aliases/infer_aliased_instance_creation_08_test.dart"]
+kind = "behavior"
+what = "case 08: an instance made through a generic alias by a constructor checks its type arguments against the types it is given; dart infers the alias arguments from the declared type, Julia names them"
+cases = ["dart_nonfunction_type_aliases/infer_aliased_instance_creation"]
+
+["tests/language/nonfunction_type_aliases/infer_aliased_instance_creation_09_test.dart"]
+kind = "behavior"
+what = "case 09: an instance made through a generic alias by a constructor checks its type arguments against the types it is given; dart infers the alias arguments from the declared type, Julia names them"
+cases = ["dart_nonfunction_type_aliases/infer_aliased_instance_creation"]
+
+["tests/language/nonfunction_type_aliases/infer_aliased_instance_creation_10_test.dart"]
+kind = "behavior"
+what = "case 10: an instance made through a generic alias by a constructor checks its type arguments against the types it is given; dart infers the alias arguments from the declared type, Julia names them"
+cases = ["dart_nonfunction_type_aliases/infer_aliased_instance_creation"]
+
+["tests/language/nonfunction_type_aliases/infer_aliased_instance_creation_11_test.dart"]
+kind = "behavior"
+what = "case 11: an instance made through a generic alias by a constructor checks its type arguments against the types it is given; dart infers the alias arguments from the declared type, Julia names them"
+cases = ["dart_nonfunction_type_aliases/infer_aliased_instance_creation"]
+
+["tests/language/nonfunction_type_aliases/infer_aliased_instance_creation_12_test.dart"]
+kind = "behavior"
+what = "case 12: an instance made through a generic alias by a constructor checks its type arguments against the types it is given; dart infers the alias arguments from the declared type, Julia names them"
+cases = ["dart_nonfunction_type_aliases/infer_aliased_instance_creation"]
+
+["tests/language/nonfunction_type_aliases/infer_aliased_redirecting_factory_invocation_01_test.dart"]
+kind = "behavior"
+what = "case 01: an instance made through a generic alias by a redirecting factory constructor checks its type arguments against the types it is given; dart infers the alias arguments from the declared type, Julia names them; a redirection to D is in Julia a constructor of C returning D, as a factory"
+cases = ["dart_nonfunction_type_aliases/infer_aliased_factory_invocation"]
+
+["tests/language/nonfunction_type_aliases/infer_aliased_redirecting_factory_invocation_02_test.dart"]
+kind = "behavior"
+what = "case 02: an instance made through a generic alias by a redirecting factory constructor checks its type arguments against the types it is given; dart infers the alias arguments from the declared type, Julia names them; a redirection to D is in Julia a constructor of C returning D, as a factory"
+cases = ["dart_nonfunction_type_aliases/infer_aliased_factory_invocation"]
+
+["tests/language/nonfunction_type_aliases/infer_aliased_redirecting_factory_invocation_03_test.dart"]
+kind = "behavior"
+what = "case 03: an instance made through a generic alias by a redirecting factory constructor checks its type arguments against the types it is given; dart infers the alias arguments from the declared type, Julia names them; a redirection to D is in Julia a constructor of C returning D, as a factory"
+cases = ["dart_nonfunction_type_aliases/infer_aliased_factory_invocation"]
+
+["tests/language/nonfunction_type_aliases/infer_aliased_redirecting_factory_invocation_04_test.dart"]
+kind = "behavior"
+what = "case 04: an instance made through a generic alias by a redirecting factory constructor checks its type arguments against the types it is given; dart infers the alias arguments from the declared type, Julia names them; a redirection to D is in Julia a constructor of C returning D, as a factory"
+cases = ["dart_nonfunction_type_aliases/infer_aliased_factory_invocation"]
+
+["tests/language/nonfunction_type_aliases/infer_aliased_redirecting_factory_invocation_05_test.dart"]
+kind = "behavior"
+what = "case 05: an instance made through a generic alias by a redirecting factory constructor checks its type arguments against the types it is given; dart infers the alias arguments from the declared type, Julia names them; a redirection to D is in Julia a constructor of C returning D, as a factory"
+cases = ["dart_nonfunction_type_aliases/infer_aliased_factory_invocation"]
+
+["tests/language/nonfunction_type_aliases/infer_aliased_redirecting_factory_invocation_06_test.dart"]
+kind = "behavior"
+what = "case 06: an instance made through a generic alias by a redirecting factory constructor checks its type arguments against the types it is given; dart infers the alias arguments from the declared type, Julia names them; a redirection to D is in Julia a constructor of C returning D, as a factory"
+cases = ["dart_nonfunction_type_aliases/infer_aliased_factory_invocation"]
+
+["tests/language/nonfunction_type_aliases/infer_aliased_redirecting_factory_invocation_07_test.dart"]
+kind = "behavior"
+what = "case 07: an instance made through a generic alias by a redirecting factory constructor checks its type arguments against the types it is given; dart infers the alias arguments from the declared type, Julia names them; a redirection to D is in Julia a constructor of C returning D, as a factory"
+cases = ["dart_nonfunction_type_aliases/infer_aliased_factory_invocation"]
+
+["tests/language/nonfunction_type_aliases/infer_aliased_redirecting_factory_invocation_08_test.dart"]
+kind = "behavior"
+what = "case 08: an instance made through a generic alias by a redirecting factory constructor checks its type arguments against the types it is given; dart infers the alias arguments from the declared type, Julia names them; a redirection to D is in Julia a constructor of C returning D, as a factory"
+cases = ["dart_nonfunction_type_aliases/infer_aliased_factory_invocation"]
+
+["tests/language/nonfunction_type_aliases/infer_aliased_redirecting_factory_invocation_09_test.dart"]
+kind = "behavior"
+what = "case 09: an instance made through a generic alias by a redirecting factory constructor checks its type arguments against the types it is given; dart infers the alias arguments from the declared type, Julia names them; a redirection to D is in Julia a constructor of C returning D, as a factory"
+cases = ["dart_nonfunction_type_aliases/infer_aliased_factory_invocation"]
+
+["tests/language/nonfunction_type_aliases/infer_aliased_redirecting_factory_invocation_10_test.dart"]
+kind = "behavior"
+what = "case 10: an instance made through a generic alias by a redirecting factory constructor checks its type arguments against the types it is given; dart infers the alias arguments from the declared type, Julia names them; a redirection to D is in Julia a constructor of C returning D, as a factory"
+cases = ["dart_nonfunction_type_aliases/infer_aliased_factory_invocation"]
+
+["tests/language/nonfunction_type_aliases/infer_aliased_redirecting_factory_invocation_11_test.dart"]
+kind = "behavior"
+what = "case 11: an instance made through a generic alias by a redirecting factory constructor checks its type arguments against the types it is given; dart infers the alias arguments from the declared type, Julia names them; a redirection to D is in Julia a constructor of C returning D, as a factory"
+cases = ["dart_nonfunction_type_aliases/infer_aliased_factory_invocation"]
+
+["tests/language/nonfunction_type_aliases/infer_aliased_redirecting_factory_invocation_12_test.dart"]
+kind = "behavior"
+what = "case 12: an instance made through a generic alias by a redirecting factory constructor checks its type arguments against the types it is given; dart infers the alias arguments from the declared type, Julia names them; a redirection to D is in Julia a constructor of C returning D, as a factory"
+cases = ["dart_nonfunction_type_aliases/infer_aliased_factory_invocation"]
+
+["tests/language/nonfunction_type_aliases/near_expand_to_type_variable_test.dart"]
+kind = "behavior"
+what = "an alias of a class constructs the class; not ported: the alias TB<T extends C> = T, which Julia makes T where T<:C and cannot instantiate, and static members read through aliases, which Julia has not"
+cases = ["dart_nonfunction_type_aliases/near_expand_to_type_variable"]
+
+["tests/language/nonfunction_type_aliases/nnbd_syntax_test.dart"]
+kind = "not_portable"
+what = "uses of a non-function type alias in every type position: nnbd syntax test"
+reason = "it asserts nothing at run time: main only declares and uses the alias, and dart checks each use statically"
+
+["tests/language/nonfunction_type_aliases/private_names/private_name_cast_test.dart"]
+kind = "not_portable"
+what = "casts among a private class, its public aliases, a subclass and a noSuchMethod implementation"
+reason = "a subclass of a concrete class (extends PublicClass) and its implementation by noSuchMethod; a concrete Julia type has no subtypes and no noSuchMethod"
+
+["tests/language/nonfunction_type_aliases/private_names/private_name_creation_test.dart"]
+kind = "behavior"
+what = "a library-private class constructed through its public aliases: its field, an instance method, a private one, and two const instances identical"
+cases = ["dart_nonfunction_type_aliases/private_name_creation"]
+
+["tests/language/nonfunction_type_aliases/private_names/private_name_duplicate_interface_error_test.dart"]
+kind = "not_portable"
+what = "a static error test of a non-function type alias: private name duplicate interface error test"
+reason = "static error test: each error is a compile-time diagnostic (an [analyzer] or [cfe] mark), checked by dart before any run"
+
+["tests/language/nonfunction_type_aliases/private_names/private_name_extension_test.dart"]
+kind = "not_portable"
+what = "extension methods on an aliased private class"
+reason = "dart extension methods; Julia has none"
+
+["tests/language/nonfunction_type_aliases/private_names/private_name_implementation_test.dart"]
+kind = "not_portable"
+what = "a class implementing an aliased private class, whose private member another library cannot reach"
+reason = "implements of a concrete class, and dart library privacy (a NoSuchMethodError for another library private member); Julia has neither"
+
+["tests/language/nonfunction_type_aliases/private_names/private_name_instance_checks_test.dart"]
+kind = "not_portable"
+what = "is checks among a private class, its public aliases, a subclass and a noSuchMethod implementation"
+reason = "a subclass of a concrete class (extends PublicClass) and its implementation by noSuchMethod; a concrete Julia type has no subtypes and no noSuchMethod"
+
+["tests/language/nonfunction_type_aliases/private_names/private_name_library.dart"]
+kind = "helper"
+of = ["tests/language/nonfunction_type_aliases/private_names/private_name_cast_test.dart", "tests/language/nonfunction_type_aliases/private_names/private_name_creation_test.dart", "tests/language/nonfunction_type_aliases/private_names/private_name_duplicate_interface_error_test.dart", "tests/language/nonfunction_type_aliases/private_names/private_name_extension_test.dart", "tests/language/nonfunction_type_aliases/private_names/private_name_implementation_test.dart", "tests/language/nonfunction_type_aliases/private_names/private_name_instance_checks_test.dart", "tests/language/nonfunction_type_aliases/private_names/private_name_mixin_error_test.dart", "tests/language/nonfunction_type_aliases/private_names/private_name_mixin_test.dart", "tests/language/nonfunction_type_aliases/private_names/private_name_static_methods_error_test.dart", "tests/language/nonfunction_type_aliases/private_names/private_name_static_methods_test.dart", "tests/language/nonfunction_type_aliases/private_names/private_name_try_catch_test.dart", "tests/language/nonfunction_type_aliases/private_names/private_name_types_test.dart"]
+what = "a library-private class, mixins and generic class with public aliases of each, and functions reading them"
+
+["tests/language/nonfunction_type_aliases/private_names/private_name_mixin_error_test.dart"]
+kind = "not_portable"
+what = "a static error test of a non-function type alias: private name mixin error test"
+reason = "static error test: each error is a compile-time diagnostic (an [analyzer] or [cfe] mark), checked by dart before any run"
+
+["tests/language/nonfunction_type_aliases/private_names/private_name_mixin_test.dart"]
+kind = "not_portable"
+what = "a private mixin applied through its public alias"
+reason = "dart mixins; Julia has none"
+
+["tests/language/nonfunction_type_aliases/private_names/private_name_static_methods_error_test.dart"]
+kind = "not_portable"
+what = "a static error test of a non-function type alias: private name static methods error test"
+reason = "static error test: each error is a compile-time diagnostic (an [analyzer] or [cfe] mark), checked by dart before any run"
+
+["tests/language/nonfunction_type_aliases/private_names/private_name_static_methods_test.dart"]
+kind = "not_portable"
+what = "static methods of a private class called through its public aliases, and their static types"
+reason = "dart static members and expectStaticType static type checks; Julia has neither"
+
+["tests/language/nonfunction_type_aliases/private_names/private_name_try_catch_test.dart"]
+kind = "not_portable"
+what = "a subclass of an aliased private class thrown and caught on the alias"
+reason = "a subclass of a concrete class (extends PublicClass); a concrete Julia type has no subtypes"
+
+["tests/language/nonfunction_type_aliases/private_names/private_name_types_test.dart"]
+kind = "behavior"
+what = "a value made through one public alias of a private class is of the other; a generic alias instantiated with int captures int, also by a prefixed import"
+cases = ["dart_nonfunction_type_aliases/private_name_types"]
+
+["tests/language/nonfunction_type_aliases/usage_class_error_test.dart"]
+kind = "not_portable"
+what = "a static error test of a non-function type alias: usage class error test"
+reason = "static error test: each error is a compile-time diagnostic (an [analyzer] or [cfe] mark), checked by dart before any run"
+
+["tests/language/nonfunction_type_aliases/usage_class_test.dart"]
+kind = "not_portable"
+what = "uses of a non-function type alias in every type position: usage class test"
+reason = "it asserts nothing at run time: main only declares and uses the alias, and dart checks each use statically"
+
+["tests/language/nonfunction_type_aliases/usage_dynamic_error_test.dart"]
+kind = "not_portable"
+what = "a static error test of a non-function type alias: usage dynamic error test"
+reason = "static error test: each error is a compile-time diagnostic (an [analyzer] or [cfe] mark), checked by dart before any run"
+
+["tests/language/nonfunction_type_aliases/usage_dynamic_test.dart"]
+kind = "not_portable"
+what = "uses of a non-function type alias in every type position: usage dynamic test"
+reason = "it asserts nothing at run time: main only declares and uses the alias, and dart checks each use statically"
+
+["tests/language/nonfunction_type_aliases/usage_function_error_test.dart"]
+kind = "not_portable"
+what = "a static error test of a non-function type alias: usage function error test"
+reason = "static error test: each error is a compile-time diagnostic (an [analyzer] or [cfe] mark), checked by dart before any run"
+
+["tests/language/nonfunction_type_aliases/usage_function_test.dart"]
+kind = "not_portable"
+what = "uses of a non-function type alias in every type position: usage function test"
+reason = "it asserts nothing at run time: main only declares and uses the alias, and dart checks each use statically"
+
+["tests/language/nonfunction_type_aliases/usage_futureor_error_test.dart"]
+kind = "not_portable"
+what = "a static error test of a non-function type alias: usage futureor error test"
+reason = "static error test: each error is a compile-time diagnostic (an [analyzer] or [cfe] mark), checked by dart before any run"
+
+["tests/language/nonfunction_type_aliases/usage_futureor_test.dart"]
+kind = "not_portable"
+what = "uses of a non-function type alias in every type position: usage futureor test"
+reason = "it asserts nothing at run time: main only declares and uses the alias, and dart checks each use statically"
+
+["tests/language/nonfunction_type_aliases/usage_null_error_test.dart"]
+kind = "not_portable"
+what = "a static error test of a non-function type alias: usage null error test"
+reason = "static error test: each error is a compile-time diagnostic (an [analyzer] or [cfe] mark), checked by dart before any run"
+
+["tests/language/nonfunction_type_aliases/usage_null_test.dart"]
+kind = "not_portable"
+what = "uses of a non-function type alias in every type position: usage null test"
+reason = "it asserts nothing at run time: main only declares and uses the alias, and dart checks each use statically"
+
+["tests/language/nonfunction_type_aliases/usage_object_error_test.dart"]
+kind = "not_portable"
+what = "a static error test of a non-function type alias: usage object error test"
+reason = "static error test: each error is a compile-time diagnostic (an [analyzer] or [cfe] mark), checked by dart before any run"
+
+["tests/language/nonfunction_type_aliases/usage_object_legacy_error_test.dart"]
+kind = "not_portable"
+what = "a static error test of a non-function type alias: usage object legacy error test"
+reason = "static error test: each error is a compile-time diagnostic (an [analyzer] or [cfe] mark), checked by dart before any run"
+
+["tests/language/nonfunction_type_aliases/usage_object_test.dart"]
+kind = "not_portable"
+what = "uses of a non-function type alias in every type position: usage object test"
+reason = "it asserts nothing at run time: main only declares and uses the alias, and dart checks each use statically"
+
+["tests/language/nonfunction_type_aliases/usage_type_variable_error_test.dart"]
+kind = "not_portable"
+what = "a static error test of a non-function type alias: usage type variable error test"
+reason = "static error test: each error is a compile-time diagnostic (an [analyzer] or [cfe] mark), checked by dart before any run"
+
+["tests/language/nonfunction_type_aliases/usage_type_variable_test.dart"]
+kind = "not_portable"
+what = "uses of a non-function type alias in every type position: usage type variable test"
+reason = "it asserts nothing at run time: main only declares and uses the alias, and dart checks each use statically"
+
+["tests/language/nonfunction_type_aliases/usage_void_error_test.dart"]
+kind = "not_portable"
+what = "a static error test of a non-function type alias: usage void error test"
+reason = "static error test: each error is a compile-time diagnostic (an [analyzer] or [cfe] mark), checked by dart before any run"
+
+["tests/language/nonfunction_type_aliases/usage_void_test.dart"]
+kind = "not_portable"
+what = "uses of a non-function type alias in every type position: usage void test"
+reason = "it asserts nothing at run time: main only declares and uses the alias, and dart checks each use statically"
 
 ["tests/language/nosuchmethod_forwarding/"]
 kind = "behavior"
@@ -9249,7 +9694,7 @@ what = "checks of a value's dynamic type"
 
 ["tests/language/static_type_helper.dart"]
 kind = "helper"
-of = ["tests/language/anonymous_methods/", "tests/language/async/", "tests/language/async_star/", "tests/language/await/", "tests/language/call/implicit_tearoff_assignment_test.dart", "tests/language/call/implicit_tearoff_error_test.dart", "tests/language/call/implicit_tearoff_exceptions_test.dart", "tests/language/call/implicit_tearoff_local_assignment_test.dart", "tests/language/call/implicit_tearoff_test.dart", "tests/language/call/implicit_tearoff_type_variable_error_test.dart", "tests/language/call/implicit_tearoff_type_variable_test.dart", "tests/language/closure/parameter_default_type_inference_test.dart", "tests/language/constructor/tear_off_test.dart", "tests/language/extension_methods/", "tests/language/extension_type/", "tests/language/generic/generic_function_type_argument_test.dart", "tests/language/generic_methods/", "tests/language/if_null/if_null_with_dynamic_context_test.dart", "tests/language/inference/", "tests/language/inference_update_1/", "tests/language/inference_update_2/", "tests/language/inference_update_3/", "tests/language/inference_update_4/", "tests/language/inference_using_bounds/", "tests/language/least_upper_bound/", "tests/language/mixin/type_parameter_inference_previous_mixin_test.dart", "tests/language/mixin/type_parameter_inference_test.dart", "tests/language/nnbd/flow_analysis/boolean_parameter_test.dart", "tests/language/nnbd/flow_analysis/demotion_and_type_of_interest_promotion_test.dart", "tests/language/nnbd/flow_analysis/expr_property_not_promoted_test.dart", "tests/language/nnbd/flow_analysis/identical_test.dart", "tests/language/nnbd/flow_analysis/local_boolean_compound_assignment_test.dart", "tests/language/nnbd/flow_analysis/local_boolean_defeated_by_assignment_test.dart", "tests/language/nnbd/flow_analysis/local_boolean_defeated_by_capture_test.dart", "tests/language/nnbd/flow_analysis/local_boolean_does_not_detect_aliases_test.dart", "tests/language/nnbd/flow_analysis/local_boolean_expression_types_test.dart", "tests/language/nnbd/flow_analysis/local_boolean_implicitly_typed_new_test.dart", "tests/language/nnbd/flow_analysis/local_boolean_implicitly_typed_test.dart", "tests/language/nnbd/flow_analysis/local_boolean_join_equivalent_test.dart", "tests/language/nnbd/flow_analysis/local_boolean_logical_op_test.dart", "tests/language/nnbd/flow_analysis/local_boolean_null_test.dart", "tests/language/nnbd/flow_analysis/local_boolean_promoted_on_assignment_test.dart", "tests/language/nnbd/flow_analysis/local_boolean_promoted_test.dart", "tests/language/nnbd/flow_analysis/local_boolean_test.dart", "tests/language/nnbd/flow_analysis/local_boolean_try_finally_test.dart", "tests/language/nnbd/flow_analysis/local_boolean_undefeated_by_assignment_test.dart", "tests/language/nnbd/flow_analysis/null_shorting_in_cascade_test.dart", "tests/language/nnbd/flow_analysis/null_shorting_in_conditional_test.dart", "tests/language/nnbd/flow_analysis/postfix_increment_decrement_test.dart", "tests/language/nnbd/flow_analysis/this_not_promoted_test.dart", "tests/language/nnbd/flow_analysis/this_property_not_promoted_test.dart", "tests/language/nnbd/flow_analysis/unreachable_via_expr_property_test.dart", "tests/language/nnbd/flow_analysis/unreachable_via_never_test.dart", "tests/language/nnbd/flow_analysis/unreachable_via_this_property_test.dart", "tests/language/nnbd/flow_analysis/unreachable_via_this_test.dart", "tests/language/nnbd/flow_analysis/unreachable_via_variable_property_test.dart", "tests/language/nnbd/flow_analysis/variable_property_not_promoted_test.dart", "tests/language/nnbd/inference/late_variable_type_for_promotion_test.dart", "tests/language/nnbd/inference/variable_initialization_promotion_test.dart", "tests/language/nonfunction_type_aliases/", "tests/language/null_aware/null_shortening_invocation_test.dart", "tests/language/null_aware/null_shortening_test.dart", "tests/language/null_aware/null_shorting_getter_invocation_test.dart", "tests/language/null_aware_elements/", "tests/language/operator/number_operator_context_test.dart", "tests/language/operator/number_operator_error_test.dart", "tests/language/operator/number_operator_typing_test.dart", "tests/language/patterns/empty_switch_expression_test.dart", "tests/language/patterns/flow_analysis/boolean_condition_test.dart", "tests/language/patterns/flow_analysis/cast_pattern_error_test.dart", "tests/language/patterns/flow_analysis/constant_pattern_error_test.dart", "tests/language/patterns/flow_analysis/for_in_collection_element_error_test.dart", "tests/language/patterns/flow_analysis/for_in_statement_error_test.dart", "tests/language/patterns/flow_analysis/if_case_element_error_test.dart", "tests/language/patterns/flow_analysis/if_case_statement_error_test.dart", "tests/language/patterns/flow_analysis/list_pattern_error_test.dart", "tests/language/patterns/flow_analysis/list_pattern_with_nullable_list_scrutinee_test.dart", "tests/language/patterns/flow_analysis/logical_and_pattern_error_test.dart", "tests/language/patterns/flow_analysis/logical_or_pattern_error_test.dart", "tests/language/patterns/flow_analysis/map_pattern_error_test.dart", "tests/language/patterns/flow_analysis/null_assert_pattern_error_test.dart", "tests/language/patterns/flow_analysis/null_check_in_guard_test.dart", "tests/language/patterns/flow_analysis/null_check_pattern_error_test.dart", "tests/language/patterns/flow_analysis/object_pattern_error_test.dart", "tests/language/patterns/flow_analysis/pattern_assignment_error_test.dart", "tests/language/patterns/flow_analysis/pattern_inside_guard_error_test.dart", "tests/language/patterns/flow_analysis/pattern_variable_declaration_error_test.dart", "tests/language/patterns/flow_analysis/record_pattern_error_test.dart", "tests/language/patterns/flow_analysis/relational_pattern_error_test.dart", "tests/language/patterns/flow_analysis/split_point_test.dart", "tests/language/patterns/flow_analysis/switch_expression_error_test.dart", "tests/language/patterns/flow_analysis/switch_statement_error_test.dart", "tests/language/patterns/flow_analysis/variable_pattern_error_test.dart", "tests/language/patterns/flow_analysis/wildcard_pattern_error_test.dart", "tests/language/patterns/issue52409_test.dart", "tests/language/patterns/object_pattern_inference_test.dart", "tests/language/patterns/schema_test.dart", "tests/language/patterns/switch_trivial_exhaustiveness_error_test.dart", "tests/language/patterns/type_question_before_when_test.dart", "tests/language/primary_constructors/", "tests/language/private_named_parameters/", "tests/language/records/", "tests/language/regress/", "tests/language/sound_flow_analysis/", "tests/language/spread_collections/", "tests/language/switch/case_null_legacy_flow_analysis_test.dart", "tests/language/sync_star/", "tests/language/this_promotion/", "tests/language/type_object/explicit_instantiated_type_literal_test.dart", "tests/language/type_promotion/", "tests/language/typedef/"]
+of = ["tests/language/anonymous_methods/", "tests/language/async/", "tests/language/async_star/", "tests/language/await/", "tests/language/call/implicit_tearoff_assignment_test.dart", "tests/language/call/implicit_tearoff_error_test.dart", "tests/language/call/implicit_tearoff_exceptions_test.dart", "tests/language/call/implicit_tearoff_local_assignment_test.dart", "tests/language/call/implicit_tearoff_test.dart", "tests/language/call/implicit_tearoff_type_variable_error_test.dart", "tests/language/call/implicit_tearoff_type_variable_test.dart", "tests/language/closure/parameter_default_type_inference_test.dart", "tests/language/constructor/tear_off_test.dart", "tests/language/extension_methods/", "tests/language/extension_type/", "tests/language/generic/generic_function_type_argument_test.dart", "tests/language/generic_methods/", "tests/language/if_null/if_null_with_dynamic_context_test.dart", "tests/language/inference/", "tests/language/inference_update_1/", "tests/language/inference_update_2/", "tests/language/inference_update_3/", "tests/language/inference_update_4/", "tests/language/inference_using_bounds/", "tests/language/least_upper_bound/", "tests/language/mixin/type_parameter_inference_previous_mixin_test.dart", "tests/language/mixin/type_parameter_inference_test.dart", "tests/language/nnbd/flow_analysis/boolean_parameter_test.dart", "tests/language/nnbd/flow_analysis/demotion_and_type_of_interest_promotion_test.dart", "tests/language/nnbd/flow_analysis/expr_property_not_promoted_test.dart", "tests/language/nnbd/flow_analysis/identical_test.dart", "tests/language/nnbd/flow_analysis/local_boolean_compound_assignment_test.dart", "tests/language/nnbd/flow_analysis/local_boolean_defeated_by_assignment_test.dart", "tests/language/nnbd/flow_analysis/local_boolean_defeated_by_capture_test.dart", "tests/language/nnbd/flow_analysis/local_boolean_does_not_detect_aliases_test.dart", "tests/language/nnbd/flow_analysis/local_boolean_expression_types_test.dart", "tests/language/nnbd/flow_analysis/local_boolean_implicitly_typed_new_test.dart", "tests/language/nnbd/flow_analysis/local_boolean_implicitly_typed_test.dart", "tests/language/nnbd/flow_analysis/local_boolean_join_equivalent_test.dart", "tests/language/nnbd/flow_analysis/local_boolean_logical_op_test.dart", "tests/language/nnbd/flow_analysis/local_boolean_null_test.dart", "tests/language/nnbd/flow_analysis/local_boolean_promoted_on_assignment_test.dart", "tests/language/nnbd/flow_analysis/local_boolean_promoted_test.dart", "tests/language/nnbd/flow_analysis/local_boolean_test.dart", "tests/language/nnbd/flow_analysis/local_boolean_try_finally_test.dart", "tests/language/nnbd/flow_analysis/local_boolean_undefeated_by_assignment_test.dart", "tests/language/nnbd/flow_analysis/null_shorting_in_cascade_test.dart", "tests/language/nnbd/flow_analysis/null_shorting_in_conditional_test.dart", "tests/language/nnbd/flow_analysis/postfix_increment_decrement_test.dart", "tests/language/nnbd/flow_analysis/this_not_promoted_test.dart", "tests/language/nnbd/flow_analysis/this_property_not_promoted_test.dart", "tests/language/nnbd/flow_analysis/unreachable_via_expr_property_test.dart", "tests/language/nnbd/flow_analysis/unreachable_via_never_test.dart", "tests/language/nnbd/flow_analysis/unreachable_via_this_property_test.dart", "tests/language/nnbd/flow_analysis/unreachable_via_this_test.dart", "tests/language/nnbd/flow_analysis/unreachable_via_variable_property_test.dart", "tests/language/nnbd/flow_analysis/variable_property_not_promoted_test.dart", "tests/language/nnbd/inference/late_variable_type_for_promotion_test.dart", "tests/language/nnbd/inference/variable_initialization_promotion_test.dart", "tests/language/nonfunction_type_aliases/private_names/private_name_static_methods_test.dart", "tests/language/null_aware/null_shortening_invocation_test.dart", "tests/language/null_aware/null_shortening_test.dart", "tests/language/null_aware/null_shorting_getter_invocation_test.dart", "tests/language/null_aware_elements/", "tests/language/operator/number_operator_context_test.dart", "tests/language/operator/number_operator_error_test.dart", "tests/language/operator/number_operator_typing_test.dart", "tests/language/patterns/empty_switch_expression_test.dart", "tests/language/patterns/flow_analysis/boolean_condition_test.dart", "tests/language/patterns/flow_analysis/cast_pattern_error_test.dart", "tests/language/patterns/flow_analysis/constant_pattern_error_test.dart", "tests/language/patterns/flow_analysis/for_in_collection_element_error_test.dart", "tests/language/patterns/flow_analysis/for_in_statement_error_test.dart", "tests/language/patterns/flow_analysis/if_case_element_error_test.dart", "tests/language/patterns/flow_analysis/if_case_statement_error_test.dart", "tests/language/patterns/flow_analysis/list_pattern_error_test.dart", "tests/language/patterns/flow_analysis/list_pattern_with_nullable_list_scrutinee_test.dart", "tests/language/patterns/flow_analysis/logical_and_pattern_error_test.dart", "tests/language/patterns/flow_analysis/logical_or_pattern_error_test.dart", "tests/language/patterns/flow_analysis/map_pattern_error_test.dart", "tests/language/patterns/flow_analysis/null_assert_pattern_error_test.dart", "tests/language/patterns/flow_analysis/null_check_in_guard_test.dart", "tests/language/patterns/flow_analysis/null_check_pattern_error_test.dart", "tests/language/patterns/flow_analysis/object_pattern_error_test.dart", "tests/language/patterns/flow_analysis/pattern_assignment_error_test.dart", "tests/language/patterns/flow_analysis/pattern_inside_guard_error_test.dart", "tests/language/patterns/flow_analysis/pattern_variable_declaration_error_test.dart", "tests/language/patterns/flow_analysis/record_pattern_error_test.dart", "tests/language/patterns/flow_analysis/relational_pattern_error_test.dart", "tests/language/patterns/flow_analysis/split_point_test.dart", "tests/language/patterns/flow_analysis/switch_expression_error_test.dart", "tests/language/patterns/flow_analysis/switch_statement_error_test.dart", "tests/language/patterns/flow_analysis/variable_pattern_error_test.dart", "tests/language/patterns/flow_analysis/wildcard_pattern_error_test.dart", "tests/language/patterns/issue52409_test.dart", "tests/language/patterns/object_pattern_inference_test.dart", "tests/language/patterns/schema_test.dart", "tests/language/patterns/switch_trivial_exhaustiveness_error_test.dart", "tests/language/patterns/type_question_before_when_test.dart", "tests/language/primary_constructors/", "tests/language/private_named_parameters/", "tests/language/records/", "tests/language/regress/", "tests/language/sound_flow_analysis/", "tests/language/spread_collections/", "tests/language/switch/case_null_legacy_flow_analysis_test.dart", "tests/language/sync_star/", "tests/language/this_promotion/", "tests/language/type_object/explicit_instantiated_type_literal_test.dart", "tests/language/type_promotion/", "tests/language/typedef/"]
 what = "checks of an expression's static type"
 
 ["tests/language/syntax_helper.dart"]
