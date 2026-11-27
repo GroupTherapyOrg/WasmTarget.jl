@@ -4230,10 +4230,385 @@ kind = "behavior"
 what = "interfaces and implements"
 cases = []
 
-["tests/language/invalid_returns/"]
-kind = "behavior"
-what = "invalid return statements"
-cases = []
+["tests/language/invalid_returns/async_invalid_return_00_test.dart"]
+kind = "not_portable"
+what = "a static error test of a return statement's value against its function's declared return type: async invalid return 00 test"
+reason = "static error test: each invalid return is a compile-time diagnostic (an [analyzer] or [cfe] mark), checked by dart before any run"
+
+["tests/language/invalid_returns/async_invalid_return_01_test.dart"]
+kind = "not_portable"
+what = "a static error test of a return statement's value against its function's declared return type: async invalid return 01 test"
+reason = "static error test: each invalid return is a compile-time diagnostic (an [analyzer] or [cfe] mark), checked by dart before any run"
+
+["tests/language/invalid_returns/async_invalid_return_02_test.dart"]
+kind = "not_portable"
+what = "a static error test of a return statement's value against its function's declared return type: async invalid return 02 test"
+reason = "static error test: each invalid return is a compile-time diagnostic (an [analyzer] or [cfe] mark), checked by dart before any run"
+
+["tests/language/invalid_returns/async_invalid_return_03_test.dart"]
+kind = "not_portable"
+what = "a static error test of a return statement's value against its function's declared return type: async invalid return 03 test"
+reason = "static error test: each invalid return is a compile-time diagnostic (an [analyzer] or [cfe] mark), checked by dart before any run"
+
+["tests/language/invalid_returns/async_invalid_return_04_test.dart"]
+kind = "not_portable"
+what = "a static error test of a return statement's value against its function's declared return type: async invalid return 04 test"
+reason = "static error test: each invalid return is a compile-time diagnostic (an [analyzer] or [cfe] mark), checked by dart before any run"
+
+["tests/language/invalid_returns/async_invalid_return_05_test.dart"]
+kind = "not_portable"
+what = "a static error test of a return statement's value against its function's declared return type: async invalid return 05 test"
+reason = "static error test: each invalid return is a compile-time diagnostic (an [analyzer] or [cfe] mark), checked by dart before any run"
+
+["tests/language/invalid_returns/async_invalid_return_08_test.dart"]
+kind = "not_portable"
+what = "a static error test of a return statement's value against its function's declared return type: async invalid return 08 test"
+reason = "static error test: each invalid return is a compile-time diagnostic (an [analyzer] or [cfe] mark), checked by dart before any run"
+
+["tests/language/invalid_returns/async_invalid_return_11_test.dart"]
+kind = "not_portable"
+what = "a static error test of a return statement's value against its function's declared return type: async invalid return 11 test"
+reason = "static error test: each invalid return is a compile-time diagnostic (an [analyzer] or [cfe] mark), checked by dart before any run"
+
+["tests/language/invalid_returns/async_invalid_return_14_test.dart"]
+kind = "not_portable"
+what = "a static error test of a return statement's value against its function's declared return type: async invalid return 14 test"
+reason = "static error test: each invalid return is a compile-time diagnostic (an [analyzer] or [cfe] mark), checked by dart before any run"
+
+["tests/language/invalid_returns/async_invalid_return_17_test.dart"]
+kind = "not_portable"
+what = "a static error test of a return statement's value against its function's declared return type: async invalid return 17 test"
+reason = "static error test: each invalid return is a compile-time diagnostic (an [analyzer] or [cfe] mark), checked by dart before any run"
+
+["tests/language/invalid_returns/async_invalid_return_20_test.dart"]
+kind = "not_portable"
+what = "a static error test of a return statement's value against its function's declared return type: async invalid return 20 test"
+reason = "static error test: each invalid return is a compile-time diagnostic (an [analyzer] or [cfe] mark), checked by dart before any run"
+
+["tests/language/invalid_returns/async_invalid_return_23_test.dart"]
+kind = "not_portable"
+what = "a static error test of a return statement's value against its function's declared return type: async invalid return 23 test"
+reason = "static error test: each invalid return is a compile-time diagnostic (an [analyzer] or [cfe] mark), checked by dart before any run"
+
+["tests/language/invalid_returns/async_invalid_return_24_test.dart"]
+kind = "not_portable"
+what = "a static error test of a return statement's value against its function's declared return type: async invalid return 24 test"
+reason = "static error test: each invalid return is a compile-time diagnostic (an [analyzer] or [cfe] mark), checked by dart before any run"
+
+["tests/language/invalid_returns/async_invalid_return_25_test.dart"]
+kind = "not_portable"
+what = "a static error test of a return statement's value against its function's declared return type: async invalid return 25 test"
+reason = "static error test: each invalid return is a compile-time diagnostic (an [analyzer] or [cfe] mark), checked by dart before any run"
+
+["tests/language/invalid_returns/async_invalid_return_26_test.dart"]
+kind = "not_portable"
+what = "a static error test of a return statement's value against its function's declared return type: async invalid return 26 test"
+reason = "static error test: each invalid return is a compile-time diagnostic (an [analyzer] or [cfe] mark), checked by dart before any run"
+
+["tests/language/invalid_returns/async_invalid_return_27_test.dart"]
+kind = "not_portable"
+what = "a static error test of a return statement's value against its function's declared return type: async invalid return 27 test"
+reason = "static error test: each invalid return is a compile-time diagnostic (an [analyzer] or [cfe] mark), checked by dart before any run"
+
+["tests/language/invalid_returns/async_invalid_return_28_test.dart"]
+kind = "not_portable"
+what = "a static error test of a return statement's value against its function's declared return type: async invalid return 28 test"
+reason = "static error test: each invalid return is a compile-time diagnostic (an [analyzer] or [cfe] mark), checked by dart before any run"
+
+["tests/language/invalid_returns/async_invalid_return_29_test.dart"]
+kind = "not_portable"
+what = "a static error test of a return statement's value against its function's declared return type: async invalid return 29 test"
+reason = "static error test: each invalid return is a compile-time diagnostic (an [analyzer] or [cfe] mark), checked by dart before any run"
+
+["tests/language/invalid_returns/async_invalid_return_30_test.dart"]
+kind = "not_portable"
+what = "a static error test of a return statement's value against its function's declared return type: async invalid return 30 test"
+reason = "static error test: each invalid return is a compile-time diagnostic (an [analyzer] or [cfe] mark), checked by dart before any run"
+
+["tests/language/invalid_returns/async_invalid_return_31_test.dart"]
+kind = "not_portable"
+what = "a static error test of a return statement's value against its function's declared return type: async invalid return 31 test"
+reason = "static error test: each invalid return is a compile-time diagnostic (an [analyzer] or [cfe] mark), checked by dart before any run"
+
+["tests/language/invalid_returns/async_invalid_return_32_test.dart"]
+kind = "not_portable"
+what = "a static error test of a return statement's value against its function's declared return type: async invalid return 32 test"
+reason = "static error test: each invalid return is a compile-time diagnostic (an [analyzer] or [cfe] mark), checked by dart before any run"
+
+["tests/language/invalid_returns/async_invalid_return_33_test.dart"]
+kind = "not_portable"
+what = "a static error test of a return statement's value against its function's declared return type: async invalid return 33 test"
+reason = "static error test: each invalid return is a compile-time diagnostic (an [analyzer] or [cfe] mark), checked by dart before any run"
+
+["tests/language/invalid_returns/async_invalid_return_34_test.dart"]
+kind = "not_portable"
+what = "a static error test of a return statement's value against its function's declared return type: async invalid return 34 test"
+reason = "static error test: each invalid return is a compile-time diagnostic (an [analyzer] or [cfe] mark), checked by dart before any run"
+
+["tests/language/invalid_returns/async_invalid_return_35_test.dart"]
+kind = "not_portable"
+what = "a static error test of a return statement's value against its function's declared return type: async invalid return 35 test"
+reason = "static error test: each invalid return is a compile-time diagnostic (an [analyzer] or [cfe] mark), checked by dart before any run"
+
+["tests/language/invalid_returns/async_invalid_return_36_test.dart"]
+kind = "not_portable"
+what = "a static error test of a return statement's value against its function's declared return type: async invalid return 36 test"
+reason = "static error test: each invalid return is a compile-time diagnostic (an [analyzer] or [cfe] mark), checked by dart before any run"
+
+["tests/language/invalid_returns/async_invalid_return_37_test.dart"]
+kind = "not_portable"
+what = "a static error test of a return statement's value against its function's declared return type: async invalid return 37 test"
+reason = "static error test: each invalid return is a compile-time diagnostic (an [analyzer] or [cfe] mark), checked by dart before any run"
+
+["tests/language/invalid_returns/async_invalid_return_38_test.dart"]
+kind = "not_portable"
+what = "a static error test of a return statement's value against its function's declared return type: async invalid return 38 test"
+reason = "static error test: each invalid return is a compile-time diagnostic (an [analyzer] or [cfe] mark), checked by dart before any run"
+
+["tests/language/invalid_returns/async_invalid_return_39_test.dart"]
+kind = "not_portable"
+what = "a static error test of a return statement's value against its function's declared return type: async invalid return 39 test"
+reason = "static error test: each invalid return is a compile-time diagnostic (an [analyzer] or [cfe] mark), checked by dart before any run"
+
+["tests/language/invalid_returns/async_invalid_return_40_test.dart"]
+kind = "not_portable"
+what = "a static error test of a return statement's value against its function's declared return type: async invalid return 40 test"
+reason = "static error test: each invalid return is a compile-time diagnostic (an [analyzer] or [cfe] mark), checked by dart before any run"
+
+["tests/language/invalid_returns/async_invalid_return_41_test.dart"]
+kind = "not_portable"
+what = "a static error test of a return statement's value against its function's declared return type: async invalid return 41 test"
+reason = "static error test: each invalid return is a compile-time diagnostic (an [analyzer] or [cfe] mark), checked by dart before any run"
+
+["tests/language/invalid_returns/async_invalid_return_42_test.dart"]
+kind = "not_portable"
+what = "a static error test of a return statement's value against its function's declared return type: async invalid return 42 test"
+reason = "static error test: each invalid return is a compile-time diagnostic (an [analyzer] or [cfe] mark), checked by dart before any run"
+
+["tests/language/invalid_returns/async_invalid_return_43_test.dart"]
+kind = "not_portable"
+what = "a static error test of a return statement's value against its function's declared return type: async invalid return 43 test"
+reason = "static error test: each invalid return is a compile-time diagnostic (an [analyzer] or [cfe] mark), checked by dart before any run"
+
+["tests/language/invalid_returns/async_invalid_return_44_test.dart"]
+kind = "not_portable"
+what = "a static error test of a return statement's value against its function's declared return type: async invalid return 44 test"
+reason = "static error test: each invalid return is a compile-time diagnostic (an [analyzer] or [cfe] mark), checked by dart before any run"
+
+["tests/language/invalid_returns/async_invalid_return_45_test.dart"]
+kind = "not_portable"
+what = "a static error test of a return statement's value against its function's declared return type: async invalid return 45 test"
+reason = "static error test: each invalid return is a compile-time diagnostic (an [analyzer] or [cfe] mark), checked by dart before any run"
+
+["tests/language/invalid_returns/async_invalid_return_47_test.dart"]
+kind = "not_portable"
+what = "a static error test of a return statement's value against its function's declared return type: async invalid return 47 test"
+reason = "static error test: each invalid return is a compile-time diagnostic (an [analyzer] or [cfe] mark), checked by dart before any run"
+
+["tests/language/invalid_returns/async_invalid_return_48_test.dart"]
+kind = "not_portable"
+what = "a static error test of a return statement's value against its function's declared return type: async invalid return 48 test"
+reason = "static error test: each invalid return is a compile-time diagnostic (an [analyzer] or [cfe] mark), checked by dart before any run"
+
+["tests/language/invalid_returns/async_invalid_return_50_test.dart"]
+kind = "not_portable"
+what = "a static error test of a return statement's value against its function's declared return type: async invalid return 50 test"
+reason = "static error test: each invalid return is a compile-time diagnostic (an [analyzer] or [cfe] mark), checked by dart before any run"
+
+["tests/language/invalid_returns/async_invalid_return_51_test.dart"]
+kind = "not_portable"
+what = "a static error test of a return statement's value against its function's declared return type: async invalid return 51 test"
+reason = "static error test: each invalid return is a compile-time diagnostic (an [analyzer] or [cfe] mark), checked by dart before any run"
+
+["tests/language/invalid_returns/async_invalid_return_52_test.dart"]
+kind = "not_portable"
+what = "a static error test of a return statement's value against its function's declared return type: async invalid return 52 test"
+reason = "static error test: each invalid return is a compile-time diagnostic (an [analyzer] or [cfe] mark), checked by dart before any run"
+
+["tests/language/invalid_returns/async_invalid_return_53_test.dart"]
+kind = "not_portable"
+what = "a static error test of a return statement's value against its function's declared return type: async invalid return 53 test"
+reason = "static error test: each invalid return is a compile-time diagnostic (an [analyzer] or [cfe] mark), checked by dart before any run"
+
+["tests/language/invalid_returns/async_invalid_return_54_test.dart"]
+kind = "not_portable"
+what = "a static error test of a return statement's value against its function's declared return type: async invalid return 54 test"
+reason = "static error test: each invalid return is a compile-time diagnostic (an [analyzer] or [cfe] mark), checked by dart before any run"
+
+["tests/language/invalid_returns/async_invalid_return_55_test.dart"]
+kind = "not_portable"
+what = "a static error test of a return statement's value against its function's declared return type: async invalid return 55 test"
+reason = "static error test: each invalid return is a compile-time diagnostic (an [analyzer] or [cfe] mark), checked by dart before any run"
+
+["tests/language/invalid_returns/async_invalid_return_56_test.dart"]
+kind = "not_portable"
+what = "a static error test of a return statement's value against its function's declared return type: async invalid return 56 test"
+reason = "static error test: each invalid return is a compile-time diagnostic (an [analyzer] or [cfe] mark), checked by dart before any run"
+
+["tests/language/invalid_returns/async_invalid_return_57_test.dart"]
+kind = "not_portable"
+what = "a static error test of a return statement's value against its function's declared return type: async invalid return 57 test"
+reason = "static error test: each invalid return is a compile-time diagnostic (an [analyzer] or [cfe] mark), checked by dart before any run"
+
+["tests/language/invalid_returns/async_invalid_return_58_test.dart"]
+kind = "not_portable"
+what = "a static error test of a return statement's value against its function's declared return type: async invalid return 58 test"
+reason = "static error test: each invalid return is a compile-time diagnostic (an [analyzer] or [cfe] mark), checked by dart before any run"
+
+["tests/language/invalid_returns/async_invalid_return_59_test.dart"]
+kind = "not_portable"
+what = "a static error test of a return statement's value against its function's declared return type: async invalid return 59 test"
+reason = "static error test: each invalid return is a compile-time diagnostic (an [analyzer] or [cfe] mark), checked by dart before any run"
+
+["tests/language/invalid_returns/async_valid_returns_test.dart"]
+kind = "not_portable"
+what = "returns dart accepts from async functions of values typed void, dynamic, Future and FutureOr"
+reason = "dart async functions and Futures, and it asserts nothing at run time"
+
+["tests/language/invalid_returns/sync_invalid_return_00_test.dart"]
+kind = "not_portable"
+what = "a static error test of a return statement's value against its function's declared return type: sync invalid return 00 test"
+reason = "static error test: each invalid return is a compile-time diagnostic (an [analyzer] or [cfe] mark), checked by dart before any run"
+
+["tests/language/invalid_returns/sync_invalid_return_01_test.dart"]
+kind = "not_portable"
+what = "a static error test of a return statement's value against its function's declared return type: sync invalid return 01 test"
+reason = "static error test: each invalid return is a compile-time diagnostic (an [analyzer] or [cfe] mark), checked by dart before any run"
+
+["tests/language/invalid_returns/sync_invalid_return_02_test.dart"]
+kind = "not_portable"
+what = "a static error test of a return statement's value against its function's declared return type: sync invalid return 02 test"
+reason = "static error test: each invalid return is a compile-time diagnostic (an [analyzer] or [cfe] mark), checked by dart before any run"
+
+["tests/language/invalid_returns/sync_invalid_return_03_test.dart"]
+kind = "not_portable"
+what = "a static error test of a return statement's value against its function's declared return type: sync invalid return 03 test"
+reason = "static error test: each invalid return is a compile-time diagnostic (an [analyzer] or [cfe] mark), checked by dart before any run"
+
+["tests/language/invalid_returns/sync_invalid_return_04_test.dart"]
+kind = "not_portable"
+what = "a static error test of a return statement's value against its function's declared return type: sync invalid return 04 test"
+reason = "static error test: each invalid return is a compile-time diagnostic (an [analyzer] or [cfe] mark), checked by dart before any run"
+
+["tests/language/invalid_returns/sync_invalid_return_05_test.dart"]
+kind = "not_portable"
+what = "a static error test of a return statement's value against its function's declared return type: sync invalid return 05 test"
+reason = "static error test: each invalid return is a compile-time diagnostic (an [analyzer] or [cfe] mark), checked by dart before any run"
+
+["tests/language/invalid_returns/sync_invalid_return_06_test.dart"]
+kind = "not_portable"
+what = "a static error test of a return statement's value against its function's declared return type: sync invalid return 06 test"
+reason = "static error test: each invalid return is a compile-time diagnostic (an [analyzer] or [cfe] mark), checked by dart before any run"
+
+["tests/language/invalid_returns/sync_invalid_return_07_test.dart"]
+kind = "not_portable"
+what = "a static error test of a return statement's value against its function's declared return type: sync invalid return 07 test"
+reason = "static error test: each invalid return is a compile-time diagnostic (an [analyzer] or [cfe] mark), checked by dart before any run"
+
+["tests/language/invalid_returns/sync_invalid_return_08_test.dart"]
+kind = "not_portable"
+what = "a static error test of a return statement's value against its function's declared return type: sync invalid return 08 test"
+reason = "static error test: each invalid return is a compile-time diagnostic (an [analyzer] or [cfe] mark), checked by dart before any run"
+
+["tests/language/invalid_returns/sync_invalid_return_09_test.dart"]
+kind = "not_portable"
+what = "a static error test of a return statement's value against its function's declared return type: sync invalid return 09 test"
+reason = "static error test: each invalid return is a compile-time diagnostic (an [analyzer] or [cfe] mark), checked by dart before any run"
+
+["tests/language/invalid_returns/sync_invalid_return_10_test.dart"]
+kind = "not_portable"
+what = "a static error test of a return statement's value against its function's declared return type: sync invalid return 10 test"
+reason = "static error test: each invalid return is a compile-time diagnostic (an [analyzer] or [cfe] mark), checked by dart before any run"
+
+["tests/language/invalid_returns/sync_invalid_return_11_test.dart"]
+kind = "not_portable"
+what = "a static error test of a return statement's value against its function's declared return type: sync invalid return 11 test"
+reason = "static error test: each invalid return is a compile-time diagnostic (an [analyzer] or [cfe] mark), checked by dart before any run"
+
+["tests/language/invalid_returns/sync_invalid_return_12_test.dart"]
+kind = "not_portable"
+what = "a static error test of a return statement's value against its function's declared return type: sync invalid return 12 test"
+reason = "static error test: each invalid return is a compile-time diagnostic (an [analyzer] or [cfe] mark), checked by dart before any run"
+
+["tests/language/invalid_returns/sync_invalid_return_13_test.dart"]
+kind = "not_portable"
+what = "a static error test of a return statement's value against its function's declared return type: sync invalid return 13 test"
+reason = "static error test: each invalid return is a compile-time diagnostic (an [analyzer] or [cfe] mark), checked by dart before any run"
+
+["tests/language/invalid_returns/sync_invalid_return_14_test.dart"]
+kind = "not_portable"
+what = "a static error test of a return statement's value against its function's declared return type: sync invalid return 14 test"
+reason = "static error test: each invalid return is a compile-time diagnostic (an [analyzer] or [cfe] mark), checked by dart before any run"
+
+["tests/language/invalid_returns/sync_invalid_return_15_test.dart"]
+kind = "not_portable"
+what = "a static error test of a return statement's value against its function's declared return type: sync invalid return 15 test"
+reason = "static error test: each invalid return is a compile-time diagnostic (an [analyzer] or [cfe] mark), checked by dart before any run"
+
+["tests/language/invalid_returns/sync_invalid_return_16_test.dart"]
+kind = "not_portable"
+what = "a static error test of a return statement's value against its function's declared return type: sync invalid return 16 test"
+reason = "static error test: each invalid return is a compile-time diagnostic (an [analyzer] or [cfe] mark), checked by dart before any run"
+
+["tests/language/invalid_returns/sync_invalid_return_17_test.dart"]
+kind = "not_portable"
+what = "a static error test of a return statement's value against its function's declared return type: sync invalid return 17 test"
+reason = "static error test: each invalid return is a compile-time diagnostic (an [analyzer] or [cfe] mark), checked by dart before any run"
+
+["tests/language/invalid_returns/sync_invalid_return_18_test.dart"]
+kind = "not_portable"
+what = "a static error test of a return statement's value against its function's declared return type: sync invalid return 18 test"
+reason = "static error test: each invalid return is a compile-time diagnostic (an [analyzer] or [cfe] mark), checked by dart before any run"
+
+["tests/language/invalid_returns/sync_invalid_return_19_test.dart"]
+kind = "not_portable"
+what = "a static error test of a return statement's value against its function's declared return type: sync invalid return 19 test"
+reason = "static error test: each invalid return is a compile-time diagnostic (an [analyzer] or [cfe] mark), checked by dart before any run"
+
+["tests/language/invalid_returns/sync_invalid_return_20_test.dart"]
+kind = "not_portable"
+what = "a static error test of a return statement's value against its function's declared return type: sync invalid return 20 test"
+reason = "static error test: each invalid return is a compile-time diagnostic (an [analyzer] or [cfe] mark), checked by dart before any run"
+
+["tests/language/invalid_returns/sync_invalid_return_21_test.dart"]
+kind = "not_portable"
+what = "a static error test of a return statement's value against its function's declared return type: sync invalid return 21 test"
+reason = "static error test: each invalid return is a compile-time diagnostic (an [analyzer] or [cfe] mark), checked by dart before any run"
+
+["tests/language/invalid_returns/sync_invalid_return_22_test.dart"]
+kind = "not_portable"
+what = "a static error test of a return statement's value against its function's declared return type: sync invalid return 22 test"
+reason = "static error test: each invalid return is a compile-time diagnostic (an [analyzer] or [cfe] mark), checked by dart before any run"
+
+["tests/language/invalid_returns/sync_invalid_return_23_test.dart"]
+kind = "not_portable"
+what = "a static error test of a return statement's value against its function's declared return type: sync invalid return 23 test"
+reason = "static error test: each invalid return is a compile-time diagnostic (an [analyzer] or [cfe] mark), checked by dart before any run"
+
+["tests/language/invalid_returns/sync_invalid_return_24_test.dart"]
+kind = "not_portable"
+what = "a static error test of a return statement's value against its function's declared return type: sync invalid return 24 test"
+reason = "static error test: each invalid return is a compile-time diagnostic (an [analyzer] or [cfe] mark), checked by dart before any run"
+
+["tests/language/invalid_returns/sync_invalid_return_25_test.dart"]
+kind = "not_portable"
+what = "a static error test of a return statement's value against its function's declared return type: sync invalid return 25 test"
+reason = "static error test: each invalid return is a compile-time diagnostic (an [analyzer] or [cfe] mark), checked by dart before any run"
+
+["tests/language/invalid_returns/sync_invalid_return_26_test.dart"]
+kind = "not_portable"
+what = "a static error test of a return statement's value against its function's declared return type: sync invalid return 26 test"
+reason = "static error test: each invalid return is a compile-time diagnostic (an [analyzer] or [cfe] mark), checked by dart before any run"
+
+["tests/language/invalid_returns/sync_invalid_return_27_test.dart"]
+kind = "not_portable"
+what = "a static error test of a return statement's value against its function's declared return type: sync invalid return 27 test"
+reason = "static error test: each invalid return is a compile-time diagnostic (an [analyzer] or [cfe] mark), checked by dart before any run"
+
+["tests/language/invalid_returns/sync_valid_returns_test.dart"]
+kind = "not_portable"
+what = "returns dart accepts from sync functions declared void, dynamic, Object?, Null and int, of values typed void, dynamic, Future and FutureOr"
+reason = "it asserts nothing at run time: main calls each function, and dart checks each return statically; void and FutureOr have no Julia form"
 
 ["tests/language/is/function_test.dart"]
 kind = "behavior"
