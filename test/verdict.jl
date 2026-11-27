@@ -29,6 +29,10 @@
 #                             (spec v18 P2), never wrong
 # The calls' arguments cross the same way: `<kind>:<bits>`, a float as its integer bits, both directions bit-exact (the
 # runner calls the export from a wasm wrapper, so no float crosses JS: spec v16 X1, red 5's signaling NaNs).
+# A call's entry is its export (`-` the module's one) and, for a reader's leaf, `keep:<export>`: the call runs in the
+# instance its module's previous call ran in when that call was kept and returned (the reader keeps F's answer there,
+# Leaves), else in a fresh one; every other call, a fixture's among them, runs in a fresh instance. Each call is still
+# one line, so a trap or a throw at one leaf is that leaf's line, and the next leaf's call starts a fresh instance.
 #
 # Run:   WT_VERDICT_ANSWERS=<answers> WT_VERDICT_MODULES=<compile's records> WT_VERDICT_RAW=<the run's lines>
 #        WT_VERDICT_PLAN=<the driver's plan of the run> WT_VERDICT_CASES=<out> julia test/verdict.jl          (JULIA_LOAD_PATH=@stdlib, no WasmTarget, no corpus)
@@ -129,7 +133,9 @@ struct ReturnsAny end
 entry, native Julia's answer (`nothing` in the compiling process, which is handed none), its entry ("" for the module's
 one exported function) and why it is not read (`unread`, "" when it is: a reader WasmTarget rejects, a leaf of no leaf
 kind, a reader of more arguments than Leaves's arities) and its outcome by cause (`gap`: :unported, a reader WasmTarget
-rejects, the port's to do; :judge_gap, what the judge's wire cannot carry, the judge's; :none when it is read)."""
+rejects, the port's to do; :judge_gap, what the judge's wire cannot carry, the judge's; :none when it is read), and
+whether its call reads the instance its module's previous call left (`kept`: a Leaves reader's leaf, whose instance keeps
+F's answer; plan writes its entry `keep:<entry>`)."""
 struct RunCase
     label::String
     bytes::Vector{UInt8}
@@ -139,7 +145,10 @@ struct RunCase
     entry::String
     unread::String
     gap::Symbol
+    kept::Bool
 end
+RunCase(label, bytes, optimized, args, native, entry, unread, gap) =
+    RunCase(label, bytes, optimized, args, native, entry, unread, gap, false)
 RunCase(label, bytes, optimized, args, native, entry, unread) =
     RunCase(label, bytes, optimized, args, native, entry, unread, isempty(unread) ? :none : JUDGE_GAP)
 RunCase(label, bytes, optimized, args, native, entry) = RunCase(label, bytes, optimized, args, native, entry, "")
@@ -183,7 +192,13 @@ which holds none, writes the same calls the verdict expects.
 """
 function plan(cases::AbstractVector{RunCase})
     local calls, decided = Call[], Dict{Int,Tuple{Symbol,String}}()
+    # a run of cases that read one module (a reader's leaves) calls it for every leaf, then its wasm-opt'd module for
+    # every leaf, so a kept call follows its own module's call: the opt'd calls wait for the run's end
+    local pending, last = Call[], nothing
+    local flush!() = (append!(calls, pending); empty!(pending))
     for (i, c) in enumerate(cases)
+        c.bytes === last || flush!()
+        last = c.bytes
         if !isempty(c.unread)
             decided[i] = (c.gap, c.unread)
             continue
@@ -198,11 +213,11 @@ function plan(cases::AbstractVector{RunCase})
             decided[i] = (:errored, "it has no module to run")
             continue
         end
-        for (opt, b) in ((false, c.bytes), (true, c.optimized))
-            opt && isempty(b) && continue
-            push!(calls, Call(i, opt, b, c.entry, collect(String, args)))
-        end
+        local entry = c.kept ? "keep:" * (isempty(c.entry) ? "-" : c.entry) : c.entry
+        push!(calls, Call(i, false, c.bytes, entry, collect(String, args)))
+        isempty(c.optimized) || push!(pending, Call(i, true, c.optimized, entry, collect(String, args)))
     end
+    flush!()
     return calls, decided
 end
 
@@ -402,11 +417,26 @@ struct Leaves{F,P,T} <: Function end
     end
     return Expr(:block, tests..., :(return $(_read_ex(P[end], k0, T))))
 end
+# A reader's instance keeps F's answer: the instance's first call runs F once and keeps its answer, and every later
+# call of the same instance reads its leaf from that answer, so a group's leaves cost one F, not one each (the runner
+# keeps the instance across a reader's `keep:` calls, test/runner.jl, and starts a fresh one after any call that does
+# not return; a call of a fresh instance runs F again, as each call did before). The kept answer is a constant of the
+# reader's module, a Vector of F's inferred answer type (Julia's own inference, `Core.Compiler.return_type`, which
+# inference folds to a constant type, so the reader reads the answer at exactly the type it read F's result before),
+# empty when WasmTarget compiles it (no process runs a reader natively), its own copy in every instance. The calls of
+# one reader all pass the case's own wire arguments (plan, bind), so the answer kept is the one each leaf asks for.
+@generated _kept(::Type{L}, ::Type{R}) where {L,R} = :($(R[]))
+_kept_answer(s::Vector, f::F, a::Tuple) where {F} = (isempty(s) && push!(s, _call_args(f, a)); @inbounds s[1])
+@generated _call_args(f::F, a::Tuple) where {F} = :(f($((:(getfield(a, $i)) for i in 1:fieldcount(a))...)))
 # fixed arities: a varargs method of an open count reads its tuple by a run-time index, not yet compiled
-(::Leaves{F,P,T})(k::Int64) where {F,P,T} = _pick(F(), Val(P), T, k)
-(::Leaves{F,P,T})(a, k::Int64) where {F,P,T} = _pick(F(a), Val(P), T, k)
-(::Leaves{F,P,T})(a, b, k::Int64) where {F,P,T} = _pick(F(a, b), Val(P), T, k)
-(::Leaves{F,P,T})(a, b, c, k::Int64) where {F,P,T} = _pick(F(a, b, c), Val(P), T, k)
+(::Leaves{F,P,T})(k::Int64) where {F,P,T} =
+    _pick(_kept_answer(_kept(Leaves{F,P,T}, Core.Compiler.return_type(F, Tuple{})), F, ()), Val(P), T, k)
+(::Leaves{F,P,T})(a, k::Int64) where {F,P,T} =
+    _pick(_kept_answer(_kept(Leaves{F,P,T}, Core.Compiler.return_type(F, Tuple{typeof(a)})), F, (a,)), Val(P), T, k)
+(::Leaves{F,P,T})(a, b, k::Int64) where {F,P,T} =
+    _pick(_kept_answer(_kept(Leaves{F,P,T}, Core.Compiler.return_type(F, Tuple{typeof(a),typeof(b)})), F, (a, b)), Val(P), T, k)
+(::Leaves{F,P,T})(a, b, c, k::Int64) where {F,P,T} =
+    _pick(_kept_answer(_kept(Leaves{F,P,T}, Core.Compiler.return_type(F, Tuple{typeof(a),typeof(b),typeof(c)})), F, (a, b, c)), Val(P), T, k)
 
 # a scalar answer that is a type (spec v17 Y2) is read in wasm too, by a reader the judge builds, its leaf one i32:
 # Catches, a throw's (`try F(a...); 0 catch e; e isa T ? 1 : 2 end`, its leaf must be 1: the exception's type is
@@ -711,8 +741,8 @@ function bind(s::Shape, args::Tuple, compile; a::Union{Answer,Nothing} = nothing
             end
             continue
         end
-        for (k, p) in enumerate(g.paths)
-            push!(out, RunCase("$(s.label)$p", reader.bytes, reader.optimized, (args′..., index.ks[k]), leaf(k), ""))
+        for (k, p) in enumerate(g.paths)   # each leaf a kept call: the reader's instance runs F once (Leaves)
+            push!(out, RunCase("$(s.label)$p", reader.bytes, reader.optimized, (args′..., index.ks[k]), leaf(k), "", "", :none, true))
         end
     end
     return out

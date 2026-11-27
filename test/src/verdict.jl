@@ -436,6 +436,9 @@ end
                             "ret i64 $(WV._hexbits(:i64, WV.wire_bits(WV._pick(v, Val(ix.templates), Int64, last(theirs[c.case].args)))[2])) 0")
                             for c in ps]
         @test length(ps) == 2 + 2n && WV.case_outcome(WV.verdicts(theirs, ps, dec, wire(f(1)))) == (:passed, "")
+        # the own module's calls fresh, each leaf's kept (the reader's instance runs F once), the reader's calls of its
+        # module for every leaf and then of its wasm-opt'd module for every leaf, so a kept call follows its module's
+        @test [c.entry for c in ps] == ["", "", fill("keep:-", 2n)...] && [c.opt for c in ps] == [false; true; fill(false, n); fill(true, n)]
         local bad = (Int64(7), [i == n ÷ 2 ? Int64(-1) : v for (i, v) in enumerate(f(1)[2])])
         local r = WV.verdicts(theirs, ps, dec, wire(bad))
         @test [(x.label, x.outcome) for x in r if !x.ok] == [("(2, (:ix, $(n ÷ 2)))", :wrong)]

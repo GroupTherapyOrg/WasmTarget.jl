@@ -8,7 +8,9 @@
 #
 # Each call runs in ONE FRESH INSTANCE: a module's bytes are compiled once (WebAssembly.compile), and every call (every
 # leaf a reader reads is a call) gets its own WebAssembly.Instance, as each native answer gets its own process; no state
-# survives a call. The export is called from a wrapper module, compiled once per module and entry, that imports it (its
+# survives a call; but a reader's leaf calls (`keep:<entry>`, test/verdict.jl's Leaves) share the instance its first
+# kept call made, which keeps F's answer, until a call of it does not return (a trap, a throw), and the next starts a
+# fresh one: a group's leaves cost one F, a trap one more. The export is called from a wrapper module, compiled once per module and entry, that imports it (its
 # exact type: the module's type section copied whole, so the import links under Wasm's canonical rec-group equality) and
 # takes and returns integers alone: a float argument crosses JS as its integer bits and is reinterpreted inside wasm
 # (f32.reinterpret_i32, f64.reinterpret_i64), a float result is reinterpreted to its integer bits before it leaves wasm
@@ -182,12 +184,17 @@ const dartEmbedder = {
 const text = (e) => String(e && e.message || e).replace(/\s+/g, ' ');
 const out = (l) => process.stdout.write(l + '\n');
 const b64 = new Map(), mods = new Map();
+// the instance a kept call reads (test/verdict.jl's `keep:<entry>`, a reader's leaf): its module's, made by the first
+// kept call of it and read by each kept call after while each returns; any other end of a call (a trap, an exception,
+// a failed call), or a kept call of another module or entry, ends it, so the next kept call runs in a fresh instance
+let kept = null;
 (async () => {
   for (const line of lines) {
     const f = line.split(' ');
     if (f[0] === 'm') { b64.set(f[1], f[2]); continue; }
-    const [, id, entry, ...args] = f;
-    let m = mods.get(id), inst;
+    const [, id, entry_, ...args] = f;
+    const keep = entry_.startsWith('keep:'), entry = keep ? entry_.slice(5) : entry_;
+    let m = mods.get(id), inst, call, ok = false;
     try {
       if (m === undefined) {
         m = {bytes: Buffer.from(b64.get(id), 'base64'), wraps: new Map()};
@@ -207,9 +214,13 @@ const b64 = new Map(), mods = new Map();
       const kinds = args.map(a => a.split(':')[0]);
       if (kinds.join(',') !== w.params.join(',')) { out('err the call passes (' + kinds.join(', ') + ') to an export of (' + w.params.join(', ') + ')'); continue; }
       const vals = args.map(a => { const [t, v] = a.split(':'); return t === 'i32' || t === 'f32' ? Number(BigInt.asIntN(32, BigInt('0x' + v))) : BigInt.asIntN(64, BigInt('0x' + v)); });
-      inst = new WebAssembly.Instance(m.mod, {dart: dartEmbedder});   // a fresh instance a call: no state survives it
+      if (keep && kept !== null && kept.id === id && kept.entry === entry) ({inst, call} = kept);
+      else {   // a fresh instance a call, a kept call's the first of its run: no state survives it
+        inst = new WebAssembly.Instance(m.mod, {dart: dartEmbedder});
+        call = new WebAssembly.Instance(w.wmod, {m: {f: inst.exports[w.name]}}).exports.call;
+        kept = keep ? {id, entry, inst, call} : kept;
+      }
       printed = [];
-      const call = new WebAssembly.Instance(w.wmod, {m: {f: inst.exports[w.name]}}).exports.call;
       const t0 = performance.now();
       const r = call(...vals);
       const ms = (performance.now() - t0).toFixed(1);
@@ -217,6 +228,7 @@ const b64 = new Map(), mods = new Map();
       else if (w.res === 'ref') out('ret ' + (r === 1 ? 'null' : 'ref') + ' - ' + ms);
       else if (w.res === 'i32' || w.res === 'f32') out('ret ' + w.res + ' ' + (r >>> 0).toString(16).padStart(8, '0') + ' ' + ms);
       else out('ret ' + w.res + ' ' + BigInt.asUintN(64, r).toString(16).padStart(16, '0') + ' ' + ms);
+      ok = true;
     } catch (e) {
       // a wasm exception (the module's throw) apart from a trap (unreachable, an integer divided by zero); a wasm
       // exception counts only under the module's one exported tag, its exception tag (A61E1)
@@ -231,6 +243,8 @@ const b64 = new Map(), mods = new Map();
         if (reported !== undefined) out('rep ' + reported.replace(/\s+/g, ' '));
         else out((e instanceof WebAssembly.RuntimeError ? 'err trap: ' : 'err ') + text(e));
       }
+    } finally {
+      if (keep && !ok) kept = null;   // a kept call that did not return: the next one starts a fresh instance
     }
   }
 })();
