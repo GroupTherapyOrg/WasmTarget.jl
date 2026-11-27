@@ -37,6 +37,7 @@ printf '%s\n' llvm/lib/Target/WebAssembly/ \
   llvm/include/llvm/IR/IRBuilder.h llvm/include/llvm/IR/ConstantFolder.h \
   llvm/lib/Transforms/InstCombine/InstCombineAndOrXor.cpp llvm/lib/Analysis/InstructionSimplify.cpp \
   llvm/lib/Transforms/Scalar/SimplifyCFGPass.cpp llvm/lib/Transforms/Utils/Local.cpp \
+  llvm/lib/Analysis/ValueTracking.cpp llvm/include/llvm/Support/KnownBits.h llvm/lib/Support/KnownBits.cpp \
   > .git/info/sparse-checkout
 # a checkout already at the pin takes the sparse list as it stands now, a file a port added included
 if [ "$(git rev-parse HEAD 2>/dev/null)" = "$pin" ]; then
