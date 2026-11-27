@@ -3430,10 +3430,310 @@ kind = "behavior"
 what = "a function-typed this parameter initializing a Function field, then called"
 cases = ["dart_function/type_this_parameter"]
 
-["tests/language/function_subtype/"]
-kind = "behavior"
-what = "subtyping between function types"
-cases = []
+["tests/language/function_subtype/bound_closure0_test.dart"]
+kind = "not_portable"
+what = "a run-time test of dart's structural function types: bound closure0 test"
+reason = "dart's structural function types: a function value's type is its signature (parameter and return types), checked by is, as and assignment; a Julia function's type is its own nominal singleton, with no signature type, so the program has no Julia form"
+
+["tests/language/function_subtype/bound_closure1_test.dart"]
+kind = "not_portable"
+what = "a run-time test of dart's structural function types: bound closure1 test"
+reason = "dart's structural function types: a function value's type is its signature (parameter and return types), checked by is, as and assignment; a Julia function's type is its own nominal singleton, with no signature type, so the program has no Julia form"
+
+["tests/language/function_subtype/bound_closure2_test.dart"]
+kind = "not_portable"
+what = "a run-time test of dart's structural function types: bound closure2 test"
+reason = "dart's structural function types: a function value's type is its signature (parameter and return types), checked by is, as and assignment; a Julia function's type is its own nominal singleton, with no signature type, so the program has no Julia form"
+
+["tests/language/function_subtype/bound_closure3_test.dart"]
+kind = "not_portable"
+what = "a run-time test of dart's structural function types: bound closure3 test"
+reason = "dart's structural function types: a function value's type is its signature (parameter and return types), checked by is, as and assignment; a Julia function's type is its own nominal singleton, with no signature type, so the program has no Julia form"
+
+["tests/language/function_subtype/bound_closure4_test.dart"]
+kind = "not_portable"
+what = "a run-time test of dart's structural function types: bound closure4 test"
+reason = "dart's structural function types: a function value's type is its signature (parameter and return types), checked by is, as and assignment; a Julia function's type is its own nominal singleton, with no signature type, so the program has no Julia form"
+
+["tests/language/function_subtype/bound_closure5_test.dart"]
+kind = "not_portable"
+what = "a run-time test of dart's structural function types: bound closure5 test"
+reason = "dart's structural function types: a function value's type is its signature (parameter and return types), checked by is, as and assignment; a Julia function's type is its own nominal singleton, with no signature type, so the program has no Julia form"
+
+["tests/language/function_subtype/bound_closure5a_test.dart"]
+kind = "not_portable"
+what = "a run-time test of dart's structural function types: bound closure5a test"
+reason = "dart's structural function types: a function value's type is its signature (parameter and return types), checked by is, as and assignment; a Julia function's type is its own nominal singleton, with no signature type, so the program has no Julia form"
+
+["tests/language/function_subtype/bound_closure6_test.dart"]
+kind = "not_portable"
+what = "a run-time test of dart's structural function types: bound closure6 test"
+reason = "dart's structural function types: a function value's type is its signature (parameter and return types), checked by is, as and assignment; a Julia function's type is its own nominal singleton, with no signature type, so the program has no Julia form"
+
+["tests/language/function_subtype/bound_closure7_test.dart"]
+kind = "not_portable"
+what = "a run-time test of dart's structural function types: bound closure7 test"
+reason = "dart's structural function types: a function value's type is its signature (parameter and return types), checked by is, as and assignment; a Julia function's type is its own nominal singleton, with no signature type, so the program has no Julia form"
+
+["tests/language/function_subtype/call0_test.dart"]
+kind = "not_portable"
+what = "a run-time test of dart's structural function types: call0 test"
+reason = "dart's structural function types: a function value's type is its signature (parameter and return types), checked by is, as and assignment; a Julia function's type is its own nominal singleton, with no signature type, so the program has no Julia form"
+
+["tests/language/function_subtype/call1_test.dart"]
+kind = "not_portable"
+what = "a run-time test of dart's structural function types: call1 test"
+reason = "dart's structural function types: a function value's type is its signature (parameter and return types), checked by is, as and assignment; a Julia function's type is its own nominal singleton, with no signature type, so the program has no Julia form"
+
+["tests/language/function_subtype/call2_test.dart"]
+kind = "not_portable"
+what = "a run-time test of dart's structural function types: call2 test"
+reason = "dart's structural function types: a function value's type is its signature (parameter and return types), checked by is, as and assignment; a Julia function's type is its own nominal singleton, with no signature type, so the program has no Julia form"
+
+["tests/language/function_subtype/call_type_variable_test.dart"]
+kind = "not_portable"
+what = "a run-time test of dart's structural function types: call type variable test"
+reason = "dart's structural function types: a function value's type is its signature (parameter and return types), checked by is, as and assignment; a Julia function's type is its own nominal singleton, with no signature type, so the program has no Julia form"
+
+["tests/language/function_subtype/cast0_test.dart"]
+kind = "not_portable"
+what = "a run-time test of dart's structural function types: cast0 test"
+reason = "dart's structural function types: a function value's type is its signature (parameter and return types), checked by is, as and assignment; a Julia function's type is its own nominal singleton, with no signature type, so the program has no Julia form"
+
+["tests/language/function_subtype/cast1_test.dart"]
+kind = "not_portable"
+what = "a run-time test of dart's structural function types: cast1 test"
+reason = "dart's structural function types: a function value's type is its signature (parameter and return types), checked by is, as and assignment; a Julia function's type is its own nominal singleton, with no signature type, so the program has no Julia form"
+
+["tests/language/function_subtype/cast2_test.dart"]
+kind = "not_portable"
+what = "a run-time test of dart's structural function types: cast2 test"
+reason = "dart's structural function types: a function value's type is its signature (parameter and return types), checked by is, as and assignment; a Julia function's type is its own nominal singleton, with no signature type, so the program has no Julia form"
+
+["tests/language/function_subtype/cast3_test.dart"]
+kind = "not_portable"
+what = "a run-time test of dart's structural function types: cast3 test"
+reason = "dart's structural function types: a function value's type is its signature (parameter and return types), checked by is, as and assignment; a Julia function's type is its own nominal singleton, with no signature type, so the program has no Julia form"
+
+["tests/language/function_subtype/checked0_test.dart"]
+kind = "not_portable"
+what = "a run-time test of dart's structural function types: checked0 test"
+reason = "dart's structural function types: a function value's type is its signature (parameter and return types), checked by is, as and assignment; a Julia function's type is its own nominal singleton, with no signature type, so the program has no Julia form"
+
+["tests/language/function_subtype/closure0_test.dart"]
+kind = "not_portable"
+what = "a run-time test of dart's structural function types: closure0 test"
+reason = "dart's structural function types: a function value's type is its signature (parameter and return types), checked by is, as and assignment; a Julia function's type is its own nominal singleton, with no signature type, so the program has no Julia form"
+
+["tests/language/function_subtype/closure1_test.dart"]
+kind = "not_portable"
+what = "a run-time test of dart's structural function types: closure1 test"
+reason = "dart's structural function types: a function value's type is its signature (parameter and return types), checked by is, as and assignment; a Julia function's type is its own nominal singleton, with no signature type, so the program has no Julia form"
+
+["tests/language/function_subtype/factory0_test.dart"]
+kind = "not_portable"
+what = "a run-time test of dart's structural function types: factory0 test"
+reason = "dart's structural function types: a function value's type is its signature (parameter and return types), checked by is, as and assignment; a Julia function's type is its own nominal singleton, with no signature type, so the program has no Julia form"
+
+["tests/language/function_subtype/factory1_test.dart"]
+kind = "not_portable"
+what = "a run-time test of dart's structural function types: factory1 test"
+reason = "dart's structural function types: a function value's type is its signature (parameter and return types), checked by is, as and assignment; a Julia function's type is its own nominal singleton, with no signature type, so the program has no Julia form"
+
+["tests/language/function_subtype/function_subtype0_test.dart"]
+kind = "not_portable"
+what = "a run-time test of dart's structural function types: function subtype0 test"
+reason = "dart's structural function types: a function value's type is its signature (parameter and return types), checked by is, as and assignment; a Julia function's type is its own nominal singleton, with no signature type, so the program has no Julia form"
+
+["tests/language/function_subtype/function_subtype1_test.dart"]
+kind = "not_portable"
+what = "a run-time test of dart's structural function types: function subtype1 test"
+reason = "dart's structural function types: a function value's type is its signature (parameter and return types), checked by is, as and assignment; a Julia function's type is its own nominal singleton, with no signature type, so the program has no Julia form"
+
+["tests/language/function_subtype/function_subtype2_test.dart"]
+kind = "not_portable"
+what = "a run-time test of dart's structural function types: function subtype2 test"
+reason = "dart's structural function types: a function value's type is its signature (parameter and return types), checked by is, as and assignment; a Julia function's type is its own nominal singleton, with no signature type, so the program has no Julia form"
+
+["tests/language/function_subtype/function_subtype3_test.dart"]
+kind = "not_portable"
+what = "a run-time test of dart's structural function types: function subtype3 test"
+reason = "dart's structural function types: a function value's type is its signature (parameter and return types), checked by is, as and assignment; a Julia function's type is its own nominal singleton, with no signature type, so the program has no Julia form"
+
+["tests/language/function_subtype/generic_function_type_substitution_test.dart"]
+kind = "not_portable"
+what = "a run-time test of dart's structural function types: generic function type substitution test"
+reason = "dart's structural function types: a function value's type is its signature (parameter and return types), checked by is, as and assignment; a Julia function's type is its own nominal singleton, with no signature type, so the program has no Julia form"
+
+["tests/language/function_subtype/inline0_test.dart"]
+kind = "not_portable"
+what = "a run-time test of dart's structural function types: inline0 test"
+reason = "dart's structural function types: a function value's type is its signature (parameter and return types), checked by is, as and assignment; a Julia function's type is its own nominal singleton, with no signature type, so the program has no Julia form"
+
+["tests/language/function_subtype/inline1_test.dart"]
+kind = "not_portable"
+what = "a run-time test of dart's structural function types: inline1 test"
+reason = "dart's structural function types: a function value's type is its signature (parameter and return types), checked by is, as and assignment; a Julia function's type is its own nominal singleton, with no signature type, so the program has no Julia form"
+
+["tests/language/function_subtype/inline2_test.dart"]
+kind = "not_portable"
+what = "a run-time test of dart's structural function types: inline2 test"
+reason = "dart's structural function types: a function value's type is its signature (parameter and return types), checked by is, as and assignment; a Julia function's type is its own nominal singleton, with no signature type, so the program has no Julia form"
+
+["tests/language/function_subtype/local0_test.dart"]
+kind = "not_portable"
+what = "a run-time test of dart's structural function types: local0 test"
+reason = "dart's structural function types: a function value's type is its signature (parameter and return types), checked by is, as and assignment; a Julia function's type is its own nominal singleton, with no signature type, so the program has no Julia form"
+
+["tests/language/function_subtype/local1_test.dart"]
+kind = "not_portable"
+what = "a run-time test of dart's structural function types: local1 test"
+reason = "dart's structural function types: a function value's type is its signature (parameter and return types), checked by is, as and assignment; a Julia function's type is its own nominal singleton, with no signature type, so the program has no Julia form"
+
+["tests/language/function_subtype/local2_test.dart"]
+kind = "not_portable"
+what = "a run-time test of dart's structural function types: local2 test"
+reason = "dart's structural function types: a function value's type is its signature (parameter and return types), checked by is, as and assignment; a Julia function's type is its own nominal singleton, with no signature type, so the program has no Julia form"
+
+["tests/language/function_subtype/local3_test.dart"]
+kind = "not_portable"
+what = "a run-time test of dart's structural function types: local3 test"
+reason = "dart's structural function types: a function value's type is its signature (parameter and return types), checked by is, as and assignment; a Julia function's type is its own nominal singleton, with no signature type, so the program has no Julia form"
+
+["tests/language/function_subtype/local4_test.dart"]
+kind = "not_portable"
+what = "a run-time test of dart's structural function types: local4 test"
+reason = "dart's structural function types: a function value's type is its signature (parameter and return types), checked by is, as and assignment; a Julia function's type is its own nominal singleton, with no signature type, so the program has no Julia form"
+
+["tests/language/function_subtype/local5_test.dart"]
+kind = "not_portable"
+what = "a run-time test of dart's structural function types: local5 test"
+reason = "dart's structural function types: a function value's type is its signature (parameter and return types), checked by is, as and assignment; a Julia function's type is its own nominal singleton, with no signature type, so the program has no Julia form"
+
+["tests/language/function_subtype/local6_test.dart"]
+kind = "not_portable"
+what = "a run-time test of dart's structural function types: local6 test"
+reason = "dart's structural function types: a function value's type is its signature (parameter and return types), checked by is, as and assignment; a Julia function's type is its own nominal singleton, with no signature type, so the program has no Julia form"
+
+["tests/language/function_subtype/named1_test.dart"]
+kind = "not_portable"
+what = "a run-time test of dart's structural function types: named1 test"
+reason = "dart's structural function types: a function value's type is its signature (parameter and return types), checked by is, as and assignment; a Julia function's type is its own nominal singleton, with no signature type, so the program has no Julia form"
+
+["tests/language/function_subtype/named2_test.dart"]
+kind = "not_portable"
+what = "a run-time test of dart's structural function types: named2 test"
+reason = "dart's structural function types: a function value's type is its signature (parameter and return types), checked by is, as and assignment; a Julia function's type is its own nominal singleton, with no signature type, so the program has no Julia form"
+
+["tests/language/function_subtype/nested_function_type_test.dart"]
+kind = "not_portable"
+what = "a run-time test of dart's structural function types: nested function type test"
+reason = "dart's structural function types: a function value's type is its signature (parameter and return types), checked by is, as and assignment; a Julia function's type is its own nominal singleton, with no signature type, so the program has no Julia form"
+
+["tests/language/function_subtype/not0_test.dart"]
+kind = "not_portable"
+what = "a run-time test of dart's structural function types: not0 test"
+reason = "dart's structural function types: a function value's type is its signature (parameter and return types), checked by is, as and assignment; a Julia function's type is its own nominal singleton, with no signature type, so the program has no Julia form"
+
+["tests/language/function_subtype/not1_test.dart"]
+kind = "not_portable"
+what = "a run-time test of dart's structural function types: not1 test"
+reason = "dart's structural function types: a function value's type is its signature (parameter and return types), checked by is, as and assignment; a Julia function's type is its own nominal singleton, with no signature type, so the program has no Julia form"
+
+["tests/language/function_subtype/not2_test.dart"]
+kind = "not_portable"
+what = "a run-time test of dart's structural function types: not2 test"
+reason = "dart's structural function types: a function value's type is its signature (parameter and return types), checked by is, as and assignment; a Julia function's type is its own nominal singleton, with no signature type, so the program has no Julia form"
+
+["tests/language/function_subtype/not3_test.dart"]
+kind = "not_portable"
+what = "a run-time test of dart's structural function types: not3 test"
+reason = "dart's structural function types: a function value's type is its signature (parameter and return types), checked by is, as and assignment; a Julia function's type is its own nominal singleton, with no signature type, so the program has no Julia form"
+
+["tests/language/function_subtype/null_test.dart"]
+kind = "not_portable"
+what = "a run-time test of dart's structural function types: null test"
+reason = "dart's structural function types: a function value's type is its signature (parameter and return types), checked by is, as and assignment; a Julia function's type is its own nominal singleton, with no signature type, so the program has no Julia form"
+
+["tests/language/function_subtype/optional1_test.dart"]
+kind = "not_portable"
+what = "a run-time test of dart's structural function types: optional1 test"
+reason = "dart's structural function types: a function value's type is its signature (parameter and return types), checked by is, as and assignment; a Julia function's type is its own nominal singleton, with no signature type, so the program has no Julia form"
+
+["tests/language/function_subtype/optional2_test.dart"]
+kind = "not_portable"
+what = "a run-time test of dart's structural function types: optional2 test"
+reason = "dart's structural function types: a function value's type is its signature (parameter and return types), checked by is, as and assignment; a Julia function's type is its own nominal singleton, with no signature type, so the program has no Julia form"
+
+["tests/language/function_subtype/regress41680_strong_test.dart"]
+kind = "not_portable"
+what = "a run-time test of dart's structural function types: regress41680 strong test"
+reason = "dart's structural function types: a function value's type is its signature (parameter and return types), checked by is, as and assignment; a Julia function's type is its own nominal singleton, with no signature type, so the program has no Julia form"
+
+["tests/language/function_subtype/regression_ddc_588_test.dart"]
+kind = "not_portable"
+what = "a run-time test of dart's structural function types: regression ddc 588 test"
+reason = "dart's structural function types: a function value's type is its signature (parameter and return types), checked by is, as and assignment; a Julia function's type is its own nominal singleton, with no signature type, so the program has no Julia form"
+
+["tests/language/function_subtype/setter0_test.dart"]
+kind = "not_portable"
+what = "a run-time test of dart's structural function types: setter0 test"
+reason = "dart's structural function types: a function value's type is its signature (parameter and return types), checked by is, as and assignment; a Julia function's type is its own nominal singleton, with no signature type, so the program has no Julia form"
+
+["tests/language/function_subtype/simple0_test.dart"]
+kind = "not_portable"
+what = "a run-time test of dart's structural function types: simple0 test"
+reason = "dart's structural function types: a function value's type is its signature (parameter and return types), checked by is, as and assignment; a Julia function's type is its own nominal singleton, with no signature type, so the program has no Julia form"
+
+["tests/language/function_subtype/simple1_test.dart"]
+kind = "not_portable"
+what = "a run-time test of dart's structural function types: simple1 test"
+reason = "dart's structural function types: a function value's type is its signature (parameter and return types), checked by is, as and assignment; a Julia function's type is its own nominal singleton, with no signature type, so the program has no Julia form"
+
+["tests/language/function_subtype/simple2_test.dart"]
+kind = "not_portable"
+what = "a run-time test of dart's structural function types: simple2 test"
+reason = "dart's structural function types: a function value's type is its signature (parameter and return types), checked by is, as and assignment; a Julia function's type is its own nominal singleton, with no signature type, so the program has no Julia form"
+
+["tests/language/function_subtype/symbol_minification_test.dart"]
+kind = "not_portable"
+what = "a run-time test of dart's structural function types: symbol minification test"
+reason = "dart's structural function types: a function value's type is its signature (parameter and return types), checked by is, as and assignment; a Julia function's type is its own nominal singleton, with no signature type, so the program has no Julia form"
+
+["tests/language/function_subtype/top_level0_test.dart"]
+kind = "not_portable"
+what = "a run-time test of dart's structural function types: top level0 test"
+reason = "dart's structural function types: a function value's type is its signature (parameter and return types), checked by is, as and assignment; a Julia function's type is its own nominal singleton, with no signature type, so the program has no Julia form"
+
+["tests/language/function_subtype/top_level1_test.dart"]
+kind = "not_portable"
+what = "a run-time test of dart's structural function types: top level1 test"
+reason = "dart's structural function types: a function value's type is its signature (parameter and return types), checked by is, as and assignment; a Julia function's type is its own nominal singleton, with no signature type, so the program has no Julia form"
+
+["tests/language/function_subtype/typearg0_test.dart"]
+kind = "not_portable"
+what = "a run-time test of dart's structural function types: typearg0 test"
+reason = "dart's structural function types: a function value's type is its signature (parameter and return types), checked by is, as and assignment; a Julia function's type is its own nominal singleton, with no signature type, so the program has no Julia form"
+
+["tests/language/function_subtype/typearg1_test.dart"]
+kind = "not_portable"
+what = "a run-time test of dart's structural function types: typearg1 test"
+reason = "dart's structural function types: a function value's type is its signature (parameter and return types), checked by is, as and assignment; a Julia function's type is its own nominal singleton, with no signature type, so the program has no Julia form"
+
+["tests/language/function_subtype/typearg2_test.dart"]
+kind = "not_portable"
+what = "a run-time test of dart's structural function types: typearg2 test"
+reason = "dart's structural function types: a function value's type is its signature (parameter and return types), checked by is, as and assignment; a Julia function's type is its own nominal singleton, with no signature type, so the program has no Julia form"
+
+["tests/language/function_subtype/typearg3_test.dart"]
+kind = "not_portable"
+what = "a run-time test of dart's structural function types: typearg3 test"
+reason = "dart's structural function types: a function value's type is its signature (parameter and return types), checked by is, as and assignment; a Julia function's type is its own nominal singleton, with no signature type, so the program has no Julia form"
+
+["tests/language/function_subtype/typearg5_test.dart"]
+kind = "not_portable"
+what = "a run-time test of dart's structural function types: typearg5 test"
+reason = "dart's structural function types: a function value's type is its signature (parameter and return types), checked by is, as and assignment; a Julia function's type is its own nominal singleton, with no signature type, so the program has no Julia form"
 
 ["tests/language/function_type/function_type0_test.dart"]
 kind = "behavior"
@@ -10719,7 +11019,7 @@ reason = "a dart pragma, and a dynamic call outside Julia's strict subset (D32)"
 
 ["tests/language/dynamic_type_helper.dart"]
 kind = "helper"
-of = ["tests/language/function_subtype/", "tests/language/generic/constructor_mixin2_test.dart", "tests/language/generic/constructor_mixin3_test.dart", "tests/language/generic/constructor_mixin_test.dart", "tests/language/mixin/substitution_test.dart", "tests/language/mixin_legacy/substitution_test.dart"]
+of = ["tests/language/function_subtype/inline2_test.dart", "tests/language/generic/constructor_mixin2_test.dart", "tests/language/generic/constructor_mixin3_test.dart", "tests/language/generic/constructor_mixin_test.dart", "tests/language/mixin/substitution_test.dart", "tests/language/mixin_legacy/substitution_test.dart"]
 what = "checks of a value's dynamic type"
 
 ["tests/language/static_type_helper.dart"]
