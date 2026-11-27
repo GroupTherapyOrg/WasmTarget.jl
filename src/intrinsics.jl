@@ -1056,29 +1056,25 @@ end
 @parity "dart2wasm/lib/intrinsics.dart:1194 Intrinsifier.generateStaticIntrinsic" generate_static_intrinsic(::Val{:promoted}, t::Type)::Bool =
     t isa DataType && t !== Bool && !(t <: Base.BitInteger) && (local r = type_promote_integer(t); r !== nothing && sizeof(t) < sizeof(r))
 
-# a narrow integer's register: a promoted primitive's the one LLVM promotes it to, an 8- or 16-bit integer's the i32
-@parity "dart2wasm/lib/intrinsics.dart:1194 Intrinsifier.generateStaticIntrinsic" generate_static_intrinsic(::Val{:register}, t::Type)::WasmBuilder.IR.NumType =
-    generate_static_intrinsic(Val(:promoted), t) && type_promote_integer(t) === UInt64 ? WasmBuilder.IR.NumType_i64 : WasmBuilder.IR.NumType_i32
-
 # the form a narrow integer is held in: sign-extended (:sext), zero-extended (:zext), or a promoted
 # primitive's any-extended register (:any)
 @parity "dart2wasm/lib/intrinsics.dart:1194 Intrinsifier.generateStaticIntrinsic" generate_static_intrinsic(::Val{:form}, t::Type)::Symbol =
     generate_static_intrinsic(Val(:promoted), t) ? :any : t <: Signed ? :sext : :zext
 
-@parity "dart2wasm/lib/intrinsics.dart:1194 Intrinsifier.generateStaticIntrinsic" function generate_static_intrinsic(::Val{:put_form}, b::WasmBuilder.InstructionsBuilder, t::Type)::Nothing
+@parity "dart2wasm/lib/intrinsics.dart:1194 Intrinsifier.generateStaticIntrinsic" function generate_static_intrinsic(self::Intrinsifier, ::Val{:put_form}, b::WasmBuilder.InstructionsBuilder, t::Type)::Nothing
     local form = generate_static_intrinsic(Val(:form), t)
-    form === :sext && LLVM.promote_int_op_sign_extend(b, generate_static_intrinsic(Val(:register), t), 8 * sizeof(t))
-    form === :zext && LLVM.promote_int_op_zero_extend(b, generate_static_intrinsic(Val(:register), t), 8 * sizeof(t))
+    form === :sext && LLVM.promote_int_op_sign_extend(b, translate_type(translator(self), t), 8 * sizeof(t))
+    form === :zext && LLVM.promote_int_op_zero_extend(b, translate_type(translator(self), t), 8 * sizeof(t))
     return nothing
 end
 
-@parity "dart2wasm/lib/intrinsics.dart:1194 Intrinsifier.generateStaticIntrinsic" function generate_static_intrinsic(::Val{:signed_view}, b::WasmBuilder.InstructionsBuilder, t::Type)::Nothing
-    generate_static_intrinsic(Val(:form), t) === :sext || LLVM.promote_int_op_sign_extend(b, generate_static_intrinsic(Val(:register), t), 8 * sizeof(t))
+@parity "dart2wasm/lib/intrinsics.dart:1194 Intrinsifier.generateStaticIntrinsic" function generate_static_intrinsic(self::Intrinsifier, ::Val{:signed_view}, b::WasmBuilder.InstructionsBuilder, t::Type)::Nothing
+    generate_static_intrinsic(Val(:form), t) === :sext || LLVM.promote_int_op_sign_extend(b, translate_type(translator(self), t), 8 * sizeof(t))
     return nothing
 end
 
-@parity "dart2wasm/lib/intrinsics.dart:1194 Intrinsifier.generateStaticIntrinsic" function generate_static_intrinsic(::Val{:unsigned_view}, b::WasmBuilder.InstructionsBuilder, t::Type)::Nothing
-    generate_static_intrinsic(Val(:form), t) === :zext || LLVM.promote_int_op_zero_extend(b, generate_static_intrinsic(Val(:register), t), 8 * sizeof(t))
+@parity "dart2wasm/lib/intrinsics.dart:1194 Intrinsifier.generateStaticIntrinsic" function generate_static_intrinsic(self::Intrinsifier, ::Val{:unsigned_view}, b::WasmBuilder.InstructionsBuilder, t::Type)::Nothing
+    generate_static_intrinsic(Val(:form), t) === :zext || LLVM.promote_int_op_zero_extend(b, translate_type(translator(self), t), 8 * sizeof(t))
     return nothing
 end
 
@@ -1087,8 +1083,8 @@ end
 # (ComputeMaxSignificantBits no more than its type's width), a zero-extended one as it is too, where LLVM
 # writes the zext_inreg that DAGCombine folds away against its known zero bits (no instruction remains),
 # and an any-extended one zero-extended, as wasm prefers (its isSExtCheaperThanZExt the default, false)
-@parity "dart2wasm/lib/intrinsics.dart:1194 Intrinsifier.generateStaticIntrinsic" function generate_static_intrinsic(::Val{:extended_view}, b::WasmBuilder.InstructionsBuilder, t::Type)::Nothing
-    generate_static_intrinsic(Val(:form), t) === :any && LLVM.promote_int_op_zero_extend(b, generate_static_intrinsic(Val(:register), t), 8 * sizeof(t))
+@parity "dart2wasm/lib/intrinsics.dart:1194 Intrinsifier.generateStaticIntrinsic" function generate_static_intrinsic(self::Intrinsifier, ::Val{:extended_view}, b::WasmBuilder.InstructionsBuilder, t::Type)::Nothing
+    generate_static_intrinsic(Val(:form), t) === :any && LLVM.promote_int_op_zero_extend(b, translate_type(translator(self), t), 8 * sizeof(t))
     return nothing
 end
 
@@ -3162,8 +3158,8 @@ end
     # two of a type are egal exactly when their i32s are equal, as jl_egal compares their bytes; a
     # promoted primitive's bits are compared at its own width (emit_bits_compare's ICmpEQ of its iN, julia/src/codegen.cpp:3455),
     # each read in the view an equality compare reads (PromoteSetCCOperands)
-    local narrow = first_type isa DataType && generate_static_intrinsic(Val(:narrow), first_type) && w == generate_static_intrinsic(Val(:register), first_type)
-    local extended_view() = narrow && generate_static_intrinsic(Val(:extended_view), b[], first_type)
+    local narrow = first_type isa DataType && generate_static_intrinsic(Val(:narrow), first_type) && w == translate_type(translator(self), first_type)
+    local extended_view() = narrow && generate_static_intrinsic(self, Val(:extended_view), b[], first_type)
     if first_type === second_type && (full(first_type, w) || first_type === Bool || narrow)
         translate_expression(code_gen, first, w)
         extended_view()
@@ -3504,7 +3500,7 @@ end
                 for w in (u, v)
                     WasmBuilder.local_get(b, w)
                     storage isa WasmBuilder.IR.PackedType ? WasmBuilder.struct_get_u(b, info.struct_, index) : WasmBuilder.struct_get(b, info.struct_, index)
-                    promoted && generate_static_intrinsic(Val(:extended_view), b, field.type)
+                    promoted && generate_static_intrinsic(self, Val(:extended_view), b, field.type)
                 end
                 compare(storage isa WasmBuilder.IR.PackedType ? storage : WasmBuilder.unpacked(storage), "$cls's field $(field.name)")
                 k > 1 && WasmBuilder.i32_and(b)
@@ -3795,9 +3791,9 @@ end
     local i32, i64, f32, f64 = WasmBuilder.IR.NumType_i32, WasmBuilder.IR.NumType_i64, WasmBuilder.IR.NumType_f32, WasmBuilder.IR.NumType_f64
     local full(t::Type, w::WasmBuilder.IR.ValueType) = generate_static_intrinsic(Val(:full), t, w)
     local narrow(t::Type) = generate_static_intrinsic(Val(:narrow), t)
-    local put_form(t::Type) = generate_static_intrinsic(Val(:put_form), b[], t)
-    local signed_view(t::Type) = generate_static_intrinsic(Val(:signed_view), b[], t)
-    local unsigned_view(t::Type) = generate_static_intrinsic(Val(:unsigned_view), b[], t)
+    local put_form(t::Type) = generate_static_intrinsic(self, Val(:put_form), b[], t)
+    local signed_view(t::Type) = generate_static_intrinsic(self, Val(:signed_view), b[], t)
+    local unsigned_view(t::Type) = generate_static_intrinsic(self, Val(:unsigned_view), b[], t)
     local type_operand = dart_type_of(self, args[1])
     local to = type_operand.parameters[1]
     local x = args[2]
@@ -3837,14 +3833,14 @@ end
     if emit === nothing && (f === Core.Intrinsics.fptosi || f === Core.Intrinsics.fptoui) && full(from, from_w) && flt(from_w) && narrow(to) && integer(to)
         # a float into a narrow integer: LLVM's PromoteIntRes_FP_TO_XINT (LegalizeIntegerTypes.cpp:918), the
         # conversion at the promoted register NVT, getTypeToTransformTo (an i8 or i16 an i32, an i40 an
-        # i64: the register Val(:register) names), by the opcode getPreferredFPToIntOpcode
+        # i64: the register translateType gives it), by the opcode getPreferredFPToIntOpcode
         # (TargetLowering.h:3668) keeps where it is legal there, wasm's saturating truncation as above.
         # LLVM's arm ends in AssertZext or AssertSext, which emits nothing and asserts the narrow form;
         # here a narrow value is held in its form (translateType), so the form is computed (put_form):
         # a value out of the narrow type's range is poison in LLVM (julia/src/intrinsics.cpp:1379
         # generic_cast's FPToUI and FPToSI, no freeze), so computing the form refines it
         local s = f === Core.Intrinsics.fptosi
-        local r = generate_static_intrinsic(Val(:register), to)
+        local r = translate_type(translator(self), to)
         translate_expression(code_gen, x, from_w)
         (r == i64 ? (from_w == f64 ? (s ? WasmBuilder.i64_trunc_sat_f64_s : WasmBuilder.i64_trunc_sat_f64_u) : (s ? WasmBuilder.i64_trunc_sat_f32_s : WasmBuilder.i64_trunc_sat_f32_u)) :
                     (from_w == f64 ? (s ? WasmBuilder.i32_trunc_sat_f64_s : WasmBuilder.i32_trunc_sat_f64_u) : (s ? WasmBuilder.i32_trunc_sat_f32_s : WasmBuilder.i32_trunc_sat_f32_u)))(b[])
@@ -4511,7 +4507,7 @@ end
     local gap() = reject!(Unquarantined("src/intrinsics.jl generateStaticIntrinsic: Julia's $f on a Float16, LLVM's soft-promoted half (CodeGen/SelectionDAG/LegalizeFloatTypes.cpp SoftPromoteHalfResult and SoftPromoteHalfOperand), not ported"), at)
     local half(a::NirValue) = dart_type_of(self, a) === H
     # GetSoftPromotedHalf: the operand's 16 bits, zero-extended in its i32 (the view a UInt16 is passed in)
-    local bits(a::NirValue) = (translate_expression(code_gen, a, i32); generate_static_intrinsic(Val(:extended_view), b, H))
+    local bits(a::NirValue) = (translate_expression(code_gen, a, i32); generate_static_intrinsic(self, Val(:extended_view), b, H))
     # FP16_TO_FP to f32: __extendhfsf2, Julia's half_to_float, which quiets a NaN as a conversion does
     local extend(a::NirValue) = (bits(a); call(code_gen, nir_runtime_member(t.component, first(libjulia_ports(:julia__gnu_h2f_ieee)), at)))
     # add_float, sub_float, mul_float, div_float and their fast forms: each operand extended by compiler-rt's own
@@ -4584,22 +4580,22 @@ end
             return i32
         elseif f === I.bitcast && from === H && (to === Int16 || to === UInt16)
             bits(x)
-            generate_static_intrinsic(Val(:put_form), b, to)
+            generate_static_intrinsic(self, Val(:put_form), b, to)
             return i32
         elseif (f === I.sitofp || f === I.uitofp) && to === H && small_int(from)
             local s = f === I.sitofp
             local w = translate_type(t, from)
             translate_expression(code_gen, x, w)
-            generate_static_intrinsic(Val(:narrow), from) && (s ? generate_static_intrinsic(Val(:signed_view), b, from) : generate_static_intrinsic(Val(:unsigned_view), b, from))
+            generate_static_intrinsic(Val(:narrow), from) && (s ? generate_static_intrinsic(self, Val(:signed_view), b, from) : generate_static_intrinsic(self, Val(:unsigned_view), b, from))
             (w == i64 ? (s ? WasmBuilder.f32_convert_i64_s : WasmBuilder.f32_convert_i64_u) : (s ? WasmBuilder.f32_convert_i32_s : WasmBuilder.f32_convert_i32_u))(b)
             truncate(f32)
             return i32
         elseif (f === I.fptosi || f === I.fptoui) && from === H && small_int(to) && to !== Bool
             local s = f === I.fptosi
-            local r = generate_static_intrinsic(Val(:narrow), to) ? generate_static_intrinsic(Val(:register), to) : translate_type(t, to)
+            local r = translate_type(t, to)
             extend(x)
             (r == i64 ? (s ? WasmBuilder.i64_trunc_sat_f32_s : WasmBuilder.i64_trunc_sat_f32_u) : (s ? WasmBuilder.i32_trunc_sat_f32_s : WasmBuilder.i32_trunc_sat_f32_u))(b)
-            generate_static_intrinsic(Val(:narrow), to) && generate_static_intrinsic(Val(:put_form), b, to)
+            generate_static_intrinsic(Val(:narrow), to) && generate_static_intrinsic(self, Val(:put_form), b, to)
             return r
         end
         gap()
@@ -4695,9 +4691,9 @@ end
     local I = Core.Intrinsics
     local at = "$(julia_text(code_gen.enclosing_member)): Julia's $f on a 128-bit integer"
     local narrow(T::Type) = generate_static_intrinsic(Val(:narrow), T)
-    local put_form(T::Type) = generate_static_intrinsic(Val(:put_form), b, T)
-    local unsigned_view(T::Type) = generate_static_intrinsic(Val(:unsigned_view), b, T)
-    local signed_view(T::Type) = generate_static_intrinsic(Val(:signed_view), b, T)
+    local put_form(T::Type) = generate_static_intrinsic(self, Val(:put_form), b, T)
+    local unsigned_view(T::Type) = generate_static_intrinsic(self, Val(:unsigned_view), b, T)
+    local signed_view(T::Type) = generate_static_intrinsic(self, Val(:signed_view), b, T)
     local info_of(T::DataType) = (local i = get(t.class_info, T, nothing);
         i === nothing ? reject!(Internal("src/intrinsics.jl generateStaticIntrinsic: the 128-bit class $T has no class info"), at) : i)
     # the halves' field indices, low then high
@@ -5013,7 +5009,7 @@ end
     local t = dart_type_of(self, x)
     # a narrow integer's sign is read sign-extended within its register (the signed compare's
     # PromoteSetCCOperands), and the result put in its type's form
-    local narrow = generate_static_intrinsic(Val(:narrow), t) && w == generate_static_intrinsic(Val(:register), t)
+    local narrow = generate_static_intrinsic(Val(:narrow), t) && w == translate_type(translator(self), t)
     (w == i32 || w == i64) && (full(t, w) || narrow) && dart_type_of(self, args[2]) === t || return nothing
     local tmp = add_local(code_gen, w)
     local zero() = w == i64 ? WasmBuilder.i64_const(b[], 0) : WasmBuilder.i32_const(b[], 0)
@@ -5023,11 +5019,11 @@ end
     WasmBuilder.local_get(b[], tmp)
     w == i64 ? WasmBuilder.i64_sub(b[]) : WasmBuilder.i32_sub(b[])
     translate_expression(code_gen, args[2], w)
-    narrow && generate_static_intrinsic(Val(:signed_view), b[], t)
+    narrow && generate_static_intrinsic(self, Val(:signed_view), b[], t)
     zero()
     w == i64 ? WasmBuilder.i64_ge_s(b[]) : WasmBuilder.i32_ge_s(b[])
     WasmBuilder.select(b[], w)
-    narrow && generate_static_intrinsic(Val(:put_form), b[], t)
+    narrow && generate_static_intrinsic(self, Val(:put_form), b[], t)
     return w
 end
 
@@ -5040,9 +5036,9 @@ end
     local i32, i64, f32, f64 = WasmBuilder.IR.NumType_i32, WasmBuilder.IR.NumType_i64, WasmBuilder.IR.NumType_f32, WasmBuilder.IR.NumType_f64
     local full(t::Type, w::WasmBuilder.IR.ValueType) = generate_static_intrinsic(Val(:full), t, w)
     local narrow(t::Type) = generate_static_intrinsic(Val(:narrow), t)
-    local put_form(t::Type) = generate_static_intrinsic(Val(:put_form), b[], t)
-    local signed_view(t::Type) = generate_static_intrinsic(Val(:signed_view), b[], t)
-    local unsigned_view(t::Type) = generate_static_intrinsic(Val(:unsigned_view), b[], t)
+    local put_form(t::Type) = generate_static_intrinsic(self, Val(:put_form), b[], t)
+    local signed_view(t::Type) = generate_static_intrinsic(self, Val(:signed_view), b[], t)
+    local unsigned_view(t::Type) = generate_static_intrinsic(self, Val(:unsigned_view), b[], t)
     local x = args[1]
     local y = args[2]
     local xw = type_of_exp(self, x)
@@ -5059,7 +5055,7 @@ end
         translate_expression(code_gen, y, yw)
         # a promoted count is compared unsigned at its own width (the ICmpUGE of Julia's shift), read in
         # the view an unsigned compare reads (PromoteSetCCOperands)
-        narrow(yt) && generate_static_intrinsic(Val(:extended_view), b[], yt)
+        narrow(yt) && generate_static_intrinsic(self, Val(:extended_view), b[], yt)
         WasmBuilder.local_tee(b[], count)
         yw == xw || (xw == i32 ? WasmBuilder.i32_wrap_i64(b[]) : WasmBuilder.i64_extend_i32_u(b[]))
     end
@@ -5116,7 +5112,7 @@ end
     local operand(a::NirValue) = begin
         local l = add_local(code_gen, w)
         translate_expression(code_gen, a, w)
-        narrow && (signed ? generate_static_intrinsic(Val(:signed_view), b, t) : generate_static_intrinsic(Val(:unsigned_view), b, t))
+        narrow && (signed ? generate_static_intrinsic(self, Val(:signed_view), b, t) : generate_static_intrinsic(self, Val(:unsigned_view), b, t))
         WasmBuilder.local_set(b, l)
         l
     end
@@ -5169,7 +5165,7 @@ end
     WasmBuilder.local_get(b, x)
     WasmBuilder.local_get(b, y)
     Intrinsifier__binary_operator_map[][w][w][raw](code_gen)
-    narrow && generate_static_intrinsic(Val(:put_form), b, t)
+    narrow && generate_static_intrinsic(self, Val(:put_form), b, t)
     return w
 end
 
@@ -5221,13 +5217,13 @@ end
     local code_gen = self.code_gen
     local b = self.code_gen.b
     local i32, i64, f32, f64 = WasmBuilder.IR.NumType_i32, WasmBuilder.IR.NumType_i64, WasmBuilder.IR.NumType_f32, WasmBuilder.IR.NumType_f64
-    local put_form(t::Type) = generate_static_intrinsic(Val(:put_form), b[], t)
-    local signed_view(t::Type) = generate_static_intrinsic(Val(:signed_view), b[], t)
-    local unsigned_view(t::Type) = generate_static_intrinsic(Val(:unsigned_view), b[], t)
-    local extended_view(t::Type) = generate_static_intrinsic(Val(:extended_view), b[], t)
+    local put_form(t::Type) = generate_static_intrinsic(self, Val(:put_form), b[], t)
+    local signed_view(t::Type) = generate_static_intrinsic(self, Val(:signed_view), b[], t)
+    local unsigned_view(t::Type) = generate_static_intrinsic(self, Val(:unsigned_view), b[], t)
+    local extended_view(t::Type) = generate_static_intrinsic(self, Val(:extended_view), b[], t)
     local t = dart_type_of(self, args[1])
     # the register the integer is held in: an i32, or a promoted primitive's i64
-    local w = generate_static_intrinsic(Val(:register), t)
+    local w = translate_type(translator(self), t)
     local I = Core.Intrinsics
     local signed_ops = (I.sdiv_int, I.srem_int, I.slt_int, I.sle_int)
     local unsigned_ops = (I.udiv_int, I.urem_int, I.ult_int, I.ule_int)
