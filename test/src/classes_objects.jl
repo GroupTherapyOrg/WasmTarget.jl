@@ -132,11 +132,12 @@ end
     @test W.managed_pointer(P) && !W.managed_pointer(Int) && W.type_promote_integer(P) === nothing
     @test W.class_instance_fields(P, "classes") == [W.ClassField(P, 0, "base", Union{Nothing,W.WasmEqRef}, false), W.ClassField(P, 0, "offset", UInt64, false)]
     @test W.class_instance_fields(Memory{P}, "classes")[1].type === W.WasmArray{Union{P,Nothing}}
-    # an atomic memory, a primitive with no storage class: located rejections
+    # an atomic memory: a located rejection
     local e = try; W.class_instance_fields(AtomicMemory{Int}, "classes"); nothing; catch x; x; end
     @test e isa W.RejectionError && e.rejection isa W.Unquarantined
-    local e2 = try; W.class_instance_fields(Memory{Int128}, "classes"); nothing; catch x; x; end
-    @test e2 isa W.RejectionError && e2.rejection isa W.Unquarantined
+    # a memory of 128-bit primitives holds each element's struct of two halves by reference (de233c7a,
+    # LegalizeIntegerTypes.cpp ExpandIntOp_STORE), as a memory of pointers holds each pointer's struct
+    @test W.class_instance_fields(Memory{Int128}, "classes")[1].type === W.WasmArray{Union{Int128,Nothing}}
     # a Vector's own fields, its MemoryRef and its size, bring the memory and the reference, and the reference's
     # ptr_or_offset field type, Ptr{Nothing}, the managed pointer class a read of it builds
     local cs = _classes(MemoryCases.alloc, (Int,))
