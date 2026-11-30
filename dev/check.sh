@@ -4,7 +4,7 @@
 # ported code the climb's lander hands it pass (test/src_tests.jl over WT_SRC_SET: the move's own, the
 # files the last score did not run green and its window of the rest, below); and TLC checks every model the change touches, each
 # Broken instance required to break its claim (dev/formal/run_tlc.sh). D14's band: a 60-s target,
-# red past D14_RED (180 s), or past D14_RED_HARNESS (300 s) for a check whose ratchet ran the L228 behaviour harness
+# red past D14_RED (240 s), or past D14_RED_HARNESS (300 s) for a check whose ratchet ran the L228 behaviour harness
 # (Dale 2026-11-14, the lead's numbers; below). CHECK_BASE names the commit the change is measured from (default origin/wt2).
 # Its exit status is its verdict, the one channel dev/ship.sh reads (never a printed line: the tree's own tests print
 # into this script's output, and a test can print any line, round 6 R6-2, R6-7): 0 green, 1 a red of the tree's own,
@@ -173,7 +173,8 @@ RUN_SHARDS=$SHARDS; [ "$set_n" -gt 0 ] || RUN_SHARDS=0
 # its loops count with bash's own arithmetic: macOS's `seq 1 0` counts down (1 0), and two shards ran on an empty set
 # D14's band (dev/LEDGER.md D14): red past 120 s, raised by Dale's word on 2026-11-01 to 160 then 140 s with the shards'
 # count; on 2026-11-14 Dale gave the lead the band ("just widen the 140s benchmark as needed but be reasonable ... you make
-# the decsions now, not me"), and the lead set two red lines and kept the lander's packing where it was:
+# the decsions now, not me"), and the lead set two red lines and kept the lander's packing where it was; on 2026-11-30
+# the lead raised D14_RED from 180 to 240 s when test/src/string_ops.jl alone predicted 203 s, so no edit of it could land:
 #   D14_RED          a check whose ratchet runs no L228 behaviour harness is red past it;
 #   D14_RED_HARNESS  a check whose ratchet ran the harness (test/parity_ratchet.jl l228_scope: the change touches one
 #                    of its inputs, closes a clause, or WT_RATCHET_FULL) is red past it: the harness's CPU seconds are
@@ -183,7 +184,7 @@ RUN_SHARDS=$SHARDS; [ "$set_n" -gt 0 ] || RUN_SHARDS=0
 #                    more tests into every one.
 # The 60-s target is unchanged. All three are literals read from origin by dev/ship.sh's retry cap (D14_RED) and the
 # climb's lander (dev/climb/lander.py d14_red, measure.src_set); the order below is refused before any stage starts
-D14_RED=180
+D14_RED=240
 D14_RED_HARNESS=300
 D14_PACK=140
 [ "$D14_PACK" -lt "$D14_RED" ] && [ "$D14_RED" -lt "$D14_RED_HARNESS" ] ||
