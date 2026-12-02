@@ -8,6 +8,7 @@ const _WT_NAV_ITEMS = [
     ("getting-started", "Guide"),
     ("architecture", "Architecture"),
     ("interop", "Interop"),
+    ("support", "Support"),
     ("showcase", "Showcase"),
     ("api", "API"),
 ]

@@ -55,13 +55,13 @@
                             Tr(
                                 Td(A(:href => "https://github.com/GroupTherapyOrg/Therapy.jl", :target => "_blank", :class => "wt-link", "Therapy.jl")),
                                 Td(c("v0.3.0")),
-                                Td(c(""dom""), ", ", c(""for_fns"")),
+                                Td(c("\"dom\""), ", ", c("\"for_fns\"")),
                                 Td("SSR and fine-grained reactive @island web framework."),
                             ),
                             Tr(
                                 Td(A(:href => "https://github.com/GroupTherapyOrg/WasmMakie.jl", :target => "_blank", :class => "wt-link", "WasmMakie.jl")),
                                 Td(c("v0.2.0")),
-                                Td(c(""canvas2d""), " (72 ops)"),
+                                Td(c("\"canvas2d\""), " (72 ops)"),
                                 Td("Makie-compatible plotting compiled directly to browser Canvas2D."),
                             ),
                             Tr(
@@ -85,7 +85,7 @@
                     "Standard ",
                     c("js-framework-benchmark"),
                     " workload measuring Therapy.jl islands compiled with WasmTarget.jl, using integer ",
-                    c(""dom""),
+                    c("\"dom\""),
                     " element handles and ",
                     c("wasm:js-string"),
                     " text updates. Published measurements will populate below as benchmark runs complete.",

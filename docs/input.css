@@ -260,6 +260,42 @@
   }
 
   /* Strict neutral monochrome metadata tag (used sparingly in tables only) */
+  /* Quiet editorial callout (single surface + 3px accent rail) */
+  .wt-callout {
+    border-radius: var(--stage-radius);
+    background: var(--surface);
+    border: 1px solid var(--stage-border);
+    border-left: 3px solid var(--accent);
+    padding: 1rem 1.25rem;
+    box-shadow: var(--shadow);
+  }
+
+  /* Restrained status tags (zero rainbow badge soup) */
+  .wt-status {
+    display: inline-flex;
+    align-items: center;
+    padding: 0.16rem 0.5rem;
+    border-radius: 0.25rem;
+    font-family: var(--font-mono);
+    font-size: 0.72rem;
+    font-weight: 500;
+    line-height: 1.3;
+    white-space: nowrap;
+    color: var(--text-2);
+    background: var(--surface-2);
+    border: 1px solid var(--hairline);
+  }
+  .wt-status-ok {
+    color: var(--accent);
+    background: var(--accent-soft);
+    border-color: var(--accent-border);
+  }
+  .wt-status-queued {
+    color: var(--text-3);
+    background: transparent;
+    border: 1px dashed var(--hairline);
+  }
+
   .wt-badge {
     display: inline-flex;
     align-items: center;

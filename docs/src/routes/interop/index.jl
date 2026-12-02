@@ -54,7 +54,7 @@
                         Tbody(
                             Tr(
                                 Td(c("host_modules")),
-                                Td("Allows specific foreign module names (such as "dom" or "canvas2d") to compile directly to WebAssembly import entries."),
+                                Td("Allows specific foreign module names (such as \"dom\" or \"canvas2d\") to compile directly to WebAssembly import entries."),
                                 Td("Direct Wasm call"),
                             ),
                             Tr(
@@ -82,9 +82,9 @@
                     "Any ",
                     c("@noinline"),
                     " function whose body executes ",
-                    c("ccall((:op, "mod"), Ret, (Args...), args...)"),
+                    c("ccall((:op, \"mod\"), Ret, (Args...), args...)"),
                     " compiles directly to a typed WebAssembly import when ",
-                    c(""mod""),
+                    c("\"mod\""),
                     " is passed in ",
                     c("host_modules"),
                     ".",
@@ -93,7 +93,7 @@
                     :class => "grid grid-cols-1 lg:grid-cols-2 gap-4 items-stretch",
                     CodePanel(
                         "Julia Import Stub",
-                        "host_modules = ["env_log"]",
+                        "host_modules = [\"env_log\"]",
                         """using WasmTarget
 
 @noinline function log_value(tag::WasmTarget.WasmExternRef, x::Float64)::Nothing
@@ -221,7 +221,7 @@ jl_input = WasmTarget.from_js_string(raw_js_str)""";
                 ),
                 p(
                     "Instantiate modules that pass strings with ",
-                    c("{ builtins: ["js-string"] }"),
+                    c("{ builtins: [\"js-string\"] }"),
                     " in browsers and Node.js 26+.",
                 ),
             ),
@@ -236,7 +236,7 @@ jl_input = WasmTarget.from_js_string(raw_js_str)""";
                     "Therapy.jl v0.3 compiles every ",
                     c("@island"),
                     " component into a standalone WasmGC module importing a compact ",
-                    c(""dom""),
+                    c("\"dom\""),
                     " host module. DOM elements and ",
                     c("DocumentFragment"),
                     " slots are indexed once at hydration time by integer hydration key (",
@@ -283,7 +283,7 @@ _wasm_dom_set_text_str(Int32(hk), WasmTarget.to_js_string(new_val))""";
                     " declaration table. Every operation generates a native Julia stub for testing alongside a ",
                     c("WasmTarget.METHOD_TABLE"),
                     " overlay that calls ",
-                    c("ccall((:op, "canvas2d"), ...)"),
+                    c("ccall((:op, \"canvas2d\"), ...)"),
                     ", host import metadata (",
                     c("import_specs()"),
                     "), and JavaScript glue (",

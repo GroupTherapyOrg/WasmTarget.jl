@@ -266,7 +266,7 @@ end""";
                             Tr(
                                 Td(c("host_modules")),
                                 Td(c("String[]")),
-                                Td("Lists JavaScript host modules (such as "dom" or "canvas2d") that typed ccall stubs are allowed to import."),
+                                Td("Lists JavaScript host modules (such as \"dom\" or \"canvas2d\") that typed ccall stubs are allowed to import."),
                             ),
                         ),
                     ),
