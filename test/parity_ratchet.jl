@@ -2441,12 +2441,7 @@ function formal_implements_negatives_missed(wt::Module)::Vector{String}
         write(joinpath(formal, "MCWalkBroken.cfg"), "\\* expect: Safe\nSPECIFICATION Spec\nINVARIANT Safe\n")
         write(joinpath(root, "dev", "climb", "driver.py"), "def lock_step(x):\n    return x\n")
         local mc(name, body) = write(joinpath(formal, "$name.tla"), "---- MODULE $name ----\n$(body)EXTENDS M\n====\n")
-        local two_arg = Base.invokelatest(applicable, check_fn, src, defined)
-        local ok(unported = String[]) = try
-            (two_arg ? Base.invokelatest(check_fn, src, defined) : Base.invokelatest(check_fn, src, defined, unported)) == 0
-        catch e
-            e isa V ? false : rethrow()
-        end
+        local ok() = try; Base.invokelatest(check_fn, src, defined) == 0; catch e; e isa V ? false : rethrow(); end
         mc("MCWalk", "\\* implements: src/julia/x.jl walk!\n")
         ok() || push!(out, "negative missed: a valid MC instance with an implements line failed")
         mc("MCNothing", "\\* no implements line\n")
@@ -2456,27 +2451,20 @@ function formal_implements_negatives_missed(wt::Module)::Vector{String}
         ok() && push!(out, "negative missed: a malformed implements line passed")
         rm(joinpath(formal, "MCBad.tla"))
         mc("MCOutside", "\\* implements: legacy/src/x.jl walk!\n")
-        ok() && push!(out, "negative missed: an implements line naming a file outside src passed")
-        if !two_arg
-            ok(["MCOutside"]) || push!(out, "negative missed: a listed unported MC instance failed")
-            ok(["MCOutside", "MCWalk"]) && push!(out, "negative missed: a stale implements_unported entry whose lines now resolve passed")
-            ok(["MCOutside", "MCRetired"]) && push!(out, "negative missed: an implements_unported entry naming no file in dev/formal passed")
-        end
+        ok() && push!(out, "negative missed: an implements line naming a file outside src or dev/climb passed")
         rm(joinpath(formal, "MCOutside.tla"))
         mc("MCGone", "\\* implements: src/julia/x.jl missing_fn\n")
         ok() && push!(out, "negative missed: an implements line naming an unbound symbol passed")
         rm(joinpath(formal, "MCGone.tla"))
-        if two_arg
-            mc("MCClimb", "\\* implements: dev/climb/driver.py lock_step\n")
-            ok() || push!(out, "negative missed: a valid dev/climb Python implements line failed")
-            mc("MCClimbMissing", "\\* implements: dev/climb/driver.py no_such_def\n")
-            ok() && push!(out, "negative missed: a dev/climb implements line naming an undefined Python def passed")
-            rm(joinpath(formal, "MCClimbMissing.tla"))
-            rm(joinpath(formal, "MCClimb.tla"))
-            write(joinpath(formal, "NoBroken.tla"), "---- MODULE NoBroken ----\nSafe == TRUE\n====\n")
-            ok() && push!(out, "negative missed: a base .tla without a *Broken.cfg variant passed")
-            rm(joinpath(formal, "NoBroken.tla"))
-        end
+        mc("MCClimb", "\\* implements: dev/climb/driver.py lock_step\n")
+        ok() || push!(out, "negative missed: a valid dev/climb Python implements line failed")
+        mc("MCClimbMissing", "\\* implements: dev/climb/driver.py no_such_def\n")
+        ok() && push!(out, "negative missed: a dev/climb implements line naming an undefined Python def passed")
+        rm(joinpath(formal, "MCClimbMissing.tla"))
+        rm(joinpath(formal, "MCClimb.tla"))
+        write(joinpath(formal, "NoBroken.tla"), "---- MODULE NoBroken ----\nSafe == TRUE\n====\n")
+        ok() && push!(out, "negative missed: a base .tla without a *Broken.cfg variant passed")
+        rm(joinpath(formal, "NoBroken.tla"))
     finally
         rm(root; recursive = true)
     end
@@ -6275,7 +6263,7 @@ const LOCKS = convert(Vector{Pair{String,Lock}}, [
         Construction(:check_formal_anchors, :WasmTarget,
             "rust: rustdoc intra-doc link resolution denying broken links to formal items at build time",
             "Julia comments carry no cross-language link checking, so check_formal_anchors parses dev/formal/*.tla and *.cfg and resolves every formal(...) anchor in src/ when WasmTarget loads")),
-    "L254_formal_implements" => Lock("every TLA+ model instance in `dev/formal/MC*.tla` names the `src/` definitions it models via `\\* implements: <file> <name>` (MAP K8.2, src/julia/formal_implements.jl): `construction_check(::Val{:check_formal_implements})` asserts when WasmTarget loads that every `MC*.tla` carries well-formed implements lines resolving to checked definitions in WasmTarget's registry (or is listed in `dev/formal/implements_unported.txt`, which only shrinks); this lock only calls it, with its plants (`formal_implements_negatives_missed`) (dev/CHARTER.md C8)",
+    "L254_formal_implements" => Lock("every TLA+ model instance in `dev/formal/MC*.tla` names the `src/` or `dev/climb/*.py` definitions it models via `\\* implements: <file> <name>` with zero allowlist (MAP K8.2, src/julia/formal_implements.jl): `construction_check(::Val{:check_formal_implements})` asserts when WasmTarget loads that every `MC*.tla` carries well-formed implements lines resolving to checked definitions in WasmTarget's registry or `def <name>` on disk in `dev/climb/*.py`, and that every base `*.tla` has a `*Broken.cfg` variant; this lock only calls it, with its plants (`formal_implements_negatives_missed`) (dev/CHARTER.md C8)",
         Construction(:check_formal_implements, :WasmTarget,
             "tla+: bidirectional refinement mapping linking specification modules to concrete implementation symbols",
             "TLA+ comments are unchecked by TLC, so check_formal_implements resolves every MC*.tla implements line against WasmTarget's checked REGISTRY bindings when WasmTarget loads")),
