@@ -13,6 +13,8 @@
 @quarantine pin"julia/src/module.c:1800 jl_is_const" "a pair's jl_is_const answer, one bit of the module binding table's" Core.UInt32 const BINDING_IS_CONST = UInt32(1)
 @quarantine pin"julia/src/module.c:1853 jl_is_binding_deprecated" "a pair's jl_is_binding_deprecated answer, one bit of the module binding table's" Core.UInt32 const BINDING_DEPRECATED = UInt32(2)
 @quarantine pin"julia/src/module.c:1468 jl_boundp" "a pair's jl_boundp(m, s, 1) answer, Julia's isdefinedglobal, one bit of the module binding table's" Core.UInt32 const BINDING_DEFINED = UInt32(4)
+@quarantine pin"julia/src/module.c:1524 jl_get_module_binding" "whether the module holds a binding for the pair (jl_get_module_binding(m, s, 0) not NULL), one bit of the module binding table's" Core.UInt32 const BINDING_EXISTS = UInt32(8)
+@quarantine pin"julia/src/module.c:1524 jl_get_module_binding" "whether the pair's Binding is an entry of the table, every class of its object graph numbered (dev/formal/BindingEntries.tla), one bit of the module binding table's" Core.UInt32 const BINDING_ENTRY = UInt32(16)
 
 """
     binding_answers(b) -> UInt32
@@ -82,25 +84,178 @@ formal(dev/formal/ModuleBindingTable.tla): Sound, Answered
     local mods = sort!(Module[v for v in vals if v isa Module]; by = m -> join(fullname(m), "."))
     local syms = sort!(Symbol[v for v in vals if v isa Symbol]; by = String)
     local world = t.component.world
+    # each pair's binding as the module holds it, read before _binding_at's GlobalRef, which makes one (julia/src/module.c:1139 jl_module_globalref)
+    local objects = statics.binding_object_table[]
+    local entries = Dict{Tuple{Module,Symbol},Core.Binding}()
+    local answers = Dict{Tuple{Module,Symbol},UInt32}()
+    for m in mods, s in syms
+        local p = ccall(:jl_get_module_binding, Ptr{Cvoid}, (Any, Any, Cint), m, s, 0)
+        local bits = UInt32(0)
+        if p != C_NULL
+            bits |= BINDING_EXISTS
+            if objects !== nothing
+                local B = unsafe_pointer_to_objref(p)::Core.Binding
+                # the partition the program's world reads, made where Julia's runtime makes it (module.c:402)
+                Base.invoke_in_world(world, () -> ccall(:jl_get_binding_partition, Any, (Any, UInt), B, world))
+                if _binding_graph_numbered(t, B)
+                    bits |= BINDING_ENTRY
+                    entries[(m, s)] = B
+                end
+            end
+        end
+        answers[(m, s)] = bits | binding_answers(_binding_at(world, GlobalRef(m, s)))
+    end
+    _pair_switch(t, fn, mods, syms, consts) do b, m, s
+        WasmBuilder.i32_const(b, Int(answers[(m, s)]))
+    end
+    WasmBuilder.i32_const(WasmBuilder.body(fn), -1)
+    WasmBuilder.var"end"(WasmBuilder.body(fn))
+    if objects !== nothing
+        local ofn = objects
+        _pair_switch(t, ofn, mods, syms, consts; only = p -> haskey(entries, p)) do b, m, s
+            Dart2Wasm.instantiate_constant(consts, b, NirConst(Core.Const(entries[(m, s)])), t.class_info[Core.Binding].non_nullable_type)
+        end
+        WasmBuilder.unreachable(WasmBuilder.body(ofn))
+        WasmBuilder.var"end"(WasmBuilder.body(ofn))
+    end
+    return nothing
+end
+
+
+# a table function's switch over the pairs: each Module constant compared by identity, then each Symbol constant, the
+# pair's value pushed by `value` and returned (the pairs `only` keeps)
+@quarantine pin"julia/src/module.c:1524 jl_get_module_binding" "Julia's runtime finds a binding by its module and interned name; a table function compares the pair against each pair of the module's constants by identity" Core.Module function _pair_switch(value::Function, t, fn, mods::Vector{Module}, syms::Vector{Symbol}, consts; only::Function = _ -> true)::Nothing
     local b = WasmBuilder.body(fn)
     local lm, ls = WasmBuilder.locals(fn)[1], WasmBuilder.locals(fn)[2]
     for m in mods
+        any(s -> only((m, s)), syms) || continue
         WasmBuilder.local_get(b, lm)
         Dart2Wasm.instantiate_constant(consts, b, NirConst(Core.Const(m)), lm.type)
         WasmBuilder.ref_eq(b)
         WasmBuilder.if_(b)
         for s in syms
+            only((m, s)) || continue
             WasmBuilder.local_get(b, ls)
             Dart2Wasm.instantiate_constant(consts, b, NirConst(Core.Const(s)), ls.type)
             WasmBuilder.ref_eq(b)
             WasmBuilder.if_(b)
-            WasmBuilder.i32_const(b, Int(binding_answers(_binding_at(world, GlobalRef(m, s)))))
+            value(b, m, s)
             WasmBuilder.return_(b)
             WasmBuilder.var"end"(b)
         end
         WasmBuilder.var"end"(b)
     end
-    WasmBuilder.i32_const(b, -1)
-    WasmBuilder.var"end"(b)
     return nothing
 end
+
+"""
+    module_binding_object_table(translator, at) -> FunctionBuilder
+
+The table's second function, `(Module, Symbol) -> (ref Core.Binding)`, the pair's Binding constant (src/constants.jl builds
+it with its GlobalRef, allocate-then-set) for each entry (BINDING_ENTRY): defined at its first call, before the table's
+body, which makes both (_make_module_binding_table).
+"""
+@quarantine pin"dart2wasm/lib/translator.dart:524 Translator.translate" "dart2wasm outputs its whole-program tables after code generation (translator.dart:550); the table's Binding entries are made with its answers once every body is compiled" Core.Binding function module_binding_object_table(t, at::String)
+    local statics = t.constants[]._constant_accessor[].statics
+    local made = statics.binding_object_table[]
+    made === nothing || return made
+    module_binding_table(t, at)   # the answers, which make both bodies
+    statics.binding_table_made[] && reject!(Internal("src/julia/runtime/bindings.jl module_binding_object_table: a call of the table's Binding entries made after its body"), at)
+    local inputs = WasmBuilder.IR.ValueType[WasmBuilder.with_nullability(Dart2Wasm.translate_type(t, Module), false),
+                                            WasmBuilder.with_nullability(Dart2Wasm.translate_type(t, Symbol), false)]
+    local fn = WasmBuilder.define(Dart2Wasm.main_module(t).functions[],
+        WasmBuilder.define_function(Dart2Wasm.types_builder(t), inputs, WasmBuilder.IR.ValueType[t.class_info[Core.Binding].non_nullable_type]), "module binding table (bindings)")
+    statics.binding_object_table[] = fn
+    return fn
+end
+
+"""
+    _binding_graph_numbered(translator, B) -> Bool
+
+Whether the Binding B's object graph, which its constant brings (its GlobalRef, its partitions, each partition's
+restriction value, a backedges field Julia's trimmed image resets aside), holds only classes the closed world numbered and
+constants a link-time constant may read: every struct of a class with class info, every Module and Symbol already a
+constant (the table's pairs; none is made after the table, ensureConstant), every type value one whose constant the
+closed world makes; and the program reads no object's identity (its image ids are a table made before). Else the pair's
+binding query ends at the fatal arm (the lead's ruling, 2026-11-26).
+formal(dev/formal/BindingEntries.tla): NoUnnumbered, AnsweredNumbered
+"""
+@quarantine pin"julia/src/staticdata.c:2694 jl_prune_module_bindings" "Julia's image keeps the bindings it reaches with their object graph; a link-time constant brings no class the closed world did not number, so a Binding enters the table only where its graph is numbered" Core.isdefined function _binding_graph_numbered(t, B::Core.Binding)::Bool
+    local statics = t.constants[]._constant_accessor[].statics
+    statics.reads_identity[] === true && return false
+    local consts = t.constants[]
+    local seen = Base.IdSet{Any}()
+    local stack = Any[B]
+    while !isempty(stack)
+        local x = pop!(stack)
+        x in seen && continue
+        push!(seen, x)
+        if x isa Union{Module,Symbol}
+            haskey(consts.constant_info, NirConst(Core.Const(x))) || return false
+        elseif x isa Type
+            type_value_unmade(t, x) === nothing || return false
+        elseif isbitstype(typeof(x))
+            haskey(t.class_info, typeof(x)) || return false
+        else
+            local T = typeof(x)
+            T isa DataType && isstructtype(T) && haskey(t.class_info, T) || return false
+            for i in 1:nfields(x)
+                (T, fieldname(T, i)) in TRIM_RESET_FIELDS && continue
+                isdefined(x, i) && push!(stack, getfield(x, i))
+            end
+        end
+    end
+    return true
+end
+
+"""
+    module_binding_object(m, s) -> Core.Binding
+
+The pair's Binding, the module binding table's entry: the intrinsifier lowers a call to the table's answers, the fatal
+arm where the module holds no binding for the pair (one Julia's runtime would make at run time, julia/src/module.c:1524
+jl_get_module_binding's alloc) or where its Binding is no entry (its graph holds a class the closed world did not
+number), else the table's Binding (module_binding_object_table); natively no table exists, so the body raises.
+"""
+@quarantine pin"julia/src/module.c:1524 jl_get_module_binding" "Julia's runtime finds or makes a module's binding; the closed world's module answers a pair's Binding from its table, the fatal arm where it holds none" Core.Binding @noinline module_binding_object(m::Module, s::Symbol)::Core.Binding =
+    _wasm_only(Core.Binding)
+
+@quarantine pin"julia/src/module.c:1524 jl_get_module_binding" "Julia's runtime finds a module's binding, making it where alloc asks and none is held; the closed world's module answers it from the table, which makes none at run time" Core.Binding jl_get_module_binding(m::Module, s::Symbol, alloc::Cint)::Core.Binding =
+    module_binding_object(m, s)
+
+@quarantine pin"julia/src/module.c:1137 jl_module_globalref" "Julia's runtime answers the GlobalRef of a module's binding, the binding's globalref (made by new_binding); the closed world's module reads it from the table's Binding" Core.GlobalRef jl_module_globalref(m::Module, s::Symbol)::GlobalRef =
+    module_binding_object(m, s).globalref
+
+"""
+    jl_get_binding_partition(b, world) -> Core.BindingPartition
+
+The binding's partition covering `world` (julia/src/module.c:402 jl_get_binding_partition, its walk
+jl_get_binding_partition__): the list from the newest, each partition's `next` older, the first whose min_world the
+world reaches, answered where its max_world covers the world too. Where none does, Julia's runtime makes one at run time
+(jl_implicit_import_resolved), which the closed world's module does not: the fatal arm, located (the table's Binding holds
+the partition of the program's world, made in the compiling process before the constant).
+"""
+@quarantine pin"julia/src/module.c:402 jl_get_binding_partition" "Julia's runtime walks a binding's partitions to the one covering the world, making one where none does; the closed world's module walks them, the fatal arm where none covers it" Core.BindingPartition function jl_get_binding_partition(b::Core.Binding, world::UInt)::Core.BindingPartition
+    isdefined(b, :partitions) || binding_partition_gap()
+    local p = b.partitions
+    while true
+        if world >= p.min_world
+            world <= p.max_world && return p
+            break
+        end
+        isdefined(p, :next) || break
+        p = p.next
+    end
+    binding_partition_gap()
+end
+
+# the fatal arm of a world no partition of a table's Binding covers: the intrinsifier lowers a call to it (src/intrinsics.jl)
+@quarantine pin"julia/src/module.c:381 jl_get_binding_partition_" "Julia's runtime makes a binding's partition for a world none covers; the closed world's module makes none, the fatal arm" Core.Union @noinline binding_partition_gap()::Union{} =
+    _wasm_only(Union{})
+
+@quarantine pin"julia/src/julia_internal.h:1015 jl_bpart_get_kind" "a binding partition's kind, its kind word's low four bits" Core.BindingPartition jl_bpart_get_kind(p::Core.BindingPartition)::UInt8 =
+    UInt8(p.kind & 0x000000000000000f)
+
+# jl_bpart_get_restriction_value: the partition's restriction, UndefRefError where it holds none (Julia's own getfield
+# raises it for an undefined field, as the C's jl_throw(jl_undefref_exception))
+@quarantine pin"julia/src/module.c:1015 jl_bpart_get_restriction_value" "a binding partition's restriction value, UndefRefError where it holds none" Core.BindingPartition jl_bpart_get_restriction_value(p::Core.BindingPartition)::Any =
+    p.restriction

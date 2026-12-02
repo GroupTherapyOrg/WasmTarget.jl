@@ -1604,7 +1604,9 @@ end
     local cls = tytype isa DataType && tytype <: Type && length(tytype.parameters) == 1 ? tytype.parameters[1] : nothing
     cls isa DataType && isconcretetype(cls) && return visit_constructor_invocation(self, cls, Union{NirValue,NirPi}[node.args[2:end]...], expected_type)
     local where_ = "$(julia_text(self.enclosing_member))"
-    local classes = new_struct_classes(self.translator, tytype, where_)
+    # the classes the type operand can be (type_operand_values: an apply_type's folds, else its inferred type's members)
+    local values = type_operand_values(self.body, tyop, where_)
+    local classes = new_struct_classes(self.translator, values isa Some ? Core.Typeof(something(values)) : values, where_)
     local t = self.translator
     local b = self.b[]
     local result = translate_type(t, Union{classes...})

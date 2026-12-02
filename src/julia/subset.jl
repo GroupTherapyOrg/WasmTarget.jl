@@ -181,7 +181,13 @@ by itself: Julia's codegen emits a call of the builtin Core.finalizer as its run
 (julia/src/builtins.c:2078), whose port is src/julia/runtime/rtutils.jl jl_gc_add_finalizer_, which the finalizer
 arm calls. A module's binding queries, `jl_is_const` and `jl_is_binding_deprecated` (julia/src/module.c:1800,
 :1853), lower to their ports in src/julia/runtime/bindings.jl, and the builtin Core.isdefinedglobal (julia/src/builtins.c:1353
-jl_f_isdefinedglobal) to its port jl_f_isdefinedglobal, each reading the module binding table.
+jl_f_isdefinedglobal) to its port jl_f_isdefinedglobal, each reading the module binding table. The builtin `<:`
+(julia/src/builtins.c:572 jl_f_issubtype) of two type values only run time knows lowers to jl_subtype
+(src/julia/runtime/jltypes.jl), the run-time subtype walk inside Julia's loops over its union decisions, which no
+program reaches but by that call (or by jl_types_equal's port, its caller). A module's bindings,
+`jl_get_module_binding`, `jl_module_globalref`, `jl_get_binding_partition`, `jl_bpart_get_kind` and
+`jl_bpart_get_restriction_value` (julia/src/module.c, julia/src/julia.h), to their ports there, each reading the
+table's Binding entries.
 """
 @quarantine pin"julia/src/ccall.cpp:1419 emit_ccall" "Julia's emit_ccall keys a libjulia function's lowering by its name (its is_libjulia_func, :1464); a WasmTarget module's port for one is the runtime function its code generator calls for it" Core.Symbol function libjulia_ports(name::Core.Symbol)::Tuple{Vararg{Function}}
     name === :jl_type_unionall && return (jl_type_unionall, jl_egal_unionall)
@@ -197,12 +203,17 @@ jl_f_isdefinedglobal) to its port jl_f_isdefinedglobal, each reading the module 
     # keeps a signalling NaN signalling
     name === :__extendhfsf2 && return (extendhfsf2,)
     name === :jl_symbol_n && return (jl_symbol_n,)
+    name === :jl_get_module_binding && return (jl_get_module_binding,)
+    name === :jl_module_globalref && return (jl_module_globalref,)
+    name === :jl_get_binding_partition && return (jl_get_binding_partition,)
+    name === :jl_bpart_get_kind && return (jl_bpart_get_kind,)
+    name === :jl_bpart_get_restriction_value && return (jl_bpart_get_restriction_value,)
     return ()
 end
 # the table's entries for builtins, each keyed by the builtin itself (libjulia_ports' docstring); a call naming one by
 # a GlobalRef of any module is keyed by the builtin its binding holds at the program's world (reached_runtime_ports)
 @quarantine pin"julia/src/builtins.c:2078 jl_f_finalizer" "Julia's codegen calls a builtin's runtime function (builtins.c's JL_CALLABLEs); a WasmTarget module's port for one is the runtime function its code generator calls for it" Core.Builtin builtin_ports()::Tuple{Vararg{Pair{<:Core.Builtin,<:Tuple{Vararg{Function}}}}} =
-    (Core.finalizer => (jl_gc_add_finalizer_,), Core.isdefinedglobal => (jl_f_isdefinedglobal,))
+    (Core.finalizer => (jl_gc_add_finalizer_,), Core.isdefinedglobal => (jl_f_isdefinedglobal,), Core.:(<:) => (jl_subtype,))
 @quarantine pin"julia/src/builtins.c:2078 jl_f_finalizer" "a builtin's ports are its entry of the table, builtin_ports" Core.Builtin function libjulia_ports(f::Core.Builtin)::Tuple{Vararg{Function}}
     for (b, ports) in builtin_ports()
         b === f && return ports

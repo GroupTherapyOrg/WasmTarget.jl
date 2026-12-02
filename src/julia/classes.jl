@@ -168,36 +168,104 @@ cases rather than making it or looking it up in a typename's cache.
 
 formal(dev/formal/TypeCacheLookup.tla): every key the operands can hold finds an entry, the one of its own key
 """
-@quarantine pin"julia/Compiler/src/ssair/inlining.jl:526 ir_inline_unionsplit!" "Julia's run time makes a Union by jl_type_union and finds any other type in its typename's cache (jltypes.c:1112 lookup_type, hashed by lookup_type_set where typekey_hash can hash the key); WasmTarget holds every type value as one constant (constants.jl _lowerTypeToConstant), so the statement is split at compile time as the inliner splits a call, one constant case per key every value Julia's inference lets each operand hold, its type Julia's own fold, and the run-time half tests the cases in order" Core.Compiler.apply_type_tfunc function apply_type_cache(translator, operands::Vector{Any}, at::String)::Vector{Pair{Vector{Any},Any}}
+@quarantine pin"julia/src/jltypes.c:1112 lookup_type" "each type an apply_type statement makes is one of WasmTarget's type value constants, which run time compares by ref.eq (constants.jl _lowerTypeToConstant); a fold with no constant, or one a run-time type test cannot decide, is refused at the statement" Core.Type function apply_type_cache(translator, operands::Vector{Any}, at::String)::Vector{Pair{Vector{Any},Any}}
+    local folds = apply_type_folds(operands)
+    folds isa String && reject!(Unquarantined(folds), at)
+    for (k, r) in folds
+        local why = type_value_unmade(translator, r)
+        why === nothing ||
+            reject!(Unquarantined("src/julia/classes.jl type_value_unmade: Julia's apply_type answering $r, whose type value has no constant ($(something(why)))"), at)
+        local gap = r isa Type ? run_time_type_gap(r) : nothing
+        gap === nothing || reject!(gap, "$at: Julia's apply_type answering $r")
+    end
+    return folds
+end
+
+# apply_type_cache's keys and Julia's fold of each (the split and apply_type_tfunc), or the text of the cache's refusal:
+# the one source of an apply_type statement's types, which the cache emits and the closed world's walk meets
+# (closed_world_classes), each refusal rejected at the statement by the cache, located
+@quarantine pin"julia/Compiler/src/ssair/inlining.jl:526 ir_inline_unionsplit!" "Julia's run time makes a Union by jl_type_union and finds any other type in its typename's cache (jltypes.c:1112 lookup_type, hashed by lookup_type_set where typekey_hash can hash the key); WasmTarget holds every type value as one constant (constants.jl _lowerTypeToConstant), so the statement is split at compile time as the inliner splits a call, one constant case per key every value Julia's inference lets each operand hold, its type Julia's own fold, and the run-time half tests the cases in order" Core.Compiler.apply_type_tfunc function apply_type_folds(operands::Vector{Any})::Union{String,Vector{Pair{Vector{Any},Any}}}
     local argtypes = Any[op isa Some ? Core.Const(something(op)) : op for op in operands]
     for op in operands
         op isa Some || all(Core.Compiler.isconstType, Base.uniontypes(op)) ||
-            reject!(Unquarantined("src/julia/classes.jl apply_type_cache: an operand of Julia's apply_type typed $op, whose values are no types of one value each, which the cache made at compile time cannot key"), at)
+            return "src/julia/classes.jl apply_type_cache: an operand of Julia's apply_type typed $op, whose values are no types of one value each, which the cache made at compile time cannot key"
     end
     # inference splits only within its bound (abstractinterpretation.jl:352 is_union_split_eligible);
     # past it Julia makes no case per split
     local cost = Core.Compiler.unionsplitcost(Core.Compiler.fallback_lattice, argtypes)
     local bound = Core.Compiler.InferenceParams().max_union_splitting
     cost <= bound ||
-        reject!(Unquarantined("src/julia/classes.jl apply_type_cache: Julia's apply_type on operands typed $(join(operands, ", ")), whose union split costs $cost, past inference's bound $bound (max_union_splitting)"), at)
+        return "src/julia/classes.jl apply_type_cache: Julia's apply_type on operands typed $(join(operands, ", ")), whose union split costs $cost, past inference's bound $bound (max_union_splitting)"
     local entries = Pair{Vector{Any},Any}[]
     # each key one split of the operands' unions (switchtupleunion), a case of the inliner's union split
     for split in Core.Compiler.switchtupleunion(Core.Compiler.fallback_lattice, argtypes)
         local k = Any[a isa Core.Const ? a.val : a.parameters[1] for a in split]
         local folded = Core.Compiler.apply_type_tfunc(Core.Compiler.fallback_lattice, Any[Core.Const(v) for v in k])
         folded === Union{} &&
-            reject!(Unquarantined("src/julia/classes.jl apply_type_cache: Julia's apply_type on $(join(k, ", ")), which apply_type_tfunc answers Union{}: the call raises, Julia's TypeError, which the cache does not port"), at)
+            return "src/julia/classes.jl apply_type_cache: Julia's apply_type on $(join(k, ", ")), which apply_type_tfunc answers Union{}: the call raises, Julia's TypeError, which the cache does not port"
         folded isa Core.Const ||
-            reject!(Unquarantined("src/julia/classes.jl apply_type_cache: Julia's apply_type on $(join(k, ", ")), for which apply_type_tfunc gives no Const, only $folded"), at)
-        local r = folded.val
-        local why = type_value_unmade(translator, r)
-        why === nothing ||
-            reject!(Unquarantined("src/julia/classes.jl type_value_unmade: Julia's apply_type answering $r, whose type value has no constant ($(something(why)))"), at)
-        local gap = r isa Type ? run_time_type_gap(r) : nothing
-        gap === nothing || reject!(gap, "$at: Julia's apply_type answering $r")
-        push!(entries, k => r)
+            return "src/julia/classes.jl apply_type_cache: Julia's apply_type on $(join(k, ", ")), for which apply_type_tfunc gives no Const, only $folded"
+        push!(entries, k => folded.val)
     end
     return entries
+end
+
+# the values one type-valued operand can hold, as the caches key them, the one source the run_time_type arm
+# (src/intrinsics.jl, through apply_type_operands), an allocation of a class only run time knows (src/code_generator.jl
+# visitConstructorInvocation) and the closed world's walk read: its value where compile time knows it
+# (nir_compile_time_operand, `Some`); for Julia's typeof of a value, the types the value's values can have
+# (typeof_keys); for Julia's apply_type, the types its cache folds (apply_type_folds), each `Type{T}` of one value;
+# else the type Julia inferred for it
+@quarantine pin"julia/src/builtins.c:1547 jl_f_apply_type" "Julia reads a type operand's value at run time; WasmTarget keys its caches by every value the operand can hold, a literal's, a typeof's split of its value's type (typeof_keys), an apply_type's folds, else the inferred type's" Core.typeof function type_operand_values(b::NirBody, a::NirValue, at::String)
+    local c = nir_compile_time_operand(a, at)
+    c === nothing || return c
+    if a isa NirSSA
+        local st = b.stmts[a.id]
+        if st isa NirCall && nir_callee(st) === Core.typeof && length(st.args) == 2
+            local keys = typeof_keys(nir_value_type(b, st.args[2]))
+            keys === nothing || return keys
+        elseif st isa NirCall && nir_callee(st) === Core.apply_type
+            local folds = apply_type_folds(apply_type_operands(b, st.args[2:end], at))
+            folds isa String || return Union{Any[Type{r} for (_, r) in folds]...}
+        end
+    end
+    return nir_value_type(b, a)
+end
+
+# the operands of one apply_type statement as apply_type_cache keys them (type_operand_values)
+@quarantine pin"julia/src/builtins.c:1547 jl_f_apply_type" "Julia's apply_type statement reads its operands' values at run time; WasmTarget keys its cache by every value each can hold (type_operand_values)" Base.Vector function apply_type_operands(b::NirBody, args::Vector{NirValue}, at::String)::Vector{Any}
+    return Vector{Any}(Any[type_operand_values(b, a, at) for a in args])
+end
+
+"""
+    typeof_keys(T) -> Union{Type,Nothing}
+
+The values of Julia's `typeof(v)` for a value `v` of inferred type `T`, as a union of types of one value each
+(`Type{S}` per S), an operand apply_type_cache can key; or nothing, the operand left to its inferred type, which the
+cache refuses, located. Julia infers `typeof(v)` as `Type{<:T}`, a type of more than one value, and answers it at run
+time with the type of v's value (julia/src/julia.h:117 jl_typeof): for a tuple the tuple type of its elements' types
+(julia/src/builtins.c jl_f_tuple, julia/src/jltypes.c:2477 jl_inst_arg_tuple_type). So the values are the concrete
+types of T's values: for a tuple member of T the split of its parameters' unions (Compiler/src/typeutils.jl:261
+switchtupleunion, as the inliner splits a call's argument tuple), for any other member itself; taken only where every
+one is a concrete type, whose every value's type is itself (a concrete type has no subtype). A member that is not (a
+Vararg, an element typed `Type{X}` whose value's type is DataType, an abstract element) answers nothing. The answers
+WasmTarget's typeof gives are canonical constants of the same types (the to_typeof arm: a record's pinned type, a row
+of the world's tuple types, the table's entry), so a key's constant is ref.eq to typeof's answer of a value of it.
+
+formal(dev/formal/TypeofKeys.tla): every type a value of T can have is a key, and every key is one
+"""
+@quarantine pin"julia/Compiler/src/typeutils.jl:261 switchtupleunion" "Julia answers typeof(v) at run time with the type of v's value, found or made by its type cache; WasmTarget holds every type value as one constant, so the types v's values can have, the split of v's inferred type, are the keys of the apply_type cache reading it" Core.Compiler.switchtupleunion function typeof_keys(@nospecialize(T))::Union{Type,Nothing}
+    local splits = Any[]
+    for m in Base.uniontypes(T)
+        if m isa DataType && m <: Tuple && !isempty(m.parameters) && !Base.isvarargtype(last(m.parameters))
+            append!(splits, Any[Tuple{s...} for s in Core.Compiler.switchtupleunion(Core.Compiler.fallback_lattice, Any[m.parameters...])])
+        else
+            push!(splits, m)
+        end
+    end
+    isempty(splits) && return nothing
+    all(s -> s isa DataType && isconcretetype(s), splits) || return nothing
+    return Union{Any[Type{s} for s in splits]...}
 end
 
 """
@@ -473,6 +541,20 @@ formal(dev/formal/TypeParamClasses.tla): where a type value is held, every liste
             if st isa NirCall && nir_callee(st) === Core.tuple
                 local tt = nir_tuple_type(b, st)
                 isconcretetype(tt) ? _meet_value!(out, seen, tt, at) : _meet_tuple_record!(out, seen, tt, at)
+            end
+            # Julia's typeof of a value answers the type of its value, a type its cache finds or makes (julia/src/jltypes.c:2477
+            # jl_inst_arg_tuple_type for a tuple); WasmTarget makes none at run time, so each type the value's values can
+            # have (typeof_keys, the one source of them) is met as a type value: numbered, its constant made, a row the
+            # to_typeof arm answers and a key apply_type_cache compares
+            if st isa NirCall && nir_callee(st) === Core.typeof && length(st.args) == 2
+                local keys = typeof_keys(nir_value_type(b, st.args[2]))
+                keys === nothing || foreach(k -> _meet_value!(out, seen, k, at), Base.uniontypes(keys))
+            end
+            # a type Julia's apply_type makes at run time is one of the cache's folds (apply_type_folds, the one source of
+            # them), each met as a type value: numbered, its constant made, and its class met where a value is built of it
+            if st isa NirCall && nir_callee(st) === Core.apply_type
+                local folds = apply_type_folds(apply_type_operands(b, st.args[2:end], at))
+                folds isa String || foreach(((_, r),) -> r isa Type && _meet_value!(out, seen, Type{r}, at), folds)
             end
             # a tuple whose length only run time knows, Core.tuple(v...) (julia/src/builtins.c:661
             # jl_f__apply_iterate then :946 jl_f_tuple): the record of its run-time arity where the world has
@@ -2109,8 +2191,9 @@ keeps an inference session's results in its NativeInterpreter (inf_cache), never
     image_ids_made::Base.RefValue{Bool}
     binding_table::Base.RefValue{Any}
     binding_table_made::Base.RefValue{Bool}
+    binding_object_table::Base.RefValue{Any}
     CompileStatics() = new(Ref(0), IdDict{GenericMemory,Tuple{GenericMemory,UnitRange{Int}}}(), Base.IdSet{GenericMemory}(),
-                           Ref{Union{Nothing,Bool}}(nothing), Int64[], Ref(false), Ref{Any}(nothing), Ref(false))
+                           Ref{Union{Nothing,Bool}}(nothing), Int64[], Ref(false), Ref{Any}(nothing), Ref(false), Ref{Any}(nothing))
 end
 
 """

@@ -235,24 +235,20 @@ DataType value holds (src/intrinsics.jl, the type_identity_premise arm), as jl_d
 @quarantine pin"julia/src/subtype.c:436 obviously_unequal" "Julia decides two types' equality by identity where obviously_unequal answers; a WasmTarget DataType value holds its class id, the closed world's table maps each class id to its premise" Core.DataType @noinline jl_type_identity_premise(d::DataType)::Bool =
     types_equal_identity_premise(d)
 
-"""
-    jl_types_equal_gap(a, b) -> Int32
-
-The pairs of types whose equality Julia answers by its subtyping (julia/src/subtype.c:2353 jl_types_equal's
-forall_exists_equal): natively Julia's answer, in a module the fatal gap, named (src/intrinsics.jl), never a value.
-"""
-@quarantine pin"julia/src/subtype.c:2353 jl_types_equal" "Julia answers the remaining pairs' equality by subtyping, which the runtime does not port: natively Julia's answer, in a module the fatal gap" Core.Type @noinline jl_types_equal_gap(@nospecialize(a::Any), @nospecialize(b::Any))::Int32 =
-    ccall(:jl_types_equal, Cint, (Any, Any), a::Type, b::Type)
 
 # Julia's type equality (julia/src/subtype.c:2353 jl_types_equal), Base's == of two types, where no key the
 # compile-time cache splits answers (src/julia/classes.jl types_equal_cache, nothing): Julia's own first answers,
 # identity (`a == b`), and obviously_unequal's where it decides by identity, two DataTypes one of which has the
 # identity premise (types_equal_identity_premise, read by the class id the DataType value holds,
-# jl_type_identity_premise), and Union{}, a singleton, equal to itself alone. Any other pair needs Julia's
-# subtyping (its forall_exists_equal), the fatal gap, named (jl_types_equal_gap). The answer is the declared Cint.
+# jl_type_identity_premise), and Union{}, a singleton, equal to itself alone. Any other pair is Julia's mutual
+# subtyping, of which its remaining code is "an interleaved version of jl_subtype(a, b) && jl_subtype(b, a)"
+# (subtype.c:2364), the run-time subtype walk (jl_subtype above); no UnionAll, free type variable or Vararg tuple is
+# among the program's type values (run_time_type_test!, which the types_equal arm registers). The answer is the
+# declared Cint.
 # In a closed world where a statement of the program is the foreign call jl_types_equal (src/julia/subset.jl
 # reached_runtime_ports), which the types_equal arm calls where no key splits the operands
-@quarantine pin"julia/src/subtype.c:2353 jl_types_equal" "Julia's runtime answers two types' equality by identity first and by obviously_unequal where it decides, the rest by subtyping, which WasmGC has no runtime for" Core.DataType @noinline function jl_types_equal(@nospecialize(a::Any), @nospecialize(b::Any))::Int32
+# formal(dev/formal/TypesEqualRuntime.tla) Agrees, LoudOnlyUnionAll, PremiseSound
+@quarantine pin"julia/src/subtype.c:2353 jl_types_equal" "Julia's runtime answers two types' equality by identity first and by obviously_unequal where it decides, the rest by mutual subtyping, the runtime's walk (jl_subtype)" Core.DataType @noinline function jl_types_equal(@nospecialize(a::Any), @nospecialize(b::Any))::Int32
     local ta = typeof(a)
     local tb = typeof(b)
     if ta === DataType && tb === DataType
@@ -267,7 +263,8 @@ forall_exists_equal): natively Julia's answer, in a module the fatal gap, named 
         ta === DataType && jl_type_identity_premise(Runtime.unsafe_cast(DataType, a)) && return Int32(0)
         tb === DataType && jl_type_identity_premise(Runtime.unsafe_cast(DataType, b)) && return Int32(0)
     end
-    return jl_types_equal_gap(a, b)
+    return Int32(jl_subtype(Runtime.unsafe_cast(Type, a), Runtime.unsafe_cast(Type, b)) &&
+                 jl_subtype(Runtime.unsafe_cast(Type, b), Runtime.unsafe_cast(Type, a)))
 end
 
 """
@@ -316,3 +313,132 @@ answer, in a module the fatal gap, named.
 """
 @quarantine pin"julia/src/jltypes.c:1779 jl_type_hash" "Julia hashes any other value by its object id, a type value's the runtime does not port: natively Julia's answer, in a module the fatal gap" Core.Type @noinline jl_type_hash_gap(@nospecialize(v::Any))::UInt =
     ccall(:jl_type_hash, UInt, (Any,), v::Type)
+
+# ---- Julia's union decisions (julia/src/subtype.c:28-215, :1817-1860) ------------------------------------------------
+# jl_subtype decides each Union it meets at a covariant position (a side's top, a tuple's field, recursively) by one
+# member, the left side's for every choice and the right side's for some (forall_exists_subtype over exists_subtype),
+# each decision a bit of its side's stack, so Tuple{Union{A,B}} <: Union{Tuple{A},Tuple{B}} holds. The run-time subtype
+# test walks under them (src/runtime/common/type.jl _TypeUniverse_is_subtype); dart's isSubtype meets no Union (a
+# nullable type is no union of members), so the decisions and their loops are Julia's, ported here.
+# formal(dev/formal/TypeSubtype.tla): Agrees, Fueled
+
+"""
+    JlUnionState(depth, more, used, stack)
+
+One side's union decisions in a subtype walk (julia/src/subtype.c:53 jl_unionstate_t): `depth` the decisions the walk
+has read, `more` the deepest one read as 0 (a choice left to try, 0 for none), `used` the decisions the stack holds,
+`stack` their bits, a Union's `b` member where set. Julia's stack is 32-bit words chained past 512 bits; here one
+vector, grown as Julia chains a word.
+"""
+@quarantine pin"julia/src/subtype.c:53 jl_unionstate_t" "Julia's subtyping decides each Union it meets by a bit of one stack per side, which dart's isSubtype, meeting no union, has no counterpart of" Base.Vector mutable struct JlUnionState
+    depth::Int32
+    more::Int32
+    used::Int32
+    stack::Vector{Bool}
+end
+
+"""
+    JlStEnv(Lunions, Runions)
+
+A subtype walk's environment (julia/src/subtype.c:119 jl_stenv_t), its sides' union decisions: `Lunions` the left's,
+`Runions` the right's. Julia's holds the type variables' bindings too, which no type value of a closed world needs:
+a UnionAll or a free type variable beside a run-time subtype test is rejected at link time
+(src/julia/runtime/rtutils.jl run_time_type_gap).
+"""
+@quarantine pin"julia/src/subtype.c:119 jl_stenv_t" "Julia's subtype walk carries its two sides' union decisions in its environment, where dart's isSubtype carries its type parameters' environments" WasmTarget.JlUnionState struct JlStEnv
+    Lunions::JlUnionState
+    Runions::JlUnionState
+end
+
+@quarantine pin"julia/src/subtype.c:140 statestack_get" "a union decision is one bit of its side's stack" Base.getindex statestack_get(st::JlUnionState, i::Int32)::Bool =
+    getindex(st.stack, Int(i) + 1)
+
+@quarantine pin"julia/src/subtype.c:154 statestack_set" "a union decision is set as one bit of its side's stack, the stack grown where Julia chains a word" Base.push! function statestack_set(st::JlUnionState, i::Int32, val::Bool)::Nothing
+    while length(st.stack) <= i
+        push!(st.stack, false)
+    end
+    st.stack[Int(i) + 1] = val
+    return nothing
+end
+
+# the next choice of a side's decisions, or false past its last (julia/src/subtype.c:174)
+@quarantine pin"julia/src/subtype.c:174 next_union_state" "Julia's loops try a side's next union decisions by setting the deepest decision read as 0" Base.:- function next_union_state(e::JlStEnv, R::Bool)::Bool
+    local state = R ? e.Runions : e.Lunions
+    state.more == Int32(0) && return false
+    # reset `used` and let `pick_union_decision` clean the stack
+    state.used = state.more
+    statestack_set(state, state.used - Int32(1), true)
+    return true
+end
+
+# the next decision of a side, a fresh one 0 (julia/src/subtype.c:185)
+@quarantine pin"julia/src/subtype.c:185 pick_union_decision" "Julia's walk reads each union decision from its side's stack, a decision past the stack a fresh 0" Base.:+ function pick_union_decision(e::JlStEnv, R::Bool)::Bool
+    local state = R ? e.Runions : e.Lunions
+    if state.depth >= state.used
+        statestack_set(state, state.used, false)
+        state.used = state.used + Int32(1)
+    end
+    local ui = statestack_get(state, state.depth)
+    state.depth = state.depth + Int32(1)
+    ui || (state.more = state.depth)   # memorize that this was the deepest available choice
+    return ui
+end
+
+# a Union's member by a side's decisions, decided until a member that is no Union (julia/src/subtype.c:199)
+@quarantine pin"julia/src/subtype.c:199 pick_union_element" "Julia's walk takes a Union's member by its side's decisions, a or b, until one that is no Union" Core.Union function pick_union_element(u::Union, e::JlStEnv, R::Bool)::Type
+    local x = u
+    while true
+        local m = pick_union_decision(e, R) ? x.b : x.a
+        jl_typetagis(m, Union) || return Runtime.unsafe_cast(Type, m)
+        x = Runtime.unsafe_cast(Union, m)
+    end
+end
+
+# whether `x` is a member of the Union `u` as written, every member of `x` where it is one (julia/src/subtype.c:519);
+# obviously_egal of two type values of a closed world is their identity, Julia's type cache holding one object per type
+@quarantine pin"julia/src/subtype.c:519 obviously_in_union" "Julia's walk answers a type that is a member of a Union on the right before deciding it" Core.Union function obviously_in_union(@nospecialize(u::Any), @nospecialize(x::Any))::Bool
+    if jl_typetagis(x, Union)
+        local xu = Runtime.unsafe_cast(Union, x)
+        return obviously_in_union(u, xu.a) && obviously_in_union(u, xu.b)
+    end
+    if jl_typetagis(u, Union)
+        local uu = Runtime.unsafe_cast(Union, u)
+        return obviously_in_union(uu.a, x) || obviously_in_union(uu.b, x)
+    end
+    return u === x
+end
+
+# some choice of the right side's decisions under the left's answers true (julia/src/subtype.c:1817)
+@quarantine pin"julia/src/subtype.c:1817 exists_subtype" "Julia's subtyping holds where some choice of the right side's union decisions answers true" WasmTarget.next_union_state function exists_subtype(x::Type, y::Type, e::JlStEnv)::Bool
+    e.Runions.used = Int32(0)
+    while true
+        e.Runions.depth = Int32(0)
+        e.Runions.more = Int32(0)
+        e.Lunions.depth = Int32(0)
+        e.Lunions.more = Int32(0)
+        Runtime._TypeUniverse_is_subtype(x, y, e) && return true
+        next_union_state(e, true) || return false
+    end
+end
+
+# every choice of the left side's decisions has some of the right's (julia/src/subtype.c:1841)
+@quarantine pin"julia/src/subtype.c:1841 forall_exists_subtype" "Julia's subtyping holds where every choice of the left side's union decisions has one of the right's that answers true" WasmTarget.exists_subtype function forall_exists_subtype(x::Type, y::Type, e::JlStEnv)::Bool
+    e.Lunions.used = Int32(0)
+    while true
+        exists_subtype(x, y, e) || return false
+        next_union_state(e, false) || return true
+    end
+end
+
+"""
+    jl_subtype(x, y) -> Bool
+
+Julia's `x <: y` of two type values (julia/src/subtype.c:2280 jl_subtype_env with no environment): its fast answers,
+`y` Any, `x` Union{} or `x === y`, then forall_exists_subtype under fresh decisions. Julia's jl_obvious_subtype, a
+faster answer agreeing with the walk's, is not ported: the walk answers alike.
+"""
+@quarantine pin"julia/src/subtype.c:2280 jl_subtype_env" "Julia's subtyping of two types runs its walk inside its loops over the union decisions, from a fresh environment" WasmTarget.forall_exists_subtype function jl_subtype(x::Type, y::Type)::Bool
+    (y === Any || jl_typetagis(x, Core.TypeofBottom) || x === y) && return true
+    return forall_exists_subtype(x, y, JlStEnv(JlUnionState(Int32(0), Int32(0), Int32(0), Bool[]),
+                                               JlUnionState(Int32(0), Int32(0), Int32(0), Bool[])))
+end

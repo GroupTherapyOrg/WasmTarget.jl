@@ -203,17 +203,19 @@ end
 """
 Whether the tuple type `s` is a subtype of the tuple type `t` (dart's `_TypeUniverse.isRecordSubtype`):
 the same shape, Julia's same number of fields, and each of `s`'s fields a subtype of `t`'s at its
-index, Julia's covariant tuple (julia/src/subtype.c:1348 subtype_tuple). No Vararg field reaches here
-(src/julia/runtime/rtutils.jl run_time_type_gap).
+index, Julia's covariant tuple (julia/src/subtype.c:1348 subtype_tuple), each field under the walk's union
+decisions `e` (Julia's jl_stenv_t, where dart passes its type environments), so a Union in a field is decided by
+one member as subtype_tuple's walk decides it. No Vararg field reaches here (src/julia/runtime/rtutils.jl
+run_time_type_gap).
 """
-@parity "sdk/lib/_internal/wasm/common/type.dart:1322 _TypeUniverse.isRecordSubtype" function _TypeUniverse_is_record_subtype(s::DataType, t::DataType)::Bool
+@parity "sdk/lib/_internal/wasm/common/type.dart:1322 _TypeUniverse.isRecordSubtype" function _TypeUniverse_is_record_subtype(s::DataType, t::DataType, e::Union{Nothing,JlStEnv})::Bool
     local sp = s.parameters
     local tp = t.parameters
     # [s] <: [t] iff s and t have the same shape and fields of `s` are subtypes of the same field in `t`
     # by index.
     length(sp) == length(tp) || return false
     for i in 1:length(sp)
-        _TypeUniverse_is_subtype(unsafe_cast(Type, sp[i]), unsafe_cast(Type, tp[i])) || return false
+        _TypeUniverse_is_subtype(unsafe_cast(Type, sp[i]), unsafe_cast(Type, tp[i]), e) || return false
     end
     return true
 end
@@ -260,14 +262,16 @@ end
 """
 Whether the type `s` is a subtype of the type `t` (dart's `_TypeUniverse.isSubtype`, its rules in its
 order, over the kinds the runtime ports): reflexivity, nullability, left bottom, right top, right
-bottom, then Julia's Union, which dart has no kind of (julia/src/subtype.c:1419 subtype: a Union on the
-left where both members are, on the right where either is), then two classes' DataTypes by the class
+bottom, then Julia's Union, which dart has no kind of (julia/src/subtype.c:1419 subtype: a Union on either
+side decided by one member by that side's union decisions in `e`, Julia's jl_stenv_t where dart passes its
+type environments, the walk run inside Julia's loops over them, every choice of the left's with some of the
+right's: src/julia/runtime/jltypes.jl jl_subtype), then two classes' DataTypes by the class
 table, the one relation the instance check reads, two tuple types by dart's record rule (type.dart:1440,
 isRecordSubtype, Julia's subtype_tuple), and Julia's Type{X} by subtype.c:1550's rule. A program holding
 a UnionAll beside a run-time subtype test rejects, located, at link time.
 dart's function, FutureOr and type-parameter rules have no Julia kind.
 """
-@parity "sdk/lib/_internal/wasm/common/type.dart:1351 _TypeUniverse.isSubtype" function _TypeUniverse_is_subtype(s::Type, t::Type)::Bool
+@parity "sdk/lib/_internal/wasm/common/type.dart:1351 _TypeUniverse.isSubtype" function _TypeUniverse_is_subtype(s::Type, t::Type, e::Union{Nothing,JlStEnv})::Bool
     # Reflexivity:
     s === t && return true
     # Compare nullabilities:
@@ -278,14 +282,27 @@ dart's function, FutureOr and type-parameter rules have no Julia kind.
     t === Any && return true
     # Right bottom:
     jl_typetagis(t, Core.TypeofBottom) && return false
-    # Julia's Union, left then right (subtype.c)
+    # Julia's Union (julia/src/subtype.c:1419 subtype), left then right, each decided by one member by its side's
+    # union decisions (pick_union_element), the right past a member that is the left itself (obviously_in_union):
+    # the walk runs inside Julia's loops over them, every choice of the left's with some of the right's
+    # (src/julia/runtime/jltypes.jl jl_subtype), so a Union in a tuple's field is decided as one at the top. With no
+    # decisions (`e` nothing, dart's null environments), the caller's left side is a value's type or a kind, concrete,
+    # holding no Union, where a Union on the left holds where both members do and one on the right where either does:
+    # the loops' answer for a left of no Union
     if jl_typetagis(s, Union)
-        local su = unsafe_cast(Union, s)
-        return _TypeUniverse_is_subtype(unsafe_cast(Type, su.a), t) && _TypeUniverse_is_subtype(unsafe_cast(Type, su.b), t)
+        if e === nothing
+            local su = unsafe_cast(Union, s)
+            return _TypeUniverse_is_subtype(unsafe_cast(Type, su.a), t, e) && _TypeUniverse_is_subtype(unsafe_cast(Type, su.b), t, e)
+        end
+        return _TypeUniverse_is_subtype(pick_union_element(unsafe_cast(Union, s), e, false), t, e)
     end
     if jl_typetagis(t, Union)
-        local tu = unsafe_cast(Union, t)
-        return _TypeUniverse_is_subtype(s, unsafe_cast(Type, tu.a)) || _TypeUniverse_is_subtype(s, unsafe_cast(Type, tu.b))
+        if e === nothing
+            local tu = unsafe_cast(Union, t)
+            return _TypeUniverse_is_subtype(s, unsafe_cast(Type, tu.a), e) || _TypeUniverse_is_subtype(s, unsafe_cast(Type, tu.b), e)
+        end
+        obviously_in_union(t, s) && return true
+        return _TypeUniverse_is_subtype(s, pick_union_element(unsafe_cast(Union, t), e, true), e)
     end
     # Null: dart's Null is the nullable bottom, below every nullable type (Left bottom, type.dart:1364);
     # Julia's Nothing, past the nullabilities, is below Nothing and Any only, both answered above, and no
@@ -299,7 +316,7 @@ dart's function, FutureOr and type-parameter rules have no Julia kind.
         local td = unsafe_cast(DataType, t)
         # two tuple types by the record rule (type.dart:1440, its isRecordSubtype); a tuple type is below
         # no other DataType but Any, answered above, as the class table answers
-        jl_is_tuple_type(sd) && jl_is_tuple_type(td) && return _TypeUniverse_is_record_subtype(sd, td)
+        jl_is_tuple_type(sd) && jl_is_tuple_type(td) && return _TypeUniverse_is_record_subtype(sd, td, e)
         # Julia's Type{X} (julia/src/subtype.c:1550): below Type{Y} exactly where X and Y are one type
         # (Type's parameter invariant), below another DataType exactly where it is X's kind
         # (`jl_typeof(tp0) == yd`); no other DataType is below a Type{Y}
@@ -308,7 +325,14 @@ dart's function, FutureOr and type-parameter rules have no Julia kind.
             jl_is_type_type(td) && return x === td.parameters[1]
             return jl_to_typeof(ClassID_get_id(x)) === td
         end
-        jl_is_type_type(td) && return false
+        # a Type{Y} on the right of any other DataType (julia/src/subtype.c:1562): false, but for Core.TypeofBottom,
+        # Union{}'s kind, which the rule excludes: its supertype is Type{Union{}} (jl_typeofbottom_type's super), so
+        # Julia's supertype walk (:1573) compares Union{} with Y as Type's invariant parameter (forall_exists_equal),
+        # which holds where Y is Union{}, the one type equal to it
+        if jl_is_type_type(td)
+            sd === Core.TypeofBottom || return false
+            return jl_typetagis(td.parameters[1], Core.TypeofBottom)
+        end
         return _TypeUniverse_is_interface_subtype(sd, td)
     end
     # a UnionAll, which that link-time check rejects in the program; here only one of WasmTarget's own
@@ -318,10 +342,13 @@ end
 
 """
 Whether the type `s` is a subtype of the type `t` (dart's `_isTypeSubtype`, `_TypeUniverse.isSubtype`
-with no type environments).
+with no type environments, `isSubtype(s, null, t, null)`): the walk with no union decisions, `e` nothing, for
+its callers' left side, a value's runtime type (_verify_optimized_type_check), concrete. Julia's `<:` of two
+type values only run time knows, whose left may hold a Union, is jl_subtype, the walk inside Julia's loops over
+its union decisions (src/julia/runtime/jltypes.jl), a port its program's statement reaches (src/julia/subset.jl).
 """
 @parity "sdk/lib/_internal/wasm/common/type.dart:1555 _isTypeSubtype" _is_type_subtype(s::Type, t::Type)::Bool =
-    _TypeUniverse_is_subtype(s, t)
+    _TypeUniverse_is_subtype(s, t, nothing)
 
 """
 The error an optimized type check raises when the runtime's reference check disagrees (dart's

@@ -40,9 +40,35 @@ both(x::Int64)::Int64 = Int64(TE_KEYS[x] == TE_KEYS[x + 1]) + 2 * Int64(TE_KEYS[
 tuple_wide(x::Int64)::Int64 = Int64(Tuple{Int64} == TE_KEYS[x])
 # a Dict keyed by DataTypes looked up by one read from a vector, Base's ht_keyindex comparing keys by ==
 dict_get(x::Int64)::Int64 = TE_DICT[TE_KEYS[x]]
-# two distinct tuple types, neither of the premise: Julia answers by subtyping, the run-time port's fatal gap
-const TE_TUPLES = DataType[Tuple{Int64}, Tuple{Int8}]
-tuple_gap(x::Int64)::Int64 = Int64(TE_TUPLES[x] == TE_TUPLES[3 - x])
+# two tuple types, neither of the premise: Julia answers by mutual subtyping (subtype.c:2353), the run-time port's
+# jl_subtype both ways; the bits of TE_TUPLES[x] == TE_TUPLES[j] for every j
+const TE_TUPLES = DataType[Tuple{Int64}, Tuple{Int8}, Tuple{Union{Int64,Float64}}, Tuple{Real}, Tuple{Int64,Int64}]
+function tuple_eq(x::Int64)::Int64
+    local r = Int64(0)
+    for j in 1:length(TE_TUPLES)
+        r = r * 2 + Int64(TE_TUPLES[x] == TE_TUPLES[j])
+    end
+    return r
+end
+# Core.TypeofBottom against Type{Union{}}, equal by Julia's mutual subtyping (TypeofBottom's supertype is
+# Type{Union{}}, julia/src/subtype.c:1562 excludes it from the Type{Y} rule), beside types of other kinds; the bits of
+# KEYS[x] == KEYS[j] for every j (builder L's probe, 0f6cea07)
+const TB_KEYS = DataType[Core.TypeofBottom, Type{Union{}}, Int64, Tuple{Int64}, Type{Int64}, DataType]
+function eqbits(x::Int64)::Int64
+    local r = Int64(0)
+    for j in 1:length(TB_KEYS)
+        r = r * 2 + Int64(TB_KEYS[x] == TB_KEYS[j])
+    end
+    return r
+end
+const TY_KEYS = Type[Union{}, Core.TypeofBottom, Type{Union{}}, Int64, Union{Int64,Tuple{Int64}}]
+function tybits(x::Int64)::Int64
+    local r = Int64(0)
+    for j in 1:length(TY_KEYS)
+        r = r * 2 + Int64(TY_KEYS[x] == TY_KEYS[j])
+    end
+    return r
+end
 end
 
 const TC = TypesEqualCases
@@ -71,9 +97,20 @@ const TC = TypesEqualCases
     for r in Main.WTChild.run_cases(rt)
         @test r.ok || (@info r.label r.why; false)
     end
-    # two distinct tuple types: the fatal gap, named, read as unported
-    local g = only(Main.WTChild.run_cases([Main.WTChild.compiled_case("types_equal/tuple_gap", WasmTarget.compile, TC.tuple_gap, (Int64(1),))]))
-    @test g.outcome === :unported
+    # two tuple types of no premise: Julia's mutual subtyping, against native
+    local (tp, to) = both(TC.tuple_eq, (Int64(1),))
+    local te = [Main.WTChild.RunCase("types_equal/tuple_eq($x)", tp, (x,), Main.WTChild.native_answer(TC.tuple_eq, (x,)); optimized = to) for x in Int64.(1:5)]
+    for r in Main.WTChild.run_cases(te)
+        @test r.ok || (@info r.label r.why; false)
+    end
+    # TypeofBottom and Type{Union{}}, and types of other kinds, read from a DataType and a Type vector: against native
+    for (f, n) in ((TC.eqbits, 6), (TC.tybits, 5))
+        local (bp, bo) = both(f, (Int64(1),))
+        local bc = [Main.WTChild.RunCase("types_equal/$(nameof(f))($x)", bp, (x,), Main.WTChild.native_answer(f, (x,)); optimized = bo) for x in Int64.(1:n)]
+        for r in Main.WTChild.run_cases(bc)
+            @test r.ok || (@info r.label r.why; false)
+        end
+    end
 end
 
 end # module

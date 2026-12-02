@@ -72,11 +72,12 @@ each row here has a native one, Julia's evaluation of it, so the row names the f
     LoweredPrimitive(jl_new_unionall, :new_unionall, nothing, Core.UnionAll),
     LoweredPrimitive(jl_datatype_same_name, :datatype_same_name, nothing, Core.Bool),
     LoweredPrimitive(jl_type_identity_premise, :type_identity_premise, nothing, Core.Bool),
-    LoweredPrimitive(jl_types_equal_gap, :types_equal_gap, nothing, Core.Int32),
     LoweredPrimitive(jl_datatype_hash_of, :datatype_hash_of, nothing, Core.UInt32),
     LoweredPrimitive(jl_type_hash_gap, :type_hash_gap, nothing, Core.UInt),
     LoweredPrimitive(image_object_id, :image_object_id, nothing, Core.UInt64),
     LoweredPrimitive(module_binding_answers, :module_binding_answers, nothing, Core.UInt32),
+    LoweredPrimitive(module_binding_object, :module_binding_object, nothing, Core.Binding),
+    LoweredPrimitive(binding_partition_gap, :binding_partition_gap, nothing, Union{}),
 )
 
 """

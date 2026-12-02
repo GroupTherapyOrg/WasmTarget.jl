@@ -430,13 +430,11 @@ late_tup(n::Int64) = LATE_TV[n] === Val{late_red} ? 1 : 2
     local e3 = try; WasmTarget.compile(ptr_host, (Int64,)); nothing; catch x; x; end
     @test e3 isa WasmTarget.RejectionError && e3.rejection isa WasmTarget.Unquarantined &&
           occursin("a Ptr{Nothing} constant holding the host address 0x1234", e3.rejection.row)
-    local e2 = try; WasmTarget.compile(typename_bounded, (Int64,)); nothing; catch x; x; end
-    # its TypeName constants made, the compile goes on to check_world_bounded's binding lookup, a C function
-    # of libjulia's no host supplies, its next gap
-    @test (e2 isa WasmTarget.RejectionError && e2.rejection isa WasmTarget.Unquarantined &&
-           occursin("jl_get_module_binding", e2.rejection.row)) || (@info "typename_bounded" sprint(showerror, e2); false)
     for (f, args) in ((egal_p8, (Int64(0), Int64(1))), (ult_p40, (Int64(1), Int64(3))), (boxed_enum, (Int64(5),)), (boxed_p8, (Int64(0), Int64(2))), (hue_sum, (Int64(3),)),
-                       (ptr_null, (Int64(4),)), (ptr_ones, (Int64(4),)), (late_tup, (Int64(1), Int64(2))))
+                       (ptr_null, (Int64(4),)), (ptr_ones, (Int64(4),)), (late_tup, (Int64(1), Int64(2))),
+                       # its TypeName constants made, check_world_bounded's binding lookup the module binding table's
+                       # Binding entry (src/julia/runtime/bindings.jl jl_get_module_binding), both classes' answers
+                       (typename_bounded, (Int64(1), Int64(-1))))
         for a in args
             local results = WTChild.run_cases(first(WTChild.answer_cases("register constant $(nameof(f))", WasmTarget.compile, f, (a,))))
             foreach(r -> r.ok || println(r.label, ": ", r.why), results)

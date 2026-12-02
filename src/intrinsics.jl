@@ -637,6 +637,8 @@ end
     libjulia === :jl_is_const && return generate_static_intrinsic(self, Val(:module_binding_query), node, first(libjulia_ports(:jl_is_const)))
     libjulia === :jl_is_binding_deprecated && return generate_static_intrinsic(self, Val(:module_binding_query), node, first(libjulia_ports(:jl_is_binding_deprecated)))
     libjulia === :jl_symbol_n && return generate_static_intrinsic(self, Val(:symbol_n), node)
+    libjulia in (:jl_get_module_binding, :jl_module_globalref, :jl_get_binding_partition, :jl_bpart_get_kind, :jl_bpart_get_restriction_value) &&
+        return generate_static_intrinsic(self, Val(:binding_port), node, libjulia)
     libjulia === :jl_alloc_genericmemory && return generate_static_intrinsic(self, Val(:alloc_genericmemory), node)
     libjulia === :jl_string_ptr && return generate_static_intrinsic(self, Val(:string_ptr), node)
     libjulia === :jl_value_ptr && return generate_static_intrinsic(self, Val(:value_ptr), node)
@@ -778,6 +780,87 @@ end
         translate_expression(self.code_gen, op, w)
     end
     return output_or_void(t, call(self.code_gen, target))
+end
+
+# Julia's `<:` of two type values, jl_f_issubtype (julia/src/builtins.c:572): each operand checked a type (JL_TYPECHK,
+# TypeError naming <:; the runtime's jl_typechk_type), then jl_subtype (julia/src/subtype.c), the port
+# src/julia/runtime/jltypes.jl jl_subtype, the runtime's _TypeUniverse.isSubtype (src/runtime/common/type.jl) inside
+# Julia's loops over its union decisions, in the closed world where a statement calls the builtin (src/julia/subset.jl
+# reached_runtime_ports), whose rules answer Julia's
+# over the kinds a program's type values hold (Union{}, Any, a Union, a class's DataType by the class table, a tuple
+# type, Type{X}); a UnionAll or a free type variable the program holds beside a run-time type test rejects, located, at
+# link time (run_time_type_value!'s run_time_type_test!, src/julia/runtime/rtutils.jl check_run_time_type_values)
+# formal(dev/formal/TypeSubtype.tla): Agrees
+@parity "dart2wasm/lib/intrinsics.dart:1194 Intrinsifier.generateStaticIntrinsic" function generate_static_intrinsic(self::Intrinsifier, ::Val{:issubtype}, @nospecialize(f::Core.Builtin), args::Vector{NirValue})::WasmBuilder.IR.ValueType
+    local code_gen = self.code_gen
+    local t = translator(self)
+    local at = "$(julia_text(code_gen.enclosing_member)): Julia's <:"
+    run_time_type_value!(code_gen, args[1], :<:)
+    run_time_type_value!(code_gen, args[2], :<:)
+    return output_or_void(t, call(code_gen, nir_runtime_member(t.component, first(libjulia_ports(f)), at)))
+end
+
+# the module binding ports (src/julia/runtime/bindings.jl): jl_get_module_binding, jl_module_globalref,
+# jl_get_binding_partition, jl_bpart_get_kind and jl_bpart_get_restriction_value, foreign calls of a libjulia symbol, which
+# Julia's codegen emits as calls of its runtime's function (julia/src/ccall.cpp:1419 emit_ccall): here the call of the
+# port, in the closed world where a statement reaches it (src/julia/subset.jl reached_runtime_ports). A declaration other
+# than Base's (julia/base/show.jl:1054, julia/base/runtime_internals.jl's) or a convention other than C's rejects, located
+@parity "dart2wasm/lib/intrinsics.dart:1194 Intrinsifier.generateStaticIntrinsic" function generate_static_intrinsic(self::Intrinsifier, ::Val{:binding_port}, node::NirForeignCall, name::Symbol)::WasmBuilder.IR.ValueType
+    local t = translator(self)
+    local at = "$(julia_text(self.code_gen.enclosing_member))"
+    # the port, the table's (src/julia/subset.jl libjulia_ports); the declaration Base writes for each
+    local port = first(libjulia_ports(name))
+    local want_rt, want_args = name === :jl_get_module_binding ? (Ref{Core.Binding}, Core.svec(Any, Any, Cint)) :
+        name === :jl_module_globalref ? (Ref{GlobalRef}, Core.svec(Any, Any)) :
+        name === :jl_get_binding_partition ? (Ref{Core.BindingPartition}, Core.svec(Any, UInt)) :
+        name === :jl_bpart_get_kind ? (UInt8, Core.svec(Any)) :
+        (Any, Core.svec(Any))
+    local rt, argtypes, cc = node.args[2], node.args[3], node.args[5]
+    rt isa NirConst && rt.c.val === want_rt && argtypes isa NirConst && argtypes.c.val == want_args ||
+        reject!(Unquarantined("src/intrinsics.jl generateStaticIntrinsic: $name declared as $(rt isa NirConst ? rt.c.val : rt) of $(argtypes isa NirConst ? argtypes.c.val : argtypes), not Base's $want_rt of $want_args"), at)
+    local conv = cc isa NirConst ? (cc.c.val isa Tuple ? cc.c.val[1] : cc.c.val) : nothing
+    conv === :ccall || conv === :cdecl ||
+        reject!(Unquarantined("src/intrinsics.jl generateStaticIntrinsic: $name called by the convention $(repr(conv)), not C's"), at)
+    local target = nir_runtime_member(t.component, port, at)
+    for (op, w) in zip(nir_foreign_operands(node), signature_for_direct_call(t, target).inputs)
+        translate_expression(self.code_gen, op, w)
+    end
+    return output_or_void(t, call(self.code_gen, target))
+end
+
+# module_binding_object(m, s) (src/julia/runtime/bindings.jl): the module binding table's answers for the pair, the fatal
+# arm where the pair is outside the table, where the module holds no binding for it (one Julia's runtime would make at run
+# time) or where its Binding is no entry (its graph holds a class the closed world did not number), else the table's
+# Binding (module_binding_object_table)
+# formal(dev/formal/BindingEntries.tla): SoundBinding, NoUnnumbered
+@parity "dart2wasm/lib/intrinsics.dart:1194 Intrinsifier.generateStaticIntrinsic" function generate_static_intrinsic(self::Intrinsifier, ::Val{:module_binding_object}, args::Vector{NirValue})::WasmBuilder.IR.ValueType
+    local t = translator(self)
+    local b = self.code_gen.b[]
+    local at = "$(julia_text(self.code_gen.enclosing_member)): the module binding table"
+    local table = module_binding_table(t, at)
+    local objects = module_binding_object_table(t, at)
+    local inputs = table.type.inputs
+    local lm, ls = WasmBuilder.add_local(b, inputs[1]), WasmBuilder.add_local(b, inputs[2])
+    translate_expression(self.code_gen, args[1], inputs[1]); WasmBuilder.local_set(b, lm)
+    translate_expression(self.code_gen, args[2], inputs[2]); WasmBuilder.local_set(b, ls)
+    WasmBuilder.local_get(b, lm); WasmBuilder.local_get(b, ls)
+    WasmBuilder.call(b, table)
+    local answers = WasmBuilder.add_local(b, WasmBuilder.IR.NumType_i32)
+    WasmBuilder.local_set(b, answers)
+    for (test, why) in ((() -> (WasmBuilder.local_get(b, answers); WasmBuilder.i32_const(b, -1); WasmBuilder.i32_eq(b)),
+                         "module_binding_answers: a (module, name) pair outside the module binding table, a Module or a Symbol the program made at run time, whose binding the module does not hold"),
+                        (() -> (WasmBuilder.local_get(b, answers); WasmBuilder.i32_const(b, Int(BINDING_EXISTS)); WasmBuilder.i32_and(b); WasmBuilder.i32_eqz(b)),
+                         "module_binding_object: a pair whose module holds no binding, one Julia's runtime makes at run time (julia/src/module.c:1524 jl_get_module_binding's alloc)"),
+                        (() -> (WasmBuilder.local_get(b, answers); WasmBuilder.i32_const(b, Int(BINDING_ENTRY)); WasmBuilder.i32_and(b); WasmBuilder.i32_eqz(b)),
+                         "module_binding_object: a binding whose object graph holds a class the closed world did not number, which no constant made after code generation lays out"))
+        test()
+        WasmBuilder.if_(b)
+        generate_static_intrinsic(self, Val(:fatal), Unquarantined("src/julia/runtime/bindings.jl $why"), at)
+        WasmBuilder.var"end"(b)
+    end
+    WasmBuilder.local_get(b, lm); WasmBuilder.local_get(b, ls)
+    WasmBuilder.call(b, objects)
+    return objects.type.outputs[1]
 end
 
 # module_binding_answers(m, s) (src/julia/runtime/bindings.jl): a call of the module binding table's one function, its
@@ -1189,8 +1272,14 @@ end
 @parity "dart2wasm/lib/intrinsics.dart:1194 Intrinsifier.generateStaticIntrinsic" generate_static_intrinsic(self::Intrinsifier, ::Val{:nothing_subtype_var_gap}, p::LoweredPrimitive, target::Core.MethodInstance, args::Vector{NirValue})::WasmBuilder.IR.ValueType =
     generate_static_intrinsic(self, Val(:nothing_subtype_var_gap))
 
-@parity "dart2wasm/lib/intrinsics.dart:1194 Intrinsifier.generateStaticIntrinsic" generate_static_intrinsic(self::Intrinsifier, ::Val{:types_equal_gap}, p::LoweredPrimitive, target::Core.MethodInstance, args::Vector{NirValue})::WasmBuilder.IR.ValueType =
-    generate_static_intrinsic(self, Val(:types_equal_gap))
+@parity "dart2wasm/lib/intrinsics.dart:1194 Intrinsifier.generateStaticIntrinsic" generate_static_intrinsic(self::Intrinsifier, ::Val{:module_binding_object}, p::LoweredPrimitive, target::Core.MethodInstance, args::Vector{NirValue})::WasmBuilder.IR.ValueType =
+    generate_static_intrinsic(self, Val(:module_binding_object), args)
+
+# no partition of the table's Binding covers the world: the fatal arm, located
+@parity "dart2wasm/lib/intrinsics.dart:1194 Intrinsifier.generateStaticIntrinsic" function generate_static_intrinsic(self::Intrinsifier, ::Val{:binding_partition_gap}, p::LoweredPrimitive, target::Core.MethodInstance, args::Vector{NirValue})::WasmBuilder.IR.ValueType
+    generate_static_intrinsic(self, Val(:fatal), Unquarantined("src/julia/runtime/bindings.jl jl_get_binding_partition: no partition of the table's Binding covers the world, where Julia's runtime makes one at run time (julia/src/module.c:381 jl_get_binding_partition_, jl_implicit_import_resolved)"), "$(julia_text(self.code_gen.enclosing_member))")
+    return translator(self).void_marker[]
+end
 
 @parity "dart2wasm/lib/intrinsics.dart:1194 Intrinsifier.generateStaticIntrinsic" generate_static_intrinsic(self::Intrinsifier, ::Val{:type_hash_gap}, p::LoweredPrimitive, target::Core.MethodInstance, args::Vector{NirValue})::WasmBuilder.IR.ValueType =
     generate_static_intrinsic(self, Val(:type_hash_gap))
@@ -1248,6 +1337,7 @@ end
     # typeof of a value only run time knows: Julia's jl_typeof, a read of the value's tag
     f === Core.typeof && length(args) == 1 && return generate_static_intrinsic(self, Val(:to_typeof), args; tag_of_value = true, statement = node)
     f === Core.apply_type && return generate_static_intrinsic(self, Val(:run_time_type), f, args)
+    f === Core.:(<:) && length(args) == 2 && return generate_static_intrinsic(self, Val(:issubtype), f, args)
     f === Core.applicable && length(args) >= 1 && return generate_static_intrinsic(self, Val(:applicable), f, args)
     f === Core.ifelse && length(args) == 3 && return generate_static_intrinsic(self, Val(:ifelse), f, args)
     f === Core.donotdelete && return generate_static_intrinsic(self, Val(:donotdelete), f, args)
@@ -1846,16 +1936,6 @@ end
         Unquarantined("src/julia/runtime/jltypes.jl jl_type_hash_gap: jl_type_hash of Union{}, its jl_object_id, a type value's object id the runtime does not port (julia/src/jltypes.c:1776)"),
         "$(julia_text(self.code_gen.enclosing_member)) (at run time)")
     return WasmBuilder.IR.NumType_i64
-end
-
-# the pairs of types whose equality Julia answers by subtyping (src/julia/runtime/jltypes.jl jl_types_equal_gap,
-# julia/src/subtype.c:2353 jl_types_equal), which the runtime does not port: the deferred gap, the fatal arm,
-# never a value
-@parity "dart2wasm/lib/intrinsics.dart:1194 Intrinsifier.generateStaticIntrinsic" function generate_static_intrinsic(self::Intrinsifier, ::Val{:types_equal_gap})::WasmBuilder.IR.ValueType
-    generate_static_intrinsic(self, Val(:fatal),
-        Unquarantined("src/julia/runtime/jltypes.jl jl_types_equal_gap: the equality of two types neither identical nor decided by obviously_unequal's identity premise, which Julia answers by subtyping (julia/src/subtype.c:2353 jl_types_equal)"),
-        "$(julia_text(self.code_gen.enclosing_member)) (at run time)")
-    return WasmBuilder.IR.NumType_i32
 end
 
 # whether two DataTypes share their TypeName (src/julia/runtime/jltypes.jl jl_datatype_same_name,
@@ -2729,10 +2809,11 @@ end
     !(RT isa DataType && RT <: GenericMemoryRef && isconcretetype(RT))
 
 # the operands of a statement split at compile time (the apply_type, applicable and jl_types_equal arms), each as
-# its cache keys it: its value where compile time knows it (nir_compile_time_operand), a key never emitted, else
-# the type Julia inferred for it
+# its cache keys it (src/julia/classes.jl apply_type_operands, the one source): its value where compile time knows it
+# (nir_compile_time_operand), a key never emitted; a typeof's split of its value's type, each a canonical constant the
+# to_typeof arm answers; an apply_type's folds; else the type Julia inferred for it
 @parity "dart2wasm/lib/intrinsics.dart:1194 Intrinsifier.generateStaticIntrinsic" function generate_static_intrinsic(self::Intrinsifier, ::Val{:cache_operands}, args::Vector{NirValue}, at::String)::Vector{Any}
-    return Any[(c = nir_compile_time_operand(a, at); c === nothing ? dart_type_of(self, a) : c) for a in args]
+    return apply_type_operands(self.code_gen.body, args, at)
 end
 
 # A type made at run time: Julia's apply_type with an operand only run time knows (Julia folds it where
@@ -3270,9 +3351,9 @@ end
 # (codegen.cpp:4910-4934); a field the struct does not have is false; one that cannot be undefined (field_may_be_null, cgutils.cpp:2768) true, as is
 # one of a constant Julia holds defined where the struct or the field is immutable; else its set flag
 # where it keeps one (class_is_set_field, dart's late lowering's isSet), and otherwise whether its
-# reference is not null (CreateIsNotNull). A field named at run time (jl_field_isdefined_checked), an
-# order other than :not_atomic, a module's or a type's binding return nothing, rejected unported at
-# the call, located.
+# reference is not null (CreateIsNotNull); an atomic field's test the same, every atomic access plain on wasm without
+# the atomics feature (LLVM's stripAtomics). A field named at run time (jl_field_isdefined_checked), a module's or a
+# type's binding return nothing, rejected unported at the call, located.
 @parity "dart2wasm/lib/intrinsics.dart:1194 Intrinsifier.generateStaticIntrinsic" @nospecializeinfer function generate_static_intrinsic(self::Intrinsifier, ::Val{:isdefined}, @nospecialize(f::Core.Builtin), args::Vector{NirValue})::Union{WasmBuilder.IR.ValueType,Nothing}
     local code_gen = self.code_gen
     local t = translator(self)
@@ -3307,8 +3388,9 @@ end
     local isatomic = Base.isfieldatomic(T, i)
     !isatomic && order === :atomic && return atomic_error("isdefined: non-atomic field cannot be accessed atomically")
     isatomic && order === :notatomic && return atomic_error("isdefined: atomic field cannot be accessed non-atomically")
-    # an atomic field's read: Julia's atomic fields (isfieldatomic) are not yet ported, a gap, located
-    isatomic && reject!(Unquarantined("src/intrinsics.jl generateStaticIntrinsic: isdefined of $T's atomic field $(fieldname(T, i)), an atomic field, not yet ported"), at)
+    # an atomic field's test is a plain one: LLVM's wasm target without the atomics feature lowers every atomic access to
+    # a plain access (llvm/lib/Target/WebAssembly/WebAssemblyTargetMachine.cpp:257 CoalesceFeaturesAndStripAtomics,
+    # :353 stripAtomics), so the test below is the field's own
     local known = obj isa NirConst && (!ismutabletype(T) || isconst(T, i)) && isdefined(obj.c.val, i)
     if !field_may_be_null(T, i) || known
         WasmBuilder.i32_const(b, 1)

@@ -11,10 +11,11 @@
 # Julia methods compiled into every closed world (RUNTIME_ROOTS, below)
 @quarantine pin"pkg/dart2wasm/lib/target.dart:156 WasmTarget.extraRequiredLibraries" "Julia has no per-file namespace; dart's patch libraries, the program's runtime (pkg/dart2wasm/lib/target.dart:156 WasmTarget.extraRequiredLibraries), are a module" Core.Module module Runtime
 # ---- Runtime's imports, written by dev/skeleton.jl write ----
-import ..@parity, ..WasmArray, ..WasmExternRef, ..WasmI16, ..WasmI32, ..WasmI8, .._wasm_only,
-       ..jl_is_tuple_type, ..jl_is_type_type, ..jl_to_typeof, ..jl_typetagis,
-       ..set_owner_identity_hash_field, ..wasm_array_length, ..wasm_array_new, ..wasm_array_read,
-       ..wasm_array_read_unsigned, ..wasm_array_write!, ..wasm_string_codeunit
+import ..@parity, ..JlStEnv, ..WasmArray, ..WasmExternRef, ..WasmI16, ..WasmI32, ..WasmI8,
+       .._wasm_only, ..jl_is_tuple_type, ..jl_is_type_type, ..jl_to_typeof, ..jl_typetagis,
+       ..obviously_in_union, ..pick_union_element, ..set_owner_identity_hash_field,
+       ..wasm_array_length, ..wasm_array_new, ..wasm_array_read, ..wasm_array_read_unsigned,
+       ..wasm_array_write!, ..wasm_string_codeunit
 # ---- end of Runtime's imports ----
 end
 # ---- the runtime's roots, written by dev/skeleton.jl write ----
@@ -112,24 +113,24 @@ end
 @quarantine pin"pkg/dart2wasm/lib/dart2wasm.dart:298 main" "Julia has no per-file namespace; dart's dart2wasm package, its library entered at pkg/dart2wasm/lib/dart2wasm.dart:298 main, is a module" Core.Module module Dart2Wasm
 # ---- Dart2Wasm's imports, written by dev/skeleton.jl write ----
 import ..@closed, ..@exhaustive, ..@late_str, ..@parity, ..@quarantine, ..AbstractClosures,
-       ..AbstractDispatchTable, ..AbstractLambda, ..BLOCK, ..BLOCK_TYPE_CATCH, ..BLOCK_TYPE_EXNREF,
-       ..BLOCK_TYPE_RESULTS, ..BLOCK_TYPE_VOID, ..BR, ..BR_IF, ..BR_TABLE, ..BR_UNLESS, ..CATCH,
-       ..CATCH_ALL_REF, ..CONST_I32, ..COPY, ..ClassField, ..ClosedWorld, ..CompileStatics,
-       ..ConstantOwner, ..END_BLOCK, ..END_LOOP, ..END_TRY_TABLE, ..EXCEPTION_TAG_EXPORT,
-       ..FieldAccessSite, ..FieldReference, ..FieldReferenceKind_getter,
-       ..FieldReferenceKind_initializer, ..FieldReferenceKind_setter, ..FixedArity,
-       ..FunctionTarget, ..HeldStrings, ..IMPLICIT_DEF, ..ImmutableWasmArray, ..InstanceConstant,
-       ..Internal, ..InvalidModule, ..JS_INTEROP_LIBRARY, ..KIND_ENTRY_GAP, ..KIND_ENTRY_UNDEF,
-       ..KindFieldTable, ..LOOP, ..Late, ..LinkedHashMap, ..LinkedHashSet, ..LoweredPrimitive,
-       ..MOImm, ..MachineInstr, ..NirArgument, ..NirBinding, ..NirBody, ..NirBoundscheck,
-       ..NirCFunction, ..NirCall, ..NirConst, ..NirEnter, ..NirForeignCall, ..NirForeignImport,
-       ..NirGCPreserveBegin, ..NirGCPreserveEnd, ..NirGlobal, ..NirGlobalRead, ..NirGoto,
-       ..NirGotoIfNot, ..NirInvoke, ..NirInvokeModify, ..NirLeave, ..NirLoopInfo, ..NirNew,
-       ..NirNothing, ..NirPhi, ..NirPhiC, ..NirPi, ..NirPopException, ..NirReturn, ..NirSSA,
-       ..NirStmt, ..NirTheException, ..NirThrowUndefIfNot, ..NirUnreachable, ..NirUpsilon,
-       ..NirValue, ..NirWorld, ..NoCounterpart, ..ProgramError, ..REGISTER_VALUE, ..RecordArity,
-       ..RecordCheckRecordType, ..RecordConstructor, ..RecordEquals, ..RecordHashCode,
-       ..RecordMasqueradedRuntimeType, ..RecordMember, ..RecordMemberReference,
+       ..AbstractDispatchTable, ..AbstractLambda, ..BINDING_ENTRY, ..BINDING_EXISTS, ..BLOCK,
+       ..BLOCK_TYPE_CATCH, ..BLOCK_TYPE_EXNREF, ..BLOCK_TYPE_RESULTS, ..BLOCK_TYPE_VOID, ..BR,
+       ..BR_IF, ..BR_TABLE, ..BR_UNLESS, ..CATCH, ..CATCH_ALL_REF, ..CONST_I32, ..COPY,
+       ..ClassField, ..ClosedWorld, ..CompileStatics, ..ConstantOwner, ..END_BLOCK, ..END_LOOP,
+       ..END_TRY_TABLE, ..EXCEPTION_TAG_EXPORT, ..FieldAccessSite, ..FieldReference,
+       ..FieldReferenceKind_getter, ..FieldReferenceKind_initializer, ..FieldReferenceKind_setter,
+       ..FixedArity, ..FunctionTarget, ..HeldStrings, ..IMPLICIT_DEF, ..ImmutableWasmArray,
+       ..InstanceConstant, ..Internal, ..InvalidModule, ..JS_INTEROP_LIBRARY, ..KIND_ENTRY_GAP,
+       ..KIND_ENTRY_UNDEF, ..KindFieldTable, ..LOOP, ..Late, ..LinkedHashMap, ..LinkedHashSet,
+       ..LoweredPrimitive, ..MOImm, ..MachineInstr, ..NirArgument, ..NirBinding, ..NirBody,
+       ..NirBoundscheck, ..NirCFunction, ..NirCall, ..NirConst, ..NirEnter, ..NirForeignCall,
+       ..NirForeignImport, ..NirGCPreserveBegin, ..NirGCPreserveEnd, ..NirGlobal, ..NirGlobalRead,
+       ..NirGoto, ..NirGotoIfNot, ..NirInvoke, ..NirInvokeModify, ..NirLeave, ..NirLoopInfo,
+       ..NirNew, ..NirNothing, ..NirPhi, ..NirPhiC, ..NirPi, ..NirPopException, ..NirReturn,
+       ..NirSSA, ..NirStmt, ..NirTheException, ..NirThrowUndefIfNot, ..NirUnreachable,
+       ..NirUpsilon, ..NirValue, ..NirWorld, ..NoCounterpart, ..ProgramError, ..REGISTER_VALUE,
+       ..RecordArity, ..RecordCheckRecordType, ..RecordConstructor, ..RecordEquals,
+       ..RecordHashCode, ..RecordMasqueradedRuntimeType, ..RecordMember, ..RecordMemberReference,
        ..RecordRuntimeType, ..RecordToString, ..Reference, ..Rejection, ..RejectionError,
        ..RunTimeArity, ..STANDALONE_EMBEDDER_MODULE, ..STMTS, ..SelectorReference,
        ..SetfieldMessage, ..SetfieldNoField, ..SetfieldRaise, ..StringObject, ..THROW_REF,
@@ -139,8 +140,8 @@ import ..@closed, ..@exhaustive, ..@late_str, ..@parity, ..@quarantine, ..Abstra
        ..WasmArrayLiteral, ..WasmEqRef, ..WasmExternRef, ..WasmF32, ..WasmF64, ..WasmI16,
        ..WasmI32, ..WasmI64, ..WasmI8, .._holds_back, .._jl_symbol, .._jt_show,
        .._runtime_written_holder, .._unowned_memory, ..applicable_cache, ..applies_tuple,
-       ..apply_type_cache, ..atomic_access_plain, ..boxed_record_class, ..build_nir,
-       ..class_implemented_types, ..class_instance_fields, ..class_is_abstract,
+       ..apply_type_cache, ..apply_type_operands, ..atomic_access_plain, ..boxed_record_class,
+       ..build_nir, ..class_implemented_types, ..class_instance_fields, ..class_is_abstract,
        ..class_is_set_field, ..class_superclass, ..classes_without_field, ..closed_world_classes,
        ..code_generator_no_counterpart_rejection, ..concrete_class_ids, ..concrete_classes,
        ..constant_unmade, ..datatype_hash, ..declared_type_unheld, ..divti3, ..egal_by_identity,
@@ -153,9 +154,9 @@ import ..@closed, ..@exhaustive, ..@late_str, ..@parity, ..@quarantine, ..Abstra
        ..jl_subtype_typeof, ..jl_type_error, ..jl_undefined_var_error, ..julia_text,
        ..kind_field_table, ..kind_table_fields, ..libjulia_ports, ..lowered_primitive,
        ..managed_pointer, ..memory_constant_object, ..memory_owner, ..memoryref_union_classes,
-       ..modti3, ..module_binding_table, ..new_struct_classes, ..nir_argument_type, ..nir_binding,
-       ..nir_binding_initializer, ..nir_binding_is_constant, ..nir_binding_value, ..nir_body_of,
-       ..nir_callee, ..nir_carries_data, ..nir_compile_time_operand, ..nir_const_type,
+       ..modti3, ..module_binding_object_table, ..module_binding_table, ..new_struct_classes,
+       ..nir_argument_type, ..nir_binding, ..nir_binding_initializer, ..nir_binding_is_constant,
+       ..nir_binding_value, ..nir_body_of, ..nir_callee, ..nir_carries_data, ..nir_const_type,
        ..nir_foreign_import, ..nir_foreign_operands, ..nir_intrinsified, ..nir_invoke_target,
        ..nir_libjulia_func, ..nir_method_nargs, ..nir_operands, ..nir_parameter_types,
        ..nir_reads_exception_stack, ..nir_runtime_member, ..nir_tuple_type, ..nir_used_statements,
@@ -168,9 +169,10 @@ import ..@closed, ..@exhaustive, ..@late_str, ..@parity, ..@quarantine, ..Abstra
        ..throw_divide_error, ..throw_field_error, ..throw_invalid_memory_size,
        ..throw_method_error, ..throw_out_of_memory, ..throw_undef_ref_error, ..told_by_class,
        ..top_held_classes, ..tuple_record_arity, ..tuple_record_class, ..tuple_type_rows,
-       ..type_expand_integer, ..type_promote_integer, ..type_value_entries, ..type_value_unmade,
-       ..typename_cache_pruned, ..types_equal_cache, ..types_equal_identity_premise, ..udivti3,
-       ..uf_add!, ..uf_find!, ..uf_union!, ..umodti3, ..unionall_class
+       ..type_expand_integer, ..type_operand_values, ..type_promote_integer, ..type_value_entries,
+       ..type_value_unmade, ..typename_cache_pruned, ..types_equal_cache,
+       ..types_equal_identity_premise, ..udivti3, ..uf_add!, ..uf_find!, ..uf_union!, ..umodti3,
+       ..unionall_class
 import Base: @nospecializeinfer
 import Core: MethodInstance
 import ..LLVM
