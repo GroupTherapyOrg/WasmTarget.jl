@@ -181,14 +181,14 @@ same type with null initializer.
     table_importer::Late{WasmTableImporter}
     # dart's statics of this class (_nextGlobalId, :2234), and the Julia-forced memories of a compile's constants: the
     # compile's own, one accessor a compile (Constants._constantAccessor, late), src/julia/classes.jl CompileStatics
-    statics::CompileStatics
+    statics::CompileStatics{WasmBuilder.FunctionBuilder,WasmBuilder.TableBuilder}
     # the struct's one constructor, tagged, with dart's field initializers; dart's constructor at
     # :1838 is its outer function; the late importer's initializer reads the accessor itself
     function _ConstantAccessor(::Val{:_}, translator::KernelNodes)
         local self
         self = new(translator, IdDict{ConstantInfo,LinkedHashSet{WasmBuilder.ModuleBuilder}}(), Dict{WasmBuilder.IR.RefType,WasmBuilder.TableBuilder}(),
             Late{WasmTableImporter}(late"dart2wasm/lib/constants.dart:1836 _ConstantAccessor.tableImporter", () -> WasmTableImporter(self.translator, "constant-table")),
-            CompileStatics())
+            CompileStatics{WasmBuilder.FunctionBuilder,WasmBuilder.TableBuilder}())
         return self
     end
 end

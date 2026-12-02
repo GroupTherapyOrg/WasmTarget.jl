@@ -782,16 +782,19 @@ the code generator finds; natively it raises, a compiled module's alone.
 """
     nir_statement_frame(body, k) -> Tuple{Method,Int}
 
-Where statement `k` of `body` was written: the innermost frame of its debug info (Julia's own
-reading, IRShow's buildLineInfoNode), the inlined callee's where Julia inlined it, else the body's own
-method's: its method and line.
+Where statement `k` of `body` was written: the innermost of the frames Julia builds for it from its
+debug info (src/julia/nir.jl nir_statement_frames, the one reader of where a statement was written),
+the inlined callee's where Julia inlined it, else the body's own method's: its method and line.
 """
-@quarantine pin"julia/Compiler/src/ssair/show.jl:405 buildLineInfoNode" "Julia records where each statement was written, inlined frames innermost last (julia/Compiler/src/ssair/show.jl:405 buildLineInfoNode)" Core.Method function nir_statement_frame(body::NirBody, k::Int)::Tuple{Method,Int}
-    local frames = Base.IRShow.buildLineInfoNode(body.ci.debuginfo, body.ci.def, k)
+@quarantine pin"julia/Compiler/src/verifytrim.jl:125 verify_create_stackframes" "Julia records where each statement was written, its frames innermost first (julia/Compiler/src/verifytrim.jl:125 verify_create_stackframes)" Core.Method function nir_statement_frame(body::NirBody, k::Int)::Tuple{Method,Int}
+    local frames = nir_statement_frames(body.ci, k, Core.Compiler.TrimVerifier.ParentMap())
     local own = body.ci.def.def::Method
-    isempty(frames) && return (own, Int(own.line))
-    local f = last(frames)
-    local m = f.method isa Core.MethodInstance ? f.method.def : f.method
+    # Julia's frames for a statement are never empty: verify_create_stackframes pushes a frame for every scope
+    # append_scopes! reads, at least the body's own (julia/Compiler/src/ssair/show.jl:382 append_scopes!)
+    isempty(frames) && reject!(Internal("src/julia/runtime/rtutils.jl nir_statement_frame: Julia built no frame for statement %$k of $(own.name)"), "nir_statement_frame")
+    local f = first(frames)
+    local linfo = f.linfo isa Core.CodeInstance ? f.linfo.def : f.linfo
+    local m = linfo isa Core.MethodInstance ? linfo.def : linfo
     return m isa Method ? (m, Int(f.line)) : (own, Int(f.line))
 end
 

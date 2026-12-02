@@ -46,7 +46,9 @@ program's world; a Kernel StaticGet names its Field, whose declaration the compi
     const constant::Bool
     const deprecated::Bool
     const value::Any
-    const type::Any
+    # a Type always: jl_f_get_binding_type answers the partition's restriction, a global's declared type, or Any
+    # itself where none is declared (julia/src/builtins.c:1403 jl_f_get_binding_type), so no field holds Any here
+    const type::Type
     # the partition the facts were read in (src/julia.h:775 jl_binding_partition_t), the range of worlds they hold at
     const partition::Core.BindingPartition
     # the one constructor is the one reader of a binding's facts (K1.5): `ref`'s facts at `world`, Julia's answers
@@ -784,6 +786,103 @@ position, which stops the source mapping; NIR carries no statement position unti
 debuginfo.
 """
 @quarantine pin"pkg/kernel/lib/src/ast/misc.dart:61 TreeNode.noOffset" "a node with no position, offset -1, as dart's Kernel TreeNode.noOffset, which stops the source mapping; Julia differs: a NIR statement carries no position until NIR reads Julia's debuginfo" Core.Int const TreeNode_no_offset = Int(-1)
+
+# ---- where a statement was written: the one reader of Julia's debuginfo (C1, K1.6) -----------------------------------
+"""
+    nir_statement_frames(ci, k, parents) -> Vector{StackFrame}
+
+Where statement `k` of the CodeInstance `ci` was written: Julia's own stack frames for it, read from its debuginfo by
+Julia's trim verifier (julia/Compiler/src/verifytrim.jl:125 verify_create_stackframes), the statement's inline chain
+innermost first, each inlined frame marked, the method's own last, then each caller `parents` maps `ci` to, as a
+rejection's stack trace carries them. The one reader of where a statement was written in WasmTarget (C1, K1.6): a
+rejection's frames (src/julia/subset.jl _trim_error), a fatal's statement location (src/intrinsics.jl
+generate_static_intrinsic(::Val{:statement_location})) and an inline JS site's frame (src/julia/runtime/rtutils.jl
+nir_statement_frame) each read it here, and no other method of WasmTarget reads Julia's debuginfo
+(LOCATION_READERS, checked when the package loads).
+
+precedent(rust: rustc's `SourceMap`, the one owner of span-to-location lookups every diagnostic asks). Julia differs:
+its debuginfo is a public field of every CodeInstance and CodeInfo, readable from any method, so the load reads every
+WasmTarget method's lowered code for a second reader.
+"""
+@quarantine pin"julia/Compiler/src/verifytrim.jl:125 verify_create_stackframes" "where a statement was written is Julia's answer from its debuginfo, the frames its trim verifier builds for a statement (julia/Compiler/src/verifytrim.jl:125 verify_create_stackframes), read in one place" Core.Compiler.TrimVerifier.verify_create_stackframes function nir_statement_frames(ci::Core.CodeInstance, k::Int, parents::Core.Compiler.TrimVerifier.ParentMap)::Vector{Base.StackTraces.StackFrame}
+    return Core.Compiler.TrimVerifier.verify_create_stackframes(ci, k, parents)
+end
+
+"""
+    LOCATION_READERS
+
+Every reader of where a statement was written, by what it reads (C1, K1.6): Julia's functions over a debuginfo, and
+the fields that hold one (`debuginfo`, `codelocs`, `linetable`), each => the WasmTarget functions whose methods read
+it, exactly. Julia's trim verifier's frames are read by `nir_statement_frames` alone; every other row has no reader.
+A method that reads a row's callee or field and is not its row's is a second reader, and a row's reader that no
+longer reads it is a stale row; both refuse the load (`construction_check(::Val{:one_location_reader})`): the table
+is exact, never a floor (D20).
+"""
+@quarantine pin"julia/Compiler/src/ssair/show.jl:405 buildLineInfoNode" "Julia's readers of a statement's debuginfo (julia/Compiler/src/ssair/show.jl:405 buildLineInfoNode, :382 append_scopes!, julia/Compiler/src/verifytrim.jl:125 verify_create_stackframes), each named with the one WasmTarget function that may call it" Base.IRShow.buildLineInfoNode const LOCATION_READERS = (
+    Core.Compiler.TrimVerifier.verify_create_stackframes => (nir_statement_frames,),
+    Core.Compiler.TrimVerifier.verify_print_stmt => (),
+    Core.Compiler.TrimVerifier.verify_print_error => (),
+    Base.IRShow.buildLineInfoNode => (),
+    Base.IRShow.append_scopes! => (),
+    Base.IRShow.debuginfo_file1 => (),
+    Base.IRShow.debuginfo_firstline => (),
+    Base.IRShow.DILineInfoPrinter => (),
+    Core.Compiler.getdebugidx => (),
+    :debuginfo => (),
+    :codelocs => (),
+    :linetable => (),
+)
+
+"""
+    one_location_reader_faults(root, table) -> Vector{String}
+
+The faults of `table` (`LOCATION_READERS`'s form) over the methods of `root`, read in each method's lowered code: a
+method that calls one of the table's functions (a keyword call through Core.kwcall too), or reads one of its fields by
+`getproperty` or `getfield` of a literal name on a value that is no module, and is no method of that row's readers (a
+second reader); and a row's reader none of whose methods reads it (a stale row).
+"""
+@quarantine pin"julia/Compiler/src/verifytrim.jl:169 verify_codeinstance!" "every method's code read for its reads of a statement's debuginfo, as Julia's trim verifier reads each code instance for the calls it cannot resolve (julia/Compiler/src/verifytrim.jl:169 verify_codeinstance!); Julia differs: Julia has no module privacy, so WasmTarget's own lowered code is read when the package loads" Base.uncompressed_ast function one_location_reader_faults(root::Module, table::Tuple)::Vector{String}
+    local out = String[]
+    local found = IdDict{Union{Function,Symbol},Vector{Method}}(first(r) => Method[] for r in table)
+    Base.visit(Core.methodtable) do m
+        (m isa Method && _within(m.module, root) && isdefined(m, :source)) || return
+        local code = Base.uncompressed_ast(m).code
+        local walk(x) = begin
+            local b = _binding(code, x)
+            b isa Function && haskey(found, b) && (m in found[b] || push!(found[b], m))
+            if x isa Expr
+                if x.head === :call && length(x.args) >= 3 && x.args[3] isa QuoteNode &&
+                   x.args[3].value isa Symbol && haskey(found, x.args[3].value) && !(_binding(code, x.args[2]) isa Module)
+                    local f = _binding(code, x.args[1])
+                    if f === getproperty || f === getfield
+                        local key = x.args[3].value
+                        m in found[key] || push!(found[key], m)
+                    end
+                end
+                foreach(walk, x.args)
+            end
+        end
+        foreach(walk, code)
+    end
+    for (key, readers) in table
+        local what = key isa Symbol ? "the field $key" : string(parentmodule(key), ".", nameof(key))
+        local allowed = Method[m for r in readers for m in methods(r)]
+        for m in found[key]
+            m in allowed || push!(out, "$(m.name) ($(m.file):$(m.line)) reads $what, whose one reader is $(isempty(readers) ? "none" : join(map(nameof, readers), ", "))")
+        end
+        for r in readers
+            any(m -> m in found[key], methods(r)) || push!(out, "$what's row names $(nameof(r)), which does not read it")
+        end
+    end
+    return out
+end
+
+# the one location reader's assertion, run when the package loads (src/WasmTarget.jl calls it once every definition exists)
+@quarantine pin"pkg/analyzer/lib/src/dart/analysis/library_analyzer.dart:400 LibraryAnalyzer._computeLints" "the one location reader's assertion, run when the package loads, as dart's analyzer runs each registered lint rule and collects its diagnostics; Julia differs: one method of construction_check per check, dispatched on its Val tag when the package loads, and the load stops at the first check that fails" Base.Val function construction_check(::Val{:one_location_reader})::Int
+    local out = one_location_reader_faults(@__MODULE__, LOCATION_READERS)
+    isempty(out) || throw(ConstructionViolation("one_location_reader", join(out, "; ")))
+    return 0
+end
 
 """
     nir_used_statements(stmts) -> BitSet

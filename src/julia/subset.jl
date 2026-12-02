@@ -632,9 +632,10 @@ end
 )
 
 # One error the verifier reports, kept as Julia gives it: its kind, its statement and Julia's stack
-# frames for it (verify_create_stackframes over the verifier's parents); a description with no kind
+# frames for it (verify_create_stackframes over the verifier's parents, read by src/julia/nir.jl's
+# nir_statement_frames, the one reader of where a statement was written); a description with no kind
 # in TRIM_ERROR_KINDS is an Internal rejection, the table behind this Julia's verifier
-@quarantine pin"julia/Compiler/src/verifytrim.jl:125 verify_create_stackframes" "the verifier's error and the stack frames Julia builds for it (julia/Compiler/src/verifytrim.jl:125 verify_create_stackframes), kept as Julia gives them" Core.Compiler.TrimVerifier.verify_create_stackframes function _trim_error(@nospecialize(cause), parents, at::String)::TrimError
+@quarantine pin"julia/Compiler/src/verifytrim.jl:125 verify_create_stackframes" "the verifier's error and the stack frames Julia builds for it (julia/Compiler/src/verifytrim.jl:125 verify_create_stackframes), kept as Julia gives them" Core.Compiler.TrimVerifier.ParentMap function _trim_error(@nospecialize(cause), parents, at::String)::TrimError
     local kind = get(TRIM_ERROR_KINDS, string(cause.desc), nothing)
     kind === nothing && reject!(Internal("src/julia/subset.jl TRIM_ERROR_KINDS: Julia $VERSION's trim verifier reports \"$(cause.desc)\", a description it has no kind for"), at)
     cause isa Core.Compiler.TrimVerifier.CCallableMissing && return TrimError(kind, nothing, 0, Base.StackTraces.StackFrame[], TrimCCallableMissing(cause))
@@ -656,7 +657,7 @@ end
         push!(seen, p[1])
         ci = p[1]
     end
-    return TrimError(kind, cause.codeinst, cause.stmtidx, Core.Compiler.TrimVerifier.verify_create_stackframes(cause.codeinst, cause.stmtidx, chain),
+    return TrimError(kind, cause.codeinst, cause.stmtidx, nir_statement_frames(cause.codeinst, cause.stmtidx, chain),
                      TrimCallMissing(cause))
 end
 

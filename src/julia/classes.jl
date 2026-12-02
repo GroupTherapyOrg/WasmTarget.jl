@@ -2258,7 +2258,7 @@ reads it where dart reads TFA's selector ids. A receiver of a concrete type is a
 end
 
 """
-    CompileStatics()
+    CompileStatics{F,T}()
 
 The state dart2wasm keeps in statics, one compile's here (spec v16 X5, X8): `next_global_id`, dart's static
 _ConstantAccessor._nextGlobalId (constants.dart:2234), the count behind each constant's `C<id>` name; and the memories
@@ -2273,24 +2273,27 @@ _ConstantAccessor (Constants._constantAccessor, late: one a compile), the class 
 through it as dart reads a static through its class, so the Translator's fields stay exactly dart's. Julia differs:
 dart2wasm compiles one program a process, so a static is that program's; Julia compiles many a process (a test file,
 the climb's compiling process), so a compile's state lives in the object doing the compile, as Julia's own compiler
-keeps an inference session's results in its NativeInterpreter (inf_cache), never in a module global.
+keeps an inference session's results in its NativeInterpreter (inf_cache), never in a module global. `F` and `T` are the
+types of the binding tables' functions and the cfunction table, wasm_builder's FunctionBuilder and TableBuilder, which
+are declared after this file: the struct names them by parameters, as a forward declaration, and its one user
+(src/constants.jl _ConstantAccessor) gives them (C4, K4.2: no field holds Any where its type is known).
 """
-@quarantine pin"precedent(julia: Compiler/src/types.jl:380 NativeInterpreter)" "a compile's state is held by the object doing the compile, as Julia's NativeInterpreter holds its session's inf_cache, never a global" Base.IdSet struct CompileStatics
+@quarantine pin"precedent(julia: Compiler/src/types.jl:380 NativeInterpreter)" "a compile's state is held by the object doing the compile, as Julia's NativeInterpreter holds its session's inf_cache, never a global" Base.IdSet struct CompileStatics{F,T}
     next_global_id::Base.RefValue{Int}
     live_memories::IdDict{GenericMemory,Tuple{GenericMemory,UnitRange{Int}}}
     whole_memories::Base.IdSet{GenericMemory}
     reads_identity::Base.RefValue{Union{Nothing,Bool}}
     image_ids::Vector{Int64}
     image_ids_made::Base.RefValue{Bool}
-    binding_table::Base.RefValue{Any}
+    binding_table::Base.RefValue{Union{Nothing,F}}
     binding_table_made::Base.RefValue{Bool}
-    binding_object_table::Base.RefValue{Any}
+    binding_object_table::Base.RefValue{Union{Nothing,F}}
     bigint_limbs::IdDict{BigInt,Memory{Base.GMP.Limb}}
-    cfunction_table::Base.RefValue{Any}
-    cfunction_slots::Dict{Any,Int}
-    CompileStatics() = new(Ref(0), IdDict{GenericMemory,Tuple{GenericMemory,UnitRange{Int}}}(), Base.IdSet{GenericMemory}(),
-                           Ref{Union{Nothing,Bool}}(nothing), Int64[], Ref(false), Ref{Any}(nothing), Ref(false), Ref{Any}(nothing),
-                           IdDict{BigInt,Memory{Base.GMP.Limb}}(), Ref{Any}(nothing), Dict{Any,Int}())
+    cfunction_table::Base.RefValue{Union{Nothing,T}}
+    cfunction_slots::Dict{Tuple{Core.MethodInstance,Type,Core.SimpleVector},Int}
+    CompileStatics{F,T}() where {F,T} = new{F,T}(Ref(0), IdDict{GenericMemory,Tuple{GenericMemory,UnitRange{Int}}}(), Base.IdSet{GenericMemory}(),
+                           Ref{Union{Nothing,Bool}}(nothing), Int64[], Ref(false), Ref{Union{Nothing,F}}(nothing), Ref(false), Ref{Union{Nothing,F}}(nothing),
+                           IdDict{BigInt,Memory{Base.GMP.Limb}}(), Ref{Union{Nothing,T}}(nothing), Dict{Tuple{Core.MethodInstance,Type,Core.SimpleVector},Int}())
 end
 
 """
