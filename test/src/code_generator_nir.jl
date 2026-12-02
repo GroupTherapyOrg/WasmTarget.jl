@@ -330,6 +330,7 @@ end
 module GlobalCases
 const SCALE = Int32(7)
 counter = 0
+global typed_counter::Int64 = 0
 const BOX = Ref(0)
 scaled(x::Int32) = x * SCALE
 @noinline callf(f, x) = f(x)
@@ -347,9 +348,10 @@ end
     local node(name) = W.NirGlobal(W.nir_binding!(W.NirBindings(g.translator.component.world), GlobalRef(GlobalCases, name)))
     local e = rejection(() -> D.translate_expression(g, node(:SCALE), IR.NumType_i32))
     @test e.rejection isa W.Unported && occursin("Translator.constants", e.rejection.anchor)
-    # a binding's operand whose value an assignment can change has a static type only its getter knows,
-    # located at the getter; a constant binding's type is its value's, mutable or not
-    @test occursin("_generateGetter", rejection(() -> D.dart_type_of(g, node(:counter))).rejection.anchor)
+    # a binding's operand whose value an assignment can change has its declared binding type;
+    # a constant binding's type is its value's, mutable or not
+    @test D.dart_type_of(g, node(:counter)) === Any
+    @test D.dart_type_of(g, node(:typed_counter)) === Int64
     @test D.dart_type_of(g, node(:BOX)) === Base.RefValue{Int64}
     # a function's binding as an operand, `abs` passed to callf, is Kernel's StaticTearOff, the
     # function's singleton constant: run by node against native

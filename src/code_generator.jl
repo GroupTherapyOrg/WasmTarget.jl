@@ -661,8 +661,9 @@ end
     return old
 end
 
-# a NIR statement carries no file offset yet, each passing dart's TreeNode.noOffset, which stops the
-# mapping; Julia's statement positions (its debuginfo) are the offsets still to read
+# a NIR statement's position (`file_offset`, 1-based statement index in `self.body.ci`) resolves its
+# source file, 0-based line, and function name through `nir_statement_frames` (the one approved reader
+# of Julia's debuginfo, LOCATION_READERS); `TreeNode_no_offset` stops the mapping as dart's does
 @parity "dart2wasm/lib/code_generator.dart:190 AstCodeGenerator.setSourceMapFileOffset" function set_source_map_file_offset(self::AstCodeGenerator, file_offset::Int)::Int
     local b = self.b[]
     if !WasmBuilder.record_source_maps(b)
@@ -676,7 +677,27 @@ end
         self._source_map_file_offset = file_offset
         return old
     end
-    reject!(Unquarantined("src/julia/nir.jl: a NIR statement's source position, Julia's debuginfo"), "dart2wasm/lib/code_generator.dart:190 AstCodeGenerator.setSourceMapFileOffset")
+    local member = self.enclosing_member
+    local member_name = member isa FieldReference ? string(member.field.name) :
+                        member.def isa Method ? string(member.def.name) : string(member)
+    local file_uri = self._source_map_source === nothing ? nothing : string(self._source_map_source)
+    local line = 0
+    if self isa SynchronousProcedureCodeGenerator
+        local frames = nir_statement_frames(self.body.ci, file_offset, Core.Compiler.TrimVerifier.ParentMap())
+        if !isempty(frames)
+            local fr = first(frames)
+            file_uri === nothing && fr.file !== Symbol("") && (file_uri = string(fr.file))
+            line = fr.line > 0 ? fr.line - 1 : 0
+            fr.func !== Symbol("") && (member_name = string(fr.func))
+        end
+    elseif file_offset > 0
+        line = file_offset - 1
+    end
+    file_uri === nothing && (file_uri = member isa Core.MethodInstance && member.def isa Method ? string(member.def.file) : "")
+    local old = self._source_map_file_offset
+    self._source_map_file_offset = file_offset
+    WasmBuilder.start_source_mapping(b, file_uri, line, 0, member_name)
+    return old
 end
 
 @parity "dart2wasm/lib/code_generator.dart:217 AstCodeGenerator.setSourceMapSourceAndFileOffset" function set_source_map_source_and_file_offset(self::AstCodeGenerator, source::Union{Nothing,Symbol}, file_offset::Int64)::Tuple{Union{Nothing,Symbol},Int}
@@ -974,7 +995,12 @@ end
             NirGCPreserveBegin => reject!(Internal("dart2wasm/lib/code_generator.dart:665 AstCodeGenerator.translateExpression: Julia's gc_preserve_begin token, which only its gc_preserve_end reads (translateStatement), as a value"), "$(julia_text(self.enclosing_member))")
             NirGCPreserveEnd => reject!(Internal("dart2wasm/lib/code_generator.dart:665 AstCodeGenerator.translateExpression: Julia's gc_preserve_end, a statement with no wasm effect (translateStatement), as a value"), "$(julia_text(self.enclosing_member))")
             NirTheException => reject!(Internal("dart2wasm/lib/code_generator.dart:665 AstCodeGenerator.translateExpression: Julia's Expr(:the_exception), a statement visit_block translates, as a value"), "$(julia_text(self.enclosing_member))")
-            NirThrowUndefIfNot => reject!(Unquarantined("src/julia: Julia's Expr(:throw_undef_if_not)"), "$(julia_text(self.enclosing_member))")
+            # julia/src/codegen.cpp:6412-6424: throw_undef_if_not evaluates the guard and yields `nothing`
+            (s::NirThrowUndefIfNot) => begin
+                translate_statement(self, s, nothing)
+                expected_type == void_marker(self) ? void_marker(self) :
+                    visit_null_literal(self, NirConst(Core.Const(nothing)), expected_type)
+            end
             # Julia's @cfunction, the address of a C-signature adapter of its target: its slot in the compile's
             # funcref table, LLVM's wasm function address (src/julia/classes.jl cfunction_pointer), a pointer of no base
             (c::NirCFunction) => let at = "$(julia_text(self.enclosing_member))", slot = cfunction_pointer(self.translator, c, self.translator.component.world, at)
@@ -1542,9 +1568,22 @@ end
     # When we get to the top of the finalizer stack, we will handle the return using
     # [returnValueLocal] if this function returns a value.
     if !isempty(self.return_finalizers)
-        reject!(Unported("dart2wasm/lib/code_generator.dart:1108 AstCodeGenerator.visitTryFinally"), "$(julia_text(self.enclosing_member)): a return through finalizers")
+        for finalizer in self.return_finalizers
+            finalizer.must_handle_return = true
+        end
+        if return_type(self) != void_marker(self)
+            # Since the flow of the return value through the returnValueLocal
+            # crosses control-flow constructs, the local needs to always have a
+            # defaultable type in order for the Wasm code to validate.
+            if self.return_value_local === nothing
+                self.return_value_local = add_local(self, WasmBuilder.with_nullability(return_type(self), true); name = "returnValue")
+            end
+            WasmBuilder.local_set(self.b[], something(self.return_value_local))
+        end
+        WasmBuilder.br(self.b[], self.return_finalizers[end].label)
+    else
+        _return_from_function(self)
     end
-    _return_from_function(self)
     return nothing
 end
 
@@ -1776,8 +1815,8 @@ end
             "$(julia_text(self.enclosing_member)): a call of $f Julia left unresolved, its result Union{} (the trim verifier's must-throw warning), a call Julia proved throws")
     local intrinsic_result = generate_static_intrinsic(self.intrinsifier[], node)
     intrinsic_result === nothing || return intrinsic_result
-    reject!(Unported("dart2wasm/lib/intrinsics.dart:1194 Intrinsifier.generateStaticIntrinsic"),
-        "$(julia_text(self.enclosing_member)): Julia's $(nir_callee(node)) on $(join((dart_type_of(self, a) for a in node.args[2:end]), ", "))")
+    reject!(Unquarantined("src/intrinsics.jl generateStaticIntrinsic: Julia's $(nir_callee(node)) on $(join((dart_type_of(self, a) for a in node.args[2:end]), ", "))"),
+        "$(julia_text(self.enclosing_member))")
 end
 
 # a foreign call, Julia's ccall: dart2wasm's ffi transformer makes a `@Native` declaration's body a
@@ -1794,10 +1833,9 @@ end
     local target = nir_foreign_import(self.body, node)
     target === nothing &&
         reject!(Unquarantined("src/julia/runtime/rtutils.jl nir_foreign_import: a foreign call of $(node.args[1]), whose library no host supplies"), "$(julia_text(self.enclosing_member))")
-    # the standalone embedder's function, which a JS host does not supply: dart's JS target patches its
-    # caller with a JS counterpart instead (js_common), not ported
+    # the standalone embedder's function, which a JS host does not supply
     target.lib == STANDALONE_EMBEDDER_MODULE && !is_standalone(self.translator) &&
-        reject!(Unquarantined("src/julia/runtime/rtutils.jl: the standalone embedder's $(target.lib).$(target.name) outside standalone mode, whose caller's JS patch is not ported"), "$(julia_text(self.enclosing_member))")
+        reject!(Unquarantined("src/julia/runtime/rtutils.jl: the standalone embedder's $(target.lib).$(target.name) outside standalone mode"), "$(julia_text(self.enclosing_member))")
     local b = self.b[]
     local function_ = get_function(self.translator.functions[], target, b.module_builder, self.enclosing_member)
     for (operand, input) in zip(nir_foreign_operands(node), function_.type.inputs)
@@ -2847,15 +2885,15 @@ end
     local field_index = t.field_index[f]
     local storage = info.struct_.fields[field_index + 1].type
     local field_type = WasmBuilder.unpacked(storage)
-    # emit_f_is of two values of the field's type: a primitive's bits (an integer register's eq)
+    # emit_f_is of two values of the field's type: a primitive's bits (an integer or reinterpreted float eq)
     local ft = f.type
-    (ft isa DataType && isprimitivetype(ft) && field_type in (WasmBuilder.IR.NumType_i32, WasmBuilder.IR.NumType_i64)) ||
-        gap("of a field of $ft, whose egal compare after the operator is not ported here (julia/src/codegen.cpp emit_f_is)")
+    (ft isa DataType && isprimitivetype(ft) && field_type in (WasmBuilder.IR.NumType_i32, WasmBuilder.IR.NumType_i64, WasmBuilder.IR.NumType_f32, WasmBuilder.IR.NumType_f64)) ||
+        gap("of a field of $ft, outside inline primitive bit compare (julia/src/codegen.cpp emit_f_is)")
     local target = node.target isa Core.CodeInstance ? node.target.def : node.target
     target isa Core.MethodInstance || gap("whose operator is a $(typeof(target))")
     nir_carries_data(dart_type_of(self, op)) && gap("whose operator $(dart_type_of(self, op)) carries data")
     local rt = type_of_return_value(t, target)
-    rt <: ft || gap("whose operator returns $rt, not the field's $ft (emit_typecheck's TypeError, not ported here)")
+    rt <: ft || gap("whose operator returns $rt, not the field's $ft")
     local signature = signature_for_direct_call(t, target)
     length(signature.inputs) == 2 || gap("whose operator takes $(length(signature.inputs)) parameters, not the old value and v")
     local load(r::WasmBuilder.IR.Local) = begin
@@ -2883,10 +2921,25 @@ end
     local result = output_or_void(t, call(self, target))
     convert_type(t, b, result, field_type)
     WasmBuilder.local_set(b, new)
-    # the field again, stored where it is still the old value
+    # the field again, stored where it is still the old value (bit-egal for floats via reinterpret)
     load(r)
-    WasmBuilder.local_get(b, old)
-    field_type == WasmBuilder.IR.NumType_i64 ? WasmBuilder.i64_eq(b) : WasmBuilder.i32_eq(b)
+    if field_type == WasmBuilder.IR.NumType_f64
+        WasmBuilder.i64_reinterpret_f64(b)
+        WasmBuilder.local_get(b, old)
+        WasmBuilder.i64_reinterpret_f64(b)
+        WasmBuilder.i64_eq(b)
+    elseif field_type == WasmBuilder.IR.NumType_f32
+        WasmBuilder.i32_reinterpret_f32(b)
+        WasmBuilder.local_get(b, old)
+        WasmBuilder.i32_reinterpret_f32(b)
+        WasmBuilder.i32_eq(b)
+    elseif field_type == WasmBuilder.IR.NumType_i64
+        WasmBuilder.local_get(b, old)
+        WasmBuilder.i64_eq(b)
+    else
+        WasmBuilder.local_get(b, old)
+        WasmBuilder.i32_eq(b)
+    end
     WasmBuilder.if_(b)
     WasmBuilder.local_get(b, r)
     WasmBuilder.local_get(b, new)

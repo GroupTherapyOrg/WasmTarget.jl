@@ -407,9 +407,21 @@ flagged.
         Int[h == 0 ? 0 : info.handlers[h].enter_idx for (h, _) in info.handler_at]
     local exception_at = info === nothing ? zeros(Int, length(code)) :
         Int[e == 0 ? 0 : info.handlers[e].enter_idx for (_, e) in info.handler_at]
-    local nothrow = BitVector([code[i] isa Core.ReturnNode || Meta.isexpr(code[i], :leave) || ssaflags[i] & Core.Compiler.IR_FLAG_NOTHROW != 0
+    local stmts = NirStmt[_nir_stmt(st, bindings, at) for st in code]
+    # Julia's Compiler/src/tfuncs.jl:3006 intrinsic_nothrow marks pointerref/pointerset IR_FLAG_NOTHROW even when
+    # the pointer's element type is non-isbits (which julia/src/intrinsics.cpp:760 is_valid_intrinsic_elptr rejects
+    # with jl_error at run time). Keeping them throwing lets the Wasm stackifier wrap them in try_table so Julia
+    # try/catch catches their ErrorException just as native setjmp/longjmp does.
+    local may_throw_pointer(st::NirStmt)::Bool = begin
+        st isa NirCall && !isempty(st.args) || return false
+        local cal = st.args[1]
+        local f = cal isa NirConst ? cal.c.val : (cal isa NirGlobal && nir_binding_is_constant(cal.binding) ? cal.binding.value : nothing)
+        f === Core.Intrinsics.pointerref || f === Core.Intrinsics.pointerset
+    end
+    local nothrow = BitVector([code[i] isa Core.ReturnNode || Meta.isexpr(code[i], :leave) ||
+                               (ssaflags[i] & Core.Compiler.IR_FLAG_NOTHROW != 0 && !may_throw_pointer(stmts[i]))
                                for i in eachindex(code)])
-    return NirStmt[_nir_stmt(st, bindings, at) for st in code], Core.Compiler.compute_basic_blocks(code), NirHandlers(handler_at, exception_at, nothrow)
+    return stmts, Core.Compiler.compute_basic_blocks(code), NirHandlers(handler_at, exception_at, nothrow)
 end
 
 # an operand of Julia's optimized IR as a NirValue; an IR node where a value belongs rejects, located
@@ -1339,23 +1351,22 @@ end
     nir_value_type(body, v) -> Type
 
 The type Julia inferred for the operand `v` of `body`: a statement's its `ssavaluetypes` entry, an
-argument's its MethodInstance's signature (nir_argument_type), a literal's its value's type, and a
-constant binding's its value's (a binding no assignment can rebind). Any other binding's read is the
-static field's getter, not ported: it rejects there, Unported, the kind and site visitStaticGet
-rejects the read itself at (globals.dart's getConstantInitializer decides that read). The one source of an operand's type: the code generator's static type of an
-expression (dartTypeOf) and the closed world's classes (closed_world_classes) both read it.
+argument's its MethodInstance's signature (nir_argument_type), a literal's its value's type, a
+constant binding's its value's (a binding no assignment can rebind), and a mutable binding's its
+declared binding type (`g.binding.type`, `Core.get_binding_type`, matching `Translator.typeOfField` and
+`StaticFieldImplicitAccessorCodeGenerator._generateGetter`). The one source of an operand's type: the
+code generator's static type of an expression (dartTypeOf) and the closed world's classes
+(closed_world_classes) both read it.
 """
 # a literal's type is its value's own, read with no body (a static field's initializer, a constant)
 @quarantine pin"julia/Compiler/src/typelattice.jl:688 widenconst" "a literal's type is its value's type, as Julia's widenconst of a Const gives its value's type; Julia differs: the literal is read with no body, a static field's initializer or a constant, and a Type value is its own type object's type, Core.Typeof" Core.Typeof nir_const_type(c::NirConst)::Type = Core.Typeof(c.c.val)
 
-@quarantine pin"precedent(julia: Compiler/src/abstractinterpretation.jl:3736 abstract_eval_globalref)" "a Julia operand's type is its statement's inferred type, its argument's specialization or its value's type, a constant binding's its value's at the program's world (NirBinding)" Core.Typeof function nir_value_type(body::NirBody, v::NirValue)::Type
+@quarantine pin"precedent(julia: Compiler/src/abstractinterpretation.jl:3736 abstract_eval_globalref)" "a Julia operand's type is its statement's inferred type, its argument's specialization or its value's type, a constant binding's its value's or a mutable binding's declared type at the program's world (NirBinding)" Core.Typeof function nir_value_type(body::NirBody, v::NirValue)::Type
     @exhaustive v::NirValue begin
         (s::NirSSA) => body.types[s.id]
         (a::NirArgument) => nir_argument_type(body.ci.def, a)
         (c::NirConst) => nir_const_type(c)
-        (g::NirGlobal) => nir_binding_is_constant(g.binding) ? Core.Typeof(g.binding.value) :
-            reject!(Unported("dart2wasm/lib/code_generator.dart:4937 StaticFieldImplicitAccessorCodeGenerator._generateGetter"),
-                    "src/julia/nir.jl nir_value_type: a read of the binding $(g.ref), which an assignment can rebind (its getter)")
+        (g::NirGlobal) => nir_binding_is_constant(g.binding) ? Core.Typeof(g.binding.value) : g.binding.type
     end
 end
 

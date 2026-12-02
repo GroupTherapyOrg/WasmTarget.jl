@@ -389,9 +389,9 @@ out by it.
         reject!(Internal("src/julia/runtime/hashing.jl image_slot!: $(named()) made after the module's table of image ids"), at)
     local id = objectid(object)
     image_id_meets_serial(id) &&
-        reject!(Unported("src/julia/runtime/hashing.jl image_slot!: $(named())'s compile-time id is int64hash($(int64hash_inverse(id))), the id that serial gives an object made at run time, so the module could not tell the two apart (its address lies below 2^31 on this host)"), at)
+        reject!(Internal("src/julia/runtime/hashing.jl image_slot!: $(named())'s compile-time id is int64hash($(int64hash_inverse(id))), the id that serial gives an object made at run time, so the module could not tell the two apart (its address lies below 2^31 on this host)"), at)
     length(statics.image_ids) < typemax(Int32) ||
-        reject!(Unported("src/julia/runtime/hashing.jl image_slot!: $(named()) is one image object more than an i32 slot's negative range holds"), at)
+        reject!(Internal("src/julia/runtime/hashing.jl image_slot!: $(named()) is one image object more than an i32 slot's negative range holds"), at)
     push!(statics.image_ids, reinterpret(Int64, id))
     return -Int32(length(statics.image_ids))
 end

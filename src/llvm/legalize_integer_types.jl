@@ -400,3 +400,77 @@ end
           (WasmBuilder.i32_const(b, Int(Int64(1) << bits)); WasmBuilder.i32_or(b); WasmBuilder.i32_ctz(b))
     return nothing
 end
+
+# SADDO / SSUBO of a promoted integer (8- or 16-bit in an i32): sign-extend both operands from `bits`
+# to i32, do the add or sub in i32, and check whether SIGN_EXTEND_INREG of the result from `bits` differs
+# from the i32 result (overflow iff the i32 result does not fit in a signed `bits`-bit integer)
+@parity "llvm/lib/CodeGen/SelectionDAG/LegalizeIntegerTypes.cpp:1397 DAGTypeLegalizer::PromoteIntRes_SADDSUBO" function promote_int_res_saddsubo(b::WasmBuilder.InstructionsBuilder, is_add::Bool, bits::Int, lhs::WasmBuilder.IR.Local, rhs::Union{WasmBuilder.IR.Local,Int64})::Tuple{WasmBuilder.IR.Local,WasmBuilder.IR.Local}
+    local i32 = WasmBuilder.IR.NumType_i32
+    0 < bits < 32 ||
+        reject!(Internal("llvm/lib/CodeGen/SelectionDAG/LegalizeIntegerTypes.cpp:1397 DAGTypeLegalizer::PromoteIntRes_SADDSUBO: an i$bits promoted to i32, no narrower type"), "DAGTypeLegalizer::PromoteIntRes_SADDSUBO")
+    local push_sext(v::Union{WasmBuilder.IR.Local,Int64}) = begin
+        if v isa Int64
+            local shift = 64 - bits
+            WasmBuilder.i32_const(b, Int64((v << shift) >> shift))
+        else
+            WasmBuilder.local_get(b, v)
+            promote_int_op_sign_extend(b, i32, bits)
+        end
+    end
+    local res = WasmBuilder.add_local(b, i32)
+    local ofl = WasmBuilder.add_local(b, i32)
+    push_sext(lhs)
+    push_sext(rhs)
+    is_add ? WasmBuilder.i32_add(b) : WasmBuilder.i32_sub(b)
+    WasmBuilder.local_tee(b, res)
+    promote_int_op_sign_extend(b, i32, bits)
+    WasmBuilder.local_get(b, res)
+    WasmBuilder.i32_ne(b)
+    WasmBuilder.local_set(b, ofl)
+    return (res, ofl)
+end
+
+# SMULO / UMULO of a promoted integer (8- or 16-bit in an i32): sign- or zero-extend both operands from
+# `bits` to i32, run expandMULO in i32, and OR the i32 overflow flag with whether the high bits of the
+# i32 product fail to sign-extend (SMULO) or are non-zero (UMULO)
+@parity "llvm/lib/CodeGen/SelectionDAG/LegalizeIntegerTypes.cpp:2018 DAGTypeLegalizer::PromoteIntRes_XMULO" function promote_int_res_xmulo(b::WasmBuilder.InstructionsBuilder, is_signed::Bool, bits::Int, lhs::WasmBuilder.IR.Local, rhs::Union{WasmBuilder.IR.Local,Int64})::Tuple{WasmBuilder.IR.Local,WasmBuilder.IR.Local}
+    local i32 = WasmBuilder.IR.NumType_i32
+    0 < bits < 32 ||
+        reject!(Internal("llvm/lib/CodeGen/SelectionDAG/LegalizeIntegerTypes.cpp:2018 DAGTypeLegalizer::PromoteIntRes_XMULO: an i$bits promoted to i32, no narrower type"), "DAGTypeLegalizer::PromoteIntRes_XMULO")
+    local lx = WasmBuilder.add_local(b, i32)
+    WasmBuilder.local_get(b, lhs)
+    is_signed ? promote_int_op_sign_extend(b, i32, bits) : promote_int_op_zero_extend(b, i32, bits)
+    WasmBuilder.local_set(b, lx)
+    local ry::Union{WasmBuilder.IR.Local,Int64} = if rhs isa Int64
+        if is_signed
+            local shift = 64 - bits
+            Int64((rhs << shift) >> shift)
+        else
+            Int64(rhs & ((Int64(1) << bits) - 1))
+        end
+    else
+        local r = WasmBuilder.add_local(b, i32)
+        WasmBuilder.local_get(b, rhs)
+        is_signed ? promote_int_op_sign_extend(b, i32, bits) : promote_int_op_zero_extend(b, i32, bits)
+        WasmBuilder.local_set(b, r)
+        r
+    end
+    local mul_lo, mul_ofl = expand_mulo(b, is_signed, i32, lx, ry)
+    local ofl = WasmBuilder.add_local(b, i32)
+    if is_signed
+        WasmBuilder.local_get(b, mul_lo)
+        promote_int_op_sign_extend(b, i32, bits)
+        WasmBuilder.local_get(b, mul_lo)
+        WasmBuilder.i32_ne(b)
+    else
+        WasmBuilder.local_get(b, mul_lo)
+        WasmBuilder.i32_const(b, bits)
+        WasmBuilder.i32_shr_u(b)
+        WasmBuilder.i32_const(b, 0)
+        WasmBuilder.i32_ne(b)
+    end
+    WasmBuilder.local_get(b, mul_ofl)
+    WasmBuilder.i32_or(b)
+    WasmBuilder.local_set(b, ofl)
+    return (mul_lo, ofl)
+end

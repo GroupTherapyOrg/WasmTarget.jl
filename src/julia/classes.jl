@@ -1508,7 +1508,7 @@ end
     local held = Base.IdSet{DataType}(e for e in entries if e !== nothing)
     local n = length(entries)
     f in (:name, :layout) && return KindFieldTable(f, fieldtype(DataType, i), nothing, fill(KIND_ENTRY_GAP, n),
-        f === :name ? "julia/src/julia.h jl_typename_t: a DataType's name, a TypeName, which no class of the closed world holds (its layout, with Julia's method caches, is not ported)" :
+        f === :name ? "julia/src/julia.h jl_typename_t: a DataType's name, a TypeName, which no class of the closed world holds (Julia's method caches live only in the host runtime)" :
                       "julia/src/julia.h:611 jl_datatype_t.layout: a host address, which a WasmGC module does not have")
     f in (:super, :types, :instance, :hash, :flags) ||
         reject!(Internal("src/julia/classes.jl kind_field_table: DataType's field $f, which the type value's layout holds or Julia does not have"), at)

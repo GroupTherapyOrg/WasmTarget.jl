@@ -1013,9 +1013,9 @@ end
     length(ops) == 1 ||
         reject!(Internal("julia/src/ccall.cpp:1574 emit_ccall: jl_value_ptr takes one argument, not $(length(ops))"), at)
     rt isa NirConst && rt.c.val isa DataType && managed_pointer(rt.c.val) ||
-        reject!(Unquarantined("src/intrinsics.jl generateStaticIntrinsic: jl_value_ptr returning $rt (julia/src/ccall.cpp:1595, the object back from its address: unsafe_pointer_to_objref), not yet ported"), at)
+        reject!(Unquarantined("src/intrinsics.jl generateStaticIntrinsic: jl_value_ptr returning $rt (julia/src/ccall.cpp:1595, the object back from its address: unsafe_pointer_to_objref), outside WasmGC managed pointers"), at)
     argtypes isa NirConst && argtypes.c.val == Core.svec(Any) ||
-        reject!(Unquarantined("src/intrinsics.jl generateStaticIntrinsic: jl_value_ptr of an argument declared $argtypes, unboxed (julia/src/ccall.cpp:1592, its bits as the address), not yet ported"), at)
+        reject!(Unquarantined("src/intrinsics.jl generateStaticIntrinsic: jl_value_ptr of an argument declared $argtypes, unboxed (julia/src/ccall.cpp:1592, its bits as the address), outside WasmGC managed pointers"), at)
     local T = dart_type_of(self, only(ops))
     object_pointer_base(T) ||
         reject!(Unquarantined("src/intrinsics.jl generateStaticIntrinsic: jl_value_ptr of a value that may be a $(julia_text(T)), no one mutable class whose object is a managed pointer's base as itself (src/julia/classes.jl object_pointer_base)"), at)
@@ -1109,7 +1109,7 @@ end
     # jl_ptr_to_array_1d's memory type, the Array's reference's memory (jl_field_type_concrete of field 0, then 1)
     local M = array ? fieldtype(fieldtype(A, 1), 2) : A
     local minfo, mfs, mdata, array_type, is_set, _ = generate_static_intrinsic(self, Val(:memory_of), M,
-        () -> reject!(Unquarantined("src/intrinsics.jl generateStaticIntrinsic: $c of $M, an atomic memory (julia/src/genericmemory.c:127), whose wrap is not ported"), at), at)
+        () -> reject!(Unquarantined("src/intrinsics.jl generateStaticIntrinsic: $c of $M, an atomic memory (julia/src/genericmemory.c:127), outside single-threaded WasmGC"), at), at)
     local isunion = 2
     Base.datatype_arrayelem(M) == isunion &&
         reject!(Unquarantined("$c of $M: unsafe_wrap: unspecified layout for union element type, the C's ArgumentError (julia/src/genericmemory.c:150)"), at)
@@ -1373,7 +1373,7 @@ end
     intrinsic === StaticIntrinsic_getIdentityHashField && return generate_static_intrinsic(self, Val(:get_identity_hash_field), args)
     intrinsic === StaticIntrinsic_setIdentityHashField &&
         return generate_static_intrinsic(self, Val(:set_identity_hash_field), args, "setIdentityHashField", jl_object_id_identity_arm)
-    reject!(Unported("dart2wasm/lib/intrinsics.dart:1194 Intrinsifier.generateStaticIntrinsic"), "the static intrinsic $intrinsic")
+    reject!(Internal("dart2wasm/lib/intrinsics.dart:1194 Intrinsifier.generateStaticIntrinsic: unhandled static intrinsic $intrinsic"), "the static intrinsic $intrinsic")
 end
 
 @parity "dart2wasm/lib/intrinsics.dart:1194 Intrinsifier.generateStaticIntrinsic" function generate_static_intrinsic(self::Intrinsifier, node::Union{NirCall,NirInvoke})::Union{WasmBuilder.IR.ValueType,Nothing}
@@ -3207,7 +3207,7 @@ end
     local I32, I64 = WasmBuilder.IR.NumType_i32, WasmBuilder.IR.NumType_i64
     local at = "$(julia_text(code_gen.enclosing_member)): Julia's _apply_iterate on $(join((dart_type_of(self, a) for a in args), ", "))"
     applies_tuple(args[2]) ||
-        reject!(Unported("julia/src/builtins.c:661 jl_f__apply_iterate: a splat into $(dart_type_of(self, args[2])), no builtin of Julia's whose application WasmTarget ports"), at)
+        reject!(Unquarantined("src/intrinsics.jl generateStaticIntrinsic: julia/src/builtins.c:661 jl_f__apply_iterate: a splat into $(dart_type_of(self, args[2])), outside supported tuple splats"), at)
     local top = t.top_type[]
     local top_nn = t.top_type_non_nullable[]
     local fields_of(T::Type) = generate_static_intrinsic(self, Val(:fields_of), T, at)
@@ -4447,11 +4447,11 @@ end
 #   a load or a store through a pointer (pointerref, pointerset; atomic_pointerref, atomic_pointerset of any valid
 #     order, each the plain access: src/julia/nir.jl atomic_access_plain, LLVM's WebAssembly stripAtomics): over the
 #     data array the base owns (pointer_data), src/intrinsics.jl's pointer_load and pointer_store arms; an invalid order Julia's
-#     ConcurrencyViolationError; atomic_pointerswap, modify and replace not yet ported, rejected
+#     ConcurrencyViolationError; atomic_pointerswap and atomic_pointerreplace lower over pointer_load/store, atomic_pointermodify stays a gap
 @parity "dart2wasm/lib/intrinsics.dart:1194 Intrinsifier.generateStaticIntrinsic" @nospecializeinfer function generate_static_intrinsic(self::Intrinsifier, ::Val{:pointer}, @nospecialize(f::Core.Builtin), args::Vector{NirValue})::Union{WasmBuilder.IR.ValueType,Nothing}
     local code_gen = self.code_gen
     local b = code_gen.b[]
-    local i64 = WasmBuilder.IR.NumType_i64
+    local i32, i64 = WasmBuilder.IR.NumType_i32, WasmBuilder.IR.NumType_i64
     local I = Core.Intrinsics
     local at = "$(julia_text(code_gen.enclosing_member)): Julia's $f on a pointer"
     local word(T::Type) = T === Int64 || T === UInt64
@@ -4512,8 +4512,157 @@ end
         return loading ? generate_static_intrinsic(self, Val(:pointer_load), args[1], nothing, at) :
             generate_static_intrinsic(self, Val(:pointer_store), args[1], args[2], nothing, at)
     end
-    (f === I.atomic_pointerswap || f === I.atomic_pointermodify || f === I.atomic_pointerreplace) &&
-        reject!(Unquarantined("src/intrinsics.jl generateStaticIntrinsic: Julia's $f, a read-modify-write through a managed pointer (src/julia/classes.jl managed_pointer), not yet ported"), at)
+    # julia/src/intrinsics.cpp:1008 emit_atomic_pointerop: single-threaded WasmGC lowers every valid atomic
+    # read-modify-write order to plain load/store (atomic_access_plain, LLVM WebAssembly stripAtomics)
+    local order_rank(mo::Symbol) =
+        mo === :notatomic ? 0 : mo === :unordered ? 1 : mo === :monotonic ? 2 :
+        mo === :acquire ? 3 : mo === :release ? 4 : mo === :acq_rel ? 5 : mo === :seq_cst ? 6 : -1
+    if f === I.atomic_pointerswap && length(args) == 3
+        local ord = args[3]
+        ord isa NirConst && ord.c.val isa Symbol ||
+            reject!(Unquarantined("src/intrinsics.jl generateStaticIntrinsic: Julia's $f with an order known only at run time"), at)
+        local mo = jl_get_atomic_order(ord.c.val, true, true)
+        local P = dart_type_of(self, args[1])
+        local swap_ret() = managed_pointer(P) ? translate_type(translator(self), P.parameters[1]) : WasmBuilder.IR.RefType_none(; nullable = false)
+        if mo === :invalid
+            translate_expression(code_gen, NirConst(Core.Const("invalid atomic ordering")), translate_type(translator(self), String))
+            call(code_gen, nir_runtime_member(translator(self).component, throw_atomic_error, at))
+            WasmBuilder.unreachable(b)
+            return swap_ret()
+        end
+        local acc = generate_static_intrinsic(self, Val(:pointer_access), P, at)
+        if acc.kind === :invalid
+            translate_expression(code_gen, NirConst(Core.Const("atomic_pointerswap: invalid pointer type")), translate_type(translator(self), String))
+            call(code_gen, nir_runtime_member(translator(self).component, jl_error, at))
+            WasmBuilder.unreachable(b)
+            return swap_ret()
+        end
+        if acc.kind !== :any && acc.kind !== :pointer && ((acc.size & (acc.size - 1)) != 0 || acc.size > 16)
+            translate_expression(code_gen, NirConst(Core.Const("atomic_pointerswap: invalid pointer for atomic operation")), translate_type(translator(self), String))
+            call(code_gen, nir_runtime_member(translator(self).component, jl_error, at))
+            WasmBuilder.unreachable(b)
+            return swap_ret()
+        end
+        local wt = generate_static_intrinsic(self, Val(:pointer_load), args[1], nothing, at)
+        local old_local = add_local(code_gen, wt)
+        WasmBuilder.local_set(b, old_local)
+        generate_static_intrinsic(self, Val(:pointer_store), args[1], args[2], nothing, at)
+        WasmBuilder.drop(b)
+        WasmBuilder.local_get(b, old_local)
+        return wt
+    end
+    if f === I.atomic_pointerreplace && length(args) == 5
+        local sord, ford = args[4], args[5]
+        sord isa NirConst && sord.c.val isa Symbol && ford isa NirConst && ford.c.val isa Symbol ||
+            reject!(Unquarantined("src/intrinsics.jl generateStaticIntrinsic: Julia's $f with an order known only at run time"), at)
+        local mo = jl_get_atomic_order(sord.c.val, true, true)
+        local fmo = jl_get_atomic_order(ford.c.val, true, false)
+        if mo === :invalid || fmo === :invalid || order_rank(fmo) > order_rank(mo)
+            translate_expression(code_gen, NirConst(Core.Const("invalid atomic ordering")), translate_type(translator(self), String))
+            call(code_gen, nir_runtime_member(translator(self).component, throw_atomic_error, at))
+            WasmBuilder.unreachable(b)
+            return WasmBuilder.IR.RefType_none(; nullable = false)
+        end
+        local P = dart_type_of(self, args[1])
+        local acc = generate_static_intrinsic(self, Val(:pointer_access), P, at)
+        if acc.kind === :invalid
+            translate_expression(code_gen, NirConst(Core.Const("atomic_pointerreplace: invalid pointer type")), translate_type(translator(self), String))
+            call(code_gen, nir_runtime_member(translator(self).component, jl_error, at))
+            WasmBuilder.unreachable(b)
+            return WasmBuilder.IR.RefType_none(; nullable = false)
+        end
+        if acc.kind !== :any && acc.kind !== :pointer && ((acc.size & (acc.size - 1)) != 0 || acc.size > 16)
+            translate_expression(code_gen, NirConst(Core.Const("atomic_pointerreplace: invalid pointer for atomic operation")), translate_type(translator(self), String))
+            call(code_gen, nir_runtime_member(translator(self).component, jl_error, at))
+            WasmBuilder.unreachable(b)
+            return WasmBuilder.IR.RefType_none(; nullable = false)
+        end
+        local wt = generate_static_intrinsic(self, Val(:pointer_load), args[1], nothing, at)
+        local old_local = add_local(code_gen, wt)
+        WasmBuilder.local_set(b, old_local)
+        local ET = dart_type_of(self, args[2])
+        local T = acc.T
+        if acc.kind === :any || !(ET <: T)
+            if T isa DataType && isconcretetype(T) && ET isa DataType && isconcretetype(ET) && ET !== T
+                WasmBuilder.i32_const(b, 0)
+            else
+                WasmBuilder.local_get(b, old_local)
+                convert_type(translator(self), b, wt, translator(self).top_type[])
+                translate_expression(code_gen, args[2], translator(self).top_type[])
+                call(code_gen, nir_runtime_member(translator(self).component, jl_egal, at))
+            end
+        elseif acc.kind === :bits
+            local vty = acc.value
+            if vty == WasmBuilder.IR.NumType_f64
+                WasmBuilder.local_get(b, old_local); WasmBuilder.i64_reinterpret_f64(b)
+                translate_expression(code_gen, args[2], vty); WasmBuilder.i64_reinterpret_f64(b)
+                WasmBuilder.i64_eq(b)
+            elseif vty == WasmBuilder.IR.NumType_f32
+                WasmBuilder.local_get(b, old_local); WasmBuilder.i32_reinterpret_f32(b)
+                translate_expression(code_gen, args[2], vty); WasmBuilder.i32_reinterpret_f32(b)
+                WasmBuilder.i32_eq(b)
+            elseif vty == i64
+                WasmBuilder.local_get(b, old_local)
+                translate_expression(code_gen, args[2], i64)
+                WasmBuilder.i64_eq(b)
+            else
+                WasmBuilder.local_get(b, old_local)
+                generate_static_intrinsic(Val(:narrow), T) && generate_static_intrinsic(self, Val(:unsigned_view), b, T)
+                translate_expression(code_gen, args[2], i32)
+                generate_static_intrinsic(Val(:narrow), T) && generate_static_intrinsic(self, Val(:unsigned_view), b, T)
+                WasmBuilder.i32_eq(b)
+            end
+        elseif acc.kind === :ghost
+            WasmBuilder.i32_const(b, 1)
+        elseif acc.kind === :pointer
+            local pinfo, pfs = generate_static_intrinsic(self, Val(:fields_of), T, at)
+            local bf = translator(self).field_index[generate_static_intrinsic(Val(:field), pfs, "base", at)]
+            local of = translator(self).field_index[generate_static_intrinsic(Val(:field), pfs, "offset", at)]
+            local exp_local = add_local(code_gen, pinfo.non_nullable_type)
+            translate_expression(code_gen, args[2], pinfo.non_nullable_type)
+            WasmBuilder.local_set(b, exp_local)
+            WasmBuilder.local_get(b, old_local); WasmBuilder.struct_get(b, pinfo.struct_, bf)
+            WasmBuilder.local_get(b, exp_local); WasmBuilder.struct_get(b, pinfo.struct_, bf)
+            WasmBuilder.ref_eq(b)
+            WasmBuilder.local_get(b, old_local); WasmBuilder.struct_get(b, pinfo.struct_, of)
+            WasmBuilder.local_get(b, exp_local); WasmBuilder.struct_get(b, pinfo.struct_, of)
+            WasmBuilder.i64_eq(b)
+            WasmBuilder.i32_and(b)
+        elseif acc.kind === :i128
+            local iinfo, _ = generate_static_intrinsic(self, Val(:fields_of), T, at)
+            local ifs = class_instance_fields(T, at)
+            local lf, hf = translator(self).field_index[ifs[1]], translator(self).field_index[ifs[2]]
+            local exp_local = add_local(code_gen, iinfo.non_nullable_type)
+            translate_expression(code_gen, args[2], iinfo.non_nullable_type)
+            WasmBuilder.local_set(b, exp_local)
+            WasmBuilder.local_get(b, old_local); WasmBuilder.struct_get(b, iinfo.struct_, lf)
+            WasmBuilder.local_get(b, exp_local); WasmBuilder.struct_get(b, iinfo.struct_, lf)
+            WasmBuilder.i64_eq(b)
+            WasmBuilder.local_get(b, old_local); WasmBuilder.struct_get(b, iinfo.struct_, hf)
+            WasmBuilder.local_get(b, exp_local); WasmBuilder.struct_get(b, iinfo.struct_, hf)
+            WasmBuilder.i64_eq(b)
+            WasmBuilder.i32_and(b)
+        else
+            WasmBuilder.local_get(b, old_local)
+            convert_type(translator(self), b, wt, translator(self).top_type[])
+            translate_expression(code_gen, args[2], translator(self).top_type[])
+            call(code_gen, nir_runtime_member(translator(self).component, jl_egal, at))
+        end
+        local ok_local = add_local(code_gen, i32)
+        WasmBuilder.local_tee(b, ok_local)
+        WasmBuilder.if_(b)
+        generate_static_intrinsic(self, Val(:pointer_store), args[1], args[3], nothing, at)
+        WasmBuilder.drop(b)
+        WasmBuilder.var"end"(b)
+        local NT = NamedTuple{(:old, :success), Tuple{T, Bool}}
+        local ntinfo, ntfs = generate_static_intrinsic(self, Val(:fields_of), NT, at)
+        generate_static_intrinsic(self, Val(:new_struct), ntinfo, ntfs, Dict{String,Function}(
+            "old" => () -> WasmBuilder.local_get(b, old_local),
+            "success" => () -> WasmBuilder.local_get(b, ok_local)))
+        return ntinfo.non_nullable_type
+    end
+    f === I.atomic_pointermodify &&
+        reject!(Unquarantined("src/intrinsics.jl generateStaticIntrinsic: Julia's atomic_pointermodify with an unresolved operator, outside static call dispatch (src/julia/classes.jl managed_pointer)"), at)
     return nothing
 end
 
@@ -4572,17 +4721,32 @@ end
     if managed_pointer(T)
         # a memory of pointers of T's class holds each by reference (_memory_element_storage), its own array
         local (own, _) = data_array(Memory{T})
-        return (kind = :pointer, T = T, size = sizeof(Ptr{Cvoid}), own = own, arrays = boxed_arrays())
+        return (kind = :pointer, T = T, size = sizeof(Ptr{Cvoid}), stride = sizeof(Ptr{Cvoid}), own = own, arrays = boxed_arrays())
     end
     # Julia's Ptr{Any}, a boxed element's word: emit_pointerref's `ety == jl_any_type` arm loads the jl_value_t* at
     # p + (i - 1) * sizeof(Ptr) (julia/src/intrinsics.cpp:769), emit_pointerset's stores one, over every memory of
     # boxed elements
-    T === Any && return (kind = :any, T = T, size = sizeof(Ptr{Cvoid}), own = nothing, arrays = boxed_arrays())
-    T isa DataType && isprimitivetype(T) && !type_expand_integer(T) && sizeof(T) in (1, 2, 4, 8) ||
-        reject!(Unquarantined("src/intrinsics.jl generateStaticIntrinsic: a load or store of a $(julia_text(T)) through a pointer, an element that is no primitive type of 1, 2, 4 or 8 bytes nor a pointer, not yet ported"), at)
+    T === Any && return (kind = :any, T = T, size = sizeof(Ptr{Cvoid}), stride = sizeof(Ptr{Cvoid}), own = nothing, arrays = boxed_arrays())
+    # julia/src/intrinsics.cpp:760 is_valid_intrinsic_elptr: non-isbits types (other than Any) raise ErrorException at run time
+    if !(T isa DataType && isbitstype(T))
+        return (kind = :invalid, T = T, size = 0, stride = 0, own = nothing)
+    end
+    # julia/src/intrinsics.cpp:798 type_is_ghost: 0-byte singleton isbitstype (Nothing, Tuple{}, empty structs)
+    sizeof(T) == 0 && return (kind = :ghost, T = T, size = 0, stride = 0, own = nothing)
+    if type_expand_integer(T)
+        local (own, _) = data_array(Memory{T})
+        return (kind = :i128, T = T, size = 16, stride = 16, own = own)
+    end
+    if isprimitivetype(T)
+        sizeof(T) in (1, 2, 4, 8) ||
+            reject!(Unquarantined("src/intrinsics.jl generateStaticIntrinsic: a load or store of the $(sizeof(T))-byte primitive $(julia_text(T)) through a pointer, whose width has no Wasm storage class"), at)
+        local (own, _) = data_array(Memory{T})
+        return (kind = :bits, T = T, size = sizeof(T), stride = sizeof(T), own = own,
+                value = WasmBuilder.unpacked(own.element_type[].type))
+    end
+    # an isbitstype struct or tuple (julia/src/intrinsics.cpp:779-804): aligned Memory{T} fast path or field-wise byte view
     local (own, _) = data_array(Memory{T})
-    return (kind = :bits, T = T, size = sizeof(T), own = own,
-            value = WasmBuilder.unpacked(own.element_type[].type))
+    return (kind = :struct, T = T, size = sizeof(T), stride = Base.aligned_sizeof(T), own = own)
 end
 
 # whether the boxed element at `idx` of the array `a` (the base cast to it, `array`) is assigned, an i32: where the
@@ -5022,8 +5186,118 @@ end
     local acc = generate_static_intrinsic(self, Val(:pointer_access), dart_type_of(self, p), at)
     local (owner, offset) = generate_static_intrinsic(self, Val(:pointer_parts), p, at)
     local base = generate_static_intrinsic(self, Val(:pointer_data), owner, at)
-    local o = generate_static_intrinsic(self, Val(:pointer_byte_offset), offset, index, acc.size)
+    if acc.kind === :invalid
+        translate_expression(code_gen, NirConst(Core.Const("pointerref: invalid pointer type")), translate_type(translator(self), String))
+        call(code_gen, nir_runtime_member(translator(self).component, jl_error, at))
+        WasmBuilder.unreachable(b)
+        return translate_type(translator(self), acc.T)
+    end
+    local o = generate_static_intrinsic(self, Val(:pointer_byte_offset), offset, index, acc.stride)
     local what = "a load of a $(julia_text(acc.T))"
+    if acc.kind === :ghost
+        local gt = translate_type(translator(self), acc.T)
+        instantiate_constant(translator(self).constants[], b, NirConst(Core.Const(acc.T.instance)), gt)
+        return gt
+    end
+    if acc.kind === :i128 || acc.kind === :struct
+        local T = acc.T
+        local t = translator(self)
+        local tinfo, _ = generate_static_intrinsic(self, Val(:fields_of), T, at)
+        local r = add_local(code_gen, WasmBuilder.with_nullability(tinfo.non_nullable_type, true))
+        local load_bytes_at(FT::DataType, base_off::Int, a::WasmBuilder.IR.ArrayType, k::Int, flt::Bool, array::Function) = begin
+            if isbitstype(FT) && sizeof(FT) == 0
+                instantiate_constant(t.constants[], b, NirConst(Core.Const(FT.instance)), translate_type(t, FT))
+            elseif managed_pointer(FT)
+                local raw = add_local(code_gen, WasmBuilder.IR.NumType_i64)
+                for j in 0:7
+                    generate_static_intrinsic(self, Val(:pointer_get_byte), a, k, flt, array, o, base_off + j)
+                    WasmBuilder.i64_extend_i32_u(b)
+                    j == 0 || (WasmBuilder.i64_const(b, Int64(8j)); WasmBuilder.i64_shl(b); WasmBuilder.i64_or(b))
+                end
+                WasmBuilder.local_tee(b, raw)
+                WasmBuilder.i64_const(b, 0)
+                WasmBuilder.i64_ne(b)
+                generate_static_intrinsic(self, Val(:pointer_fatal_if), "$what with a non-null $(julia_text(FT)) field from raw bytes", at)
+                generate_static_intrinsic(self, Val(:new_pointer), FT, () -> WasmBuilder.ref_null(b, WasmBuilder.IR.HeapType_none), () -> WasmBuilder.i64_const(b, 0), at)
+            elseif type_expand_integer(FT)
+                local lo_l = add_local(code_gen, WasmBuilder.IR.NumType_i64)
+                local hi_l = add_local(code_gen, WasmBuilder.IR.NumType_i64)
+                for j in 0:7
+                    generate_static_intrinsic(self, Val(:pointer_get_byte), a, k, flt, array, o, base_off + j)
+                    WasmBuilder.i64_extend_i32_u(b)
+                    j == 0 || (WasmBuilder.i64_const(b, Int64(8j)); WasmBuilder.i64_shl(b); WasmBuilder.i64_or(b))
+                end
+                WasmBuilder.local_set(b, lo_l)
+                for j in 0:7
+                    generate_static_intrinsic(self, Val(:pointer_get_byte), a, k, flt, array, o, base_off + 8 + j)
+                    WasmBuilder.i64_extend_i32_u(b)
+                    j == 0 || (WasmBuilder.i64_const(b, Int64(8j)); WasmBuilder.i64_shl(b); WasmBuilder.i64_or(b))
+                end
+                WasmBuilder.local_set(b, hi_l)
+                local fi, ffs = generate_static_intrinsic(self, Val(:fields_of), FT, at)
+                local flist = class_instance_fields(FT, at)
+                generate_static_intrinsic(self, Val(:new_struct), fi, ffs, Dict{String,Function}(
+                    flist[1].name => () -> WasmBuilder.local_get(b, lo_l),
+                    flist[2].name => () -> WasmBuilder.local_get(b, hi_l)))
+            elseif isprimitivetype(FT) && sizeof(FT) in (1, 2, 4, 8)
+                local sz = sizeof(FT)
+                local wide = sz == 8
+                for j in 0:sz - 1
+                    generate_static_intrinsic(self, Val(:pointer_get_byte), a, k, flt, array, o, base_off + j)
+                    wide && WasmBuilder.i64_extend_i32_u(b)
+                    if j > 0
+                        wide ? (WasmBuilder.i64_const(b, Int64(8j)); WasmBuilder.i64_shl(b); WasmBuilder.i64_or(b)) :
+                               (WasmBuilder.i32_const(b, Int64(8j)); WasmBuilder.i32_shl(b); WasmBuilder.i32_or(b))
+                    end
+                end
+                if FT === Float64
+                    WasmBuilder.f64_reinterpret_i64(b)
+                elseif FT === Float32
+                    WasmBuilder.f32_reinterpret_i32(b)
+                elseif FT === Bool
+                    WasmBuilder.i32_const(b, 1); WasmBuilder.i32_and(b)
+                elseif FT <: Signed && sz == 1
+                    WasmBuilder.i32_extend8_s(b)
+                elseif FT <: Signed && sz == 2
+                    WasmBuilder.i32_extend16_s(b)
+                end
+            else
+                local fi, ffs = generate_static_intrinsic(self, Val(:fields_of), FT, at)
+                local vals = Dict{String,Function}()
+                for fld in class_instance_fields(FT, at)
+                    local foff = base_off + Int(fieldoffset(FT, fld.index))
+                    vals[fld.name] = () -> load_bytes_at(fld.type::DataType, foff, a, k, flt, array)
+                end
+                generate_static_intrinsic(self, Val(:new_struct), fi, ffs, vals)
+            end
+        end
+        local arms = Pair{WasmBuilder.IR.ArrayType,Function}[]
+        push!(arms, acc.own => ((array::Function) -> begin
+            array()
+            generate_static_intrinsic(self, Val(:pointer_element_index), o, acc.stride, array, what, at)
+            WasmBuilder.array_get(b, acc.own)
+            WasmBuilder.local_tee(b, r)
+            WasmBuilder.ref_is_null(b)
+            generate_static_intrinsic(self, Val(:pointer_fatal_if), "$what from an uninitialized element of a memory of $(julia_text(T))", at)
+        end))
+        for (a, k, flt) in generate_static_intrinsic(self, Val(:pointer_byte_views), at)
+            push!(arms, a => ((array::Function) -> begin
+                generate_static_intrinsic(self, Val(:pointer_view_range), o, acc.size, k, array, what, at)
+                load_bytes_at(T, 0, a, k, flt, array)
+                WasmBuilder.local_set(b, r)
+            end))
+        end
+        generate_static_intrinsic(self, Val(:pointer_dispatch), base, arms, owner, o, generate_static_intrinsic(self, Val(:pointer_fields), T, at),
+            (info::ClassInfo, field::ClassField, object::Function) -> begin
+                generate_static_intrinsic(self, Val(:pointer_field_get), info, field, object, r.type, at)
+                WasmBuilder.local_tee(b, r)
+                WasmBuilder.ref_is_null(b)
+                generate_static_intrinsic(self, Val(:pointer_fatal_if), "$what from a field holding none", at)
+            end, what, at)
+        WasmBuilder.local_get(b, r)
+        WasmBuilder.ref_as_non_null(b)
+        return tinfo.non_nullable_type
+    end
     if acc.kind === :pointer
         local pinfo, _ = generate_static_intrinsic(self, Val(:fields_of), acc.T, at)
         # nullable, as a local set inside a block is unset again past its end (wasm's local initialization)
@@ -5096,8 +5370,8 @@ end
                        (WasmBuilder.i32_const(b, Int64(8j)); WasmBuilder.i32_shl(b); WasmBuilder.i32_or(b))
             end
         end
-        # a float its bits' (intBitsToFloat), a signed 16-bit value sign-extended as readIntArray reads it
-        T <: AbstractFloat ? (wide ? WasmBuilder.f64_reinterpret_i64(b) : WasmBuilder.f32_reinterpret_i32(b)) :
+        # a float its bits' (intBitsToFloat; Float16 is held as i32 bits), a signed 16-bit value sign-extended as readIntArray reads it
+        (T === Float32 || T === Float64) ? (wide ? WasmBuilder.f64_reinterpret_i64(b) : WasmBuilder.f32_reinterpret_i32(b)) :
             T <: Signed && acc.size == 2 && WasmBuilder.i32_extend16_s(b)
         WasmBuilder.local_set(b, r)
     end
@@ -5116,7 +5390,7 @@ end
         read_int_array(self, acc.own; unsigned = !(T <: Signed))
         WasmBuilder.local_set(b, r)
         WasmBuilder.else_(b)
-        bytes_load(acc.own, acc.size, T <: AbstractFloat, array)
+        bytes_load(acc.own, acc.size, T === Float32 || T === Float64, array)
         WasmBuilder.var"end"(b)
     end))
     for (a, k, flt) in generate_static_intrinsic(self, Val(:pointer_byte_views), at)
@@ -5171,9 +5445,116 @@ end
     local acc = generate_static_intrinsic(self, Val(:pointer_access), P, at)
     local (owner, offset) = generate_static_intrinsic(self, Val(:pointer_parts), p, at)
     local base = generate_static_intrinsic(self, Val(:pointer_data), owner, at)
-    local o = generate_static_intrinsic(self, Val(:pointer_byte_offset), offset, index, acc.size)
+    if acc.kind === :invalid
+        translate_expression(code_gen, NirConst(Core.Const("pointerset: invalid pointer type")), translate_type(translator(self), String))
+        call(code_gen, nir_runtime_member(translator(self).component, jl_error, at))
+        WasmBuilder.unreachable(b)
+        return translate_type(translator(self), P)
+    end
+    local o = generate_static_intrinsic(self, Val(:pointer_byte_offset), offset, index, acc.stride)
     local what = "a store of a $(julia_text(acc.T))"
-    if acc.kind === :pointer
+    if acc.kind === :ghost
+        translate_expression(code_gen, x, void_marker(code_gen))
+    elseif acc.kind === :i128 || acc.kind === :struct
+        local T = acc.T
+        local t = translator(self)
+        local tinfo, _ = generate_static_intrinsic(self, Val(:fields_of), T, at)
+        local xv = add_local(code_gen, tinfo.non_nullable_type)
+        translate_expression(code_gen, x, tinfo.non_nullable_type)
+        WasmBuilder.local_set(b, xv)
+        local store_bytes_at(FT::DataType, val_local::WasmBuilder.IR.Local, base_off::Int, a::WasmBuilder.IR.ArrayType, k::Int, flt::Bool, array::Function) = begin
+            if isbitstype(FT) && sizeof(FT) == 0
+                nothing
+            elseif managed_pointer(FT)
+                local pi, pfs = generate_static_intrinsic(self, Val(:fields_of), FT, at)
+                WasmBuilder.local_get(b, val_local)
+                WasmBuilder.struct_get(b, pi.struct_, t.field_index[generate_static_intrinsic(Val(:field), pfs, "base", at)])
+                WasmBuilder.ref_is_null(b)
+                WasmBuilder.i32_eqz(b)
+                generate_static_intrinsic(self, Val(:pointer_fatal_if), "$what with a managed $(julia_text(FT)) field into raw bytes", at)
+                local bits = add_local(code_gen, WasmBuilder.IR.NumType_i64)
+                WasmBuilder.local_get(b, val_local)
+                WasmBuilder.struct_get(b, pi.struct_, t.field_index[generate_static_intrinsic(Val(:field), pfs, "offset", at)])
+                WasmBuilder.local_set(b, bits)
+                for j in 0:7
+                    generate_static_intrinsic(self, Val(:pointer_set_byte), a, k, flt, array, o, base_off + j, () -> begin
+                        WasmBuilder.local_get(b, bits)
+                        j == 0 || (WasmBuilder.i64_const(b, Int64(8j)); WasmBuilder.i64_shr_u(b))
+                        WasmBuilder.i32_wrap_i64(b)
+                    end)
+                end
+            elseif type_expand_integer(FT)
+                local fi, _ = generate_static_intrinsic(self, Val(:fields_of), FT, at)
+                local flist = class_instance_fields(FT, at)
+                local lo_l = add_local(code_gen, WasmBuilder.IR.NumType_i64)
+                local hi_l = add_local(code_gen, WasmBuilder.IR.NumType_i64)
+                WasmBuilder.local_get(b, val_local); WasmBuilder.struct_get(b, fi.struct_, t.field_index[flist[1]]); WasmBuilder.local_set(b, lo_l)
+                WasmBuilder.local_get(b, val_local); WasmBuilder.struct_get(b, fi.struct_, t.field_index[flist[2]]); WasmBuilder.local_set(b, hi_l)
+                for j in 0:7
+                    generate_static_intrinsic(self, Val(:pointer_set_byte), a, k, flt, array, o, base_off + j, () -> begin
+                        WasmBuilder.local_get(b, lo_l)
+                        j == 0 || (WasmBuilder.i64_const(b, Int64(8j)); WasmBuilder.i64_shr_u(b))
+                        WasmBuilder.i32_wrap_i64(b)
+                    end)
+                end
+                for j in 0:7
+                    generate_static_intrinsic(self, Val(:pointer_set_byte), a, k, flt, array, o, base_off + 8 + j, () -> begin
+                        WasmBuilder.local_get(b, hi_l)
+                        j == 0 || (WasmBuilder.i64_const(b, Int64(8j)); WasmBuilder.i64_shr_u(b))
+                        WasmBuilder.i32_wrap_i64(b)
+                    end)
+                end
+            elseif isprimitivetype(FT) && sizeof(FT) in (1, 2, 4, 8)
+                local sz = sizeof(FT)
+                local wide = sz == 8
+                local bits = add_local(code_gen, wide ? WasmBuilder.IR.NumType_i64 : WasmBuilder.IR.NumType_i32)
+                WasmBuilder.local_get(b, val_local)
+                (FT === Float32 || FT === Float64) && (wide ? WasmBuilder.i64_reinterpret_f64(b) : WasmBuilder.i32_reinterpret_f32(b))
+                WasmBuilder.local_set(b, bits)
+                for j in 0:sz - 1
+                    generate_static_intrinsic(self, Val(:pointer_set_byte), a, k, flt, array, o, base_off + j, () -> begin
+                        WasmBuilder.local_get(b, bits)
+                        if wide
+                            j == 0 || (WasmBuilder.i64_const(b, Int64(8j)); WasmBuilder.i64_shr_u(b))
+                            WasmBuilder.i32_wrap_i64(b)
+                        else
+                            j == 0 || (WasmBuilder.i32_const(b, Int64(8j)); WasmBuilder.i32_shr_u(b))
+                        end
+                    end)
+                end
+            else
+                local fi, _ = generate_static_intrinsic(self, Val(:fields_of), FT, at)
+                for fld in class_instance_fields(FT, at)
+                    local fidx = t.field_index[fld]
+                    local stype = fi.struct_.fields[fidx + 1].type
+                    local sub = add_local(code_gen, WasmBuilder.unpacked(stype))
+                    WasmBuilder.local_get(b, val_local)
+                    if stype isa WasmBuilder.IR.PackedType
+                        fld.type <: Signed ? WasmBuilder.struct_get_s(b, fi.struct_, fidx) : WasmBuilder.struct_get_u(b, fi.struct_, fidx)
+                    else
+                        WasmBuilder.struct_get(b, fi.struct_, fidx)
+                    end
+                    WasmBuilder.local_set(b, sub)
+                    store_bytes_at(fld.type::DataType, sub, base_off + Int(fieldoffset(FT, fld.index)), a, k, flt, array)
+                end
+            end
+        end
+        local arms = Pair{WasmBuilder.IR.ArrayType,Function}[]
+        push!(arms, acc.own => ((array::Function) -> begin
+            array()
+            generate_static_intrinsic(self, Val(:pointer_element_index), o, acc.stride, array, what, at)
+            WasmBuilder.local_get(b, xv)
+            WasmBuilder.array_set(b, acc.own)
+        end))
+        for (a, k, flt) in generate_static_intrinsic(self, Val(:pointer_byte_views), at)
+            push!(arms, a => ((array::Function) -> begin
+                generate_static_intrinsic(self, Val(:pointer_view_range), o, acc.size, k, array, what, at)
+                store_bytes_at(T, xv, 0, a, k, flt, array)
+            end))
+        end
+        generate_static_intrinsic(self, Val(:pointer_dispatch), base, arms, owner, o, generate_static_intrinsic(self, Val(:pointer_fields), T, at),
+            (info::ClassInfo, field::ClassField, object::Function) -> generate_static_intrinsic(self, Val(:pointer_field_set), info, field, object, () -> WasmBuilder.local_get(b, xv), what, at), what, at)
+    elseif acc.kind === :pointer
         local xinfo, _ = generate_static_intrinsic(self, Val(:fields_of), acc.T, at)
         local xv = add_local(code_gen, xinfo.non_nullable_type)
         translate_expression(code_gen, x, xinfo.non_nullable_type)
@@ -5240,7 +5621,7 @@ end
             local wide = acc.size == 8
             local bits = add_local(code_gen, wide ? WasmBuilder.IR.NumType_i64 : WasmBuilder.IR.NumType_i32)
             WasmBuilder.local_get(b, v)
-            T <: AbstractFloat && (wide ? WasmBuilder.i64_reinterpret_f64(b) : WasmBuilder.i32_reinterpret_f32(b))
+            (T === Float32 || T === Float64) && (wide ? WasmBuilder.i64_reinterpret_f64(b) : WasmBuilder.i32_reinterpret_f32(b))
             WasmBuilder.local_set(b, bits)
             for j in 0:acc.size - 1
                 generate_static_intrinsic(self, Val(:pointer_set_byte), a, k, flt, array, o, j, () -> begin
@@ -5267,7 +5648,7 @@ end
             WasmBuilder.local_get(b, v)
             WasmBuilder.array_set(b, acc.own)
             WasmBuilder.else_(b)
-            bytes_store(acc.own, acc.size, T <: AbstractFloat, array)
+            bytes_store(acc.own, acc.size, T === Float32 || T === Float64, array)
             WasmBuilder.var"end"(b)
         end))
         for (a, k, flt) in generate_static_intrinsic(self, Val(:pointer_byte_views), at)
@@ -5558,9 +5939,10 @@ end
 #   neg_float (:3102 SoftPromoteHalfRes_FNEG): the bits xor 0x8000; abs_float (:3093
 #     SoftPromoteHalfRes_FABS): the bits and 0x7fff; copysign_float (:2819 SoftPromoteHalfRes_FCOPYSIGN):
 #     the first's bits and 0x7fff, or'ed with the second's and 0x8000
-# Any other intrinsic on a Float16 (min_float and max_float, below; rem_float, whose f32 FREM is a libcall not ported; fma_float and
-# muladd_float, whose f16 FMA LLVM widens to f64, :2867 SoftPromoteHalfRes_FMAD, not ported; an
-# integer intrinsic on its bits; a conversion from or to a 128-bit integer) rejects at its statement,
+#   fma_float, muladd_float (:2867 SoftPromoteHalfRes_FMAD): each operand extended to f32 then promoted to f64,
+#     f64 mul + f64 add (exact in f64 for all Float16 triples), truncated back to f16 via round-to-odd (truncate(f64))
+# Any other intrinsic on a Float16 (min_float and max_float, below; rem_float, whose f32 FREM is a libcall;
+# an integer intrinsic on its bits; a conversion from or to a 128-bit integer) rejects at its statement,
 # located: never an f32 operation on the i32 that holds the bits
 @parity "dart2wasm/lib/intrinsics.dart:1194 Intrinsifier.generateStaticIntrinsic" @nospecializeinfer function generate_static_intrinsic(self::Intrinsifier, ::Val{:half}, @nospecialize(f::Core.Builtin), args::Vector{NirValue})::Union{WasmBuilder.IR.ValueType,Nothing}
     local code_gen = self.code_gen
@@ -5570,7 +5952,7 @@ end
     local I = Core.Intrinsics
     local H = Float16
     local at = "$(julia_text(code_gen.enclosing_member)): Julia's $f on $(join((dart_type_of(self, a) for a in args), ", "))"
-    local gap() = reject!(Unquarantined("src/intrinsics.jl generateStaticIntrinsic: Julia's $f on a Float16, LLVM's soft-promoted half (CodeGen/SelectionDAG/LegalizeFloatTypes.cpp SoftPromoteHalfResult and SoftPromoteHalfOperand), not ported"), at)
+    local gap() = reject!(Unquarantined("src/intrinsics.jl generateStaticIntrinsic: Julia's $f on a Float16, outside supported soft-promoted half operations (CodeGen/SelectionDAG/LegalizeFloatTypes.cpp SoftPromoteHalfResult and SoftPromoteHalfOperand)"), at)
     local half(a::NirValue) = dart_type_of(self, a) === H
     # GetSoftPromotedHalf: the operand's 16 bits, zero-extended in its i32 (the view a UInt16 is passed in)
     local bits(a::NirValue) = (translate_expression(code_gen, a, i32); generate_static_intrinsic(self, Val(:extended_view), b, H))
@@ -5667,7 +6049,15 @@ end
         gap()
     end
     all(half, args) || gap()
-    if length(args) == 2 && f === I.copysign_float
+    if length(args) == 3 && (f === I.fma_float || f === I.muladd_float)
+        extend_operand(args[1]); WasmBuilder.f64_promote_f32(b)
+        extend_operand(args[2]); WasmBuilder.f64_promote_f32(b)
+        WasmBuilder.f64_mul(b)
+        extend_operand(args[3]); WasmBuilder.f64_promote_f32(b)
+        WasmBuilder.f64_add(b)
+        truncate(f64)
+        return i32
+    elseif length(args) == 2 && f === I.copysign_float
         bits(args[1]); WasmBuilder.i32_const(b, 0x7fff % Int); WasmBuilder.i32_and(b)
         bits(args[2]); WasmBuilder.i32_const(b, 0x8000 % Int); WasmBuilder.i32_and(b)
         WasmBuilder.i32_or(b)
@@ -6242,9 +6632,8 @@ end
 # names (jl_apply_tuple_type_v of the operand's type and Bool), built as that tuple's own class is
 # (visitRecordLiteral's layout): the result's low bits and the overflow flag, each as LLVM's legalizer
 # expands the MULO, SADDO or SSUBO on wasm (src/llvm/target_lowering.jl expand_mulo, expand_saddsubo), a
-# literal right operand its constant. An 8- or 16-bit operand's node is first promoted to the i32
-# (PromoteIntRes_XMULO, PromoteIntRes_SADDSUBO), not ported: rejected, located. Julia's checked_uadd_int
-# and checked_usub_int (UADDO, USUBO: expandUADDSUBO) are not ported and never reach this arm.
+# literal right operand its constant. An 8- or 16-bit operand's node is promoted to i32 first
+# (src/llvm/legalize_integer_types.jl promote_int_res_xmulo, promote_int_res_saddsubo).
 # dart's int arithmetic wraps, with no overflow test, so the arm is Julia's.
 @parity "dart2wasm/lib/intrinsics.dart:1194 Intrinsifier.generateStaticIntrinsic" @nospecializeinfer function generate_static_intrinsic(self::Intrinsifier, ::Val{:checked_arithmetic}, @nospecialize(f::Core.Builtin), args::Vector{NirValue})::Union{WasmBuilder.IR.ValueType,Nothing}
     local code_gen = self.code_gen
@@ -6254,8 +6643,6 @@ end
     local I = Core.Intrinsics
     local mulo = f === I.checked_smul_int || f === I.checked_umul_int
     (t isa DataType && t <: Base.BitInteger && sizeof(t) <= 8 && dart_type_of(self, args[2]) === t) || return nothing
-    sizeof(t) < 4 && reject!(Unported(mulo ? "llvm/lib/CodeGen/SelectionDAG/LegalizeIntegerTypes.cpp:2018 DAGTypeLegalizer::PromoteIntRes_XMULO" :
-                                             "llvm/lib/CodeGen/SelectionDAG/LegalizeIntegerTypes.cpp:1397 DAGTypeLegalizer::PromoteIntRes_SADDSUBO"), "$at on $t")
     local w = translate_type(translator(self), t)
     local x = add_local(code_gen, w)
     translate_expression(code_gen, args[1], w)
@@ -6270,12 +6657,19 @@ end
         WasmBuilder.local_set(b, l)
         l
     end
-    local lo, overflow = mulo ? LLVM.expand_mulo(b, f === I.checked_smul_int, w, x, y) :
-                               LLVM.expand_saddsubo(b, f === I.checked_sadd_int, w, x, y)
+    local lo, overflow = if sizeof(t) < 4
+        local bits = 8 * sizeof(t)
+        mulo ? LLVM.promote_int_res_xmulo(b, f === I.checked_smul_int, bits, x, y) :
+               LLVM.promote_int_res_saddsubo(b, f === I.checked_sadd_int, bits, x, y)
+    else
+        mulo ? LLVM.expand_mulo(b, f === I.checked_smul_int, w, x, y) :
+               LLVM.expand_saddsubo(b, f === I.checked_sadd_int, w, x, y)
+    end
     local T = Tuple{t,Bool}
     local info, fs = generate_static_intrinsic(self, Val(:fields_of), T, at)
     generate_static_intrinsic(self, Val(:new_struct), info, fs, Dict{String,Function}(
-        "1" => () -> WasmBuilder.local_get(b, lo), "2" => () -> WasmBuilder.local_get(b, overflow)))
+        "1" => () -> (WasmBuilder.local_get(b, lo); sizeof(t) < 4 && generate_static_intrinsic(self, Val(:put_form), b, t)),
+        "2" => () -> WasmBuilder.local_get(b, overflow)))
     return info.non_nullable_type
 end
 

@@ -66,5 +66,5 @@ end
     local nested = only(Main.WTChild.run_cases([Main.WTChild.RunCase("reinterpretarray/nested(3)", WasmTarget.compile(ReinterpretCases.nested, (Int64,)), (Int64(3),), 0)]))
     @test nested.outcome === :unported && occursin("memmove between managed pointers with no base or into data arrays of different storage", nested.why)
     local eb = try; WasmTarget.compile(ReinterpretCases.bl, (Int64,)); nothing; catch x; x; end
-    @test eb isa WasmTarget.RejectionError && eb.rejection isa WasmTarget.Unported && occursin("bitcast on Type{Bool}", sprint(showerror, eb))
+    @test eb isa WasmTarget.RejectionError && eb.rejection isa WasmTarget.Unquarantined && occursin("bitcast on Type{Bool}", sprint(showerror, eb))
 end

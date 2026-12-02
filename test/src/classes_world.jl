@@ -97,6 +97,7 @@ module ClassesConstantCases
 const CELL = Ref(0)
 bump(n::Int) = (CELL[] += n; CELL[])
 changing = 1
+global typed_changing::Int32 = Int32(1)
 is_a(x::Symbol) = x === :a
 end
 
@@ -144,10 +145,10 @@ end
     # an allocation's type is its target
     local x = W.NirConst(Core.Const(1))
     @test W.nir_value_operands(W.NirNew(W.NirValue[W.NirConst(Core.Const(Base.RefValue{Int})), x])) == [x]
-    # a read of a binding that can change is its static field's getter, not ported: Unported there, the
-    # kind and site visitStaticGet rejects the read at
-    local e = try; W.nir_value_type(first(nw), W.NirGlobal(W.nir_binding!(W.NirBindings(nw.world), GlobalRef(ClassesConstantCases, :changing)))); nothing; catch y; y; end
-    @test e isa W.RejectionError && e.rejection isa W.Unported && occursin("_generateGetter", e.rejection.anchor)
+    # a read of a binding that can change has its declared binding type (g.binding.type, matching
+    # StaticFieldImplicitAccessorCodeGenerator._generateGetter and Translator.typeOfField)
+    @test W.nir_value_type(first(nw), W.NirGlobal(W.nir_binding!(W.NirBindings(nw.world), GlobalRef(ClassesConstantCases, :changing)))) === Any
+    @test W.nir_value_type(first(nw), W.NirGlobal(W.nir_binding!(W.NirBindings(nw.world), GlobalRef(ClassesConstantCases, :typed_changing)))) === Int32
 end
 
 module SymbolCases

@@ -62,12 +62,15 @@ end
 @parity "wasm_builder/lib/src/ir/instructions.dart:37 Instructions" function Instructions end
 
 @parity "wasm_builder/lib/src/ir/instructions.dart:47 Instructions.serialize" function WasmBuilder.serialize(s::WasmBuilder.Serializer, ins::Instructions)::Nothing
-    ins._stack_traces === nothing || reject!(Unported("wasm_builder/lib/src/ir/instructions.dart:47 Instructions.serialize"), "serialize")
     source_mappings = ins._source_mappings
     # 0-based as dart's: the index of the mapping and of the instruction.
     source_mapping_idx = 0
     for instruction_idx in 0:length(ins.instructions)-1
         i = ins.instructions[instruction_idx+1]
+        if ins._stack_traces !== nothing
+            local st = get(ins._stack_traces, i, nothing)
+            st !== nothing && WasmBuilder.debug_trace(s, st)
+        end
 
         if source_mappings !== nothing
             # Skip to the mapping that covers the current instruction.

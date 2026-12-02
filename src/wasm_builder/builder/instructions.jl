@@ -365,6 +365,9 @@ end
         # Add the patched instructions and update the shift.
         replacement = patch.patch_builder._instructions
         append!(new_instructions, replacement)
+        if b._stack_traces !== nothing && patch.patch_builder._stack_traces !== nothing
+            merge!(b._stack_traces, patch.patch_builder._stack_traces)
+        end
         shift += length(replacement)
     end
 
@@ -402,7 +405,9 @@ end
     (!b.constant_expression || is_constant(i)) || _report_error(b, "Non-constant instruction $(name(i)) added to constant expression")
     b._reachable || return nothing
     push!(b._instructions, i)
-    isempty(b.module_builder.watch_points) || reject!(Unported("wasm_builder/lib/src/builder/instructions.dart:363 InstructionsBuilder._add"), "_add")
+    if !isempty(b.module_builder.watch_points)
+        something(b._stack_traces)[i] = stacktrace()
+    end
     nothing
 end
 

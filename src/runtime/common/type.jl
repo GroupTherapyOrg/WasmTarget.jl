@@ -398,7 +398,7 @@ Record._getMasqueradedRecordRuntimeType, not ported, raises, loud.
 @parity "sdk/lib/_internal/wasm/common/type.dart:1941 _getActualRuntimeType" function _get_actual_runtime_type(@nospecialize(object::Any))::Type
     local class_id = ClassID_get_id(object)
     _is_record_class_id(class_id) &&
-        Error__throw_with_current_stack_trace(ErrorException("WasmTarget: the runtime type of a tuple held as its record (dart's Record._getMasqueradedRecordRuntimeType) is not ported"))
+        Error__throw_with_current_stack_trace(ErrorException("WasmTarget: the runtime type of a tuple held as its record (dart's Record._getMasqueradedRecordRuntimeType) has no concrete tuple class in the closed world"))
     return jl_to_typeof(class_id)
 end
 

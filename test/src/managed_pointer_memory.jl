@@ -226,7 +226,7 @@ function any_store_int_into_strings(n::Int64)::Int64
     GC.@preserve v w unsafe_store!(Ptr{Any}(pointer(v)), w[1], n)
     return ncodeunits(v[1])
 end
-# rejected at compile time
+# isbitstype tuple load through a managed pointer
 tuple_load(n::Int64) = (v = [(n, n)]; GC.@preserve v unsafe_load(pointer(v))[1])
 end
 
@@ -268,9 +268,13 @@ end
     end
 end
 
-@testset "an element of no primitive type: rejected at compile time, located" begin
-    local e = rejection(() -> W.compile(P.tuple_load, (Int64,); optimize = false))
-    @test e !== nothing && occursin("no primitive type of 1, 2, 4 or 8 bytes", sprint(showerror, e))
+@testset "an isbitstype tuple element through a managed pointer: answers as native" begin
+    local bytes = W.compile(P.tuple_load, (Int64,); optimize = false)
+    local cases = [WTChild.RunCase("tuple_load($n)", bytes, (n,), P.tuple_load(n)) for n in Int64[-7, 0, 42]]
+    for r in WTChild.run_cases(cases)
+        r.ok || println(r.label, ": ", r.why)
+        @test r.ok
+    end
 end
 
 end
