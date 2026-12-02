@@ -84,6 +84,10 @@ end
     @test !any(startswith("/"), keys(defined)) && !any(startswith(".."), keys(defined))
     # a method of a function another module owns binds no name here (Base.hash in src/julia/nir.jl)
     @test !(:hash in defined["src/julia/nir.jl"])
+    local unported = WasmTarget._quarantine_debt(joinpath(root, "dev", "formal", "implements_unported.txt"))
+    @test !isempty(unported)
+    @test WasmTarget.check_formal_implements(WasmTarget.SRC, defined, unported) == 0
+    @test WasmTarget.construction_check(Val(:check_formal_implements)) == 0
 end
 
 end # module
