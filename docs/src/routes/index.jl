@@ -1,121 +1,207 @@
-() -> begin
-    Div(:class => "space-y-16",
-        # Hero
-        Div(:class => "text-center space-y-6 pt-8",
-            H1(:class => "no-rule text-5xl md:text-6xl font-serif font-bold text-warm-900 dark:text-warm-100",
-                "Julia to WebAssembly"
-            ),
-            H1(:class => "no-rule text-5xl md:text-6xl font-serif font-bold text-accent-500",
-                "Targeting WasmGC"
-            ),
-            P(:class => "text-lg text-warm-600 dark:text-warm-400 max-w-2xl mx-auto leading-relaxed",
-                "Compile real Julia functions to WebAssembly that runs in any modern browser or Node.js. ",
-                "No runtime, no LLVM. Inspired by ",
-                A(:href => "https://dart.dev/web/wasm", :target => "_blank", :class => "text-accent-500 hover:text-accent-600 underline", "dart2wasm"),
-                ". Powers ",
-                A(:href => "https://github.com/GroupTherapyOrg/Therapy.jl", :target => "_blank", :class => "text-accent-500 hover:text-accent-600 underline", "Therapy.jl"),
-                ", and turns real Pluto notebooks into interactive WASM islands via ",
-                A(:href => "https://github.com/GroupTherapyOrg/Snapshot.jl", :target => "_blank", :class => "text-accent-500 hover:text-accent-600 underline", "Snapshot.jl"),
-                "."
-            ),
-            Div(:class => "flex flex-wrap gap-4 justify-center pt-4",
-                A(:href => "/WasmTarget.jl/getting-started/",
-                    :class => "px-6 py-3 bg-accent-600 hover:bg-accent-700 text-white rounded-lg font-medium transition-colors",
-                    "Get Started"
-                ),
-                A(:href => "https://grouptherapyorg.github.io/Snapshot.jl/", :target => "_blank",
-                    :class => "px-6 py-3 border border-warm-300 dark:border-warm-700 rounded-lg font-medium text-warm-700 dark:text-warm-300 hover:bg-warm-100 dark:hover:bg-warm-900 transition-colors",
-                    "Live Gallery"
-                ),
-                A(:href => "https://github.com/GroupTherapyOrg/WasmTarget.jl", :target => "_blank",
-                    :class => "px-6 py-3 border border-warm-300 dark:border-warm-700 rounded-lg font-medium text-warm-700 dark:text-warm-300 hover:bg-warm-100 dark:hover:bg-warm-900 transition-colors",
-                    "View on GitHub"
-                )
-            )
+# index.jl - WasmTarget.jl homepage.
+
+let PILLARS = [
+        (
+            num = "01",
+            title = "Closed-World Trim Verification",
+            summary = "Infers your entry point once at a pinned world age through WasmInterpreter and verifies static dispatch with Julia's own Core.Compiler.TrimVerifier before emitting a single byte.",
+            href = "/architecture/",
         ),
-        # Featured island — a live Lorenz attractor solved AND drawn entirely in wasm
-        Div(:class => "max-w-4xl mx-auto space-y-5",
-            Div(:class => "text-center space-y-2",
-                H2(:class => "text-2xl md:text-3xl font-serif font-semibold text-warm-900 dark:text-warm-100",
-                    "A Lorenz attractor, live in your browser"),
-                P(:class => "text-warm-600 dark:text-warm-400 max-w-2xl mx-auto leading-relaxed",
-                    "Drag σ and ρ. The differential equation is re-solved by ",
-                    A(:href => "https://github.com/SciML/SimpleDiffEq.jl", :target => "_blank", :class => "text-accent-500 hover:text-accent-600 underline", "SimpleDiffEq"),
-                    "'s Runge–Kutta integrator over a ",
-                    A(:href => "https://github.com/JuliaArrays/StaticArrays.jl", :target => "_blank", :class => "text-accent-500 hover:text-accent-600 underline", "StaticArrays"),
-                    " state and re-drawn by ",
-                    A(:href => "https://github.com/GroupTherapyOrg/WasmMakie.jl", :target => "_blank", :class => "text-accent-500 hover:text-accent-600 underline", "WasmMakie"),
-                    " — the whole solve-and-plot loop compiled to WebAssembly by WasmTarget. No server, no precomputed frames."
-                )
-            ),
-            ExampleLorenz()
+        (
+            num = "02",
+            title = "Host Interop & Method Overlays",
+            summary = "Declare typed host imports with host_modules, exchange UTF-8 strings zero-copy via wasm:js-string, and extend compilation cleanly with Base.Experimental.@overlay WasmTarget.METHOD_TABLE.",
+            href = "/interop/",
         ),
-        # How It Works — pipeline + quick example side-by-side feel via stacked blocks
-        Div(:class => "max-w-3xl mx-auto space-y-6",
-            H2(:class => "text-2xl font-serif font-semibold text-warm-900 dark:text-warm-100", "How It Works"),
-            P(:class => "text-warm-600 dark:text-warm-400 leading-relaxed",
-                "Julia's compiler does the heavy lifting — parsing, macro expansion, type inference, optimization. ",
-                "WasmTarget collects the closed world of your entry points with the same machinery that powers ",
-                Code(:class => "text-accent-500 font-mono", "juliac --trim"),
-                " upstream, then translates each function's fully type-inferred IR to WasmGC bytecode."
-            ),
-            Pre(:class => "bg-warm-900 dark:bg-warm-950 text-warm-200 p-6 rounded-lg overflow-x-auto border border-warm-800",
-                Code(:class => "language-text text-sm font-mono",
-                    "Julia source → Julia compiler (parse, lower, infer) → Typed IR → WasmTarget → .wasm")
-            ),
-            P(:class => "text-warm-600 dark:text-warm-400 leading-relaxed",
-                "For functions with complex IR (GC internals, C library calls, deep dispatch), WasmTarget provides ",
-                A(:href => "https://github.com/JuliaGPU/GPUCompiler.jl", :target => "_blank", :class => "text-accent-500 underline", "method overlays"),
-                " — the same pattern CUDA.jl uses."
-            ),
+        (
+            num = "03",
+            title = "12/12 Formal Charter Verification",
+            summary = "Backed by 50 TLA+ models with 176 Broken negative specs verified by TLC, bit-exact Supposition.jl differential fuzzing against native Julia, and Aqua.jl package QA.",
+            href = "/architecture/#verification",
         ),
-        # Quick example
-        Div(:class => "max-w-3xl mx-auto space-y-4",
-            H2(:class => "text-2xl font-serif font-semibold text-warm-900 dark:text-warm-100", "Quick Example"),
-            Pre(:class => "bg-warm-900 dark:bg-warm-950 text-warm-200 p-6 rounded-lg overflow-x-auto border border-warm-800",
-                Code(:class => "language-julia text-sm font-mono", """using WasmTarget
-bytes = compile(sin, (Float64,))
-write("sin.wasm", bytes)""")
-            ),
-            P(:class => "text-sm text-warm-500 dark:text-warm-500",
-                "See ",
-                A(:href => "/WasmTarget.jl/getting-started/", :class => "text-accent-500 hover:text-accent-600 underline", "Getting Started"),
-                " for installation, or the ",
-                A(:href => "/WasmTarget.jl/manual/", :class => "text-accent-500 hover:text-accent-600 underline", "Manual"),
-                " for type mappings, control flow, and JS interop."
-            )
+        (
+            num = "04",
+            title = "GroupTherapy Ecosystem & Benchmarks",
+            summary = "Powers Therapy.jl reactive @island components, WasmMakie.jl 72-op Canvas2D plotting, and Snapshot.jl client-side notebooks with zero LLVM wasm backend.",
+            href = "/ecosystem/",
         ),
-        # Status cards
-        Div(:class => "grid grid-cols-1 md:grid-cols-3 gap-6",
-            Div(:class => "border border-warm-200 dark:border-warm-800 rounded-lg p-6 bg-warm-100/50 dark:bg-warm-900/50",
-                Div(:class => "w-10 h-10 rounded-lg bg-accent-100 dark:bg-accent-900/50 flex items-center justify-center mb-4",
-                    RawHtml("""<svg class="w-5 h-5 text-accent-600 dark:text-accent-400" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M9 11l3 3L22 4"/><path d="M21 12v7a2 2 0 01-2 2H5a2 2 0 01-2-2V5a2 2 0 012-2h11"/></svg>""")
+    ],
+    JULIA_SNIPPET = """using WasmTarget
+
+struct Body{T}
+    mass::T
+    vx::T
+    vy::T
+end
+
+function kinetic_energy(bodies::Vector{Body{Float64}})::Float64
+    total = 0.0
+    for b in bodies
+        total += 0.5 * b.mass * (b.vx * b.vx + b.vy * b.vy)
+    end
+    return total
+end
+
+# Zero-import standalone WasmGC module
+bytes = WasmTarget.compile(
+    kinetic_energy, (Vector{Body{Float64}},)
+)""",
+    WAT_SNIPPET = """;; Typed WasmGC structs & arrays, no custom GC runtime
+(type \$Body (struct
+  (field \$mass f64)
+  (field \$vx   f64)
+  (field \$vy   f64)))
+
+(type \$BodyArr (array (mut (ref null \$Body))))
+
+(func (export "kinetic_energy")
+      (param \$bodies (ref \$Vector_Body)) (result f64)
+  (local \$total f64)
+  ;; Structured block/loop lowered by CFG stackifier
+  ;; Direct struct.get + f64 math, optimized by wasm-opt
+  ...)"""
+
+    () -> begin
+        Div(
+            :class => "space-y-20 sm:space-y-24",
+            # Calm, architectural hero: clean typography, plain prose lede, 3 actions
+            Section(
+                :class => "max-w-3xl space-y-6 pt-4 sm:pt-8",
+                P(
+                    :class => "wt-eyebrow",
+                    "Pure Julia compiler for WebAssembly GC",
                 ),
-                H3(:class => "font-semibold mb-2 text-warm-900 dark:text-warm-100", "2,500+ tests per Julia version"),
-                P(:class => "text-warm-600 dark:text-warm-400 text-sm leading-relaxed",
-                    "Run against 1.12 and 1.13. A 588-entry differential-fuzz coverage matrix all passes, ",
-                    "plus stdlib (Statistics / LinearAlgebra / Dates / Random / SparseArrays) and SciML ",
-                    "(ForwardDiff / StaticArrays / SimpleDiffEq) extensions verified vs native.")
+                H1(
+                    :class => "wt-display text-4xl sm:text-6xl lg:text-[4rem]",
+                    "Compile Julia directly to ",
+                    Span(:class => "wt-accent", "WebAssembly GC"),
+                ),
+                P(
+                    :class => "wt-lede max-w-2xl",
+                    "A closed-world WasmGC compiler built directly over Julia 1.12 and 1.13 typed IR, TrimVerifier, and Binaryen wasm-opt. No LLVM wasm backend and no custom GC runtime.",
+                ),
+                Div(
+                    :class => "flex flex-wrap items-center gap-3 pt-2",
+                    A(
+                        :href => docs_href("/getting-started/"),
+                        :class => "wt-btn wt-btn-accent",
+                        "Get Started",
+                    ),
+                    A(
+                        :href => docs_href("/showcase/"),
+                        :class => "wt-btn",
+                        "Live Showcase",
+                    ),
+                    A(
+                        :href => docs_href("/api/"),
+                        :class => "wt-btn",
+                        "API Reference",
+                    ),
+                ),
             ),
-            Div(:class => "border border-warm-200 dark:border-warm-800 rounded-lg p-6 bg-warm-100/50 dark:bg-warm-900/50",
-                Div(:class => "w-10 h-10 rounded-lg bg-accent-secondary-100 dark:bg-accent-secondary-900/50 flex items-center justify-center mb-4",
-                    RawHtml("""<svg class="w-5 h-5 text-accent-secondary-600 dark:text-accent-secondary-400" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="22 12 18 12 15 21 9 3 6 12 2 12"/></svg>""")
+
+            # Side-by-side Julia -> WasmGC lowering spotlight
+            Section(
+                :class => "wt-divider pt-14 space-y-6",
+                Div(
+                    :class => "space-y-2 max-w-2xl",
+                    H2(
+                        :class => "wt-title text-2xl sm:text-3xl",
+                        "Typed Julia in. Validated WasmGC out.",
+                    ),
+                    P(
+                        :class => "wt-body text-[15px] m-0",
+                        "Julia structs, arrays, tuples, and closures lower directly to WebAssembly GC heap types with zero linear-memory garbage collector.",
+                    ),
                 ),
-                H3(:class => "font-semibold mb-2 text-warm-900 dark:text-warm-100", "Binaryen-optimized"),
-                P(:class => "text-warm-600 dark:text-warm-400 text-sm leading-relaxed",
-                    "The bundled ", Code(:class => "text-accent-500 font-mono text-xs", "wasm-opt"),
-                    " pass yields ~85% size reduction with zero behavioral regressions across the suite.")
+                Div(
+                    :class => "grid grid-cols-1 lg:grid-cols-2 gap-4",
+                    CodePanel("Julia Source", "kinetic_energy.jl", JULIA_SNIPPET; lang = "julia"),
+                    CodePanel("Emitted WasmGC Shape", "wasm-opt -O3", WAT_SNIPPET; lang = "text"),
+                ),
             ),
-            Div(:class => "border border-warm-200 dark:border-warm-800 rounded-lg p-6 bg-warm-100/50 dark:bg-warm-900/50",
-                Div(:class => "w-10 h-10 rounded-lg bg-accent-100 dark:bg-accent-900/50 flex items-center justify-center mb-4",
-                    RawHtml("""<svg class="w-5 h-5 text-accent-600 dark:text-accent-400" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="16 18 22 12 16 6"/><polyline points="8 6 2 12 8 18"/></svg>""")
+
+            # Live compiled WasmGC + WasmMakie interactive spotlight
+            Section(
+                :class => "wt-divider pt-14 space-y-6",
+                Div(
+                    :class => "space-y-2 max-w-2xl",
+                    H2(
+                        :class => "wt-title text-2xl sm:text-3xl",
+                        "Live numerical simulation in WebAssembly",
+                    ),
+                    P(
+                        :class => "wt-body text-[15px] m-0",
+                        "Adjust sigma, rho, or integration steps below. A pure-Julia 4th-order Runge-Kutta solver re-integrates the Lorenz system inside WasmGC and renders both axes directly to Canvas2D via WasmMakie. ",
+                        A(
+                            :href => docs_href("/showcase/"),
+                            :class => "wt-link",
+                            "Explore all live demos",
+                        ),
+                        ".",
+                    ),
                 ),
-                H3(:class => "font-semibold mb-2 text-warm-900 dark:text-warm-100", "Composable IR"),
-                P(:class => "text-warm-600 dark:text-warm-400 text-sm leading-relaxed",
-                    "Nested closures, deep compositions (8+ layers), and 20-function modules all verified. ",
-                    "Functions in the same ", Code(:class => "text-accent-500 font-mono text-xs", "compile_multi"),
-                    " call share the WasmGC type space.")
-            )
+                LorenzExplorer(),
+            ),
+
+            # Compilation Pipeline overview
+            Section(
+                :class => "wt-divider pt-14 space-y-6",
+                Div(
+                    :class => "max-w-2xl space-y-2",
+                    H2(:class => "wt-title text-2xl sm:text-3xl", "Six-stage closed-world compiler"),
+                    P(
+                        :class => "wt-body text-[15px] m-0",
+                        "Every construct has one lowering path, every emitted instruction is stack-verified by construction, and every binary can pass through Binaryen wasm-opt. ",
+                        A(
+                            :href => docs_href("/architecture/"),
+                            :class => "wt-link",
+                            "Read the architecture",
+                        ),
+                        ".",
+                    ),
+                ),
+                PipelineDiagram(),
+            ),
+
+            # Four flat hairline-divided compiler pillars
+            Section(
+                :class => "wt-divider pt-14 space-y-8",
+                Div(
+                    :class => "max-w-2xl space-y-2",
+                    H2(:class => "wt-title text-2xl sm:text-3xl", "Engineering pillars"),
+                    P(
+                        :class => "wt-body text-[15px] m-0",
+                        "Built for predictable static compilation, clean host extensibility, and formal correctness from IR to emitted bytes.",
+                    ),
+                ),
+                Div(
+                    :class => "grid grid-cols-1 md:grid-cols-2 gap-x-12 gap-y-10",
+                    [
+                        A(
+                            :href => docs_href(p.href),
+                            :class =>
+                                "group block border-t border-[var(--hairline)] pt-5 space-y-2 no-underline",
+                            Div(
+                                :class => "flex items-center justify-between gap-3",
+                                Span(:class => "wt-step-num", p.num),
+                                Span(
+                                    :class =>
+                                        "text-xs font-mono wt-muted group-hover:text-[var(--text)] transition-colors",
+                                    "Read ->",
+                                ),
+                            ),
+                            H3(
+                                :class =>
+                                    "wt-title text-xl group-hover:text-[var(--accent)] transition-colors",
+                                p.title,
+                            ),
+                            P(:class => "wt-body text-[15px] m-0", p.summary),
+                        )
+                        for p in PILLARS
+                    ]...,
+                ),
+            ),
         )
-    )
+    end
 end

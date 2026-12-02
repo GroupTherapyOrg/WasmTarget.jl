@@ -1,128 +1,301 @@
-() -> begin
-    code_inline = "text-accent-500 font-mono"
-    code_block = "mt-2 bg-warm-900 dark:bg-warm-950 text-warm-200 p-3 rounded text-xs font-mono overflow-x-auto"
-    card = "border border-warm-200 dark:border-warm-800 rounded-lg p-5 space-y-3"
+# api/index.jl - Searchable API Reference for WasmTarget.jl v0.6.
 
-    sections = [
-        ("compile", "Core Compilation"),
-        ("types", "Types"),
-        ("module-building", "Module Building"),
-        ("source-maps", "Source Maps"),
-        ("low-level", "Low-Level / Advanced"),
-    ]
+let WT_API_FILTER_JS = """<script data-therapy-rerun>(function(){
+  var input = document.getElementById('wt-api-filter');
+  var countEl = document.getElementById('wt-api-filter-count');
+  if (!input || input.dataset.bound) return;
+  input.dataset.bound = '1';
+  var entries = Array.prototype.slice.call(document.querySelectorAll('[data-api-entry]'));
+  var sections = Array.prototype.slice.call(document.querySelectorAll('[data-api-section]'));
+  function apply() {
+    var q = (input.value || '').trim().toLowerCase();
+    var shown = 0;
+    entries.forEach(function(el) {
+      var hay = (el.getAttribute('data-api-entry') || '').toLowerCase();
+      var ok = !q || hay.indexOf(q) !== -1;
+      el.style.display = ok ? '' : 'none';
+      if (ok) shown++;
+    });
+    sections.forEach(function(sec) {
+      var any = Array.prototype.some.call(sec.querySelectorAll('[data-api-entry]'), function(e){ return e.style.display !== 'none'; });
+      sec.style.display = any ? '' : 'none';
+    });
+    if (countEl) countEl.textContent = shown + (shown === 1 ? ' symbol' : ' symbols');
+    if (window.__wtToc && window.__wtToc.update) window.__wtToc.update();
+  }
+  input.addEventListener('input', apply);
+})();</script>"""
 
-    function api_entry(sig, desc)
-        Div(:class => card,
-            Code(:class => "$code_inline text-sm", sig),
-            P(:class => "text-sm text-warm-600 dark:text-warm-400", desc)
+    () -> begin
+        c(s) = Code(:class => "wt-code", s)
+        h2_cls = "wt-title text-2xl sm:text-3xl scroll-mt-24"
+
+        api_entry(name, kind, desc_nodes, code = nothing; lang = "julia") = begin
+            children = Any[
+                Div(
+                    :class => "wt-api-head",
+                    H3(:class => "wt-api-name", name),
+                    Span(:class => "wt-api-kind", kind),
+                ),
+                P(:class => "wt-body text-sm m-0", desc_nodes...),
+            ]
+            if code !== nothing
+                push!(children, CodeBlock(code; lang = lang))
+            end
+            Div(
+                Symbol("data-api-entry") => "$(name) $(kind)",
+                :class => "wt-api-entry",
+                children...,
+            )
+        end
+
+        sections = [
+            ("compilation", "Compilation"),
+            ("interop", "Host Interop"),
+            ("overlays", "Overlays & World"),
+            ("diagnostics", "Diagnostics & Errors"),
+        ]
+
+        PageWithTOC(
+            sections,
+            Div(
+                :class => "max-w-3xl space-y-10",
+                Div(
+                    :class => "space-y-4",
+                    P(:class => "wt-eyebrow", "Reference · WasmTarget v0.6"),
+                    H1(:class => "wt-display text-4xl sm:text-5xl", "API Reference"),
+                    P(
+                        :class => "wt-lede",
+                        "Public compilation entry points, host interop types, overlay hooks, and located verification errors.",
+                    ),
+                ),
+
+                # Sticky live filter input (no gimmicky kbd prose)
+                Div(
+                    :class => "wt-search-bar flex items-center gap-3",
+                    Input(
+                        :id => "wt-api-filter",
+                        :type => "search",
+                        :placeholder => "Filter symbols by name or kind...",
+                        Symbol("aria-label") => "Filter API symbols",
+                        :class => "wt-search",
+                    ),
+                    Span(
+                        :id => "wt-api-filter-count",
+                        :class => "text-xs font-mono wt-muted shrink-0",
+                        "11 symbols",
+                    ),
+                    RawHtml(WT_API_FILTER_JS),
+                ),
+
+                # Compilation
+                Section(
+                    Symbol("data-api-section") => "",
+                    :id => "compilation",
+                    :class => "space-y-2 pt-2",
+                    H2(:class => h2_cls, "Compilation"),
+                    api_entry(
+                        "WasmTarget.compile(f, argtypes; optimize=true, world=..., host_modules=String[])",
+                        "Function",
+                        [
+                            "Infer ",
+                            c("f"),
+                            " at ",
+                            c("argtypes"),
+                            " inside a single pinned ",
+                            c("world"),
+                            ", verify static trimmability with ",
+                            c("Core.Compiler.TrimVerifier"),
+                            ", emit validated WasmGC bytes, and optionally optimize via ",
+                            c("Binaryen_jll"),
+                            " ",
+                            c("wasm-opt"),
+                            ". Returns ",
+                            c("Vector{UInt8}"),
+                            ".",
+                        ],
+                        """bytes = WasmTarget.compile(
+    add,
+    (Int32, Int32);
+    optimize = true,
+    world = Base.get_world_counter(),
+    host_modules = String[],
+)""",
+                    ),
+                    api_entry(
+                        "Base.@ccallable",
+                        "Macro",
+                        [
+                            "Exports any reachable method in the closed world under its declared symbol name alongside the entry function, matching ",
+                            c("juliac"),
+                            ". Duplicate export names raise ",
+                            c("ProgramError"),
+                            ".",
+                        ],
+                        """Base.@ccallable "custom_step" function step_kernel(x::Float64)::Float64
+    return x * 0.5 + 1.0
+end""",
+                    ),
+                    api_entry(
+                        "WasmTarget.ClosedWorld",
+                        "Struct",
+                        [
+                            "Verified closed-world typestate produced by ",
+                            c("check_subset"),
+                            ". Holds the entry ",
+                            c("MethodInstance"),
+                            ", inferred ",
+                            c("codeinfos"),
+                            ", verifier warnings (",
+                            c("notes"),
+                            "), parent call graph, pinned ",
+                            c("world"),
+                            ", reached runtime ports, ",
+                            c("standalone"),
+                            " flag, and caller ",
+                            c("host_modules"),
+                            ".",
+                        ],
+                    ),
+                ),
+
+                # Host Interop
+                Section(
+                    Symbol("data-api-section") => "",
+                    :id => "interop",
+                    :class => "space-y-2 pt-4",
+                    H2(:class => h2_cls, "Host Interop"),
+                    api_entry(
+                        "WasmTarget.WasmExternRef",
+                        "Primitive Type",
+                        [
+                            "Maps directly to WebAssembly ",
+                            c("externref"),
+                            ". Used in ",
+                            c("ccall"),
+                            " host-import signatures to pass JS strings, DOM handles, or host objects across the boundary.",
+                        ],
+                    ),
+                    api_entry(
+                        "WasmTarget.to_js_string(s::String) -> WasmExternRef",
+                        "Function",
+                        [
+                            "Converts a Julia UTF-8 ",
+                            c("String"),
+                            " to a JavaScript string (",
+                            c("WasmExternRef"),
+                            ") via standard ",
+                            c("wasm:js-string.fromCharCodeArray"),
+                            ".",
+                        ],
+                        """js_str = WasmTarget.to_js_string("hello from WasmGC")""",
+                    ),
+                    api_entry(
+                        "WasmTarget.from_js_string(s::WasmExternRef) -> String",
+                        "Function",
+                        [
+                            "Converts a host JavaScript string (",
+                            c("WasmExternRef"),
+                            ") back into a Julia UTF-8 ",
+                            c("String"),
+                            " via ",
+                            c("wasm:js-string.length"),
+                            " and ",
+                            c("wasm:js-string.intoCharCodeArray"),
+                            ".",
+                        ],
+                        """jl_str = WasmTarget.from_js_string(raw_extern_ref)""",
+                    ),
+                    api_entry(
+                        "WasmTarget.WasmArray{T} / ImmutableWasmArray{T}",
+                        "Primitive Type",
+                        [
+                            "Low-level typed representation of WasmGC arrays used internally for ",
+                            c("Vector{T}"),
+                            ", ",
+                            c("String"),
+                            " (",
+                            c("WasmArray{WasmI8}"),
+                            "), and ",
+                            c("wasm:js-string"),
+                            " UTF-16 buffers.",
+                        ],
+                    ),
+                ),
+
+                # Overlays & World
+                Section(
+                    Symbol("data-api-section") => "",
+                    :id => "overlays",
+                    :class => "space-y-2 pt-4",
+                    H2(:class => h2_cls, "Overlays & World"),
+                    api_entry(
+                        "WasmTarget.METHOD_TABLE",
+                        "MethodTable",
+                        [
+                            "Overlay method table consulted by ",
+                            c("WasmInterpreter"),
+                            " on top of ",
+                            c("Base"),
+                            ". Packages attach Wasm-specific lowerings using ",
+                            c("Base.Experimental.@overlay WasmTarget.METHOD_TABLE"),
+                            " without affecting native Julia execution.",
+                        ],
+                        """Base.Experimental.@overlay WasmTarget.METHOD_TABLE @noinline function my_op(x::Float64)::Int64
+    return ccall((:my_op, "my_host"), Int64, (Float64,), x)
+end""",
+                    ),
+                    api_entry(
+                        "WasmTarget.check_subset(f, argtypes, at, world; standalone=true, host_modules=String[])",
+                        "Function",
+                        [
+                            "Runs closed-world inference and ",
+                            c("Core.Compiler.TrimVerifier"),
+                            " without emitting Wasm bytes, returning a verified ",
+                            c("ClosedWorld"),
+                            " or throwing ",
+                            c("RejectionError"),
+                            ".",
+                        ],
+                    ),
+                ),
+
+                # Diagnostics & Errors
+                Section(
+                    Symbol("data-api-section") => "",
+                    :id => "diagnostics",
+                    :class => "space-y-2 pt-4",
+                    H2(:class => h2_cls, "Diagnostics & Errors"),
+                    api_entry(
+                        "WasmTarget.RejectionError",
+                        "Exception",
+                        [
+                            "Top-level located compilation error wrapping a closed-sum reason (",
+                            c("OutsideSubset"),
+                            ", ",
+                            c("ProgramError"),
+                            ", ",
+                            c("InvalidModule"),
+                            ", or internal fault) together with the call site location.",
+                        ],
+                    ),
+                    api_entry(
+                        "WasmTarget.OutsideSubset / WasmTarget.TrimError",
+                        "Struct",
+                        [
+                            "Carries every error reported by ",
+                            c("Core.Compiler.TrimVerifier"),
+                            " in order, preserving Julia's ",
+                            c("CallMissing"),
+                            " / ",
+                            c("CCallableMissing"),
+                            " cause and innermost-first ",
+                            c("StackFrame"),
+                            " chain.",
+                        ],
+                    ),
+                ),
+            ),
         )
     end
-
-    PageWithTOC(sections, Div(:class => "space-y-10",
-        H1(:class => "text-3xl font-serif font-bold text-warm-900 dark:text-warm-100", "API Reference"),
-        P(:class => "text-warm-600 dark:text-warm-400",
-            "Curated overview of the public surface. The full set of exported symbols (including low-level codegen primitives used by Therapy.jl's compiler) is enumerated by ",
-            Code(:class => code_inline, "names(WasmTarget)"), "."),
-
-        # ── Core Compilation ──
-        H2(:id => "compile", :class => "text-xl font-semibold text-warm-800 dark:text-warm-200", "Core Compilation"),
-        api_entry(
-            "compile(f, arg_types::Tuple; optimize=false, validate=false) -> Vector{UInt8}",
-            "Compile a single Julia function for the given concrete argument-type tuple to a self-contained WASM module. \
-             The result is a binary `Vector{UInt8}` ready to write to disk and instantiate via `WebAssembly.instantiate`. \
-             `optimize=true` runs the Binaryen_jll-provided `wasm-opt` for an ~80–90% size reduction; no system Binaryen installation is required. \
-             Codegen correctness is unconditional: there is no permissive or validator-opt-out builder mode. \
-             `validate=true` additionally runs `wasm-tools validate` as an independent cross-check; the typed builder \
-             remains responsible for validity by construction."
-        ),
-        api_entry(
-            "compile_multi(functions::Vector; optimize=false, ...)",
-            "Compile multiple `(f, arg_types[, name])` entries into one module. Functions in the same call share the WasmGC \
-             type space and can call each other directly — this is the entry point for vector-bridge patterns and any \
-             multi-function island. Callees are discovered by the upstream closed-world collection \
-             (`Compiler.typeinf_ext_toplevel`, the same machinery behind `juliac --trim`), which walks every reachable \
-             invoke in one consistent inference world: the only discovery and module-codegen path."
-        ),
-        api_entry(
-            "compile_with_base(functions::Vector; ...)",
-            "Like `compile_multi` but reuses a shared `Base`-overlay state across the batch. Suitable when compiling many \
-             unrelated functions in the same process and the per-call `Base` walk dominates."
-        ),
-        api_entry(
-            "optimize(bytes::Vector{UInt8}; level=:size, validate::Bool) -> Vector{UInt8}",
-            "Run Binaryen `wasm-opt` on a previously-compiled module. Same effect as passing `optimize=true` to `compile`."
-        ),
-
-        # ── Types ──
-        H2(:id => "types", :class => "text-xl font-semibold text-warm-800 dark:text-warm-200", "Types"),
-        api_entry(
-            "JSValue",
-            "Primitive type that maps to WASM `externref`. Use it in function signatures to accept opaque JavaScript \
-             handles (DOM elements, JS objects, function references). See the JS Interop section of the Manual."
-        ),
-        api_entry(
-            "WasmGlobal{T, IDX}",
-            "Type-safe handle for a WASM global variable at compile-time index `IDX`. Phantom-parameter — `WasmGlobal` \
-             arguments do not become WASM function parameters; the compiler emits `global.get` / `global.set` instead. \
-             Multiple functions in the same `compile_multi` call share globals."
-        ),
-        api_entry(
-            "WasmModule",
-            "Mutable container for hand-built modules: types, functions, imports, exports, tables, memories, data \
-             segments. Most users go through `compile` / `compile_multi`; reach for `WasmModule` when you need \
-             host-import wiring or custom memory/table layouts."
-        ),
-
-        # ── Module Building ──
-        H2(:id => "module-building", :class => "text-xl font-semibold text-warm-800 dark:text-warm-200", "Module Building"),
-        api_entry(
-            "add_import!(mod, module_name, field_name, params, results)",
-            "Declare a function the host (JavaScript) must provide. Pure-numeric variants accept `Vector{NumType}`; \
-             signatures that include `ExternRef` require `WasmValType[…]` to hit the reference-type overload."
-        ),
-        api_entry(
-            "add_function!(mod, ...) / add_export!(mod, ...)",
-            "Append a function to the module and (optionally) export it under a chosen name. The high-level `compile` / \
-             `compile_multi` paths call these for you."
-        ),
-        api_entry(
-            "add_global!(mod, ...) / add_global_export!(mod, ...)",
-            "Manually add WASM globals — the explicit form behind `WasmGlobal{T, IDX}`. Use when you need named globals \
-             or non-default initializers."
-        ),
-        api_entry(
-            "add_table!(mod, reftype::RefType, min, max=nothing)",
-            "Add a function-reference or externref table — required for `call_indirect` (multiple-dispatch dynamic \
-             dispatch). `reftype` is `FuncRef` or `ExternRef`."
-        ),
-        api_entry(
-            "add_memory!(mod, pages) / add_data_segment!(mod, offset, bytes)",
-            "Linear-memory escape hatch. Prefer WasmGC structs/arrays over linear memory for new code."
-        ),
-
-        # ── Source Maps ──
-        H2(:id => "source-maps", :class => "text-xl font-semibold text-warm-800 dark:text-warm-200", "Source Maps"),
-        api_entry(
-            "compile_with_sourcemap(f, arg_types; ...) / compile_multi_with_sourcemap(functions; ...)",
-            "Compile and emit a source-map alongside the WASM bytes so browser DevTools can step through the original \
-             Julia line numbers when an exception throws inside a compiled function."
-        ),
-
-        # ── Low-Level / Advanced ──
-        H2(:id => "low-level", :class => "text-xl font-semibold text-warm-800 dark:text-warm-200", "Low-Level / Advanced"),
-        api_entry(
-            "to_bytes(mod::WasmModule) -> Vector{UInt8}",
-            "Serialize a manually-built `WasmModule` to WASM binary."
-        ),
-        api_entry(
-            "TypeRegistry / FunctionRegistry",
-            "Mutable registries the compiler walks while lowering IR — types it has seen, functions it has emitted. \
-             Exposed for advanced consumers that need to inspect or pre-seed compilation state."
-        ),
-        P(:class => "text-sm text-warm-500 dark:text-warm-400 pt-4",
-            "For codegen primitives (",
-            Code(:class => code_inline, "wasm_create_*"), ", ", Code(:class => code_inline, "wasm_set_*"),
-            ", IR helpers, etc.) see the source — these are stable between Therapy.jl and WasmTarget.jl but not part of \
-             the casual user surface.")
-    ))
 end
