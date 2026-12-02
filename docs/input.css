@@ -260,17 +260,16 @@
   }
 
   /* Strict neutral monochrome metadata tag (used sparingly in tables only) */
-  /* Quiet editorial callout (single surface + 3px accent rail) */
+  /* Understated editorial surface note (uniform 1px hairline, no colored left stripe) */
   .wt-callout {
-    border-radius: var(--stage-radius);
+    border-radius: 10px;
     background: var(--surface);
     border: 1px solid var(--stage-border);
-    border-left: 3px solid var(--accent);
     padding: 1rem 1.25rem;
-    box-shadow: var(--shadow);
+    box-shadow: none;
   }
 
-  /* Restrained status tags (zero rainbow badge soup) */
+  /* Restrained editorial status tags (high-contrast, zero rainbow soup) */
   .wt-status {
     display: inline-flex;
     align-items: center;
@@ -288,12 +287,42 @@
   .wt-status-ok {
     color: var(--accent);
     background: var(--accent-soft);
-    border-color: var(--accent-border);
+    border-color: var(--accent-edge);
+  }
+  .wt-status-concrete {
+    color: #1e4d7b;
+    background: #eef4fb;
+    border-color: rgba(30, 77, 123, 0.24);
+  }
+  .dark .wt-status-concrete {
+    color: #93c5fd;
+    background: rgba(147, 197, 253, 0.10);
+    border-color: rgba(147, 197, 253, 0.28);
+  }
+  .wt-status-wip {
+    color: #854d0e;
+    background: #fefce8;
+    border-color: #ead99a;
+  }
+  .dark .wt-status-wip {
+    color: #f3c969;
+    background: rgba(243, 201, 105, 0.09);
+    border-color: rgba(243, 201, 105, 0.28);
+  }
+  .wt-status-out {
+    color: var(--text-3);
+    background: var(--surface-2);
+    border: 1px dashed var(--hairline-strong);
+  }
+  .dark .wt-status-out {
+    color: var(--text-3);
+    background: rgba(148, 163, 184, 0.07);
+    border: 1px dashed rgba(148, 163, 184, 0.28);
   }
   .wt-status-queued {
     color: var(--text-3);
     background: transparent;
-    border: 1px dashed var(--hairline);
+    border: 1px solid var(--hairline);
   }
 
   .wt-badge {

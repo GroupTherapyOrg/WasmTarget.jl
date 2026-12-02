@@ -6,7 +6,9 @@
     p(args...) = P(:class => "wt-body text-[15.5px]", args...)
     c(s) = Code(:class => "wt-code", s)
     ok(label = "Verified") = Span(:class => "wt-status wt-status-ok", label)
-    tag(label) = Span(:class => "wt-status", label)
+    concrete(label = "Concrete types") = Span(:class => "wt-status wt-status-concrete", label)
+    wip(label = "In progress") = Span(:class => "wt-status wt-status-wip", label)
+    outside(label = "Outside subset") = Span(:class => "wt-status wt-status-out", label)
     queued(label = "Queued") = Span(:class => "wt-status wt-status-queued", label)
 
     sections = [
@@ -86,12 +88,12 @@
                             ),
                             Tr(
                                 Td("Matrix literals"),
-                                Td(tag("In progress")),
+                                Td(wip()),
                                 Td("Flat ", c("Matrix"), " construction and indexing work today; idiomatic ", c("[a b; c d]"), " literal syntax is unlocking in v0.7.0."),
                             ),
                             Tr(
                                 Td("Dynamic reflection & eval"),
-                                Td(tag("Outside subset")),
+                                Td(outside()),
                                 Td(c("eval"), ", ", c("Core.invokelatest"), ", dynamic ", c("Any"), " dispatch, non-", c("const"), " globals, and runtime ", c("methods(f)"), " queries are intentionally outside the static compilation model."),
                             ),
                         ),
@@ -137,22 +139,22 @@
                             ),
                             Tr(
                                 Td(c("LinearAlgebra")),
-                                Td(tag("In progress")),
+                                Td(wip()),
                                 Td("Pure-Julia overlays for ", c("dot"), ", ", c("norm"), ", ", c("A * B"), ", ", c("lu"), ", ", c("qr"), ", ", c("cholesky"), ", ", c("det"), ", ", c("eigvals"), ", and ", c("svd"), " (replacing native BLAS/LAPACK calls) are landing in v0.7.0."),
                             ),
                             Tr(
                                 Td(c("Statistics")),
-                                Td(tag("In progress")),
+                                Td(wip()),
                                 Td(c("mean"), ", ", c("std"), ", ", c("var"), ", ", c("median"), ", ", c("quantile"), ", and ", c("cor"), " unlock in v0.7.0 once mapreduce and error-formatting overlays land."),
                             ),
                             Tr(
                                 Td(c("Printf")),
-                                Td(tag("In progress")),
+                                Td(wip()),
                                 Td(c("@sprintf"), " unlocks in v0.7.0 via the same mapreduce specialization fix."),
                             ),
                             Tr(
                                 Td(c("SparseArrays")),
-                                Td(tag("In progress")),
+                                Td(wip()),
                                 Td(c("SparseMatrixCSC * x"), " unlocks in v0.7.0; sparse direct ", c("\\"), " needs a pure-Julia factorization in place of SuiteSparse C libraries."),
                             ),
                         ),
@@ -188,7 +190,7 @@
                             ),
                             Tr(
                                 Td(c("NonlinearSolve")),
-                                Td(tag("Concrete types")),
+                                Td(concrete()),
                                 Td(c("NonlinearProblem{false}"), " with ", c("SimpleNewtonRaphson()"), " passes today (~2.1 KB optimized). Full ", c("NewtonRaphson()"), " unlocks in v0.7.0."),
                             ),
                             Tr(
@@ -203,7 +205,7 @@
                             ),
                             Tr(
                                 Td(c("OrdinaryDiffEq")),
-                                Td(tag("In progress")),
+                                Td(wip()),
                                 Td("Requires explicit ", c("ODEProblem{false}"), " to avoid runtime ", c("methods(f)"), " checks; remaining ", c("Tsit5"), " / ", c("Rosenbrock23"), " work removes dynamic callback and logging containers."),
                             ),
                         ),
@@ -255,27 +257,27 @@ wasm = WasmTarget.compile(solve_system, Tuple{Float64}; optimize = true)""";
                         Tbody(
                             Tr(
                                 Td(c("Optim.jl")),
-                                Td(tag("In progress")),
+                                Td(wip()),
                                 Td("Pure Julia mathematically; blocked mainly by ", c("stdout"), " trace printing, logging macros, and abstract objective wrappers. Concrete-typed overlays are planned."),
                             ),
                             Tr(
                                 Td(c("Clarabel.jl")),
-                                Td(tag("In progress")),
+                                Td(wip()),
                                 Td("Pure-Julia conic solver, but its top-level solver struct holds abstract solution and cone arrays. Needs concrete LP/QP kernel specialization for static compilation."),
                             ),
                             Tr(
                                 Td(c("Tulip.jl")),
-                                Td(tag("In progress")),
+                                Td(wip()),
                                 Td("Pure-Julia LP solver; currently hits ", c("stdout"), " formatting and abstract solver-factory fields inside ", c("optimize!"), "."),
                             ),
                             Tr(
                                 Td(c("JuMP.jl"), " / ", c("MOI")),
-                                Td(tag("Outside subset")),
+                                Td(outside()),
                                 Td(c("JuMP.Model"), " stores an abstract optimizer and dispatches ", c("MOI.get"), " / ", c("MOI.set"), " dynamically. Lower the model to concrete problem matrices in Julia, then compile the numerical solver kernel to WasmGC."),
                             ),
                             Tr(
                                 Td(c("HiGHS.jl")),
-                                Td(tag("Outside subset")),
+                                Td(outside()),
                                 Td("Wraps a compiled C++ shared library via ", c("ccall"), " rather than pure Julia source, so it cannot be compiled by WasmTarget.jl directly."),
                             ),
                         ),
