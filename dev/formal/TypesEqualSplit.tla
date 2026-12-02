@@ -24,6 +24,11 @@
 (* jl_type_equality_is_identity), else the statement rejects, located.     *)
 (* At run time the entries are tested in order, the first matching         *)
 (* answering; past the last the lookup traps.                              *)
+(* SINCE 94661e28: where the premise fails, the split no longer            *)
+(* rejects: types_equal_cache answers nothing and the run-time port        *)
+(* answers (TypesEqualRuntime.tla, Covered and HandsOver). Rejected        *)
+(* below names that hand-over; Total and Agrees stay the cache's claims    *)
+(* where it is built.                                                      *)
 (*                                                                         *)
 (* THE CLAIMS. Where the statement compiles, for every pair of values the  *)
 (* operands can hold, under every order of the left values or keys:        *)
@@ -57,6 +62,7 @@ Pairs == Left \X RightVals
 \* types_equal_is_identity: every value equal to a is a itself
 Identity(a) == \A y \in Vals : EqB(a, y) <=> a = y
 \* the statement rejects at compile time, located, where a wide entry lacks its premise
+\* (since 94661e28 that case is no rejection: the split answers nothing, the run-time port answers, TypesEqualRuntime.tla)
 Rejected == Wide /\ ~NoPremise /\ \E a \in Left : ~Identity(a)
 
 Perms(S) == {s \in [1..Cardinality(S) -> S] : \A i, j \in 1..Cardinality(S) : i # j => s[i] # s[j]}
