@@ -27,7 +27,7 @@ Which reference of a field a `FieldReference` names, kernel/lib/ast.dart's Field
 getter (`getterReference`), its implicit setter (`setterReference`), or a static field's initializer
 (`staticFieldInitializer`).
 """
-@quarantine unpinned "Kernel names a field's getter, setter and initializer as three References of the field; an @enum closes the set of kinds" Base.var"@enum" @enum FieldReferenceKind FieldReferenceKind_getter FieldReferenceKind_setter FieldReferenceKind_initializer
+@quarantine unpinned "Kernel names a field's getter, setter and initializer as three References of the field; an @enum closes the set of kinds (precedent(dart: enum, as Kernel's Field holds its getterReference, setterReference and fieldReference))" Base.var"@enum" @enum FieldReferenceKind FieldReferenceKind_getter FieldReferenceKind_setter FieldReferenceKind_initializer
 
 """
     FieldReference(field, kind)

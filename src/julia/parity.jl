@@ -337,10 +337,44 @@ let defs = quote
         return any(a -> _references(mod, a, v), ex.args)
     end
 
+    # ---- a closed sum's precedent is an argument of its record (dev/CHARTER.md C0, MAP K0.3, L202) ----
+    # A closed sum (`@closed`) or an `@enum` exists only under a mark whose record names its precedent,
+    # `precedent(<ecosystem>: <mechanism>)`: a @parity definition's is its anchor, the dart definition it
+    # copies (an argument the macro requires); a @quarantine definition's its pin, the pinned source of an
+    # ecosystem it ports, or else a precedent(...) its necessity writes. @quarantine refuses at the
+    # sum's line where the record names none, and check_precedents refuses at load a sum or enum written
+    # with no mark (a raw Base.@enum), found by reflection over WasmTarget's modules.
+    # precedent(rust: clippy's undocumented_unsafe_blocks, each unsafe block refused without its SAFETY
+    # comment). Julia differs: no keyword marks a sum, so the record its mark builds carries the precedent.
+    @quarantine pin"precedent(dart: pkg/dap_adapters/lib/src/utils.dart:73 _stackFrameLocationPattern)" "a precedent read from a citation's text by one regex, as dart's debug adapter reads a location from a line of output with one; Julia differs: the form is WasmTarget's precedent(<ecosystem>: <mechanism>), the ecosystem a lower-case word" Base.var"@r_str" const PRECEDENT_RX = r"precedent\(([a-z][a-z0-9+_-]*): ([^()]+)\)"
+
+    # the precedent a citation names: its own precedent(...) form, or the ecosystem whose pinned checkout
+    # its path lies under (dart's sdk for dart2wasm/, wasm_builder/, pkg/ and sdk/; julia/; llvm-project for
+    # llvm/ and compiler-rt/; utf8proc/), or nothing for a citation of no pinned ecosystem
+    @quarantine pin"precedent(dart: pkg/dap_adapters/lib/src/utils.dart:73 _stackFrameLocationPattern)" "a citation's ecosystem read from its text, as dart's debug adapter reads a location's file from a line of output; Julia differs: the ecosystem is the root of the citation's path, each root one pinned checkout's" Base.startswith function _cited_precedent(cite::AbstractString)::Union{String,Nothing}
+        local m = match(PRECEDENT_RX, cite)
+        m === nothing || return String(m.match)
+        for (root, eco) in (("dart2wasm/", "dart"), ("wasm_builder/", "dart"), ("pkg/", "dart"), ("sdk/", "dart"),
+                            ("julia/", "julia"), ("llvm/", "llvm"), ("compiler-rt/", "llvm"), ("utf8proc/", "utf8proc"))
+            startswith(cite, root) && return "precedent($eco: $cite)"
+        end
+        return nothing
+    end
+
+    # a definition's precedent, read from its record: a @parity definition's anchor; a @quarantine
+    # definition's pin, or else a precedent(...) its necessity writes; nothing when the record names none
+    @quarantine pin"julia/base/docs/Docs.jl:538 finddoc" "a parity definition's precedent found in its record, as Julia's finddoc finds a definition's docstring record; Julia differs: the precedent is the dart anchor the record holds, a String" Core.String precedent_of(e::ParityEntry)::Union{String,Nothing} = _cited_precedent(e.anchor)
+    @quarantine pin"julia/base/docs/Docs.jl:538 finddoc" "a quarantined definition's precedent found in its record, as Julia's finddoc finds a definition's docstring record; Julia differs: the precedent is the pinned source the record holds, or a precedent its necessity writes" Base.match function precedent_of(e::QuarantineEntry)::Union{String,Nothing}
+        local p = e.pin in ("", "unpinned") ? nothing : _cited_precedent(e.pin)
+        p === nothing || return p
+        local m = match(PRECEDENT_RX, e.necessity)
+        return m === nothing ? nothing : String(m.match)
+    end
+
     # the QuarantineEntry of one definition, or a refusal at its line: its pin a `pin"<citation>"` literal,
     # `unpinned` or none (the old form, `pin` nothing), the necessity stated, the API a qualified name that
     # resolves and that the definition references, the file in src/julia or src/patch (a file under src/
-    # elsewhere carries @parity)
+    # elsewhere carries @parity), and a closed sum's or an @enum's precedent named (K0.3)
     @quarantine pin"precedent(julia: base/docs/Docs.jl:233 doc!)" "a definition's record is built where it is written and registered for its binding, as Julia builds and registers a docstring's record (precedent(julia: base/docs/Docs.jl:233 doc!)); Julia differs: the record is refused at the definition's line unless its pin, necessity and API are well formed" Base.Meta.isexpr function _quarantine_entry(mod::Module, source::LineNumberNode, pin, necessity, api, def)::QuarantineEntry
         refuse(why) = throw(ConstructionViolation("@quarantine", "$(_at(source)): $why"))
         local pintext = pin === nothing ? "" : pin === :unpinned ? "unpinned" :
@@ -360,8 +394,13 @@ let defs = quote
         (_inside(file, SRC) || _within(mod, @__MODULE__)) && !_inside(file, julia) && !_inside(file, joinpath(SRC, "patch")) &&
             refuse("a definition outside src/julia and src/patch carries @parity, the dart definition it copies")
         local names, _ = _defines(def, source)
-        return QuarantineEntry(mod, necessity, string(api), names, Symbol(file), source.line, _last_line(def, source),
-                               _identity(mod, def, source), pintext, UInt(0):UInt(0), Int32(0), Method[])
+        local e = QuarantineEntry(mod, necessity, string(api), names, Symbol(file), source.line, _last_line(def, source),
+                                  _identity(mod, def, source), pintext, UInt(0):UInt(0), Int32(0), Method[])
+        # WasmTarget's own sums, the scope check_precedents reflects over (a file under src/ or a module of the package)
+        (_inside(file, SRC) || _within(mod, @__MODULE__)) &&
+            Meta.isexpr(def, :macrocall) && def.args[1] in (Symbol("@closed"), Symbol("@enum")) && precedent_of(e) === nothing &&
+            refuse("the $(def.args[1] === Symbol("@enum") ? "@enum" : "closed sum") names no precedent: its pin cites no pinned ecosystem's source and its necessity writes no precedent(<ecosystem>: <mechanism>)")
+        return e
     end
 
     # a checked definition's expansion: the evaluation bracketed by its worlds, then the entry; a
@@ -2456,6 +2495,62 @@ compares the two lists.
 end
 @quarantine pin"pkg/analyzer/lib/src/dart/analysis/library_analyzer.dart:400 LibraryAnalyzer._computeLints" "the quarantine's assertion, run when the package loads, as dart's analyzer runs each registered lint rule and collects its diagnostics (pkg/analyzer/lib/src/dart/analysis/library_analyzer.dart:400 LibraryAnalyzer._computeLints); Julia differs: one method of construction_check per check, dispatched on its Val tag when the package loads, runs it over WasmTarget's records and whatever pinned checkout or Julia form that check reads, and the load stops at the first check that fails, its ConstructionViolation listing that check's faults, where dart loops over the enabled rules on each file's AST and its reporter collects every rule's diagnostics and goes on" Base.Val construction_check(::Val{:quarantine})::Int =
     check_quarantine(@__MODULE__, SRC) + check_package_declared(WasmInterpreterPackage, @__MODULE__)
+
+# ---- every closed sum, enum and construction names its precedent (dev/CHARTER.md C0, MAP K0.3, L202) ---
+"""
+    check_precedents(mod, registry, sums, checks) -> Int
+
+The precedent's construction (K0.3): every closed sum of `sums` (`CLOSED_SUMS`) and every `@enum` type
+`mod` or a module under it defines, found by reflection over their bindings, is named by an entry of
+`registry` whose `precedent_of` is a `precedent(<ecosystem>: <mechanism>)`; and so is every method of
+`checks`, a construction's load-time assertion (`construction_check`), and the definition its tag
+names where the tag is a binding. A raw `Base.@enum` or a `@closed` sum with no mark has no entry and
+refuses the load; a marked one with no precedent was already refused at its line by @quarantine.
+Throws a `ConstructionViolation` listing every fault.
+
+precedent(rust: clippy's undocumented_unsafe_blocks, an unsafe block refused without its SAFETY
+comment). Julia's differs: no keyword marks a sum, so the record its mark builds carries the precedent
+and the load reflects over the modules for a sum or enum written without one.
+"""
+@quarantine pin"julia/base/runtime_internals.jl:119 unsorted_names" "every closed sum, enum and construction of WasmTarget found by reflection over its modules' bindings and construction_check's methods, as Julia's names lists a module's bindings; Julia differs: each found is matched to the registry entry naming it, whose record must name its precedent" Base.names function check_precedents(mod::Module, registry::AbstractVector = REGISTRY,
+                                                                         sums::AbstractVector = CLOSED_SUMS,
+                                                                         checks = methods(construction_check))::Int
+    local out = String[]
+    local need(m::Module, n::Symbol, what::String) = begin
+        local i = findfirst(e -> e.mod === m && n in e.names, registry)
+        if i === nothing
+            push!(out, "$m.$n, $what, is written without @parity or @quarantine, so its record names no precedent")
+        elseif precedent_of(registry[i]) === nothing
+            push!(out, "$(registry[i].file):$(registry[i].first) $m.$n, $what, names no precedent(<ecosystem>: <mechanism>)")
+        end
+    end
+    for (m, n) in sums
+        _within(m, mod) && need(m, n, "a closed sum")
+    end
+    for m in _modules(mod), n in names(m; all = true)
+        isdefined(m, n) || continue
+        local b = getglobal(m, n)
+        b isa DataType && b <: Enum && parentmodule(b) === m && nameof(b) === n && need(m, n, "an @enum")
+    end
+    for c in checks
+        _within(c.module, mod) || continue
+        local i = findfirst(e -> c in e.methods, registry)
+        local tag = Base.unwrap_unionall(c.sig).parameters[end]
+        local name = tag isa DataType && tag <: Val && tag.parameters[1] isa Symbol ? tag.parameters[1] : nothing
+        if i === nothing
+            push!(out, "construction_check at $(c.file):$(c.line) is made by no marked definition")
+        elseif precedent_of(registry[i]) === nothing
+            push!(out, "$(registry[i].file):$(registry[i].first) construction_check(::Val{:$name}) names no precedent(<ecosystem>: <mechanism>)")
+        end
+        name === nothing && continue
+        isdefined(c.module, name) || continue
+        local home = Base.binding_module(c.module, name)
+        _within(home, mod) && need(home, name, "the definition construction_check(::Val{:$name}) asserts")
+    end
+    isempty(out) || throw(ConstructionViolation("precedent", join(out, "; ")))
+    return 0
+end
+@quarantine pin"pkg/analyzer/lib/src/dart/analysis/library_analyzer.dart:400 LibraryAnalyzer._computeLints" "the precedents' assertion, run when the package loads, as dart's analyzer runs each registered lint rule and collects its diagnostics; Julia differs: one method of construction_check per check, dispatched on its Val tag when the package loads, and the load stops at the first check that fails" Base.Val construction_check(::Val{:precedent})::Int = check_precedents(@__MODULE__)
 
 # ---- typed signatures and fields (L214, L215) -----------------------------------------------------
 # A ported dart definition is typed as dart types it: every parameter of its methods declared, no

@@ -64,3 +64,79 @@ end
         @test W._dart_nullable(sdk, anchor, :one_line) === nothing
     end
 end
+
+# K0.3 (C0, L202's construction): a closed sum's, an enum's and a construction's precedent is named by the
+# record its mark builds (precedent_of), refused at the line of a @quarantine sum without one, and checked at
+# load by reflection (check_precedents), so a raw Base.@enum or a sum with no mark cannot load
+module PrecedentPlant
+struct KindA end
+struct KindB end
+@enum Color red green
+struct Thing end
+check(::Val{:Thing}) = 0
+check(::Val{:closed}) = 0
+end
+
+@testset "every closed sum, enum and construction names its precedent (K0.3)" begin
+    @test W.construction_check(Val(:precedent)) == 0
+    @test W._cited_precedent("precedent(rust: enum)") == "precedent(rust: enum)"
+    @test W._cited_precedent("julia/base/docs/Docs.jl:161 DocStr") == "precedent(julia: julia/base/docs/Docs.jl:161 DocStr)"
+    @test W._cited_precedent("pkg/kernel/lib/canonical_name.dart:429 Reference") == "precedent(dart: pkg/kernel/lib/canonical_name.dart:429 Reference)"
+    @test W._cited_precedent("WasmTarget's own table") === nothing
+    # the package's own sums: a @parity sum's precedent is its anchor, a @quarantine sum's its pin
+    local own(n) = first(e for e in W.REGISTRY if n in e.names)
+    @test W.precedent_of(own(:CompilationResult)) == "precedent(dart: dart2wasm/lib/compile.dart:55 CompilationResult)"
+    @test startswith(something(W.precedent_of(own(:RegistryEntry)), ""), "precedent(julia: ")
+
+    local P = PrecedentPlant
+    local q(names, pin, necessity; methods = Method[]) =
+        W.QuarantineEntry(P, necessity, "Core.Union", names, :plant, 1, 1, "plant", pin, UInt(0):UInt(0), Int32(0), methods)
+    local refusal(f) = try; f(); nothing; catch e; e isa W.ConstructionViolation ? e.what : rethrow(); end
+    local none = Method[]
+    local sums = Tuple{Module,Symbol}[(P, :Sum)]
+    # a raw @enum and a sum with no record: each refused by name
+    local r = refusal(() -> W.check_precedents(P, W.RegistryEntry[], Tuple{Module,Symbol}[], none))
+    @test r !== nothing && occursin("Color, an @enum, is written without @parity or @quarantine", r)
+    r = refusal(() -> W.check_precedents(P, W.RegistryEntry[q([:Color], "julia/base/Enums.jl:144 enum", "x")], sums, none))
+    @test r !== nothing && occursin("Sum, a closed sum, is written without", r) && !occursin("Color", r)
+    # a record naming no precedent: declared unpinned and its necessity writing none
+    r = refusal(() -> W.check_precedents(P, W.RegistryEntry[q([:Color], "unpinned", "no precedent here")], Tuple{Module,Symbol}[], none))
+    @test r !== nothing && occursin("Color, an @enum, names no precedent", r)
+    # an unpinned record whose necessity writes one, and a pinned one, each pass
+    @test W.check_precedents(P, W.RegistryEntry[q([:Color], "unpinned", "as dart's enum (precedent(dart: enum))")], Tuple{Module,Symbol}[], none) == 0
+    @test W.check_precedents(P, W.RegistryEntry[q([:Color], "julia/base/Enums.jl:144 enum", "x"), q([:Sum], "", "precedent(rust: enum)")], sums, none) == 0
+    # a construction's assertion made by no marked definition, then one naming none, then its tag's definition unmarked
+    local checks = collect(methods(P.check))
+    local thing = only(m for m in checks if Base.unwrap_unionall(m.sig).parameters[end] === Val{:Thing})
+    local closed = only(m for m in checks if m !== thing)
+    local color = q([:Color], "julia/base/Enums.jl:144 enum", "x")
+    r = refusal(() -> W.check_precedents(P, W.RegistryEntry[color], Tuple{Module,Symbol}[], [thing]))
+    @test r !== nothing && occursin("is made by no marked definition", r)
+    r = refusal(() -> W.check_precedents(P, W.RegistryEntry[color, q([:check], "unpinned", "x"; methods = [thing])], Tuple{Module,Symbol}[], [thing]))
+    @test r !== nothing && occursin("construction_check(::Val{:Thing}) names no precedent", r) &&
+        occursin("Thing, the definition construction_check(::Val{:Thing}) asserts, is written without", r)
+    @test W.check_precedents(P, W.RegistryEntry[color, q([:check], "pkg/x.dart:1 y", "x"; methods = [thing, closed]),
+                                                q([:Thing], "", "precedent(rust: newtype)")], Tuple{Module,Symbol}[], [thing, closed]) == 0
+end
+
+# a @quarantine sum or enum whose record names no precedent is refused at its own line (K0.3)
+module PrecedentLine
+using WasmTarget: @quarantine, @closed
+struct KindA end
+struct KindB end
+end
+@testset "a @quarantine closed sum or enum without its precedent refuses at its line (K0.3)" begin
+    # written as a file of src/julia would be, the scope the refusal guards (a plant elsewhere is no WasmTarget definition)
+    local at = LineNumberNode(1, Symbol(joinpath(W.SRC, "julia", "precedent_plant.jl")))
+    local refusal(def, api) = try
+        Core.eval(PrecedentLine, Expr(:macrocall, Symbol("@quarantine"), at, :unpinned, "its reason no precedent", api, def)); nothing
+    catch e
+        local x = e isa LoadError ? e.error : e
+        x isa W.ConstructionViolation ? x.what : rethrow()
+    end
+    local r = refusal(:(@closed const Sum = Union{KindA, KindB}), :(Core.Union))
+    @test r !== nothing && occursin("precedent_plant.jl:1", r) && occursin("the closed sum names no precedent", r)
+    r = refusal(:(@enum Color red green), :(Base.var"@enum"))
+    @test r !== nothing && occursin("the @enum names no precedent", r)
+    @test !isdefined(PrecedentLine, :Sum) && !isdefined(PrecedentLine, :Color)
+end
