@@ -1,7 +1,11 @@
 #!/usr/bin/env bash
-# The whole dart corpus, compiled on the march branch's head beside the landings, never in their path.
-# A landing compiles none of it (dev/check.sh, WT_LANDING_CORE); every case runs here, once per new head, so a
-# landing's cost stays fixed while the corpus deepens.
+# The whole dart corpus and the whole smoke ladder, compiled on the march branch's head beside the landings, never in
+# their path. A landing compiles none of the dart corpus (dev/check.sh, WT_LANDING_CORE) and a sample of the ladder
+# (dev/check.sh's ladder stage); every case runs here, once per new head, so a landing's cost stays fixed while the
+# corpus deepens. Two phases: the dart groups (test/src/dart_tests.jl), then every smoke group (test/smoke.jl, its
+# groups dealt into SMOKE_SHARDS parts by test/smoke_times.tsv), its cases' table checked against the ladder's memory
+# (`test/ladder.jl verify` over the head's test/ladder.tsv: every case PASS there passed at this head, or the run is red
+# naming each; audit 84's A84E2: this script ran the dart groups alone, so a lost pass waited for the next full run).
 #
 #   bash dev/corpus.sh          loop: each new head of origin/wt2, once; idle a minute between looks
 #   bash dev/corpus.sh --once   the current head, once
@@ -20,6 +24,9 @@ scratch="$common/wt-corpus"   # kept between runs: its private depot stays warm
 tsv="$common/wt-corpus.tsv"; out="$common/wt-corpus.out"
 # each case's verdict as a run reaches it (test/src/dart_tests.jl's WT_DART_CASES): <head> <case> <verdict> <CPU-s> <why>
 cases="$common/wt-corpus-cases.tsv"
+# the head's smoke cases' table (test/smoke.jl's WT_SMOKE_CASES, every part's), the input `test/ladder.jl record` refreshes
+# the ladder's memory from
+smoke_cases="$common/wt-smoke-cases.tsv"
 costs="$common/wt-dart-costs.tsv"   # each dart group's seconds in the last green run: the shards' split
 # a hard limit no run may outlive (2026-10-28: hangs are never allowed): a literal, naming the case. It is judged by each
 # shard's CPU seconds, its finished attempts' and its live processes', never the wall clock, which at background QoS
@@ -28,6 +35,11 @@ costs="$common/wt-dart-costs.tsv"   # each dart group's seconds in the last gree
 # measured, so at that share the CPU limit fires first
 WT_CORPUS_LIMIT=1200
 WT_CORPUS_WALL=6000
+# the smoke phase's own limit, per part: intent, every group in SMOKE_SHARDS parts with room for a slow head; band, the
+# parts' recorded seconds (test/smoke_times.tsv, CI's runners: about 4550 s in all, so about 1140 s a part of four) at up
+# to twice that at background QoS; past it the run is hung, naming the case each part was at
+WT_SMOKE_LIMIT=2400
+WT_SMOKE_WALL=12000
 lock="$common/wt-corpus.lock"
 if ! mkdir "$lock" 2>/dev/null; then
   holder=$(cat "$lock/pid" 2>/dev/null || true)
@@ -76,36 +88,63 @@ run_head() {
       local done; done=$(cat "$scratch/.wtd/shard.$1/cpu" 2>/dev/null || echo 0)
       echo $(( $(perl "$cpu_pl" $(treepids "$2")) + done ))
     }
-    s0=$(date +%s)
-    alive() { for p in $jpids; do kill -0 $p 2>/dev/null && return 0; done; return 1; }
-    while alive; do
-      k=0; over=""
-      for p in $jpids; do
-        k=$((k + 1)); shard_cpu "$k" "$p" > "$scratch/.wtd/shard.$k.cpu"
-        [ "$(cat "$scratch/.wtd/shard.$k.cpu")" -gt "$WT_CORPUS_LIMIT" ] && over="shard $k past ${WT_CORPUS_LIMIT} CPU-s"
+    # watch <CPU-s limit> <wall limit> <what>: the phase's shards (jpids) until each ends, or past a limit every shard's
+    # tree killed and the run hung (124), naming where each shard was
+    watch() {
+      local lim=$1 wlim=$2 what=$3 s0 k over tree
+      s0=$(date +%s)
+      alive() { for p in $jpids; do kill -0 $p 2>/dev/null && return 0; done; return 1; }
+      while alive; do
+        k=0; over=""
+        for p in $jpids; do
+          k=$((k + 1)); shard_cpu "$k" "$p" > "$scratch/.wtd/shard.$k.cpu"
+          [ "$(cat "$scratch/.wtd/shard.$k.cpu")" -gt "$lim" ] && over="$what shard $k past ${lim} CPU-s"
+        done
+        [ $(( $(date +%s) - s0 )) -gt "$wlim" ] && over="$what past the ${wlim}-s wall backstop"
+        if [ -n "$over" ]; then
+          cat "$out".[0-9]* > "$out"
+          echo "corpus: past the hard limit ($over) at: $(cat "$WT_PROGRESS".[0-9]* 2>/dev/null | tr '\n' ' ')" >> "$out"
+          # a julia deep in a compile may outlive SIGTERM: three hung runs left their shards running with no
+          # parent, holding swap for half an hour (march-corrector, 10:55); a shard still alive 10 s later is killed
+          echo "corpus: each shard's CPU-s at the hard limit, at $(( $(date +%s) - s0 ))s wall: $(cat "$scratch"/.wtd/shard.[0-9]*.cpu | tr '\n' ' ')" >> "$out"
+          tree=$(for p in $jpids; do treepids "$p"; done)
+          kill $tree 2>/dev/null; sleep 10; kill -9 $tree 2>/dev/null; return 124
+        fi
+        sleep 5
       done
-      [ $(( $(date +%s) - s0 )) -gt "$WT_CORPUS_WALL" ] && over="past the ${WT_CORPUS_WALL}-s wall backstop"
-      if [ -n "$over" ]; then
-        cat "$out".[0-9]* > "$out"
-        echo "corpus: past the hard limit ($over) at: $(cat "$WT_PROGRESS".[0-9]* | tr '\n' ' ')" >> "$out"
-        # a julia deep in a compile may outlive SIGTERM: three hung runs left their shards running with no
-        # parent, holding swap for half an hour (march-corrector, 10:55); a shard still alive 10 s later is killed
-        echo "corpus: each shard's CPU-s at the hard limit, at $(( $(date +%s) - s0 ))s wall: $(cat "$scratch"/.wtd/shard.[0-9]*.cpu | tr '\n' ' ')" >> "$out"
-        tree=$(for p in $jpids; do treepids "$p"; done)
-        kill $tree 2>/dev/null; sleep 10; kill -9 $tree 2>/dev/null; exit 124
-      fi
-      sleep 5
-    done
+      return 0
+    }
+    watch "$WT_CORPUS_LIMIT" "$WT_CORPUS_WALL" "the dart groups'" || exit 124
     rc=0; for p in $jpids; do wait $p || rc=1; done
     cat "$out".[0-9]* > "$out"
     # a green run's measured group costs replace the kept ones, group by group, for the next run's split
     [ $rc -eq 0 ] && cat "$scratch"/.wtd/dart_costs.* 2>/dev/null | awk -F'\t' 'NR == FNR { c[$1] = $2; next } { c[$1] = $2 } END { for (g in c) print g "\t" c[g] }' \
       "$( [ -f "$costs" ] && echo "$costs" || echo /dev/null )" - | sort > "$costs.new" && mv "$costs.new" "$costs"
+    # the smoke phase: every smoke group, in SMOKE_SHARDS parts (test/smoke.jl's WT_SMOKE_PART, dealt by
+    # test/smoke_times.tsv, so the parts together run every group once), each at background QoS under
+    # dev/corpus_shard.sh, its output beside the dart shards' (appended to wt-corpus.out); its cases' tables joined
+    SMOKE_SHARDS=4; jpids=""; cp "$out" "$out.dart"; rm -f "$scratch"/.wtd/shard.*.cpu "$scratch"/.wtd/smoke_cases.*
+    for k in $(seq 1 $SMOKE_SHARDS); do
+      : > "$WT_PROGRESS.$k"; rm -rf "$scratch/.wtd/shard.$k"
+      WT_SMOKE_PART="$((k - 1))/$SMOKE_SHARDS" WT_SMOKE_CASES="$scratch/.wtd/smoke_cases.$k" \
+        bash dev/corpus_shard.sh "$out.$k" "$scratch/.wtd/shard.$k" taskpolicy -b julia --project=. --startup-file=no test/smoke.jl & jpids="$jpids $!"
+    done
+    watch "$WT_SMOKE_LIMIT" "$WT_SMOKE_WALL" "the smoke groups'"; src=$?
+    { cat "$out.dart"; cat "$out".[0-9]*; } > "$out"; rm -f "$out.dart"
+    [ $src -eq 124 ] && exit 124
+    for p in $jpids; do wait $p; done   # a part's own exit (1 for any wrong or errored case) is read from its table below
+    # every part wrote its table, or the phase is red (D9: a part whose output is lost never passes unread)
+    for k in $(seq 1 $SMOKE_SHARDS); do
+      [ -s "$scratch/.wtd/smoke_cases.$k" ] || { echo "corpus: smoke part $k wrote no case table" >> "$out"; exit 1; }
+    done
+    cat "$scratch"/.wtd/smoke_cases.[0-9]* | sort > "$smoke_cases.new" && mv "$smoke_cases.new" "$smoke_cases"
+    # the ladder's memory at this head: every case PASS in test/ladder.tsv passed here, or this head is red naming each
+    julia --startup-file=no test/ladder.jl verify test/ladder.tsv "$smoke_cases" >> "$out" 2>&1 || rc=1
     exit $rc
   ); rc=$?
   t=$(( $(date +%s) - r0 ))
   case $rc in 0) result=green;; 124) result=hung;; *) result=red;; esac
-  first=$(grep -m1 -E 'Test Failed|Error During Test|hard limit|LoadError' "$out" | tr '\t' ' ' | cut -c1-200)
+  first=$(grep -m1 -E 'Test Failed|Error During Test|hard limit|LoadError|ladder: RED|wrote no case table' "$out" | tr '\t' ' ' | cut -c1-200)
   # each shard's CPU seconds beside the run's wall: a starved run (CPU far below wall, the machine swapping or
   # crowded) reads apart from a real per-case cost increase (march-corrector, 10:55)
   # each shard's CPU-s over all its attempts, as the limit read them at its last look (shard_cpu); /usr/bin/time's

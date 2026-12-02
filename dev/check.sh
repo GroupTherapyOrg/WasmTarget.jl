@@ -75,6 +75,15 @@ for c in $(git rev-list "$(git merge-base "$base" HEAD)..HEAD"); do
   git log -1 --format=%B "$c" | git interpret-trailers --parse | grep -qE '^Charter: C[0-9]+' ||
     { echo "check: $(git log -1 --format='%h %s' "$c" | cut -c1-80) has no Charter trailer git reads (the Charter line belongs in the last paragraph, beside Co-Authored-By; dev/CHARTER.md rule 3)"; exit 1; }
 done
+# the ladder's memory (dev/MARCH.md 1.Q): every smoke case PASS in the base's test/ladder.tsv (the march tip's last record)
+# is PASS in HEAD's, or this head is red naming each case; a case HEAD's record drops counts unless a commit of the range
+# names it by L227's `Removes-test:` line. Read from git, both records and the range's messages, before any package
+# loads (test/ladder.jl needs Base alone). A base with no record has no memory yet; a record that does not read is red
+git show "$base:test/ladder.tsv" > .wtd/ladder.base 2>/dev/null || : > .wtd/ladder.base
+git show "HEAD:test/ladder.tsv" > .wtd/ladder.head 2>/dev/null || : > .wtd/ladder.head
+git log --format=%B "$(git merge-base "$base" HEAD)..HEAD" > .wtd/ladder.msgs
+julia --startup-file=no test/ladder.jl check .wtd/ladder.base .wtd/ladder.head .wtd/ladder.msgs > .wtd/ladder.out 2>&1 ||
+  { echo "check: RED — the ladder's memory (dev/MARCH.md 1.Q, test/ladder.jl):"; head -40 .wtd/ladder.out; exit 1; }
 # the test files this landing runs (the landing-check ruling, R1-R3, R6): the set the climb's lander computed from
 # origin's code and records before the check (dev/climb/measure.py src_set) and handed through dev/ship.sh to the door's
 # land job (dev/climb/door.py landing), which gives it to this check in its run directory, a file Dale's uid writes and
@@ -295,7 +304,32 @@ for ((k = 1; k <= RUN_SHARDS; k++)); do
   env -u GIT_WORK_TREE "${SRC_PROCESS_ENV[@]}" GIT_CEILING_DIRECTORIES="$PWD" WT_BASE_TREE="$PWD/.wtd/base" WT_DART_CORPUS_DIR="$dart_dir" WT_PROGRESS="$PWD/.wtd/progress.$k" WT_SRC_SHARD="$k/$SHARDS" WT_SRC_CLAIMS="$PWD/.wtd/claims" WT_SRC_SET="$WT_SRC_SET" WT_SRC_COSTS="${WT_SRC_COSTS:-}" WT_SRC_RECORDS="$PWD/.wtd/src_records.$k.out" WT_SRC_START="$PWD/.wtd/src_start.$k" WT_SRC_WARM2="$PWD/.wtd/src_warm2.$k" WT_SRC_CHILD_RATE="$RATE_P_SRC" julia --startup-file=no dev/tree_instructions.jl ".wtd/src_tests.$k.gi" \
     "${SRC_PROCESS[@]}" > ".wtd/src_tests.$k.out" 2>&1 & tpids="$tpids $!"
 done
-running() { kill -0 $rpid 2>/dev/null && return 0; for p in $tpids; do kill -0 $p 2>/dev/null && return 0; done; return 1; }
+# the ladder's sample beside them (dev/MARCH.md 1.Q, audit 84's A84E2): the memory above compares two records, and a
+# record is a full run's, so a change that turns a passing case wrong or re-stubs a filled body without re-recording
+# passed it until the next full run. A change that can move a case's answer (LADDER_INPUTS: WasmTarget's source, the
+# corpus, the smoke's compile, run and judge) runs here, through test/smoke.jl, the cases `test/ladder.jl sample` picks
+# from the base's record: every case PASS there whose registration the change edits (the corpus's one reader of
+# registrations, test/corpus_loader.jl, at the base's test/ and at HEAD's), and LADDER_SAMPLE more spread across its
+# passes from an offset the base's commit sets, so successive landings run different ones; `verify-sample` then
+# refuses this head unless every sampled case passed (a wrong answer reads `wrong`, a re-stub `unported`). The whole
+# ladder runs on every head beside the landings (dev/corpus.sh), which names a lost pass no sample reached.
+# LADDER_SAMPLE: intent, the stage ends inside the slowest shard's span, so the critical path does not move; band, the
+# stage's judged seconds at or under the slowest shard's on a landing that changes src/; a stage past it on two
+# landings in a row is a finding, the number cut to what a measured stage holds (cut from 12, measured at 624 s on HPC3,
+# to 3 so the cold sample stays inside the slowest shard's span while still checking spread passes plus every edited case)
+LADDER_SAMPLE=3
+LADDER_INPUTS=(src Project.toml test/smoke.jl test/smoke_judge.jl test/smoke_corpus.jl test/corpus test/corpus_loader.jl
+               test/verdict.jl test/runner.jl test/oracle.jl test/oracle_read.jl test/fixtures)
+lpid=""; rm -f .wtd/ladder.gi .wtd/ladder.labels .wtd/ladder.cases .wtd/ladder_smoke.out
+if [ -s .wtd/ladder.base ] && ! git diff --quiet "$base" HEAD -- "${LADDER_INPUTS[@]}" 2>/dev/null; then
+  env -u GIT_WORK_TREE JULIA_NUM_THREADS=1 JULIA_NUM_PRECOMPILE_TASKS=2 julia --startup-file=no dev/tree_instructions.jl .wtd/ladder.gi \
+    bash -c 'julia --project=. --startup-file=no test/ladder.jl sample .wtd/ladder.base "$1" "$2" .wtd/base/tree . .wtd/ladder.labels &&
+             WT_SMOKE_ONLY="$PWD/.wtd/ladder.labels" WT_SMOKE_CASES="$PWD/.wtd/ladder.cases" julia --project=. --startup-file=no test/smoke.jl' \
+    _ "$LADDER_SAMPLE" "$(git rev-parse "$base")" > .wtd/ladder_smoke.out 2>&1 & lpid=$!
+else
+  echo "check: the ladder's sample runs no case: $([ -s .wtd/ladder.base ] && echo "the change touches none of LADDER_INPUTS" || echo "the base holds no record")"
+fi
+running() { kill -0 $rpid 2>/dev/null && return 0; [ -n "$lpid" ] && kill -0 $lpid 2>/dev/null && return 0; for p in $tpids; do kill -0 $p 2>/dev/null && return 0; done; return 1; }
 hung=""
 while running; do
   if [ $(( $(date +%s) - s0 )) -gt "$WT_HARD_LIMIT" ]; then
@@ -303,6 +337,7 @@ while running; do
     k=0; for p in $tpids; do k=$((k + 1))
       kill -0 $p 2>/dev/null && { hung="${hung:+$hung and }src tests shard $k, at: $(cat ".wtd/progress.$k" 2>/dev/null)"; pkill -P $p 2>/dev/null; kill $p 2>/dev/null; }
     done
+    [ -n "$lpid" ] && kill -0 $lpid 2>/dev/null && { hung="${hung:+$hung and }the ladder's sample, at: $(tail -1 .wtd/ladder_smoke.out 2>/dev/null | cut -c1-120)"; pkill -P $lpid 2>/dev/null; kill $lpid 2>/dev/null; }
     break
   fi
   sleep 2
@@ -310,6 +345,7 @@ done
 if [ -n "$hung" ]; then echo "check: RED — past the hard limit of ${WT_HARD_LIMIT}s, a hang or a blow-up: $hung"; exit 11; fi
 wait $rpid; rc=$?
 src=""; for p in $tpids; do wait $p; src="$src $?"; done
+lrc=0; [ -z "$lpid" ] || { wait $lpid; lrc=$?; }
 cat .wtd/src_tests.[0-9]*.out > .wtd/src_tests.out 2>/dev/null; touch .wtd/src_tests.out
 if [ $rc -ne 0 ]; then
   echo "check: the ratchet fails (exit $rc)"
@@ -346,6 +382,16 @@ reported=$(grep -cE '^src ' .wtd/src_tests.out)
 [ "$reported" -eq "$RUN_SHARDS" ] || { echo "check: src tests red, $reported of $RUN_SHARDS shards reported a summary"; exit 1; }
 # the ratchet reports its charter block, or the check is red, for the same reason
 grep -q '── charter' .wtd/ratchet.out || { echo "check: the ratchet reported no charter block (its output is lost or cut short)"; exit 1; }
+# the ladder's sample's verdict (above): its cases' table, written by test/smoke.jl, judged against the base's record; a
+# table it did not write is no answer (D9), its output's tail named
+if [ -n "$lpid" ]; then
+  [ -s .wtd/ladder.cases ] ||
+    { echo "check: RED — the ladder's sample wrote no case table (exit $lrc; dev/MARCH.md 1.Q):"; tail -20 .wtd/ladder_smoke.out; exit 1; }
+  grep -m1 '^ladder: the landing' .wtd/ladder_smoke.out
+  julia --startup-file=no test/ladder.jl verify-sample .wtd/ladder.base .wtd/ladder.labels .wtd/ladder.cases > .wtd/ladder_verify.out 2>&1 ||
+    { echo "check: RED — the ladder's sample (dev/MARCH.md 1.Q, test/ladder.jl):"; head -40 .wtd/ladder_verify.out; exit 1; }
+  echo "check: $(head -1 .wtd/ladder_verify.out)"
+fi
 # the models the change touches: a changed dev/formal/<Name>.tla or MC<Name>*.{tla,cfg} selects
 # every instance MC<Name>*.cfg of that model. A .tla whose change adds or removes only `\*` comment lines and blank
 # lines selects none: TLA+'s `\*` comments to the line's end and SANY drops it before TLC reads the module, so TLC's
@@ -388,6 +434,8 @@ fast_of() { awk -v r="$2" -v n="$1" -v a="$RATE_ABOVE" '$4 > 1 && $2 / $4 > r * 
 c_load=$(ps_of load $RATE_P_LOAD); p_ratchet=$(ps_of ratchet $RATE_P_RATCHET); path_par=$p_ratchet; shards=""; cpus="$(cpu ratchet)"; splits="$(split_of ratchet)"
 slow="$(slow_of load $RATE_P_LOAD)$(slow_of ratchet $RATE_P_RATCHET)"; fast="$(fast_of load $RATE_P_LOAD)$(fast_of ratchet $RATE_P_RATCHET)"
 for ((k = 1; k <= RUN_SHARDS; k++)); do p=$(ps_of "src_tests.$k" $RATE_P_SRC); shards="$shards $p"; cpus="$cpus $(cpu "src_tests.$k")"; splits="$splits; $(split_of "src_tests.$k")"; slow="$slow$(slow_of "src_tests.$k" $RATE_P_SRC)"; fast="$fast$(fast_of "src_tests.$k" $RATE_P_SRC)"; [ "$p" -gt "$path_par" ] && path_par=$p; done
+# the ladder's sample beside them, a compile and node run as the shards' are, at their rate
+p_ladder=""; [ -n "$lpid" ] && { p_ladder=$(ps_of ladder $RATE_P_SRC); cpus="$cpus $(cpu ladder)"; splits="$splits; ladder $(split_of ladder)"; [ "$p_ladder" -gt "$path_par" ] && path_par=$p_ladder; }
 path=$(( c_load + path_par ))
 echo "$path" > .wtd/check-path.out
 # and the split it is made of, one line a stage: its name, its judged seconds, its performance-core G, its efficiency-core
@@ -405,8 +453,9 @@ split_line() { awk -v n="$1" -v r="$2" '{ printf "%s %d %.1f %.1f %.1f\n", n, $2
   # no warm-up and each shard's start is charged its own stage (measure.predict, lander.shard_costs)
   for ((k = 1; k <= RUN_SHARDS; k++)); do [ -s ".wtd/src_start.$k" ] || continue
     if [ -s ".wtd/src_warm2.$k" ]; then printf 'warm2.%s %.1f\n' "$k" "$(head -1 ".wtd/src_warm2.$k")"; else printf 'warm2.%s none\n' "$k"; fi; done
+  [ -z "$p_ladder" ] || split_line ladder $RATE_P_SRC ladder
   echo "wall $wall"; echo "band $band"; echo "l228 $l228"; } > .wtd/check-split.out
-echo "check: ${path} s on the critical path (load ${c_load}, ratchet ${p_ratchet}, src shards${shards}; performance-core G + efficiency-core seconds + unreported seconds: load $(split_of load); ratchet ${splits}); ${wall}s wall; CPU-s, unjudged: load $(cpu load), ${cpus}"
+echo "check: ${path} s on the critical path (load ${c_load}, ratchet ${p_ratchet}, src shards${shards}${p_ladder:+, ladder sample ${p_ladder}}; performance-core G + efficiency-core seconds + unreported seconds: load $(split_of load); ratchet ${splits}); ${wall}s wall; CPU-s, unjudged: load $(cpu load), ${cpus}"
 [ -z "$slow" ] || echo "check: note, a stage's performance cores ran under its rate, so it reads low there:${slow}"
 [ -z "$fast" ] || echo "check: note, a stage's performance cores ran well over its rate, so it reads high there; its rate is re-measured from three fresh splits:${fast}"
 # today's judged path fell by measure alone, nothing the check runs changed: 156 (CPU-s) -> 131 (f8afd6e5) -> ~95

@@ -18,17 +18,15 @@
 #                                                 blank nor a comment), 1 when it changes none, 2 when a
 #                                                 revision names no commit: dev/ship.sh's port class (A66E4)
 #
-# Until legacy/ exists, src/ is still WT1's (1.A2c moves it), so the rebuild's src counts none and
-# every landing since the rebuild began (REBUILD_START) is a src-less one. An anchored definition is
-# a dart definition dev/skeleton.jl counts in scope (several Julia definitions may name one: a struct
-# and its constructor; an enum's values and a field's accessors are parts of theirs), a ported one a
-# counted definition src fills with no @unported stub left at its anchor; the generator anchors every
-# in-scope definition (its `diff`), so the anchored count is its total.
+# An anchored definition is a dart definition dev/skeleton.jl counts in scope (several Julia
+# definitions may name one: a struct and its constructor; an enum's values and a field's accessors
+# are parts of theirs), a ported one a counted definition src fills with no @unported stub left at
+# its anchor; the generator anchors every in-scope definition (its `diff`), so the anchored count is
+# its total.
 # Intent: a status leads with src progress, so setup never passes for building. Band: from the
 # NOTE_AFTER-th consecutive landing that changes nothing under src/, a note, never a failure.
 set -euo pipefail
 NOTE_AFTER=5
-REBUILD_START=e2371eca08605231256dd5f3ee97609d6fc019a4   # chore(land): the march branch is wt2
 cd "$(git rev-parse --show-toplevel)"
 # the kinds (rejection_only_kinds, then Skeleton.dart_kinds) cost Julia's inference over every @parity
 # method, about 15 CPU-s: kept in the common dir as Base keeps an image (julia/base/loading.jl:4049
@@ -89,7 +87,6 @@ if [ "${1:-}" = code ]; then
         cut -c2- | grep -qvE '^[[:space:]]*(#.*)?$'
     exit $?
 fi
-started=1
 if [ $# -eq 3 ] || [ $# -eq 5 ]; then
     anchored=$1; ported=$2; since=$3
     [ $# -eq 5 ] && { replaced=$4; gaps=$5; }
@@ -102,34 +99,30 @@ elif [ "${1:-}" = line ] && [ $# -eq 11 ]; then
     rt_sites=$(printf '%s' "$rt" | grep -c . || true); rt_defs=$(printf '%s' "$rt" | sort -u | grep -c . || true)
     since=$(git rev-list --count --no-merges "$(git log -1 --format=%H -- src)"..HEAD)
 else
-    if [ -d legacy ]; then
-        # the worktree's private depot (dev/depot.sh), never the shared compiled cache another tree can
-        # replace mid-run; and every entry of the package's modules (WasmBuilder, Dart2Wasm and theirs),
-        # not the root module's alone, where no port lives
-        . dev/depot.sh; wt_depot_export "$PWD"
-        # the anchored count is the generator's in-scope total, each definition dev/skeleton.jl counts
-        # (an enum's values and a field's accessors are parts of their definition, not more); a ported
-        # one is a counted anchor src fills, no @unported entry left at it
-        WT_KINDS_CACHE=$(kinds_cache) || exit 1; export WT_KINDS_CACHE
-        counts=$(julia --project=. --startup-file=no -e 'using WasmTarget
-            include("dev/skeleton.jl")
-            include("dev/progress_kinds.jl")
-            # A55S13, A64E2: the anchored and ported counts and, of the ported, the kinds Julia'"'"'s inference
-            # finds (progress_counts, the one reading the ratchet'"'"'s L208 shares)
-            println(join(progress_counts(Skeleton.read_scope(), ENV["WT_KINDS_CACHE"]), " "))') ||
-            { echo "src: WasmTarget did not load, so its @parity registry gives no count"; exit 1; }
-        read -r anchored ported replaced guards gaps abstract faithful nocounterpart kinds_read <<< "$counts"
-        # the runtime's gaps: the Unported rejections anchored in the wasm runtime library of the same dart-lang/sdk
-        # pin (sdk/lib/_internal/wasm/, A52S1), each a call a module would make into a runtime src/runtime/ has not
-        # ported yet; counted as the sites rejecting and the distinct runtime definitions they name (the measure
-        # both march monitors read, one source here)
-        # (a line rejecting Unported, each runtime anchor on it: `Unported(standalone ? "<a>" : "<b>")` names two)
-        rt=$(grep -rh 'Unported(' src | grep -oE '"sdk/lib/_internal/wasm/[^"]+"' || true)
-        rt_sites=$(printf '%s' "$rt" | grep -c . || true); rt_defs=$(printf '%s' "$rt" | sort -u | grep -c . || true)
-        last=$(git log -1 --format=%H -- src)
-    else
-        anchored=0; ported=0; last=$REBUILD_START; started=0
-    fi
+    # the worktree's private depot (dev/depot.sh), never the shared compiled cache another tree can
+    # replace mid-run; and every entry of the package's modules (WasmBuilder, Dart2Wasm and theirs),
+    # not the root module's alone, where no port lives
+    . dev/depot.sh; wt_depot_export "$PWD"
+    # the anchored count is the generator's in-scope total, each definition dev/skeleton.jl counts
+    # (an enum's values and a field's accessors are parts of their definition, not more); a ported
+    # one is a counted anchor src fills, no @unported entry left at it
+    WT_KINDS_CACHE=$(kinds_cache) || exit 1; export WT_KINDS_CACHE
+    counts=$(julia --project=. --startup-file=no -e 'using WasmTarget
+        include("dev/skeleton.jl")
+        include("dev/progress_kinds.jl")
+        # A55S13, A64E2: the anchored and ported counts and, of the ported, the kinds Julia'"'"'s inference
+        # finds (progress_counts, the one reading the ratchet'"'"'s L208 shares)
+        println(join(progress_counts(Skeleton.read_scope(), ENV["WT_KINDS_CACHE"]), " "))') ||
+        { echo "src: WasmTarget did not load, so its @parity registry gives no count"; exit 1; }
+    read -r anchored ported replaced guards gaps abstract faithful nocounterpart kinds_read <<< "$counts"
+    # the runtime's gaps: the Unported rejections anchored in the wasm runtime library of the same dart-lang/sdk
+    # pin (sdk/lib/_internal/wasm/, A52S1), each a call a module would make into a runtime src/runtime/ has not
+    # ported yet; counted as the sites rejecting and the distinct runtime definitions they name (the measure
+    # both march monitors read, one source here)
+    # (a line rejecting Unported, each runtime anchor on it: `Unported(standalone ? "<a>" : "<b>")` names two)
+    rt=$(grep -rh 'Unported(' src | grep -oE '"sdk/lib/_internal/wasm/[^"]+"' || true)
+    rt_sites=$(printf '%s' "$rt" | grep -c . || true); rt_defs=$(printf '%s' "$rt" | sort -u | grep -c . || true)
+    last=$(git log -1 --format=%H -- src)
     since=$(git rev-list --count --no-merges "$last"..HEAD)
 fi
 # A55S13, and Dale 2026-10-29, "DO NOT allow stubs to be clalled complete": a definition whose whole body is one
@@ -146,7 +139,6 @@ stubs=$(( anchored - ported ))
 [ -n "${replaced:-}" ] && line="$line; not counted ported: $replaced that never return, Julia's inference finds, rejecting Internal (Julia's answer replacing dart's construct, each to triage), ${guards:-0} that only guard, returning nothing past a guard that rejects Internal (the guard rule's, each to triage), $(( gaps + stubs )) gap(s) still to fill ($gaps rejecting Unported or Unquarantined, $stubs an @unported stub), ${abstract:-0} in place of a dart abstract declaration (no body to port) and ${nocounterpart:-0} unreachable by construction (NoCounterpart: a parameter typed by a type no value inhabits, a NoCounterpart table's row, \`kinds\` lists each one's reason); $body + ($replaced + ${guards:-0}) + $(( gaps + stubs )) + ${abstract:-0} + ${nocounterpart:-0} = $(( body + replaced + ${guards:-0} + gaps + stubs + ${abstract:-0} + ${nocounterpart:-0} )) of $anchored"
 [ -n "${kinds_read:-}" ] && line="$line; the kinds cache: $kinds_read ($(basename "$WT_KINDS_CACHE" .tsv | cut -c1-12))"
 [ -n "${rt_sites:-}" ] && line="$line; the runtime library: $rt_sites rejecting site(s) name $rt_defs definition(s) of sdk/lib/_internal/wasm/ still to port"
-[ $started -eq 1 ] || line="$line (the rebuild's src/ not started: WT1 holds src/ until 1.A2c)"
 echo "$line"
 if [ "$since" -ge "$NOTE_AFTER" ]; then
     echo "src: note: $since consecutive landings changed nothing under src/; the rebuild needs a lane porting compiler src (D40)"

@@ -418,6 +418,9 @@ if git push -q origin HEAD:$MARCH; then
   # D13's band judges the loop, not this change: past it, the slowest step is the finding to fix
   if [ "$med" -gt 600 ]; then echo "ship: RED — the median of the last five landings is ${med}s from first commit to landed, past D13's band (a 300-s target, red past 600 s): find what slows the loop"
   else echo "ship: median of the last five landings ${med}s from first commit to landed (D13: a 300-s target, red past 600 s)"; fi
+  # the project map is redrawn after every landing (Dale 2026-10-08, dev/LEDGER.md D29: he reads progress from the map,
+  # not the transcript): the request printed here, where the landing is known, for the lead that ran this ship (L243)
+  echo "ship: landed on $MARCH: redraw the project map now (D29; the project-map agent, from dev/MARCH.md, dev/AUDIT.md and this landing)"
   # the rebuild's src progress, dev/src_progress.sh's line the check's ratchet printed for this tree (L208, D40)
   # the lane's own branch follows when it is as ship found it: clean, and HEAD unmoved
   if [ "$(git -C "$lane" rev-parse HEAD)" = "$start" ] && [ -z "$(git -C "$lane" status --porcelain --untracked-files=no)" ]; then

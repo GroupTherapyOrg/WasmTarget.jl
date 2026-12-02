@@ -17,8 +17,8 @@ set -euo pipefail
 cmd=${1:?usage: dev/lane.sh start|stop|depot|manifest <name>}
 # the main tree: the repository whose .git every worktree shares
 MAIN=$(dirname "$(git rev-parse --path-format=absolute --git-common-dir)")
-# the main tree's Manifest copied into $1 and, when it names other extensions than $1's project does (WT1's, after
-# A2c), resolved for $1's own Project.toml and checked again, or refused (dev/manifest_check.sh); and a git-excluded
+# the main tree's Manifest copied into $1 and, when it names other extensions than $1's project does,
+# resolved for $1's own Project.toml and checked again, or refused (dev/manifest_check.sh); and a git-excluded
 # LocalPreferences.toml turning WasmTarget's precompile workload off (a src edit reloads in seconds)
 # (the check is the copy beside this script, never the tree's own: a tree's dev/ can be a candidate's, red 1; the
 # resolve runs at background QoS, D31)

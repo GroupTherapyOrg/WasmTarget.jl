@@ -76,8 +76,7 @@ L206 generates this list from the ledger: every requirement an agent must honour
 - Report evidence, the command and its output, never a claim. Measure: Julia's typed IR
   (`code_typed`, `Base.code_ircode`) and a module (`wasm-tools print`).
 - `src/` mirrors dart2wasm's `lib/` and wasm_builder's `lib/src/` file for file; `src/julia/` holds
-  what Julia forces. `legacy/` is WT1, the agreement oracle until its deletion rule (dev/MARCH.md
-  1.F): never edit it.
+  what Julia forces.
 - Work in a worktree under `../.worktrees/`; never `git stash`, never `git checkout <file>` over
   unstaged work. An audit (`dev/AUDIT.md`) reads its range in four areas: builder; collection and
   planning; emission and diagnostics; enforcement and prose.

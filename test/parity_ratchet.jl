@@ -31,6 +31,9 @@ const ROOT = normpath(joinpath(@__DIR__, ".."))
 # test/corpus_loader.jl, the one reader of the corpus's groups and labels (dev/climb/HILL.md, the corpus): its module
 # CorpusLoader, defined here as the ratchet loads (it runs nothing at include)
 include(joinpath(ROOT, "test", "corpus_loader.jl"))
+# test/ladder.jl, the ladder's memory (dev/MARCH.md 1.Q): its module WTLadder, Base alone, defined here as the ratchet
+# loads (it runs nothing at include), so L241 reads the record and runs its negatives in every gate
+include(joinpath(ROOT, "test", "ladder.jl"))
 # this julia's header for dev/cache_key.sh, its one definition (julia_header): every verdict the ratchet keys
 # its own process computes, so it passes its header as the script's argument, one julia start saved per key
 # (~0.3 s each), never through the environment (A83S8)
@@ -124,11 +127,10 @@ function unconsumed_files(files::AbstractVector{<:AbstractString}, texts::Abstra
         ".release-please-manifest.json", "docs/Project.toml", "docs/input.css"])
     # directories a loader walks, each with the files that loader consumes: run_tlc.sh (the
     # models and their instances), the docs site's file routing, Pkg's [extensions], GitHub Actions,
-    # test/src_tests.jl (every test of ported code), test/corpus_loader.jl (every unit a landing added,
-    # test/corpus/<slug>.jl, in git's order: no file names a unit),
-    # and Pkg's loading of legacy/, WT1 as its own package (its module file, its [extensions]). Anything else in them is consumed by nothing.
+    # test/src_tests.jl (every test of ported code) and test/corpus_loader.jl (every unit a landing added,
+    # test/corpus/<slug>.jl, in git's order: no file names a unit). Anything else in them is consumed by nothing.
     walked = ("dev/formal/" => r"\.(tla|cfg)$", "docs/src/" => r"", "ext/" => r"\.jl$", ".github/workflows/" => r"\.ya?ml$",
-              "test/src/" => r"\.jl$", "test/corpus/" => r"\.jl$", "legacy/" => r"")
+              "test/src/" => r"\.jl$", "test/corpus/" => r"\.jl$")
     not_consumers = Set(["dev/MARCH.md", "dev/HISTORY.md", "CHANGELOG.md"])
     local consumers = [(g, t) for (g, t) in texts if !(g in not_consumers)]
     bad = String[]
@@ -257,97 +259,183 @@ _short_id(id::AbstractString) = (m = match(r"^([LR]\d+[a-z]?)_", id); m === noth
 # The clauses whose checks the standard classifies: the compiler's code and its models, and the
 # charter's own clause, C0, which reads CLOSED only on constructions like the others (A29S2).
 const STRICT_SCOPE = ("C0", "C1", "C2", "C3", "C4", "C5", "C6", "C7", "C8")
-# The clauses whose every cited lock is classified (2026-10-21); C1 to C3 classify theirs before
-# they close, since L201 reads an unclassified lock in a clause with no Planned text as a violation.
-const STRICT_CLASSIFIED = ("C0", "C2", "C3", "C4", "C5", "C6", "C7", "C8")
-# Every lock a classified clause cites, by what decides it, and for a construction the definition in
-# src that is the construction. :construction: that definition makes the wrong choice inexpressible
-# through WT's interfaces, and its assertion lives in src beside it, the load-time check the definition
-# registers (`construction_check(::Val{<definition>})`); the lock is `ConstructionLock(:<definition>)`,
-# which only calls that check, so no lock of a construction reads any text (L201 checks the lock's type
-# and name in this table, by reflection). :behavior: a run decides
-# it (the differential lanes, a test of an algorithm). :stopgap: the lock finds the wrong choice by
-# reading WT's source, an allowlist or a count, so it can still be written and compiled, whatever
-# definition holds the rule. A ratchet (an R check, a lock or not) is a stopgap by its kind and has no
-# entry. Neither behavior nor a stopgap closes a clause.
-const STRICT_KINDS = Dict{String,Tuple{Symbol,String}}(
-    # C0: the charter holds. Each check reads text: the charter, this file, AGENTS.md, the plan, the
-    # audit log or src (A29S2); none is a construction, so C0 reads OPEN with its Planned text
-    "L125" => (:stopgap, ""), "L126" => (:stopgap, ""), "L128" => (:stopgap, ""), "L148" => (:stopgap, ""),
-    "L154" => (:stopgap, ""), "L201" => (:stopgap, ""), "L202" => (:stopgap, ""), "L203" => (:stopgap, ""),
-    # the ledger's (L204 to L207): each reads the ledger, the charter, the plan, AGENTS.md or this file
-    "L204" => (:stopgap, ""), "L205" => (:stopgap, ""), "L206" => (:stopgap, ""), "L207" => (:stopgap, ""),
-    "L208" => (:stopgap, ""), "L209" => (:behavior, ""),
-    # the rebuild's first constructions (dev/MARCH.md 1.A2c): the rejections a closed sum (C6), and
-    # no open abstract type passing for a closed one (C5, A33S1); C4, C7 and C8's arrive with theirs
-    "L218" => (:construction, "Rejection"), "L219" => (:construction, "check_no_open_abstract"),
-    # the file map, the anchors and the quarantine (C2): src/julia/parity.jl
-    "L210" => (:construction, "include_dart"), "L211" => (:construction, "parity"), "L212" => (:construction, "quarantine"),
-    # the strict subset's typestate (C6, dev/MARCH.md 1.A7): src/julia/subset.jl
-    "L220" => (:construction, "ClosedWorld"), "L224" => (:stopgap, ""),
-    # NIR's closed sums (C5, dev/MARCH.md 1.A10): src/julia/nir.jl
-    "L221" => (:construction, "NirStmt"), "L222" => (:construction, "NirValue"),
-    "L213" => (:construction, "check_anchors_resolve"),
-    # each mirror of a Julia form names the form, verified by converting a sample (C3, A39S1)
-    "L225" => (:construction, "check_mirrors"),
-    # dart2wasm's test set mapped (C2, dev/LEDGER.md D41): a check over test/dart_tests.toml
-    "L226" => (:stopgap, ""),
-    # the closed sums matched exhaustively (C5) and the typed signatures and fields (C4)
-    "L217" => (:construction, "closed"), "L214" => (:construction, "check_typed_signatures"),
-    "L215" => (:construction, "check_typed_fields"),
-)
+# The clauses whose every cited lock is classified (2026-10-21; C1 with L216 and K1.x); a clause
+# classifies its locks before it closes, since L201 reads an unclassified lock in a clause with no Planned text as a violation.
+const STRICT_CLASSIFIED = ("C0", "C1", "C2", "C3", "C4", "C5", "C6", "C7", "C8")
+# C0's own prose checks, which read the Markdown Dale or the audit writes, have no construction anywhere: Dale's ruling
+# (2026-12-01, dev/CHARTER.md C0) is that a prose clause is checked by behavior, its plants run in every gate (L207), and
+# C0, the one clause holding them, reads a :behavior lock as no reason to stay OPEN. Every other clause of the scope
+# still closes on constructions alone.
+const BEHAVIOR_ADMITTED = ("C0",)
 
+# what decides a lock, one field of its Lock (dev/CHARTER.md C0; the charter map's K0.2), a closed sum of three kinds:
+# Stopgap: the lock finds the wrong choice by reading WT's source or the repository's text, an allowlist or a count, so
+# it can still be written, whatever definition holds the rule. Behavior: a run decides it (the differential lanes, a
+# test of an algorithm, a prose clause by Dale's ruling). Construction: a definition makes the wrong choice
+# inexpressible, and its assertion lives beside it, the load-time check the definition registers
+# (`construction_check(::Val{<definition>})`) in its home: WasmTarget for src, or this harness for a definition of
+# test/ or dev/ (X2, Dale 2026-12-01); its lock only calls that check, so no lock of a construction reads any text.
+# A ratchet (an R check) is a stopgap by its kind and is no Lock. Neither behavior nor a stopgap closes a clause.
+# precedent(rust: enum + exhaustive match, a kind with no arm error E0004). Julia differs: no match is checked at compile
+# time, so each consumer of a kind is one method per kind (_kind_pair) and the Union has exactly these three.
+struct Stopgap end
+struct Behavior end
 
-# Each :construction's precedent, the mechanism another language holds it by (`<ecosystem>: <mechanism>[,
-# <anchor>]`: Rust's sealed enums and exhaustive match, dart's sealed classes and switches, wasm's
-# types), and how Julia's differs; L201 refuses a construction without both, and a precedent for any
-# other entry. A construction with no precedent anywhere is an invention and waits for Dale.
-const STRICT_PRECEDENTS = Dict{String,Tuple{String,String}}(
-    "L218" => ("rust: enum + exhaustive match; dart: sealed class + exhaustive switch",
-               "a Union of concrete structs that subtype nothing, its every kind handled and nothing else, checked when the package loads, since Julia checks no match at compile time"),
-    "L219" => ("dart: sealed class against abstract class; rust: enum against trait",
-               "Julia's abstract types are open by language, so an abstract type that is neither a registered construction nor a dart abstract class's mirror refuses the package's load"),
-    "L210" => ("dart: part/part of, a library naming each file it holds; rust: mod, a crate's files reachable only through its declarations",
-               "Julia's include takes any path, so include_dart admits the pin table's files alone and the files it loaded are checked against the directory listing when the package loads"),
-    "L211" => ("rust: the deny missing_docs lint, every item documented or the crate does not build",
-               "nothing in Julia requires a definition to say where it comes from, so @parity checks the anchor and the name where it is written and the totality check refuses, by reflection over the method table and the bindings, any definition outside src/julia no @parity spans when the package loads"),
-    "L221" => ("rust: enum + exhaustive match; dart: sealed class + exhaustive switch",
-               "a Union of concrete structs, one per form of Julia's optimized IR, that subtype nothing, @closed, stmt_form an @exhaustive match over it, checked where it is written and when the package loads, since Julia checks no match at compile time"),
-    "L222" => ("rust: enum + exhaustive match; dart: sealed class + exhaustive switch",
-               "a Union of the four concrete operand forms of Julia's optimized IR, a literal held as Julia's own Core.Const, @closed, value_form an @exhaustive match over it, checked where it is written and when the package loads"),
-    "L220" => ("rust: typestate with a private constructor, the value made by one function of its module",
-               "Julia has no private constructors, so ClosedWorld's sole constructor takes a token only subset.jl holds, and both constructors' method tables are checked by reflection when the package loads"),
-    "L213" => ("dart: the analyzer resolves every identifier to its declaration or the program does not compile; rust: rustdoc denies broken intra-doc links",
-               "nothing in Julia resolves a name in another language's source, so @parity reads the pinned dart line where the anchor is written and the load checks every anchor, both where the pinned checkout exists, and the lock requires the checkout"),
-    "L217" => ("rust: enum + match, its missing arm error E0004; dart: sealed class + exhaustive switch",
-               "Julia has neither a match statement nor an exhaustiveness check, and marks no Union as a sum: @closed checks a sum's kinds where it is written, @exhaustive checks a match's arms against them there, and the load refuses a Union binding without @closed and re-checks every match"),
-    "L214" => ("typescript: noImplicitAny; dart: the always_specify_types lint",
-               "Julia accepts an untyped parameter as Any, so the load reads every method signature of each ported @parity definition"),
-    "L215" => ("typescript: strictNullChecks; dart: sound null safety",
-               "Julia's field types may hold Any or nothing by declaration alone, so the load reads each ported struct's field types, and a field holding nothing against the pinned dart class's T? where the checkout exists"),
-    "L225" => ("rust: a mirror type's From<Form> impl, its source type named in the impl and checked by the compiler",
-               "a mirror holds a projection of its Julia form, not the form, so the form it names is checked by converting a sample of that form, built by Julia's own constructors, when the package loads"),
-    "L212" => ("rust: unsafe with clippy's undocumented_unsafe_blocks, every block saying why",
-               "Julia has no keyword marking Julia-only code, so @quarantine checks the necessity and resolves the Julia API where it is written and the totality check refuses any src/julia definition no @quarantine spans when the package loads"),
-)
+"""A construction's refusal in this harness: a Lock, a kind or a harness construction written wrongly, thrown where it
+is written (the ratchet's load), naming why."""
+struct HarnessViolation <: Exception
+    why::String
+end
+Base.showerror(io::IO, e::HarnessViolation) = print(io, "HarnessViolation: ", e.why)
 
 # whether a precedent reads `<ecosystem>: <mechanism>`, the ecosystem lowercase
 strict_precedent_ok(p::AbstractString)::Bool = occursin(r"^[a-z][a-z0-9+_-]*: \S", p)
 
-# a :construction's lock: it holds the definition's name and only calls the check src registers beside
-# that definition, construction_check(::Val{<definition>}) (the construction's macro defines it there;
-# loading WasmTarget is the price of the first construction). A missing check is a MethodError, loud.
+# the modules a construction's check is registered in: WasmTarget (src), or this harness, ParityRatchet (X2)
+const CONSTRUCTION_HOMES = (:WasmTarget, :ParityRatchet)
+
+"""A construction: the definition that is it, the module its `construction_check` is registered in, the precedent it
+follows (`<ecosystem>: <mechanism>`) and how Julia differs. Its one constructor refuses a home that registers no
+check, a precedent not of that form and an empty difference, so a construction with no precedent cannot be written
+(Dale 2026-10-21: one with no precedent anywhere is an invention, which waits for him).
+precedent(rust: a struct whose one constructor validates, as `NonZeroU32::new`). Julia differs: an inner constructor is
+a struct's only `new` site, so every value has passed it."""
+struct Construction
+    definition::Symbol
+    home::Symbol
+    precedent::String
+    julia_differs::String
+    function Construction(definition::Symbol, home::Symbol, precedent::String, julia_differs::String)
+        home in CONSTRUCTION_HOMES ||
+            throw(HarnessViolation("the construction $definition names the home $home, none of $(join(CONSTRUCTION_HOMES, ", "))"))
+        strict_precedent_ok(precedent) ||
+            throw(HarnessViolation("the construction $definition has no precedent `<ecosystem>: <mechanism>`: $(repr(precedent))"))
+        isempty(strip(julia_differs)) &&
+            throw(HarnessViolation("the construction $definition does not say how Julia's differs from its precedent"))
+        return new(definition, home, precedent, julia_differs)
+    end
+end
+const LockKind = Union{Stopgap,Behavior,Construction}
+
+# a :construction's lock: it holds the definition's name and its home, and only calls the check registered beside that
+# definition, construction_check(::Val{<definition>}): WasmTarget's (loading WasmTarget is the price of the first
+# construction) or this harness's own (X2). A missing check is a MethodError, loud.
 # precedent(rust: `const _: () = assert!(..)` and `#[derive]` checks live with the item; dart: the
 # analyzer checks a sealed class's switches where it is declared)
 struct ConstructionLock
     definition::Symbol
+    home::Symbol
 end
+ConstructionLock(definition::Symbol) = ConstructionLock(definition, :WasmTarget)
+_wasmtarget()::Module = Base.require(Base.PkgId(Base.UUID("9f3a1415-1112-405b-ae89-c61daf9872bd"), "WasmTarget"))
 function (c::ConstructionLock)()::Int
-    local wt = Base.require(Base.PkgId(Base.UUID("9f3a1415-1112-405b-ae89-c61daf9872bd"), "WasmTarget"))
-    local n = Base.invokelatest(getfield(wt, :construction_check), Val(c.definition))
-    local missed = construction_negatives_missed(wt, c.definition)
+    c.home === :ParityRatchet && return Base.invokelatest(construction_check, Val(c.definition))
+    return Base.invokelatest(getfield(_wasmtarget(), :construction_check), Val(c.definition))
+end
+# a src construction's always-run negative: its plants, construction_negatives_missed below
+struct ConstructionNegatives
+    definition::Symbol
+end
+(n::ConstructionNegatives)()::Vector{String} = construction_negatives_missed(_wasmtarget(), n.definition)
+
+# whether `f` is a negative (L207, D38): a function named `<name>_negatives_missed`, planting fixed text its own lock's
+# logic must answer, or a src construction's plants
+_is_negative(f)::Bool = f isa ConstructionNegatives || (f isa Function && endswith(String(nameof(f)), "_negatives_missed"))
+
+"""A lock of the ratchet: its description, its check (the count of faults, a lock passing only at 0), its negatives,
+each run in every gate beside the check, and its kind. Its one constructor requires a negative, so a lock without
+its own cannot be written (Dale 2026-10-21, D38: L207), and a construction's check is its ConstructionLock, so a
+construction's lock reads no text.
+precedent(rust: a trait's required method, an impl missing one is error E0046). Julia differs: it has no required
+methods, so the struct's one inner constructor takes the negative as a field and reads its name."""
+struct Lock
+    description::String
+    check::Any
+    negatives::Tuple{Vararg{Any}}
+    kind::LockKind
+    function Lock(description::String, kind::LockKind, check, negative, more...)
+        local negs = (negative, more...)
+        for n in negs
+            _is_negative(n) || throw(HarnessViolation("a lock's negative is a function named `<name>_negatives_missed`, not $(repr(n))"))
+        end
+        if kind isa Construction
+            (check isa ConstructionLock && check.definition === kind.definition && check.home === kind.home) ||
+                throw(HarnessViolation("the construction $(kind.definition)'s lock is not its ConstructionLock(:$(kind.definition), :$(kind.home))"))
+        else
+            check isa ConstructionLock && throw(HarnessViolation("a $(nameof(typeof(kind))) lock calls a ConstructionLock: only a construction's does"))
+        end
+        return new(description, check, negs, kind)
+    end
+end
+# a src construction's lock: its check and its negatives the construction's own
+Lock(description::String, kind::Construction) = kind.home === :WasmTarget ?
+    Lock(description, kind, ConstructionLock(kind.definition, kind.home), ConstructionNegatives(kind.definition)) :
+    throw(HarnessViolation("the harness construction $(kind.definition) names its negatives"))
+
+# a lock's count: its check's faults and every plant its negatives missed, each printed
+function run_lock(l::Lock)::Int
+    local n = l.check()
+    local missed = String[]
+    for f in l.negatives
+        append!(missed, f())
+    end
     foreach(x -> println("    ✗ ", x), missed)
     return n + length(missed)
+end
+
+# a table entry's description: a ratchet's (description, thunk), or a Lock's
+_description(t::Tuple)::String = first(t)
+_description(l::Lock)::String = l.description
+
+# a lock's kind as the verdict reads it: (:construction, its definition), (:behavior, "") or (:stopgap, "")
+_kind_pair(::Stopgap) = (:stopgap, "")
+_kind_pair(::Behavior) = (:behavior, "")
+_kind_pair(c::Construction) = (:construction, String(c.definition))
+
+# every lock's kind, and every construction's precedent, by short id: views of LOCKS, the one source (K0.2)
+lock_kinds()::Dict{String,Tuple{Symbol,String}} = Dict{String,Tuple{Symbol,String}}(_short_id(id) => _kind_pair(l.kind) for (id, l) in LOCKS)
+lock_precedents()::Dict{String,Tuple{String,String}} =
+    Dict{String,Tuple{String,String}}(_short_id(id) => (l.kind.precedent, l.kind.julia_differs) for (id, l) in LOCKS if l.kind isa Construction)
+
+# ---- the harness's constructions (X2): each check registered beside its definition, as src registers its own ----
+# LOCKS is a table of Lock, each id `L<n>_<name>` once: a lock without its negative, or of another shape, cannot be
+# written (the table's element type refuses it at the ratchet's load)
+function construction_check(::Val{:Lock})::Int
+    LOCKS isa Vector{Pair{String,Lock}} || throw(HarnessViolation("LOCKS is a $(typeof(LOCKS)), not a Vector{Pair{String,Lock}}"))
+    local ids = String[_short_id(first(p)) for p in LOCKS]
+    for (id, _) in LOCKS
+        occursin(r"^L\d+[a-z]?_\w+$", id) || throw(HarnessViolation("the lock $(repr(id)) is not named `L<n>_<name>`"))
+    end
+    allunique(ids) || throw(HarnessViolation("a lock id stands twice: $(join(unique(filter(i -> count(==(i), ids) > 1, ids)), ", "))"))
+    return 0
+end
+
+# L207's negative: each wrong lock written is refused where it is written, and a whole one passes
+function lock_negatives_missed()::Vector{String}
+    local out = String[]
+    local refuses(f, E = HarnessViolation) = try; f(); false; catch e; e isa E; end
+    local prec = "rust: enum + exhaustive match"
+    refuses(() -> Lock("d", Stopgap(), () -> 0), MethodError) || push!(out, "negative missed: a lock written without its negative")
+    refuses(() -> Lock("d", Stopgap(), () -> 0, () -> String[])) || push!(out, "negative missed: a lock whose negative is no `<name>_negatives_missed`")
+    refuses(() -> Lock("d", Behavior(), ConstructionLock(:x), charter_cite_negatives_missed)) ||
+        push!(out, "negative missed: a behavior lock calling a ConstructionLock")
+    refuses(() -> Construction(:x, :WasmTarget, "Rust enum", "y")) || push!(out, "negative missed: a construction whose precedent has no `<ecosystem>: `")
+    refuses(() -> Construction(:x, :WasmTarget, prec, " ")) || push!(out, "negative missed: a construction not saying how Julia differs")
+    refuses(() -> Construction(:x, :Elsewhere, prec, "y")) || push!(out, "negative missed: a construction homed where no check is registered")
+    refuses(() -> Lock("d", Construction(:x, :ParityRatchet, prec, "y"), () -> 0, charter_cite_negatives_missed)) ||
+        push!(out, "negative missed: a construction whose lock reads anything but its ConstructionLock")
+    refuses(() -> Lock("d", Construction(:x, :ParityRatchet, prec, "y"), ConstructionLock(:y, :ParityRatchet), charter_cite_negatives_missed)) ||
+        push!(out, "negative missed: a construction whose ConstructionLock names another definition")
+    refuses(() -> Lock("d", Construction(:x, :ParityRatchet, prec, "y"))) || push!(out, "negative missed: a harness construction with no negatives")
+    refuses(() -> Pair{String,Lock}["L1_x" => ("d", () -> 0)], MethodError) || push!(out, "negative missed: a (description, thunk) entry in a table of Lock")
+    local whole = try
+        Lock("d", Behavior(), () -> 0, charter_cite_negatives_missed) isa Lock &&
+            Lock("d", Construction(:x, :WasmTarget, prec, "y")).check == ConstructionLock(:x, :WasmTarget)
+    catch
+        false
+    end
+    whole || push!(out, "negative missed: a whole lock, and a src construction's, refused")
+    return out
 end
 
 # why JULIA_PIN disagrees with dev/PARITY_MASTER.md's text `master` or with the julia running, `version` at
@@ -381,8 +469,14 @@ function construction_negatives_missed(wt::Module, definition::Symbol)::Vector{S
     local V = getfield(wt, :ConstructionViolation)
     local refuses(f) = try; Base.invokelatest(f); false; catch e; e isa V; end
     local passes(f) = try; Base.invokelatest(f) == 0; catch; false; end
-    if definition in (:Rejection, :NirStmt, :NirValue, :closed, :check_typed_signatures, :check_typed_fields)
+    if definition in (:Rejection, :TrimCause, :NirStmt, :NirValue, :closed, :check_typed_signatures, :check_typed_fields)
         append!(out, sum_negatives_missed(wt, definition, refuses, passes))
+    elseif definition in FORWARD_DECLARATIONS
+        append!(out, forward_negatives_missed(wt, definition, refuses, passes))
+    elseif definition === :LoweredPrimitives
+        append!(out, lowered_primitives_negatives_missed(wt, refuses, passes))
+    elseif definition === :check_serializable_writable
+        append!(out, serializable_negatives_missed(wt, refuses, passes))
     elseif definition === :check_no_open_abstract
         local noopen = getfield(wt, :check_no_open_abstract)
         local bad = Module(:OpenPlant); Core.eval(bad, :(abstract type Bad end))
@@ -415,20 +509,31 @@ function construction_negatives_missed(wt::Module, definition::Symbol)::Vector{S
         refuses(() -> noopen(sub)) || push!(out, "negative missed: an open abstract type in a submodule passes")
         local par = Module(:ParamPlant); Core.eval(par, :(abstract type Open{T} end))
         refuses(() -> noopen(par)) || push!(out, "negative missed: a parametric open abstract type (a UnionAll binding) passes")
-    elseif definition === :ClosedWorld
-        local sole = getfield(wt, :check_sole_constructor)
+    elseif definition in (:NirWorld, :NirBinding, :ClassIdNumbering)
+        # K6.1's NirWorld, K1.5's NirBinding and K1.3's ClassIdNumbering: each one constructor is its verification
+        # (check_verifying_constructor): one method, in its file, taking the verification's inputs, never the fields
+        local verifying = getfield(wt, :check_verifying_constructor)
         local f = "/plant/src/julia/typestate.jl"
-        local plant(code) = (local m = Module(:TypestatePlant); Base.include_string(m, code, f); m)
-        local base = "struct Tok; Tok() = new(); end\nstruct W; x::Int; W(::Tok, x::Int) = new(x); end\n"
-        local good = plant(base)
-        passes(() -> sole(good.W, good.Tok, f)) || push!(out, "negative missed: a sole constructor taking the file's token fails")
-        local outer = plant(base * "W(x::Int) = W(Tok(), x)\n")
-        refuses(() -> sole(outer.W, outer.Tok, f)) || push!(out, "negative missed: a second constructor, one any caller can use, passes")
-        local notok = plant("struct Tok; Tok() = new(); end\nstruct W; x::Int; W(x::Int) = new(x); end\n")
-        refuses(() -> sole(notok.W, notok.Tok, f)) || push!(out, "negative missed: a constructor that takes no token passes")
-        refuses(() -> sole(good.W, good.Tok, "/plant/src/julia/elsewhere.jl")) || push!(out, "negative missed: a constructor defined in another file passes")
-        local tok2 = plant(base * "Tok(::Int) = Tok()\n")
-        refuses(() -> sole(tok2.W, tok2.Tok, f)) || push!(out, "negative missed: a token with a second constructor passes")
+        local vplant(code) = (local m = Module(:VerifyingPlant); Base.include_string(m, code, f); m)
+        local good = vplant("struct W; x::Int; W(a::UInt, b::String) = new(Int(a) + length(b)); end\n")
+        passes(() -> verifying(good.W, f, Tuple{UInt,String})) || push!(out, "negative missed: one constructor taking the verification's inputs fails")
+        local second = vplant("struct W; x::Int; W(a::UInt, b::String) = new(Int(a)); end\nW(x::Int) = W(UInt(x), \"\")\n")
+        refuses(() -> verifying(second.W, f, Tuple{UInt,String})) || push!(out, "negative missed: a second constructor, one any caller can use, passes")
+        local fields = vplant("struct W; x::Int; W(x::Int) = new(x); end\n")
+        refuses(() -> verifying(fields.W, f, Tuple{UInt,String})) || push!(out, "negative missed: a constructor taking the fields passes")
+        refuses(() -> verifying(good.W, "/plant/src/julia/elsewhere.jl", Tuple{UInt,String})) || push!(out, "negative missed: a constructor defined in another file passes")
+    elseif definition === :ClosedWorld
+        # K6.1: ClosedWorld's one constructor is the subset verification itself (check_verifying_constructor)
+        local verifying = getfield(wt, :check_verifying_constructor)
+        local f = "/plant/src/julia/typestate.jl"
+        local cwplant(code) = (local m = Module(:ClosedWorldPlant); Base.include_string(m, code, f); m)
+        local good = cwplant("struct W; x::Int; W(a::UInt, b::String) = new(Int(a) + length(b)); end\n")
+        passes(() -> verifying(good.W, f, Tuple{UInt,String})) || push!(out, "negative missed: a verifying constructor taking the check's inputs fails")
+        local second = cwplant("struct W; x::Int; W(a::UInt, b::String) = new(Int(a)); end\nW(x::Int) = W(UInt(x), \"\")\n")
+        refuses(() -> verifying(second.W, f, Tuple{UInt,String})) || push!(out, "negative missed: a second constructor, one any caller can use, passes")
+        local fields = cwplant("struct W; x::Int; W(x::Int) = new(x); end\n")
+        refuses(() -> verifying(fields.W, f, Tuple{UInt,String})) || push!(out, "negative missed: a constructor taking the fields passes")
+        refuses(() -> verifying(good.W, "/plant/src/julia/elsewhere.jl", Tuple{UInt,String})) || push!(out, "negative missed: a constructor defined in another file passes")
         # the runtime's roots: a root naming no function, one whose function has two methods and one along
         # a module path that does not exist each refused; a root naming one method and the runtime's own
         # roots passed; and the generator roots a port whose anchored dart declaration carries
@@ -455,6 +560,34 @@ function construction_negatives_missed(wt::Module, definition::Symbol)::Vector{S
         (regenerated != read(joinpath(ROOT, "src", "julia", "packages.jl"), String) && occursin(":jl_planted_error", regenerated)) ||
             push!(out, "negative missed: a new function of Julia's runtime in rtutils.jl leaves the generated roots unchanged")
         occursin(":jl_outside", regenerated) && push!(out, "negative missed: a function outside rtutils.jl's section of Julia's runtime is rooted")
+    elseif definition === :precedent
+        append!(out, precedent_construction_negatives_missed(wt, refuses, passes))
+    elseif definition === :check_translators
+        append!(out, translators_negatives_missed(wt, refuses, passes))
+    elseif definition === :check_dart_exports
+        append!(out, dart_exports_negatives_missed(wt, refuses, passes))
+    elseif definition === :one_inference
+        append!(out, one_inference_negatives_missed(wt, refuses, passes))
+    elseif definition === :RUNTIME_PORTS
+        append!(out, runtime_ports_negatives_missed(wt, refuses, passes))
+    elseif definition === :check_emitted_type
+        append!(out, emitted_type_negatives_missed(wt))
+    elseif definition === :InstructionsBuilder
+        append!(out, instructions_builder_negatives_missed(wt))
+    elseif definition === :SPEC_VALIDATION
+        append!(out, spec_validation_negatives_missed(wt))
+    elseif definition === :ModuleBytes
+        append!(out, module_bytes_negatives_missed(wt))
+    elseif definition === :check_formal_anchors
+        append!(out, formal_anchors_negatives_missed(wt))
+    elseif definition === :check_formal_implements
+        append!(out, formal_implements_negatives_missed(wt))
+    elseif definition === :check_typed_returns
+        append!(out, typed_returns_negatives_missed(wt, refuses, passes))
+    elseif definition === :heterogeneous_seams
+        append!(out, heterogeneous_seams_negatives_missed(wt))
+    elseif definition === :one_location_reader
+        append!(out, one_location_reader_negatives_missed(wt))
     elseif definition === :check_mirrors
         append!(out, mirror_negatives_missed(wt, refuses, passes))
     elseif definition in (:include_dart, :parity, :quarantine, :check_anchors_resolve)
@@ -465,35 +598,132 @@ function construction_negatives_missed(wt::Module, definition::Symbol)::Vector{S
     return out
 end
 
-# L224's negative: plants written as real methods, whose lowered code is what Julia produces, each
-# making a W or reaching the token by another road than the maker (A36S3, A37S1, A38), and a clean
-# package passed; the maker is its one Method, captured before a second method joins its function
-function closed_world_makers_negatives_missed(wt::Module)::Vector{String}
+function typed_returns_negatives_missed(wt::Module, refuses::Function, passes::Function)::Vector{String}
     local out = String[]
     local V = getfield(wt, :ConstructionViolation)
-    local maker = getfield(wt, :check_sole_maker)
-    local base = "struct Tok; Tok() = new(); end\nstruct W; x::Int; W(::Tok, x::Int) = new(x); end\nmake(x::Int)::W = W(Tok(), x)\nuse(w::W)::Int = w isa W ? (w::W).x : 0\n"
-    local plant(extra, defs) = (local m = Module(:MakersPlant); Base.include_string(m, base * extra, "/plant/src/julia/makers.jl"); foreach(d -> Core.eval(m, d), defs); m)
-    local verdict(m, mk) = try; Base.invokelatest(maker, m, Base.invokelatest(getglobal, m, :W), Base.invokelatest(getglobal, m, :Tok), (mk,), (), ()); :passes; catch e; e isa V ? :refused : :other; end
-    local clean = plant("", Expr[])
-    verdict(clean, only(methods(Base.invokelatest(getglobal, clean, :make)))) === :passes || push!(out, "negative missed: the maker alone making a W, W named as a type elsewhere, fails")
-    for (what, extra, defs) in [
-            ("a call of the token and W beside the maker", "s() = W(Tok(), 1)\n", Expr[]),
-            ("M.W(M.Tok(), ...), lowered as getproperty", "a() = (@__MODULE__).W((@__MODULE__).Tok(), 1)\n", Expr[]),
-            ("getfield with literal names", "b() = getfield(@__MODULE__, :W)(getfield(@__MODULE__, :Tok)(), 1)\n", Expr[]),
-            ("eval splatted through _apply_iterate", "c() = Core.eval((@__MODULE__, :(W(Tok(), 1)))...)\n", Expr[]),
-            ("eval as invokelatest's argument", "d() = Base.invokelatest(Core.eval, @__MODULE__, :(W(Tok(), 1)))\n", Expr[]),
-            ("the token by a computed name", "e() = getfield(@__MODULE__, Symbol(\"To\", \"k\"))()\n", Expr[]),
-            ("a jl_new_struct foreigncall", "f() = ccall(:jl_new_struct, Any, (Any, Any...), W, 1)\n", Expr[]),
-            ("a real :new, its type in its own statement", "", [:(g() = $(Expr(:new, :W, 1)))]),
-            ("a real :splatnew", "", [:(h(t) = $(Expr(:splatnew, :W, :t)))])]
-        local m = plant(extra, defs)
-        verdict(m, only(methods(Base.invokelatest(getglobal, m, :make)))) === :refused || push!(out, "negative missed: $what passes")
+    local check = getfield(wt, :check_typed_returns)
+    local reg = getfield(wt, :REGISTRY)
+    local n0 = length(reg)
+    try
+        local plant(name) = (local m = Module(name); Core.eval(m, Meta.parse("import WasmTarget: @parity, @quarantine, @unported")); m)
+        local refused_load(code, file) = try
+            Base.include_string(plant(:TypedReturnsRefusedPlant), code, file); false
+        catch e
+            local x = e
+            while x isa LoadError
+                x = x.error
+            end
+            x isa V
+        end
+        local src = getfield(wt, :SRC)
+        refused_load("@quarantine pin\"julia/base/expr.jl:277 inline\" \"why\" Base.identity f_untyped(x::Int) = identity(x)\n",
+                     joinpath(src, "julia", "return_plant.jl")) ||
+            push!(out, "negative missed: an untyped @quarantine method in src/julia loads")
+        refused_load("@parity \"dart2wasm/lib/translator.dart:10 Translator.translateType\" translate_type(t::Int) = t\n",
+                     joinpath(src, "translator.jl")) ||
+            push!(out, "negative missed: an untyped @parity method in src/ loads")
+        mktempdir() do dir
+            local good_f = joinpath(dir, "good.jl")
+            write(good_f,
+                  "@parity \"dart2wasm/lib/translator.dart:10 Translator.translateType\" translate_type(t::Int)::Int = t\n" *
+                  "@parity \"dart2wasm/lib/translator.dart:20 Translator.isStruct\" function is_struct(t::T)::Bool where {T}; return true; end\n" *
+                  "@parity \"dart2wasm/lib/translator.dart:1 Translator\" struct Translator; n::Int; Translator(n::Int) = new(n); end\n" *
+                  "@quarantine pin\"julia/base/expr.jl:277 inline\" \"why\" Base.identity @inline q_typed(x::Int)::Int = identity(x)\n")
+            local good = plant(:TypedReturnsGoodPlant)
+            Base.include(good, good_f)
+            passes(() -> check(good)) || push!(out, "negative missed: typed @parity/@quarantine methods and non-method forms fail")
+
+            local bad_pf = joinpath(dir, "bad_parity.jl")
+            write(bad_pf, "@parity \"dart2wasm/lib/translator.dart:10 Translator.translateType\" translate_type(t::Int) = t\n")
+            local bad_p = plant(:TypedReturnsBadParityPlant)
+            Base.include(bad_p, bad_pf)
+            refuses(() -> check(bad_p)) || push!(out, "negative missed: an untyped @parity method passes check_typed_returns")
+
+            local bad_qf = joinpath(dir, "bad_quarantine.jl")
+            write(bad_qf, "@quarantine pin\"julia/base/expr.jl:277 inline\" \"why\" Base.identity q_untyped(x::Int) = identity(x)\n")
+            local bad_q = plant(:TypedReturnsBadQuarantinePlant)
+            Base.include(bad_q, bad_qf)
+            refuses(() -> check(bad_q)) || push!(out, "negative missed: an untyped @quarantine method passes check_typed_returns")
+
+            local RE = getfield(wt, :RegistryEntry)
+            local QE = getfield(wt, :QuarantineEntry)
+            local oob = RE[Base.invokelatest(QE, good, "why", "Base.identity", [:x], Symbol(good_f), 999, 999, "oob", "unpinned", UInt(0):UInt(0), Int32(0), Method[])]
+            refuses(() -> check(good, oob)) || push!(out, "negative missed: a recorded line past end of file passes check_typed_returns")
+
+            local plain_f = joinpath(dir, "plain.jl")
+            write(plain_f, "plain_fn(x::Int) = x\n")
+            local nomark = RE[Base.invokelatest(QE, good, "why", "Base.identity", [:plain_fn], Symbol(plain_f), 1, 1, "plain", "unpinned", UInt(0):UInt(0), Int32(0), Method[])]
+            refuses(() -> check(good, nomark)) || push!(out, "negative missed: a recorded line holding no @parity or @quarantine passes check_typed_returns")
+        end
+    finally
+        Base.invokelatest(resize!, reg, n0)
     end
-    local two = plant("", Expr[])
-    local m1 = only(methods(Base.invokelatest(getglobal, two, :make)))
-    Base.include_string(two, "make(x::String)::W = W(Tok(), 2)\n", "/plant/src/julia/makers.jl")
-    verdict(two, m1) === :refused || push!(out, "negative missed: a second method added to the maker's function passes")
+    return out
+end
+
+function heterogeneous_seams_negatives_missed(wt::Module)::Vector{String}
+    local out = String[]
+    local faults = getfield(wt, :heterogeneous_seam_faults)
+    local m = Module(:HeterogeneousSeamsPlant)
+    Base.include_string(m, """
+        struct Clean; x::Int; end
+        struct RawAny; val::Any; end
+        struct VecAny; vals::Union{Nothing,Vector{Any}}; end
+        struct ParamAny{T}; head::T; raw::Any; end
+        struct Outside; x::Any; end
+    """, "/plant/src/julia/seams.jl")
+    local pin = "julia/src/julia.h:626 jl_datatype_t"
+    local structs = Type[m.Clean, m.RawAny, m.VecAny, m.ParamAny]
+    local exact = (
+        (m.RawAny, :val, "arbitrary Julia value", pin),
+        (m.VecAny, :vals, "heterogeneous vector", pin),
+        (m.ParamAny, :raw, "parametric heterogeneous cell", pin),
+    )
+    isempty(Base.invokelatest(faults, structs, exact)) || push!(out, "negative missed: exact planted seams fail")
+    !isempty(Base.invokelatest(faults, Type[m.Clean, m.RawAny], ())) || push!(out, "negative missed: unregistered Any field passes")
+    !isempty(Base.invokelatest(faults, Type[m.VecAny], ())) || push!(out, "negative missed: unregistered Vector{Any} field passes")
+    !isempty(Base.invokelatest(faults, Type[m.ParamAny], ())) || push!(out, "negative missed: unregistered parametric Any field passes")
+    !isempty(Base.invokelatest(faults, Type[m.Clean], ((m.Clean, :x, "stale", pin),))) || push!(out, "negative missed: stale row naming a non-Any field passes")
+    !isempty(Base.invokelatest(faults, Type[m.Clean], ((m.Clean, :gone, "stale", pin),))) || push!(out, "negative missed: stale row naming a missing field passes")
+    !isempty(Base.invokelatest(faults, Type[m.Clean], ((m.Outside, :x, "outside", pin),))) || push!(out, "negative missed: row naming a struct outside src/julia passes")
+    !isempty(Base.invokelatest(faults, Type[m.RawAny], ((m.RawAny, :val, "a", pin), (m.RawAny, :val, "b", pin)))) || push!(out, "negative missed: duplicate rows for one field pass")
+    !isempty(Base.invokelatest(faults, Type[m.RawAny], ((m.RawAny, :val, " ", pin),))) || push!(out, "negative missed: row with empty reason passes")
+    !isempty(Base.invokelatest(faults, Type[m.RawAny], ((m.RawAny, :val, "reason", "unpinned"),))) || push!(out, "negative missed: row with unpinned precedent passes")
+    return out
+end
+
+function one_location_reader_negatives_missed(wt::Module)::Vector{String}
+    local out = String[]
+    local faults = getfield(wt, :one_location_reader_faults)
+    local plant(code) = (local m = Module(:LocationReaderPlant); Base.include_string(m, code, "/plant/src/julia/loc.jl"); m)
+    local tbl(reader) = (
+        Core.Compiler.TrimVerifier.verify_create_stackframes => (reader,),
+        Base.IRShow.buildLineInfoNode => (),
+        Base.IRShow.append_scopes! => (),
+        Base.IRShow.DILineInfoPrinter => (),
+        :debuginfo => (),
+        :codelocs => (),
+        :linetable => (),
+    )
+    local one = "only_reader(ci::Core.CodeInstance, k::Int, p::Core.Compiler.TrimVerifier.ParentMap) = Core.Compiler.TrimVerifier.verify_create_stackframes(ci, k, p)\n"
+    local good = plant(one * "module M; const debuginfo = 1; end\nreads_mod() = M.debuginfo\n")
+    isempty(Base.invokelatest(faults, good, tbl(good.only_reader))) || push!(out, "negative missed: single reader and module binding fail")
+    local second = plant(one * "second(ci::Core.CodeInstance, k::Int, p::Core.Compiler.TrimVerifier.ParentMap) = Core.Compiler.TrimVerifier.verify_create_stackframes(ci, k, p)\n")
+    !isempty(Base.invokelatest(faults, second, tbl(second.only_reader))) || push!(out, "negative missed: a second caller of verify_create_stackframes passes")
+    local irs = plant(one * "bad(di, def, k::Int) = Base.IRShow.buildLineInfoNode(di, def, k)\n")
+    !isempty(Base.invokelatest(faults, irs, tbl(irs.only_reader))) || push!(out, "negative missed: direct call to Base.IRShow.buildLineInfoNode passes")
+    local kw = plant(one * "bad(di, def) = Base.IRShow.DILineInfoPrinter(di, def; showtypes=true)\n")
+    !isempty(Base.invokelatest(faults, kw, tbl(kw.only_reader))) || push!(out, "negative missed: keyword call to Base.IRShow.DILineInfoPrinter passes")
+    local ind = plant(one * "bad(f, x) = Base.invokelatest(Base.IRShow.append_scopes!, f, x)\n")
+    !isempty(Base.invokelatest(faults, ind, tbl(ind.only_reader))) || push!(out, "negative missed: indirect reference to Base.IRShow.append_scopes! passes")
+    local prop = plant(one * "bad(x) = x.debuginfo\n")
+    !isempty(Base.invokelatest(faults, prop, tbl(prop.only_reader))) || push!(out, "negative missed: getproperty :debuginfo on non-Module passes")
+    local gf = plant(one * "bad(x) = getfield(x, :debuginfo)\n")
+    !isempty(Base.invokelatest(faults, gf, tbl(gf.only_reader))) || push!(out, "negative missed: getfield :debuginfo on non-Module passes")
+    local cl = plant(one * "bad_c(x) = x.codelocs\nbad_l(x) = x.linetable\n")
+    length(Base.invokelatest(faults, cl, tbl(cl.only_reader))) == 2 || push!(out, "negative missed: .codelocs or .linetable read passes")
+    local stale = plant("not_reader(x::Int) = x\n")
+    !isempty(Base.invokelatest(faults, stale, tbl(stale.not_reader))) || push!(out, "negative missed: stale row naming a non-reader passes")
     return out
 end
 
@@ -1446,7 +1676,7 @@ function sum_negatives_missed(wt::Module, definition::Symbol, refuses::Function,
         e isa V
     end
     local kinds = "struct A; x::Int; end\nstruct B; end\nstruct C; end\n"
-    if definition in (:Rejection, :NirStmt, :NirValue)
+    if definition in (:Rejection, :TrimCause, :NirStmt, :NirValue)
         # each is a @closed sum with its @exhaustive match: the plants are @closed's
         local good = plant(kinds * "@closed const S = Union{A, B}\n")
         Base.invokelatest(() -> (good, :S) in getfield(wt, :CLOSED_SUMS)) || push!(out, "negative missed: a @closed sum is not recorded")
@@ -1455,6 +1685,16 @@ function sum_negatives_missed(wt::Module, definition::Symbol, refuses::Function,
         refused_load(kinds * "@closed const S = Union{A, Undefined}\n") || push!(out, "negative missed: an undefined kind passes")
         refused_load(kinds * "@closed const S = A\n") || push!(out, "negative missed: a sum that is no Union passes")
         refused_load(kinds * "@closed const S = Union{A}\n") || push!(out, "negative missed: a sum of one kind passes")
+        if definition === :TrimCause
+            # its assertion, check_sum_matched: a @closed sum no @exhaustive match covers, and a name no
+            # @closed declares, each refused; the sum with its match passed
+            local matched = getfield(wt, :check_sum_matched)
+            local unmatched = plant(kinds * "@closed const S = Union{A, B}\n")
+            refuses(() -> matched(unmatched, :S)) || push!(out, "negative missed: a closed sum no @exhaustive match covers passes")
+            refuses(() -> matched(unmatched, :A)) || push!(out, "negative missed: a name no @closed declares passes as a sum")
+            local covered = plant(kinds * "@closed const S = Union{A, B}\nf(s::S) = @exhaustive s::S begin\n A => 1\n B => 2\nend\n")
+            passes(() -> matched(covered, :S)) || push!(out, "negative missed: a closed sum with its exhaustive match fails")
+        end
     elseif definition === :closed
         local sum = kinds * "@closed const S = Union{A, B, C}\n"
         local good = plant(sum * "f(s::S) = @exhaustive s::S begin\n (a::A) => a.x\n B => -1\n C => -2\nend\n")
@@ -1479,6 +1719,9 @@ function sum_negatives_missed(wt::Module, definition::Symbol, refuses::Function,
         local stale = plant(sum)
         Base.invokelatest(() -> push!(getfield(wt, :MATCHES), (stale, :S, [:A, :B], "plant:1")))
         refuses(() -> getfield(wt, :check_closed)(stale)) || push!(out, "negative missed: a recorded match short of its sum's kinds passes")
+        # K5.1 (A40S1): arms meet the sum's kinds by identity, so a same-named struct from another module is refused
+        refused_load(kinds * "@closed const S = Union{A, B}\nmodule Foreign\nimport ..S, ..B\nusing WasmTarget: @exhaustive\nstruct A end\nf(s::S) = @exhaustive s::S begin\n A => 1\n B => 2\nend\nend\n") ||
+            push!(out, "negative missed: a match arm naming a same-named struct from another module loads")
     elseif definition === :check_typed_signatures
         local f = "/plant/src/translator.jl"
         local sdk = mktempdir()
@@ -1570,15 +1813,102 @@ function mirror_negatives_missed(wt::Module, refuses::Function, passes::Function
     return out
 end
 
-# the thunk of lock `id` in LOCKS, or nothing
+# the forward declarations of src/julia/forward.jl, each an abstract type whose one subtype is checked
+# by reflection over every loaded module when WasmTarget loads (check_forward), each its own lock
+const FORWARD_DECLARATIONS = (:AbstractModule, :AbstractModuleBuilder, :AbstractInstructionsBuilder,
+                              :AbstractClosures, :AbstractLambda, :AbstractDispatchTable)
+
+# the plants every forward declaration's check answers, run once per process: a declaration with its one
+# subtype passed; a second subtype, a parametric one, one in a submodule and a sole type that does not
+# subtype it each refused
+const _FORWARD_PLANTS_MISSED = Ref{Union{Nothing,Vector{String}}}(nothing)
+function forward_negatives_missed(wt::Module, definition::Symbol, refuses::Function, passes::Function)::Vector{String}
+    local check = getfield(wt, :check_forward)
+    local plant(body...) = (local m = Module(:ForwardPlant); Core.eval(m, Expr(:toplevel, :(abstract type F end), body...)); m)
+    if _FORWARD_PLANTS_MISSED[] === nothing
+        local out = String[]
+        local one = plant(:(struct S <: F end))
+        passes(() -> check(one.F, one.S, one)) || push!(out, "negative missed: a forward declaration with its one subtype fails")
+        local two = plant(:(struct S <: F end), :(struct T <: F end))
+        refuses(() -> check(two.F, two.S, two)) || push!(out, "negative missed: a forward declaration's second subtype passes")
+        local par = plant(:(struct S <: F end), :(struct P{X} <: F end))
+        refuses(() -> check(par.F, par.S, par)) || push!(out, "negative missed: a parametric second subtype (a UnionAll binding) passes")
+        local sub = plant(:(struct S <: F end), :(module Sub; import ..F; struct T <: F end; end))
+        refuses(() -> check(sub.F, sub.S, sub)) || push!(out, "negative missed: a second subtype in a submodule passes")
+        local apart = plant(:(struct S end))
+        refuses(() -> check(apart.F, apart.S, apart)) || push!(out, "negative missed: a sole type that does not subtype its declaration passes")
+        _FORWARD_PLANTS_MISSED[] = out
+    end
+    local out = copy(something(_FORWARD_PLANTS_MISSED[]))
+    # this declaration's own: a sole type that does not subtype it refused
+    local apart = plant(:(struct S end))
+    refuses(() -> check(getfield(wt, definition), apart.S, wt)) ||
+        push!(out, "negative missed: $definition passes with a sole type that does not subtype it")
+    return out
+end
+
+# LoweredPrimitives' plants (src/julia/lowered.jl check_lowered_primitives): a planted table and planted
+# intrinsifier arms, a table each arm of which lowers its row passed; a row declaring a return its native
+# inference does not give, a row twice, a row whose arm is no method, an arm lowering no row and an arm
+# naming no arm each refused
+function lowered_primitives_negatives_missed(wt::Module, refuses::Function, passes::Function)::Vector{String}
+    local out = String[]
+    local check = getfield(wt, :check_lowered_primitives)
+    local LP = getfield(wt, :LoweredPrimitive)
+    local m = Module(:LoweredPlant)
+    Core.eval(m, :(struct Self end))
+    Core.eval(m, :(inc(x::Int) = x + 1))
+    Core.eval(m, :(text(x::Int) = string(x)))
+    Core.eval(m, :(lower(::Self, ::Val{:a}, ::$LP, ::Core.MethodInstance, ::Vector{Int}) = 1))
+    Core.eval(m, :(extra(::Self, ::Val{:a}, ::$LP, ::Core.MethodInstance, ::Vector{Int}) = 1))
+    Core.eval(m, :(extra(::Self, ::Val{:b}, ::$LP, ::Core.MethodInstance, ::Vector{Int}) = 2))
+    Core.eval(m, :(loose(::Self, ::Val{:a}, ::$LP, ::Core.MethodInstance, ::Vector{Int}) = 1))
+    Core.eval(m, :(loose(::Self, ::Any, ::$LP, ::Core.MethodInstance, ::Vector{Int}) = 2))
+    # each plant's table and arms are read inside the call, in the world that defined them
+    local row(f, arm) = LP(getglobal(m, f), arm, nothing, Int)
+    local run(rows, lower) = () -> check(Tuple(row(f, a) for (f, a) in rows), getglobal(m, lower), getglobal(m, :Self), Vector{Int})
+    passes(run([(:inc, :a)], :lower)) || push!(out, "negative missed: a table whose arm lowers its row fails")
+    refuses(run([(:text, :a)], :lower)) || push!(out, "negative missed: a row declaring a return its native inference does not give passes")
+    refuses(run([(:inc, :a), (:inc, :a)], :lower)) || push!(out, "negative missed: a row twice passes")
+    refuses(run([(:inc, :c)], :lower)) || push!(out, "negative missed: a row whose arm is no method passes")
+    refuses(run([(:inc, :a)], :extra)) || push!(out, "negative missed: an arm lowering no row passes")
+    refuses(run([(:inc, :a)], :loose)) || push!(out, "negative missed: an arm taking a row but naming no arm passes")
+    return out
+end
+
+# check_serializable_writable's plants (src/julia/serializable.jl): a write that takes no class dart's
+# Serializable names refused, over the real serialize and the pinned checkout; a serialize of no
+# anchored type passed; and dart's supertypes followed on planted class headers
+function serializable_negatives_missed(wt::Module, refuses::Function, passes::Function)::Vector{String}
+    local out = String[]
+    local sdk = Base.invokelatest(getfield(wt, :_pin_sdk))
+    sdk === nothing && return ["check_serializable_writable's plants need the pinned dart-lang/sdk checkout (dev/fetch_dart_sdk.sh)"]
+    local check = getfield(wt, :check_serializable_writable)
+    local WB = getfield(wt, :WasmBuilder)
+    local m = Module(:SerializablePlant)
+    Core.eval(m, :(nowrite(::Int) = 0))
+    Core.eval(m, :(unanchored(::Int, ::Int, ::Int) = 0))
+    refuses(() -> check(WB.serialize, m.nowrite, WB.Serializer, sdk)) || push!(out, "negative missed: a write that takes no Serializable class passes")
+    passes(() -> check(m.unanchored, m.nowrite, WB.Serializer, sdk)) || push!(out, "negative missed: a serialize of no anchored type fails")
+    local reaches = getfield(wt, :_dart_reaches)
+    local none(_) = nothing
+    local c(_) = (["class C with Serializable {"], 1)
+    local r(lines, find) = Base.invokelatest(reaches, lines, 1, "Serializable", find)
+    r(["class A implements Serializable {"], none) || push!(out, "negative missed: a class implementing Serializable is not read as one")
+    r(["class B extends C {"], c) || push!(out, "negative missed: a class reaching Serializable through its superclass is not read as one")
+    r(["class D extends E {"], none) && push!(out, "negative missed: a class reaching no Serializable is read as one")
+    return out
+end
+
+# the check of lock `id` in LOCKS, or nothing
 function strict_lock_thunk(id::AbstractString)
-    for (k, (_, f)) in LOCKS
-        _short_id(k) == id && return f
+    for (k, l) in LOCKS
+        _short_id(k) == id && return l.check
     end
     return nothing
 end
 
-# what a check is under the standard: a ratchet is a stopgap; a lock is what STRICT_KINDS says, or
+# what a check is under the standard: a ratchet is a stopgap; a lock is what its Lock's kind says (lock_kinds), or
 # :unclassified
 _strict_kind(id::AbstractString, kinds::Dict{String,Tuple{Symbol,String}})::Symbol =
     startswith(id, "R") ? :stopgap : haskey(kinds, id) ? first(kinds[id]) : :unclassified
@@ -1590,7 +1920,8 @@ _strict_kind(id::AbstractString, kinds::Dict{String,Tuple{Symbol,String}})::Symb
 # check of a clause the standard classifies, its Planned text, and no check at all: a clause citing
 # nothing is never CLOSED, since "every check it cites holds" holds of none (A32S2)
 function clause_open_reasons(cid::AbstractString, body::AbstractString, ids::AbstractVector{<:AbstractString},
-                             current_m::AbstractDict{String,Int}, current_l::AbstractDict{String,Int})::Vector{String}
+                             current_m::AbstractDict{String,Int}, current_l::AbstractDict{String,Int};
+                             kinds::Dict{String,Tuple{Symbol,String}} = lock_kinds())::Vector{String}
     local byshort = Dict(_short_id(k) => k for k in vcat(collect(keys(current_m)), collect(keys(current_l))))
     local open_ = String[]
     isempty(ids) && push!(open_, "no check")
@@ -1602,8 +1933,8 @@ function clause_open_reasons(cid::AbstractString, body::AbstractString, ids::Abs
     end
     if cid in STRICT_SCOPE
         for i in ids
-            local sk = startswith(i, "L") ? _strict_kind(i, STRICT_KINDS) : :construction
-            (sk === :stopgap || sk === :behavior) && push!(open_, "$i $sk")
+            local sk = startswith(i, "L") ? _strict_kind(i, kinds) : :construction
+            (sk === :stopgap || (sk === :behavior && !(cid in BEHAVIOR_ADMITTED))) && push!(open_, "$i $sk")
         end
     end
     occursin("Planned:", body) && push!(open_, "planned check")
@@ -1616,32 +1947,32 @@ function strict_violations(clauses, kinds::Dict{String,Tuple{Symbol,String}})::V
         (cid in STRICT_SCOPE && !occursin("Planned:", body)) || continue
         for i in ids
             local k = _strict_kind(i, kinds)
-            k === :construction || push!(out, "$cid cites $i ($k)")
+            (k === :construction || (k === :behavior && cid in BEHAVIOR_ADMITTED)) || push!(out, "$cid cites $i ($k)")
         end
     end
     return out
 end
 
-# the table's own faults: a lock a classified clause cites with no entry, an entry no classified
-# clause cites, an entry for a ratchet, a kind other than the three, a construction whose lock is not
-# ConstructionLock of the definition it names, and a stopgap or behavior naming one (a name is a
-# construction's alone)
+# the table's own faults: a lock a classified clause cites with no entry, an entry for a ratchet, a kind other than the
+# three, a construction whose lock is not ConstructionLock of the definition it names, and a stopgap or behavior naming
+# one (a name is a construction's alone). The real table is lock_kinds(), a view of LOCKS whose Lock and Construction
+# constructors refuse each of these where it is written (K0.2), so these faults stand for planted tables; every lock
+# has a kind, so an entry no classified clause cites is no fault
 function strict_table_faults(clauses, kinds::Dict{String,Tuple{Symbol,String}};
                              lock::Function=strict_lock_thunk,
-                             precedents::Dict{String,Tuple{String,String}}=STRICT_PRECEDENTS)::Vector{String}
+                             precedents::Dict{String,Tuple{String,String}}=lock_precedents())::Vector{String}
     out = String[]
     local cited = Set{String}()
     for (cid, (_, ids)) in clauses
         cid in STRICT_CLASSIFIED || continue
         for i in ids
             push!(cited, i)
-            startswith(i, "L") && !haskey(kinds, i) && push!(out, "$cid cites $i, which STRICT_KINDS does not classify")
+            startswith(i, "L") && !haskey(kinds, i) && push!(out, "$cid cites $i, which no Lock's kind classifies")
         end
     end
     for (k, (v, name)) in kinds
-        k in cited || push!(out, "STRICT_KINDS classifies $k, which no clause of $(join(STRICT_CLASSIFIED, ' ')) cites")
-        startswith(k, "R") && push!(out, "STRICT_KINDS classifies the ratchet $k, a stopgap by its kind")
-        v in (:construction, :behavior, :stopgap) || push!(out, "STRICT_KINDS gives $k the kind $v")
+        startswith(k, "R") && push!(out, "the kinds classify the ratchet $k, a stopgap by its kind")
+        v in (:construction, :behavior, :stopgap) || push!(out, "the kinds give $k the kind $v")
         if v === :construction
             local f = lock(k)
             (f isa ConstructionLock && !isempty(name) && f.definition === Symbol(name)) ||
@@ -1656,7 +1987,7 @@ function strict_table_faults(clauses, kinds::Dict{String,Tuple{Symbol,String}};
     end
     for k in keys(precedents)
         (haskey(kinds, k) && first(kinds[k]) === :construction) ||
-            push!(out, "STRICT_PRECEDENTS gives $k a precedent, but it is no construction")
+            push!(out, "the precedents give $k one, but it is no construction")
     end
     return out
 end
@@ -1677,13 +2008,16 @@ function strict_negatives_missed()::Vector{String}
         ("a clause outside the scope", plant("C9", " T. Checks: ", ["L2", "R9"]), 0),
         # a clause citing nothing is no violation here: clause_open_reasons, the one verdict, reads it OPEN
         ("a clause with no Planned text that cites nothing", plant("C4", " T. Checks: ", String[]), 0),
+        # Dale's ruling (2026-12-01): C0's prose checks are checked by behavior; C0 alone admits them, never a stopgap
+        ("a behavior check in C0 with no Planned text", plant("C0", " T. Checks: ", ["L1", "L3"]), 0),
+        ("a stopgap in C0 with no Planned text", plant("C0", " T. Checks: ", ["L3", "L2"]), 1),
     ]
     local out = String[]
     for (what, cl, want) in cases
         length(strict_violations(cl, k)) == want || push!(out, "negative missed: $what")
     end
-    # L5 unclassified; L6, R2, L1x, L7 and L8 uncited; R2 a ratchet; L1x a kind other than the three;
-    # L7 a construction whose lock is a function that may read anything; L8 a stopgap that names one.
+    # L5 unclassified; R2 a ratchet; L1x a kind other than the three; L7 a construction whose lock is a function that
+    # may read anything; L8 a stopgap that names one; L6, cited by no clause, is no fault (every lock has a kind, K0.2).
     # L1's lock is ConstructionLock(:_emit!).
     local planted_lock(id) = id == "L1" ? ConstructionLock(:_emit!) : () -> 0
     # precedents: L1's is whole; L7 has none (two faults: no precedent, no Julia difference); L6, a
@@ -1697,7 +2031,7 @@ function strict_negatives_missed()::Vector{String}
                                         "L7" => (:construction, "no_definition_has_this_name!"),
                                         "L8" => (:stopgap, "_emit!")); lock=planted_lock,
                                    precedents=planted_precedents)
-    length(tf) == 13 || push!(out, "negative missed: the table's faults ($(length(tf)) of 13)")
+    length(tf) == 8 || push!(out, "negative missed: the table's faults ($(length(tf)) of 8)")
     (strict_precedent_ok("dart: sealed class + switch, constants.dart:30") && !strict_precedent_ok("Rust enum") &&
      !strict_precedent_ok("")) || push!(out, "negative missed: a precedent's form")
     # a construction's lock naming another definition is refused too
@@ -1709,85 +2043,420 @@ function strict_negatives_missed()::Vector{String}
     local m0 = Dict{String,Int}("R9_x" => 0)
     local l0 = Dict{String,Int}("L1_x" => 0, "L2_x" => 1)
     local dropped = replace(" T. Checks: none yet. Planned: 1.S.", "Planned:" => "")
-    (!isempty(clause_open_reasons("C9", dropped, String[], m0, l0)) &&
-     isempty(clause_open_reasons("C9", " T. Checks: ", ["L1"], m0, l0)) &&
-     !isempty(clause_open_reasons("C9", " T. Checks: ", ["L2"], m0, l0)) &&
-     !isempty(clause_open_reasons("C9", " T. Checks: ", ["R9"], m0, l0))) ||
+    (!isempty(clause_open_reasons("C9", dropped, String[], m0, l0; kinds = k)) &&
+     isempty(clause_open_reasons("C9", " T. Checks: ", ["L1"], m0, l0; kinds = k)) &&
+     !isempty(clause_open_reasons("C9", " T. Checks: ", ["L2"], m0, l0; kinds = k)) &&
+     !isempty(clause_open_reasons("C9", " T. Checks: ", ["R9"], m0, l0; kinds = k))) ||
         push!(out, "negative missed: the clause verdict (a clause citing nothing reads CLOSED)")
+    # the ruling in the verdict: C0 closes on a passing behavior lock, C4 does not, and a stopgap keeps C0 OPEN
+    local l3 = Dict{String,Int}("L1_x" => 0, "L2_x" => 0, "L3_x" => 0)
+    (isempty(clause_open_reasons("C0", " T. Checks: ", ["L1", "L3"], m0, l3; kinds = k)) &&
+     !isempty(clause_open_reasons("C4", " T. Checks: ", ["L1", "L3"], m0, l3; kinds = k)) &&
+     !isempty(clause_open_reasons("C0", " T. Checks: ", ["L2"], m0, l3; kinds = k))) ||
+        push!(out, "negative missed: C0's behavior checks in the verdict (Dale's ruling, 2026-12-01)")
     return out
 end
 
-# ---- L202: every closed sum or construction in src carries its precedent (dev/CHARTER.md C0) -----
-const PRECEDENT_RX = r"precedent\([a-z][a-z0-9+_-]*: [^()]+\)"
+# ---- L202, L216, L239, L244..L254: construction negative tests ------------------------------------
+# L202 (K0.3): every closed sum, @enum and construction check in src names its precedent at its line
+# and at package load (src/julia/parity.jl check_precedents)
+function precedent_construction_negatives_missed(wt::Module, refuses::Function, passes::Function)::Vector{String}
+    local out = String[]
+    local V = getfield(wt, :ConstructionViolation)
+    local check = getfield(wt, :check_precedents)
+    local RE = getfield(wt, :RegistryEntry)
+    local QE = getfield(wt, :QuarantineEntry)
+    local p = Module(:PrecedentPlant)
+    Base.include_string(p, "struct KindA end\nstruct KindB end\n@enum Color red green\nstruct Thing end\ncheck(::Val{:Thing}) = 0\ncheck(::Val{:closed}) = 0\n", "/plant/src/julia/precedent.jl")
+    local q(names, pin, necessity; ms = Method[]) =
+        Base.invokelatest(QE, p, necessity, "Core.Union", names, :plant, 1, 1, "plant", pin, UInt(0):UInt(0), Int32(0), ms)
+    local none = Method[]
+    local sums = Tuple{Module,Symbol}[(p, :Sum)]
+    refuses(() -> check(p, RE[], Tuple{Module,Symbol}[], none)) || push!(out, "negative missed: an unmarked @enum passes check_precedents")
+    refuses(() -> check(p, RE[q([:Color], "julia/base/Enums.jl:144 enum", "x")], sums, none)) || push!(out, "negative missed: an unmarked closed sum passes check_precedents")
+    refuses(() -> check(p, RE[q([:Color], "unpinned", "no precedent here")], Tuple{Module,Symbol}[], none)) || push!(out, "negative missed: an @enum naming no precedent passes check_precedents")
+    passes(() -> check(p, RE[q([:Color], "unpinned", "as dart's enum (precedent(dart: enum))")], Tuple{Module,Symbol}[], none)) || push!(out, "negative missed: an @enum naming a precedent in its necessity fails")
+    passes(() -> check(p, RE[q([:Color], "julia/base/Enums.jl:144 enum", "x"), q([:Sum], "", "precedent(rust: enum)")], sums, none)) || push!(out, "negative missed: a pinned @enum and a sum naming a precedent fail")
+    local checks = collect(methods(Base.invokelatest(getglobal, p, :check)))
+    local thing = only(m for m in checks if Base.unwrap_unionall(m.sig).parameters[end] === Val{:Thing})
+    local closed_m = only(m for m in checks if m !== thing)
+    local color = q([:Color], "julia/base/Enums.jl:144 enum", "x")
+    refuses(() -> check(p, RE[color], Tuple{Module,Symbol}[], [thing])) || push!(out, "negative missed: an unmarked construction_check method passes")
+    refuses(() -> check(p, RE[color, q([:check], "unpinned", "x"; ms = [thing])], Tuple{Module,Symbol}[], [thing])) || push!(out, "negative missed: a construction_check naming no precedent passes")
+    passes(() -> check(p, RE[color, q([:check], "pkg/x.dart:1 y", "x"; ms = [thing, closed_m]), q([:Thing], "", "precedent(rust: newtype)")], Tuple{Module,Symbol}[], [thing, closed_m])) ||
+        push!(out, "negative missed: a construction_check and its definition each naming a precedent fail")
+    # at the line: @quarantine refuses a closed sum or @enum under src/julia without a precedent
+    local pm = Module(:PrecedentLinePlant)
+    Core.eval(pm, :(using WasmTarget: @quarantine, @closed; struct KindA end; struct KindB end))
+    local at = LineNumberNode(1, Symbol(joinpath(getfield(wt, :SRC), "julia", "precedent_plant.jl")))
+    local line_refused(def, api) = try
+        Core.eval(pm, Expr(:macrocall, Symbol("@quarantine"), at, :unpinned, "its reason no precedent", api, def))
+        false
+    catch e
+        local x = e isa LoadError ? e.error : e
+        x isa V
+    end
+    line_refused(:(@closed const Sum = Union{KindA, KindB}), :(Core.Union)) || push!(out, "negative missed: a @quarantine @closed sum without a precedent loads at its line")
+    line_refused(:(@enum Color red green), :(Base.var"@enum")) || push!(out, "negative missed: a @quarantine @enum without a precedent loads at its line")
+    return out
+end
 
-# the text that documents the definition at line `i`: the line itself, a docstring directly above it,
-# and the contiguous comment lines above that
-function precedent_block(lines::AbstractVector{<:AbstractString}, i::Int)::String
-    local block = String[lines[i]]
-    local j = i - 1
-    if j >= 1 && endswith(rstrip(lines[j]), "\"\"\"")
-        local k = strip(lines[j]) == "\"\"\"" ? j - 1 : j
-        while k >= 1 && !startswith(lstrip(lines[k]), "\"\"\"")
-            k -= 1
+# L216: the two translators are the only methods from a Julia type to a wasm type (src/julia/parity.jl)
+function translators_negatives_missed(wt::Module, refuses::Function, passes::Function)::Vector{String}
+    local out = String[]
+    local reg = getfield(wt, :REGISTRY)
+    local n0 = length(reg)
+    local sdk = mktempdir()
+    try
+        local lib = joinpath(sdk, "pkg", "dart2wasm", "lib")
+        mkpath(lib)
+        write(joinpath(lib, "translator.dart"), "class Translator {\n" *
+            "  w.ValueType translateType(DartType type) {}\n" *                               # line 2
+            "  w.StorageType translateStorageType(DartType type, {bool unbox = true}) {}\n" *  # line 3
+            "  w.ValueType translateReturnType(DartType type) {}\n" *                         # line 4
+            "  w.ValueType translateTypeOfLocalVariable(Variable node) {}\n" *                # line 5
+            "  bool isWasmType(Class cls) {}\n" *                                             # line 6
+            "  w.FunctionType makeFunctionType(Translator translator) {\n" *                  # line 7
+            "    w.ValueType translateType(DartType type) => translator.translateType(type);\n" *
+            "  }\n" *
+            "}\n")
+        write(joinpath(lib, "intrinsics.dart"), "class Intrinsifier {\n  w.ValueType? generateStaticIntrinsic(StaticInvocation node) {}\n" *
+            "  w.ValueType translateType(DartType type) {}\n}\n")
+        local check(m) = getfield(wt, :check_translators)(m, sdk)
+        local n = Ref(0)
+        local plant(code) = begin
+            local m = Module(Symbol("TranslatorPlant", n[] += 1))
+            Core.eval(m, Meta.parse("import WasmTarget: @parity, @quarantine, WasmBuilder, Dart2Wasm"))
+            Base.include_string(m, code, "/plant/src/translator.jl")
+            m
         end
-        k >= 1 || return join(block, '\n')
-        append!(block, lines[k:j])
-        j = k - 1
+        local IR = "WasmBuilder.IR"
+        local two = "@parity \"dart2wasm/lib/translator.dart:2 Translator.translateType\" translate_type(t::Int, type_::Type)::$IR.ValueType = $IR.NumType_i32\n" *
+                    "@parity \"dart2wasm/lib/translator.dart:3 Translator.translateStorageType\" translate_storage_type(t::Int, type_::Type; unbox::Bool = true)::$IR.StorageType = $IR.NumType_i32\n"
+        passes(() -> check(plant(two))) || push!(out, "negative missed: the two translators alone fail")
+        passes(() -> check(plant(two * "@parity \"dart2wasm/lib/translator.dart:4 Translator.translateReturnType\" translate_return_type(t::Int, type_::Type)::$IR.ValueType = translate_type(t, type_)\n"))) ||
+            push!(out, "negative missed: a port of dart's own Type->wasm method (a DartType parameter) fails")
+        passes(() -> check(plant(two * "@parity \"dart2wasm/lib/translator.dart:5 Translator.translateTypeOfLocalVariable\" translate_type_of_local_variable(t::Int, type_::Type)::$IR.ValueType = translate_type(t, type_)\n"))) ||
+            push!(out, "negative missed: a port of a dart Translator method answering a wasm type fails")
+        passes(() -> check(plant(two * "@parity \"dart2wasm/lib/intrinsics.dart:2 Intrinsifier.generateStaticIntrinsic\" generate_static_intrinsic(self::Dart2Wasm.Intrinsifier, t::Type)::$IR.ValueType = $IR.NumType_i32\n"))) ||
+            push!(out, "negative missed: a code generator answering the type of what it pushed fails")
+        passes(() -> check(plant(two * "@parity \"dart2wasm/lib/translator.dart:6 Translator.isWasmType\" is_wasm_type(t::Int, cls::DataType)::Bool = false\n"))) ||
+            push!(out, "negative missed: a method of a Julia type answering no wasm type fails")
+        refuses(() -> check(plant(two * "@quarantine \"a planted register\" Base.sizeof register(t::Type)::$IR.NumType = sizeof(t) == 8 ? $IR.NumType_i64 : $IR.NumType_i32\n"))) ||
+            push!(out, "negative missed: a quarantined Type->wasm method passes")
+        refuses(() -> check(plant(two * "@quarantine \"a planted register\" Base.sizeof register(t::Type) = sizeof(t) == 8 ? $IR.NumType_i64 : $IR.NumType_i32\n"))) ||
+            push!(out, "negative missed: a quarantined Type->wasm method declaring no return type (its inferred answer) passes")
+        refuses(() -> check(plant(two * "@quarantine \"a planted helper\" Base.sizeof function helper(x::Int)::Int\n    local reg(t::Type)::$IR.NumType = $IR.NumType_i32\n    reg(Int) == $IR.NumType_i32 ? sizeof(x) : 0\nend\n"))) ||
+            push!(out, "negative missed: a closure answering a wasm type from a Julia type in Julia-only code passes")
+        refuses(() -> check(plant(two * "@parity \"dart2wasm/lib/intrinsics.dart:2 Intrinsifier.generateStaticIntrinsic\" generate_static_intrinsic(::Val{:register}, t::Type)::$IR.NumType = $IR.NumType_i32\n"))) ||
+            push!(out, "negative missed: a Type->wasm method anchored at a dart method of no dart type (generateStaticIntrinsic), emitting nothing, passes")
+        refuses(() -> check(plant(two * "@parity \"dart2wasm/lib/translator.dart:6 Translator.isWasmType\" is_wasm_type(t::Int, cls::DataType)::$IR.ValueType = $IR.NumType_i32\n"))) ||
+            push!(out, "negative missed: a Type->wasm method anchored at a dart method answering no wasm type passes")
+        refuses(() -> check(plant("@parity \"dart2wasm/lib/translator.dart:2 Translator.translateType\" translate_type(t::Int, type_::Type)::$IR.ValueType = $IR.NumType_i32\n"))) ||
+            push!(out, "negative missed: a module with translate_type and no translate_storage_type passes")
+        refuses(() -> check(plant("@parity \"dart2wasm/lib/intrinsics.dart:3 Intrinsifier.translateType\" translate_type(t::Int, type_::Type)::$IR.ValueType = $IR.NumType_i32\n" *
+                                  "@parity \"dart2wasm/lib/translator.dart:3 Translator.translateStorageType\" translate_storage_type(t::Int, type_::Type; unbox::Bool = true)::$IR.StorageType = $IR.NumType_i32\n"))) ||
+            push!(out, "negative missed: a translate_type anchored at another dart method passes")
+        local closure(name) = two * "@parity \"dart2wasm/lib/translator.dart:7 Translator.makeFunctionType\" function make_function_type(t::Int)::Int\n" *
+            "    local $name(x::Type)::$IR.ValueType = $IR.NumType_i32\n    $name(Int) == $IR.NumType_i32 ? t : 0\nend\n"
+        passes(() -> check(plant(closure("translate_type")))) || push!(out, "negative missed: a closure porting its dart declaration's local translateType fails")
+        refuses(() -> check(plant(closure("tt")))) || push!(out, "negative missed: a closure answering a wasm type that its dart declaration declares no local function of passes")
+    finally
+        Base.invokelatest(resize!, reg, n0)
+        rm(sdk; recursive = true)
     end
-    while j >= 1 && startswith(lstrip(lines[j]), "#")
-        push!(block, lines[j])
-        j -= 1
-    end
-    return join(block, '\n')
+    return out
 end
 
-# the definitions in one file L202 asks a precedent of, as "<file>:<line> <name>" with no precedent:
-# every closed sum (an @enum, a `@closed` sum) and every definition a construction names; an abstract
-# type is an open hierarchy, neither, and carries its parity(...) alone
-function precedent_missing(path::AbstractString, lines::AbstractVector{<:AbstractString},
-                           names::AbstractVector{<:AbstractString})::Vector{String}
+# L239: check_dart_exports' plants (src/julia/exports.jl)
+function dart_exports_negatives_missed(wt::Module, refuses::Function, passes::Function)::Vector{String}
     local out = String[]
-    local named = [Regex("^\\s*(?:@quarantine\\s+\"[^\"]*\"\\s+\\S+\\s+|@parity\\s+\"[^\"]*\"\\s+)?(?:@inline\\s+)*(?:function|macro|struct|mutable struct|const)\\s+\\Q" * n * "\\E(?![\\w!])") for n in names]
-    for (i, l) in enumerate(lines)
-        local m = match(r"^\s*(?:@enum\s+(\w+)|@closed\s+(?:abstract type\s+|(?:mutable\s+)?struct\s+|const\s+)?(\w+))", l)
-        local name = m === nothing ? nothing : something(m[1], m[2])
-        if name === nothing
-            local hit = findfirst(rx -> occursin(rx, l), named)
-            hit === nothing || (name = names[hit])
+    local sdk = Base.invokelatest(getfield(wt, :_pin_sdk))
+    sdk === nothing && return ["check_dart_exports' plants need the pinned dart-lang/sdk checkout (dev/fetch_dart_sdk.sh)"]
+    local included = sort!(String[k for k in getfield(wt, :INCLUDED) if startswith(k, "wasm_builder/")])
+    local barrel = "wasm_builder/lib/wasm_builder.dart"
+    local recorded = Set{String}(t for (_, f, t, _, _) in getfield(wt, :DART_EXPORTS) if endswith(f, joinpath("wasm_builder", "wasm_builder.jl")))
+    local dirs = String[]
+    try
+        local scratch(edit) = begin
+            local d = mktempdir()
+            push!(dirs, d)
+            for k in included
+                mkpath(dirname(joinpath(d, "pkg", k)))
+                local text = read(joinpath(sdk, "pkg", k), String)
+                write(joinpath(d, "pkg", k), k == barrel ? edit(text) : text)
+            end
+            d
         end
-        name === nothing && continue
-        occursin(PRECEDENT_RX, precedent_block(lines, i)) || push!(out, "$path:$i $name")
+        local check(d) = () -> getfield(wt, :check_dart_exports)(d)
+        local dropped = scratch(t -> replace(t, r"^export '"m => "// export '"; count = 1))
+        refuses(check(dropped)) || push!(out, "negative missed: a @dart_export porting no directive of the pinned file passes")
+        local spare = findfirst(k -> startswith(k, "wasm_builder/lib/src/") && !(relpath(k, "wasm_builder/lib") in recorded), included)
+        if spare === nothing
+            push!(out, "negative missed: no in-scope wasm_builder file is free to plant an unported directive to")
+        else
+            local added = scratch(t -> t * "\nexport '$(relpath(included[spare], "wasm_builder/lib"))';\n")
+            refuses(check(added)) || push!(out, "negative missed: a pinned directive no @dart_export ports passes")
+        end
+        local read_ = Base.invokelatest(getfield(wt, :_pin_exports), ["export 'a.dart' show X,", "  Y;", "class Z {}", "export 'b.dart';"])
+        read_ == [(1, "a.dart", :show, [:X, :Y]), (4, "b.dart", :all, Symbol[])] || push!(out, "negative missed: the directive reader reads planted lines otherwise ($read_)")
+        local WB = getfield(wt, :WasmBuilder)
+        local m = Module(:ExportsPlant)
+        Core.eval(m, :(f() = $(GlobalRef(WB, :ModuleBuilder))))
+        local refs = getfield(wt, :check_wasm_builder_references)
+        local ms() = collect(Method, methods(getglobal(m, :f)))
+        refuses(() -> refs(ms(), Set{Tuple{Module,Symbol}}())) || push!(out, "negative missed: a method naming a WasmBuilder binding outside the reach passes")
+        passes(() -> refs(ms(), Set{Tuple{Module,Symbol}}([(WB, :ModuleBuilder)]))) || push!(out, "negative missed: a method naming a binding inside the reach fails")
+    finally
+        foreach(d -> rm(d; recursive = true), dirs)
     end
     return out
 end
 
-# every closed sum or construction in src without its precedent
-function precedent_missing_in_src()::Vector{String}
-    local names = String[d for (k, (v, d)) in STRICT_KINDS if v === :construction]
+# L244 (K1.1): one_inference's plants (src/julia/subset.jl)
+function one_inference_negatives_missed(wt::Module, refuses::Function, passes::Function)::Vector{String}
     local out = String[]
-    for (dir, _, files) in walkdir(SRC), f in files
-        endswith(f, ".jl") || continue
-        local path = joinpath(dir, f)
-        append!(out, precedent_missing(relpath(path, ROOT), split(_text(path), '\n'), names))
+    local faults = getfield(wt, :one_inference_faults)
+    local V = getfield(wt, :ConstructionViolation)
+    local check(m, table) = (local f = Base.invokelatest(faults, m, table); isempty(f) ? 0 : throw(V("one_inference", join(f, "; "))))
+    local n = Ref(0)
+    local plant(code) = (local m = Module(Symbol("InferencePlant", n[] += 1)); Base.include_string(m, code, "/plant/src/julia/inference.jl"); m)
+    local second = plant("second(mi::Core.MethodInstance, w::UInt) = Core.Compiler.typeinf_ext_toplevel(Any[mi], [w], Core.Compiler.TRIM_NO)\n")
+    refuses(() -> check(second, (Core.Compiler.typeinf_ext_toplevel => (),))) ||
+        push!(out, "negative missed: a second caller of typeinf_ext_toplevel passes")
+    local kw = plant("typed(f, tt) = Base.code_typed(f, tt; optimize = false)\n")
+    refuses(() -> check(kw, (Base.code_typed => (),))) ||
+        push!(out, "negative missed: a caller of code_typed through a keyword call passes")
+    local quiet = plant("quiet(x::Int) = x + 1\n")
+    refuses(() -> check(quiet, (Base.return_types => (:quiet,),))) ||
+        push!(out, "negative missed: a row naming a caller that does not call it passes")
+    passes(() -> check(quiet, (Base.return_types => (),))) ||
+        push!(out, "negative missed: a module calling no inference fails")
+    passes(() -> Base.invokelatest(getfield(wt, :construction_check), Val(:one_inference))) ||
+        push!(out, "negative missed: WasmTarget's own table fails")
+    return out
+end
+
+# L248 (K1.4): RUNTIME_PORTS' plants (src/julia/subset.jl check_runtime_ports)
+function runtime_ports_negatives_missed(wt::Module, refuses::Function, passes::Function)::Vector{String}
+    local out = String[]
+    local check = getfield(wt, :check_runtime_ports)
+    local jl_hash = getfield(wt, :jl_type_hash)
+    local m = Module(:RuntimePortsPlant)
+    Base.include_string(m, "not_runtime() = 0\nlower(self::Int, ::Val{:a}, node::Vector{Int}) = 1\nlower_extra(self::Int, ::Val{:a}, node::Vector{Int}) = 1\nlower_extra(self::Int, ::Union{Val{:c},Val{:d}}, node::Vector{Int}) = 3\n", "/plant/src/julia/ports.jl")
+    local lower = Base.invokelatest(getglobal, m, :lower)
+    local lower_extra = Base.invokelatest(getglobal, m, :lower_extra)
+    local not_rt = Base.invokelatest(getglobal, m, :not_runtime)
+    local row(k, arm, ports...) = k => (arm, ports)
+    passes(() -> check((row(:x, :a, jl_hash),), lower, Int, Vector{Int})) || push!(out, "negative missed: a valid planted runtime port table fails")
+    refuses(() -> check((row(:x, :a), row(:x, :a)), lower, Int, Vector{Int})) || push!(out, "negative missed: a duplicate runtime port key passes")
+    refuses(() -> check((row(:x, :a, jl_hash), row(:y, nothing, jl_hash)), lower, Int, Vector{Int})) || push!(out, "negative missed: a port shared by two rows passes")
+    refuses(() -> check((row(:x, :a, not_rt),), lower, Int, Vector{Int})) || push!(out, "negative missed: a port defined outside src/julia/runtime passes")
+    refuses(() -> check((row(:x, :b),), lower, Int, Vector{Int})) || push!(out, "negative missed: a row naming a missing intrinsifier arm passes")
+    refuses(() -> check((row(:x, :a),), lower_extra, Int, Vector{Int})) || push!(out, "negative missed: an intrinsifier arm lowering no row passes")
+    return out
+end
+
+# L249 (K4.3, K4.4): check_emitted_type's plants (src/julia/emitted.jl)
+function emitted_type_negatives_missed(wt::Module)::Vector{String}
+    local out = String[]
+    local W = getfield(wt, :WasmBuilder)
+    local IR = getfield(W, :IR)
+    local RE = getfield(wt, :RejectionError)
+    local Int_ = getfield(wt, :Internal)
+    local check = getfield(wt, :check_emitted_type)
+    local void = Base.invokelatest(getfield(IR, :RefType_none); nullable = false)
+    local vt = getfield(IR, :ValueType)
+    local mb = Base.invokelatest(getfield(W, :ModuleBuilder), "emitted_plant", nothing)
+    local b = Base.invokelatest(getfield(W, :InstructionsBuilder), mb, vt[], vt[])
+    Base.invokelatest(getfield(W, :i32_const), b, 1)
+    local refused(f) = try; Base.invokelatest(f); false; catch e; e isa RE && e.rejection isa Int_; end
+    local i32 = getfield(IR, :NumType_i32)
+    local i64 = getfield(IR, :NumType_i64)
+    refused(() -> check(b, 0, true, i32, void, "plant", "plant")) && push!(out, "negative missed: an emitted i32 declared i32 is refused")
+    refused(() -> check(b, 0, true, i64, void, "plant", "plant")) || push!(out, "negative missed: an emitted i32 declared i64 passes")
+    refused(() -> check(b, 0, true, void, void, "plant", "plant")) || push!(out, "negative missed: an emitted i32 declared void passes")
+    refused(() -> check(b, 1, true, i32, void, "plant", "plant")) || push!(out, "negative missed: an emission declared over the wrong stack height passes")
+    refused(() -> check(b, 0, false, i64, void, "plant", "plant")) && push!(out, "negative missed: an emission begun in unreachable code is refused")
+    return out
+end
+
+# L250 (K7.1): InstructionsBuilder's plants (src/julia/validation.jl)
+function instructions_builder_negatives_missed(wt::Module)::Vector{String}
+    local out = String[]
+    local W = getfield(wt, :WasmBuilder)
+    local IR = getfield(W, :IR)
+    local RE = getfield(wt, :RejectionError)
+    local Int_ = getfield(wt, :Internal)
+    local V = getfield(wt, :ConstructionViolation)
+    local vt = getfield(IR, :ValueType)
+    local i32 = getfield(IR, :NumType_i32)
+    # 1. IR.Instructions accepts only its builder's verified emission
+    local mb = Base.invokelatest(getfield(W, :ModuleBuilder), "instr_plant", nothing)
+    local b = Base.invokelatest(getfield(W, :InstructionsBuilder), mb, vt[], vt[i32])
+    Base.invokelatest(getfield(W, :i32_const), b, 1)
+    Base.invokelatest(getfield(W, :var"end"), b)
+    local built = Base.invokelatest(getfield(W, :build), b)
+    built.instructions === b._instructions || push!(out, "negative missed: build(b) did not return the builder's own instruction vector")
+    local refused_int(f) = try; Base.invokelatest(f); false; catch e; e isa RE && e.rejection isa Int_; end
+    local Instr = getfield(IR, :Instructions)
+    refused_int(() -> Instr(b, copy(b._instructions), nothing)) || push!(out, "negative missed: Instructions accepted a copied vector outside the builder")
+    refused_int(() -> Instr(b, getfield(IR, :Instruction)[], nothing)) || push!(out, "negative missed: Instructions accepted an empty unverified vector")
+    # 2. dart builder reader and instruction pairing faults
+    local adds_fn = getfield(wt, :_dart_builder_adds)
+    local lines = ["class InstructionsBuilder with Builder<ir.Instructions> {",
+                   "  void foo() {", "    _add(const ir.Foo());", "  }",
+                   "  Label bar([", "    List<ir.ValueType> inputs = const [],", "  ]) {",
+                   "    return _beginBlock(ir.Bar.new, ir.Baz.qux);", "  }", "}",
+                   "class Other {", "  void x() { ir.Outside(); }", "}"]
+    local adds = Base.invokelatest(adds_fn, lines)
+    (adds["Foo"] == [("foo", 2)] && adds["Bar"] == [("bar", 5)] && !haskey(adds, "Outside")) ||
+        push!(out, "negative missed: _dart_builder_adds misread planted dart lines")
+    (try; Base.invokelatest(adds_fn, ["class Other {", "}"]); false; catch e; e isa V; end) ||
+        push!(out, "negative missed: _dart_builder_adds accepted a file with no InstructionsBuilder")
+    local m = Module(:InstrPairPlant)
+    Base.include_string(m, "abstract type Instr end\nstruct Added <: Instr end\nstruct Unported <: Instr end\nstruct Unmade <: Instr end\nstruct ReadBack <: Instr end\nstruct Invented <: Instr end\nconst ADDED_CONST = Added()\nemit_added() = Added()\nemit_const() = ADDED_CONST\nemit_nothing() = nothing\n", "/plant/src/wasm_builder/pair.jl")
+    local pairing = getfield(wt, :instruction_pairing_faults)
+    local faults = Base.invokelatest(pairing, m, Base.invokelatest(getglobal, m, :Instr),
+        Dict("Added" => [("added", 1)], "Unported" => [("unported", 2)], "Unmade" => [("unmade", 3)]),
+        Set(["ReadBack"]),
+        Dict("added" => collect(methods(Base.invokelatest(getglobal, m, :emit_added))),
+             "unmade" => collect(methods(Base.invokelatest(getglobal, m, :emit_nothing)))))
+    length(faults) == 3 || push!(out, "negative missed: instruction_pairing_faults found $(length(faults)) of 3 unpaired instruction types")
+    local by_const = Base.invokelatest(pairing, m, Base.invokelatest(getglobal, m, :Instr),
+        Dict("Added" => [("added", 1)]),
+        Set(["Unported", "Unmade", "ReadBack", "Invented"]),
+        Dict("added" => collect(methods(Base.invokelatest(getglobal, m, :emit_const)))))
+    isempty(by_const) || push!(out, "negative missed: a builder member reading a const instruction instance failed")
+    return out
+end
+
+# L251 (K7.2): SPEC_VALIDATION's plants (src/julia/spec_validation.jl)
+function spec_validation_negatives_missed(wt::Module)::Vector{String}
+    local out = String[]
+    local W = getfield(wt, :WasmBuilder)
+    local tbl = getfield(wt, :SPEC_VALIDATION)
+    local SpecRule = getfield(wt, :SpecRule)
+    local faults = getfield(wt, :spec_table_faults)
+    local file = joinpath(getfield(wt, :SRC), "julia", "spec_validation.jl")
+    local checks = Function[row.check for row in tbl]
+    local callers = Base.invokelatest(getfield(wt, :spec_check_callers), W, checks)
+    local defined = copy(checks)
+    isempty(Base.invokelatest(faults, tbl, file, defined, callers)) || push!(out, "negative missed: the real SPEC_VALIDATION table failed")
+    local called = IdDict{Function,Vector{String}}(f => ["caller"] for f in checks)
+    local row(c) = Base.invokelatest(SpecRule, "Validation > Scratch", "a scratch rule", c)
+    local shared = merge(tbl, (second_names = row(getfield(wt, :spec_name_valid)),))
+    !isempty(Base.invokelatest(faults, shared, file, defined, called)) || push!(out, "negative missed: two spec rules sharing one check passed")
+    local blank = merge(tbl, (names = Base.invokelatest(SpecRule, " ", "a name is valid UTF-8", getfield(wt, :spec_name_valid)),))
+    !isempty(Base.invokelatest(faults, blank, file, defined, called)) || push!(out, "negative missed: a spec rule with a blank section passed")
+    local m = Module(:SpecPlant)
+    Base.include_string(m, "scratch_check(x::Bool)::Bool = x\n", "/plant/src/julia/elsewhere.jl")
+    local sc = Base.invokelatest(getglobal, m, :scratch_check)
+    local called2 = copy(called); called2[sc] = ["caller"]
+    !isempty(Base.invokelatest(faults, merge(tbl, (scratch = row(sc),)), file, defined, called2)) || push!(out, "negative missed: a check defined outside spec_validation.jl passed")
+    local dropped = Base.structdiff(tbl, NamedTuple{(:lane_index,)})
+    !isempty(Base.invokelatest(faults, dropped, file, defined, called)) || push!(out, "negative missed: a predicate in spec_validation.jl dropped from SPEC_VALIDATION passed")
+    local uncalled = copy(callers); uncalled[getfield(wt, :spec_lane_valid)] = String[]
+    !isempty(Base.invokelatest(faults, tbl, file, defined, uncalled)) || push!(out, "negative missed: a spec rule with no builder caller passed")
+    return out
+end
+
+# L252 (K7.3): ModuleBytes' plants (src/julia/module_bytes.jl)
+function module_bytes_negatives_missed(wt::Module)::Vector{String}
+    local out = String[]
+    local faults = getfield(wt, :module_bytes_faults)
+    local f = "/plant/src/julia/module_bytes.jl"
+    local m = Module(:ModuleBytesPlant)
+    Core.eval(m, :(const WT = $wt))
+    Base.include_string(m, """
+        struct Bytes
+            bytes::Vector{UInt8}
+            Bytes(m::WT.AbstractModule) = new(UInt8[])
+            Bytes(b::Bytes, flags::Vector{String}, at::String) = new(b.bytes)
+        end
+        struct Holder
+            wasm_files::WT.LinkedHashMap{String,Bytes}
+        end
+        struct RawHolder
+            wasm_files::WT.LinkedHashMap{String,Vector{UInt8}}
+        end
+        struct Extra
+            bytes::Vector{UInt8}
+            Extra(m::WT.AbstractModule) = new(UInt8[])
+            Extra(b::Extra, flags::Vector{String}, at::String) = new(b.bytes)
+            Extra(b::Vector{UInt8}) = new(b)
+        end
+    """, f)
+    local Bytes = Base.invokelatest(getglobal, m, :Bytes)
+    local Holder = Base.invokelatest(getglobal, m, :Holder)
+    local RawHolder = Base.invokelatest(getglobal, m, :RawHolder)
+    local Extra = Base.invokelatest(getglobal, m, :Extra)
+    isempty(Base.invokelatest(faults, Bytes, f, Tuple{DataType,Symbol}[(Holder, :wasm_files)])) || push!(out, "negative missed: a valid ModuleBytes newtype and holder failed")
+    !isempty(Base.invokelatest(faults, Bytes, f, Tuple{DataType,Symbol}[(RawHolder, :wasm_files)])) || push!(out, "negative missed: a holder of raw Vector{UInt8} passed")
+    !isempty(Base.invokelatest(faults, Extra, f, Tuple{DataType,Symbol}[])) || push!(out, "negative missed: a ModuleBytes with a third constructor taking raw bytes passed")
+    !isempty(Base.invokelatest(faults, Bytes, "/plant/src/julia/other.jl", Tuple{DataType,Symbol}[])) || push!(out, "negative missed: constructors defined outside the newtype's file passed")
+    return out
+end
+
+# L253 (K8.1): check_formal_anchors' plants (src/julia/parity.jl)
+function formal_anchors_negatives_missed(wt::Module)::Vector{String}
+    local out = String[]
+    local V = getfield(wt, :ConstructionViolation)
+    local check_fn = getfield(wt, :check_formal_anchors)
+    local root = mktempdir()
+    try
+        local formal = joinpath(root, "dev", "formal")
+        mkpath(formal); mkpath(joinpath(root, "src", "julia"))
+        write(joinpath(formal, "M.tla"),
+            "---- MODULE M ----\nEXTENDS Naturals\n(* Hidden == TRUE *)\n\\* Gone == TRUE\nInv == TRUE\n  Indented == TRUE\nStep == TRUE\n====\n")
+        write(joinpath(formal, "MCM.tla"), "---- MODULE MCM ----\nEXTENDS M\n====\n")
+        write(joinpath(formal, "MCM.cfg"), "SPECIFICATION Spec\nINVARIANTS\n    Inv\n")
+        local file = joinpath(root, "src", "julia", "x.jl")
+        local ok(text) = (write(file, text); try; Base.invokelatest(check_fn, joinpath(root, "src")) == 0; catch e; e isa V ? false : rethrow(); end)
+        ok("# formal(dev/formal/M.tla) Inv\n") || push!(out, "negative missed: a valid formal anchor failed")
+        ok("# formal(dev/formal/Missing.tla) Inv\n") && push!(out, "negative missed: an anchor naming a missing model passed")
+        ok("# formal(dev/formal/M.tla) Nope\n") && push!(out, "negative missed: an anchor naming an undefined claim passed")
+        ok("# formal(dev/formal/M.tla) Hidden\n") && push!(out, "negative missed: an anchor naming a commented-out claim passed")
+        ok("# formal(dev/formal/M.tla) Indented\n") && push!(out, "negative missed: an anchor naming an indented definition passed")
+        ok("# formal(dev/formal/M.tla) Step\n") && push!(out, "negative missed: an anchor naming only an unchecked action passed")
+        ok("# formal(dev/formal/M.tla): prose\n") && push!(out, "negative missed: a malformed formal anchor passed")
+    finally
+        rm(root; recursive = true)
     end
     return out
 end
 
-# L202's negative test: planted definitions each answer as stated
-function precedent_negatives_missed()::Vector{String}
-    local cases = [
-        ("an @enum with its precedent in its docstring", "\"\"\"\n    K\n\nprecedent(rust: enum)\n\"\"\"\n@enum K A B", 0),
-        ("an @enum without one", "\"\"\"\n    K\n\nparity(quarantine: x)\n\"\"\"\n@enum K A B", 1),
-        ("a @closed sum with a trailing precedent", "@closed abstract type T end  # precedent(dart: sealed class, misc.dart:57)", 0),
-        ("a @closed sum without one", "@closed abstract type T end", 1),
-        ("an open abstract type, asked nothing", "abstract type T end", 0),
-        ("a named construction with its precedent in a comment above", "# precedent(rust: typestate builder)\nfunction mk!(x)", 0),
-        ("a named construction without one", "function mk!(x)", 1),
-        ("a precedent with no ecosystem", "@enum K A B  # precedent(sealed classes)", 1),
-    ]
+# L254 (K8.2): check_formal_implements' plants (src/julia/formal_implements.jl)
+function formal_implements_negatives_missed(wt::Module)::Vector{String}
     local out = String[]
-    for (what, text, want) in cases
-        length(precedent_missing("t.jl", split(text, '\n'), ["mk!"])) == want || push!(out, "negative missed: $what")
+    local V = getfield(wt, :ConstructionViolation)
+    local check_fn = getfield(wt, :check_formal_implements)
+    local root = mktempdir()
+    try
+        local formal = joinpath(root, "dev", "formal")
+        mkpath(formal); mkpath(joinpath(root, "src", "julia"))
+        local src = joinpath(root, "src")
+        local defined = Dict("src/julia/x.jl" => Set([:walk!, :Table]), "src/y.jl" => Set([:build]))
+        local mc(name, body) = write(joinpath(formal, "$name.tla"), "---- MODULE $name ----\n$(body)EXTENDS M\n====\n")
+        local ok(unported = String[]) = try; Base.invokelatest(check_fn, src, defined, unported) == 0; catch e; e isa V ? false : rethrow(); end
+        mc("MCWalk", "\\* implements: src/julia/x.jl walk!\n")
+        ok() || push!(out, "negative missed: a valid MC instance with an implements line failed")
+        mc("MCNothing", "\\* no implements line\n")
+        ok() && push!(out, "negative missed: an MC instance with no implements line passed")
+        rm(joinpath(formal, "MCNothing.tla"))
+        mc("MCBad", "\\* implements src/y.jl build\n")
+        ok() && push!(out, "negative missed: a malformed implements line passed")
+        rm(joinpath(formal, "MCBad.tla"))
+        mc("MCOutside", "\\* implements: legacy/src/x.jl walk!\n")
+        ok() && push!(out, "negative missed: an implements line naming a file outside src passed")
+        ok(["MCOutside"]) || push!(out, "negative missed: a listed unported MC instance failed")
+        ok(["MCOutside", "MCWalk"]) && push!(out, "negative missed: a stale implements_unported entry whose lines now resolve passed")
+        ok(["MCOutside", "MCRetired"]) && push!(out, "negative missed: an implements_unported entry naming no file in dev/formal passed")
+        rm(joinpath(formal, "MCOutside.tla"))
+        mc("MCGone", "\\* implements: src/julia/x.jl missing_fn\n")
+        ok() && push!(out, "negative missed: an implements line naming an unbound symbol passed")
+    finally
+        rm(root; recursive = true)
     end
     return out
 end
@@ -2106,11 +2775,54 @@ src_progress(args::String...)::String = read(`bash $(joinpath(ROOT, "dev", "src_
 # (progress_counts, the one reading src_progress.sh's own julia shares), and the rest by the program: a second
 # julia loading WasmTarget again was most of L208's children's CPU (wt3-latency's table); with the kinds
 # cache's file, whose record L208 reads
+# read once per run: L208 prints the line, L229 judges its counts
+const SRC_PROGRESS = Ref{Union{Nothing,Tuple{String,String,Tuple}}}(nothing)
 function src_progress_here()::Tuple{String,String}
+    local o, cache, _ = src_progress_read()
+    return o, cache
+end
+function src_progress_read()::Tuple{String,String,Tuple}
+    SRC_PROGRESS[] === nothing || return SRC_PROGRESS[]
     local cache = String(readchomp(`bash $(joinpath(ROOT, "dev", "src_progress.sh")) key --header $(julia_header())`))
     local m = progress_kinds_module()
     local c = Base.invokelatest(getglobal(m, :progress_counts), Base.invokelatest(getglobal(getglobal(m, :Skeleton), :read_scope)), cache)
-    return src_progress("line", string.(c)..., cache), cache
+    return SRC_PROGRESS[] = (src_progress("line", string.(c)..., cache), cache, c)
+end
+
+# L229: why the port is not complete (C11), from progress_counts' tuple (anchored, ported, Internal, Guard, gaps,
+# DartAbstract, DartThrow, NoCounterpart, kinds read) and the line's runtime-library sites; none when every anchored
+# definition is ported with a body, DartAbstract or NoCounterpart, and no runtime-library site rejects
+function port_complete_faults(c::Tuple, line::AbstractString)::Vector{String}
+    local anchored, ported, internal, guards, gaps, abstract, _, nocounterpart = c
+    local stubs = anchored - ported
+    local body = ported - internal - guards - gaps - abstract - nocounterpart
+    local out = String[]
+    internal == 0 || push!(out, "$internal definition(s) only reject Internal: each a body reached by a case, or NoCounterpart")
+    guards == 0 || push!(out, "$guards definition(s) only guard: each a body, or NoCounterpart")
+    gaps == 0 || push!(out, "$gaps definition(s) reject Unported or Unquarantined")
+    stubs == 0 || push!(out, "$stubs @unported stub(s)")
+    body + abstract + nocounterpart == anchored || push!(out, "$body + $abstract + $nocounterpart is not the $anchored anchored")
+    local rt = match(r"the runtime library: (\d+) rejecting site", line)
+    rt === nothing ? push!(out, "the src progress line counts no runtime-library sites") :
+        rt[1] == "0" || push!(out, "$(rt[1]) site(s) of sdk/lib/_internal/wasm/ still reject Unported")
+    return out
+end
+
+# L229's negative test: planted counts and lines each answer as stated
+function port_complete_negatives_missed()::Vector{String}
+    local line(n) = "src: ...; the runtime library: $n rejecting site(s) name $n definition(s) of sdk/lib/_internal/wasm/ still to port"
+    local cases = [("complete", (10, 10, 0, 0, 0, 2, 1, 3, true), line(0), 0),
+                   ("an Internal", (10, 10, 1, 0, 0, 2, 1, 3, true), line(0), 2),
+                   ("a guard", (10, 10, 0, 1, 0, 2, 1, 3, true), line(0), 2),
+                   ("a gap", (10, 10, 0, 0, 1, 2, 1, 3, true), line(0), 2),
+                   ("a stub", (10, 9, 0, 0, 0, 2, 1, 3, true), line(0), 2),
+                   ("a runtime site", (10, 10, 0, 0, 0, 2, 1, 3, true), line(1), 1),
+                   ("no runtime count", (10, 10, 0, 0, 0, 2, 1, 3, true), "src: ...", 1)]
+    local out = String[]
+    for (what, c, l, want) in cases
+        length(port_complete_faults(c, l)) == want || push!(out, "negative missed: $what")
+    end
+    return out
 end
 
 # dev/progress_kinds.jl loaded once, beside WasmTarget and the generator (its line's reading and L208's plants)
@@ -2454,14 +3166,20 @@ function dart_test_faults(entries::AbstractVector{DartTestEntry}, files::Abstrac
             end
         end
     end
-    # each file covered by exactly one entry: its own path, or a directory's holding it
+    # each test of the suite covered by exactly one entry, its own path or a directory's holding it, and no file by two
     for f in files
         local by = [k for k in named if k == f || (endswith(k, "/") && startswith(f, k))]
-        length(by) == 1 || push!(out, isempty(by) ? "$f, a dart test file at the pin, has no entry in test/dart_tests.toml" :
-                                                      "$f is covered by $(length(by)) entries: $(join(sort!(by), ", "))")
+        isempty(by) && dart_suite_test(f) && push!(out, "$f, a dart test at the pin, has no entry in test/dart_tests.toml")
+        length(by) > 1 && push!(out, "$f is covered by $(length(by)) entries: $(join(sort!(by), ", "))")
     end
     return out
 end
+
+# whether dart's own runner reads `f` as a test (K2.1): under tests/language, the suite test.dart builds by
+# StandardTestSuite.forDirectory, recursive, whose findTests reads a file as a test where `isTestFile` holds
+# (pkg/test_runner/lib/src/test_suite.dart:615 StandardTestSuite, :759 isTestFile, `filename.endsWith("_test.dart")`, :830);
+# under pkg/dart2wasm/test and tests/web/wasm every .dart file, as the map has covered them since L226 began
+dart_suite_test(f::AbstractString)::Bool = startswith(f, "tests/language/") ? endswith(f, "_test.dart") : true
 
 # the .dart files under the three roots at the pin, read from the pinned commit's tree in the checkout of
 # dart-lang/sdk at ~/.cache/wasmtarget/dart-sdk (dev/fetch_dart_sdk.sh; a blob-less fetch holds the tree),
@@ -2537,6 +3255,153 @@ function dart_tests_faults_here()::Vector{String}
     return out
 end
 
+# L241: the ladder's memory (dev/MARCH.md 1.Q) reads: test/ladder.tsv parses (its head, its run, each case once, sorted, an
+# outcome of the ladder's) and is its run's own rendering byte for byte, never written by hand (test/ladder.jl)
+function ladder_record_faults()::Vector{String}
+    local path = joinpath(ROOT, WTLadder.LADDER)
+    isfile(path) || return ["$(WTLadder.LADDER) is missing: the ladder has no memory"]
+    local text = _text(path)
+    local rec = try
+        WTLadder.parse_record(text)
+    catch e
+        e isa WTLadder.LadderFault || rethrow()
+        return [sprint(showerror, e)]
+    end
+    isempty(rec.rows) && return ["$(WTLadder.LADDER) records no case"]
+    WTLadder.render(rec.rows, rec.head, rec.run) == text ||
+        return ["$(WTLadder.LADDER) is not its run's rendering: a record is derived by `test/ladder.jl record`, never edited by hand"]
+    local n = count(==(WTLadder.PASS), values(rec.rows))
+    println("    · the ladder's memory: $n of $(length(rec.rows)) cases PASS at $(first(rec.head, 8)) ($(rec.run))")
+    return String[]
+end
+
+# and the ladder's runs (A84E2): dev/check.sh runs the landing's sample through test/smoke.jl on a change that can move
+# an answer, src/ among its inputs, and refuses a head whose sampled cases did not all pass; dev/corpus.sh runs every
+# smoke group on each head, its parts dealt by test/smoke_times.tsv, and checks the table against the record
+const LADDER_WIRING = (
+    "dev/check.sh" => ("test/ladder.jl sample .wtd/ladder.base", "WT_SMOKE_ONLY=\"\$PWD/.wtd/ladder.labels\" WT_SMOKE_CASES=\"\$PWD/.wtd/ladder.cases\" julia --project=. --startup-file=no test/smoke.jl",
+                       "LADDER_INPUTS=(src Project.toml test/smoke.jl", "test/ladder.jl verify-sample .wtd/ladder.base .wtd/ladder.labels .wtd/ladder.cases > .wtd/ladder_verify.out 2>&1 ||\n    { echo \"check: RED",
+                       "[ -s .wtd/ladder.cases ] ||\n    { echo \"check: RED"),
+    "dev/corpus.sh" => ("WT_SMOKE_PART=\"\$((k - 1))/\$SMOKE_SHARDS\" WT_SMOKE_CASES=\"\$scratch/.wtd/smoke_cases.\$k\"", "taskpolicy -b julia --project=. --startup-file=no test/smoke.jl &",
+                        "julia --startup-file=no test/ladder.jl verify test/ladder.tsv \"\$smoke_cases\" >> \"\$out\" 2>&1 || rc=1",
+                        "[ -s \"\$scratch/.wtd/smoke_cases.\$k\" ] || { echo \"corpus: smoke part \$k wrote no case table\" >> \"\$out\"; exit 1; }"))
+function ladder_wiring_faults(texts::AbstractDict{String,String})::Vector{String}
+    return String["$f does not run the ladder's $(f == "dev/check.sh" ? "landing sample" : "whole smoke") as A84E2's fix wrote it: `$(first(replace(a, '\n' => ' '), 90))` is gone"
+                  for (f, as) in LADDER_WIRING for a in as if !occursin(a, get(texts, f, ""))]
+end
+ladder_wiring_texts() = Dict{String,String}(f => read(joinpath(ROOT, f), String) for (f, _) in LADDER_WIRING)
+function ladder_wiring_negatives_missed()::Vector{String}
+    local t = ladder_wiring_texts()
+    local out = isempty(ladder_wiring_faults(t)) ? String[] : ["the real dev/check.sh and dev/corpus.sh read a wiring fault"]
+    for (f, as) in LADDER_WIRING, a in as
+        isempty(ladder_wiring_faults(merge(t, Dict(f => replace(t[f], a => "true"))))) &&
+            push!(out, "the ladder's wiring negative missed: $f without `$(first(replace(a, '\n' => ' '), 60))`")
+    end
+    return out
+end
+
+# ---- L243: the ledger's process requirements, each a check (dev/LEDGER.md D22, D29, D39) ----------------------------
+# D22 (decide, don't ask): a line of the plan (dev/MARCH.md) or of the change's messages that asks Dale states the
+# default it takes on the same line, so a question for him never blocks the work (Dale 2026-09-27: "i dont want to
+# make decisions anymore YOU SHOULD KNOW MY GOALS")
+const ASK_DALE = r"(?i)\bquestions? for Dale\b|\b(ask|asks|asking|asked) Dale\b|\bawait(s|ing)? Dale\b|\bwaiting (on|for) Dale\b|\bDale (must|should|to|will) (decide|rule|choose|answer)\b"
+function questions_without_default(what::AbstractString, text::AbstractString)::Vector{String}
+    return String["$what:$i asks Dale and states no default it takes (D22: `<question> — default: <what is done meanwhile>`): " *
+                  first(strip(l), 120) for (i, l) in enumerate(split(text, '\n'))
+                  if occursin(ASK_DALE, l) && !occursin(r"(?i)\bdefault\b", l)]
+end
+function questions_faults(root::AbstractString = ROOT, base::AbstractString = get(ENV, "CHECK_BASE", "origin/wt2"))::Vector{String}
+    local out = questions_without_default("dev/MARCH.md", read(joinpath(root, "dev", "MARCH.md"), String))
+    local mb = try readchomp(pipeline(`git -C $root merge-base $base HEAD`; stderr = devnull)) catch; "" end
+    isempty(mb) && return push!(out, "the change's base $base has no merge base with HEAD: its messages' questions cannot be read (CHECK_BASE)")
+    for c in split(readchomp(`git -C $root rev-list $mb..HEAD`), '\n'; keepempty = false)
+        append!(out, questions_without_default("the message of $(first(c, 8))", readchomp(`git -C $root log -1 --format=%B $c`)))
+    end
+    return out
+end
+# D29 (the project map current): dev/ship.sh's landed block, the lines after its push succeeds, prints the request to
+# redraw the map; run here, its line read from that block and run by bash, its output naming the map and the landing
+const SHIP_PUSHED = "if git push -q origin HEAD:\$MARCH; then\n"
+function ship_map_faults(ship::AbstractString)::Vector{String}
+    local at = findfirst(SHIP_PUSHED, ship)
+    at === nothing && return ["dev/ship.sh has no landed block (`$(strip(SHIP_PUSHED))`): the map's request has no place"]
+    local block = ship[last(at)+1:end]
+    local stop = findfirst(r"(?m)^fi$", block)
+    block = stop === nothing ? block : block[1:first(stop)-1]
+    local lines = [l for l in split(block, '\n') if occursin("redraw the project map", l) && startswith(lstrip(l), "echo ")]
+    length(lines) == 1 || return ["dev/ship.sh's landed block prints the project map's redraw request $(length(lines)) times, not once (D29)"]
+    local got = try readchomp(addenv(`bash -c $(only(lines))`, "MARCH" => "wt2")) catch e; "fails: $(sprint(showerror, e)[1:min(end, 80)])" end
+    occursin(r"^ship: .*wt2.*redraw the project map.*D29", got) ||
+        return ["dev/ship.sh's landed block's map request prints `$(first(got, 120))`, not `ship: ... <branch> ... redraw the project map ... D29`"]
+    return String[]
+end
+# D39 (Kaimon): dev/lane.sh start registers the lane's worktree as a Kaimon project, so its session starts at once and the
+# loop keeps its warm REPL; run here, its projects() on a scratch projects file: start adds the worktree enabled, keeps
+# every other entry, stop removes it alone, and the start arm calls it and prints the session's start call
+function lane_kaimon_faults(lane::AbstractString)::Vector{String}
+    local m = match(r"(?ms)^projects\(\) \{\n.*?^PY\n\}\n", lane)
+    m === nothing && return ["dev/lane.sh has no projects() (its Kaimon registration)"]
+    local out = String[]
+    local arm = match(r"(?ms)^start\)\n(.*?);;", lane)
+    arm !== nothing && occursin(r"(?m)^\s*JULIA_BIN=.*\bprojects add$", arm[1]) && occursin("mcp__kaimon__start_session", arm[1]) ||
+        push!(out, "dev/lane.sh's start arm does not register the worktree with Kaimon (projects add) and print its session's start call")
+    mktempdir() do d
+        local proj = joinpath(d, "projects.json")
+        write(proj, "{\"projects\": [{\"project_path\": \"/other\", \"enabled\": true}]}\n")
+        local run(op) = success(pipeline(addenv(`bash -c $(m.match * "projects $op\n")`, "PROJ" => proj, "WT" => "/w/lane", "JULIA_BIN" => "/j/julia");
+                                         stdout = devnull, stderr = devnull))
+        local paths() = (t = read(proj, String); [(String(x[1]), x[2] == "true") for x in
+                         eachmatch(r"\"project_path\": \"([^\"]*)\",\s*\"enabled\": (true|false)", t)])
+        run("add") && paths() == [("/other", true), ("/w/lane", true)] ||
+            push!(out, "dev/lane.sh's projects add does not leave the other project and the worktree enabled: $(paths())")
+        run("remove") && paths() == [("/other", true)] ||
+            push!(out, "dev/lane.sh's projects remove does not remove the worktree alone: $(paths())")
+    end
+    return out
+end
+process_faults() = vcat(questions_faults(), ship_map_faults(read(joinpath(ROOT, "dev", "ship.sh"), String)),
+                        lane_kaimon_faults(read(joinpath(ROOT, "dev", "lane.sh"), String)))
+# L243's negative: the real texts read no fault; each planted question, landed block and lane script answers as stated
+function process_negatives_missed()::Vector{String}
+    local out = String[]
+    local ship = read(joinpath(ROOT, "dev", "ship.sh"), String)
+    local lane = read(joinpath(ROOT, "dev", "lane.sh"), String)
+    isempty(ship_map_faults(ship)) || push!(out, "the real dev/ship.sh read a fault")
+    isempty(lane_kaimon_faults(lane)) || push!(out, "the real dev/lane.sh read a fault")
+    for (what, text, n) in (("a question for Dale with no default", "| 1.Z | C0 | question for Dale: keep the shards at five?", 1),
+                            ("a plan line waiting on Dale", "x\nthe split waits; waiting on Dale's word on C10", 1),
+                            ("asking Dale to choose", "Dale to decide between the two orders", 1),
+                            ("a question with its default", "question for Dale: five shards or six? default: five until he answers", 0),
+                            ("a line naming Dale with no question", "Dale 2026-10-21: \"one source of truth\"", 0))
+        length(questions_without_default("plant", text)) == n || push!(out, "D22's negative missed: $what")
+    end
+    local landed = "echo \"ship: landed on \$MARCH: redraw the project map now (D29; the project-map agent, from dev/MARCH.md, dev/AUDIT.md and this landing)\"\n"
+    for (what, t) in (("the map's request removed", replace(ship, landed => "")),
+                      ("the request outside the landed block", replace(replace(ship, landed => ""), "set -uo pipefail\n" => "set -uo pipefail\n" * landed; count = 1)),
+                      ("the request printed twice", replace(ship, landed => landed * "  " * landed)),
+                      ("a request naming no requirement", replace(ship, "(D29; the project-map agent" => "(the project-map agent")))
+        occursin(landed, ship) || (push!(out, "D29's negative cannot plant: dev/ship.sh holds no `$(strip(landed))`"); break)
+        isempty(ship_map_faults(t)) && push!(out, "D29's negative missed: $what")
+    end
+    for (what, t) in (("the start arm without the registration", replace(lane, r"(?m)^    JULIA_BIN=\$\(bash \"\$WT/dev/depot.sh\" julia \"\$WT\"\) projects add\n    echo \"lane: \$WT on" => "    echo \"lane: \$WT on"; count = 1)),
+                      ("projects add dropping the other entries", replace(lane, "ps = [p for p in d.get(\"projects\", []) if p.get(\"project_path\") != wt]" => "ps = []")),
+                      ("the worktree added disabled", replace(lane, "ps.append({\"project_path\": wt, \"enabled\": True," => "ps.append({\"project_path\": wt, \"enabled\": False,")),
+                      ("projects remove keeping the worktree", replace(lane, "if p.get(\"project_path\") != wt]" => "]")),
+                      ("no projects()", replace(lane, "projects() {\n" => "projects_() {\n")))
+        t == lane && (push!(out, "D39's negative cannot plant: $what"); continue)
+        isempty(lane_kaimon_faults(t)) && push!(out, "D39's negative missed: $what")
+    end
+    return out
+end
+
+# the dart test suite's map, a construction of this harness (K2.1, X2): every test dart's runner enumerates at the pin
+# has its one entry, every entry names a file there, read when the harness loads its constructions
+function construction_check(::Val{:dart_test_suite})::Int
+    local v = dart_tests_faults_here()
+    foreach(x -> println("    ✗ ", x), v)
+    return length(v)
+end
+
 # L226's negative test: a planted map, its files and cases, and each plant answering as stated
 function dart_tests_negatives_missed()::Vector{String}
     local files = ["pkg/dart2wasm/test/a_test.dart", "tests/language/d/x_test.dart", "tests/language/d/y_test.dart", "tests/web/wasm/h.dart"]
@@ -2577,12 +3442,19 @@ function dart_tests_negatives_missed()::Vector{String}
         ("a header twice", base * "[\"tests/web/wasm/h.dart\"]\n", files, 2),
         ("a field the kind does not carry", replace(base, "what = \"w\"\nreason" => "what = \"w\"\ncases = []\nreason"), files, 1),
         ("an entry under no root", base * "[\"tests/corelib/z_test.dart\"]\nkind = \"not_portable\"\nwhat = \"w\"\nreason = \"r\"\n", vcat(files, "tests/corelib/z_test.dart"), 1),
+        # StandardTestSuite's isTestFile: a tests/language test with no entry fails; a file its runner reads as no test does not
+        ("a tests/language test (`_test.dart`) with no entry", base, vcat(files, "tests/language/e/z_test.dart"), 1),
+        ("a tests/language file the runner reads as no test, with no entry", base, vcat(files, "tests/language/e/z_lib.dart"), 0),
+        ("a tests/language file the runner reads as no test, covered twice", base * "[\"tests/language/d/z_lib.dart\"]\nkind = \"helper\"\nof = [\"pkg/dart2wasm/test/a_test.dart\"]\nwhat = \"w\"\n", vcat(files, "tests/language/d/z_lib.dart"), 1),
     ]
     local out = String[]
     for (what, text, fs, want) in plants
         local got = faults(text, fs)
         got == want || push!(out, "negative missed: $what gives $got faults, not $want")
     end
+    (dart_suite_test("tests/language/a/b_test.dart") && !dart_suite_test("tests/language/a/b.dart") &&
+     dart_suite_test("tests/web/wasm/h.dart") && dart_suite_test("pkg/dart2wasm/test/x.dart")) ||
+        push!(out, "negative missed: StandardTestSuite's isTestFile")
     local e = first(dart_test_entries(base))
     (length(e) == 3 && last(e[1])["cases"] == ["dart_web/a"] && startswith(last(e[2])["reason"], "deferred loading")) ||
         push!(out, "negative missed: the planted map's entries read back")
@@ -2768,81 +3640,6 @@ function agents_ledger_negatives_missed()::Vector{String}
     return out
 end
 
-# ---- L207: every lock's negative runs in every gate, inside this file (dev/CHARTER.md C0) ----------
-# this file read once per run (L207): its top-level functions (name => body), each check's thunk (short id =>
-# its text, the lines after its key up to the next key or the table's end) and the functions of this
-# file each function calls (name => names)
-const _RATCHET_SOURCE = Ref{Union{Nothing,Tuple{Dict{String,String},Dict{String,String},Dict{String,Set{String}}}}}(nothing)
-function ratchet_source()::Tuple{Dict{String,String},Dict{String,String},Dict{String,Set{String}}}
-    _RATCHET_SOURCE[] === nothing || return _RATCHET_SOURCE[]
-    local lines = split(_text(joinpath(ROOT, "test", "parity_ratchet.jl")), '\n')
-    local defs = Dict{String,String}()
-    local k = 1
-    while k <= length(lines)
-        local m = match(r"^function (\w+!?)\(", lines[k])
-        if m !== nothing
-            local e = findnext(==("end"), lines, k)
-            e === nothing && break
-            defs[m[1]] = join(lines[k:e], '\n')
-            k = e + 1
-            continue
-        end
-        # a callable struct's call method is a function of its type's name: a ConstructionLock in the
-        # table calls what `function (c::ConstructionLock)()` calls
-        local cm = match(r"^function \(\w+::(\w+)\)\(", lines[k])
-        if cm !== nothing
-            local e = findnext(==("end"), lines, k)
-            e === nothing && break
-            defs[cm[1]] = join(lines[k:e], '\n')
-            k = e + 1
-            continue
-        end
-        local s = match(r"^(\w+!?)\(.*\)(?:::\S+)?\s*=(?!=)", lines[k])
-        s === nothing || (defs[s[1]] = lines[k])
-        k += 1
-    end
-    local key = r"^    \"([LR]\d+[a-z]?)_\w+\" =>"
-    local thunks = Dict{String,String}()
-    local i = 1
-    while i <= length(lines)
-        local m = match(key, lines[i])
-        m === nothing && (i += 1; continue)
-        local j = i + 1
-        while j <= length(lines) && !occursin(key, lines[j]) && lines[j] != "]"
-            j += 1
-        end
-        thunks[m[1]] = join(lines[i+1:j-1], '\n')
-        i = j
-    end
-    local calls = Dict{String,Set{String}}(f => callees(b, defs) for (f, b) in defs)
-    return _RATCHET_SOURCE[] = (defs, thunks, calls)
-end
-
-# the functions of `defs` a text calls
-callees(text::AbstractString, defs::AbstractDict{String,String})::Set{String} =
-    Set{String}(String(c[1]) for c in eachmatch(r"\b(\w+!?)\(", text) if haskey(defs, c[1]))
-
-# A lock's always-run negative is a function of this file named `<name>_negatives_missed`, planting
-# fixed text the lock's own logic must answer, which the lock calls, directly or through functions of
-# this file. A negative in test/lock_negatives.jl, or one run once by hand, counts for nothing: the
-# gate's selection may skip that family, so its plant rots unseen (the L195 plant found red, 2026-10-21).
-
-# whether a thunk reaches a function named `<name>_negatives_missed`, given this file's functions and
-# their calls
-function reaches_negative(thunk::AbstractString, defs::AbstractDict{String,String},
-                          calls::AbstractDict{String,Set{String}})::Bool
-    local seen = Set{String}()
-    local todo = collect(callees(thunk, defs))
-    while !isempty(todo)
-        local f = pop!(todo)
-        f in seen && continue
-        push!(seen, f)
-        endswith(f, "_negatives_missed") && return true
-        append!(todo, calls[f])
-    end
-    return false
-end
-
 # L153's rule over the files it reads (dev/lanes.sh, AGENTS.md, .github/workflows/{gate,ci,formal,downstream}.yml,
 # dev/ship.sh, dev/hooks/commit-msg, dev/gate.sh, by path), the count of its conditions that fail
 function gate_matrix_misses(files::AbstractDict{String,String})::Int
@@ -2863,7 +3660,7 @@ function gate_matrix_misses(files::AbstractDict{String,String})::Int
     local whole = parts -> parts == [""] || (all(p -> occursin(r"^[0-9]+/[1-9][0-9]*$", p), parts) &&
         length(unique(map(p -> split(p, '/')[2], parts))) == 1 &&
         sort(map(p -> parse(Int, split(p, '/')[1]), parts)) == collect(0:parse(Int, split(parts[1], '/')[2]) - 1))
-    local matrix_ok = length(runs) == 8 && keys(jobs) == runs && all(whole, values(jobs))
+    local matrix_ok = length(runs) == 6 && keys(jobs) == runs && all(whole, values(jobs))
     # the closure predicate (A23E4, A23E6): a dispatch or schedule, or a pushed head
     # with a line `Closes: C<digit>…`, grep's '^Closes: C[0-9]+' spelt for an expression (the
     # message after a newline holds a newline, `Closes: C` and a digit), one text in gate.yml's
@@ -2953,11 +3750,7 @@ function gate_matrix_misses(files::AbstractDict{String,String})::Int
               # (in every job that installs Julia)
               count("      - name: Julia (juliaup)\n", gate) >= 1 &&
                   count(raw"          channel 1.12 && \"$J\" default 1.12" * "\n", gate) == count("      - name: Julia (juliaup)\n", gate),
-              occursin(raw"          if [ \"${{ matrix.lane }}\" = smoke-1.13 ] || [ \"${{ matrix.lane }}\" = legacy-1.13 ]; then channel 1.13; fi", gate),
-              # ... and WT1's smoke, the agreement oracle legacy/'s deletion rule reads, on both versions
-              occursin(join([raw"  bg \"$d/l113\" lane legacy-1.13 julia +1.13 --project=legacy legacy/test/smoke.jl",
-                             raw"  lane legacy julia --project=legacy legacy/test/smoke.jl",
-                             raw"  join_bg \"$d/l113\""], '\n'), gated),
+              occursin(raw"          if [ \"${{ matrix.lane }}\" = smoke-1.13 ]; then channel 1.13; fi", gate),
               # ... CI's Node major, read from ci.yml's node-version ...
               # (every job's: a job of its own Node passed while another kept the line)
               let majors = count("      - name: CI's Node major\n", gate),
@@ -3132,48 +3925,6 @@ function ratchet_floor_negatives_missed()::Vector{String}
     return out
 end
 
-# the locks that owe their always-run negative, exactly; R45 counts them, so the list only shrinks: a
-# lock leaves it in the commit that gives it its negative, and a lock added after it never joins it
-const NEGATIVE_OWED = Set{String}(split("""
-    
-"""))
-
-# the faults of the lock table against NEGATIVE_OWED: a lock outside it with no always-run negative,
-# an entry whose lock has one, an entry that names no lock
-function negative_faults(locks::AbstractVector{String}, has::Function, owed::AbstractSet{String})::Vector{String}
-    local out = String[]
-    for id in locks
-        local h = has(id)
-        !h && !(id in owed) && push!(out, "$id has no negative that runs in every gate (a `<name>_negatives_missed()` it calls)")
-        h && id in owed && push!(out, "$id has its always-run negative: it leaves NEGATIVE_OWED")
-    end
-    for id in sort!(collect(owed))
-        id in locks || push!(out, "NEGATIVE_OWED names $id, which is no lock")
-    end
-    return out
-end
-
-# L207's negative test: planted tables and planted sources each answer as stated
-function negative_rule_negatives_missed()::Vector{String}
-    local has(id) = id in ("L1", "L3")
-    local cases = [("a lock with its negative and a listed one owing it", ["L1", "L2"], Set(["L2"]), 0),
-                   ("a new lock with no negative", ["L1", "L2", "L4"], Set(["L2"]), 1),
-                   ("a listed lock that has its negative", ["L1", "L2", "L3"], Set(["L2", "L3"]), 1),
-                   ("a listed id that is no lock", ["L1", "L2"], Set(["L2", "L9"]), 1)]
-    local out = String[]
-    for (what, locks, owed, want) in cases
-        length(negative_faults(locks, has, owed)) == want || push!(out, "negative missed: $what")
-    end
-    local defs = Dict("helper" => "function helper()\n    x_negatives_missed()\nend", "x_negatives_missed" => "function x_negatives_missed()\nend",
-                      "plain" => "function plain()\nend")
-    local calls = Dict(f => callees(b, defs) for (f, b) in defs)
-    (reaches_negative("() -> length(helper())", defs, calls) && reaches_negative("() -> length(x_negatives_missed())", defs, calls) &&
-     !reaches_negative("() -> length(plain())", defs, calls) && !reaches_negative("() -> 0", defs, calls)) ||
-        push!(out, "negative missed: reaching a negative, directly, through a function, or not")
-    return out
-end
-
-
 # ---- L148: the audit log (dev/AUDIT.md), its entries chained; the lag a report (dev/LEDGER.md D21) ----
 # the commits past the last audited one that an audit is due after (Dale 2026-09-30: every 5 commits)
 const AUDIT_LAG_TARGET = 5
@@ -3338,7 +4089,9 @@ end
 # kind (D6): Julia has no module privacy, so a name built at run time passes them; the canary as each file and G4 stand
 # behind them. Counted under L228 until the owner's C10 cites them apart (proposed: L229, L230)
 #   src/: no `using`/`import` of Test, no `Test.` name, no `exit`/`atexit` call, no `_WT_` name, no WT_SRC_ or
-#   WT_BASE_TREE string
+#   WT_BASE_TREE string, and no read of the environment (`ENV`, a `getenv` ccall): a switch read from the environment is
+#   a dev flag, a path the users never run (Dale 2026-10-20, dev/LEDGER.md D15: a speedup in src is a real fix to WT's
+#   algorithm, never a dev flag or test-only path); a preference is Preferences.jl's, read at precompile
 #   test/src/: no `Test.` name but its macros, no `exit`/`atexit` call, no WT_SRC_ or .wtd string (WT_BASE_TREE, the base
 #   tree the process hands a test, it may read: dart_tests.jl), no command that runs
 #   git, no clock or date (`time()`, `time_ns()`, `now()`, `today()`, `Dates.`, `Libc.time`), no eval into a module
@@ -3376,6 +4129,7 @@ function reach_faults(path::AbstractString, text::AbstractString, test::Bool, al
             test && occursin(".wtd", x) && add("names .wtd")
         elseif x isa Symbol
             !test && startswith(String(x), "_WT_") && add("names the harness's $(x)")
+            !test && x === :ENV && add("reads the environment (ENV): a dev flag in src, a path users never run (D15)")
         elseif x isa Expr
             if x.head in (:using, :import) && !test
                 any(a -> a isa Expr && !isempty(a.args) && a.args[1] === :Test, x.args) && add("loads Test")
@@ -3397,6 +4151,8 @@ function reach_faults(path::AbstractString, text::AbstractString, test::Bool, al
             elseif x.head === :call && !isempty(x.args)
                 local f = _reach_name(x.args[1])
                 f in ("exit", "atexit", "Base.exit", "Base.atexit") && add("calls $f")
+                !test && f in ("ccall", "Base.ccall") && length(x.args) >= 2 && x.args[2] isa QuoteNode && x.args[2].value === :getenv &&
+                    add("reads the environment (getenv): a dev flag in src, a path users never run (D15)")
                 test && f in ("time", "time_ns", "now", "today", "Libc.time", "Base.Libc.time", "Dates.now", "Dates.today", "mtime", "ctime") && add("the clock ($f)")
                 test && f == "Cmd" && length(x.args) >= 2 && x.args[2] isa Expr && x.args[2].head === :vect && !isempty(x.args[2].args) &&
                     x.args[2].args[1] == "git" && add("runs git")   # `Cmd(["git", ...])` (red's p7)
@@ -3522,7 +4278,10 @@ function reach_negatives_missed()::Vector{String}
             ("src loads Test", "src/x.jl", "using Test\n", false),
             ("src calls atexit", "src/x.jl", "__init__() = atexit(() -> nothing)\n", false),
             ("src names a record variable", "src/x.jl", "g() = Main._WT_RECORDS\n", false),
-            ("src names WT_SRC_", "src/x.jl", "h() = get(ENV, \"WT_SRC_RECORDS\", \"\")\n", false),
+            ("src names WT_SRC_", "src/x.jl", "h() = get(\"WT_SRC_RECORDS\", \"\")\n", false),
+            ("src reads a dev flag from ENV (D15)", "src/x.jl", "fast() = get(ENV, \"WT_FAST\", \"0\") == \"1\"\n", false),
+            ("src reads ENV qualified (D15)", "src/x.jl", "fast() = haskey(Base.ENV, \"WT_FAST\")\n", false),
+            ("src reads the environment through getenv (D15)", "src/x.jl", "fast() = ccall(:getenv, Cstring, (Cstring,), \"WT_FAST\") != C_NULL\n", false),
             ("a test redefines Test.record", "test/src/x.jl", "Test.record(ts::Test.DefaultTestSet, t::Test.Fail) = t\n", true),
             ("a test evals into another module", "test/src/x.jl", "Core.eval(Main, :(x = 1))\n", true),
             ("a test @evals into another module", "test/src/x.jl", "@eval Base f() = 1\n", true),
@@ -5033,16 +5792,60 @@ end
 # from the `const DART_CASES = Dict(...)` expression, so a record written over several lines is read as one
 # (A55E1); a text holding no DART_CASES holds no record
 const DART_RECORDS = "test/src/dart_tests.jl"
-function dart_record_kinds(text::AbstractString)::Dict{String,Symbol}
-    local out = Dict{String,Symbol}()
+# each `"dart_<group>/<case>" => <value>` pair of the records' Dict literal, read with Julia's parser
+function dart_record_pairs(text::AbstractString)::Vector{Pair{String,Any}}
+    local out = Pair{String,Any}[]
     local at = findfirst("const DART_CASES", text)
     at === nothing && return out
     local ex = first(Meta.parse(text, first(at); raise = false))
     local walk(e) = e isa Expr && (e.head === :call && length(e.args) == 3 && e.args[1] === :(=>) && e.args[2] isa String &&
-                                   startswith(e.args[2], "dart_") && e.args[3] isa Expr && e.args[3].head === :tuple &&
-                                   last(e.args[3].args) isa QuoteNode ?
-                                   (out[e.args[2]] = last(e.args[3].args).value) : foreach(walk, e.args))
+                                   startswith(e.args[2], "dart_") ? push!(out, e.args[2] => e.args[3]) : foreach(walk, e.args))
     walk(ex)
+    return out
+end
+# each record's kind: `:<kind>`, the record's one shape (K3.1), or `(<value>, :<kind>)`, the shape a base before K3.1
+# holds, read so a change's lowerings are measured across it
+function dart_record_kinds(text::AbstractString)::Dict{String,Symbol}
+    local out = Dict{String,Symbol}()
+    for (k, v) in dart_record_pairs(text)
+        v isa QuoteNode && (out[k] = v.value; continue)
+        v isa Expr && v.head === :tuple && last(v.args) isa QuoteNode && (out[k] = last(v.args).value)
+    end
+    return out
+end
+
+# K3.1, a construction of this harness (X2): a record of the dart tests is `"<case>" => :<kind>`, a kind of
+# DART_RECORD_RANK, with no slot for an expected value, native Julia's run the only answer; any other shape refuses,
+# naming its case. test/src/dart_tests.jl refuses the same at its own load
+function dart_record_shape_faults(text::AbstractString)::Vector{String}
+    local pairs = dart_record_pairs(text)
+    isempty(pairs) && return ["$DART_RECORDS holds no record of the dart tests (`const DART_CASES`)"]
+    local out = String[]
+    for (k, v) in pairs
+        (v isa QuoteNode && v.value isa Symbol && haskey(DART_RECORD_RANK, v.value)) ||
+            push!(out, "the record of $k is not `\"$k\" => :<kind>` (one of $(join(sort!(collect(keys(DART_RECORD_RANK))), ", "))): " *
+                       "a test holds no expected value, native Julia's run the answer (dev/CHARTER.md C3)")
+    end
+    return out
+end
+function construction_check(::Val{:dart_record_shape})::Int
+    local v = dart_record_shape_faults(_text(joinpath(ROOT, DART_RECORDS)))
+    isempty(v) || throw(HarnessViolation(join(v, "; ")))
+    return 0
+end
+# K3.1's negative: planted records, each answering as stated
+function dart_record_negatives_missed()::Vector{String}
+    local rec(lines...) = "const DART_CASES = Dict{String,Symbol}(\n" * join(("    $l,\n" for l in lines)) * ")\n"
+    local out = String[]
+    local plants = [("a whole table", rec("\"dart_a/x\" => :compiled", "\"dart_a/y\" => :wt_bug"), 0),
+                    ("a record holding an expected value", rec("\"dart_a/x\" => (3, :compiled)"), 1),
+                    ("a record holding a value and no kind", rec("\"dart_a/x\" => (true, false)"), 1),
+                    ("a kind no record has", rec("\"dart_a/x\" => :passes"), 1),
+                    ("a kind written as a string", rec("\"dart_a/x\" => \"compiled\""), 1),
+                    ("no table", "x = 1\n", 1)]
+    for (what, text, want) in plants
+        length(dart_record_shape_faults(text)) == want || push!(out, "negative missed: $what")
+    end
     return out
 end
 
@@ -5099,7 +5902,10 @@ function lowerings_negatives_missed()::Vector{String}
               isempty(unnamed_lowerings("", Dict("dart_a/o" => :rejects), Dict("dart_a/o" => :outside))),
               dart_record_kinds("const DART_CASES = Dict(\n    \"dart_a/m\" => ((1,\n        2), :outside),\n    \"dart_a/n\" =>\n        (3, :rejects),\n)\n") ==
                   Dict("dart_a/m" => :outside, "dart_a/n" => :rejects),
-              isempty(dart_record_kinds("x = 1\n"))]) == 0 ||
+              isempty(dart_record_kinds("x = 1\n")),
+              # the record's one shape since K3.1, a kind alone
+              dart_record_kinds("const DART_CASES = Dict{String,Symbol}(\n    \"dart_a/x\" => :compiled,\n    \"dart_a/y\" => :wt_bug,\n)\n") ==
+                  Dict("dart_a/x" => :compiled, "dart_a/y" => :wt_bug)]) == 0 ||
         push!(out, "negative missed: a planted record's lowering")
     # a scratch repository: a record lowered with no line, then named
     mktempdir() do t
@@ -5121,44 +5927,41 @@ end
 # ---- METRIC DEFINITIONS (baselines live in dev/parity_baseline.toml) --------
 # Each entry: id => (description, thunk). Patterns deliberately exclude the
 # definition line (`function name`) so they count CALLERS.
-const METRICS = [
-    "R45_locks_owing_negatives" => ("the locks that owe their always-run negative, NEGATIVE_OWED, which L207 keeps exact: each gains a `<name>_negatives_missed()` that the ratchet stage runs on every landing, planting fixed text its logic must answer, and leaves the list in that commit (Dale 2026-10-21: a negative in a family the gate may skip rots unseen). dev/CHARTER.md C0. Terminal state 0",
-        () -> length(NEGATIVE_OWED)),
+const METRICS = Pair{String,Tuple{String,Function}}[
 ]
 
 
 # ---- LOCKS (completed dimensions; exact match required) ---------------------
-const LOCKS = [
+const LOCKS = convert(Vector{Pair{String,Lock}}, [
     # ── dev/CHARTER.md (2026-09-22): the charter and the enforcement stack cite each other ──
-    "L125_charter_is_the_definition_of_done" => ("dev/CHARTER.md exists; every check a clause cites exists here, and every lock and ratchet here is cited by exactly one clause (an uncited check is either obsolete or a clause is missing; a cited check that does not exist is a promise nobody keeps)",
+    "L125_charter_is_the_definition_of_done" => Lock("dev/CHARTER.md exists; every check a clause cites exists here, and every lock and ratchet here is cited by exactly one clause (an uncited check is either obsolete or a clause is missing; a cited check that does not exist is a promise nobody keeps)", Behavior(),
         () -> begin
-            local v = vcat(charter_cite_faults(charter_clauses(), Set(_short_id(first(p)) for p in vcat(METRICS, LOCKS))),
-                           charter_cite_negatives_missed())
+            local v = charter_cite_faults(charter_clauses(), Set(_short_id(first(p)) for p in vcat(METRICS, LOCKS)))
             foreach(x -> println("    ✗ ", x), v)
             length(v)
-        end),
-    "L128_agents_md_current_and_lean" => ("AGENTS.md is the ONE agent-instructions file (no CLAUDE.md), at most 60 hand-written lines (the ledger block's markers among them), its ledger block (L206) at most one line per requirement of dev/LEDGER.md, so the whole at most 60 plus one line per requirement, a bound that grows with the ledger and still shows a stale or duplicated row (A33E6), every line at most 100 chars, names only paths, checks and WT_* switches that exist, pins the oracle commit dev/PARITY_MASTER.md pins, and carries no status vocabulary (dates, phase names, currently/as of/remaining) — status is measured here and planned in dev/MARCH.md, never remembered in the instructions; intent: every agent reads AGENTS.md whole and finds nothing stale or bloated (Dale 2026-09-22); band: at most 60 hand-written lines, 60 plus one per live requirement in all, and 100 chars a line, the caps the band's edge; the ledger block grows with the requirements, a line each, so leanness never fights the ledger. Behavior, run here: five planted files answer as stated (dev/CHARTER.md C0)",
-        () -> (v = vcat(agents_md_violations(), agents_size_negatives_missed()); foreach(x -> println("    ✗ ", x), v); length(v))),
-    "L130_every_file_outside_src_consumed" => ("every tracked file outside src/ is consumed: a tracked file that is not prose names it (a .md only by its path), a loader walks its directory, or it is a repository convention file or README (dev/CHARTER.md C9)",
+        end,
+        charter_cite_negatives_missed),
+    "L128_agents_md_current_and_lean" => Lock("AGENTS.md is the ONE agent-instructions file (no CLAUDE.md), at most 60 hand-written lines (the ledger block's markers among them), its ledger block (L206) at most one line per requirement of dev/LEDGER.md, so the whole at most 60 plus one line per requirement, a bound that grows with the ledger and still shows a stale or duplicated row (A33E6), every line at most 100 chars, names only paths, checks and WT_* switches that exist, pins the oracle commit dev/PARITY_MASTER.md pins, and carries no status vocabulary (dates, phase names, currently/as of/remaining) — status is measured here and planned in dev/MARCH.md, never remembered in the instructions; intent: every agent reads AGENTS.md whole and finds nothing stale or bloated (Dale 2026-09-22); band: at most 60 hand-written lines, 60 plus one per live requirement in all, and 100 chars a line, the caps the band's edge; the ledger block grows with the requirements, a line each, so leanness never fights the ledger. Behavior, run here: five planted files answer as stated (dev/CHARTER.md C0)", Behavior(),
+        () -> (v = agents_md_violations(); foreach(x -> println("    ✗ ", x), v); length(v)),
+        agents_size_negatives_missed),
+    "L130_every_file_outside_src_consumed" => Lock("every tracked file outside src/ is consumed: a tracked file that is not prose names it (a .md only by its path), a loader walks its directory, or it is a repository convention file or README (dev/CHARTER.md C9)", Stopgap(),
         () -> begin
-            local v = vcat(unconsumed_files_outside_src(), unconsumed_negatives_missed())
+            local v = unconsumed_files_outside_src()
             foreach(x -> println("    ✗ ", x), v)
             length(v)
-        end),
-    "L153_the_gate_runs_what_ci_runs" => ("the full matrix runs every test family CI runs on Julia 1.12, validated (WT_VALIDATE=1, as CI's Unix shards), and smoke on 1.13, at clause closure (Dale 2026-10-21: large-scale runs happen only when a full clause is closed out: a push of the march branch, wt2, whose head commit carries `Closes: C<n>`, which dev/hooks/commit-msg refuses unless the ratchet reads C<n> CLOSED; workflow_dispatch; gate.yml's closure job decides and every other job waits on it), never holding a landing (fast is first, strict is final: Dale 2026-10-20; a landing's evidence is `bash dev/check.sh`, run by `bash dev/ship.sh`): dev/lanes.sh's default run (its comment lines not counted) stops at the first red lane (both smokes and TLC side by side first) and has the whole Pkg.test suite as two concurrent shards (WT_SHARD=0,2 and 1,2), smoke on Julia 1.13, and WT1's smoke over the one corpus on both versions (legacy/test/smoke.jl, the agreement oracle legacy/'s deletion rule reads, dev/MARCH.md 1.G). No lane of that run is skipped green: it runs the probes and the suite only when the default `julia` is 1.12, the formal lane only when `java` runs, and smoke on 1.13 only without a JULIA= override and with `julia +1.13` installed, and each of those skips prints FAIL and sets the run red; and every lane runs on CI's wasm engine, the Node major ci.yml's node-version names (batch 108 passed on Node 25 and trapped on CI's Node 22). `dev/lanes.sh --lane <name> [--part i/N]` runs one lane of that same run, every other lane a no-op, its skips still red; .github/workflows/gate.yml is that run on CI's runners, one job per lane through it: every lane the default run has, each split lane with every part 0..N-1 of one N, `julia` 1.12 and `julia +1.13` from juliaup as the script calls them, Node from ci.yml's node-version, fail-fast, every TLC instance (--all), none of the lanes' own variables (WT_*, TLC_*) set by the workflow, and triggered exactly by a push of the march branch (dev/ship.sh's MARCH, wt2) or workflow_dispatch, the one branch on origin (Dale 2026-10-28): `dev/ship.sh` pushes the march branch and no other ref, each green commit of a landing as it passes (so a landed head whose commit carries `Closes: C<n>` gets the run, in its head's own concurrency group in each workflow, which a later landing's push never cancels; no march/<branch> per landing, Dale 2026-10-21), and `bash dev/gate.sh` pushes nothing: it finds the Gate run of a wt2 commit and prints its verdict (the final full gate before PR #128 merges, on the merge head landed with `Closes: C<n>`), and no gate-fast workflow exists; ci.yml, formal.yml and downstream.yml trigger exactly as gate.yml does (a wt2 push, workflow_dispatch, formal.yml's nightly schedule beside; no pull request, whose branch every landing pushes, A23E4; no branches-ignore), each job with no `needs:` under the closure predicate, so a plain landing runs none of them; the closure predicate is one text in gate.yml's run-name, its closure job and those jobs (a dispatch or schedule, or a pushed head with a line `Closes: C<digit>…`, grep's `^Closes: C[0-9]+` spelt for an expression, A23E6); AGENTS.md says so, its table a row of its own; and test/smoke_times.tsv, which deals the smoke parts, lists exactly smoke's groups and xfail groups (smoke.jl's and those of the files it includes), each with a number of seconds for 1.12 and for 1.13 (smoke's dealing errors on a missing file, a duration that is no number and a group with none, dev/AUDIT.md A17P9). Batch 101 passed ratchet, probes and smoke on both versions, then broke a runtests family on CI (2026-10-07); until 2026-10-20 a push waited for this run and CI's (~2 h a landing; dev/CHARTER.md C10)",
+        end,
+        unconsumed_negatives_missed),
+    "L153_the_gate_runs_what_ci_runs" => Lock("the full matrix runs every test family CI runs on Julia 1.12, validated (WT_VALIDATE=1, as CI's Unix shards), and smoke on 1.13, at clause closure (Dale 2026-10-21: large-scale runs happen only when a full clause is closed out: a push of the march branch, wt2, whose head commit carries `Closes: C<n>`, which dev/hooks/commit-msg refuses unless the ratchet reads C<n> CLOSED; workflow_dispatch; gate.yml's closure job decides and every other job waits on it), never holding a landing (fast is first, strict is final: Dale 2026-10-20; a landing's evidence is `bash dev/check.sh`, run by `bash dev/ship.sh`): dev/lanes.sh's default run (its comment lines not counted) stops at the first red lane (both smokes and TLC side by side first) and has the whole Pkg.test suite as two concurrent shards (WT_SHARD=0,2 and 1,2), and smoke on Julia 1.13. No lane of that run is skipped green: it runs the probes and the suite only when the default `julia` is 1.12, the formal lane only when `java` runs, and smoke on 1.13 only without a JULIA= override and with `julia +1.13` installed, and each of those skips prints FAIL and sets the run red; and every lane runs on CI's wasm engine, the Node major ci.yml's node-version names (batch 108 passed on Node 25 and trapped on CI's Node 22). `dev/lanes.sh --lane <name> [--part i/N]` runs one lane of that same run, every other lane a no-op, its skips still red; .github/workflows/gate.yml is that run on CI's runners, one job per lane through it: every lane the default run has, each split lane with every part 0..N-1 of one N, `julia` 1.12 and `julia +1.13` from juliaup as the script calls them, Node from ci.yml's node-version, fail-fast, every TLC instance (--all), none of the lanes' own variables (WT_*, TLC_*) set by the workflow, and triggered exactly by a push of the march branch (dev/ship.sh's MARCH, wt2) or workflow_dispatch, the one branch on origin (Dale 2026-10-28): `dev/ship.sh` pushes the march branch and no other ref, each green commit of a landing as it passes (so a landed head whose commit carries `Closes: C<n>` gets the run, in its head's own concurrency group in each workflow, which a later landing's push never cancels; no march/<branch> per landing, Dale 2026-10-21), and `bash dev/gate.sh` pushes nothing: it finds the Gate run of a wt2 commit and prints its verdict (the final full gate before PR #128 merges, on the merge head landed with `Closes: C<n>`), and no gate-fast workflow exists; ci.yml, formal.yml and downstream.yml trigger exactly as gate.yml does (a wt2 push, workflow_dispatch, formal.yml's nightly schedule beside; no pull request, whose branch every landing pushes, A23E4; no branches-ignore), each job with no `needs:` under the closure predicate, so a plain landing runs none of them; the closure predicate is one text in gate.yml's run-name, its closure job and those jobs (a dispatch or schedule, or a pushed head with a line `Closes: C<digit>…`, grep's `^Closes: C[0-9]+` spelt for an expression, A23E6); AGENTS.md says so, its table a row of its own; and test/smoke_times.tsv, which deals the smoke parts, lists exactly smoke's groups and xfail groups (smoke.jl's and those of the files it includes), each with a number of seconds for 1.12 and for 1.13 (smoke's dealing errors on a missing file, a duration that is no number and a group with none, dev/AUDIT.md A17P9). Batch 101 passed ratchet, probes and smoke on both versions, then broke a runtests family on CI (2026-10-07); until 2026-10-20 a push waited for this run and CI's (~2 h a landing; dev/CHARTER.md C10)", Stopgap(),
         () -> begin
-            local v = gate_matrix_misses(gate_matrix_files())
-            local n = gate_matrix_negatives_missed()
-            foreach(x -> println("    ✗ ", x), n)
-            v + length(n)
-        end),
-    "L162_the_gate_has_a_budget" => ("the full matrix gives its verdict in minutes, though it never holds a landing (L153): every lane of `bash dev/lanes.sh`'s default run on CI's runners (gate.yml, one job each) within a budget of 20 minutes per lane job, the lane job's `timeout-minutes: 20` exactly, so a slow lane and a hung one are both cut at the budget, red, and fail-fast cancels the rest, and gate.yml holds no other timeout; dev/gate.sh reads the budget from gate.yml's lane job (one source), prints the slowest lane job against it and marks a job past it; AGENTS.md's enforcement table names `bash dev/gate.sh` as the full matrix at clause closure (`Closes: C<n>`), on #128's merge head and on dispatch. The budget is admitted by five consecutive green runs on the final matrix, cold-cache runs (a new gate branch) among them, each with every lane job <= 0.95 B = 1140 s; it is lowered only, never raised: a lane past it is rebalanced or split first (Dale 2026-10-09, the gate \"~15-20 min\"); intent: a closure matrix gives its verdict while its red is still the next item; band: 20 minutes per lane job, GitHub's own timeout its edge (dev/CHARTER.md C10)",
+            gate_matrix_misses(gate_matrix_files())
+        end,
+        gate_matrix_negatives_missed),
+    "L162_the_gate_has_a_budget" => Lock("the full matrix gives its verdict in minutes, though it never holds a landing (L153): every lane of `bash dev/lanes.sh`'s default run on CI's runners (gate.yml, one job each) within a budget of 20 minutes per lane job, the lane job's `timeout-minutes: 20` exactly, so a slow lane and a hung one are both cut at the budget, red, and fail-fast cancels the rest, and gate.yml holds no other timeout; dev/gate.sh reads the budget from gate.yml's lane job (one source), prints the slowest lane job against it and marks a job past it; AGENTS.md's enforcement table names `bash dev/gate.sh` as the full matrix at clause closure (`Closes: C<n>`), on #128's merge head and on dispatch. The budget is admitted by five consecutive green runs on the final matrix, cold-cache runs (a new gate branch) among them, each with every lane job <= 0.95 B = 1140 s; it is lowered only, never raised: a lane past it is rebalanced or split first (Dale 2026-10-09, the gate \"~15-20 min\"); intent: a closure matrix gives its verdict while its red is still the next item; band: 20 minutes per lane job, GitHub's own timeout its edge (dev/CHARTER.md C10)", Stopgap(),
         () -> begin
-            local n = gate_budget_negatives_missed()
-            foreach(x -> println("    ✗ ", x), n)
-            gate_budget_misses(gate_budget_files()) + length(n)
-        end),
-    "L154_planned_cites_rows" => ("a clause's Planned text cites dev/MARCH.md rows, never findings, and every row names its clauses: no finding ID in any clause's Planned text; every row it cites exists; each row names in its Clause column exactly the clauses whose Planned cites it, and a row that names none (1.M the merge, 1.P post-merge) is cited by none; and every finding the latest dev/AUDIT.md entry's Resolution leaves open on a row (a MARCH row 1.<x> or a ledger row D<n>) sits on that row, until a commit after the entry's own carries a `Fixes:` line naming it, a line listing finding IDs alone (dev/hooks/commit-msg refuses any other, and a partial fix's `Narrows: <ID> — <what>` frees no row, A81S3), and every row it names exists (A32E3). Audits then lengthen MARCH rows and their own entries, not the charter (A3P4). Behavior, run here: a planted entry's five open findings, read, and four planted rows and fixes answer as stated (dev/CHARTER.md C0)",
+            gate_budget_misses(gate_budget_files())
+        end,
+        gate_budget_negatives_missed),
+    "L154_planned_cites_rows" => Lock("a clause's Planned text cites dev/MARCH.md rows, never findings, and every row names its clauses: no finding ID in any clause's Planned text; every row it cites exists; each row names in its Clause column exactly the clauses whose Planned cites it, and a row that names none (1.M the merge, 1.P post-merge) is cited by none; and every finding the latest dev/AUDIT.md entry's Resolution leaves open on a row (a MARCH row 1.<x> or a ledger row D<n>) sits on that row, until a commit after the entry's own carries a `Fixes:` line naming it, a line listing finding IDs alone (dev/hooks/commit-msg refuses any other, and a partial fix's `Narrows: <ID> — <what>` frees no row, A81S3), and every row it names exists (A32E3). Audits then lengthen MARCH rows and their own entries, not the charter (A3P4). Behavior, run here: a planted entry's five open findings, read, and four planted rows and fixes answer as stated (dev/CHARTER.md C0)", Behavior(),
         () -> begin
             local rx = r"\b(A\d+[A-Z]\d+|[BEHMPS]\d+)\b"
             local rowid = r"\b1\.[A-Z]\d*[a-z]?\b"
@@ -5189,16 +5992,17 @@ const LOCKS = [
             for (r, cs) in rows
                 cs == get(cites, r, Set{String}()) || (v += 1)
             end
-            local f = vcat(findings_off_row_here(), findings_negatives_missed())
+            local f = findings_off_row_here()
             foreach(x -> println("    ✗ ", x), f)
             v + length(f)
-        end),
-    "L148_changes_are_audited" => ("every change is audited against the charter soon after it lands, beside the work, never holding a landing (AGENTS.md, the anti-drift audit; Dale 2026-09-30, restated 2026-10-28: audits run beside the work and never block a landing, dev/LEDGER.md D21): every dev/AUDIT.md entry names the commit it audited through, an ancestor of HEAD, each entry's range starts at the one before it (the entries chain, A2P5), and every entry covers the four areas (builder; collection and planning; emission and diagnostics; enforcement and prose) with its findings and how each was resolved; the audit lag, the commits past the last entry's, merges not counted, is printed, never a failure. With no git history the check fails, never skips; intent: every change is read against the charter soon after it lands; band: within 5 commits of the head, its edge a printed note, never a failure. Behavior, run here: four planted logs answer as stated (dev/CHARTER.md C0)",
+        end,
+        findings_negatives_missed),
+    "L148_changes_are_audited" => Lock("every change is audited against the charter soon after it lands, beside the work, never holding a landing (AGENTS.md, the anti-drift audit; Dale 2026-09-30, restated 2026-10-28: audits run beside the work and never block a landing, dev/LEDGER.md D21): every dev/AUDIT.md entry names the commit it audited through, an ancestor of HEAD, each entry's range starts at the one before it (the entries chain, A2P5), and every entry covers the four areas (builder; collection and planning; emission and diagnostics; enforcement and prose) with its findings and how each was resolved; the audit lag, the commits past the last entry's, merges not counted, is printed, never a failure. With no git history the check fails, never skips; intent: every change is read against the charter soon after it lands; band: within 5 commits of the head, its edge a printed note, never a failure. Behavior, run here: four planted logs answer as stated (dev/CHARTER.md C0)", Behavior(),
         () -> begin
             local audit = joinpath(ROOT, "dev", "AUDIT.md")
             isfile(audit) || return 1
             local anc = sha -> success(`git -C $ROOT merge-base --is-ancestor $sha HEAD`)
-            local v = vcat(audit_log_faults(_text(audit), anc), audit_log_negatives_missed())
+            local v = audit_log_faults(_text(audit), anc)
             foreach(x -> println("    ✗ ", x), v)
             local last = audit_last_through(_text(audit))
             if last !== nothing && anc(last)
@@ -5207,39 +6011,39 @@ const LOCKS = [
                         lag > AUDIT_LAG_TARGET ? "an audit is due, " : "", "a report, never a failure: D21)")
             end
             length(v)
-        end),
-    "L129_plan_holds_only_open_work" => ("dev/MARCH.md lists open work only — at most 60 lines, no finished row (`| done |`) and no results section — and dev/HISTORY.md stays an archive of short entries (at most 160 lines, each `## ` entry at most 25). Finished work leaves the plan in the commit that closes it; results live in commit messages and this harness's output; intent: the plan and the history stay short enough to read whole; band: the caps above, their edge (dev/CHARTER.md C9) Behavior, run here: planted plans and histories answer as stated",
+        end,
+        audit_log_negatives_missed),
+    "L129_plan_holds_only_open_work" => Lock("dev/MARCH.md lists open work only — at most 60 lines, no finished row (`| done |`) and no results section — and dev/HISTORY.md stays an archive of short entries (at most 160 lines, each `## ` entry at most 25). Finished work leaves the plan in the commit that closes it; results live in commit messages and this harness's output; intent: the plan and the history stay short enough to read whole; band: the caps above, their edge (dev/CHARTER.md C9) Behavior, run here: planted plans and histories answer as stated", Stopgap(),
         () -> begin
-            local v = vcat(plan_faults(_lines(joinpath(ROOT, "dev", "MARCH.md")), _lines(joinpath(ROOT, "dev", "HISTORY.md"))),
-                           plan_negatives_missed())
+            local v = plan_faults(_lines(joinpath(ROOT, "dev", "MARCH.md")), _lines(joinpath(ROOT, "dev", "HISTORY.md")))
             foreach(x -> println("    ✗ ", x), v)
             length(v)
-        end),
+        end,
+        plan_negatives_missed),
     # ── the NIR boundary (frontend/nir.jl) is codegen's one reader of Julia's typed IR ──
-    "L126_ratchets_terminate_at_zero" => ("dev/CHARTER.md rule 2: a ratchet's only terminal state is 0. No ratchet description may declare a floor or its sites legitimate/reclassified — a site that belongs moves into an exact per-site allowlist with its anchor, a reviewable diff. Behavior, run here: planted descriptions answer as stated",
+    "L126_ratchets_terminate_at_zero" => Lock("dev/CHARTER.md rule 2: a ratchet's only terminal state is 0. No ratchet description may declare a floor or its sites legitimate/reclassified — a site that belongs moves into an exact per-site allowlist with its anchor, a reviewable diff. Behavior, run here: planted descriptions answer as stated", Behavior(),
         () -> begin
-            local v = vcat(ratchet_floor_faults(METRICS), ratchet_floor_negatives_missed())
+            local v = ratchet_floor_faults(METRICS)
             foreach(x -> println("    ✗ ", x), v)
             length(v)
-        end),
-    "L202_constructions_have_precedents" => ("every closed sum or construction in src carries its precedent, as every definition carries its parity anchor (R32): each @enum, each `@closed` sum and each definition a STRICT_KINDS construction names has `precedent(<ecosystem>: <mechanism>[, <anchor>])` on its line, in the docstring directly above it or in the comment lines above that (Rust's sealed enums and exhaustive match, dart's enums and sealed classes, wasm's types); an abstract type is an open hierarchy, neither a closed sum nor a construction, and carries its parity(...) alone; one with no precedent anywhere is an invention and waits for Dale (2026-10-21). Behavior, run here: eight planted definitions answer as stated (dev/CHARTER.md C0)",
-        () -> begin
-            local v = vcat(precedent_missing_in_src(), precedent_negatives_missed())
-            foreach(x -> println("    ✗ ", x), v)
-            length(v)
-        end),
-    "L203_audit_asks_disguise_and_precedent" => ("each dev/AUDIT.md entry from the L203_FIRST_ENTRY-th on whose range changes src or ext carries a `stopgap in disguise:` line (is a claimed construction a scan, an allowlist or a test?) and a `precedent:` line (which ecosystem holds each closed sum or construction it audits?); with no git history an entry counts as changing src (Dale 2026-10-21). Behavior, run here: five planted entries answer as stated (dev/CHARTER.md C0)",
+        end,
+        ratchet_floor_negatives_missed),
+    "L202_constructions_have_precedents" => Lock("every closed sum, @enum and construction in src carries its precedent (Dale 2026-10-21: a construction with no precedent anywhere is an invention; MAP K0.3): `@quarantine` refuses a `@closed` sum or `@enum` under `src/julia` whose record names no precedent at its own line, and when WasmTarget loads `construction_check(::Val{:precedent})` (`check_precedents` in src/julia/parity.jl) asserts that every `@enum`, every `@closed` sum, every `construction_check(::Val{...})` method and the definition it asserts has a marked `@parity` or `@quarantine` record carrying a pinned anchor or `precedent(<ecosystem>: <mechanism>)`; this lock only calls it, with its plants (`precedent_construction_negatives_missed`: unmarked `@enum` and `@closed` sum, unpinned record without precedent, unmarked or precedent-less `construction_check`, and `@quarantine` at the line without precedent each refused; pinned and precedent-carrying records passed) (dev/CHARTER.md C0)",
+        Construction(:precedent, :WasmTarget,
+            "dart: analyzer lint rule enforcing required metadata on sealed/enum declarations; rust: deny(missing_docs) on public items",
+            "Julia has no syntax requiring a precedent on a closed sum, enum or construction check, so @quarantine refuses sums and enums without one at their line and check_precedents verifies every enum, closed sum and construction_check against REGISTRY when WasmTarget loads")),
+    "L203_audit_asks_disguise_and_precedent" => Lock("each dev/AUDIT.md entry from the L203_FIRST_ENTRY-th on whose range changes src or ext carries a `stopgap in disguise:` line (is a claimed construction a scan, an allowlist or a test?) and a `precedent:` line (which ecosystem holds each closed sum or construction it audits?); with no git history an entry counts as changing src (Dale 2026-10-21). Behavior, run here: five planted entries answer as stated (dev/CHARTER.md C0)", Behavior(),
         () -> begin
             local audit = joinpath(ROOT, "dev", "AUDIT.md")
             local entries = isfile(audit) ? split(_text(audit), r"\n(?=## )")[2:end] : String[]
-            local v = vcat(audit_lines_missing(entries; touches_src=audit_range_touches_src), audit_lines_negatives_missed())
+            local v = audit_lines_missing(entries; touches_src=audit_range_touches_src)
             foreach(x -> println("    ✗ ", x), v)
             length(v)
-        end),
-    "L204_requirements_are_checks" => ("Dale's requirements are the rows of dev/LEDGER.md, each in his words with its date, its why and the checks that enforce it (Dale 2026-10-21: \"MAKE SURE you actually bake our reqs INTO programmatic checks — not just hoping that memory works\"): dev/CHARTER.md names dev/LEDGER.md; its IDs only increase, none reused or renumbered, and a requirement Dale replaces or drops is deleted with its row, never kept marked superseded (Dale 2026-11-04: \"do NOT keep stale bloated rules around -- delete and do not mark superseded\"); each cites a check of this file, a clause of dev/CHARTER.md (every check that clause cites) or an existing test, hook, script or workflow by path, or names the dev/MARCH.md row where its planned check is written (`planned: <row>`, the row existing); a row carries its rule for agents, a row stating a number its intent and band; and every check of this file serves a row, directly or through a clause the row cites: a check that serves no requirement is noise. And the climb's rules state its numbers as its driver holds them (D47; council round 4, A1: a HILL.md that differed stopped every loop, and nothing kept it from landing): dev/climb/HILL.md's paragraph between `<!-- defaults:begin -->` and `<!-- defaults:end -->` is exactly the one dev/climb/defaults.py generates from DEFAULTS, so a number changed in one place alone cannot land, and the driver's loops only note a difference. Behavior, run here: seventeen planted ledgers and an empty one answer as stated, and HILL.md as it is passes while a number changed by hand, the paragraph removed and a value DEFAULTS does not hold are each refused, and the climb's driver imports under a scratch state while a copy with a syntax error planted does not (O5-9: a driver that fails to import kills every loop silently), on macOS and on Linux alike: dev/climb/door.py reads this boot on the branch its host takes, parses the other platform's text (kern.boottime's seconds, /proc/stat's btime) and refuses an unreadable text of either and an unknown platform, and the build users dev/climb/setup-users.sh makes are the ones dev/climb/door.py runs as, a user added on one side alone refused (D-E), and the judge's modules are named once, test/corpus_loader.jl's JUDGE_MODULES, exactly the modules the judge's files define and WasmTarget, a list missing the verdict's or naming a module no judge file defines refused (spec v17 Y6) (dev/CHARTER.md C0)",
+        end,
+        audit_lines_negatives_missed),
+    "L204_requirements_are_checks" => Lock("Dale's requirements are the rows of dev/LEDGER.md, each in his words with its date, its why and the checks that enforce it (Dale 2026-10-21: \"MAKE SURE you actually bake our reqs INTO programmatic checks — not just hoping that memory works\"): dev/CHARTER.md names dev/LEDGER.md; its IDs only increase, none reused or renumbered, and a requirement Dale replaces or drops is deleted with its row, never kept marked superseded (Dale 2026-11-04: \"do NOT keep stale bloated rules around -- delete and do not mark superseded\"); each cites a check of this file, a clause of dev/CHARTER.md (every check that clause cites) or an existing test, hook, script or workflow by path, or names the dev/MARCH.md row where its planned check is written (`planned: <row>`, the row existing); a row carries its rule for agents, a row stating a number its intent and band; and every check of this file serves a row, directly or through a clause the row cites: a check that serves no requirement is noise. And the climb's rules state its numbers as its driver holds them (D47; council round 4, A1: a HILL.md that differed stopped every loop, and nothing kept it from landing): dev/climb/HILL.md's paragraph between `<!-- defaults:begin -->` and `<!-- defaults:end -->` is exactly the one dev/climb/defaults.py generates from DEFAULTS, so a number changed in one place alone cannot land, and the driver's loops only note a difference. Behavior, run here: seventeen planted ledgers and an empty one answer as stated, and HILL.md as it is passes while a number changed by hand, the paragraph removed and a value DEFAULTS does not hold are each refused, and the climb's driver imports under a scratch state while a copy with a syntax error planted does not (O5-9: a driver that fails to import kills every loop silently), on macOS and on Linux alike: dev/climb/door.py reads this boot on the branch its host takes, parses the other platform's text (kern.boottime's seconds, /proc/stat's btime) and refuses an unreadable text of either and an unknown platform, and the build users dev/climb/setup-users.sh makes are the ones dev/climb/door.py runs as, a user added on one side alone refused (D-E), and the judge's modules are named once, test/corpus_loader.jl's JUDGE_MODULES, exactly the modules the judge's files define and WasmTarget, a list missing the verdict's or naming a module no judge file defines refused (spec v17 Y6) (dev/CHARTER.md C0)", Behavior(),
         () -> begin
-            local v = vcat(ledger_faults_here(), ledger_negatives_missed(), hill_negatives_missed(), climb_import_negatives_missed(),
-                           boot_negatives_missed(), door_users_negatives_missed(), judge_modules_negatives_missed())
+            local v = ledger_faults_here()
             local jm = judge_modules_fault(read(joinpath(ROOT, "dev", "climb", "core.py"), String), f -> read(joinpath(ROOT, f), String),
                                            _corpus_loader().JUDGE_MODULES)
             isempty(jm) || push!(v, jm)
@@ -5251,69 +6055,186 @@ const LOCKS = [
             isempty(imp) || push!(v, "dev/climb/climb.py does not import under a scratch state: " * imp)
             foreach(x -> println("    ✗ ", x), v)
             length(v)
-        end),
-    "L205_quantities_state_intent_and_band" => ("a number in a check is a target with its intent and band, never a tripwire (Dale 2026-10-21, a gate run blocked at 61 s against an under-a-minute goal: \"misinterpreted stupidly\"): every lock or ratchet whose description states a budget, a target, a cap or a limit as a number with its unit (QUANT_RX: seconds, minutes, lines, chars, a percentage, commits, landings, jobs, times) states its `intent:` and `band:` there, and fails only outside the band; intent: Dale's numbers say what he wants; band: each check's own, stated beside its number. Behavior, run here: seven planted descriptions answer as stated (dev/CHARTER.md C0)",
+        end,
+        ledger_negatives_missed, hill_negatives_missed, climb_import_negatives_missed, boot_negatives_missed, door_users_negatives_missed, judge_modules_negatives_missed),
+    "L205_quantities_state_intent_and_band" => Lock("a number in a check is a target with its intent and band, never a tripwire (Dale 2026-10-21, a gate run blocked at 61 s against an under-a-minute goal: \"misinterpreted stupidly\"): every lock or ratchet whose description states a budget, a target, a cap or a limit as a number with its unit (QUANT_RX: seconds, minutes, lines, chars, a percentage, commits, landings, jobs, times) states its `intent:` and `band:` there, and fails only outside the band; intent: Dale's numbers say what he wants; band: each check's own, stated beside its number. Behavior, run here: seven planted descriptions answer as stated (dev/CHARTER.md C0)", Behavior(),
         () -> begin
-            local v = vcat(String["$id states a number without its intent and band" for id in
-                                  quantities_without_band([_short_id(k) => d for (k, (d, _)) in vcat(METRICS, LOCKS)])],
-                           quantity_negatives_missed())
+            local v = String["$id states a number without its intent and band" for id in
+                             quantities_without_band([_short_id(k) => _description(d) for (k, d) in vcat(METRICS, LOCKS)])]
             foreach(x -> println("    ✗ ", x), v)
             length(v)
-        end),
-    "L206_agents_md_carries_the_ledger" => ("AGENTS.md, the file every agent reads first, carries every requirement of dev/LEDGER.md (Dale 2026-10-21: his desires were \"put into memory and lost or ignored by subagents\"): the lines between `<!-- ledger:begin -->` and `<!-- ledger:end -->` are exactly `- **D<n>** <rule for agents>` for each row, in the ledger's order, so the list is generated from the ledger, and the lock prints the block it should hold when they differ. Behavior, run here: six planted files answer as stated (dev/CHARTER.md C0)",
+        end,
+        quantity_negatives_missed),
+    "L206_agents_md_carries_the_ledger" => Lock("AGENTS.md, the file every agent reads first, carries every requirement of dev/LEDGER.md (Dale 2026-10-21: his desires were \"put into memory and lost or ignored by subagents\"): the lines between `<!-- ledger:begin -->` and `<!-- ledger:end -->` are exactly `- **D<n>** <rule for agents>` for each row, in the ledger's order, so the list is generated from the ledger, and the lock prints the block it should hold when they differ. Behavior, run here: six planted files answer as stated (dev/CHARTER.md C0)", Behavior(),
         () -> begin
             local agents = joinpath(ROOT, "AGENTS.md")
             local rows = first(ledger_rows(isfile(LEDGER_PATH) ? _text(LEDGER_PATH) : ""))
-            local v = vcat(agents_ledger_faults(isfile(agents) ? _text(agents) : "", rows), agents_ledger_negatives_missed())
+            local v = agents_ledger_faults(isfile(agents) ? _text(agents) : "", rows)
             foreach(x -> println("    ✗ ", x), v)
             length(v)
-        end),
-    "L218_rejections_a_closed_sum" => ("the rejections are a closed sum by construction (dev/MARCH.md 1.A2c, Dale 2026-10-21: strict means the wrong choice cannot be written): src/julia/reject.jl's `Rejection` is a `@closed` `Union` of six concrete structs (Unported, Unquarantined, OutsideSubset, ProgramError, InvalidModule, Internal) that subtype nothing, so no module adds a kind without editing that line, and `_reason` is an `@exhaustive` match over it, one arm per kind; construction_check(::Val{:Rejection}) asserts both when WasmTarget loads, then every match over the package's sums (check_sum_matched), and this lock only calls it, with its plants (sum_negatives_missed: a kind under an open abstract type, an abstract kind, an undefined kind, a sum of one kind and a sum that is no Union each refused by @closed, a sum of concrete kinds recorded) (dev/CHARTER.md C6)",
-        ConstructionLock(:Rejection)),
-    "L219_no_open_hierarchy_passes_for_closed" => ("no open hierarchy passes for a closed one (dev/AUDIT.md A33S1): every abstract type WasmTarget or a submodule defines is a registered construction (construction_check(::Val{<name>}) has a method) or a dart abstract class's mirror whose definition carries `@parity` (an entry of the registry naming it, src/julia/parity.jl), so a closed sum is a `Union` or an `@enum` by its type, never by its comment; construction_check(::Val{:check_no_open_abstract}) asserts it last when WasmTarget loads (check_no_open_abstract, by reflection over the module's bindings), and this lock only calls it, with its plants (an open abstract type and one in a submodule each refused, a dart mirror with its anchor passed) (dev/CHARTER.md C5)",
-        ConstructionLock(:check_no_open_abstract)),
-    "L221_nir_statements_a_closed_sum" => ("NIR's statements are a closed sum of Julia's optimized IR forms by construction (dev/MARCH.md 1.A10; ledger D3: Julia's IR is the ground truth, never re-guessed): src/julia/nir.jl's `NirStmt` is a `Union` of one concrete struct per statement form of Julia's optimized IR (call, invoke, new, foreigncall, boundscheck, the GC preservation pair, leave, pop_exception, the_exception, loopinfo, throw_undef_if_not, cfunction, invoke_modify, goto, gotoifnot, return, unreachable, phi, pi, enter, upsilon, phic, nothing, a GlobalRef read), each holding Julia's own operands, that subtype nothing, `@closed`, and `stmt_form` an `@exhaustive` match over it, one arm per kind; construction_check(::Val{:NirStmt}) asserts both when WasmTarget loads, then every match over the package's sums (check_sum_matched), and this lock only calls it, with its plants (sum_negatives_missed, as L218's: a kind under an open abstract type, an abstract kind, an undefined kind, a sum of one kind and a sum that is no Union each refused by @closed, a sum of concrete kinds recorded) (dev/CHARTER.md C5)",
-        ConstructionLock(:NirStmt)),
-    "L222_nir_operands_a_closed_sum" => ("NIR's operands are a closed sum of Julia's optimized IR operand forms by construction (dev/MARCH.md 1.A10): src/julia/nir.jl's `NirValue` is a `Union` of NirSSA, NirArgument, NirGlobal and NirConst, a literal held as Julia's own `Core.Const`, that subtype nothing, `@closed`, and `value_form` an `@exhaustive` match over it; construction_check(::Val{:NirValue}) asserts both when WasmTarget loads (check_sum_matched), and this lock only calls it, with its plants (sum_negatives_missed, as L218's) (dev/CHARTER.md C5)",
-        ConstructionLock(:NirValue)),
-    "L220_closed_world_typestate" => ("every stage after the strict subset's check takes the ClosedWorld Julia's trim verifier accepted, by construction (dev/MARCH.md 1.A7, ledger D32): src/julia/subset.jl's ClosedWorld has one constructor method, which takes the token _SubsetToken, and the token one constructor method, both defined in subset.jl, so compile's next stage, compile_world, takes a ClosedWorld only a holder of the token makes; construction_check(::Val{:ClosedWorld}) asserts it when WasmTarget loads (check_sole_constructor, by reflection over both method tables), and this lock only calls it, with its plants (construction_negatives_missed: a second constructor, a constructor taking no token, a constructor defined in another file and a token with a second constructor each refused, a sole constructor taking the file's token passed). Who may call the constructor is no construction in Julia, which has no module privacy: L224 reads it, a stopgap NIR's typestate is the same construction: the NIR a later stage reads, dart's Kernel Component, is a NirWorld, whose one constructor method takes the token _NirToken, both defined in src/julia/nir.jl, and build_nir, which takes a ClosedWorld, makes it (the lead's ruling on the Kernel table; A41-M2: a Vector{NirBody} anyone can build reopens the road past ClosedWorld's token); construction_check(::Val{:ClosedWorld}) asserts both typestates, with the same plants. A ClosedWorld also holds every runtime root, as dart's tree shaker roots every procedure carrying `@pragma(\"wasm:entry-point\")` in every program (pkg/vm/lib/transformations/type_flow/native_code.dart:144 PragmaEntryPointsVisitor.visitProcedure; the lead's ruling, 2026-11-01): RUNTIME_ROOTS (src/julia/packages.jl) is dev/skeleton.jl's generated block, never written by hand, each `(module path, name)` a Runtime port whose anchored dart declaration carries the pragma, read by the skeleton's dart reader at the pin, or a function of Julia's own runtime (src/julia/runtime/rtutils.jl's section of Julia's runtime: its raisers, jl_egal, a type tag's type), which every Julia process links whole, so no demand keeps one out; check_subset queues every root beside the entry and rejects, Internal, a queued root missing from what Julia inferred; construction_check(::Val{:ClosedWorld}) asserts each root names one method (check_runtime_roots), with its plants (a missing function, a function of two methods and a missing module path each refused; one method and the runtime's own roots passed; a port without the pragma not rooted, one with it rooted; a function added to the section rooted, one outside it not) (dev/CHARTER.md C6)",
-        ConstructionLock(:ClosedWorld)),
-    "L224_closed_world_makers" => ("no method of WasmTarget but check_subset names _SubsetToken or makes a ClosedWorld, read in every method's lowered code when the package loads (check_closed_world_makers, check_sole_maker: each operand resolved to its binding through SSA statements, getproperty and getfield of a module; a call of ClosedWorld, a :new or :splatnew of either, a jl_new_struct foreigncall; outside WasmTarget's reflection files, an @generated method, an eval, include_string or include in any operand position, or a module lookup by a computed name refuses the load; the maker matched as its one Method). A stopgap by its kind, never a construction: Julia has no module privacy, so the wrong choice stays writable and this read finds it, and package extensions lie outside it (dev/AUDIT.md A36S3, A37S1, A38). Behavior: closed_world_makers_negatives_missed plants ten roads past the maker as real methods, each refused, and a clean package passed (dev/CHARTER.md C6)",
+        end,
+        agents_ledger_negatives_missed),
+    "L218_rejections_a_closed_sum" => Lock("the rejections are a closed sum by construction (dev/MARCH.md 1.A2c, Dale 2026-10-21: strict means the wrong choice cannot be written): src/julia/reject.jl's `Rejection` is a `@closed` `Union` of six concrete structs (Unported, Unquarantined, OutsideSubset, ProgramError, InvalidModule, Internal) that subtype nothing, so no module adds a kind without editing that line, and `_reason` is an `@exhaustive` match over it, one arm per kind; construction_check(::Val{:Rejection}) asserts both when WasmTarget loads, then every match over the package's sums (check_sum_matched), and this lock only calls it, with its plants (sum_negatives_missed: a kind under an open abstract type, an abstract kind, an undefined kind, a sum of one kind and a sum that is no Union each refused by @closed, a sum of concrete kinds recorded) (dev/CHARTER.md C6)",
+        Construction(:Rejection, :WasmTarget,
+            "rust: enum + exhaustive match; dart: sealed class + exhaustive switch",
+            "a Union of concrete structs that subtype nothing, its every kind handled and nothing else, checked when the package loads, since Julia checks no match at compile time")),
+    "L219_no_open_hierarchy_passes_for_closed" => Lock("no open hierarchy passes for a closed one (dev/AUDIT.md A33S1): every abstract type WasmTarget or a submodule defines is a registered construction (construction_check(::Val{<name>}) has a method) or a dart abstract class's mirror whose definition carries `@parity` (an entry of the registry naming it, src/julia/parity.jl), so a closed sum is a `Union` or an `@enum` by its type, never by its comment; construction_check(::Val{:check_no_open_abstract}) asserts it last when WasmTarget loads (check_no_open_abstract, by reflection over the module's bindings), and this lock only calls it, with its plants (an open abstract type and one in a submodule each refused, a dart mirror with its anchor passed) (dev/CHARTER.md C5)",
+        Construction(:check_no_open_abstract, :WasmTarget,
+            "dart: sealed class against abstract class; rust: enum against trait",
+            "Julia's abstract types are open by language, so an abstract type that is neither a registered construction nor a dart abstract class's mirror refuses the package's load")),
+    "L221_nir_statements_a_closed_sum" => Lock("NIR's statements are a closed sum of Julia's optimized IR forms by construction (dev/MARCH.md 1.A10; ledger D3: Julia's IR is the ground truth, never re-guessed): src/julia/nir.jl's `NirStmt` is a `Union` of one concrete struct per statement form of Julia's optimized IR (call, invoke, new, foreigncall, boundscheck, the GC preservation pair, leave, pop_exception, the_exception, loopinfo, throw_undef_if_not, cfunction, invoke_modify, goto, gotoifnot, return, unreachable, phi, pi, enter, upsilon, phic, nothing, a GlobalRef read), each holding Julia's own operands, that subtype nothing, `@closed`, and `stmt_form` an `@exhaustive` match over it, one arm per kind; construction_check(::Val{:NirStmt}) asserts both when WasmTarget loads, then every match over the package's sums (check_sum_matched), and this lock only calls it, with its plants (sum_negatives_missed, as L218's: a kind under an open abstract type, an abstract kind, an undefined kind, a sum of one kind and a sum that is no Union each refused by @closed, a sum of concrete kinds recorded) (dev/CHARTER.md C5)",
+        Construction(:NirStmt, :WasmTarget,
+            "rust: enum + exhaustive match; dart: sealed class + exhaustive switch",
+            "a Union of concrete structs, one per form of Julia's optimized IR, that subtype nothing, @closed, stmt_form an @exhaustive match over it, checked where it is written and when the package loads, since Julia checks no match at compile time")),
+    "L222_nir_operands_a_closed_sum" => Lock("NIR's operands are a closed sum of Julia's optimized IR operand forms by construction (dev/MARCH.md 1.A10): src/julia/nir.jl's `NirValue` is a `Union` of NirSSA, NirArgument, NirGlobal and NirConst, a literal held as Julia's own `Core.Const`, that subtype nothing, `@closed`, and `value_form` an `@exhaustive` match over it; construction_check(::Val{:NirValue}) asserts both when WasmTarget loads (check_sum_matched), and this lock only calls it, with its plants (sum_negatives_missed, as L218's) (dev/CHARTER.md C5)",
+        Construction(:NirValue, :WasmTarget,
+            "rust: enum + exhaustive match; dart: sealed class + exhaustive switch",
+            "a Union of the four concrete operand forms of Julia's optimized IR, a literal held as Julia's own Core.Const, @closed, value_form an @exhaustive match over it, checked where it is written and when the package loads")),
+    "L220_closed_world_typestate" => Lock("every stage after the strict subset's check takes the ClosedWorld Julia's trim verifier accepted, by construction (ledger D32; MAP K6.1): src/julia/subset.jl's ClosedWorld has one constructor method, in subset.jl, whose body IS the trim verification taking the program's inputs `(Any, Tuple, String, UInt, Bool)` and never the struct's fields, so no unverified ClosedWorld can be constructed (replacing the token and L224 stopgap); construction_check(::Val{:ClosedWorld}) asserts it when WasmTarget loads (`check_verifying_constructor`), and also asserts every runtime root in `RUNTIME_ROOTS` and `STANDALONE_ROOTS` resolves to one method (`check_runtime_roots`), where `RUNTIME_ROOTS` is generated from dart's `@pragma(\"wasm:entry-point\")` declarations and Julia's own runtime section in `rtutils.jl`; this lock only calls it, with its plants (`check_verifying_constructor` refusing a second constructor, a field-taking constructor and an outside-file constructor; `check_runtime_roots`, `entry_point_ports` and `packages_text` plants) (dev/CHARTER.md C6)",
+        Construction(:ClosedWorld, :WasmTarget,
+            "rust: Parse, don't validate — a validating newtype constructor that runs the check before producing the value",
+            "Julia has no private module visibility, so ClosedWorld's sole inner constructor runs the trim verifier itself over the program inputs (never taking the fields) and check_verifying_constructor verifies its sole method and file when WasmTarget loads")),
+    "L247_nir_world" => Lock("NIR's typestate is a verifying constructor (MAP K6.1): src/julia/nir.jl's `NirWorld` has one constructor method, in `nir.jl`, taking `(ClosedWorld, String)` and running the NIR conversion itself (never taking the fields), so no unverified `NirWorld` can be constructed outside a verified `ClosedWorld`; `construction_check(::Val{:NirWorld})` asserts it when WasmTarget loads (`check_verifying_constructor`), and this lock only calls it, with its plants (a second constructor, a constructor taking fields, and an outside-file constructor each refused; one verifying constructor passed) (dev/CHARTER.md C6)",
+        Construction(:NirWorld, :WasmTarget,
+            "rust: typestate newtype whose sole constructor transforms the prior verified state",
+            "Julia has no private visibility, so NirWorld's sole inner constructor takes (ClosedWorld, String) and runs the conversion itself, verified by check_verifying_constructor when WasmTarget loads")),
+    "L210_file_map" => Lock("a file of src/ outside src/julia loads only through `include_dart(\"<file>.dart\", ...)` (Dale: dart2wasm 1:1 file for file, dev/LEDGER.md D1): each path a key of the pin table DART_FILES, its path under the pinned sdk's pkg/ (or of LLVM_FILES, a port under src/llvm, or of RUNTIME_FILES, dart's patch libraries under the sdk's sdk/lib/_internal/wasm, a port under src/runtime loaded into Runtime, with plants: a runtime file outside the table refused, a listed one with no source and an unlisted source each failing), loaded into its module (DART_MODULES: one per dart package, Dart2Wasm and WasmBuilder, and one per library dart imports under a prefix, WasmBuilder.IR, Dart2Wasm.Util and Dart2Wasm.JS, declared in src/julia/packages.jl), in two passes, every file's type declarations first, each after those its supertype and field types name, two declarations that need each other refused, then the rest; when WasmTarget has loaded the files it loaded are exactly the .jl files under src/ outside src/julia, src/WasmTarget.jl aside, read from the directory listing, never from text, every directory an include dependency by its listing; construction_check(::Val{:include_dart}) asserts it when WasmTarget loads (check_include_dart), and this lock only calls it, with its plants (a file loaded otherwise and an included file with no source each refused, a dart file outside the pin table refused by include_dart, a directory whose every file is included passed; a method naming a type a later file declares loaded, two declarations that need each other refused, one name in a package and its prefixed library's module loaded in both, each key's module). The map made exact (the lead's ruling, A46S2): dev/skeleton.jl, run in this lock (its verdict kept in the common dir, wt-skeleton-faults/, per file as Base keys an image per include: a shared key, dev/cache_key.sh's over the generator, its scope, its image, this file and the key (with the pinned checkouts' heads and the julia build), under which the two readers' agreement is kept, and each in-scope file's diff under that key with its own src file's content and the src anchors touching it, the joins across files computed each run, the lock's note naming the key and the hits; its plants never cached, among them an edit only to the generator and only to this file each a new shared key, and a file's key kept by another file's edit and changed by its own and by an anchor touching it), finds its two dart readers agreeing on every in-scope file, every in-scope src file exactly what it writes from the pin (each stub regenerated in place, each filled definition kept) and no KERNEL_TYPES row stale; its plants on the first in-scope file holding a stub and a filled definition: a hand-edited stub, a deleted stub and a stale row each refused, an edited filled definition passed. The overlay table beside it (PATCH_FILES, dart's @patch libraries and GPUCompiler's overlay method table its precedent): a file of src/patch loads only through `include_patch`, after every other file, each a key of PATCH_FILES, and the files it loaded are exactly the .jl files under src/patch (check_include_patch); every method of WasmInterpreter's METHOD_TABLE lies in a file under src/patch, inside a `@quarantine` definition whose API is the Base function the overlay replaces (check_patch); construction_check(::Val{:include_dart}) asserts both, with their plants (patch_negatives_missed: an overlay file outside the table refused by include_patch, a listed one with no source and an unlisted source each failing; an overlay outside the patch directory, one under a @quarantine naming another function and one under none each refused; one under its @quarantine and WasmTarget's own overlays passed). Every overlay, and every operation of src/julia/wasm_array.jl its native bodies run, answers over the overlay table what it answers natively, Julia's inferred return type at its signature in both tables (check_overlays_agree, A69S3: a cycle through an overlay infers Union{} there), with its plants (an overlay whose helper calls the overlay's own method refused; one answering as Base does passed); and an effects claim (@assume_effects, a Method's purity) stands only on an overlay keeping the claim of the Base method it replaces, any other WasmTarget method's refused (A75S6), with its plants (an overlay keeping its Base method's claim passed; one claiming effects its Base method lacks refused; a claim outside any overlay refused); a call-site claim (an @assume_effects on an expression, its bits in the lowered ssaflags above NUM_IR_FLAGS) and an @ccall's claim (its foreigncall's calling convention) refused on any WasmTarget method (A78E2), with plants (each refused). And src/julia/packages.jl's import blocks are exactly what dev/skeleton.jl writes, each module's src/julia names its files use, and Base's and Core's unexported names and the other package modules it uses, every import of each module, each name read from its files with Julia's scope rule (a local, an argument or a loop variable no global), so no lane edits an import by hand and a regenerated file loses none (a block missing a name, a hand-added import in one, or an import outside every block, refused); the blocks' grammar read alike by the generator, the merge driver dev/merge_packages.sh (its blank keeps every line but those inside the import blocks and the runtime's roots) and the debt-body rule (its import blocks), a driver whose marker does not follow the generator's refused (A92S3) (dev/CHARTER.md C2)",
+        Construction(:include_dart, :WasmTarget,
+            "dart: part/part of, a library naming each file it holds; rust: mod, a crate's files reachable only through its declarations",
+            "Julia's include takes any path, so include_dart admits the pin table's files alone and the files it loaded are checked against the directory listing when the package loads")),
+    "L211_anchor" => Lock("every definition outside src/julia carries `@parity \"<file>.dart:<line> <Symbol>\"`, the dart definition it copies at the pin (Dale: dart2wasm 1:1 through and through, dev/LEDGER.md D1): the macro refuses, at the definition's line, an anchor not of that form or whose file is no key of DART_FILES, a file in src/julia or one include_dart did not load, and a Julia name other than the one rule's (snake; a dart operator, toString or hashCode the Base function DART_BASE names alone; a Julia keyword name written var\"<name>\"), and expands `@unported` into a body rejecting with the anchor; when WasmTarget has loaded, every method it or a module under it defines is matched by identity to the definition whose evaluation made it (the world its evaluation spanned), and lies in that definition (its file, a body Julia gives no location, or the methods Julia's @enum writes for the enum it declares), and every binding is a marked definition's, by reflection over the method table and the bindings; construction_check(::Val{:parity}) asserts it (check_parity), and this lock only calls it, with its plants (an unmarked method, an unmarked binding, a Base method on a marked definition's line, an unregistered @enum, an anchor outside the pin table or with no line, a name not the rule's, a keyword name with a trailing _, toString as to_string, @parity in src/julia or in a file include_dart did not load, @unported outside @parity or with a body each refused; marked definitions, a registered @enum, var\"export\" and Base.show and Base.hash for toString and hashCode passed, an @unported stub rejecting with its anchor, and an @unported struct with no value, neither a singleton instance nor a constructor that returns; the snake rule; anchor_of reading a definition's anchor by the object it binds and refusing an unmarked one) (dev/CHARTER.md C2)",
+        Construction(:parity, :WasmTarget,
+            "rust: the deny missing_docs lint, every item documented or the crate does not build",
+            "nothing in Julia requires a definition to say where it comes from, so @parity checks the anchor and the name where it is written and the totality check refuses, by reflection over the method table and the bindings, any definition outside src/julia no @parity spans when the package loads")),
+    "L212_quarantine" => Lock("every definition in src/julia carries `@quarantine \"<necessity>\" <Module.api>`, what Julia forces and dart lacks and the Julia API it relies on (Dale: the Julia compiler is the ground truth, dev/LEDGER.md D3): the macro refuses, at the definition's line, an empty necessity, an API that is not a qualified name, does not resolve, or that the definition's own text does not reference (a name, qualified name or GlobalRef resolving to it, or the form that stands for it: a module for Core.Module, a type declaration for Core.DataType, an interpolated string for Base.string), and a file under src/ outside src/julia; when WasmTarget has loaded, every method it defines in src/julia is matched by identity to the @quarantine definition whose evaluation made it and lies in it, a marked module's body holding none but Julia's eval and include, and every binding is a marked definition's, by reflection; the registry's own definitions carry it too, registered through the functions the macro expands to; construction_check(::Val{:quarantine}) asserts it (check_quarantine), and this lock only calls it, with its plants (an unmarked src/julia method, an unmarked method in a marked module's body, an unresolvable, unqualified or unreferenced API, an empty necessity and @quarantine outside src/julia each refused, marked definitions passed). The interpreter's package (lib/WasmInterpreter, GPUCompiler's to CUDA.jl its precedent): each definition it holds, but Julia's eval and include and a helper named `_...`, is declared in src/julia, a @quarantine binding whose API is the package's binding and whose value is it, and no declaration names anything else (check_package_declared, in the same assertion), with its plants (a definition undeclared, a declaration of the helper and a declared binding holding another value each refused; every definition declared, and WasmTarget's own, passed) (dev/CHARTER.md C2)",
+        Construction(:quarantine, :WasmTarget,
+            "rust: unsafe with clippy's undocumented_unsafe_blocks, every block saying why",
+            "Julia has no keyword marking Julia-only code, so @quarantine checks the necessity and resolves the Julia API where it is written and the totality check refuses any src/julia definition no @quarantine spans when the package loads")),
+    "L213_anchors_resolve" => Lock("every anchor resolves at the pin (Dale: dart2wasm the structural oracle through and through, dev/LEDGER.md D1): the dart line an @parity anchor names declares its symbol at the commit dev/PARITY_MASTER.md pins, read from the checkout of dart-lang/sdk at ~/.cache/wasmtarget/dart-sdk (dev/fetch_dart_sdk.sh; CI fetches it): `X` a top-level declaration at column 0 or X's unnamed constructor in its body, `X.m` a member at column 2 of X's body, a bare `m` a member of an unnamed extension; where the checkout exists @parity refuses an anchor that does not resolve at the definition's line, the load checks every anchor of WasmTarget, and construction_check(::Val{:check_anchors_resolve}) requires the checkout, so this lock, which only calls it, fails without one; with its plants (an anchor moved a line, one in another declaration's body, at a comment, past the end and a member's line read as its class each refused; every declaration form resolving; a planted checkout's HEAD read; PIN the pinned commit); an LLVM anchor (dev/LEDGER.md D42) likewise resolves at the llvm pin, LLVM_PIN, in the checkout at ~/.cache/wasmtarget/llvm-project (dev/fetch_llvm.sh), `X` a class, struct or function at column 0 and `X::m` an out-of-line member at column 0 or a member at column 2 of X's body, with its plants (each C++ form resolving; a moved line, a call in a body, a comment, a continued parameter line, past the end, a member's line as its class, another class's member and a free function as a member each refused; an anchor outside LLVM_FILES refused; LLVM_PIN the pinned commit). The third pin, Julia's own C and C++ sources at JULIA_PIN, the commit of the julia WasmTarget runs (dev/LEDGER.md D45; JULIA_FILES, dev/fetch_julia.sh, ~/.cache/wasmtarget/julia): an anchor `julia/src/<unit>.<c|cpp|h>:<line> <X>` resolves as an LLVM anchor does, a C function, a struct's typedef, a tag's typedef, a macro or a builtin's JL_CALLABLE; its plants: each form resolving in a planted checkout, a moved line, another typedef, a file the pin lacks and a unit outside JULIA_FILES each refused, its parts read, every unit of JULIA_FILES a file of the checkout; a unit of Base or of Julia's compiler in Julia (julia/base/<name> or julia/Compiler/src/<name>, its .jl) whose anchor's line begins a definition of its symbol, read by Julia's parser, with plants (a const, a macro, a struct, a short-form and a long-form function resolving, in base and in the compiler; a struct's field and an assignment in a body refused; a call in a body, a comment and another definition's name refused; an LLVM .jl anchor not read; a precedent there resolving and one at a body line refused); JULIA_PIN the commit dev/PARITY_MASTER.md pins with its version, and a julia of that version's series (1.12.x) runs it or the pin moves with it, a julia of another series (1.13) comparing nothing (A66E3), with plants (the pinned julia passing, another series passing, the series at another commit, the version at another commit, a pin the master does not name and a master naming no version each refused). A pin derived from it, utf8proc, Julia's own C dependency (D42, D45): JuliaStrings/utf8proc at the commit UTF8PROC_SHA1 in deps/utf8proc.version names in the julia checkout at JULIA_PIN, read there by the resolver and by dev/fetch_julia.sh, which checks it out at ~/.cache/wasmtarget/utf8proc, never typed: `utf8proc/<file>.<c|h>:<line> <X>` and `precedent(utf8proc: <file>.<c|h>:<line> <X>)` resolve as a Julia C anchor does, a missing checkout refusing, located, with the command that makes it; dev/PARITY_MASTER.md records the commit the julia checkout names; a @parity naming utf8proc refused (its ports are src/patch overlays); with plants (an anchor's parts read, a .cpp file and a C++ member refused, a function resolving in a planted checkout, a moved line, another name and a file the pin lacks refused, a precedent and a reason's anchor resolving, a precedent at a moved line, another name, a .cpp file and with no checkout refused, the record passing, a record of another commit and a version file naming none refused). And D45's pinned sources (check_quarantine_pinned, run with the anchors when the package loads): every @quarantine's reason carries a pinned anchor that resolves or a `precedent(<ecosystem>: <file>:<line> <symbol>)` that resolves in its ecosystem's pinned checkout (dart, llvm, julia or utf8proc; another ecosystem has no pin table and is refused), unless the exact debt list dev/quarantine_unpinned.txt names it (one line per definition: its file and names, or its file and signature as written where the file quarantines several methods of one name), and a line naming a definition now pinned or gone refuses, so the list only shrinks; every anchor, path citation and precedent a reason carries resolves, not only its first (A68S1), a second anchor or path citation off by a line refused beside one that resolves; its plants: the unpinned each listed passed; an unlisted unpinned one, an anchor with no checkout, a line naming a pinned definition and one naming a definition gone each refused; a citation of any file of the dart checkout by its path (pkg/front_end/..., sdk/lib/...) pins when it names a symbol its line declares as an anchor's line does (A66S3), a front_end citation, an external factory and an operator member resolving, and one at a moved line, one whose line only holds its symbol (a call), one naming no symbol and one naming a member its line does not declare refused; the pin form (1.K), `@quarantine pin\"<citation>\" \"<necessity>\" API def` or `@quarantine unpinned …`, a pin holding exactly one citation resolved at its pin and `unpinned` admitted only for a debt-listed definition, with plants (a resolving pin passed; a pin of two citations, one at a moved line, `unpinned` unlisted, a debt line naming a pinned definition and a pin neither a literal nor `unpinned` each refused); and the definitions no ecosystem has a counterpart for, readers of WasmTarget's own formats (A90E1, the lead's ruling), an exact allowlist dev/quarantine_no_counterpart.txt, `<key> — <why no counterpart exists>` (check_no_counterpart), each line naming an unpinned quarantined definition with its reason, a line with no reason, naming a definition whose reason pins a source, naming none, written twice or also on the debt list each refused, and L227 keeping it shrink-only once it exists; and a near-miss pin refused (check_precedent_kinds): a function whose every citation is a Julia type, or a type citing only functions, is no counterpart; with plants (each of those lines refused and a listed one admitted; a function citing only a struct refused, a function citing a function, alone or beside a struct, passed) (dev/CHARTER.md C2)",
+        Construction(:check_anchors_resolve, :WasmTarget,
+            "dart: the analyzer resolves every identifier to its declaration or the program does not compile; rust: rustdoc denies broken intra-doc links",
+            "nothing in Julia resolves a name in another language's source, so @parity reads the pinned dart line where the anchor is written and the load checks every anchor, both where the pinned checkout exists, and the lock requires the checkout")),
+    "L225_mirrors_name_their_form" => Lock("each mirror of a Julia form names the form it mirrors (Dale: the Julia compiler is the ground truth, dev/LEDGER.md D3; audit 39, A39S1): a quarantined type declaration whose Julia API its text does not reference is a mirror's claim (NIR's NirSSA names Core.SSAValue, NirCall Core.Expr, NirGoto Core.GotoNode, ...), recorded where it is written; when WasmTarget loads, every claim has a sample of exactly that form, built by Julia's own constructors and registered with its converter (mirror_samples!), every sample's mirror names the sample's type and comes back from converting it, and every registered sum's kinds each have a sample (NirValue, NirStmt); construction_check(::Val{:check_mirrors}) asserts it (check_mirrors), and this lock only calls it, with its plants (a mirror naming the wrong form, a sample converting to another mirror and a claim with no sample each refused; mirrors naming their forms passed) (dev/CHARTER.md C3)",
+        Construction(:check_mirrors, :WasmTarget,
+            "rust: a mirror type's From<Form> impl, its source type named in the impl and checked by the compiler",
+            "a mirror holds a projection of its Julia form, not the form, so the form it names is checked by converting a sample of that form, built by Julia's own constructors, when the package loads")),
+    "L217_closed_sums_matched_exhaustively" => Lock("every Union WasmTarget binds is a @closed sum and every match over one is @exhaustive (Dale: \"we don't allow certain broken wasm patterns\", closed sums and an exhaustive match, dev/LEDGER.md D8): `@closed const X = Union{...}` refuses, where it is written, a sum of fewer than two kinds or a kind that is not a concrete type defined above it subtyping nothing; `@exhaustive v::X begin (k::K) => ... end` refuses a sum not @closed above it and a missing, extra, repeated, wildcard `_` or untyped-binder arm, and expands into an isa chain over the asserted subject; when WasmTarget loads construction_check(::Val{:closed}) refuses a Union binding no @closed declares and re-checks every recorded match against its sum (check_closed), and this lock only calls it, with its plants (an unclosed Union binding, a stale match record and each refused arm form; an exhaustive match taking each kind's arm) (dev/CHARTER.md C5)",
+        Construction(:closed, :WasmTarget,
+            "rust: enum + match, its missing arm error E0004; dart: sealed class + exhaustive switch",
+            "Julia has neither a match statement nor an exhaustiveness check, and marks no Union as a sum: @closed checks a sum's kinds where it is written, @exhaustive checks a match's arms against them there, and the load refuses a Union binding without @closed and re-checks every match")),
+    "L214_typed_signatures" => Lock("every method of a ported @parity definition declares each parameter (Dale: strict means the wrong choice cannot be written, dev/LEDGER.md D6): none untyped (Any), an unbounded type variable or a bare Vararg, read from each method's signature in the method table when WasmTarget loads, Any admitted exactly where the parameter's pinned dart type, read by name from the anchor's declaration, is dart's top type Object or Object? (the lead's ruling, 2026-10-29); an @unported stub and a quarantined definition (a Julia API's own types, the charter's named seam) are exempt; construction_check(::Val{:check_typed_signatures}) asserts it, and this lock only calls it, with its plants (an untyped parameter, an unbounded type variable and a bare Vararg each refused; a typed method and an untyped stub passed; Any where dart has Object or Object? passed, Any where dart has a narrower type or names no such parameter refused) (dev/CHARTER.md C4)",
+        Construction(:check_typed_signatures, :WasmTarget,
+            "typescript: noImplicitAny; dart: the always_specify_types lint",
+            "Julia accepts an untyped parameter as Any, so the load reads every method signature of each ported @parity definition")),
+    "L215_typed_fields" => Lock("no field of a ported @parity struct holds Any, and a field holds nothing only where the dart class declares it T? (Dale: one source of truth, the field's type dart's, dev/LEDGER.md D5): read from each struct's field types when WasmTarget loads, the nullable fields against the pinned dart class where the checkout exists; a quarantined struct carries a Julia API's types, the charter's named seam; construction_check(::Val{:check_typed_fields}) asserts it, and this lock only calls it, with its plants (a field of Any, one of Vector{Any}, a nullable field dart declares non-nullable and one dart does not declare each refused; typed fields with dart's T? passed) (dev/CHARTER.md C4)",
+        Construction(:check_typed_fields, :WasmTarget,
+            "typescript: strictNullChecks; dart: sound null safety",
+            "Julia's field types may hold Any or nothing by declaration alone, so the load reads each ported struct's field types, and a field holding nothing against the pinned dart class's T? where the checkout exists")),
+    "L231_forward_module" => Lock("the forward declaration AbstractModule has exactly one subtype, WasmBuilder.IR.Module (Dale: strict means the wrong choice cannot be written, dev/LEDGER.md D6; an open hierarchy never passes for a closed one, A33S1): the ported IR.Module, which every function, global, table, memory and tag names as its enclosing module (module.dart's cyclic data structures) points back at its owner, a cycle include_dart cannot order, so an abstract type declared before the parts stands for the struct; when WasmTarget loads construction_check(::Val{:AbstractModule}) asserts by reflection over every loaded module's bindings, Main's and WasmTarget's, with their submodules and through each UnionAll, that WasmBuilder.IR.Module subtypes it and no other type does (check_forward), and this lock only calls it, with its plants (a second subtype, a parametric one, one in a submodule and a sole type that does not subtype the declaration each refused; a declaration with its one subtype passed) (dev/CHARTER.md C5)",
+        Construction(:AbstractModule, :WasmTarget,
+            "c: a forward-declared struct, `struct Module;`; ocaml: a signature before its implementation",
+            "Julia has no forward declaration, so an abstract type stands for the struct and its one subtype is checked by reflection over every loaded module's bindings when the package loads")),
+    "L232_forward_module_builder" => Lock("the forward declaration AbstractModuleBuilder has exactly one subtype, WasmBuilder.ModuleBuilder (Dale: strict means the wrong choice cannot be written, dev/LEDGER.md D6; an open hierarchy never passes for a closed one, A33S1): the ported ModuleBuilder, which every part builder names (builder/module.dart's cyclic dependencies) points back at its owner, a cycle include_dart cannot order, so an abstract type declared before the parts stands for the struct; when WasmTarget loads construction_check(::Val{:AbstractModuleBuilder}) asserts by reflection over every loaded module's bindings, Main's and WasmTarget's, with their submodules and through each UnionAll, that WasmBuilder.ModuleBuilder subtypes it and no other type does (check_forward), and this lock only calls it, with its plants (a second subtype, a parametric one, one in a submodule and a sole type that does not subtype the declaration each refused; a declaration with its one subtype passed) (dev/CHARTER.md C5)",
+        Construction(:AbstractModuleBuilder, :WasmTarget,
+            "c: a forward-declared struct, `struct Module;`; ocaml: a signature before its implementation",
+            "Julia has no forward declaration, so an abstract type stands for the struct and its one subtype is checked by reflection over every loaded module's bindings when the package loads")),
+    "L233_forward_instructions_builder" => Lock("the forward declaration AbstractInstructionsBuilder has exactly one subtype, WasmBuilder.InstructionsBuilder (Dale: strict means the wrong choice cannot be written, dev/LEDGER.md D6; an open hierarchy never passes for a closed one, A33S1): the ported InstructionsBuilder, whose patch points name the builder of their patch points back at its owner, a cycle include_dart cannot order, so an abstract type declared before the parts stands for the struct; when WasmTarget loads construction_check(::Val{:AbstractInstructionsBuilder}) asserts by reflection over every loaded module's bindings, Main's and WasmTarget's, with their submodules and through each UnionAll, that WasmBuilder.InstructionsBuilder subtypes it and no other type does (check_forward), and this lock only calls it, with its plants (a second subtype, a parametric one, one in a submodule and a sole type that does not subtype the declaration each refused; a declaration with its one subtype passed) (dev/CHARTER.md C5)",
+        Construction(:AbstractInstructionsBuilder, :WasmTarget,
+            "c: a forward-declared struct, `struct Module;`; ocaml: a signature before its implementation",
+            "Julia has no forward declaration, so an abstract type stands for the struct and its one subtype is checked by reflection over every loaded module's bindings when the package loads")),
+    "L234_forward_closures" => Lock("the forward declaration AbstractClosures has exactly one subtype, Dart2Wasm.Closures (Dale: strict means the wrong choice cannot be written, dev/LEDGER.md D6; an open hierarchy never passes for a closed one, A33S1): the ported Closures, which a Lambda names and which maps each function to its Lambda (closures.dart) points back at its owner, a cycle include_dart cannot order, so an abstract type declared before the parts stands for the struct; when WasmTarget loads construction_check(::Val{:AbstractClosures}) asserts by reflection over every loaded module's bindings, Main's and WasmTarget's, with their submodules and through each UnionAll, that Dart2Wasm.Closures subtypes it and no other type does (check_forward), and this lock only calls it, with its plants (a second subtype, a parametric one, one in a submodule and a sole type that does not subtype the declaration each refused; a declaration with its one subtype passed) (dev/CHARTER.md C5)",
+        Construction(:AbstractClosures, :WasmTarget,
+            "c: a forward-declared struct, `struct Module;`; ocaml: a signature before its implementation",
+            "Julia has no forward declaration, so an abstract type stands for the struct and its one subtype is checked by reflection over every loaded module's bindings when the package loads")),
+    "L235_forward_lambda" => Lock("the forward declaration AbstractLambda has exactly one subtype, Dart2Wasm.Lambda (Dale: strict means the wrong choice cannot be written, dev/LEDGER.md D6; an open hierarchy never passes for a closed one, A33S1): the ported Lambda, which a LambdaCallTarget names and which holds its call target points back at its owner, a cycle include_dart cannot order, so an abstract type declared before the parts stands for the struct; when WasmTarget loads construction_check(::Val{:AbstractLambda}) asserts by reflection over every loaded module's bindings, Main's and WasmTarget's, with their submodules and through each UnionAll, that Dart2Wasm.Lambda subtypes it and no other type does (check_forward), and this lock only calls it, with its plants (a second subtype, a parametric one, one in a submodule and a sole type that does not subtype the declaration each refused; a declaration with its one subtype passed) (dev/CHARTER.md C5)",
+        Construction(:AbstractLambda, :WasmTarget,
+            "c: a forward-declared struct, `struct Module;`; ocaml: a signature before its implementation",
+            "Julia has no forward declaration, so an abstract type stands for the struct and its one subtype is checked by reflection over every loaded module's bindings when the package loads")),
+    "L236_forward_dispatch_table" => Lock("the forward declaration AbstractDispatchTable has exactly one subtype, Dart2Wasm.DispatchTable (Dale: strict means the wrong choice cannot be written, dev/LEDGER.md D6; an open hierarchy never passes for a closed one, A33S1): the ported DispatchTable, which a SelectorInfo names and which maps each selector id to its SelectorInfo (dispatch_table.dart) points back at its owner, a cycle include_dart cannot order, so an abstract type declared before the parts stands for the struct; when WasmTarget loads construction_check(::Val{:AbstractDispatchTable}) asserts by reflection over every loaded module's bindings, Main's and WasmTarget's, with their submodules and through each UnionAll, that Dart2Wasm.DispatchTable subtypes it and no other type does (check_forward), and this lock only calls it, with its plants (a second subtype, a parametric one, one in a submodule and a sole type that does not subtype the declaration each refused; a declaration with its one subtype passed) (dev/CHARTER.md C5)",
+        Construction(:AbstractDispatchTable, :WasmTarget,
+            "c: a forward-declared struct, `struct Module;`; ocaml: a signature before its implementation",
+            "Julia has no forward declaration, so an abstract type stands for the struct and its one subtype is checked by reflection over every loaded module's bindings when the package loads")),
+    "L237_trim_causes_a_closed_sum" => Lock("the causes Julia's trim verifier reports are a closed sum matched exhaustively (Dale: every program outside the strict subset a located rejection, dev/LEDGER.md D32; closed sums matched exhaustively, D8): TrimCause is `@closed const TrimCause = Union{TrimCallMissing, TrimCCallableMissing, TrimEntryText}` in src/julia/reject.jl, each kind concrete and subtyping nothing, and every match over it @exhaustive, so a rejection's text and numbering name each cause and nothing else; when WasmTarget loads construction_check(::Val{:TrimCause}) asserts the sum is @closed, an @exhaustive match covers it and every match over it gives each kind its arm (check_sum_matched), and this lock only calls it, with its plants (@closed's refusals of an open, abstract, undefined or single kind and of a sum that is no Union; a closed sum no match covers and a name no @closed declares each refused; the sum with its match passed) (dev/CHARTER.md C6)",
+        Construction(:TrimCause, :WasmTarget,
+            "rust: enum + exhaustive match; dart: sealed class + exhaustive switch",
+            "a Union of the trim verifier's three concrete causes that subtype nothing, @closed, each match over it @exhaustive, checked where it is written and when the package loads, since Julia checks no match at compile time")),
+    "L238_lowered_primitives_are_julias" => Lock("every function the code generator lowers at its call is one row of LOWERED_PRIMITIVES whose declared return is Julia's own answer (Dale: when Julia's compiler answers a question, port its answer, dev/LEDGER.md D3): a row names the function, its one method, the intrinsifier's arm and the declared return; when WasmTarget loads construction_check(::Val{:LoweredPrimitives}) asserts each function appears once, each declared return holds what Julia's native inference gives the body at its method's signature, each row's arm is a method of generate_static_intrinsic taking the row, and each such method's arm is some row's (check_lowered_primitives in src/julia/lowered.jl), and this lock only calls it, with its plants (a row declaring a return its inference does not give, a row twice, a row whose arm is no method, an arm lowering no row and an arm naming no arm each refused; a table whose arm lowers its row passed) (dev/CHARTER.md C3)",
+        Construction(:LoweredPrimitives, :WasmTarget,
+            "julia: Compiler/src/tfuncs.jl builtin_tfunction, every builtin's call answered by the tfunc Julia registers for it; dart: intrinsics.dart StaticIntrinsic, one enum of the members the intrinsifier lowers",
+            "Julia's builtins have no body, where each row here has a native one, so the rows are data the load checks against Julia's native inference of each body and against the intrinsifier's arms, one arm per row")),
+    "L240_serializer_writes_every_serializable" => Lock("Serializer.write takes every class dart's Serializable names (Dale: the builder refuses invalid wasm at the emitting line, dev/LEDGER.md D10; audit 42, A42S5): an implementor that cannot subtype WasmBuilder.Serializable beside its superclass is named in write's signature, and when WasmTarget loads, where the pinned dart-lang/sdk checkout exists, construction_check(::Val{:check_serializable_writable}) asserts that every ported struct with a serialize method whose dart class reaches Serializable through extends, implements or with, read at the pin, is a type write takes (check_serializable_writable in src/julia/serializable.jl), and this lock only calls it, requiring the checkout, with its plants (a write that takes no Serializable class refused over the real serialize; a serialize of no anchored type passed; dart's supertypes followed on planted class headers) (dev/CHARTER.md C7)",
+        Construction(:check_serializable_writable, :WasmTarget,
+            "dart: `void write(Serializable object)`, the analyzer refusing a call with any other type; rust: a trait bound checked at each impl",
+            "Julia has no interfaces and one supertype, so an implementor outside Serializable's subtypes is named in write's signature by hand and the load checks those names against the classes the pinned dart says implement Serializable")),
+    "L216_two_translators" => Lock("the two translators are the only methods from a Julia type to a wasm type (Dale: one source of truth, each fact computed once at its one source, dev/LEDGER.md D5, D30): dart decides a type's wasm representation in Translator.translateType and translateStorageType (translator.dart:1044, :1067), and a method of WasmTarget taking a Julia type as a value and answering a wasm storage or heap type (its declared return type, else Julia's inferred one) is translate_type or translate_storage_type anchored there, a port of dart's own method of that kind, or a code generator answering the type of what it pushed; a quarantined definition is never of the kind, a method whose answer cannot be read refuses, and both translators exist; construction_check(::Val{:check_translators}) asserts it when WasmTarget loads, and this lock only calls it, with its plants in a planted checkout (dev/CHARTER.md C1)",
+        Construction(:check_translators, :WasmTarget,
+            "rust: the orphan rule, E0117, an impl of a foreign trait for a foreign type refused where it is written",
+            "no trait owns the mapping from a Julia type to a wasm type and Julia lets any method answer one, so the load reads each recorded method's signature and its declared or inferred answer, and the anchor's pinned dart declaration licenses a port of dart's own")),
+    "L239_dart_exports_ported" => Lock("dart2wasm's `w.` reaches only what wasm_builder.dart exports (Dale: dart2wasm's structure through and through, dev/LEDGER.md D1): every export directive of an in-scope wasm_builder file at the pin is ported as `@dart_export` with its target, combinator and names and no other is; every name a directive makes visible is Julia public where it is bound; and no method of Dart2Wasm names a WasmBuilder binding outside the reach of wasm_builder.dart's visible names; construction_check(::Val{:check_dart_exports}) asserts it when WasmTarget loads where the pinned dart-lang/sdk checkout exists, and this lock only calls it, requiring the checkout, with its plants (dev/CHARTER.md C2)",
+        Construction(:check_dart_exports, :WasmTarget,
+            "dart: library `export` directives with `show`/`hide` combinators restricting visible bindings across libraries",
+            "Julia modules expose every binding via qualified access, so @dart_export mirrors every pinned wasm_builder export directive and check_dart_exports verifies visibility and Dart2Wasm's lowered references at load")),
+    "L244_one_inference" => Lock("a program's inference runs in one place, ClosedWorld's one constructor (Dale: one source of truth, one inference path, dev/LEDGER.md D5, D30; MAP K1.1): construction_check(::Val{:one_inference}) reads every WasmTarget method's lowered code for calls to Julia's inference entries against one exact table (`one_inference()` in src/julia/subset.jl), refusing any caller no row names and any stale row whose caller no longer calls it; this lock only calls it, with its plants (`one_inference_negatives_missed`: second typeinf_ext_toplevel caller, keyword code_typed caller and stale row refused; quiet module and WasmTarget's own table passed) (dev/CHARTER.md C1)",
+        Construction(:one_inference, :WasmTarget,
+            "rust: rustc query system (ty::TyCtxt) routing every type-inference query through one canonical provider",
+            "Julia exposes multiple top-level inference functions anywhere in a module, so check_one_inference inspects every WasmTarget method's lowered code at load against the exact one_inference() table")),
+    "L245_class_id_numbering" => Lock("class IDs and supertype chains are computed once by ClassIdNumbering's one verifying constructor (MAP K1.3, K1.7): src/class_info.jl's `ClassIdNumbering` has one constructor method, in `class_info.jl`, taking `(KernelNodes, IdSet{DataType})` and running dart's depth-first numbering and supertype-chain walk itself (never taking precomputed IDs); `construction_check(::Val{:ClassIdNumbering})` asserts it when WasmTarget loads (`check_verifying_constructor`), and this lock only calls it, with its plants (dev/CHARTER.md C1)",
+        Construction(:ClassIdNumbering, :WasmTarget,
+            "dart: pkg/dart2wasm/lib/class_info.dart:864 ClassIdNumbering._number owning the sole DFS numbering pass",
+            "Julia has no private constructor visibility, so ClassIdNumbering's sole inner constructor runs the numbering walk from its inputs and check_verifying_constructor verifies its sole method and file at load")),
+    "L246_nir_binding" => Lock("module bindings are read once at the program's world by NirBinding's one verifying constructor (MAP K1.5): src/julia/nir.jl's `NirBinding` has one constructor method, in `nir.jl`, taking `(UInt, GlobalRef)` and querying Julia's world-age binding APIs itself (never taking precomputed facts); `construction_check(::Val{:NirBinding})` asserts it when WasmTarget loads (`check_verifying_constructor`), and this lock only calls it, with its plants (dev/CHARTER.md C1)",
+        Construction(:NirBinding, :WasmTarget,
+            "julia: base/essentials.jl:1257 _resolve_in_world reading binding partitions at a fixed world age",
+            "Julia structs allow arbitrary field constructors by default, so NirBinding's sole inner constructor queries the binding at `(world, ref)` itself, verified by check_verifying_constructor at load")),
+    "L248_runtime_ports" => Lock("one table maps libjulia foreign calls and builtins to their runtime ports and intrinsifier arms (MAP K1.4): `RUNTIME_PORTS` (src/julia/subset.jl) is the single source read both when `check_subset` queues runtime ports into `ClosedWorld` and when the intrinsifier lowers each libjulia call; `construction_check(::Val{:RUNTIME_PORTS})` (`check_runtime_ports`) asserts at load that every key appears once, each port lives in `src/julia/runtime` and belongs to one row, every named arm is an intrinsifier method, and every intrinsifier arm lowers a row; this lock only calls it, with its plants (`runtime_ports_negatives_missed`) (dev/CHARTER.md C1)",
+        Construction(:RUNTIME_PORTS, :WasmTarget,
+            "julia: src/ccall.cpp:1419 emit_ccall and libjulia's single symbol table binding runtime entrypoints to lowering",
+            "WasmTarget lowers libjulia calls to Julia-written runtime ports, so check_runtime_ports verifies the bijection between RUNTIME_PORTS rows, src/julia/runtime functions and intrinsifier arms at load")),
+    "L249_emitted_types" => Lock("every emitted value and constant matches its declared static type against the builder's stack at emission (MAP K4.3, K4.4): `check_emitted_type` (src/julia/emitted.jl) compares the builder's stack height and top ValueType against the visitor's declared returned type at every reachable emission and rejects `Internal` on mismatch; `construction_check(::Val{:check_emitted_type})` asserts it over a planted builder when WasmTarget loads, and this lock only calls it, with its plants (`emitted_type_negatives_missed`: matching i32 and unreachable code pass; mismatched i64, void and wrong stack height reject Internal) (dev/CHARTER.md C4)",
+        Construction(:check_emitted_type, :WasmTarget,
+            "dart: pkg/wasm_builder/lib/src/builder/instructions.dart:494 InstructionsBuilder._verifyTypes checking stack types at emission",
+            "dart checks _verifyTypes only in checked mode and never checks visitor return declarations against the stack, whereas WasmTarget checks every reachable emission in every compile and self-tests at load")),
+    "L250_instructions_builder" => Lock("every wasm IR instruction type is paired with its ported builder member and an `IR.Instructions` can only be constructed from its builder's verified emission (MAP K7.1): `IR.Instructions` accepts only the `InstructionsBuilder`'s own verified instruction vector (refusing copied or unverified vectors), and `construction_check(::Val{:InstructionsBuilder})` (src/julia/validation.jl) asserts at load against the pinned dart checkout that every `IR.Instruction` subtype is emitted by its ported `InstructionsBuilder` method (or is read-back only); this lock only calls it, requiring the checkout, with its plants (`instructions_builder_negatives_missed`) (dev/CHARTER.md C7)",
+        Construction(:InstructionsBuilder, :WasmTarget,
+            "rust: typestate builder owning a private instruction buffer so built instructions cannot bypass validation",
+            "Julia has no private struct constructors across modules, so IR.Instructions verifies builder ownership at construction and construction_check(::Val{:InstructionsBuilder}) verifies every IR instruction type against dart's builder at load")),
+    "L251_spec_validation" => Lock("every WebAssembly spec validation rule beyond dart's builder checks lives in one table, `SPEC_VALIDATION` (MAP K7.2, src/julia/spec_validation.jl): each row names its spec section, rule and unique predicate defined in `spec_validation.jl`, every predicate in that file is named by a row, and every row's predicate is called by the builder; `construction_check(::Val{:SPEC_VALIDATION})` asserts it when WasmTarget loads, and this lock only calls it, with its plants (`spec_validation_negatives_missed`) (dev/CHARTER.md C7)",
+        Construction(:SPEC_VALIDATION, :WasmTarget,
+            "wasm: WebAssembly validation rules checked monotonically at module and instruction construction",
+            "spec rules beyond dart's wasm_builder are centralized in SPEC_VALIDATION and checked at load by reflecting over spec_validation.jl's predicates and WasmBuilder's lowered callers")),
+    "L252_module_bytes" => Lock("emitted WebAssembly module bytes are a newtype, `ModuleBytes`, produced only by the serializer or wasm-opt (MAP K7.3, src/julia/module_bytes.jl): `ModuleBytes` has two constructors in `module_bytes.jl`, one encoding a built `AbstractModule` and one transforming another `ModuleBytes` through wasm-opt, and `CodegenResult.wasm_files` and `OptResult.wasm_files` hold `LinkedHashMap{String,ModuleBytes}` (never raw `Vector{UInt8}`); `construction_check(::Val{:ModuleBytes})` asserts both when WasmTarget loads, and this lock only calls it, with its plants (`module_bytes_negatives_missed`) (dev/CHARTER.md C7)",
+        Construction(:ModuleBytes, :WasmTarget,
+            "rust: newtype wrapper with private inner Vec<u8> constructible only by the encoder or optimizer",
+            "Julia has no private constructors, so check_module_bytes verifies ModuleBytes's two constructor signatures, defining file and result-holder field types by reflection at load")),
+    "L253_formal_anchors" => Lock("every `formal(dev/formal/<Model>.tla) <claims>` anchor in `src/` resolves to defined, cfg-checked claims in `dev/formal/` (MAP K8.1, src/julia/parity.jl): `construction_check(::Val{:check_formal_anchors})` parses every `formal(...)` citation under `src/` when WasmTarget loads and refuses any missing model, undefined/commented/indented claim, unchecked action-only claim or malformed anchor; this lock only calls it, with its plants (`formal_anchors_negatives_missed`) (dev/CHARTER.md C8)",
+        Construction(:check_formal_anchors, :WasmTarget,
+            "rust: rustdoc intra-doc link resolution denying broken links to formal items at build time",
+            "Julia comments carry no cross-language link checking, so check_formal_anchors parses dev/formal/*.tla and *.cfg and resolves every formal(...) anchor in src/ when WasmTarget loads")),
+    "L254_formal_implements" => Lock("every TLA+ model instance in `dev/formal/MC*.tla` names the `src/` definitions it models via `\\* implements: <file> <name>` (MAP K8.2, src/julia/formal_implements.jl): `construction_check(::Val{:check_formal_implements})` asserts when WasmTarget loads that every `MC*.tla` carries well-formed implements lines resolving to checked definitions in WasmTarget's registry (or is listed in `dev/formal/implements_unported.txt`, which only shrinks); this lock only calls it, with its plants (`formal_implements_negatives_missed`) (dev/CHARTER.md C8)",
+        Construction(:check_formal_implements, :WasmTarget,
+            "tla+: bidirectional refinement mapping linking specification modules to concrete implementation symbols",
+            "TLA+ comments are unchecked by TLC, so check_formal_implements resolves every MC*.tla implements line against WasmTarget's checked REGISTRY bindings when WasmTarget loads")),
+    "L255_typed_returns" => Lock("every method @parity or @quarantine marks declares its return type `call::R` (dev/CHARTER.md C4, MAP K4.1): `@parity` and `@quarantine` refuse an untyped method of WasmTarget at its line (`_return_fault`), and `check_typed_returns` re-parses every recorded entry's statement at package load; construction_check(::Val{:check_typed_returns}) asserts it, and this lock only calls it, with its plants (untyped @parity and @quarantine methods refused at their line and by check_typed_returns, out-of-range and unmarked recorded lines refused, typed methods and non-method forms passed) (dev/CHARTER.md C4)",
+        Construction(:check_typed_returns, :WasmTarget,
+            "rust: an item's signature declares its return type, never inferred from its body",
+            "Julia lets a method omit its return type, so @parity/@quarantine refuse untyped methods at definition and check_typed_returns re-parses every recorded entry at load")),
+    "L256_heterogeneous_seams" => Lock("no field of a src/julia struct holds Any outside the one exact named table HETEROGENEOUS_SEAMS (dev/CHARTER.md C4, MAP K4.2): every struct defined under src/julia is reflected over when WasmTarget loads (src_julia_structs, heterogeneous_seam_faults), refusing any field whose type mentions Any without an exact row `(Struct, :field, reason, pin)` and refusing any stale row whose struct is absent, whose field no longer exists or no longer holds Any, whose row is duplicated, whose reason is empty, or whose pin names no precedent; construction_check(::Val{:heterogeneous_seams}) asserts it, and this lock only calls it, with its plants (dev/CHARTER.md C4)",
+        Construction(:heterogeneous_seams, :WasmTarget,
+            "rust: an explicit unsafe/FFI seam boundary table checked by the compiler",
+            "Julia allows Any on any struct field, so heterogeneous_seams reflects over every src/julia struct at load and matches every Any-mentioning field against HETEROGENEOUS_SEAMS exactly")),
+    "L257_one_location_reader" => Lock("where a statement was written is read in one place, src/julia/nir.jl's nir_statement_frames (dev/CHARTER.md C1, MAP K1.6): every WasmTarget method's lowered code is inspected when WasmTarget loads (one_location_reader_faults over LOCATION_READERS), refusing any second caller or reference to Julia's debuginfo readers, any non-module field access to :debuginfo, :codelocs or :linetable, and any stale row whose named reader does not read it; construction_check(::Val{:one_location_reader}) asserts it, and this lock only calls it, with its plants (dev/CHARTER.md C1)",
+        Construction(:one_location_reader, :WasmTarget,
+            "rust: visibility-restricted module API (pub(in path)) confining raw debuginfo access to one reader",
+            "Julia's IR fields and IRShow helpers are module-public, so one_location_reader inspects every WasmTarget method's lowered code at load against LOCATION_READERS")),
+    "L207_every_negative_runs_every_gate" => Lock("every lock's negative runs in every gate, inside this file (Dale 2026-10-21, after test/lock_negatives.jl's L195 plant rotted unseen until a landing touched that file): every lock is a Lock, whose one constructor takes its negatives, each a function named `<name>_negatives_missed` planting fixed text its own logic must answer, or a src construction's plants, and run_lock runs them beside its check in the ratchet stage of every landing, so a lock without its negative cannot be written (K0.1, the charter map; LOCKS a Vector{Pair{String,Lock}}, a (description, thunk) entry refused by its element type at the ratchet's load). A construction of this harness (X2, Dale 2026-12-01): construction_check(::Val{:Lock}) asserts the table's type and each id `L<n>_<name>` once; lock_negatives_missed plants ten wrong locks, kinds and constructions, each refused where it is written, and passes a whole one (dev/CHARTER.md C0)",
+        Construction(:Lock, :ParityRatchet,
+            "rust: a trait's required method, an impl missing one is error E0046",
+            "Julia has no required methods, so the Lock struct's one inner constructor takes the negative as a field and reads its name, and the table's element type refuses any other entry when the ratchet loads"),
+        ConstructionLock(:Lock, :ParityRatchet),
+        lock_negatives_missed),
+    "L208_src_keeps_moving" => Lock("the rebuild always has a lane porting compiler src, and a status leads with src progress (Dale 2026-10-21: \"how are things going? still in setup or actually building the src code??\"): `dev/ship.sh` prints dev/src_progress.sh's line after every landing, the one the landing's check ran it for (this lock, in the ratchet dev/check.sh runs), which prints the dart definitions src/ anchors and ports, read from WasmTarget's @parity registry, an @unported stub anchored and not ported (A35S1; 1.A4's generator defines the in-scope total) and the landings since src/ last changed, and from the fifth consecutive landing that changes nothing under src/ a note; intent: setup never passes for building; band: a note from 5 src-less landings on, never a failure. A definition counts ported with a body unless Julia's inference finds it never returns (its method inferred over its own signature, unoptimized, by the compiler's typeinf_frame: A64E2), its kind a gap's (Unported, Unquarantined) where a reject! in its typed code takes one, else Internal; an Internal one whose dart member at the pin throws first is DartThrow, counted, naming its throw's line, and one that is abstract DartAbstract, reported beside the headline and never in it, naming its declaration, each read by dev/skeleton.jl's reader (dart_kinds over its declarations' body forms), the one dart reader (A74S1); an Internal one whose every method's own signature holds a parameter of a type a NoCounterpart table registers (a const tuple of rows `key => (counterpart, why)` bound in WasmTarget or a module it declares, KERNEL_TYPES the first, a row registering its counterpart when that is a struct no value inhabits, one with a field of type Union{}), read from the signature and the tables and never from a name, is NoCounterpart, unreachable by construction, reported beside DartAbstract with its count and never in the headline, its row's reason listed by `kinds` (the lead's ruling of 2026-11-26, dev/progress_kinds.jl's no_counterpart_kinds), and every other Internal one stays Internal, to triage; a return type of Nothing whose typed code calls nothing but reject! for its effect or its returned value a guard and so a rejection (A72S1, output_target_table's form), its kind Guard, its own category beside Internal and never in the headline (A91S1: the guard rule's answer, not inference's), and a check's rejections alone (InvalidModule, OutsideSubset, ProgramError) a body; with plants (one rejection, a guard and then a rejection, a helper that only rejects, a guard returning nothing otherwise and one whose value a local no return reads holds, each a rejection; a call for its effect whose value goes to a local never read a body; a rejection whose kind the typed code does not fix refused, a method whose own signature matches no method of its own refused (a method deleted after its entry was taken, A75E3), and one Julia's inference gives no frame refused the same (a generator that throws, A78S1), each a located refusal, never a body (A74S2), the Rejection sum's kinds named in one table checked against the sum; a returning path, a check, a call for its effect and a call whose value is returned, each a body; a throwing dart body DartThrow at its throw's line past a comment, an abstract dart getter DartAbstract at its line, a dart body, a bodiless constructor and an enum neither; a definition taking a registered type NoCounterpart, naming its row's reason, and one taking a type several rows register read by the row its dart declaration names; a reject! with no uninhabited parameter, one taking a struct that only shares a registered type's name and is in no table, one taking an uninhabited struct no table registers, and an anchor one of whose methods lacks it, each Internal; a body taking a registered type a body; a row naming an inhabited type registering none; every KERNEL_TYPES row naming NoCounterpart registered; the line's NoCounterpart count beside DartAbstract's and never in the headline). The kinds are kept in the common dir (wt-rejection-kinds/) as Base keeps an image (stale_cachefile): files named by dev/cache_key.sh's key over the julia build and flags, the pinned checkouts' heads, the manifest, the dart reader and the program, each by path and content, and each file recording the inputs the kinds read, every include of each image of the tree loaded (WasmTarget's, the interpreter's) read from its header and every file the reader read (Skeleton.INPUTS), the newest whose record is unchanged read (`cache_key.sh --fresh`, any_includes_stale) (A78S2), read and written by one block (dev/progress_kinds.jl), the line naming the key and a hit or a miss; this lock reads the file's record naming the pin's file, the scope, WasmTarget's files and the interpreter's; with plants (the same inputs one key; an edit only to the reader, only to the program, only to a pin, a text moved between files and a pinned checkout's head moved, each another; a key computed with a tracked input missing, or with the julia's header failing, refused, A78E1; a record fresh as written, stale past an edit or a removal of an input and past a file added to a recorded directory (read by its listing, as Base reads a directory include), and refused recording none). And dev/ship.sh ranks a stack early as port work only when it changes src/'s code, read by the same program (`code <base> <head>`): a changed or removed line neither blank nor a comment (A66E4). Here: land runs the program, this tree's line is printed, the program on planted numbers (4 landings print no note, 5 print it), and its port class on a scratch repository (comments, blank lines and a file outside src/ no port; a changed and a removed line of code a port, and a change past a pipe's buffer; a base naming no commit refused) (dev/CHARTER.md C0)", Behavior(),
         () -> begin
-            local wt = Base.require(Base.PkgId(Base.UUID("9f3a1415-1112-405b-ae89-c61daf9872bd"), "WasmTarget"))
-            local v = vcat(Base.invokelatest(getfield(wt, :check_closed_world_makers)) == 0 ? String[] : ["check_closed_world_makers is not 0"],
-                           closed_world_makers_negatives_missed(wt))
-            foreach(x -> println("    ✗ ", x), v)
-            length(v)
-        end),
-    "L210_file_map" => ("a file of src/ outside src/julia loads only through `include_dart(\"<file>.dart\", ...)` (Dale: dart2wasm 1:1 file for file, dev/LEDGER.md D1): each path a key of the pin table DART_FILES, its path under the pinned sdk's pkg/ (or of LLVM_FILES, a port under src/llvm, or of RUNTIME_FILES, dart's patch libraries under the sdk's sdk/lib/_internal/wasm, a port under src/runtime loaded into Runtime, with plants: a runtime file outside the table refused, a listed one with no source and an unlisted source each failing), loaded into its module (DART_MODULES: one per dart package, Dart2Wasm and WasmBuilder, and one per library dart imports under a prefix, WasmBuilder.IR, Dart2Wasm.Util and Dart2Wasm.JS, declared in src/julia/packages.jl), in two passes, every file's type declarations first, each after those its supertype and field types name, two declarations that need each other refused, then the rest; when WasmTarget has loaded the files it loaded are exactly the .jl files under src/ outside src/julia, src/WasmTarget.jl aside, read from the directory listing, never from text, every directory an include dependency by its listing; construction_check(::Val{:include_dart}) asserts it when WasmTarget loads (check_include_dart), and this lock only calls it, with its plants (a file loaded otherwise and an included file with no source each refused, a dart file outside the pin table refused by include_dart, a directory whose every file is included passed; a method naming a type a later file declares loaded, two declarations that need each other refused, one name in a package and its prefixed library's module loaded in both, each key's module). The map made exact (the lead's ruling, A46S2): dev/skeleton.jl, run in this lock (its verdict kept in the common dir, wt-skeleton-faults/, per file as Base keys an image per include: a shared key, dev/cache_key.sh's over the generator, its scope, its image, this file and the key (with the pinned checkouts' heads and the julia build), under which the two readers' agreement is kept, and each in-scope file's diff under that key with its own src file's content and the src anchors touching it, the joins across files computed each run, the lock's note naming the key and the hits; its plants never cached, among them an edit only to the generator and only to this file each a new shared key, and a file's key kept by another file's edit and changed by its own and by an anchor touching it), finds its two dart readers agreeing on every in-scope file, every in-scope src file exactly what it writes from the pin (each stub regenerated in place, each filled definition kept) and no KERNEL_TYPES row stale; its plants on the first in-scope file holding a stub and a filled definition: a hand-edited stub, a deleted stub and a stale row each refused, an edited filled definition passed. The overlay table beside it (PATCH_FILES, dart's @patch libraries and GPUCompiler's overlay method table its precedent): a file of src/patch loads only through `include_patch`, after every other file, each a key of PATCH_FILES, and the files it loaded are exactly the .jl files under src/patch (check_include_patch); every method of WasmInterpreter's METHOD_TABLE lies in a file under src/patch, inside a `@quarantine` definition whose API is the Base function the overlay replaces (check_patch); construction_check(::Val{:include_dart}) asserts both, with their plants (patch_negatives_missed: an overlay file outside the table refused by include_patch, a listed one with no source and an unlisted source each failing; an overlay outside the patch directory, one under a @quarantine naming another function and one under none each refused; one under its @quarantine and WasmTarget's own overlays passed). Every overlay, and every operation of src/julia/wasm_array.jl its native bodies run, answers over the overlay table what it answers natively, Julia's inferred return type at its signature in both tables (check_overlays_agree, A69S3: a cycle through an overlay infers Union{} there), with its plants (an overlay whose helper calls the overlay's own method refused; one answering as Base does passed); and an effects claim (@assume_effects, a Method's purity) stands only on an overlay keeping the claim of the Base method it replaces, any other WasmTarget method's refused (A75S6), with its plants (an overlay keeping its Base method's claim passed; one claiming effects its Base method lacks refused; a claim outside any overlay refused); a call-site claim (an @assume_effects on an expression, its bits in the lowered ssaflags above NUM_IR_FLAGS) and an @ccall's claim (its foreigncall's calling convention) refused on any WasmTarget method (A78E2), with plants (each refused). And src/julia/packages.jl's import blocks are exactly what dev/skeleton.jl writes, each module's src/julia names its files use, and Base's and Core's unexported names and the other package modules it uses, every import of each module, each name read from its files with Julia's scope rule (a local, an argument or a loop variable no global), so no lane edits an import by hand and a regenerated file loses none (a block missing a name, a hand-added import in one, or an import outside every block, refused); the blocks' grammar read alike by the generator, the merge driver dev/merge_packages.sh (its blank keeps every line but those inside the import blocks and the runtime's roots) and the debt-body rule (its import blocks), a driver whose marker does not follow the generator's refused (A92S3) (dev/CHARTER.md C2)",
-        ConstructionLock(:include_dart)),
-    "L211_anchor" => ("every definition outside src/julia carries `@parity \"<file>.dart:<line> <Symbol>\"`, the dart definition it copies at the pin (Dale: dart2wasm 1:1 through and through, dev/LEDGER.md D1): the macro refuses, at the definition's line, an anchor not of that form or whose file is no key of DART_FILES, a file in src/julia or one include_dart did not load, and a Julia name other than the one rule's (snake; a dart operator, toString or hashCode the Base function DART_BASE names alone; a Julia keyword name written var\"<name>\"), and expands `@unported` into a body rejecting with the anchor; when WasmTarget has loaded, every method it or a module under it defines is matched by identity to the definition whose evaluation made it (the world its evaluation spanned), and lies in that definition (its file, a body Julia gives no location, or the methods Julia's @enum writes for the enum it declares), and every binding is a marked definition's, by reflection over the method table and the bindings; construction_check(::Val{:parity}) asserts it (check_parity), and this lock only calls it, with its plants (an unmarked method, an unmarked binding, a Base method on a marked definition's line, an unregistered @enum, an anchor outside the pin table or with no line, a name not the rule's, a keyword name with a trailing _, toString as to_string, @parity in src/julia or in a file include_dart did not load, @unported outside @parity or with a body each refused; marked definitions, a registered @enum, var\"export\" and Base.show and Base.hash for toString and hashCode passed, an @unported stub rejecting with its anchor, and an @unported struct with no value, neither a singleton instance nor a constructor that returns; the snake rule; anchor_of reading a definition's anchor by the object it binds and refusing an unmarked one) (dev/CHARTER.md C2)",
-        ConstructionLock(:parity)),
-    "L212_quarantine" => ("every definition in src/julia carries `@quarantine \"<necessity>\" <Module.api>`, what Julia forces and dart lacks and the Julia API it relies on (Dale: the Julia compiler is the ground truth, dev/LEDGER.md D3): the macro refuses, at the definition's line, an empty necessity, an API that is not a qualified name, does not resolve, or that the definition's own text does not reference (a name, qualified name or GlobalRef resolving to it, or the form that stands for it: a module for Core.Module, a type declaration for Core.DataType, an interpolated string for Base.string), and a file under src/ outside src/julia; when WasmTarget has loaded, every method it defines in src/julia is matched by identity to the @quarantine definition whose evaluation made it and lies in it, a marked module's body holding none but Julia's eval and include, and every binding is a marked definition's, by reflection; the registry's own definitions carry it too, registered through the functions the macro expands to; construction_check(::Val{:quarantine}) asserts it (check_quarantine), and this lock only calls it, with its plants (an unmarked src/julia method, an unmarked method in a marked module's body, an unresolvable, unqualified or unreferenced API, an empty necessity and @quarantine outside src/julia each refused, marked definitions passed). The interpreter's package (lib/WasmInterpreter, GPUCompiler's to CUDA.jl its precedent): each definition it holds, but Julia's eval and include and a helper named `_...`, is declared in src/julia, a @quarantine binding whose API is the package's binding and whose value is it, and no declaration names anything else (check_package_declared, in the same assertion), with its plants (a definition undeclared, a declaration of the helper and a declared binding holding another value each refused; every definition declared, and WasmTarget's own, passed) (dev/CHARTER.md C2)",
-        ConstructionLock(:quarantine)),
-    "L213_anchors_resolve" => ("every anchor resolves at the pin (Dale: dart2wasm the structural oracle through and through, dev/LEDGER.md D1): the dart line an @parity anchor names declares its symbol at the commit dev/PARITY_MASTER.md pins, read from the checkout of dart-lang/sdk at ~/.cache/wasmtarget/dart-sdk (dev/fetch_dart_sdk.sh; CI fetches it): `X` a top-level declaration at column 0 or X's unnamed constructor in its body, `X.m` a member at column 2 of X's body, a bare `m` a member of an unnamed extension; where the checkout exists @parity refuses an anchor that does not resolve at the definition's line, the load checks every anchor of WasmTarget, and construction_check(::Val{:check_anchors_resolve}) requires the checkout, so this lock, which only calls it, fails without one; with its plants (an anchor moved a line, one in another declaration's body, at a comment, past the end and a member's line read as its class each refused; every declaration form resolving; a planted checkout's HEAD read; PIN the pinned commit); an LLVM anchor (dev/LEDGER.md D42) likewise resolves at the llvm pin, LLVM_PIN, in the checkout at ~/.cache/wasmtarget/llvm-project (dev/fetch_llvm.sh), `X` a class, struct or function at column 0 and `X::m` an out-of-line member at column 0 or a member at column 2 of X's body, with its plants (each C++ form resolving; a moved line, a call in a body, a comment, a continued parameter line, past the end, a member's line as its class, another class's member and a free function as a member each refused; an anchor outside LLVM_FILES refused; LLVM_PIN the pinned commit). The third pin, Julia's own C and C++ sources at JULIA_PIN, the commit of the julia WasmTarget runs (dev/LEDGER.md D45; JULIA_FILES, dev/fetch_julia.sh, ~/.cache/wasmtarget/julia): an anchor `julia/src/<unit>.<c|cpp|h>:<line> <X>` resolves as an LLVM anchor does, a C function, a struct's typedef, a tag's typedef, a macro or a builtin's JL_CALLABLE; its plants: each form resolving in a planted checkout, a moved line, another typedef, a file the pin lacks and a unit outside JULIA_FILES each refused, its parts read, every unit of JULIA_FILES a file of the checkout; a unit of Base or of Julia's compiler in Julia (julia/base/<name> or julia/Compiler/src/<name>, its .jl) whose anchor's line begins a definition of its symbol, read by Julia's parser, with plants (a const, a macro, a struct, a short-form and a long-form function resolving, in base and in the compiler; a struct's field and an assignment in a body refused; a call in a body, a comment and another definition's name refused; an LLVM .jl anchor not read; a precedent there resolving and one at a body line refused); JULIA_PIN the commit dev/PARITY_MASTER.md pins with its version, and a julia of that version's series (1.12.x) runs it or the pin moves with it, a julia of another series (1.13) comparing nothing (A66E3), with plants (the pinned julia passing, another series passing, the series at another commit, the version at another commit, a pin the master does not name and a master naming no version each refused). A pin derived from it, utf8proc, Julia's own C dependency (D42, D45): JuliaStrings/utf8proc at the commit UTF8PROC_SHA1 in deps/utf8proc.version names in the julia checkout at JULIA_PIN, read there by the resolver and by dev/fetch_julia.sh, which checks it out at ~/.cache/wasmtarget/utf8proc, never typed: `utf8proc/<file>.<c|h>:<line> <X>` and `precedent(utf8proc: <file>.<c|h>:<line> <X>)` resolve as a Julia C anchor does, a missing checkout refusing, located, with the command that makes it; dev/PARITY_MASTER.md records the commit the julia checkout names; a @parity naming utf8proc refused (its ports are src/patch overlays); with plants (an anchor's parts read, a .cpp file and a C++ member refused, a function resolving in a planted checkout, a moved line, another name and a file the pin lacks refused, a precedent and a reason's anchor resolving, a precedent at a moved line, another name, a .cpp file and with no checkout refused, the record passing, a record of another commit and a version file naming none refused). And D45's pinned sources (check_quarantine_pinned, run with the anchors when the package loads): every @quarantine's reason carries a pinned anchor that resolves or a `precedent(<ecosystem>: <file>:<line> <symbol>)` that resolves in its ecosystem's pinned checkout (dart, llvm, julia or utf8proc; another ecosystem has no pin table and is refused), unless the exact debt list dev/quarantine_unpinned.txt names it (one line per definition: its file and names, or its file and signature as written where the file quarantines several methods of one name), and a line naming a definition now pinned or gone refuses, so the list only shrinks; every anchor, path citation and precedent a reason carries resolves, not only its first (A68S1), a second anchor or path citation off by a line refused beside one that resolves; its plants: the unpinned each listed passed; an unlisted unpinned one, an anchor with no checkout, a line naming a pinned definition and one naming a definition gone each refused; a citation of any file of the dart checkout by its path (pkg/front_end/..., sdk/lib/...) pins when it names a symbol its line declares as an anchor's line does (A66S3), a front_end citation, an external factory and an operator member resolving, and one at a moved line, one whose line only holds its symbol (a call), one naming no symbol and one naming a member its line does not declare refused; the pin form (1.K), `@quarantine pin\"<citation>\" \"<necessity>\" API def` or `@quarantine unpinned …`, a pin holding exactly one citation resolved at its pin and `unpinned` admitted only for a debt-listed definition, with plants (a resolving pin passed; a pin of two citations, one at a moved line, `unpinned` unlisted, a debt line naming a pinned definition and a pin neither a literal nor `unpinned` each refused); and the definitions no ecosystem has a counterpart for, readers of WasmTarget's own formats (A90E1, the lead's ruling), an exact allowlist dev/quarantine_no_counterpart.txt, `<key> — <why no counterpart exists>` (check_no_counterpart), each line naming an unpinned quarantined definition with its reason, a line with no reason, naming a definition whose reason pins a source, naming none, written twice or also on the debt list each refused, and L227 keeping it shrink-only once it exists; and a near-miss pin refused (check_precedent_kinds): a function whose every citation is a Julia type, or a type citing only functions, is no counterpart; with plants (each of those lines refused and a listed one admitted; a function citing only a struct refused, a function citing a function, alone or beside a struct, passed) (dev/CHARTER.md C2)",
-        ConstructionLock(:check_anchors_resolve)),
-    "L225_mirrors_name_their_form" => ("each mirror of a Julia form names the form it mirrors (Dale: the Julia compiler is the ground truth, dev/LEDGER.md D3; audit 39, A39S1): a quarantined type declaration whose Julia API its text does not reference is a mirror's claim (NIR's NirSSA names Core.SSAValue, NirCall Core.Expr, NirGoto Core.GotoNode, ...), recorded where it is written; when WasmTarget loads, every claim has a sample of exactly that form, built by Julia's own constructors and registered with its converter (mirror_samples!), every sample's mirror names the sample's type and comes back from converting it, and every registered sum's kinds each have a sample (NirValue, NirStmt); construction_check(::Val{:check_mirrors}) asserts it (check_mirrors), and this lock only calls it, with its plants (a mirror naming the wrong form, a sample converting to another mirror and a claim with no sample each refused; mirrors naming their forms passed) (dev/CHARTER.md C3)",
-        ConstructionLock(:check_mirrors)),
-    "L217_closed_sums_matched_exhaustively" => ("every Union WasmTarget binds is a @closed sum and every match over one is @exhaustive (Dale: \"we don't allow certain broken wasm patterns\", closed sums and an exhaustive match, dev/LEDGER.md D8): `@closed const X = Union{...}` refuses, where it is written, a sum of fewer than two kinds or a kind that is not a concrete type defined above it subtyping nothing; `@exhaustive v::X begin (k::K) => ... end` refuses a sum not @closed above it and a missing, extra, repeated, wildcard `_` or untyped-binder arm, and expands into an isa chain over the asserted subject; when WasmTarget loads construction_check(::Val{:closed}) refuses a Union binding no @closed declares and re-checks every recorded match against its sum (check_closed), and this lock only calls it, with its plants (an unclosed Union binding, a stale match record and each refused arm form; an exhaustive match taking each kind's arm) (dev/CHARTER.md C5)",
-        ConstructionLock(:closed)),
-    "L214_typed_signatures" => ("every method of a ported @parity definition declares each parameter (Dale: strict means the wrong choice cannot be written, dev/LEDGER.md D6): none untyped (Any), an unbounded type variable or a bare Vararg, read from each method's signature in the method table when WasmTarget loads, Any admitted exactly where the parameter's pinned dart type, read by name from the anchor's declaration, is dart's top type Object or Object? (the lead's ruling, 2026-10-29); an @unported stub and a quarantined definition (a Julia API's own types, the charter's named seam) are exempt; construction_check(::Val{:check_typed_signatures}) asserts it, and this lock only calls it, with its plants (an untyped parameter, an unbounded type variable and a bare Vararg each refused; a typed method and an untyped stub passed; Any where dart has Object or Object? passed, Any where dart has a narrower type or names no such parameter refused) (dev/CHARTER.md C4)",
-        ConstructionLock(:check_typed_signatures)),
-    "L215_typed_fields" => ("no field of a ported @parity struct holds Any, and a field holds nothing only where the dart class declares it T? (Dale: one source of truth, the field's type dart's, dev/LEDGER.md D5): read from each struct's field types when WasmTarget loads, the nullable fields against the pinned dart class where the checkout exists; a quarantined struct carries a Julia API's types, the charter's named seam; construction_check(::Val{:check_typed_fields}) asserts it, and this lock only calls it, with its plants (a field of Any, one of Vector{Any}, a nullable field dart declares non-nullable and one dart does not declare each refused; typed fields with dart's T? passed) (dev/CHARTER.md C4)",
-        ConstructionLock(:check_typed_fields)),
-    "L207_every_negative_runs_every_gate" => ("every lock's negative runs in every gate, inside this file (Dale 2026-10-21, after test/lock_negatives.jl's L195 plant rotted unseen until a landing touched that file): a lock calls, directly or through functions of this file, a function named `<name>_negatives_missed` that plants fixed text its own logic must answer, so the ratchet stage runs it on every landing; a negative in a family the gate's selection may skip counts for nothing. Every lock outside NEGATIVE_OWED has one; NEGATIVE_OWED lists exactly the locks that owe theirs, none with one and none that is no lock, and R45 counts it, so the list only shrinks and a new lock never joins it. Behavior, run here: four planted tables and four planted sources answer as stated (dev/CHARTER.md C0)",
-        () -> begin
-            local defs, thunks, calls = ratchet_source()
-            local locks = String[_short_id(first(p)) for p in LOCKS]
-            local v = vcat(negative_faults(locks, id -> reaches_negative(get(thunks, id, ""), defs, calls), NEGATIVE_OWED),
-                           negative_rule_negatives_missed())
-            foreach(x -> println("    ✗ ", x), v)
-            length(v)
-        end),
-    "L208_src_keeps_moving" => ("the rebuild always has a lane porting compiler src, and a status leads with src progress (Dale 2026-10-21: \"how are things going? still in setup or actually building the src code??\"): `dev/ship.sh` prints dev/src_progress.sh's line after every landing, the one the landing's check ran it for (this lock, in the ratchet dev/check.sh runs), which prints the dart definitions src/ anchors and ports, read from WasmTarget's @parity registry, an @unported stub anchored and not ported (A35S1; 1.A4's generator defines the in-scope total; until legacy/ exists src/ is WT1's, so the rebuild's counts none) and the landings since src/ last changed, and from the fifth consecutive landing that changes nothing under src/ a note; intent: setup never passes for building; band: a note from 5 src-less landings on, never a failure. A definition counts ported with a body unless Julia's inference finds it never returns (its method inferred over its own signature, unoptimized, by the compiler's typeinf_frame: A64E2), its kind a gap's (Unported, Unquarantined) where a reject! in its typed code takes one, else Internal; an Internal one whose dart member at the pin throws first is DartThrow, counted, naming its throw's line, and one that is abstract DartAbstract, reported beside the headline and never in it, naming its declaration, each read by dev/skeleton.jl's reader (dart_kinds over its declarations' body forms), the one dart reader (A74S1); an Internal one whose every method's own signature holds a parameter of a type a NoCounterpart table registers (a const tuple of rows `key => (counterpart, why)` bound in WasmTarget or a module it declares, KERNEL_TYPES the first, a row registering its counterpart when that is a struct no value inhabits, one with a field of type Union{}), read from the signature and the tables and never from a name, is NoCounterpart, unreachable by construction, reported beside DartAbstract with its count and never in the headline, its row's reason listed by `kinds` (the lead's ruling of 2026-11-26, dev/progress_kinds.jl's no_counterpart_kinds), and every other Internal one stays Internal, to triage; a return type of Nothing whose typed code calls nothing but reject! for its effect or its returned value a guard and so a rejection (A72S1, output_target_table's form), its kind Guard, its own category beside Internal and never in the headline (A91S1: the guard rule's answer, not inference's), and a check's rejections alone (InvalidModule, OutsideSubset, ProgramError) a body; with plants (one rejection, a guard and then a rejection, a helper that only rejects, a guard returning nothing otherwise and one whose value a local no return reads holds, each a rejection; a call for its effect whose value goes to a local never read a body; a rejection whose kind the typed code does not fix refused, a method whose own signature matches no method of its own refused (a method deleted after its entry was taken, A75E3), and one Julia's inference gives no frame refused the same (a generator that throws, A78S1), each a located refusal, never a body (A74S2), the Rejection sum's kinds named in one table checked against the sum; a returning path, a check, a call for its effect and a call whose value is returned, each a body; a throwing dart body DartThrow at its throw's line past a comment, an abstract dart getter DartAbstract at its line, a dart body, a bodiless constructor and an enum neither; a definition taking a registered type NoCounterpart, naming its row's reason, and one taking a type several rows register read by the row its dart declaration names; a reject! with no uninhabited parameter, one taking a struct that only shares a registered type's name and is in no table, one taking an uninhabited struct no table registers, and an anchor one of whose methods lacks it, each Internal; a body taking a registered type a body; a row naming an inhabited type registering none; every KERNEL_TYPES row naming NoCounterpart registered; the line's NoCounterpart count beside DartAbstract's and never in the headline). The kinds are kept in the common dir (wt-rejection-kinds/) as Base keeps an image (stale_cachefile): files named by dev/cache_key.sh's key over the julia build and flags, the pinned checkouts' heads, the manifest, the dart reader and the program, each by path and content, and each file recording the inputs the kinds read, every include of each image of the tree loaded (WasmTarget's, the interpreter's) read from its header and every file the reader read (Skeleton.INPUTS), the newest whose record is unchanged read (`cache_key.sh --fresh`, any_includes_stale) (A78S2), read and written by one block (dev/progress_kinds.jl), the line naming the key and a hit or a miss; this lock reads the file's record naming the pin's file, the scope, WasmTarget's files and the interpreter's; with plants (the same inputs one key; an edit only to the reader, only to the program, only to a pin, a text moved between files and a pinned checkout's head moved, each another; a key computed with a tracked input missing, or with the julia's header failing, refused, A78E1; a record fresh as written, stale past an edit or a removal of an input and past a file added to a recorded directory (read by its listing, as Base reads a directory include), and refused recording none). And dev/ship.sh ranks a stack early as port work only when it changes src/'s code, read by the same program (`code <base> <head>`): a changed or removed line neither blank nor a comment (A66E4). Here: land runs the program, this tree's line is printed, the program on planted numbers (4 landings print no note, 5 print it), and its port class on a scratch repository (comments, blank lines and a file outside src/ no port; a changed and a removed line of code a port, and a change past a pipe's buffer; a base naming no commit refused) (dev/CHARTER.md C0)",
-        () -> begin
-            local v = src_progress_negatives_missed()
+            local v = String[]
             local o, cache = src_progress_here()
             foreach(l -> println("    · ", l), split(rstrip(o), '\n'))
             startswith(o, "src: ") || push!(v, "dev/src_progress.sh printed no src line")
@@ -5328,60 +6249,82 @@ const LOCKS = [
                 push!(v, "dev/ship.sh does not print the src progress line after its landing")
             foreach(x -> println("    ✗ ", x), v)
             length(v)
-        end),
-    "L228_bounded_landing_check" => ("a landing's check runs the test set the climb's lander chose before it, from origin's code and state, and nothing else (the landing-check ruling R1-R3, R6, built 2026-11-11, waiting on Dale's word on C10's wording; dev/LEDGER.md D16: full suites on every landing cost the loop and answer a different question): dev/check.sh refuses before any Julia a landing with no set handed (WT_SRC_SET), a set its own user can write and a set made for another HEAD, and hands the set to every shard; dev/climb/door.py's land job gives the set from its run directory, which its user reads and cannot write; the cost table each landing's own processes rewrote (wt-src-instr.tsv, WT_SRC_COSTS_OUT, door.land_costs) is named by no code file; and src_margin_min_s (10-20), src_margin_checks (5-20), src_margin_start_s (20-40), src_margin_max_s (30-44), src_unverified_max (3-12) and fixfirst_max_landings (3-12) exist inside their bands in dev/climb/defaults.py; the target a landing's share is cut to is computed live by measure.src_target: its target is derived from measured checks once ten of the shape exist, from the stated start margin before (D14's band less three times the second-largest positive prediction error of the shape's last src_margin_checks landed checks, src_margin_start_s until that many exist, between src_margin_min_s and src_margin_max_s, spec v17 Z5; spec v20 F4), the share cut to it alone, the ship event recording it, and the hand-set target it replaced named by no code file. and the four the round-13 architect names are read where the driver writes them: the lander refuses a check's records that name a file outside the set it handed; a landing's green record is exactly the files its check reported green (never \"all\"); a red on test files alone runs its files at origin's head before any move is charged (R3); a fix-first landing clears a src-test red only when its check ran the file green. Behavior, run here: the driver's landing-check code is CALLED (test/climb_l228.py: src_target, src_set, the lander's verified_rows and origin_red, dev/src_verdict.sh, on a scratch repository and state with planted checks, a score record and shard records; spec v17 Z6) and reads no fault; ninety-one behaviour breaks planted in copies of it (a target of 10 ** 6, an empty share, a missing row accepted, an innocent move charged, a two-sided margin, a check standing with a file unrun, a known red read as the change's, a known red keyed by its first failure alone, a red's identity read as a set, a block after the canary's row read, records with a broken block grammar read, a void read as green; and no routine hold before a landing check (throughput P0, lander._land with ship.sh stood in): a check gated on a quiet machine again, the band judged whatever the machine read at the check's ends, an unjudged time read into the margin, Low Power Mode taken for quiet; and the rebased check and its bound (judge5 S1, judge6a F1, F2: the table's row of another judge kept, origin's case the table lacks judged as new, a label origin's corpus dropped sent to origin's measurement, a driver fault judging an item retried without a bound, a step before the landing whose fault aborts the round; and the shapes' charge (judge5 S2, judge6a F3, F4: a move's own refused record never charged, a move charged whenever the rerun reads, a git failure choosing the shapes' program not caught as OracleGap, a judge without test/oracle_read.jl read by a failed show; and a landed head's base seeded from its landing (throughput T3(i)): rows of another tree, another driver's rows, another judge's rows, a base measured meanwhile written over the seed's; and a driver fault's backoff ending when the driver's code changes: waiting whatever the driver, written with no driver, counted on from the old driver's; and a move's base costing nothing when it can (throughput T4, slots.move with its door stood in): an older base taken one label short, under another judge, from a file keyed by no driver's tree, a move measured at origin's head whatever is on file, a complete base read under the lock, a judge file a commit lacks naming the commit; a compiling process SIGKILLed from outside booked as its case's row; the report saying the week's pause whatever budget_holds; an item of more than one commit queued; the src-gap job (the files the landings' shares left unrun, run whatever else runs) never started by the lander's round, started when nothing is due, run in the score's lane, run again at a head it ran at, run at a head with its src record; and the model checker's jar in a landing (door.pins, dev/formal/run_tlc.sh): not mirrored, mirrored of another hash, downloaded inside a landing, run of another hash; and TLC inside the check profile (dev/formal/NoListenTLC.java): run with its RMI export binding a socket, the launcher's export binding one; and a measurement in flight never restarted by a landing (T5, modelled in dev/formal/MeasureLocks.tla): restarted by a check that needs no measuring role, its stop neither sent nor read back, land() without stops, the stopped time counted in the wall and the budget, no CONT, a reused pid taken for a mark's writer, the lander's next check past a `next` claim, a yielded measurement past a paused one's claim (two slots and the lander in the review's F1 ordering), a pause that ends without the lock (past its limit, or by an exception) continuing its processes before their reap; and the door's one root: a LOCKS moved apart from its TOP used as it stands, a run directory given under it, a measurement mark read from it; a move's measurement fault ending the move, measured again without end, a move's gate without the re-measure; a climber's run a landing's window stopped never resumed, one resumed though no window stopped it, the resume capped as a counted one, a window's span read unclipped; a plant the machine failed read as the commit's, the check's plant failure exiting as a red, ship.sh reading its 16 as any OTHER; a lander's rebase regenerating the generated blocks only when the merge driver ran, a regeneration the machine ended read as the commit's own; the score's parts at background QoS whatever score_background says; a move held by a test file too heavy at origin dropped instead, a file a commit shrank charged its recorded weight, no warning before a file reaches the band; the ring packed around an estimated own file, a split's new files estimated without its deleted file, a new file at its directory's average, a measured cost unused, a shard's first file charged the warm-up twice, a move refused on an estimate; a slot's move the driver failed: backing off as any infra, a driver fault's first wait retry_backoff_s) are each caught by what a call returns, each break run on its own section alone by the harness's runner (test/climb_l228.py: every section a child of its own under a hard limit that names it, a planted hang read as section 1 past its limit; the 2026-11-14 landing check's ratchet passed its 480-s hard limit when the negative ran the whole harness once a break), the harness and its negatives within L228_CPU_BUDGET_S of their children's CPU (intent: 175-275 CPU-seconds by where it runs, the harness once and each break's own section; band: 200-500 s, past it a fault, the wall time printed beside it; a section burning CPU reads past a budget of 2, the budget's own negative); and fourteen text breaks of what only the text shows (check.sh's refusals, the door, the deleted table, the keys) are each named. Two static stopgaps on what a test process can reach (spec v17 Z4; proposed apart as L229 and L230), each file read through Julia's parser: src/ loads no Test and names no `Test.`, `exit`, `atexit`, `_WT_` name or the records' variables; a file under test/src names no Test internal but its macros, no `exit`/`atexit`, WT_SRC_*, .wtd, git command, clock or date, and evals into no module but its own, past an exact allowlist each entry of which a file needs; seventeen planted reaches are each named (red's round-15 p7 among them). When each part runs (spec v18 Q5): the text checks and the reach negatives always; the behaviour harness with its negatives (D38) when the landing's diff from CHECK_BASE touches dev/climb, dev/src_verdict.sh, dev/check.sh, test/src_tests.jl, test/src_canary.jl, test/climb_l228.py or this file, when its range closes a clause (`Closes: C<n>`), or when no base can be read; the reach checks on the src and test/src files the landing changes, the whole tree with the allowlist's exactness when this file changes or the run is full (dev/CHARTER.md C10)",
+        end,
+        src_progress_negatives_missed),
+    "L229_port_complete" => Lock("the port is complete (Dale 2026-10-28: done means 100% ported; 2026-10-29: a definition whose body only rejects is never counted ported, dev/LEDGER.md D43, D46): of the anchored dart definitions progress_counts reads (dev/progress_kinds.jl, the one reading L208 prints), none only rejects Internal, none only guards, none rejects Unported or Unquarantined, none is an @unported stub, every one is ported with a body, a dart abstract declaration or NoCounterpart (unreachable by construction), and no site rejects Unported into sdk/lib/_internal/wasm/; a count, a stopgap by its kind, C11 outside the strict scope; intent: the port is whole before anything bespoke; band: 100% of the anchored definitions ported, no fewer. Behavior, run here: planted counts and lines each answer as stated (dev/CHARTER.md C11)", Stopgap(),
         () -> begin
-            local v = vcat(bounded_check_faults(read(joinpath(ROOT, "dev", "check.sh"), String),
+            local o, _, c = src_progress_read()
+            local v = port_complete_faults(c, o)
+            foreach(x -> println("    ✗ ", x), v)
+            length(v)
+        end,
+        port_complete_negatives_missed),
+    "L228_bounded_landing_check" => Lock("a landing's check runs the test set the climb's lander chose before it, from origin's code and state, and nothing else (the landing-check ruling R1-R3, R6, built 2026-11-11, waiting on Dale's word on C10's wording; dev/LEDGER.md D16: full suites on every landing cost the loop and answer a different question): dev/check.sh refuses before any Julia a landing with no set handed (WT_SRC_SET), a set its own user can write and a set made for another HEAD, and hands the set to every shard; dev/climb/door.py's land job gives the set from its run directory, which its user reads and cannot write; the cost table each landing's own processes rewrote (wt-src-instr.tsv, WT_SRC_COSTS_OUT, door.land_costs) is named by no code file; and src_margin_min_s (10-20), src_margin_checks (5-20), src_margin_start_s (20-40), src_margin_max_s (30-44), src_unverified_max (3-12) and fixfirst_max_landings (3-12) exist inside their bands in dev/climb/defaults.py; the target a landing's share is cut to is computed live by measure.src_target: its target is derived from measured checks once ten of the shape exist, from the stated start margin before (D14's band less three times the second-largest positive prediction error of the shape's last src_margin_checks landed checks, src_margin_start_s until that many exist, between src_margin_min_s and src_margin_max_s, spec v17 Z5; spec v20 F4), the share cut to it alone, the ship event recording it, and the hand-set target it replaced named by no code file. and the four the round-13 architect names are read where the driver writes them: the lander refuses a check's records that name a file outside the set it handed; a landing's green record is exactly the files its check reported green (never \"all\"); a red on test files alone runs its files at origin's head before any move is charged (R3); a fix-first landing clears a src-test red only when its check ran the file green. Behavior, run here: the driver's landing-check code is CALLED (test/climb_l228.py: src_target, src_set, the lander's verified_rows and origin_red, dev/src_verdict.sh, on a scratch repository and state with planted checks, a score record and shard records; spec v17 Z6) and reads no fault; ninety-one behaviour breaks planted in copies of it (a target of 10 ** 6, an empty share, a missing row accepted, an innocent move charged, a two-sided margin, a check standing with a file unrun, a known red read as the change's, a known red keyed by its first failure alone, a red's identity read as a set, a block after the canary's row read, records with a broken block grammar read, a void read as green; and no routine hold before a landing check (throughput P0, lander._land with ship.sh stood in): a check gated on a quiet machine again, the band judged whatever the machine read at the check's ends, an unjudged time read into the margin, Low Power Mode taken for quiet; and the rebased check and its bound (judge5 S1, judge6a F1, F2: the table's row of another judge kept, origin's case the table lacks judged as new, a label origin's corpus dropped sent to origin's measurement, a driver fault judging an item retried without a bound, a step before the landing whose fault aborts the round; and the shapes' charge (judge5 S2, judge6a F3, F4: a move's own refused record never charged, a move charged whenever the rerun reads, a git failure choosing the shapes' program not caught as OracleGap, a judge without test/oracle_read.jl read by a failed show; and a landed head's base seeded from its landing (throughput T3(i)): rows of another tree, another driver's rows, another judge's rows, a base measured meanwhile written over the seed's; and a driver fault's backoff ending when the driver's code changes: waiting whatever the driver, written with no driver, counted on from the old driver's; and a move's base costing nothing when it can (throughput T4, slots.move with its door stood in): an older base taken one label short, under another judge, from a file keyed by no driver's tree, a move measured at origin's head whatever is on file, a complete base read under the lock, a judge file a commit lacks naming the commit; a compiling process SIGKILLed from outside booked as its case's row; the report saying the week's pause whatever budget_holds; an item of more than one commit queued; the src-gap job (the files the landings' shares left unrun, run whatever else runs) never started by the lander's round, started when nothing is due, run in the score's lane, run again at a head it ran at, run at a head with its src record; and the model checker's jar in a landing (door.pins, dev/formal/run_tlc.sh): not mirrored, mirrored of another hash, downloaded inside a landing, run of another hash; and TLC inside the check profile (dev/formal/NoListenTLC.java): run with its RMI export binding a socket, the launcher's export binding one; and a measurement in flight never restarted by a landing (T5, modelled in dev/formal/MeasureLocks.tla): restarted by a check that needs no measuring role, its stop neither sent nor read back, land() without stops, the stopped time counted in the wall and the budget, no CONT, a reused pid taken for a mark's writer, the lander's next check past a `next` claim, a yielded measurement past a paused one's claim (two slots and the lander in the review's F1 ordering), a pause that ends without the lock (past its limit, or by an exception) continuing its processes before their reap; and the door's one root: a LOCKS moved apart from its TOP used as it stands, a run directory given under it, a measurement mark read from it; a move's measurement fault ending the move, measured again without end, a move's gate without the re-measure; a climber's run a landing's window stopped never resumed, one resumed though no window stopped it, the resume capped as a counted one, a window's span read unclipped; a plant the machine failed read as the commit's, the check's plant failure exiting as a red, ship.sh reading its 16 as any OTHER; a lander's rebase regenerating the generated blocks only when the merge driver ran, a regeneration the machine ended read as the commit's own; the score's parts at background QoS whatever score_background says; a move held by a test file too heavy at origin dropped instead, a file a commit shrank charged its recorded weight, no warning before a file reaches the band; the ring packed around an estimated own file, a split's new files estimated without its deleted file, a new file at its directory's average, a measured cost unused, a shard's first file charged the warm-up twice, a move refused on an estimate; a slot's move the driver failed: backing off as any infra, a driver fault's first wait retry_backoff_s) are each caught by what a call returns, each break run on its own section alone by the harness's runner (test/climb_l228.py: every section a child of its own under a hard limit that names it, a planted hang read as section 1 past its limit; the 2026-11-14 landing check's ratchet passed its 480-s hard limit when the negative ran the whole harness once a break), the harness and its negatives within L228_CPU_BUDGET_S of their children's CPU (intent: 175-275 CPU-seconds by where it runs, the harness once and each break's own section; band: 200-500 s, past it a fault, the wall time printed beside it; a section burning CPU reads past a budget of 2, the budget's own negative); and fourteen text breaks of what only the text shows (check.sh's refusals, the door, the deleted table, the keys) are each named. Two static stopgaps on what a test process can reach (spec v17 Z4; proposed apart as L229 and L230), each file read through Julia's parser: src/ loads no Test and names no `Test.`, `exit`, `atexit`, `_WT_` name or the records' variables, and reads no environment (`ENV`, a `getenv` ccall: a switch read from it is a dev flag, a path users never run, dev/LEDGER.md D15); a file under test/src names no Test internal but its macros, no `exit`/`atexit`, WT_SRC_*, .wtd, git command, clock or date, and evals into no module but its own, past an exact allowlist each entry of which a file needs; twenty planted reaches are each named (red's round-15 p7 among them). When each part runs (spec v18 Q5): the text checks and the reach negatives always; the behaviour harness with its negatives (D38) when the landing's diff from CHECK_BASE touches dev/climb, dev/src_verdict.sh, dev/check.sh, test/src_tests.jl, test/src_canary.jl, test/climb_l228.py or this file, when its range closes a clause (`Closes: C<n>`), or when no base can be read; the reach checks on the src and test/src files the landing changes, the whole tree with the allowlist's exactness when this file changes or the run is full (dev/CHARTER.md C10)", Stopgap(),
+        () -> begin
+            local v = bounded_check_faults(read(joinpath(ROOT, "dev", "check.sh"), String),
                                                 read(joinpath(ROOT, "dev", "climb", "door.py"), String),
                                                 read(joinpath(ROOT, "dev", "climb", "defaults.py"), String), bounded_code(),
                                                 read(joinpath(ROOT, "dev", "climb", "lander.py"), String),
-                                                read(joinpath(ROOT, "dev", "climb", "measure.py"), String)),
-                           bounded_check_negatives_missed(), reach_negatives_missed())
+                                                read(joinpath(ROOT, "dev", "climb", "measure.py"), String))
             # spec v18 Q5: the behaviour harness and its negatives (D38: together) when the landing touches what they
             # test or closes a clause; the reach checks on the files it changes, the whole tree when it is full
             local sc = l228_scope()
             # what the scope decided, for dev/check.sh's D14 red line (D14_RED_HARNESS when the harness runs, D14_RED else):
             # written here, at the one place that decides it, never computed again by the check
             haskey(ENV, "WT_L228_SCOPE") && write(ENV["WT_L228_SCOPE"], sc.harness ? "harness\n" : "none\n")
-            append!(v, l228_scope_negatives_missed(), l228_breaks_negatives_missed())
             sc.harness && append!(v, bounded_behaviour_negatives_missed(sc.every ? nothing : [i for (i, _) in l228_breaks_selected(ROOT, sc.base)]))
             append!(v, sc.full ? reach_all_faults() : reach_changed_faults(sc.changed))
             println("    L228 ran: ", sc.harness ? "the behaviour harness and its negatives" : "no behaviour harness: the landing touches none of its inputs since the record $(first(sc.base, 10)) (origin's history, where it ran or carried green)",
                     "; the reach checks on ", sc.full ? "every file" : "$(count(f -> startswith(f, "src/") || startswith(f, "test/src/"), sc.changed)) changed file(s)")
             foreach(x -> println("    ✗ ", x), v)
             length(v)
-        end),
-    "L227_removed_tests_are_named" => ("a change removes a test only by name (A33E1, restored 2026-10-28 when the blocking gate that held it was deleted): every test file under test/ the change deletes and every case of test/smoke_corpus.jl (dart's ported cases among them) or test/probe_corpus.jl it drops, measured from CHECK_BASE's merge base with HEAD (dev/check.sh's base: origin/wt2, or each landed commit's parent under dev/ship.sh), is named in one of its commits' messages by a line `Removes-test: <what> — <reason>`, <what> the file or `<corpus>:<case>`; `<corpus>:*` or the corpus names its cases only when the change leaves it with none, so a blanket never hides one dropped case among kept ones (audit 34); and a dart record is weakened only by name (A51E4, A53E2): every case of test/src/dart_tests.jl the change records :wt_bug that was not, and every record it turns to a weaker kind (:compiled to any other, :outside to :rejects; A55E1), its records read by Julia's parser so one written over several lines counts, is named by a line `Lowers-record: <case> — <reason>`, so the known WT bugs grow and a port loses ground only where a commit says why (a record raised, or a new case recorded otherwise, needs no line); and the D45 debt list only shrinks (A66E2, dev/LEDGER.md D20): a line of dev/quarantine_unpinned.txt, comments and blank lines aside, that the file at that merge base does not hold (counted, so a line written twice adds one) is refused with no escape, so a new unpinned @quarantine pins its source and never joins the list, and a line traded for another is an addition; and a change that rewrites a debt-listed definition's body (by its debt key, its definition as Julia's parser reads it, whitespace and comments aside) while leaving its line is refused, naming it, since the commit that changes the body owns it, pins it and deletes its line (the lead's ruling, from the monitor, R1); the no-counterpart list dev/quarantine_no_counterpart.txt only shrinks too, by its keys, once a commit of the base's history holds it (A90E1), or where the lead admitted exactly the keys it adds by a line `admit:<hash>` in the common dir's wt-no-counterpart-admit, spent by the landing that adds them (dev/no_counterpart_spend.sh, run by dev/ship.sh's landed hook: `used:<hash> <sha>`; the form of 1d56789d's content authorisation, A92E1), with plants (its creation passed, a reason reworded passed, a key added refused, a deleted list returning with a new key refused; the admitted keys passed, one key more, one fewer and a reworded one refused, a spent admission refused, a landing adding admitted keys spending it and one adding none appending nothing); the pin tables JULIA_FILES, LLVM_FILES and DART_FILES, whose rows are the pins themselves, an exact allowlist until 1.K, take added rows and nothing else. And a model's claims are never weakened unnamed (A69E2, dev/LEDGER.md D11): each name a dev/formal MC*.cfg's INVARIANT(S) or PROPERTY(IES) lists at that merge base and not at HEAD, and each Broken cfg the change removes, is named by a line `Invariant-dropped: <Name> — carried by <NewName>` (a successor the cfg lists at HEAD; for a Broken cfg, a cfg at HEAD) or `Invariant-dropped: <Name> — moot: <reason>`; and so is a claim's definition rewritten in a module (its text, comments and whitespace aside, against the base; a line naming it), a cfg's constant removed or reassigned or the definition it names rewritten (`Invariant-dropped: <cfg>.<CONSTANT> — ...`), and a correct cfg removed, each of its claims named (A74E1); a definition a claim reads, recursively, and Init and Next with theirs, is a claim's for this (A75E2). A definition a claim reads, rewritten, needs a line naming that claim too, and each cfg's SPECIFICATION, INIT and NEXT are roots beside Init and Next (A83S2, A76E4). Each name a claim reads has a polarity, read from the formulas through every definition (negative under a negation, left of => and ~>; both under <=>, in an IF's condition, a quantifier's bound, a LET's definitions, a CASE and an operator's arguments; positive otherwise, flipped under each negation; a name the formulas leave unread both): a rewritten one's line either carries it to a definition at HEAD holding its old text, each claim reading it then carried to a claim a cfg at HEAD lists that reads that definition, so the old claim is still model-checked (A84E4), or is moot with its direction computed, never declared (A91E1): at a negative position (or both) only `moot: gone …`, where the definition is defined nowhere at HEAD and no cfg at HEAD lists a claim that read it; at a positive one that, or `moot: strengthened …` whose strengthening the formula shows (the old body a top-level conjunct of the new, so new => old) (march-monitor-a; the lead's ruling on c964a22f; A84S1, A84S2). Its stated limit: Init, Next and Spec carry no polarity here, so a definition only they read is rewritten under any line; restricting Init or Next (fewer behaviours) weakens every claim as a strengthened antecedent does, and this lock does not judge it: TLC's Broken variants guard it. Behavior, run here: seven planted messages and a scratch repository for removals, fourteen planted records and messages and a scratch repository for lowerings, and a scratch repository's five debt-list changes (none, a deletion with a reworded comment, a trade, a line written twice, a base naming no commit) and three changes to a debt-listed body (re-spaced, rewritten with its line kept, rewritten and pinned with its line deleted), and a scratch repository's model changes (no drop; a dropped invariant unnamed, carried by a successor the cfg lacks, carried by one it lists, moot; a removed Broken cfg unnamed and named moot; a base naming no commit; a claim's definition re-spaced, weakened unnamed, weakened under a moot line, rewritten under a moot line stating no direction and narrowed under `moot: strengthened` by a rewrite the formula does not show each refused, and strengthened by a conjunct under it passed; a constant shrunk unnamed; a correct cfg removed with two claims unnamed; a definition no claim reads rewritten, one a claim reads weakened unnamed, Init rewritten unnamed; an antecedent strengthened under a moot line refused, its claim carried to a successor no cfg lists refused, to a listed one not reading the carried definition refused, and to a listed one reading it passed; a name strengthened under a negation, in an IF's condition, left of ~>, right of <=> and reached through another definition each refused, a definition gone with its claim under `moot: gone` passed and gone while a claim that read it is still listed refused, one in a consequent (<>Done) weakened refused and strengthened by a conjunct passed, and a bullet list's item beside an implication strengthened passed; a definition a claim reads rewritten with only its own line refused, a weakening labelled `moot: strengthened` (a mislabelled direction) refused, and one strengthened by a conjunct and named with the claim passed; the specification's fairness rewritten unnamed refused), answer as stated (dev/CHARTER.md C10)",
+        end,
+        bounded_check_negatives_missed, reach_negatives_missed, l228_scope_negatives_missed, l228_breaks_negatives_missed),
+    "L227_removed_tests_are_named" => Lock("a change removes a test only by name (A33E1, restored 2026-10-28 when the blocking gate that held it was deleted): every test file under test/ the change deletes and every case of test/smoke_corpus.jl (dart's ported cases among them) or test/probe_corpus.jl it drops, measured from CHECK_BASE's merge base with HEAD (dev/check.sh's base: origin/wt2, or each landed commit's parent under dev/ship.sh), is named in one of its commits' messages by a line `Removes-test: <what> — <reason>`, <what> the file or `<corpus>:<case>`; `<corpus>:*` or the corpus names its cases only when the change leaves it with none, so a blanket never hides one dropped case among kept ones (audit 34); and a dart record is weakened only by name (A51E4, A53E2): every case of test/src/dart_tests.jl the change records :wt_bug that was not, and every record it turns to a weaker kind (:compiled to any other, :outside to :rejects; A55E1), its records read by Julia's parser so one written over several lines counts, is named by a line `Lowers-record: <case> — <reason>`, so the known WT bugs grow and a port loses ground only where a commit says why (a record raised, or a new case recorded otherwise, needs no line); and the D45 debt list only shrinks (A66E2, dev/LEDGER.md D20): a line of dev/quarantine_unpinned.txt, comments and blank lines aside, that the file at that merge base does not hold (counted, so a line written twice adds one) is refused with no escape, so a new unpinned @quarantine pins its source and never joins the list, and a line traded for another is an addition; and a change that rewrites a debt-listed definition's body (by its debt key, its definition as Julia's parser reads it, whitespace and comments aside) while leaving its line is refused, naming it, since the commit that changes the body owns it, pins it and deletes its line (the lead's ruling, from the monitor, R1); the no-counterpart list dev/quarantine_no_counterpart.txt only shrinks too, by its keys, once a commit of the base's history holds it (A90E1), or where the lead admitted exactly the keys it adds by a line `admit:<hash>` in the common dir's wt-no-counterpart-admit, spent by the landing that adds them (dev/no_counterpart_spend.sh, run by dev/ship.sh's landed hook: `used:<hash> <sha>`; the form of 1d56789d's content authorisation, A92E1), with plants (its creation passed, a reason reworded passed, a key added refused, a deleted list returning with a new key refused; the admitted keys passed, one key more, one fewer and a reworded one refused, a spent admission refused, a landing adding admitted keys spending it and one adding none appending nothing); the pin tables JULIA_FILES, LLVM_FILES and DART_FILES, whose rows are the pins themselves, an exact allowlist until 1.K, take added rows and nothing else. And a model's claims are never weakened unnamed (A69E2, dev/LEDGER.md D11): each name a dev/formal MC*.cfg's INVARIANT(S) or PROPERTY(IES) lists at that merge base and not at HEAD, and each Broken cfg the change removes, is named by a line `Invariant-dropped: <Name> — carried by <NewName>` (a successor the cfg lists at HEAD; for a Broken cfg, a cfg at HEAD) or `Invariant-dropped: <Name> — moot: <reason>`; and so is a claim's definition rewritten in a module (its text, comments and whitespace aside, against the base; a line naming it), a cfg's constant removed or reassigned or the definition it names rewritten (`Invariant-dropped: <cfg>.<CONSTANT> — ...`), and a correct cfg removed, each of its claims named (A74E1); a definition a claim reads, recursively, and Init and Next with theirs, is a claim's for this (A75E2). A definition a claim reads, rewritten, needs a line naming that claim too, and each cfg's SPECIFICATION, INIT and NEXT are roots beside Init and Next (A83S2, A76E4). Each name a claim reads has a polarity, read from the formulas through every definition (negative under a negation, left of => and ~>; both under <=>, in an IF's condition, a quantifier's bound, a LET's definitions, a CASE and an operator's arguments; positive otherwise, flipped under each negation; a name the formulas leave unread both): a rewritten one's line either carries it to a definition at HEAD holding its old text, each claim reading it then carried to a claim a cfg at HEAD lists that reads that definition, so the old claim is still model-checked (A84E4), or is moot with its direction computed, never declared (A91E1): at a negative position (or both) only `moot: gone …`, where the definition is defined nowhere at HEAD and no cfg at HEAD lists a claim that read it; at a positive one that, or `moot: strengthened …` whose strengthening the formula shows (the old body a top-level conjunct of the new, so new => old) (march-monitor-a; the lead's ruling on c964a22f; A84S1, A84S2). Its stated limit: Init, Next and Spec carry no polarity here, so a definition only they read is rewritten under any line; restricting Init or Next (fewer behaviours) weakens every claim as a strengthened antecedent does, and this lock does not judge it: TLC's Broken variants guard it. Behavior, run here: seven planted messages and a scratch repository for removals, fourteen planted records and messages and a scratch repository for lowerings, and a scratch repository's five debt-list changes (none, a deletion with a reworded comment, a trade, a line written twice, a base naming no commit) and three changes to a debt-listed body (re-spaced, rewritten with its line kept, rewritten and pinned with its line deleted), and a scratch repository's model changes (no drop; a dropped invariant unnamed, carried by a successor the cfg lacks, carried by one it lists, moot; a removed Broken cfg unnamed and named moot; a base naming no commit; a claim's definition re-spaced, weakened unnamed, weakened under a moot line, rewritten under a moot line stating no direction and narrowed under `moot: strengthened` by a rewrite the formula does not show each refused, and strengthened by a conjunct under it passed; a constant shrunk unnamed; a correct cfg removed with two claims unnamed; a definition no claim reads rewritten, one a claim reads weakened unnamed, Init rewritten unnamed; an antecedent strengthened under a moot line refused, its claim carried to a successor no cfg lists refused, to a listed one not reading the carried definition refused, and to a listed one reading it passed; a name strengthened under a negation, in an IF's condition, left of ~>, right of <=> and reached through another definition each refused, a definition gone with its claim under `moot: gone` passed and gone while a claim that read it is still listed refused, one in a consequent (<>Done) weakened refused and strengthened by a conjunct passed, and a bullet list's item beside an implication strengthened passed; a definition a claim reads rewritten with only its own line refused, a weakening labelled `moot: strengthened` (a mislabelled direction) refused, and one strengthened by a conjunct and named with the claim passed; the specification's fairness rewritten unnamed refused), answer as stated (dev/CHARTER.md C10)", Stopgap(),
         () -> begin
             local base = get(ENV, "CHECK_BASE", "origin/wt2")
-            local v = vcat(removals_unnamed(ROOT, base), removals_negatives_missed(), lowerings_unnamed(ROOT, base), lowerings_negatives_missed(),
-                           debt_lines_added(ROOT, base), exempt_lines_added(ROOT, base), debt_bodies_changed(ROOT, base), debt_negatives_missed(),
-                           invariants_dropped(ROOT, base), invariants_negatives_missed())
+            local v = vcat(removals_unnamed(ROOT, base), lowerings_unnamed(ROOT, base), debt_lines_added(ROOT, base), exempt_lines_added(ROOT, base),
+                           debt_bodies_changed(ROOT, base), invariants_dropped(ROOT, base))
             foreach(x -> println("    ✗ ", x), v)
             length(v)
-        end),
-    "L209_one_coauthor_trailer" => ("a commit carries one Co-Authored-By trailer (A35E4: bb2c2fee, 3b3a0a0c and edf2327b each carried a second, indented one; dev/LEDGER.md D24): dev/hooks/commit-msg refuses a message with more than one, indented or in any case, and CI's message-hygiene refuses one from the commit that put the rule in the hook on. And the hook refuses a `Fixes:` line that is not a list of finding IDs alone, a partial fix written `Narrows: <ID> — <what>` (A81S3). Behavior, run here: the hook on seven planted messages, one trailer accepted, an indented second and a second in another case refused, a Fixes: line of IDs and a Narrows: line accepted, a Fixes: line with a parenthetical refused, and a Charter line a blank line above the trailer block refused, since git reads it as prose (A93S6); and ci.yml holds the rule (dev/CHARTER.md C0)",
+        end,
+        removals_negatives_missed, lowerings_negatives_missed, debt_negatives_missed, invariants_negatives_missed),
+    "L209_one_coauthor_trailer" => Lock("a commit carries one Co-Authored-By trailer (A35E4: bb2c2fee, 3b3a0a0c and edf2327b each carried a second, indented one; dev/LEDGER.md D24): dev/hooks/commit-msg refuses a message with more than one, indented or in any case, and CI's message-hygiene refuses one from the commit that put the rule in the hook on. And the hook refuses a `Fixes:` line that is not a list of finding IDs alone, a partial fix written `Narrows: <ID> — <what>` (A81S3). Behavior, run here: the hook on seven planted messages, one trailer accepted, an indented second and a second in another case refused, a Fixes: line of IDs and a Narrows: line accepted, a Fixes: line with a parenthetical refused, and a Charter line a blank line above the trailer block refused, since git reads it as prose (A93S6); and ci.yml holds the rule (dev/CHARTER.md C0)", Behavior(),
         () -> begin
-            local v = trailer_negatives_missed()
+            local v = String[]
             occursin("commits with more than one Co-Authored-By trailer:", read(joinpath(ROOT, ".github", "workflows", "ci.yml"), String)) ||
                 push!(v, "CI's message-hygiene does not refuse a second Co-Authored-By trailer")
             foreach(x -> println("    ✗ ", x), v)
             length(v)
-        end),
-    "L226_dart_tests_mapped" => ("dart2wasm's test set is ported with Julia as the ground truth (Dale 2026-10-22: \"we should ALSO port darts TEST set but with julia as the ground truth of course\", dev/LEDGER.md D41): every .dart file under pkg/dart2wasm/test, tests/web/wasm and tests/language at the commit dev/PARITY_MASTER.md pins, read from that commit's tree in the checkout at ~/.cache/wasmtarget/dart-sdk (dev/fetch_dart_sdk.sh), is covered by exactly one entry of test/dart_tests.toml, its own path or a directory's: behavior, naming the test/smoke_corpus.jl cases that port it (each existing, by corpus_case_keys), structural, stating the property its golden pins, not portable, stating why in an unhedged reason (no \"mostly\", \"largely\", \"mainly\", \"partly\" or \"ported under\"), a directory only by an exclusion dev/PARITY_MASTER.md's Scope section names (each of DART_SCOPE_EXCLUSIONS stands there; any other directory is split by file, the lead's ruling of 2026-10-28, dev/AUDIT.md A41E6), or a helper, naming the entries it serves; every entry names a file or directory at the pin and carries exactly its kind's fields, so a new dart test file at the pin, a dropped entry or a stale one fails. A stopgap by its kind: a check over a map, the porting itself behavior the differential lane judges. Behavior, run here: dart_tests_negatives_missed plants a whole map and sixteen faults, each answering as stated (dev/CHARTER.md C2)",
-        () -> begin
-            local v = vcat(dart_tests_faults_here(), dart_tests_negatives_missed())
-            foreach(x -> println("    ✗ ", x), v)
-            length(v)
-        end),
-    "L201_closed_cites_no_stopgap" => ("strict means by construction (Dale, 2026-10-21): a clause of C0 to C8 with no Planned text (one the charter block reads CLOSED) cites only constructions: no ratchet, no lock STRICT_KINDS classifies :stopgap (a scan of WT's source or the repository's text, an allowlist or a count, finding the wrong choice at gate time) or :behavior (a run that must reach it), and no lock it does not classify; C0 is inside the standard (A29S2), its eight checks stopgaps, so it reads OPEN with its Planned text; every lock C0 and C4 to C8 cite is classified, every entry names a lock one of them cites, and every :construction's lock is ConstructionLock of the definition it names, which only calls the check src registers beside that definition (construction_check), so a construction's lock reads no text: L201 checks the lock's type and name in this table by reflection, not its source (A29S1); and every :construction has its precedent in STRICT_PRECEDENTS, `<ecosystem>: <mechanism>`, with how Julia's differs, and no other entry has one (Dale 2026-10-21: a construction with no precedent anywhere is an invention). Behavior, run here: planted clauses (a stopgap, a behavior check, a ratchet or an unclassified lock with no Planned text fires; Planned text, constructions alone, or a clause outside the scope do not), a planted table's thirteen faults (a construction whose lock is a function, one with no precedent or no Julia difference, a precedent for a stopgap among them) and a ConstructionLock naming another definition (dev/CHARTER.md C0)",
+        end,
+        trailer_negatives_missed),
+    "L226_dart_tests_mapped" => Lock("dart2wasm's test set is ported with Julia as the ground truth (Dale 2026-10-22: \"we should ALSO port darts TEST set but with julia as the ground truth of course\", dev/LEDGER.md D41): every test dart's own runner enumerates at the commit dev/PARITY_MASTER.md pins (under tests/language, StandardTestSuite's, pkg/test_runner/lib/src/test_suite.dart:615, a file whose name ends `_test.dart` by isTestFile, :759; under pkg/dart2wasm/test and tests/web/wasm, every .dart file), read from that commit's tree in the checkout at ~/.cache/wasmtarget/dart-sdk (dev/fetch_dart_sdk.sh), is covered by exactly one entry of test/dart_tests.toml, its own path or a directory's: behavior, naming the test/smoke_corpus.jl cases that port it (each existing, by corpus_case_keys), structural, stating the property its golden pins, not portable, stating why in an unhedged reason (no \"mostly\", \"largely\", \"mainly\", \"partly\" or \"ported under\"), a directory only by an exclusion dev/PARITY_MASTER.md's Scope section names (each of DART_SCOPE_EXCLUSIONS stands there; any other directory is split by file, the lead's ruling of 2026-10-28, dev/AUDIT.md A41E6), or a helper, naming the entries it serves; every entry names a file or directory at the pin and carries exactly its kind's fields, so a new dart test file at the pin, a dropped entry or a stale one fails. A construction of this harness (K2.1, X2, Dale 2026-12-01): construction_check(::Val{:dart_test_suite}) enumerates the suite as dart's runner does and holds the map total over it; where dart's runner gives an unlisted test the default expectation Pass and runs it (pkg/test_runner/lib/src/expectation_set.dart:22), the check refuses it. The porting itself is behavior the differential lane judges. Behavior, run here: dart_tests_negatives_missed plants a whole map and twenty faults and passes, each answering as stated (dev/CHARTER.md C2)",
+        Construction(:dart_test_suite, :ParityRatchet,
+            "dart: pkg/test_runner/lib/src/test_suite.dart:615 StandardTestSuite, findTests enumerating each file isTestFile (:759) holds and looking up its expectation (expectation_set.dart:85)",
+            "dart's runner gives a test no status file lists the default expectation Pass and runs it, where this map refuses a test it does not list; Julia has no test runner of its own reading dart's tree, so the harness enumerates the pinned tree when it loads its constructions"),
+        ConstructionLock(:dart_test_suite, :ParityRatchet),
+        dart_tests_negatives_missed),
+    "L201_closed_cites_no_stopgap" => Lock("strict means by construction (Dale, 2026-10-21): a clause of C0 to C8 with no Planned text (one the charter block reads CLOSED) cites only constructions: no ratchet, no lock whose Lock's kind is Stopgap (a scan of WT's source or the repository's text, an allowlist or a count, finding the wrong choice at gate time) or Behavior (a run that must reach it), and no lock it does not classify, except that C0 admits Behavior, Dale's ruling (2026-12-01) that a prose clause is checked by behavior, its plants run in every gate (BEHAVIOR_ADMITTED); C0 is inside the standard (A29S2), so a stopgap it cites keeps it OPEN. Each lock's kind is a field of its Lock, a closed sum of Stopgap, Behavior and Construction (K0.2: the classification tables deleted, the kinds and precedents read as views of LOCKS), and Construction's one constructor refuses a construction with no precedent `<ecosystem>: <mechanism>` or no word on how Julia's differs (Dale 2026-10-21: a construction with no precedent anywhere is an invention), and Lock's refuses a construction whose check is not the ConstructionLock of its definition and home, which only calls the check registered beside that definition (construction_check, in WasmTarget or, X2, this harness), so a construction's lock reads no text (A29S1). Behavior, run here: planted clauses (a stopgap, a behavior check outside C0, a ratchet or an unclassified lock with no Planned text fires; Planned text, constructions alone, a behavior check in C0 or a clause outside the scope do not), a planted table's eight faults (a construction whose lock is a function, one with no precedent or no Julia difference, a precedent for a stopgap among them), a ConstructionLock naming another definition and the verdict with C0's behavior checks (dev/CHARTER.md C0)", Behavior(),
         () -> begin
             local cl = charter_clauses()
-            local v = vcat(strict_violations(cl, STRICT_KINDS), strict_table_faults(cl, STRICT_KINDS), strict_negatives_missed())
+            local v = vcat(strict_violations(cl, lock_kinds()), strict_table_faults(cl, lock_kinds()))
             foreach(x -> println("    ✗ ", x), v)
             length(v)
-        end),
-]
+        end,
+        strict_negatives_missed),
+    "L241_ladder_memory" => Lock("the ladder's memory (dev/MARCH.md 1.Q; Dale: a landing never turns a passing case loud, dev/LEDGER.md D12, D16): test/ladder.tsv records each smoke case's outcome as a full run derived it, its head and its run named, and dev/check.sh, in its git-only stage of every landing, runs `test/ladder.jl check` over the base's record, the head's and the range's messages, red naming each case PASS at the base that the head's record does not hold PASS, unless a commit of the range removes it by L227's `Removes-test:` line; `record` refuses a run that loses a pass, and `verify` names each recorded pass a run did not measure passed. A landing runs cases itself (audit 84's A84E2): dev/check.sh, on a change to WasmTarget's source, the corpus or the smoke's compile, run and judge, runs through test/smoke.jl beside the ratchet the sample `test/ladder.jl sample` picks from the base's record (every case PASS there whose registration the change edits, read by test/corpus_loader.jl's reader of registrations, and LADDER_SAMPLE more spread across its passes from an offset the base's commit sets) and refuses the head unless `verify-sample` reads every sampled case passed; and dev/corpus.sh runs every smoke group on each head of the march beside the landings and `verify`s its table against the record. Here the record reads, each case once, sorted, an outcome of the ladder's, and is its run's own rendering byte for byte, and the two scripts hold those steps. Behavior, by its kind: the record is a run's measure, never a construction. Run here: WTLadder.ladder_negatives_missed plants each lost pass, every malformed record and the honest changes, a planted wrong answer, re-stub, error and lost case in a sampled passing case, a sample's spread, its base's offset and its edited cases, each answering as stated, and ladder_wiring_negatives_missed removes each step from the two scripts (dev/CHARTER.md C10)", Behavior(),
+        () -> (v = vcat(ladder_record_faults(), ladder_wiring_faults(ladder_wiring_texts())); foreach(x -> println("    ✗ ", x), v); length(v)),
+        WTLadder.ladder_negatives_missed, ladder_wiring_negatives_missed),
+    "L242_dart_records_hold_no_value" => Lock("a test holds no expected value, native Julia's run the only answer (Dale 2026-10-22: \"port darts TEST set but with julia as the ground truth\", dev/LEDGER.md D3, D41; the charter map's K3.1): every record of test/src/dart_tests.jl is `\"<group>/<case>\" => :<kind>`, a kind of DART_RECORD_RANK and nothing else, so a value written beside a case has no slot; test/src/dart_tests.jl refuses a record of any other shape at its load, and a corpus case is (name, f, args), its answer native Julia's computed afresh. A construction of this harness (X2, Dale 2026-12-01): construction_check(::Val{:dart_record_shape}) reads the records with Julia's parser and refuses any other shape, naming its case. Behavior, run here: dart_record_negatives_missed plants a whole table and five wrong records, each answering as stated (dev/CHARTER.md C3)",
+        Construction(:dart_record_shape, :ParityRatchet,
+            "rust: proptest and quickcheck oracles, the property calling the reference implementation, never a stored answer",
+            "a Julia test can hold any value beside its case, so the record's one shape, a kind alone, is read with Julia's parser where the records load and when the harness loads its constructions, the native run the only answer"),
+        ConstructionLock(:dart_record_shape, :ParityRatchet),
+        dart_record_negatives_missed),
+    "L243_process_requirements_checked" => Lock("the ledger's process requirements each a check (dev/LEDGER.md D22, D29, D39): D22, decide and don't ask (Dale 2026-09-27: \"i dont want to make decisions anymore YOU SHOULD KNOW MY GOALS\"): a line of dev/MARCH.md or of the change's messages (from CHECK_BASE's merge base with HEAD) that asks Dale (a question for him, asking or awaiting him, Dale to decide or rule) states on that line the default it takes; D29, the project map current (Dale 2026-10-08: \"why is the artifact visualizer not being updated consistently\"): dev/ship.sh's landed block, the lines after its push succeeds, prints the request to redraw the project map once, naming the branch and D29; D39, Kaimon (Dale 2026-10-21: \"do NOT let this get lost\"): dev/lane.sh's start arm registers the lane's worktree in Kaimon's projects file and prints its session's start call, its projects() adding the worktree enabled and keeping every other entry, and stop removing it alone. Behavior, run here: the landed block's request run by bash, projects() run on a scratch projects file, and process_negatives_missed plants five plan lines, four landed blocks and five lane scripts, each answering as stated (dev/CHARTER.md C0)", Behavior(),
+        () -> (v = process_faults(); foreach(x -> println("    ✗ ", x), v); length(v)),
+        process_negatives_missed),
+])
 
 
 function run(; update::Bool=(get(ENV, "WT_RATCHET_UPDATE", "0") == "1"))
@@ -5407,8 +6350,9 @@ function run(; update::Bool=(get(ENV, "WT_RATCHET_UPDATE", "0") == "1"))
         b !== nothing && c > b && (ok = false)
         println(rpad(id, 28), lpad(string(c), 6), "  ", status, "   # ", desc)
     end
-    for (id, (desc, thunk)) in LOCKS
-        c = thunk()
+    for (id, l) in LOCKS
+        c = run_lock(l)
+        desc = l.description
         current_l[id] = c
         # a lock passes only at 0, whatever the baseline holds (A3P9)
         good = (c == 0)
