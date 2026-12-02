@@ -3,26 +3,26 @@
 let PILLARS = [
         (
             num = "01",
-            title = "Closed-World Trim Verification",
-            summary = "Infers your entry point once at a pinned world age through WasmInterpreter and verifies static dispatch with Julia's own Core.Compiler.TrimVerifier before emitting a single byte.",
+            title = "Static Trim Verification",
+            summary = "Infers your entry function at a fixed world age and checks static dispatch with Julia's TrimVerifier before generating any WebAssembly.",
             href = "/architecture/",
         ),
         (
             num = "02",
             title = "Host Interop & Method Overlays",
-            summary = "Declare typed host imports with host_modules, exchange UTF-8 strings zero-copy via wasm:js-string, and extend compilation cleanly with Base.Experimental.@overlay WasmTarget.METHOD_TABLE.",
+            summary = "Declare typed JavaScript imports with host_modules, exchange UTF-8 strings via wasm:js-string, and add Wasm-only implementations through WasmTarget.METHOD_TABLE.",
             href = "/interop/",
         ),
         (
             num = "03",
-            title = "12/12 Formal Charter Verification",
-            summary = "Backed by 50 TLA+ models with 176 Broken negative specs verified by TLC, bit-exact Supposition.jl differential fuzzing against native Julia, and Aqua.jl package QA.",
+            title = "Formally Checked & Differentially Tested",
+            summary = "Core compiler passes are backed by 50 TLA+ formal specifications, automated verification checks, Supposition.jl differential fuzzing against native Julia, and Aqua.jl QA.",
             href = "/architecture/#verification",
         ),
         (
             num = "04",
             title = "GroupTherapy Ecosystem & Benchmarks",
-            summary = "Powers Therapy.jl reactive @island components, WasmMakie.jl 72-op Canvas2D plotting, and Snapshot.jl client-side notebooks with zero LLVM wasm backend.",
+            summary = "Powers Therapy.jl interactive web components, WasmMakie.jl Canvas2D plotting, and Snapshot.jl client-side notebooks without an LLVM wasm backend.",
             href = "/ecosystem/",
         ),
     ],
@@ -56,7 +56,7 @@ bytes = WasmTarget.compile(kinetic_energy, sig)""",
 (func (export "kinetic_energy")
       (param \$bodies (ref \$Vector_Body)) (result f64)
   (local \$total f64)
-  ;; Structured block/loop lowered by CFG stackifier
+  ;; Structured block/loop generated from Julia control flow
   ;; Direct struct.get + f64 math, optimized by wasm-opt
   ...)"""
 
@@ -77,7 +77,7 @@ bytes = WasmTarget.compile(kinetic_energy, sig)""",
                 ),
                 P(
                     :class => "wt-lede max-w-2xl",
-                    "A closed-world WasmGC compiler built directly over Julia 1.12 and 1.13 typed IR, TrimVerifier, and Binaryen wasm-opt. No LLVM wasm backend and no custom GC runtime.",
+                    "A pure-Julia WasmGC compiler built directly on Julia 1.12 and 1.13 type inference, TrimVerifier, and Binaryen wasm-opt. No LLVM wasm backend and no custom garbage collector.",
                 ),
                 Div(
                     :class => "flex flex-wrap items-center gap-3 pt-2",
@@ -99,7 +99,7 @@ bytes = WasmTarget.compile(kinetic_energy, sig)""",
                 ),
             ),
 
-            # Side-by-side Julia -> WasmGC lowering spotlight
+            # Side-by-side Julia -> WasmGC spotlight
             Section(
                 :class => "wt-divider pt-14 space-y-6",
                 Div(
@@ -110,7 +110,7 @@ bytes = WasmTarget.compile(kinetic_energy, sig)""",
                     ),
                     P(
                         :class => "wt-body text-[15px] m-0",
-                        "Julia structs, arrays, tuples, and closures lower directly to WebAssembly GC heap types with zero linear-memory garbage collector.",
+                        "Julia structs, arrays, tuples, and closures compile directly to WebAssembly GC heap types with no linear-memory garbage collector.",
                     ),
                 ),
                 Div(
@@ -148,10 +148,10 @@ bytes = WasmTarget.compile(kinetic_energy, sig)""",
                 :class => "wt-divider pt-14 space-y-6",
                 Div(
                     :class => "max-w-2xl space-y-2",
-                    H2(:class => "wt-title text-2xl sm:text-3xl", "Six-stage closed-world compiler"),
+                    H2(:class => "wt-title text-2xl sm:text-3xl", "Six-stage compilation pipeline"),
                     P(
                         :class => "wt-body text-[15px] m-0",
-                        "Every construct has one lowering path, every emitted instruction is stack-verified by construction, and every binary can pass through Binaryen wasm-opt. ",
+                        "WasmTarget.jl uses Julia's own compiler frontend, verifies static dispatch before generating code, validates every emitted instruction, and optimizes binaries with Binaryen wasm-opt. ",
                         A(
                             :href => docs_href("/architecture/"),
                             :class => "wt-link",
@@ -171,7 +171,7 @@ bytes = WasmTarget.compile(kinetic_energy, sig)""",
                     H2(:class => "wt-title text-2xl sm:text-3xl", "Engineering pillars"),
                     P(
                         :class => "wt-body text-[15px] m-0",
-                        "Built for predictable static compilation, clean host extensibility, and formal correctness from IR to emitted bytes.",
+                        "Built for predictable static compilation, clean host extensibility, and verified output from Julia source to WebAssembly bytes.",
                     ),
                 ),
                 Div(

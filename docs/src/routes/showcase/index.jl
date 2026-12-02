@@ -54,7 +54,7 @@ end"""
                 :class => "max-w-4xl space-y-14",
                 Div(
                     :class => "space-y-4 max-w-3xl",
-                    P(:class => "wt-eyebrow", "Live WasmGC · Zero Server Round-Trips"),
+                    P(:class => "wt-eyebrow", "Live WebAssembly · Runs in Your Browser"),
                     H1(:class => "wt-display text-4xl sm:text-5xl", "Live Showcase"),
                     P(
                         :class => "wt-lede",

@@ -9,7 +9,7 @@
     sections = [
         ("overview", "Interop Model"),
         ("host-modules", "Declaring Host Modules"),
-        ("overlays", "Overlay Extensibility"),
+        ("overlays", "Method Overlays"),
         ("js-strings", "wasm:js-string Builtins"),
         ("therapy-pattern", "Case Study: Therapy.jl"),
         ("wasmmakie-pattern", "Case Study: WasmMakie.jl"),
@@ -21,16 +21,16 @@
             :class => "max-w-3xl space-y-12",
             Div(
                 :class => "space-y-4",
-                P(:class => "wt-eyebrow", "Extensibility · Zero Compiler Forks"),
+                P(:class => "wt-eyebrow", "Host Interop · Plain Julia Extensions"),
                 H1(:class => "wt-display text-4xl sm:text-5xl", "Host Interop & Overlays"),
                 P(
                     :class => "wt-lede",
-                    "Extend WasmTarget.jl to any host capability (DOM, Canvas2D, WebAudio, WebGPU, or custom Node.js bindings) using typed ",
+                    "Connect compiled Julia code to any browser or Node.js API (DOM, Canvas2D, WebAudio, WebGPU, or custom JavaScript functions) using typed ",
                     c("ccall"),
                     " imports, ",
                     c("host_modules"),
                     ", ",
-                    c("Base.Experimental.@overlay WasmTarget.METHOD_TABLE"),
+                    c("WasmTarget.METHOD_TABLE"),
                     ", and standard ",
                     c("wasm:js-string"),
                     " builtins.",
@@ -44,7 +44,7 @@
                     H2(:id => "overview", :class => h2_cls, "Zero-Import Core, Explicit Host Capabilities"),
                 ),
                 p(
-                    "Pure numeric Julia code compiles to standalone WasmGC modules with zero imports. When a package needs browser or host services, WasmTarget.jl keeps the boundary explicit and type-checked across three composable primitives:",
+                    "Pure numeric Julia code compiles to standalone WasmGC modules with zero imports. When a package needs browser or host services, WasmTarget.jl keeps the boundary explicit and type-checked through three composable building blocks:",
                 ),
                 Div(
                     :class => "wt-table-wrap",
@@ -54,18 +54,18 @@
                         Tbody(
                             Tr(
                                 Td(c("host_modules")),
-                                Td("Whitelists foreign call module names (for example \"dom\" or \"canvas2d\") lowered directly to Wasm import entries."),
+                                Td("Allows specific foreign module names (such as "dom" or "canvas2d") to compile directly to WebAssembly import entries."),
                                 Td("Direct Wasm call"),
                             ),
                             Tr(
                                 Td(c("WasmTarget.METHOD_TABLE")),
-                                Td("Lets packages swap native Julia host stubs for WasmGC ccall bodies only during WasmTarget.compile."),
+                                Td("Lets packages swap native Julia fallback methods for WasmGC ccall bodies only during WasmTarget.compile."),
                                 Td("Zero runtime dispatch"),
                             ),
                             Tr(
                                 Td(c("to_js_string"), " / ", c("from_js_string")),
                                 Td("Converts between Julia UTF-8 String and JS WasmExternRef using standard wasm:js-string builtins."),
-                                Td("Zero linear-memory buffer"),
+                                Td("No linear-memory buffer"),
                             ),
                         ),
                     ),
@@ -82,9 +82,9 @@
                     "Any ",
                     c("@noinline"),
                     " function whose body executes ",
-                    c("ccall((:op, \"mod\"), Ret, (Args...), args...)"),
-                    " lowers directly to a typed WebAssembly import when ",
-                    c("\"mod\""),
+                    c("ccall((:op, "mod"), Ret, (Args...), args...)"),
+                    " compiles directly to a typed WebAssembly import when ",
+                    c(""mod""),
                     " is passed in ",
                     c("host_modules"),
                     ".",
@@ -93,7 +93,7 @@
                     :class => "grid grid-cols-1 lg:grid-cols-2 gap-4 items-stretch",
                     CodePanel(
                         "Julia Import Stub",
-                        "host_modules = [\"env_log\"]",
+                        "host_modules = ["env_log"]",
                         """using WasmTarget
 
 @noinline function log_value(tag::WasmTarget.WasmExternRef, x::Float64)::Nothing
@@ -132,18 +132,18 @@ instance.exports.report(1.5);""";
                 ),
             ),
 
-            # 03 Overlay Extensibility
+            # 03 Method Overlays
             Section(
                 :class => sec_cls,
                 Div(:class => "space-y-1",
                     H2(:id => "overlays", :class => h2_cls, "Method Overlays via WasmTarget.METHOD_TABLE"),
                 ),
                 p(
-                    "Packages rarely want host ",
+                    "Packages rarely want browser ",
                     c("ccall"),
-                    " stubs to run natively on Julia (where ",
-                    c("dlopen(\"canvas2d\")"),
-                    " does not exist). Instead, a package defines a safe native method for SSR, testing, or signal analysis, and registers a Wasm-only override in ",
+                    " stubs to run on native Julia (where a ",
+                    c("canvas2d"),
+                    " shared library does not exist). Instead, a package defines a safe native method for SSR, testing, or analysis, and registers a Wasm-only override in ",
                     c("WasmTarget.METHOD_TABLE"),
                     " via ",
                     c("Base.Experimental.@overlay"),
@@ -158,7 +158,7 @@ instance.exports.report(1.5);""";
     return Int64(0)
 end
 
-# Consulted exclusively by WasmInterpreter during WasmTarget.compile
+# Used only during WasmTarget.compile
 Base.Experimental.@overlay WasmTarget.METHOD_TABLE @noinline function draw_line(
     x1::Float64,
     y1::Float64,
@@ -178,13 +178,11 @@ end""";
                     lang = "julia",
                 ),
                 p(
-                    "Because ",
-                    c("WasmInterpreter"),
-                    " layers ",
+                    "Because WasmTarget.jl layers ",
                     c("WasmTarget.METHOD_TABLE"),
                     " on top of ",
                     c("Base"),
-                    " at compilation time, the overlay never mutates native Julia dispatch and requires zero compiler forks inside WasmTarget.jl.",
+                    " only during compilation, the overlay never changes native Julia behavior and works cleanly from any external package.",
                 ),
             ),
 
@@ -192,18 +190,18 @@ end""";
             Section(
                 :class => sec_cls,
                 Div(:class => "space-y-1",
-                    H2(:id => "js-strings", :class => h2_cls, "Zero-Copy String Crossing with wasm:js-string"),
+                    H2(:id => "js-strings", :class => h2_cls, "Passing Strings with wasm:js-string"),
                 ),
                 p(
                     "Inside WasmGC, Julia ",
                     c("String"),
-                    " values are backed by ",
+                    " values are stored as ",
                     c("WasmArray{WasmI8}"),
-                    " UTF-8 byte arrays. To cross strings to or from JavaScript without allocating a linear memory heap, WasmTarget.jl provides ",
+                    " UTF-8 byte arrays. To pass strings to or from JavaScript without a linear-memory heap, WasmTarget.jl provides ",
                     c("WasmTarget.to_js_string(::String)"),
                     " and ",
                     c("WasmTarget.from_js_string(::WasmExternRef)"),
-                    ", lowered directly to standard WebAssembly ",
+                    ", compiled directly to standard WebAssembly ",
                     c("wasm:js-string"),
                     " builtins (",
                     c("fromCharCodeArray"),
@@ -222,8 +220,8 @@ jl_input = WasmTarget.from_js_string(raw_js_str)""";
                     lang = "julia",
                 ),
                 p(
-                    "Instantiate modules that cross strings with ",
-                    c("{ builtins: [\"js-string\"] }"),
+                    "Instantiate modules that pass strings with ",
+                    c("{ builtins: ["js-string"] }"),
                     " in browsers and Node.js 26+.",
                 ),
             ),
@@ -238,12 +236,12 @@ jl_input = WasmTarget.from_js_string(raw_js_str)""";
                     "Therapy.jl v0.3 compiles every ",
                     c("@island"),
                     " component into a standalone WasmGC module importing a compact ",
-                    c("\"dom\""),
+                    c(""dom""),
                     " host module. DOM elements and ",
                     c("DocumentFragment"),
                     " slots are indexed once at hydration time by integer hydration key (",
                     c("hk::Int32"),
-                    "), avoiding per-update ",
+                    "), avoiding repeated ",
                     c("querySelector"),
                     " calls and raw ",
                     c("externref"),
@@ -282,13 +280,13 @@ _wasm_dom_set_text_str(Int32(hk), WasmTarget.to_js_string(new_val))""";
                 p(
                     "WasmMakie.jl v0.2 generates all 72 Canvas2D host operations from a single ",
                     c("CANVAS_OPS"),
-                    " declaration table. Every operation emits three synchronized artifacts: a native Julia no-op stub plus a ",
+                    " declaration table. Every operation generates a native Julia stub for testing alongside a ",
                     c("WasmTarget.METHOD_TABLE"),
-                    " overlay lowering to ",
-                    c("ccall((:op, \"canvas2d\"), ...)"),
-                    ", host metadata (",
+                    " overlay that calls ",
+                    c("ccall((:op, "canvas2d"), ...)"),
+                    ", host import metadata (",
                     c("import_specs()"),
-                    "), and the canonical JS import factory (",
+                    "), and JavaScript glue (",
                     c("js_glue()"),
                     ").",
                 ),
@@ -301,7 +299,7 @@ for op in CANVAS_OPS
         _WASM_HOST_SINK[] = Int64(0)
         return \$zero_val
     end
-    # 2. WasmGC overlay lowering directly to the "canvas2d" host module
+    # 2. WasmGC overlay calling the "canvas2d" host module
     @eval Base.Experimental.@overlay WasmTarget.METHOD_TABLE @noinline function \$fname(
         \$(argexprs...),
     )::\$(op.ret)

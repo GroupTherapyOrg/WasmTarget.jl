@@ -1,4 +1,4 @@
-# architecture/index.jl - Compilation pipeline, type lowering, and 12/12 Formal Charter verification.
+# architecture/index.jl - Compilation pipeline, type mapping, and verification overview.
 
 () -> begin
     sec_cls = "wt-divider pt-12 space-y-5"
@@ -8,10 +8,10 @@
 
     sections = [
         ("pipeline", "Compilation Pipeline"),
-        ("closed-world", "Closed-World Typestate"),
-        ("control-flow", "CFG Stackifier & EH"),
-        ("type-lowering", "WasmGC Type Lowering"),
-        ("verification", "12/12 Formal Charter"),
+        ("closed-world", "Closed-World Verification"),
+        ("control-flow", "Structured Control Flow"),
+        ("type-mapping", "Julia to WasmGC Types"),
+        ("verification", "Correctness Guarantees"),
         ("formal-models", "TLA+ & Differential Fuzzing"),
     ]
 
@@ -21,11 +21,11 @@
             :class => "max-w-3xl space-y-12",
             Div(
                 :class => "space-y-4",
-                P(:class => "wt-eyebrow", "Internals · Valid by Construction"),
+                P(:class => "wt-eyebrow", "Compiler Design · Verified End to End"),
                 H1(:class => "wt-display text-4xl sm:text-5xl", "Architecture & Verification"),
                 P(
                     :class => "wt-lede",
-                    "WasmTarget.jl pairs Julia's own compiler frontend with a clean-room WasmGC backend structured after dart2wasm, enforced by load-time construction checks and 50 TLA+ formal models.",
+                    "WasmTarget.jl pairs Julia's own compiler frontend with a pure-Julia WasmGC backend, backed by automated verification checks, 50 TLA+ formal specifications, and differential tests against native Julia.",
                 ),
             ),
 
@@ -36,67 +36,52 @@
                     H2(:id => "pipeline", :class => h2_cls, "End-to-End Compilation Pipeline"),
                 ),
                 p(
-                    "Rather than re-implementing parsing, macro expansion, or type inference, WasmTarget.jl consumes Julia 1.12 and 1.13 optimized typed IR directly. Every stage enforces its preconditions through Julia's type system.",
+                    "Rather than re-implementing parsing, macro expansion, or type inference, WasmTarget.jl reads optimized typed code directly from Julia 1.12 and 1.13. Every stage checks its inputs before handing off to the next.",
                 ),
                 PipelineDiagram(),
             ),
 
-            # 02 Closed-World Typestate
+            # 02 Closed-World Verification
             Section(
                 :class => sec_cls,
                 Div(:class => "space-y-1",
-                    H2(:id => "closed-world", :class => h2_cls, "Closed-World Inference & Typestate"),
+                    H2(:id => "closed-world", :class => h2_cls, "Closed-World Inference & Verification"),
                 ),
                 p(
-                    "Inference runs in exactly one place: the sole verifying inner constructor of ",
-                    c("ClosedWorld"),
-                    ". It drives ",
-                    c("WasmInterpreter"),
-                    " (an overlay interpreter reading ",
-                    c("WasmTarget.METHOD_TABLE"),
-                    " on top of ",
-                    c("Base"),
-                    " at a single pinned ",
+                    "Compilation starts by pinning a single ",
                     c("world"),
-                    " age), resolves bare ",
-                    c(":invoke"),
-                    " targets, queues reachable runtime ports, and immediately runs ",
+                    " age and running Julia type inference over your entry function with ",
+                    c("WasmTarget.METHOD_TABLE"),
+                    " layered on top of ",
+                    c("Base"),
+                    ". WasmTarget.jl collects every reachable function and immediately checks the whole call graph with ",
                     c("Core.Compiler.TrimVerifier"),
                     ".",
                 ),
                 p(
-                    "Because ",
+                    "Because code generation only accepts a verified ",
                     c("ClosedWorld"),
-                    " exposes no unverified constructor, no downstream lowering stage can ever receive an unverified program. Likewise, ",
-                    c("NirWorld"),
-                    " converts a verified ",
-                    c("ClosedWorld"),
-                    " into closed-sum ",
-                    c("NirStmt"),
-                    " and ",
-                    c("NirValue"),
-                    " nodes where module bindings are snapshotted once at ",
+                    " value, any dynamic dispatch or unsupported call fails early with an exact source location before a single WebAssembly byte is emitted. Module constants and bindings are also snapshotted at that same pinned ",
                     c("world"),
-                    ".",
+                    " age into a verified intermediate representation.",
                 ),
                 CodeBlock(
-                    """# Pipeline dataflow inside WasmTarget.compile
+                    """# Check trimmability without emitting bytes, or compile directly
 world_age = Base.get_world_counter()
-cw = check_subset(f, argtypes, at, world_age; standalone = true, host_modules)
-nir_world = NirWorld(cw) # Closed-sum NIR, bindings frozen at world_age
-wasm_bytes = compile_world(cw, at; optimize = true)""";
+cw = WasmTarget.check_subset(f, argtypes, at, world_age; host_modules)
+wasm_bytes = WasmTarget.compile(f, argtypes; world = world_age, optimize = true)""";
                     lang = "julia",
                 ),
             ),
 
-            # 03 CFG Stackifier & EH
+            # 03 Structured Control Flow & Exceptions
             Section(
                 :class => sec_cls,
                 Div(:class => "space-y-1",
-                    H2(:id => "control-flow", :class => h2_cls, "CFG Stackifier & Exception Handling"),
+                    H2(:id => "control-flow", :class => h2_cls, "Structured Control Flow & Exceptions"),
                 ),
                 p(
-                    "Julia's optimized SSA IR represents control flow as a flat list of basic blocks with arbitrary branches, phi nodes, and exception regions. WebAssembly requires structured control flow (",
+                    "Julia's typed intermediate representation expresses control flow as a flat list of basic blocks with arbitrary jumps, phi values, and exception regions. WebAssembly requires structured control flow (",
                     c("block"),
                     ", ",
                     c("loop"),
@@ -107,36 +92,24 @@ wasm_bytes = compile_world(cw, at; optimize = true)""";
                     ").",
                 ),
                 p(
-                    "WasmTarget.jl ports LLVM's WebAssembly CFG Stackifier directly over Julia's CFG and dominator tree, handling irreducible loops (",
-                    c("FixIrreducible.tla"),
-                    "), phi elimination (",
-                    c("PhiElimination.tla"),
-                    "), and structured ",
+                    "WasmTarget.jl transforms Julia's control-flow graph and dominator tree into nested WebAssembly blocks and loops, handling irreducible loops, phi-node copies, and ",
                     c("try"),
                     " / ",
                     c("catch"),
                     " / ",
                     c("finally"),
-                    " lowering onto Wasm ",
-                    c("try/catch"),
-                    " tags (",
-                    c("CFGStackifyEH.tla"),
-                    ").",
+                    " exception scopes cleanly.",
                 ),
             ),
 
-            # 04 WasmGC Type Lowering
+            # 04 Julia to WasmGC Types
             Section(
                 :class => sec_cls,
                 Div(:class => "space-y-1",
-                    H2(:id => "type-lowering", :class => h2_cls, "Julia to WasmGC Representation"),
+                    H2(:id => "type-mapping", :class => h2_cls, "Julia to WasmGC Type Mapping"),
                 ),
                 p(
-                    "Two canonical translators (",
-                    c("translate_type"),
-                    " and ",
-                    c("translate_storage_type"),
-                    ") map every Julia type into the WasmGC type section. Heap objects use native browser and Node.js garbage collection with zero linear-memory allocator overhead.",
+                    "Every concrete Julia type maps directly into the WebAssembly GC type section. Heap objects are managed by the browser or Node.js garbage collector with no linear-memory allocator overhead.",
                 ),
                 Div(
                     :class => "wt-table-wrap",
@@ -147,27 +120,27 @@ wasm_bytes = compile_world(cw, at; optimize = true)""";
                             Tr(
                                 Td(c("Int32"), " / ", c("Int64")),
                                 Td(c("i32"), " / ", c("i64")),
-                                Td("Unboxed scalar primitives; Int8/Int16/UInt* pack in struct and array storage."),
+                                Td("Unboxed scalar integers; smaller integer types pack cleanly in struct and array fields."),
                             ),
                             Tr(
                                 Td(c("Float32"), " / ", c("Float64")),
                                 Td(c("f32"), " / ", c("f64")),
-                                Td("IEEE-754 scalars; Float16 lowers via soft-promoted half precision."),
+                                Td("IEEE-754 scalars; Float16 converts through standard half-precision arithmetic."),
                             ),
                             Tr(
                                 Td(c("struct"), " / ", c("mutable struct")),
                                 Td(c("struct"), " (WasmGC)"),
-                                Td("Immutable or mutable typed fields with class-ID headers for subtype dispatch."),
+                                Td("Immutable or mutable typed fields with runtime type IDs for subtype dispatch."),
                             ),
                             Tr(
                                 Td(c("Tuple"), " / ", c("NamedTuple")),
                                 Td(c("Record"), " struct"),
-                                Td("Fixed-arity typed records with compile-time layout and splat lowering."),
+                                Td("Fixed-arity typed records with compile-time field layout."),
                             ),
                             Tr(
                                 Td(c("Vector{T}"), " / ", c("Memory{T}")),
                                 Td(c("struct"), " + ", c("WasmArray{T}")),
-                                Td("Mutable GC-managed backing array plus length and optional isSet tracking."),
+                                Td("Mutable GC-managed backing array with length and optional unassigned-element tracking."),
                             ),
                             Tr(
                                 Td(c("String")),
@@ -181,45 +154,53 @@ wasm_bytes = compile_world(cw, at; optimize = true)""";
                             ),
                             Tr(
                                 Td(c("Union{A, B}"), " / Closures"),
-                                Td(c("ClassId"), " + ", c("DispatchTable")),
-                                Td("Small unions narrow via class-ID checks; closures lower to typed env structs."),
+                                Td("Type ID + dispatch table"),
+                                Td("Small unions branch on runtime type IDs; closures compile to typed capture structs."),
                             ),
                         ),
                     ),
                 ),
             ),
 
-            # 05 12/12 Formal Charter
+            # 05 Correctness Guarantees
             Section(
                 :class => sec_cls,
                 Div(:class => "space-y-1",
-                    H2(:id => "verification", :class => h2_cls, "12/12 Formal Charter Verification"),
+                    H2(:id => "verification", :class => h2_cls, "Correctness Guarantees"),
                 ),
                 p(
-                    "WasmTarget.jl enforces its architecture by construction at package load time through 12 closed Charter clauses (",
-                    c("C0"),
-                    " through ",
-                    c("C11"),
-                    "). Violations reject the package load itself rather than waiting for downstream tests.",
+                    "WasmTarget.jl relies on automated verification checks throughout the compiler and CI pipeline so bugs are caught before they reach users.",
                 ),
                 Div(
                     :class => "wt-table-wrap",
                     Table(
                         :class => "wt-table",
-                        Thead(Tr(Th("Clause"), Th("Guarantee"), Th("Enforcement Mechanism"))),
+                        Thead(Tr(Th("Guarantee"), Th("How It Is Checked"))),
                         Tbody(
-                            Tr(Td(c("C0")), Td("Charter holds by construction"), Td("Every lock carries a planted negative test run in every gate.")),
-                            Tr(Td(c("C1")), Td("One path per fact"), Td("Single inference entry, ClassIdNumbering, NirBinding, and RUNTIME_PORTS.")),
-                            Tr(Td(c("C2")), Td("Ported, never invented"), Td("Every definition carries a resolved @parity or @quarantine pin anchor.")),
-                            Tr(Td(c("C3")), Td("Julia is ground truth"), Td("Differential oracle compares native Julia directly against WasmGC.")),
-                            Tr(Td(c("C4")), Td("Strict internal typing"), Td("Typed signatures, fields, return annotations, and checked stack emissions.")),
-                            Tr(Td(c("C5")), Td("Wrong choices cannot land"), Td("Closed @closed sums matched @exhaustive and sealed cyclic owners.")),
-                            Tr(Td(c("C6")), Td("Correct or loud, located"), Td("ClosedWorld and NirWorld typestates; located OutsideSubset errors.")),
-                            Tr(Td(c("C7")), Td("Valid by construction"), Td("WasmBuilder validates every instruction into sealed ModuleBytes.")),
-                            Tr(Td(c("C8")), Td("Formal methods throughout"), Td("Bidirectional TLA+ anchors verified at package load against dev/formal.")),
-                            Tr(Td(c("C9")), Td("Zero bloat or staleness"), Td("No dead files, fossil comments, or duplicate derived state.")),
-                            Tr(Td(c("C10")), Td("Monotone landing gate"), Td("Differential corpus and ladder prevent passing cases from regressing.")),
-                            Tr(Td(c("C11")), Td("100% port completeness"), Td("Total coverage of pinned dart2wasm and wasm_builder definitions.")),
+                            Tr(
+                                Td("Julia is ground truth"),
+                                Td("Differential tests run native Julia and compiled WasmGC side by side and assert identical results."),
+                            ),
+                            Tr(
+                                Td("Type-checked before code generation"),
+                                Td("Core.Compiler.TrimVerifier rejects dynamic dispatch with located OutsideSubset errors."),
+                            ),
+                            Tr(
+                                Td("Valid WebAssembly instructions"),
+                                Td("The pure-Julia binary encoder validates operand types and control stacks as every instruction is written."),
+                            ),
+                            Tr(
+                                Td("Single pinned world age"),
+                                Td("Inference, method overlays, and constant lookups all read the same pinned world age."),
+                            ),
+                            Tr(
+                                Td("Formal TLA+ specifications"),
+                                Td("Core compiler algorithms are specified in TLA+ and exhaustively model-checked with TLC."),
+                            ),
+                            Tr(
+                                Td("Zero regressions across Julia versions"),
+                                Td("Full test, fuzz, and QA matrices run on both Julia 1.12 and Julia 1.13 in CI."),
+                            ),
                         ),
                     ),
                 ),
@@ -229,20 +210,12 @@ wasm_bytes = compile_world(cw, at; optimize = true)""";
             Section(
                 :class => sec_cls,
                 Div(:class => "space-y-1",
-                    H2(:id => "formal-models", :class => h2_cls, "TLA+ Models, Supposition.jl Fuzzing & Aqua.jl"),
+                    H2(:id => "formal-models", :class => h2_cls, "TLA+ Specifications, Fuzzing & Package QA"),
                 ),
                 p(
-                    "Algorithmic subsystems carry TLA+ specifications under ",
+                    "Core compiler passes carry formal TLA+ specifications under ",
                     c("dev/formal/"),
-                    " (50 base models, 56 ",
-                    c("MC*.tla"),
-                    " instances, and 176 ",
-                    c("*Broken.cfg"),
-                    " negative specs that TLC must reject). At package load, ",
-                    c("check_formal_anchors"),
-                    " and ",
-                    c("check_formal_implements"),
-                    " verify that every source definition and TLA+ model reference resolve bidirectionally.",
+                    " (50 models verified with TLC, including negative counterexample checks that TLC must reject). Alongside formal model checking, differential fuzzing tests randomized Julia programs against native execution.",
                 ),
                 Div(
                     :class => "wt-table-wrap",
@@ -252,17 +225,17 @@ wasm_bytes = compile_world(cw, at; optimize = true)""";
                         Tbody(
                             Tr(
                                 Td("Formal Specs"),
-                                Td("CFGStackify, CFGStackifyEH, PhiElimination, ClassIdNumbering, SubtypeRelation, RecordLayout, NirHandoff (50 models)"),
+                                Td("Control-flow structuring, exception handling, phi elimination, subtype dispatch, and record layout (50 models)"),
                                 Td(c("TLC"), " + ", c("dev/formal/run_tlc.sh")),
                             ),
                             Tr(
-                                Td("Property Fuzzing"),
-                                Td("5 bit-exact differential suites (numerics, controlflow, structs, vectors, strings) compiled with optimize=false and optimize=true"),
+                                Td("Differential Fuzzing"),
+                                Td("5 bit-exact property suites (numerics, control flow, structs, vectors, strings) tested with optimize=false and optimize=true"),
                                 Td(c("Supposition.jl"), " + Node 26+"),
                             ),
                             Tr(
                                 Td("Package QA"),
-                                Td("Ambiguities, unbound args, undefined exports, compat, piracies, persistent tasks, single dependency check"),
+                                Td("Method ambiguities, unbound type args, undefined exports, compat bounds, piracies, and single-dependency check"),
                                 Td(c("Aqua.jl")),
                             ),
                         ),

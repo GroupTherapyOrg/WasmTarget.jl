@@ -3,39 +3,39 @@
 const _PIPELINE_STAGES = [
     (
         num = "01",
-        name = "Typed IR",
+        name = "Julia Type Inference",
         sub = "Julia 1.12 / 1.13",
-        detail = "Parsing, macros, SSA optimization, and specialization run natively inside Julia.",
+        detail = "Julia parses, expands macros, optimizes, and specializes your entry function natively.",
     ),
     (
         num = "02",
-        name = "WasmInterpreter",
-        sub = "Closed World + Overlays",
-        detail = "Walks reachable MethodInstances over WasmTarget.METHOD_TABLE at a pinned world age.",
+        name = "Closed-World Discovery",
+        sub = "WasmTarget.METHOD_TABLE",
+        detail = "Collects every reachable function and applies Wasm-only method overlays at a fixed world age.",
     ),
     (
         num = "03",
-        name = "TrimVerifier",
-        sub = "ClosedWorld Typestate",
-        detail = "Verifies static dispatch and rejects dynamic paths with located OutsideSubset errors.",
+        name = "Static Verification",
+        sub = "TrimVerifier",
+        detail = "Checks that every call resolves statically and reports dynamic dispatch with source locations.",
     ),
     (
         num = "04",
-        name = "NIR & Stackifier",
-        sub = "Structured CFG",
-        detail = "Lowers Julia basic blocks to Wasm block, loop, br, and try/catch constructs.",
+        name = "Structured Control Flow",
+        sub = "block / loop / try",
+        detail = "Converts Julia basic blocks, loops, and try/catch regions into structured WebAssembly control flow.",
     ),
     (
         num = "05",
-        name = "WasmBuilder",
-        sub = "Valid by Construction",
-        detail = "Checks operand and control stacks at every emission into immutable ModuleBytes.",
+        name = "Checked Binary Encoder",
+        sub = "Pure-Julia Encoder",
+        detail = "Validates operand types and control stacks as each WebAssembly instruction is written to bytes.",
     ),
     (
         num = "06",
         name = "Binaryen wasm-opt",
         sub = "Browser / Node WasmGC",
-        detail = "Runs Binaryen_jll optimization passes to emit compact standalone .wasm modules.",
+        detail = "Runs Binaryen optimization passes to produce a compact, standalone .wasm module.",
     ),
 ]
 
@@ -46,11 +46,10 @@ function PipelineDiagram(; compact::Bool = false)
             :class =>
                 "flex flex-wrap items-center justify-between gap-2 px-5 py-3.5 border-b border-[var(--hairline)] bg-[var(--surface-2)]/60",
             Span(
-                :class =>
-                    "font-mono text-xs font-medium text-[var(--text)]",
+                :class => "font-mono text-xs font-medium text-[var(--text)]",
                 "Compilation Pipeline",
             ),
-            Span(:class => "font-mono text-xs wt-muted", "Julia Typed IR -> WasmGC .wasm"),
+            Span(:class => "font-mono text-xs wt-muted", "Julia Function -> WasmGC .wasm"),
         ),
         Div(
             :class =>

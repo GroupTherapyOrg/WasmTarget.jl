@@ -25,7 +25,7 @@
                 H1(:class => "wt-display text-4xl sm:text-5xl", "Getting Started"),
                 P(
                     :class => "wt-lede",
-                    "Compile statically typed, trim-verified Julia functions to standalone WasmGC binaries for modern browsers and Node.js 26+.",
+                    "Compile statically typed Julia functions to standalone WebAssembly GC binaries for modern browsers and Node.js 26+.",
                 ),
             ),
 
@@ -38,7 +38,7 @@
                 p(
                     "WasmTarget.jl requires ",
                     Strong(:class => "text-[var(--text)]", "Julia 1.12 or 1.13"),
-                    ". Its sole package dependency is ",
+                    ". Its only package dependency is ",
                     c("Binaryen_jll"),
                     ", installed automatically for ",
                     c("wasm-opt"),
@@ -50,11 +50,11 @@ Pkg.add("WasmTarget")""";
                     lang = "julia",
                 ),
                 p(
-                    "To execute compiled WasmGC modules outside the browser, use ",
+                    "To run compiled WasmGC modules outside the browser, use ",
                     Strong(:class => "text-[var(--text)]", "Node.js 26+"),
                     " (required for WasmGC and ",
                     c("try/catch"),
-                    " exception handling with reference results) or any modern Chromium, Firefox, or Safari release.",
+                    " exception handling) or any modern Chromium, Firefox, or Safari release.",
                 ),
             ),
 
@@ -67,7 +67,7 @@ Pkg.add("WasmTarget")""";
                 p(
                     "Call ",
                     c("WasmTarget.compile(f, argtypes)"),
-                    " with any Julia callable and a tuple of concrete entry argument types. Pure numeric functions compile to standalone ",
+                    " with any Julia function and a tuple of concrete argument types. Pure numeric functions compile to standalone ",
                     c(".wasm"),
                     " binaries with zero host imports.",
                 ),
@@ -80,7 +80,7 @@ wasm_bytes = WasmTarget.compile(add, (Int32, Int32))
 write("add.wasm", wasm_bytes)""";
                     lang = "julia",
                 ),
-                p("Instantiate and call the exported function directly from JavaScript:"),
+                p("Load and call the exported function directly from JavaScript:"),
                 CodeBlock(
                     """import fs from "node:fs";
 
@@ -100,11 +100,11 @@ console.log(instance.exports.add(5, 3)); // 8""";
                 p(
                     "The entry function ",
                     c("f"),
-                    " is exported under its method name. To export additional functions from the same WasmGC module (sharing the same type section and globals), mark reachable methods with ",
+                    " is exported under its method name. To export extra functions from the same WasmGC module (sharing the same types and globals), mark reachable methods with ",
                     c("Base.@ccallable"),
-                    ", matching ",
+                    ", just like ",
                     c("juliac"),
-                    ". Duplicate export names raise a ",
+                    ". Duplicate export names throw a ",
                     c("ProgramError"),
                     " at compile time.",
                 ),
@@ -140,15 +140,15 @@ bytes = WasmTarget.compile(entry, (Int64,))""";
                     H2(:id => "trimmable-julia", :class => h2_cls, "Writing Trimmable Julia"),
                 ),
                 p(
-                    "WasmTarget.jl verifies every program with ",
+                    "WasmTarget.jl checks every program with ",
                     c("Core.Compiler.TrimVerifier"),
                     ". Because ",
                     c("WasmTarget.compile"),
-                    " specializes on the entry argument types you provide, regular Julia code needs very few type annotations. In practice, trimmability comes down to avoiding abstract struct fields, non-",
+                    " specializes on the entry argument types you provide, regular Julia code needs very few type annotations. In practice, trimmable code avoids abstract struct fields, non-",
                     c("const"),
                     " globals, and ",
                     c("Any"),
-                    "-widened containers.",
+                    "-typed containers.",
                 ),
                 Div(
                     :class => "grid grid-cols-1 lg:grid-cols-2 gap-4 items-stretch",
@@ -201,9 +201,9 @@ end""";
                     c("WasmTarget.compile"),
                     " throws ",
                     c("RejectionError"),
-                    " containing ",
+                    " with an ",
                     c("OutsideSubset"),
-                    " with Julia's exact verifier message and innermost-first inline stack frames.",
+                    " diagnostic showing Julia's verifier message and the exact call stack.",
                 ),
                 Div(
                     :class => "wt-table-wrap",
@@ -214,17 +214,17 @@ end""";
                             Tr(
                                 Td(A(:href => "https://github.com/aviatesk/JET.jl", :target => "_blank", :class => "wt-link", "JET.jl")),
                                 Td(c("@report_call")),
-                                Td("Detects type instabilities and unresolved dynamic dispatches before compilation."),
+                                Td("Finds type instabilities and dynamic dispatches before compilation."),
                             ),
                             Tr(
                                 Td(A(:href => "https://github.com/JuliaLang/AllocCheck.jl", :target => "_blank", :class => "wt-link", "AllocCheck.jl")),
                                 Td(c("@check_allocs")),
-                                Td("Pinpoints unexpected heap allocations and runtime call sites in hot numeric loops."),
+                                Td("Pinpoints unexpected heap allocations and runtime calls in hot numeric loops."),
                             ),
                             Tr(
                                 Td(A(:href => "https://github.com/MilesCranmer/DispatchDoctor.jl", :target => "_blank", :class => "wt-link", "DispatchDoctor.jl")),
                                 Td(c("@stable")),
-                                Td("Enforces type stability across functions during unit tests so regressions fail immediately."),
+                                Td("Enforces type stability across functions in unit tests so regressions fail fast."),
                             ),
                         ),
                     ),
@@ -256,17 +256,17 @@ end""";
                             Tr(
                                 Td(c("optimize")),
                                 Td(c("true")),
-                                Td("Runs Binaryen_jll wasm-opt passes over emitted ModuleBytes. Set optimize = false for unoptimized builder output."),
+                                Td("Runs Binaryen_jll wasm-opt passes on the generated binary. Set optimize = false to skip optimization for faster local builds."),
                             ),
                             Tr(
                                 Td(c("world")),
                                 Td(c("Base.get_world_counter()")),
-                                Td("Pins the single world age used across inference, TrimVerifier, and NirBinding lookups."),
+                                Td("Pins one world age across type inference, TrimVerifier, and global constant lookups."),
                             ),
                             Tr(
                                 Td(c("host_modules")),
                                 Td(c("String[]")),
-                                Td("Declares caller-supplied JS host import modules (such as \"dom\" or \"canvas2d\") accepted by typed ccall stubs."),
+                                Td("Lists JavaScript host modules (such as "dom" or "canvas2d") that typed ccall stubs are allowed to import."),
                             ),
                         ),
                     ),
@@ -283,7 +283,7 @@ end""";
                     """# Core unit test suite
 julia --project=. -e 'using Pkg; Pkg.test()'
 
-# Native-vs-Wasm differential corpus (requires Node.js 26+)
+# Native-vs-Wasm differential test suite (requires Node.js 26+)
 julia --project=. test/smoke.jl
 
 # Aqua.jl package QA and Supposition.jl differential fuzzing
