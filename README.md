@@ -7,6 +7,8 @@
 Compile statically typed, trim-verified Julia functions directly to standalone WebAssembly (WasmGC) for browsers and Node.js. Pure Julia, no LLVM backend, and no custom GC runtime.
 
 [![CI](https://github.com/GroupTherapyOrg/WasmTarget.jl/actions/workflows/ci.yml/badge.svg)](https://github.com/GroupTherapyOrg/WasmTarget.jl/actions/workflows/ci.yml)
+[![Aqua QA](https://juliatesting.github.io/Aqua.jl/dev/assets/badge.svg)](https://github.com/JuliaTesting/Aqua.jl)
+[![Fuzzy Tests](https://raw.githubusercontent.com/Seelengrab/Supposition.jl/main/badge.svg)](https://github.com/Seelengrab/Supposition.jl)
 [![Docs](https://img.shields.io/badge/docs-stable-blue.svg)](https://grouptherapyorg.github.io/WasmTarget.jl/)
 [![License: Apache 2.0](https://img.shields.io/badge/License-Apache_2.0-blue.svg)](LICENSE.md)
 
@@ -161,14 +163,6 @@ Before compiling a larger function, standard Julia static-analysis tools help pi
 
 ## How It Works
 
-```text
-Julia source
-  -> Julia compiler (parse, lower, type inference, TrimVerifier)
-       -> Structured WebAssembly CFG (LLVM stackifier over Julia's CFG)
-            -> WasmGC codegen and validating builder (dart2wasm architecture)
-                 -> Binary serializer + optional wasm-opt -> .wasm
-```
-
 1. **Julia's own frontend and inference:** WasmTarget.jl lets Julia handle parsing, macros, type inference, inlining, and trim verification, applying method overlays only where Base calls into uncompilable C or SIMD runtime internals.
 2. **Structured control flow:** Julia's flat basic-block IR is structured into WebAssembly `block`, `loop`, and `try_table` constructs using a port of LLVM's WebAssembly CFG stackifier over Julia's own CFG and dominator tree.
 3. **WasmGC lowering and validation:** Structs, tuples, arrays, UTF-8 strings, closures, small unions, dispatch tables, and `try`/`catch`/`finally` exceptions lower directly to WasmGC types and instructions. The builder validates operand and control stacks as every instruction is emitted, and `Binaryen_jll` runs `wasm-opt` when `optimize = true`.
@@ -189,6 +183,9 @@ julia --project=. -e 'using Pkg; Pkg.test()'
 
 # Native-vs-Wasm differential corpus (requires Node.js 26+)
 julia --project=. test/smoke.jl
+
+# Aqua.jl package QA and Supposition.jl differential fuzzing
+julia --project=test/fuzz test/fuzz/run.jl smoke
 ```
 
 ## License
