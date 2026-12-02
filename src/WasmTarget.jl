@@ -16,6 +16,7 @@ using Base.Experimental: @consistent_overlay, @overlay
 import Base: @nospecializeinfer
 
 include("julia/parity.jl")
+include("julia/formal_implements.jl")
 include("julia/construction.jl")
 include("julia/reject.jl")
 include("julia/show.jl")
