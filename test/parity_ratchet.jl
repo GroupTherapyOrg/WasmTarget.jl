@@ -123,8 +123,7 @@ end
 # L130's rule over a file list and the files' texts: the files outside src/ that nothing consumes
 function unconsumed_files(files::AbstractVector{<:AbstractString}, texts::AbstractDict)::Vector{String}
     convention = Set(["Project.toml", "LICENSE.md", "CHANGELOG.md", "AGENTS.md",
-        ".gitignore", ".gitattributes", "release-please-config.json",
-        ".release-please-manifest.json", "docs/Project.toml", "docs/input.css"])
+        ".gitignore", ".gitattributes", "docs/Project.toml", "docs/input.css"])
     # directories a loader walks, each with the files that loader consumes: run_tlc.sh (the
     # models and their instances), the docs site's file routing, Pkg's [extensions], GitHub Actions,
     # test/src_tests.jl (every test of ported code) and test/corpus_loader.jl (every unit a landing added,
@@ -654,6 +653,17 @@ function typed_returns_negatives_missed(wt::Module, refuses::Function, passes::F
             write(plain_f, "plain_fn(x::Int) = x\n")
             local nomark = RE[Base.invokelatest(QE, good, "why", "Base.identity", [:plain_fn], Symbol(plain_f), 1, 1, "plain", "unpinned", UInt(0):UInt(0), Int32(0), Method[])]
             refuses(() -> check(good, nomark)) || push!(out, "negative missed: a recorded line holding no @parity or @quarantine passes check_typed_returns")
+
+            local any_qf = joinpath(dir, "any_q.jl")
+            write(any_qf, "@quarantine pin\"julia/base/expr.jl:277 inline\" \"why\" Base.identity q_any(x::Int)::Any = identity(x)\n")
+            local q_any_reg = RE[Base.invokelatest(QE, good, "why", "Base.identity", [:q_any], Symbol(any_qf), 1, 1, "q_any", "julia/base/expr.jl:277 inline", UInt(0):UInt(0), Int32(0), Method[])]
+            refuses(() -> check(good, q_any_reg, ())) || push!(out, "negative missed: an unlisted ::Any @quarantine method passes check_typed_returns")
+            local any_pf = joinpath(dir, "any_p.jl")
+            write(any_pf, "@parity \"dart2wasm/lib/translator.dart:10 Translator.translateType\" translate_any(t::Int)::Any = t\n")
+            local PE = getfield(wt, :ParityEntry)
+            local p_any_reg = RE[Base.invokelatest(PE, good, "dart2wasm/lib/translator.dart:10 Translator.translateType", true, false, [:translate_any], Symbol(any_pf), 1, 1, UInt(0):UInt(0), Int32(0), Method[])]
+            refuses(() -> check(good, p_any_reg, (("any_p.jl", "translate_any", "t", "disallowed", "dart2wasm/lib/translator.dart:10 Translator.translateType"),))) ||
+                push!(out, "negative missed: a ::Any @parity method passes check_typed_returns")
         end
     finally
         Base.invokelatest(resize!, reg, n0)
@@ -670,6 +680,8 @@ function heterogeneous_seams_negatives_missed(wt::Module)::Vector{String}
         struct RawAny; val::Any; end
         struct VecAny; vals::Union{Nothing,Vector{Any}}; end
         struct ParamAny{T}; head::T; raw::Any; end
+        struct BareVec; x::Vector; end
+        struct BareDict; x::Dict; end
         struct Outside; x::Any; end
     """, "/plant/src/julia/seams.jl")
     local pin = "julia/src/julia.h:626 jl_datatype_t"
@@ -683,6 +695,8 @@ function heterogeneous_seams_negatives_missed(wt::Module)::Vector{String}
     !isempty(Base.invokelatest(faults, Type[m.Clean, m.RawAny], ())) || push!(out, "negative missed: unregistered Any field passes")
     !isempty(Base.invokelatest(faults, Type[m.VecAny], ())) || push!(out, "negative missed: unregistered Vector{Any} field passes")
     !isempty(Base.invokelatest(faults, Type[m.ParamAny], ())) || push!(out, "negative missed: unregistered parametric Any field passes")
+    !isempty(Base.invokelatest(faults, Type[m.BareVec], ())) || push!(out, "negative missed: unregistered bare Vector field passes")
+    !isempty(Base.invokelatest(faults, Type[m.BareDict], ())) || push!(out, "negative missed: unregistered bare Dict field passes")
     !isempty(Base.invokelatest(faults, Type[m.Clean], ((m.Clean, :x, "stale", pin),))) || push!(out, "negative missed: stale row naming a non-Any field passes")
     !isempty(Base.invokelatest(faults, Type[m.Clean], ((m.Clean, :gone, "stale", pin),))) || push!(out, "negative missed: stale row naming a missing field passes")
     !isempty(Base.invokelatest(faults, Type[m.Clean], ((m.Outside, :x, "outside", pin),))) || push!(out, "negative missed: row naming a struct outside src/julia passes")
@@ -722,6 +736,12 @@ function one_location_reader_negatives_missed(wt::Module)::Vector{String}
     !isempty(Base.invokelatest(faults, gf, tbl(gf.only_reader))) || push!(out, "negative missed: getfield :debuginfo on non-Module passes")
     local cl = plant(one * "bad_c(x) = x.codelocs\nbad_l(x) = x.linetable\n")
     length(Base.invokelatest(faults, cl, tbl(cl.only_reader))) == 2 || push!(out, "negative missed: .codelocs or .linetable read passes")
+    local esc_gen = plant(one * "@generated bad_gen(x) = :(x)\n")
+    !isempty(Base.invokelatest(faults, esc_gen, tbl(esc_gen.only_reader))) || push!(out, "negative missed: @generated escape passes one_location_reader_faults")
+    local esc_eval = plant(one * "bad_eval(ex) = Core.eval(Main, ex)\n")
+    !isempty(Base.invokelatest(faults, esc_eval, tbl(esc_eval.only_reader))) || push!(out, "negative missed: eval escape passes one_location_reader_faults")
+    local esc_dyn = plant(one * "bad_dyn(n::Symbol) = getfield(Core, n)\n")
+    !isempty(Base.invokelatest(faults, esc_dyn, tbl(esc_dyn.only_reader))) || push!(out, "negative missed: dynamic getfield(Module, var) escape passes one_location_reader_faults")
     local stale = plant("not_reader(x::Int) = x\n")
     !isempty(Base.invokelatest(faults, stale, tbl(stale.not_reader))) || push!(out, "negative missed: stale row naming a non-reader passes")
     return out
@@ -1755,6 +1775,12 @@ function sum_negatives_missed(wt::Module, definition::Symbol, refuses::Function,
             push!(out, "negative missed: Any where the pinned dart parameter is Type? passes")
         refuses(() -> check(plant("@parity \"dart2wasm/lib/translator.dart:3 Translator.cast\" cast(value::Any, n) = value\n", f))) ||
             push!(out, "negative missed: Any on a parameter the pinned dart declaration does not name passes")
+        refuses(() -> check(plant("@parity \"dart2wasm/lib/translator.dart:10 Translator.translateType\" translate_type(t::Int; flag = false)::Int = t\n", f))) ||
+            push!(out, "negative missed: an untyped keyword parameter on @parity passes")
+        refuses(() -> check(plant("@parity \"dart2wasm/lib/translator.dart:10 Translator.translateType\" translate_type(t::Int; kw...)::Int = t\n", f))) ||
+            push!(out, "negative missed: an untyped keyword vararg on @parity passes")
+        passes(() -> check(plant("@parity \"dart2wasm/lib/translator.dart:10 Translator.translateType\" translate_type(t::Int; flag::Bool = false)::Int = t\n", f))) ||
+            push!(out, "negative missed: a typed keyword parameter on @parity fails")
         rm(sdk; recursive = true)
     else
         local check = getfield(wt, :check_typed_fields)
@@ -1766,6 +1792,8 @@ function sum_negatives_missed(wt::Module, definition::Symbol, refuses::Function,
         passes(() -> check(struct_("    maybe_count::Union{Nothing,Int}\n    count::Int"), sdk)) || push!(out, "negative missed: typed fields, the nullable one dart's T?, fail")
         refuses(() -> check(struct_("    count::Any"), sdk)) || push!(out, "negative missed: a field holding Any passes")
         refuses(() -> check(struct_("    count::Vector{Any}"), sdk)) || push!(out, "negative missed: a field holding Any as a parameter passes")
+        refuses(() -> check(struct_("    count::Vector"), sdk)) || push!(out, "negative missed: a field holding bare Vector passes")
+        refuses(() -> check(struct_("    count::Dict"), sdk)) || push!(out, "negative missed: a field holding bare Dict passes")
         refuses(() -> check(struct_("    count::Union{Nothing,Int}"), sdk)) || push!(out, "negative missed: a field holding nothing that dart declares non-nullable passes")
         refuses(() -> check(struct_("    other::Union{Nothing,Int}"), sdk)) || push!(out, "negative missed: a nullable field dart does not declare passes")
         # the class's own entry alone: an outer constructor anchored at another dart line names the type too
@@ -2067,7 +2095,7 @@ function precedent_construction_negatives_missed(wt::Module, refuses::Function, 
     local RE = getfield(wt, :RegistryEntry)
     local QE = getfield(wt, :QuarantineEntry)
     local p = Module(:PrecedentPlant)
-    Base.include_string(p, "struct KindA end\nstruct KindB end\n@enum Color red green\nstruct Thing end\ncheck(::Val{:Thing}) = 0\ncheck(::Val{:closed}) = 0\n", "/plant/src/julia/precedent.jl")
+    Base.include_string(p, "struct KindA end\nstruct KindB end\n@enum Color red green\nstruct Thing end\ncheck(::Val{:Thing}) = 0\ncheck(::Val{:closed}) = 0\ncheck(::Val{:BogusUndefined}) = 0\n", "/plant/src/julia/precedent.jl")
     local q(names, pin, necessity; ms = Method[]) =
         Base.invokelatest(QE, p, necessity, "Core.Union", names, :plant, 1, 1, "plant", pin, UInt(0):UInt(0), Int32(0), ms)
     local none = Method[]
@@ -2079,12 +2107,15 @@ function precedent_construction_negatives_missed(wt::Module, refuses::Function, 
     passes(() -> check(p, RE[q([:Color], "julia/base/Enums.jl:144 enum", "x"), q([:Sum], "", "precedent(rust: enum)")], sums, none)) || push!(out, "negative missed: a pinned @enum and a sum naming a precedent fail")
     local checks = collect(methods(Base.invokelatest(getglobal, p, :check)))
     local thing = only(m for m in checks if Base.unwrap_unionall(m.sig).parameters[end] === Val{:Thing})
-    local closed_m = only(m for m in checks if m !== thing)
+    local closed_m = only(m for m in checks if Base.unwrap_unionall(m.sig).parameters[end] === Val{:closed})
+    local bogus_m = only(m for m in checks if Base.unwrap_unionall(m.sig).parameters[end] === Val{:BogusUndefined})
     local color = q([:Color], "julia/base/Enums.jl:144 enum", "x")
     refuses(() -> check(p, RE[color], Tuple{Module,Symbol}[], [thing])) || push!(out, "negative missed: an unmarked construction_check method passes")
     refuses(() -> check(p, RE[color, q([:check], "unpinned", "x"; ms = [thing])], Tuple{Module,Symbol}[], [thing])) || push!(out, "negative missed: a construction_check naming no precedent passes")
     passes(() -> check(p, RE[color, q([:check], "pkg/x.dart:1 y", "x"; ms = [thing, closed_m]), q([:Thing], "", "precedent(rust: newtype)")], Tuple{Module,Symbol}[], [thing, closed_m])) ||
         push!(out, "negative missed: a construction_check and its definition each naming a precedent fail")
+    refuses(() -> check(p, RE[color, q([:check], "pkg/x.dart:1 y", "x"; ms = [bogus_m])], Tuple{Module,Symbol}[], [bogus_m])) ||
+        push!(out, "negative missed: a construction_check(::Val{name}) naming no binding passes")
     # at the line: @quarantine refuses a closed sum or @enum under src/julia without a precedent
     local pm = Module(:PrecedentLinePlant)
     Core.eval(pm, :(using WasmTarget: @quarantine, @closed; struct KindA end; struct KindB end))
@@ -2232,6 +2263,21 @@ function one_inference_negatives_missed(wt::Module, refuses::Function, passes::F
         push!(out, "negative missed: a row naming a caller that does not call it passes")
     passes(() -> check(quiet, (Base.return_types => (),))) ||
         push!(out, "negative missed: a module calling no inference fails")
+    local bad_ni = plant("ni(w::UInt) = Core.Compiler.NativeInterpreter(w)\n")
+    refuses(() -> check(bad_ni, (Core.Compiler.NativeInterpreter => (),))) ||
+        push!(out, "negative missed: an unlisted NativeInterpreter caller passes one_inference_faults")
+    local bad_ti = plant("ti(i, f) = Core.Compiler.typeinf(i, f)\n")
+    refuses(() -> check(bad_ti, (Core.Compiler.typeinf => (),))) ||
+        push!(out, "negative missed: an unlisted Core.Compiler.typeinf caller passes one_inference_faults")
+    local esc_gen = plant("@generated bad_gen(x) = :(x)\n")
+    refuses(() -> check(esc_gen, ())) ||
+        push!(out, "negative missed: @generated escape passes one_inference_faults")
+    local esc_eval = plant("bad_eval(ex) = Core.eval(Main, ex)\n")
+    refuses(() -> check(esc_eval, ())) ||
+        push!(out, "negative missed: eval escape passes one_inference_faults")
+    local esc_dyn = plant("bad_dyn(n::Symbol) = getfield(Core, n)\n")
+    refuses(() -> check(esc_dyn, ())) ||
+        push!(out, "negative missed: dynamic getfield(Module, var) escape passes one_inference_faults")
     passes(() -> Base.invokelatest(getfield(wt, :construction_check), Val(:one_inference))) ||
         push!(out, "negative missed: WasmTarget's own table fails")
     return out
@@ -2278,6 +2324,11 @@ function emitted_type_negatives_missed(wt::Module)::Vector{String}
     refused(() -> check(b, 0, true, void, void, "plant", "plant")) || push!(out, "negative missed: an emitted i32 declared void passes")
     refused(() -> check(b, 1, true, i32, void, "plant", "plant")) || push!(out, "negative missed: an emission declared over the wrong stack height passes")
     refused(() -> check(b, 0, false, i64, void, "plant", "plant")) && push!(out, "negative missed: an emission begun in unreachable code is refused")
+    local caller_faults = getfield(wt, :emitted_type_caller_faults)
+    local cm = Module(:EmittedCallerPlant)
+    Base.include_string(cm, "missing_kw(x::Int; expected::Int = 0)::Int = x + expected\n", "/plant/src/code_generator.jl")
+    !isempty(Base.invokelatest(caller_faults, (("missing_kw", collect(methods(Base.invokelatest(getglobal, cm, :missing_kw)))),))) ||
+        push!(out, "negative missed: a keyword emitter missing check_emitted_type passes emitted_type_caller_faults")
     return out
 end
 
@@ -2302,6 +2353,11 @@ function instructions_builder_negatives_missed(wt::Module)::Vector{String}
     local Instr = getfield(IR, :Instructions)
     refused_int(() -> Instr(b, copy(b._instructions), nothing)) || push!(out, "negative missed: Instructions accepted a copied vector outside the builder")
     refused_int(() -> Instr(b, getfield(IR, :Instruction)[], nothing)) || push!(out, "negative missed: Instructions accepted an empty unverified vector")
+    local Inv_ = getfield(wt, :InvalidModule)
+    local refused_inv(f) = try; Base.invokelatest(f); false; catch e; e isa RE && e.rejection isa Inv_; end
+    local bu = Base.invokelatest(getfield(W, :InstructionsBuilder), mb, vt[], vt[i32])
+    Base.invokelatest(getfield(W, :i32_const), bu, 1)
+    refused_inv(() -> Instr(bu, bu._instructions, nothing)) || push!(out, "negative missed: Instructions accepted an unterminated builder")
     # 2. dart builder reader and instruction pairing faults
     local adds_fn = getfield(wt, :_dart_builder_adds)
     local lines = ["class InstructionsBuilder with Builder<ir.Instructions> {",
@@ -2818,7 +2874,66 @@ function port_complete_faults(c::Tuple, line::AbstractString)::Vector{String}
     return out
 end
 
-# L229's negative test: planted counts and lines each answer as stated
+const UNPORTED_CALL_ALLOWED = Set(["src/julia/reject.jl", "src/julia/parity.jl", "src/julia/late.jl"])
+
+# AST scan of production src/ for active Unported(...) calls (outside reject.jl/parity.jl/late.jl)
+# and Unquarantined(...) calls whose message cites "not ported" / "not yet ported" (CRIT-4, C11)
+function unported_arm_faults(src_files::AbstractDict{String,String})::Vector{String}
+    local out = String[]
+    local is_ctor(callee, sym::Symbol) = callee === sym || (callee isa Expr && callee.head === :. && length(callee.args) == 2 && callee.args[2] == QuoteNode(sym))
+    local collect_strings!(buf::Vector{String}, x) = if x isa String
+        push!(buf, x)
+    elseif x isa Expr
+        for a in x.args
+            collect_strings!(buf, a)
+        end
+    end
+    local walk!(rel::String, x) = begin
+        x isa Expr || return
+        if x.head === :call && !isempty(x.args)
+            local callee = x.args[1]
+            if !(rel in UNPORTED_CALL_ALLOWED) && is_ctor(callee, :Unported)
+                push!(out, "$rel: active Unported(...) call in production src/")
+            elseif is_ctor(callee, :Unquarantined)
+                local strs = String[]
+                for a in x.args[2:end]
+                    collect_strings!(strs, a)
+                end
+                occursin(r"\bnot\s+(?:yet\s+)?ported\b"i, join(strs, " ")) &&
+                    push!(out, "$rel: Unquarantined(...) call citing not-ported")
+            end
+        end
+        for a in x.args
+            walk!(rel, a)
+        end
+    end
+    for rel in sort!(collect(keys(src_files)))
+        local ex = try
+            Meta.parseall(src_files[rel]; filename = rel)
+        catch e
+            push!(out, "$rel: parse error ($e)")
+            continue
+        end
+        walk!(rel, ex)
+    end
+    return out
+end
+
+function src_jl_files()::Dict{String,String}
+    local src_root = joinpath(ROOT, "src")
+    local files = Dict{String,String}()
+    for (dir, _, fns) in walkdir(src_root)
+        for fn in sort(fns)
+            endswith(fn, ".jl") || continue
+            local full = joinpath(dir, fn)
+            local rel = "src/" * replace(relpath(full, src_root), "\\" => "/")
+            files[rel] = read(full, String)
+        end
+    end
+    return files
+end
+
+# L229's negative test: planted counts, lines and src/ AST arms each answer as stated
 function port_complete_negatives_missed()::Vector{String}
     local line(n) = "src: ...; the runtime library: $n rejecting site(s) name $n definition(s) of sdk/lib/_internal/wasm/ still to port"
     local cases = [("complete", (10, 10, 0, 0, 0, 2, 1, 3, true), line(0), 0),
@@ -2831,6 +2946,24 @@ function port_complete_negatives_missed()::Vector{String}
     local out = String[]
     for (what, c, l, want) in cases
         length(port_complete_faults(c, l)) == want || push!(out, "negative missed: $what")
+    end
+    local arm_cases = [
+        ("clean src and allowed late.jl Unported",
+         Dict("src/foo.jl" => "f(x) = reject!(Unquarantined(\"outside strict subset\"), \"at\")\n",
+              "src/julia/late.jl" => "g(c) = reject!(Unported(c.anchor), \"at\")\n"), 0),
+        ("Unported( in comment or docstring only",
+         Dict("src/foo.jl" => "\"\"\"\nUnported(x) in doc\n\"\"\"\n# Unported(y)\nf(x) = x\n"), 0),
+        ("active Unported( in production src/",
+         Dict("src/foo.jl" => "f(x) = reject!(Unported(\"x.dart:1 Foo\"), \"at\")\n"), 1),
+        ("qualified WasmTarget.Unported( in production src/",
+         Dict("src/foo.jl" => "f(x) = reject!(WasmTarget.Unported(\"x.dart:1 Foo\"), \"at\")\n"), 1),
+        ("Unquarantined citing not ported",
+         Dict("src/foo.jl" => "f(x) = reject!(Unquarantined(\"arm is not ported\"), \"at\")\n"), 1),
+        ("Unquarantined citing not yet ported with interpolation",
+         Dict("src/foo.jl" => "f(x) = reject!(Unquarantined(\"arm \$x is not yet ported\"), \"at\")\n"), 1),
+    ]
+    for (what, files, want) in arm_cases
+        length(unported_arm_faults(files)) == want || push!(out, "negative missed: $what")
     end
     return out
 end
@@ -3402,14 +3535,6 @@ function process_negatives_missed()::Vector{String}
         isempty(lane_kaimon_faults(t)) && push!(out, "D39's negative missed: $what")
     end
     return out
-end
-
-# the dart test suite's map, a construction of this harness (K2.1, X2): every test dart's runner enumerates at the pin
-# has its one entry, every entry names a file there, read when the harness loads its constructions
-function construction_check(::Val{:dart_test_suite})::Int
-    local v = dart_tests_faults_here()
-    foreach(x -> println("    ✗ ", x), v)
-    return length(v)
 end
 
 # L226's negative test: a planted map, its files and cases, and each plant answering as stated
@@ -6304,10 +6429,10 @@ const LOCKS = convert(Vector{Pair{String,Lock}}, [
             length(v)
         end,
         src_progress_negatives_missed),
-    "L229_port_complete" => Lock("the port is complete (Dale 2026-10-28: done means 100% ported; 2026-10-29: a definition whose body only rejects is never counted ported, dev/LEDGER.md D43, D46): of the anchored dart definitions progress_counts reads (dev/progress_kinds.jl, the one reading L208 prints), none only rejects Internal, none only guards, none rejects Unported or Unquarantined, none is an @unported stub, every one is ported with a body, a dart abstract declaration or NoCounterpart (unreachable by construction), and no site rejects Unported into sdk/lib/_internal/wasm/; a count, a stopgap by its kind, C11 outside the strict scope; intent: the port is whole before anything bespoke; band: 100% of the anchored definitions ported, no fewer. Behavior, run here: planted counts and lines each answer as stated (dev/CHARTER.md C11)", Stopgap(),
+    "L229_port_complete" => Lock("the port is complete (Dale 2026-10-28: done means 100% ported; 2026-10-29: a definition whose body only rejects is never counted ported, dev/LEDGER.md D43, D46): of the anchored dart definitions progress_counts reads (dev/progress_kinds.jl, the one reading L208 prints), none only rejects Internal, none only guards, none rejects Unported or Unquarantined, none is an @unported stub, every one is ported with a body, a dart abstract declaration or NoCounterpart (unreachable by construction), no site rejects Unported into sdk/lib/_internal/wasm/, and production src/ holds zero active Unported(...) calls (outside src/julia/{reject,parity,late}.jl) and zero Unquarantined(...) calls citing not ported / not yet ported (CRIT-4); a count and AST scan, a stopgap by its kind, C11 outside the strict scope; intent: the port is whole before anything bespoke; band: 100% of the anchored definitions ported, no fewer. Behavior, run here: planted counts, lines and src/ AST arms each answer as stated (dev/CHARTER.md C11)", Stopgap(),
         () -> begin
             local o, _, c = src_progress_read()
-            local v = port_complete_faults(c, o)
+            local v = vcat(port_complete_faults(c, o), unported_arm_faults(src_jl_files()))
             foreach(x -> println("    ✗ ", x), v)
             length(v)
         end,
@@ -6351,11 +6476,8 @@ const LOCKS = convert(Vector{Pair{String,Lock}}, [
             length(v)
         end,
         trailer_negatives_missed),
-    "L226_dart_tests_mapped" => Lock("dart2wasm's test set is ported with Julia as the ground truth (Dale 2026-10-22: \"we should ALSO port darts TEST set but with julia as the ground truth of course\", dev/LEDGER.md D41): every test dart's own runner enumerates at the commit dev/PARITY_MASTER.md pins (under tests/language, StandardTestSuite's, pkg/test_runner/lib/src/test_suite.dart:615, a file whose name ends `_test.dart` by isTestFile, :759; under pkg/dart2wasm/test and tests/web/wasm, every .dart file), read from that commit's tree in the checkout at ~/.cache/wasmtarget/dart-sdk (dev/fetch_dart_sdk.sh), is covered by exactly one entry of test/dart_tests.toml, its own path or a directory's: behavior, naming the test/smoke_corpus.jl cases that port it (each existing, by corpus_case_keys), structural, stating the property its golden pins, not portable, stating why in an unhedged reason (no \"mostly\", \"largely\", \"mainly\", \"partly\" or \"ported under\"), a directory only by an exclusion dev/PARITY_MASTER.md's Scope section names (each of DART_SCOPE_EXCLUSIONS stands there; any other directory is split by file, the lead's ruling of 2026-10-28, dev/AUDIT.md A41E6), or a helper, naming the entries it serves; every entry names a file or directory at the pin and carries exactly its kind's fields, so a new dart test file at the pin, a dropped entry or a stale one fails. A construction of this harness (K2.1, X2, Dale 2026-12-01): construction_check(::Val{:dart_test_suite}) enumerates the suite as dart's runner does and holds the map total over it; where dart's runner gives an unlisted test the default expectation Pass and runs it (pkg/test_runner/lib/src/expectation_set.dart:22), the check refuses it. The porting itself is behavior the differential lane judges. Behavior, run here: dart_tests_negatives_missed plants a whole map and twenty faults and passes, each answering as stated (dev/CHARTER.md C2)",
-        Construction(:dart_test_suite, :ParityRatchet,
-            "dart: pkg/test_runner/lib/src/test_suite.dart:615 StandardTestSuite, findTests enumerating each file isTestFile (:759) holds and looking up its expectation (expectation_set.dart:85)",
-            "dart's runner gives a test no status file lists the default expectation Pass and runs it, where this map refuses a test it does not list; Julia has no test runner of its own reading dart's tree, so the harness enumerates the pinned tree when it loads its constructions"),
-        ConstructionLock(:dart_test_suite, :ParityRatchet),
+    "L226_dart_tests_mapped" => Lock("dart2wasm's test set is ported with Julia as the ground truth (Dale 2026-10-22: \"we should ALSO port darts TEST set but with julia as the ground truth of course\", dev/LEDGER.md D41): every test dart's own runner enumerates at the commit dev/PARITY_MASTER.md pins (under tests/language, StandardTestSuite's, pkg/test_runner/lib/src/test_suite.dart:615, a file whose name ends `_test.dart` by isTestFile, :759; under pkg/dart2wasm/test and tests/web/wasm, every .dart file), read from that commit's tree in the checkout at ~/.cache/wasmtarget/dart-sdk (dev/fetch_dart_sdk.sh), is covered by exactly one entry of test/dart_tests.toml, its own path or a directory's: behavior, naming the test/smoke_corpus.jl cases that port it (each existing, by corpus_case_keys), structural, stating the property its golden pins, not portable, stating why in an unhedged reason (no \"mostly\", \"largely\", \"mainly\", \"partly\" or \"ported under\"), a directory only by an exclusion dev/PARITY_MASTER.md's Scope section names (each of DART_SCOPE_EXCLUSIONS stands there; any other directory is split by file, the lead's ruling of 2026-10-28, dev/AUDIT.md A41E6), or a helper, naming the entries it serves; every entry names a file or directory at the pin and carries exactly its kind's fields, so a new dart test file at the pin, a dropped entry or a stale one fails. A port-completeness behavior check (C11, outside STRICT_SCOPE): enumerates the pinned dart suite and verifies test/dart_tests.toml is total over it; the porting itself is behavior the differential lane judges. Behavior, run here: dart_tests_negatives_missed plants a whole map and twenty faults and passes, each answering as stated (dev/CHARTER.md C11)", Behavior(),
+        () -> (v = dart_tests_faults_here(); foreach(x -> println("    ✗ ", x), v); length(v)),
         dart_tests_negatives_missed),
     "L201_closed_cites_no_stopgap" => Lock("strict means by construction (Dale, 2026-10-21): a clause of C0 to C8 with no Planned text (one the charter block reads CLOSED) cites only constructions: no ratchet, no lock whose Lock's kind is Stopgap (a scan of WT's source or the repository's text, an allowlist or a count, finding the wrong choice at gate time) or Behavior (a run that must reach it), and no lock it does not classify, except that C0 admits Behavior, Dale's ruling (2026-12-01) that a prose clause is checked by behavior, its plants run in every gate (BEHAVIOR_ADMITTED); C0 is inside the standard (A29S2), so a stopgap it cites keeps it OPEN. Each lock's kind is a field of its Lock, a closed sum of Stopgap, Behavior and Construction (K0.2: the classification tables deleted, the kinds and precedents read as views of LOCKS), and Construction's one constructor refuses a construction with no precedent `<ecosystem>: <mechanism>` or no word on how Julia's differs (Dale 2026-10-21: a construction with no precedent anywhere is an invention), and Lock's refuses a construction whose check is not the ConstructionLock of its definition and home, which only calls the check registered beside that definition (construction_check, in WasmTarget or, X2, this harness), so a construction's lock reads no text (A29S1). Behavior, run here: planted clauses (a stopgap, a behavior check outside C0, a ratchet or an unclassified lock with no Planned text fires; Planned text, constructions alone, a behavior check in C0 or a clause outside the scope do not), a planted table's eight faults (a construction whose lock is a function, one with no precedent or no Julia difference, a precedent for a stopgap among them), a ConstructionLock naming another definition and the verdict with C0's behavior checks (dev/CHARTER.md C0)", Behavior(),
         () -> begin

@@ -178,6 +178,8 @@ why = root_refusal(door.TOP)
 if why:
     print(f"climb_l228: refused: {why}"); sys.exit(0)
 import core, measure as M, lander as L
+if sys.platform != "darwin":   # pmset/ioreg are macOS-only; sections 44 and 49 test core.power_read with mocked core.sh
+    core.POWER[0] = lambda: (True, False, 90, 96, 0)
 measure_base9 = M.measure_base   # the real one: section 7 stands it in and leaves it so; section 9 calls it
 
 # the score's record at h (each file 100 G, the warm-up 350 G) and the measured checks of both shapes: twelve landed
@@ -303,12 +305,14 @@ open(f"{slot6}/.wtd/ship.lander.sh", "w").write(
     f'rc=$(bash "{tmp}/d14_judge.sh" "$FAKE_CRC")\n'
     'case "$rc" in 0) echo "LANDED $WT_SHIP_EXPECT" > "$WT_SHIP_RESULT" ;; 10) echo "D14 $FAKE_PATH" > "$WT_SHIP_RESULT" ;;\n'
     '  14) echo "OWN tests" > "$WT_SHIP_RESULT" ;; *) echo "OTHER check-$rc" > "$WT_SHIP_RESULT" ;; esac\n')
-real6 = {"probe": L.probe, "ship_cmd": L.ship_cmd, "reap": door.reap}
+real6 = {"probe": L.probe, "ship_cmd": L.ship_cmd, "reap": door.reap, "vm": L.vm}
 def land6(crc, path, readings, power=(True, False, 90, 96, 0)):
     """_land with the check's status `crc` and path, the probe reading `readings` in turn, the power reading `power`:
     (kind, D14 verdict, the probe record)."""
     seq = iter(readings)
     L.probe = lambda: dict(next(seq))   # a fresh reading each probe, as probe() returns
+    if sys.platform != "darwin":   # vm_stat is macOS-only
+        L.vm = lambda keys=L.CHECK_VM: (0,) * len(keys)
     L.ship_cmd = lambda slot: ["bash", f"{slot6}/.wtd/ship.lander.sh"]
     door.reap = lambda *a, **k: None
     core.POWER[0], core.POWER[1], core.POWER[2] = (lambda: power), 0.0, None
@@ -345,7 +349,7 @@ try:
 except Exception as e:
     fault(f"the landing check without a quiet gate raised {type(e).__name__}: {str(e)[:240]}")
 finally:
-    L.probe, L.ship_cmd, door.reap = real6["probe"], real6["ship_cmd"], real6["reap"]
+    L.probe, L.ship_cmd, door.reap, L.vm = real6["probe"], real6["ship_cmd"], real6["reap"], real6["vm"]
     with _cl.suppress(Exception):
         g("update-ref", "-d", "refs/remotes/origin/wt2")
 
@@ -811,21 +815,8 @@ finally:
 # sandbox-exec; inside a landing, where a sandbox cannot be nested, they run in the profile the landing runs in
 #: limit 150
 try:
-    nested18 = subprocess.run(["/usr/bin/sandbox-exec", "-p", "(version 1)(allow default)", "/usr/bin/true"],
-                              capture_output=True).returncode != 0
     home18 = f"{tmp}/home18"; os.makedirs(f"{home18}/tmp")
     jar18 = os.environ.get("TLA2TOOLS_JAR") or os.path.expanduser("~/.cache/wasmtarget/tla2tools.jar")
-    # the JDK's own bin, never /usr/bin's stubs (they look the JDK up through java_home, which a sandbox refuses): the
-    # PATH's when it holds one (land_job puts it first), else java_home's
-    w18 = shutil.which("javac") or ""
-    jdk18 = os.path.dirname(w18) if w18 and not w18.startswith("/usr/bin/") else \
-        os.path.join(subprocess.run(["/usr/libexec/java_home"], capture_output=True, text=True).stdout.strip(), "bin")
-    pre18 = [] if nested18 else ["/usr/bin/sandbox-exec", "-f", door.profile(f"{tmp}/check18.sb", [home18], kind="check")]
-    env18 = {"HOME": os.environ["HOME"] if nested18 else home18, "TMPDIR": f"{home18}/tmp", "LANG": "en_US.UTF-8",
-             "CHECK_LANDING": "1", "TLA2TOOLS_JAR": jar18, "PATH": f"{jdk18}:/usr/bin:/bin",
-             "DEVELOPER_DIR": "/Library/Developer/CommandLineTools", "TLC_ONLY": "MCProbe.cfg MCProbeBroken.cfg",
-             "TLC_HEAVY": "MCProbe.cfg",   # its dealing list names this directory's instances (run_tlc.sh refuses others)
-             "TLC_WORKERS": "1"}   # two instances of a few states: one worker (auto spent every core's time)
     f18 = f"{tmp}/formal18"; os.makedirs(f18)
     for n18 in ("run_tlc.sh", "NoListenTLC.java"):
         shutil.copy(f"{root}/dev/formal/{n18}", f"{f18}/{n18}")
@@ -836,27 +827,85 @@ try:
     open(f"{f18}/MCProbe.cfg", "w").write("SPECIFICATION Spec\nCONSTANT Limit = 3\nINVARIANT Bounded\nCHECK_DEADLOCK FALSE\n")
     open(f"{f18}/MCProbeBroken.cfg", "w").write("\\* expect: Bounded\nSPECIFICATION Spec\nCONSTANT Limit = 1\nINVARIANT Bounded\n"
                                                  "CHECK_DEADLOCK FALSE\n")
-    if not os.path.isfile(jar18):
-        fault(f"no tla2tools.jar at {jar18}: TLC cannot be run inside the profile here")
+    if sys.platform == "darwin":
+        nested18 = subprocess.run(["/usr/bin/sandbox-exec", "-p", "(version 1)(allow default)", "/usr/bin/true"],
+                                  capture_output=True).returncode != 0
+        # the JDK's own bin, never /usr/bin's stubs (they look the JDK up through java_home, which a sandbox refuses): the
+        # PATH's when it holds one (land_job puts it first), else java_home's
+        w18 = shutil.which("javac") or ""
+        jdk18 = os.path.dirname(w18) if w18 and not w18.startswith("/usr/bin/") else \
+            os.path.join(subprocess.run(["/usr/libexec/java_home"], capture_output=True, text=True).stdout.strip(), "bin")
+        pre18 = [] if nested18 else ["/usr/bin/sandbox-exec", "-f", door.profile(f"{tmp}/check18.sb", [home18], kind="check")]
+        env18 = {"HOME": os.environ["HOME"] if nested18 else home18, "TMPDIR": f"{home18}/tmp", "LANG": "en_US.UTF-8",
+                 "CHECK_LANDING": "1", "TLA2TOOLS_JAR": jar18, "PATH": f"{jdk18}:/usr/bin:/bin",
+                 "DEVELOPER_DIR": "/Library/Developer/CommandLineTools", "TLC_ONLY": "MCProbe.cfg MCProbeBroken.cfg",
+                 "TLC_HEAVY": "MCProbe.cfg",   # its dealing list names this directory's instances (run_tlc.sh refuses others)
+                 "TLC_WORKERS": "1"}   # two instances of a few states: one worker (auto spent every core's time)
+        if not os.path.isfile(jar18):
+            fault(f"no tla2tools.jar at {jar18}: TLC cannot be run inside the profile here")
+        else:
+            r18 = subprocess.run(pre18 + ["/bin/bash", f"{f18}/run_tlc.sh"], capture_output=True, text=True,
+                                 env=env18, stdin=subprocess.DEVNULL, timeout=120)
+            o18 = r18.stdout + r18.stderr
+            if r18.returncode != 0 or not re.search(r"^  ok   MCProbe\.cfg +ok ", o18, re.M) or \
+                    not re.search(r"^  ok   MCProbeBroken\.cfg +violation of Bounded", o18, re.M):
+                which18 = "the landing's" if nested18 else "the tree's"
+                fault(f"TLC inside the check profile ({which18}): exit {r18.returncode}: {o18.strip()[-300:]}")
+        probe18 = ("import socket, errno\n"
+                   "def t(f):\n"
+                   "    s = socket.socket()\n"
+                   "    try: f(s); return 'allowed'\n"
+                   "    except OSError as e: return 'refused' if e.errno == errno.EPERM else f'not by the sandbox: {e}'\n"
+                   "    finally: s.close()\n"
+                   "print(t(lambda s: s.bind(('0.0.0.0', 0))), t(lambda s: s.connect(('127.0.0.1', 9))), t(lambda s: s.connect(('1.1.1.1', 443))))\n")
+        p18 = subprocess.run(pre18 + ["/usr/bin/python3", "-I", "-c", probe18], capture_output=True, text=True, env=env18,
+                             stdin=subprocess.DEVNULL, timeout=60)
+        if p18.stdout.split() != ["refused"] * 3:
+            fault(f"the check profile: a bind, a connect to localhost and one outside read {p18.stdout.strip() or p18.stderr.strip()[-200:]}, not each refused")
     else:
-        r18 = subprocess.run(pre18 + ["/bin/bash", f"{f18}/run_tlc.sh"], capture_output=True, text=True,
-                             env=env18, stdin=subprocess.DEVNULL, timeout=120)
-        o18 = r18.stdout + r18.stderr
-        if r18.returncode != 0 or not re.search(r"^  ok   MCProbe\.cfg +ok ", o18, re.M) or \
-                not re.search(r"^  ok   MCProbeBroken\.cfg +violation of Bounded", o18, re.M):
-            which18 = "the landing's" if nested18 else "the tree's"
-            fault(f"TLC inside the check profile ({which18}): exit {r18.returncode}: {o18.strip()[-300:]}")
-    probe18 = ("import socket, errno\n"
-               "def t(f):\n"
-               "    s = socket.socket()\n"
-               "    try: f(s); return 'allowed'\n"
-               "    except OSError as e: return 'refused' if e.errno == errno.EPERM else f'not by the sandbox: {e}'\n"
-               "    finally: s.close()\n"
-               "print(t(lambda s: s.bind(('0.0.0.0', 0))), t(lambda s: s.connect(('127.0.0.1', 9))), t(lambda s: s.connect(('1.1.1.1', 443))))\n")
-    p18 = subprocess.run(pre18 + ["/usr/bin/python3", "-I", "-c", probe18], capture_output=True, text=True, env=env18,
-                         stdin=subprocess.DEVNULL, timeout=60)
-    if p18.stdout.split() != ["refused"] * 3:
-        fault(f"the check profile: a bind, a connect to localhost and one outside read {p18.stdout.strip() or p18.stderr.strip()[-200:]}, not each refused")
+        # Non-macOS (Linux CI/HPC3): /usr/bin/sandbox-exec is macOS Seatbelt-only, so verify TLC + NoListenTLC
+        # directly: run_tlc.sh must launch NoListenTLC (never raw tlc2.TLC) and pass MCProbe + MCProbeBroken,
+        # and NoListenTLC's RMISocketFactory must return an unbound ServerSocket (catching new ServerSocket(port)).
+        real_java18 = shutil.which("java") or ""
+        real_javac18 = shutil.which("javac") or ""
+        if not real_java18 or not real_javac18:
+            fault("no java/javac on PATH for TLC NoListenTLC check")
+        elif not os.path.isfile(jar18):
+            fault(f"no tla2tools.jar at {jar18}: TLC cannot be run here")
+        else:
+            bin18 = f"{tmp}/bin18"; os.makedirs(bin18)
+            args18 = f"{tmp}/java18.args"
+            open(f"{bin18}/java", "w").write(f"#!/usr/bin/env bash\nprintf '%s\n' \"$*\" >> {args18!r}\nexec {real_java18!r} \"$@\"\n")
+            os.chmod(f"{bin18}/java", 0o755)
+            env18 = dict(os.environ, HOME=home18, TMPDIR=f"{home18}/tmp", CHECK_LANDING="1", TLA2TOOLS_JAR=jar18,
+                         PATH=f"{bin18}:{os.environ.get('PATH', '/usr/bin:/bin')}",
+                         TLC_ONLY="MCProbe.cfg MCProbeBroken.cfg", TLC_HEAVY="MCProbe.cfg", TLC_WORKERS="1")
+            r18 = subprocess.run(["/bin/bash", f"{f18}/run_tlc.sh"], capture_output=True, text=True,
+                                 env=env18, stdin=subprocess.DEVNULL, timeout=120)
+            o18 = r18.stdout + r18.stderr
+            if r18.returncode != 0 or not re.search(r"^  ok   MCProbe\.cfg +ok ", o18, re.M) or \
+                    not re.search(r"^  ok   MCProbeBroken\.cfg +violation of Bounded", o18, re.M):
+                fault(f"TLC via run_tlc.sh: exit {r18.returncode}: {o18.strip()[-300:]}")
+            invoked18 = open(args18).read() if os.path.isfile(args18) else ""
+            if "NoListenTLC" not in invoked18 or "tlc2.TLC" in invoked18:
+                fault(f"run_tlc.sh did not invoke NoListenTLC (invoked: {invoked18.strip()[:240]!r})")
+            pdir18 = f"{tmp}/probe18"; os.makedirs(f"{pdir18}/tlc2")
+            open(f"{pdir18}/tlc2/TLC.java", "w").write(
+                "package tlc2;\nimport java.net.ServerSocket;\nimport java.rmi.server.RMISocketFactory;\n"
+                "public class TLC {\n"
+                "    public static void main(String[] a) throws Exception {\n"
+                "        ServerSocket ss = RMISocketFactory.getSocketFactory().createServerSocket(0);\n"
+                "        System.out.println(ss.isBound() ? \"bound\" : \"unbound\");\n"
+                "        ss.close();\n"
+                "    }\n}\n")
+            c18 = subprocess.run([real_javac18, "-d", pdir18, f"{pdir18}/tlc2/TLC.java", f"{f18}/NoListenTLC.java"],
+                                 capture_output=True, text=True, timeout=60)
+            if c18.returncode != 0:
+                fault(f"NoListenTLC probe compile failed: {c18.stderr.strip()[-240:]}")
+            else:
+                q18 = subprocess.run([real_java18, "-cp", pdir18, "NoListenTLC"], capture_output=True, text=True, timeout=60)
+                if q18.returncode != 0 or q18.stdout.strip() != "unbound":
+                    fault(f"NoListenTLC RMISocketFactory bound a socket: rc={q18.returncode} out={q18.stdout.strip()!r} err={q18.stderr.strip()[-200:]!r}")
 except Exception as e:
     fault(f"TLC inside the check profile raised {type(e).__name__}: {str(e)[:240]}")
 
@@ -1171,6 +1220,8 @@ try:
         import door; door.TOP = {tmp!r}
         assert os.path.realpath(door.TOP) != os.path.realpath({LIVE_TOP!r}), "an actor on the live root"
         import core, measure as M, lander as L
+        if sys.platform != "darwin":
+            core.POWER[0] = lambda: (True, False, 90, 96, 0)
         who, out, gates = sys.argv[1], sys.argv[2], sys.argv[3]
         GATED = 0.0777   # the yield and pause poll: a sleep of exactly this waits on this actor's gate
         real = M.cfg
@@ -1331,6 +1382,8 @@ def abort24(mode):
         import door; door.TOP = {tmp!r}
         assert os.path.realpath(door.TOP) != os.path.realpath({LIVE_TOP!r}), "an actor on the live root"
         import core, measure as M, lander as L
+        if sys.platform != "darwin":
+            core.POWER[0] = lambda: (True, False, 90, 96, 0)
         who, out, gates, mode = sys.argv[1], sys.argv[2], sys.argv[3], sys.argv[4]
         GATED = 0.0777   # the paused poll's sleep (poll_s["yield"]): it waits on this actor's gate
         real = M.cfg

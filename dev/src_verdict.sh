@@ -26,7 +26,7 @@ if [ "${1:-}" = "--fails" ]; then red_id; exit 0; fi   # a why on stdin: its ide
 setf=$1; shift
 known=$(sed -n 's/^# known \(.*\)$/\1/p' "$setf" 2>/dev/null)
 k=0; void=""; voidfiles=""; red=0; knownred=""; open_all=0
-fails_of() { printf '%s' "$1" | base64 -D 2>/dev/null | red_id; }
+fails_of() { printf '%s' "$1" | base64 -d 2>/dev/null | red_id; }
 is_known() {   # <file> <its failures, a line each>: a known line of the file lists every one
   local f=$1 fs=$2 line
   [ -n "$fs" ] || return 1

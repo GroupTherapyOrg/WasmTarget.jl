@@ -95,10 +95,6 @@ with the per-clause status. A clause is never closed by argument.
   carries `@quarantine`, its Julia API resolved where it is written, every method and binding
   covered at load) `L213` (every anchor's line declares its symbol at the pin, read from the
   pinned checkout where the anchor is written and at load, the gate requiring the checkout)
-  `L226` (every test dart's own runner enumerates at the pin, tests/language's by its
-  StandardTestSuite, has one entry of test/dart_tests.toml: ported to named smoke cases, structural
-  with its property, not portable with its reason, or a helper; the harness's construction, checked
-  when it loads, refusing a test the map does not list where dart's runner would run it as Pass)
   `L239` (every export directive of wasm_builder at the pin ported as `@dart_export` and no other,
   each name it makes visible public, and no method of Dart2Wasm reaching a WasmBuilder name it does
   not export, checked at load against the pinned checkout).
@@ -194,9 +190,13 @@ with the per-clause status. A clause is never closed by argument.
   before it: robust native-versus-wasm fuzzing, full drift re-audits, and only then anything
   bespoke to Julia. The rebuild's src progress line, which L208 prints after every landing,
   counts the port: ported with a body, stubs, guards and gaps apart. The work is the plan's rows
-  for the 100% port, then fuzzing, then the drift re-audits. Checks: `L229` (every anchored
-  definition ported with a body, a dart abstract declaration or unreachable by construction; no
-  Internal, guard, gap, stub or runtime-library site left).
+  for the 100% port, then fuzzing, then the drift re-audits. Checks: `L226` (every test dart's own
+  runner enumerates at the pin, tests/language's by its StandardTestSuite, has one entry of
+  test/dart_tests.toml: ported to named smoke cases, structural with its property, not portable
+  with its reason, or a helper; total map verified in every gate) `L229` (every anchored definition
+  ported with a body, a dart abstract declaration or unreachable by construction; no Internal,
+  guard, gap, stub, runtime-library site, active `Unported(...)` arm outside
+  `src/julia/{reject,parity,late}.jl` or not-ported `Unquarantined(...)` arm left).
 - **C0 · The charter holds.** Strict means by construction (Dale, 2026-10-21): a clause of C0
   to C8 is CLOSED only when its guarantees hold by construction, WT's own interfaces unable to
   express the wrong choice (a type that cannot hold the wrong value; an interface with no
