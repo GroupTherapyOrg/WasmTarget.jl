@@ -21,7 +21,6 @@ end
 # ---- the runtime's roots, written by dev/skeleton.jl write ----
 @quarantine pin"pkg/vm/lib/transformations/type_flow/native_code.dart:144 PragmaEntryPointsVisitor.visitProcedure" "dart roots every procedure carrying @pragma('wasm:entry-point') in every program (pkg/vm/lib/transformations/type_flow/native_code.dart:144 PragmaEntryPointsVisitor.visitProcedure), each Runtime port whose anchored dart declaration carries it, and Julia's runtime functions the code generator calls (julia/src/rtutils.c:189 jl_bounds_error), which every Julia process links whole, where Julia differs: libjulia has no demand to keep one out, so every one is a root" Core.Symbol const RUNTIME_ROOTS::Tuple{Vararg{Tuple{Tuple{Vararg{Symbol}},Symbol}}} = (
     ((:Runtime,), :Error__throw_with_current_stack_trace),
-    ((:Runtime,), :StackTrace_current),
     ((:Runtime,), :_InterfaceType_class_id),
     ((:Runtime,), :_TypeError__throw_as_check_error),
     ((:Runtime,), :_as_interface_subtype0),
@@ -35,8 +34,6 @@ end
     ((:Runtime,), :_type_row_displacement_subst_table),
     ((:Runtime,), :_type_row_displacement_table),
     ((:Runtime,), :_verify_optimized_type_check),
-    ((:Runtime,), :string_from_ascii_bytes),
-    ((:Runtime,), :string_from_char_code_array),
     ((), :_jl_symbol),
     ((), :divti3),
     ((), :jl_copy_excstack),
@@ -73,8 +70,14 @@ end
     ((), :umodti3),
     ((), :wasm_egal),
 )
-@quarantine pin"pkg/dart2wasm/lib/target.dart:156 WasmTarget.extraRequiredLibraries" "dart compiles the standalone target's patch libraries only for a standalone build (pkg/dart2wasm/lib/target.dart:156 WasmTarget.extraRequiredLibraries: dart:_embedder only where the mode is standalone), and its translator compiles a member its code generator calls on demand, where Julia differs: the closed world is fixed before codegen, so each standalone-patch port a KernelNodes accessor resolves to in its is_standalone branch (dart2wasm/lib/kernel_nodes.dart:845 KernelNodes.printToConsole) is a root of a standalone build alone, never of a JS-target program" Core.Symbol const STANDALONE_ROOTS::Tuple{Vararg{Tuple{Tuple{Vararg{Symbol}},Symbol}}} = (
+@quarantine pin"pkg/dart2wasm/lib/target.dart:156 WasmTarget.extraRequiredLibraries" "dart compiles the standalone target's patch libraries only for a standalone build (pkg/dart2wasm/lib/target.dart:156 WasmTarget.extraRequiredLibraries: dart:_embedder only where the mode is standalone), rooting their entry points there alone, and its translator compiles a member its code generator calls on demand, where Julia differs: both targets' patches load into one module and the closed world is fixed before codegen, so each standalone-patch entry point and each standalone-patch port a KernelNodes accessor resolves to in its is_standalone branch (dart2wasm/lib/kernel_nodes.dart:845 KernelNodes.printToConsole) is a root of a standalone build alone, never of a JS-target program" Core.Symbol const STANDALONE_ROOTS::Tuple{Vararg{Tuple{Tuple{Vararg{Symbol}},Symbol}}} = (
+    ((:Runtime,), :StackTrace_current),
     ((:Runtime,), :printToConsole),
+    ((:Runtime,), :string_from_ascii_bytes),
+    ((:Runtime,), :string_from_char_code_array),
+)
+@quarantine pin"pkg/dart2wasm/lib/target.dart:156 WasmTarget.extraRequiredLibraries" "dart compiles the JS target's patch libraries only for a JS-target program (pkg/dart2wasm/lib/target.dart:156 WasmTarget.extraRequiredLibraries: dart:_embedder only where the mode is standalone, the JS libraries otherwise), rooting their entry points there alone, where Julia differs: both targets' patches load into one module, so each JS-patch entry point is a root of a JS-target program alone, never of a standalone build" Core.Symbol const JS_ROOTS::Tuple{Vararg{Tuple{Tuple{Vararg{Symbol}},Symbol}}} = (
+
 )
 # ---- end of the runtime's roots ----
 
