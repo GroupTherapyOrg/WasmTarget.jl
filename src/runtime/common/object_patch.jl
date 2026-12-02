@@ -11,7 +11,7 @@ ScopedValue scope, has no collision node and raises on two keys of one id (julia
 :205-207 "Perfect hash collision"), which natively never happens: an object's id is inthash, a
 bijection, of its address (julia/src/builtins.c:484), and two live objects never share an address. A
 counter gives every object its own serial; it needs no seed, so no host import, the standalone and JS
-modules alike (dev/formal/ObjectIdentity.tla: RandomIds is dart's draw, refuted by Unique). Natively
+modules alike (formal(dev/formal/ObjectIdentity.tla) Unique: RandomIds is dart's draw, refuted by Unique). Natively
 it is never written: the native Object__object_hash_code raises at its first read, before any write.
 """
 @parity "sdk/lib/_internal/wasm/common/object_patch.dart:14 Object._hashCodeRnd" const Object__hash_code_rnd = Ref{Int32}(Int32(0))
@@ -23,7 +23,7 @@ serial is stored in it (setIdentityHashField) and returned; any other value is r
 image constant's slot -k (zero-extended, src/julia/runtime/hashing.jl image_slot!) among them. Julia
 differs: the value is the next serial (Object__hash_code_rnd), never a random draw, and once the
 2^31 - 1 serials an i32 field holds positive are given the module stops there, fatal, and never wraps: a
-wrapped serial would give a live object's id to another (dev/formal/ObjectIdentity.tla NoWrap). Native Julia's
+wrapped serial would give a live object's id to another (formal(dev/formal/ObjectIdentity.tla) NoWrap). Native Julia's
 id is its address's, which never runs out (julia/src/builtins.c:484), so objectid cannot raise natively and no catch
 of the program may see the stop: it is Julia's own runtime fatal, jl_no_exc_handler (julia/src/task.c:727, an error
 no handler takes: its text, then the process ends), written inline at the statement, which the intrinsifier lowers to

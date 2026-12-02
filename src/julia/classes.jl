@@ -166,7 +166,7 @@ it answers it at tfuncs.jl:1771, before its own split at :1812. WasmTarget holds
 constant (constants.jl _lowerTypeToConstant), so the run-time half finds the type among the statement's
 cases rather than making it or looking it up in a typename's cache.
 
-formal(dev/formal/TypeCacheLookup.tla): every key the operands can hold finds an entry, the one of its own key
+formal(dev/formal/TypeCacheLookup.tla) Total, Agrees: every key the operands can hold finds an entry, the one of its own key
 """
 @quarantine pin"julia/src/jltypes.c:1112 lookup_type" "each type an apply_type statement makes is one of WasmTarget's type value constants, which run time compares by ref.eq (constants.jl _lowerTypeToConstant); a fold with no constant, or one a run-time type test cannot decide, is refused at the statement" Core.Type function apply_type_cache(translator, operands::Vector{Any}, at::String)::Vector{Pair{Vector{Any},Any}}
     local folds = apply_type_folds(operands)
@@ -252,7 +252,7 @@ Vararg, an element typed `Type{X}` whose value's type is DataType, an abstract e
 WasmTarget's typeof gives are canonical constants of the same types (the to_typeof arm: a record's pinned type, a row
 of the world's tuple types, the table's entry), so a key's constant is ref.eq to typeof's answer of a value of it.
 
-formal(dev/formal/TypeofKeys.tla): every type a value of T can have is a key, and every key is one
+formal(dev/formal/TypeofKeys.tla) Covered, Exact: every type a value of T can have is a key (Covered), and every key is one (Exact)
 """
 @quarantine pin"julia/Compiler/src/typeutils.jl:261 switchtupleunion" "Julia answers typeof(v) at run time with the type of v's value, found or made by its type cache; WasmTarget holds every type value as one constant, so the types v's values can have, the split of v's inferred type, are the keys of the apply_type cache reading it" Core.Compiler.switchtupleunion function typeof_keys(@nospecialize(T))::Union{Type,Nothing}
     local splits = Any[]
@@ -294,7 +294,7 @@ time's own jl_method_lookup_by_tt (gf.c:3075) at the program's world. A member o
 abstract type, a kind whose values the lookup keys apart, `Type{T}` of more than one value) or a type
 value with no constant (type_value_unmade) rejects at the statement, located.
 
-formal(dev/formal/TypeCacheLookup.tla): every key the operands can hold finds an entry, the one of its own key
+formal(dev/formal/TypeCacheLookup.tla) Total, Agrees: every key the operands can hold finds an entry, the one of its own key
 """
 @quarantine pin"julia/src/builtins.c:1599 jl_f_applicable" "Julia's run time answers applicable by a method table lookup on the arguments' tuple type (gf.c:3092 jl_method_lookup); WasmGC has no method table at run time, so the statement is split at compile time as the inliner splits a call, one case per key every value Julia's inference lets each operand hold, its answer the run time's own lookup on the key's tuple type (gf.c:3075 jl_method_lookup_by_tt), and the run-time half tests the cases in order; past inference's split bound too, as the run time answers every key, whose number is the product of the operands' unions" Core.Compiler.switchtupleunion function applicable_cache(translator, operands::Vector{Any}, at::String)::Vector{Pair{Vector{Any},Bool}}
     local keyable(@nospecialize(m)) = Core.Compiler.isconstType(m) || m isa DataType && isconcretetype(m) && !Base.iskindtype(m)
@@ -368,7 +368,7 @@ differs: its type equality is mutual subtyping, so two distinct types can be equ
 answers by its subtyping algorithm, which WasmTarget does not port; WasmTarget holds every type value as
 one constant (constants.jl _lowerTypeToConstant), so the statement is split at compile time.
 
-formal(dev/formal/TypesEqualSplit.tla): every pair the operands can hold finds an entry, the first answering Julia's jl_types_equal
+formal(dev/formal/TypesEqualSplit.tla) Total, Agrees: every pair the operands can hold finds an entry, the first answering Julia's jl_types_equal
 """
 @quarantine pin"julia/src/subtype.c:2353 jl_types_equal" "Julia's runtime answers type equality by mutual subtyping (subtype.c:2353 jl_types_equal), which WasmGC has no runtime for; dart's _Type.operator == (sdk/lib/_internal/wasm/common/type.dart:317) is structural, which Julia's is not; WasmTarget holds every type value as one constant (constants.jl _lowerTypeToConstant), so the statement is split at compile time as applicable's is, one case per key every value Julia's inference lets each operand hold, its answer the run time's own jl_types_equal, and an operand typed DataType keyed by its remainder where obviously_unequal answers by identity (subtype.c:436)" Core.Compiler.isconstType function types_equal_cache(translator, operands::Vector{Any}, at::String)::Union{Nothing,Vector{Pair{Vector{Any},Bool}}}
     length(operands) == 2 ||
@@ -440,7 +440,7 @@ generator's visitConstructorInvocation). A member that is no Type{C} of a concre
 run time knows, such as DataType: jl_new_structv's own test, then its layout, at run time), or a class
 whose type value has no constant (type_value_unmade), rejects at the statement, located.
 
-formal(dev/formal/TypeCacheLookup.tla): every class the operand can hold finds its case, the one-operand case of the lookup
+formal(dev/formal/TypeCacheLookup.tla) Total, Agrees: every class the operand can hold finds its case, the one-operand case of the lookup
 """
 @quarantine pin"julia/src/datatype.c:1627 jl_new_structv" "Julia's codegen allocates a struct whose type is no constant by its runtime's jl_new_structv (julia/src/codegen.cpp:6575), which reads the layout from the type value at run time; a WasmGC struct.new names its type at compile time and WasmTarget holds every type value as one constant (constants.jl _lowerTypeToConstant), so the allocation is split over the classes Julia's inference lets the operand hold, as the inliner splits a call over a union (julia/Compiler/src/ssair/inlining.jl:526 ir_inline_unionsplit!)" Base.uniontypes function new_struct_classes(translator, @nospecialize(tytype), at::String)::Vector{DataType}
     local classes = DataType[]
@@ -502,8 +502,8 @@ Julia's differs: a program declares no class list, so the list is the types Juli
 values, each met once, and a parametric instance (`Vector{Int64}`) is a class of its own, as Julia's
 `supertype` gives it.
 
-formal(dev/formal/ValueClasses.tla): every class a value can have listed once, closed under supertype and fields, nothing extra
-formal(dev/formal/TypeParamClasses.tla): where a type value is held, every listed class's type parameters are listed, at any depth, nothing extra, the pass ends
+formal(dev/formal/ValueClasses.tla) Once, ValuesCovered, SupertypeClosed, FieldsClosed, NothingExtra: every class a value can have listed once, closed under supertype and fields, nothing extra
+formal(dev/formal/TypeParamClasses.tla) ParamsClosed, NothingExtra, Terminates: where a type value is held, every listed class's type parameters are listed, at any depth, nothing extra, the pass ends
 """
 @quarantine pin"julia/Compiler/src/typeinfer.jl:1534 typeinf_ext_toplevel" "a Julia program declares no class list; its classes are the types Julia inferred for its values over the closed world julia/Compiler/src/typeinfer.jl:1534 typeinf_ext_toplevel infers for a trimmed program" Base.unwrap_unionall function closed_world_classes(world::NirWorld, at::String)::Vector{DataType}
     local out = DataType[]
@@ -586,7 +586,8 @@ formal(dev/formal/TypeParamClasses.tla): where a type value is held, every liste
         end
         _meet_value!(out, seen, b.ci.rettype, at)
     end
-    # one pass over the list as it grows (dev/formal/TypeParamClasses.tla). Every tuple can reach a slot whose
+    # one pass over the list as it grows (formal(dev/formal/TypeParamClasses.tla) ParamsClosed, RecordsClosed, Terminates).
+    # Every tuple can reach a slot whose
     # static type is open, where it is the record of its arity (tuple_record_class, convertType's box): each
     # concrete tuple class brings its record. A class's type value holds its parameters (DataType's
     # `parameters`, _kind_instance_fields), and the table of every class's type value is read by Julia's
@@ -678,7 +679,7 @@ closed world: Julia makes that tuple's type on its cache's miss (julia/src/built
 jltypes.c:2477 jl_inst_arg_tuple_type), where the closed world holds one class built to hold any arity, its
 one field the argument buffer, dart's `WasmArray<Object?>` of positional arguments (translator.dart:262
 nullableObjectArrayTypeRef). The arity alone picks a tuple's class (`tuple_record_arity`), so each tuple
-has one representation (dev/formal/TupleRecordSplat.tla OneRepresentation). It is the record class of that
+has one representation (formal(dev/formal/TupleRecordSplat.tla) OneRepresentation). It is the record class of that
 shape, `TupleRecord{RunTimeArity()}`, uninhabited as every `TupleRecord` (no Julia value has the type): an
 alias, since Julia 1.12 refuses a struct of no parameter with a field of type `Union{}` ("Tuple field type
 cannot be Union{}", the layout it computes when the type is declared), where a parametric one's waits. Its
@@ -760,7 +761,7 @@ end
 # closed world whose records cover `arities` (record_arities): the record classes of the arities `T`
 # admits, a tuple of a concrete type boxed into its arity's record where it flows into an open slot
 # (TupleRecord), never a concrete tuple class itself; and the array class (TupleRecordArray) where `T`
-# admits an arity no record covers, a Vararg member always (dev/formal/TupleRecordSplat.tla IsaAgrees, its
+# admits an arity no record covers, a Vararg member always (formal(dev/formal/TupleRecordSplat.tla) IsaAgrees, its
 # Broken variant HoldsOmitsArray); the one rule the class-id ranges (getConcreteClassIdRange) and the type
 # rules (_buildTypeRules) read
 @quarantine pin"pkg/dart2wasm/lib/record_class_generator.dart:84 generateRecordClasses" "pkg/dart2wasm/lib/record_class_generator.dart:84 generateRecordClasses: a value of a record type is an instance of the record class of its shape, a tuple's arity here" Base.typeintersect function open_tuple_holds(@nospecialize(T), @nospecialize(c), arities::Set{Int})::Bool
@@ -775,8 +776,8 @@ end
     end
 end
 
-# A constant's object graph met by the walk (dev/formal/ValueClasses.tla's MeetObject): the value's
-# class, then every value it holds that constants.jl instantiates in its place, a field's value, an
+# A constant's object graph met by the walk (formal(dev/formal/ValueClasses.tla) MeetObject, ValuesCovered, Terminates):
+# the value's class, then every value it holds that constants.jl instantiates in its place, a field's value, an
 # svec's or a memory's element, a type value's own fields (its kind's layout, _kind_instance_fields), each
 # object walked once, as the model's seenObj holds every object: a mutable one by its identity and an
 # immutable one by Julia's ===, a literal's key (NirConst, its hash bounded), so a constant whose
@@ -913,7 +914,7 @@ parameter's type to its bound, an interface type whose class is its representati
 parametric type's instances are distinct classes, never one class with type arguments, so the walk is up
 Julia's `supertype` chain to the first class every instance shares.
 
-formal(dev/formal/UnionAllClass.tla): the class met has no free variable, holds every instance, and is their nearest common superclass; the walk ends
+formal(dev/formal/UnionAllClass.tla) IsClass, HoldsAll, Nearest, Ends: the class met has no free variable, holds every instance, and is their nearest common superclass; the walk ends
 """
 @quarantine pin"pkg/dart2wasm/lib/translator.dart:940 Translator.toMostSpecificInterfaceType" "pkg/dart2wasm/lib/translator.dart:940 Translator.toMostSpecificInterfaceType walks a type parameter to its bound, an interface type, the class representing every value of the type; a Julia UnionAll's instances are each a class of their own, their nearest common superclass on Julia's supertype chain" Base.supertype function unionall_class(@nospecialize(U::UnionAll), at::String)::DataType
     local c = Base.unwrap_unionall(U)
@@ -921,7 +922,7 @@ formal(dev/formal/UnionAllClass.tla): the class met has no free variable, holds 
     # a class with a free variable of U's is no class a value has, and Julia's subtyping reads that variable
     # as any type (`Vector <: Array{T,1}` holds), so the free-variable test is what moves the walk on; the
     # first class free of them already holds U whole, the subtype test a guard of that claim
-    # (dev/formal/UnionAllClass.tla: IsClass, HoldsAll, Nearest)
+    # (formal(dev/formal/UnionAllClass.tla): IsClass, HoldsAll, Nearest)
     while Base.has_free_typevars(c) || !(U <: c)
         c = supertype(c)
     end
@@ -1970,7 +1971,7 @@ end
 # the classes a field access's receiver of the abstract type `T` holds at run time: its concrete classes
 # (getConcreteClassIdRange's one reading), a concrete tuple class held as its arity's record wherever the
 # receiver's wasm type is not that tuple's own struct (convertType boxes a tuple flowing into a slot of
-# another type, TupleRecord, formal(dev/formal/TupleRecord.tla): no other slot holds a tuple's struct), so
+# another type, TupleRecord, formal(dev/formal/TupleRecord.tla) TopHoldsNoConcrete: no other slot holds a tuple's struct), so
 # a read dispatches on the class id the value carries; Julia's nothing is the null. The one answer of a field access's classes, read
 # by its selector (DispatchTable.build, field_selector_calls) and its site (visitInstanceGet)
 @quarantine pin"pkg/dart2wasm/lib/translator.dart:1597 Translator.convertType" "a value type flowing into a slot of another type is boxed (dart's convertType), a Julia tuple into its arity's record, so a receiver Julia left abstract holds a tuple as the record's class" Core.Tuple function field_receiver_classes(t, @nospecialize(T))::Vector{DataType}
@@ -2061,8 +2062,8 @@ precedent(rust: enum + exhaustive match; dart: sealed class + exhaustive switch)
 # Tuple's), the key finding no field (classes_without_field: :1006 jl_bounds_error, :1010 jl_field_index's
 # FieldError), a const field (:1018); then jl_f_setfield's atomic check (:1068-1071). The type check of the
 # value follows (:1072). The one answer of which classes raise at a setfield!'s site: visitInstanceSet tests the
-# receiver's class id against theirs before its selector call (formal(dev/formal/MCFieldSelectorTableSetCheck.tla)
-# SetCheckTraps), and the setter selector admits the rest (field_selector_calls)
+# receiver's class id against theirs before its selector call, and the setter selector admits the rest
+# (field_selector_calls): formal(dev/formal/MCFieldSelectorTableSetCheck.tla) SetCheckTraps
 @quarantine pin"julia/src/builtins.c:1057 jl_f_setfield" "Julia's setfield! checks the receiver's own type before it writes, its mutability first, then the field, its constness and its atomicity" Base.ismutabletype function setfield_raise(c::DataType, f::Union{Int,Symbol}, order::Symbol, at::String)::Union{SetfieldRaise,Nothing}
     c === Module && return SetfieldMessage("cannot assign variables in other modules", false)
     local record = tuple_record_arity(c) !== nothing
@@ -2339,8 +2340,8 @@ end
 
 # an Array's `ref` and a Dict's `keys` and `vals`, as MEMORY_OWNERS dispatches them: the memory each defines, recorded
 # under the ORIGINAL Memory as defined by its owner (statics.live_memories, the memory itself its own live copy when its
-# owner leaves nothing out), so one Julia Memory is one module object by every path to it (dev/formal/ObjectIdentity.tla
-# WriteSeenSameConstant)
+# owner leaves nothing out), so one Julia Memory is one module object by every path to it
+# (formal(dev/formal/ObjectIdentity.tla) WriteSeenSameConstant)
 @quarantine pin"precedent(julia: base/array.jl:194 size)" "an Array's whole memory is its size's elements when its size covers it, its owner's definition of each element" Base.eachindex function _array_owned(statics::CompileStatics, a::Array, at::String)
     local ref = _array_live_ref(statics, a, at)
     ref.mem === getfield(a, :ref).mem && get!(statics.live_memories, ref.mem, (ref.mem, eachindex(ref.mem)))
@@ -2374,7 +2375,7 @@ The Julia Memory a Memory constant `m` stands for: the original whose live copy 
 statics.live_memories, original => (copy, live extent), written by MEMORY_OWNERS' functions), else `m` itself. A
 constant stands for the object the program reaches, never the copy the compiler makes of it, so the constant's key
 (ConstantOwner) and its image id (src/julia/runtime/hashing.jl image_slot!) name the original
-(dev/formal/ConstantImageIds.tla: CopyOwnKey is the key naming the copy).
+(formal(dev/formal/ConstantImageIds.tla) AgreesWithEgal: CopyOwnKey is the key naming the copy).
 
 precedent(julia: src/staticdata.c:1105 jl_queue_for_serialization_, which keys each object by its own address: the
 image holds the object itself, so its id is that object's). Julia differs from dart: dart's constants are values,

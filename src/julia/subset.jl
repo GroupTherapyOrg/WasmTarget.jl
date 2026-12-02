@@ -511,7 +511,7 @@ target's patch libraries only for a standalone build (pkg/dart2wasm/lib/target.d
 WasmTarget.extraRequiredLibraries). The default, `true`, is the product entry's own build: `compile`
 (src/julia/entry.jl) builds standalone.
 
-formal(dev/formal/NirHandoff.tla): every reached ccallable's record queued and judged, none the entry never reaches
+formal(dev/formal/NirHandoff.tla) CcallablesJudged, QueuedReached: every reached ccallable's record queued and judged, none the entry never reaches
 """
 @quarantine pin"julia/Compiler/src/verifytrim.jl:300 get_verify_typeinf_trim" "the strict subset is the one Julia's trim verifier accepts over unmodified Base, never re-guessed (julia/Compiler/src/verifytrim.jl:300 get_verify_typeinf_trim), its roots the entry and the runtime's, as juliac adds each entrypoint (julia/src/gf.c:3910 jl_add_entrypoint)" Base.signature_type function check_subset(@nospecialize(f), argtypes::Tuple, at::String, world::UInt; standalone::Bool = true)::ClosedWorld
     local sig = Base.signature_type(f, argtypes)

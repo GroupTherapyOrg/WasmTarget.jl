@@ -468,7 +468,7 @@ end
 # a decode that depends on them, a three- or four-byte lead at the name's end ("+\xe3" decodes 0xe3, NUL, 0
 # as U+0F80, a suffix, as the port's zeros give, and as libjulia answers where those bytes are zero, as on
 # macOS; on linux x86_64 libjulia reads bytes C never wrote, so its answer there is not fixed);
-# dev/formal/StripWalk.tla models the walk (PortIsZeroGarbage)
+# formal(dev/formal/StripWalk.tla) PortAgreesWhereDefined, PortIsZeroGarbage models the walk
 @quarantine pin"julia/src/support/utf8.c:269 u8_nextchar" "the next character of a symbol's name, read from its bytes and the NUL after them as libjulia's UTF-8 support reads it; a wasm module has no libjulia to call; Julia differs: the bytes past that NUL, undefined in C, read as zeros" Base.codeunit function u8_nextchar(s::String, i::Int)::Tuple{UInt32,Int}
     local n = ncodeunits(s)
     local byte(k::Int) = k >= n ? 0x00 : codeunit(s, k + 1)
@@ -625,7 +625,7 @@ end
 # off by the name's end took the NUL into its character (u8_nextchar) and that character is no suffix, the
 # walk's next offset is past the NUL, where C's op[i] reads undefined bytes: the walk ends there, the name
 # unstripped, which C's answer is too whatever those bytes are, a strip there copying the name only up to
-# its NUL (dev/formal/StripWalk.tla, StripPastNulIsName)
+# its NUL (formal(dev/formal/StripWalk.tla) StripPastNulIsName)
 @quarantine pin"julia/src/flisp/julia_extensions.c:245 fl_julia_strip_op_suffix" "an operator's name without its suffix, as libjulia's flisp builtin strip-op-suffix strips it; a wasm module has no libjulia to call; Julia differs: a symbol is its name, a String, where flisp interns one" Base._string_n function fl_julia_strip_op_suffix(op::String)::String
     local n = ncodeunits(op)
     local i = 0

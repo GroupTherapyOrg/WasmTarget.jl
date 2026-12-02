@@ -11,6 +11,9 @@ const WT = WasmTarget
 const W = WT.WasmBuilder
 const I = W.IR
 
+# a type of this module that a planted registry entry names (below)
+abstract type PlantedValueType end
+
 violation(f) = try
     f()
     ""
@@ -62,6 +65,27 @@ end
             end
             @test occursin("@dart_export \"type.dart\" reads show RefType", why)
             @test WT.check_dart_exports(sdk) == 0
+        end
+
+        # an entry of a module outside WasmTarget (as the ratchet's MirrorPlant registers one, its ValueType
+        # anchored at a name wasm_builder.dart shows and not public) leaves the check unchanged: this test
+        # module's PlantedValueType, recorded in the registry as an @parity definition records it
+        @testset "a planted module's @parity entry is not WasmTarget's" begin
+            local n = length(WT.REGISTRY)
+            local entry = WT.ParityEntry(@__MODULE__, "wasm_builder/lib/src/ir/type.dart:12 ValueType", true, true,
+                [:PlantedValueType], Symbol(@__FILE__), 1, 1, UInt(0):UInt(0), Int32(0), Method[])
+            push!(WT.REGISTRY, entry)
+            try
+                @test !Base.ispublic(@__MODULE__, :PlantedValueType)
+                @test violation(() -> WT.check_dart_exports(sdk)) == ""
+                @test WT.construction_check(Val(:check_dart_exports)) == 0
+                local planted_reach = WT.wasm_builder_reach(WT.visible_names(sdk, "wasm_builder/lib/wasm_builder.dart"))
+                @test !any(r -> r[1] === @__MODULE__, planted_reach)
+                @test planted_reach == reach
+            finally
+                filter!(e -> e !== entry, WT.REGISTRY)
+            end
+            @test length(WT.REGISTRY) == n
         end
     end
 end

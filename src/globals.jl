@@ -175,7 +175,8 @@ out of scope); a binding is final when it is `const`. A binding has no initializ
 the start-function path (dart's `field.initializer != null`) is taken only by the pragma, which no
 binding carries; and the lazy path is dart's: the initializer function, keyed by its FieldReference
 (FunctionCollector), then a nullable global (null signals uninitialized) or an explicit flag, the
-global or a table slot (dev/formal/StaticFieldInit.tla models the guard). The initializer's value is
+global or a table slot (formal(dev/formal/StaticFieldInit.tla) ReadsTruth, NoPlaceholderRead, InitAtMostOnce
+models the guard). The initializer's value is
 the binding's starting value, its session value past every module's `__init__` (nir_binding_value,
 dev/MODULE_INIT.md).
 """
@@ -224,7 +225,7 @@ dev/MODULE_INIT.md).
     get_function(translator.functions[], FieldReference(field, FieldReferenceKind_initializer))
 
     # We will have to initialize the global lazily, meaning each access will check if it's initialized
-    # and if not, cause initialization (dev/formal/StaticFieldInit.tla).
+    # and if not, cause initialization (formal(dev/formal/StaticFieldInit.tla) ReadsTruth, NoPlaceholderRead, InitAtMostOnce).
     local new_field_type::WasmBuilder.IR.ValueType
     local initializer_flag_global::Union{WasmBuilder.GlobalBuilder,Nothing}
     if field_type isa WasmBuilder.IR.RefType && !field_type.nullable

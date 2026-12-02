@@ -332,7 +332,7 @@ end
     image_id_meets_serial(id) -> Bool
 
 Whether an image object's compile-time id is one a serial gives: int64hash of a word from 1 to 2^31 - 1,
-the id a module gives an object made at run time (dev/formal/ConstantImageIds.tla: NoCollisionCheck is the
+the id a module gives an object made at run time (formal(dev/formal/ConstantImageIds.tla) Unique: NoCollisionCheck is the
 compile that does not ask). int64hash is a bijection, so the two meet exactly when the image object's
 address, the id's preimage, lies in that range. The one check, read by image_slot!.
 """
@@ -342,7 +342,7 @@ address, the id's preimage, lies in that range. The one check, read by image_slo
 """
     image_slot!(statics, component, object, at) -> Union{Int32,Nothing}
 
-formal(dev/formal/ConstantImageIds.tla): a constant's id is the compiling process's id of the Julia object its key names; none a serial gives
+formal(dev/formal/ConstantImageIds.tla) AgreesWithEgal, Unique: a constant's id is the compiling process's id of the Julia object its key names; none a serial gives
 
 The identity hash slot a constant standing for `object` is made with. Julia's image writer stores, before
 the header of every object whose id is its identity, the id the compiling process gave it
@@ -472,8 +472,8 @@ image_object_id); any other object's id is `inthash((uintptr_t)v)`, int64hash on
 (julia/src/support/hashing.h:19), of its address. Julia differs: a WasmGC object has no address, so the
 serial dart's lazy fill gives it (Runtime.Object__object_hash_code, object_patch.dart:16, from a
 counter) stands for the address; int64hash is a bijection, so distinct serials give distinct ids as
-distinct addresses do (dev/formal/ObjectIdentity.tla Unique; an image id a serial could give is
-refused at compile time, dev/formal/ConstantImageIds.tla). The slot is dart's i32 read zero-extended,
+distinct addresses do (formal(dev/formal/ObjectIdentity.tla) Unique; an image id a serial could give is
+refused at compile time, formal(dev/formal/ConstantImageIds.tla) Unique). The slot is dart's i32 read zero-extended,
 so its sign is recovered (`% Int32`) before it is read as the image's mark. Natively no object carries
 the slot and the read raises: natively Base's own objectid is the answer, and this arm exists only in
 a module.

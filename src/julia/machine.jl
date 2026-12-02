@@ -182,7 +182,7 @@ Julia's own facts, and Julia's CFG edge from the EnterNode's block to its catch 
 statement throws along, is dropped. Julia's CFG marks a catch block and the entry with a predecessor
 0, which names no block and is dropped; the top block is the entry's one predecessor.
 
-formal(dev/formal/CFGStackifyEH.tla): an EH pad's predecessors are exactly the blocks unwinding to it, as Julia's inference sends them
+formal(dev/formal/CFGStackifyEH.tla) PadsOnlyUnwound, UnwindEdgesExact: an EH pad's predecessors are exactly the blocks unwinding to it, as Julia's inference sends them
 """
 @quarantine pin"precedent(julia: Compiler/src/ssair/ir.jl:94 compute_basic_blocks)" "Julia's IR is a CFG of its statements, the one compute_basic_blocks computes; Julia differs: codegen puts a top block before it, and the machine blocks hold the passes' instructions" Core.Compiler.construct_domtree function machine_function(stmts::Vector{NirStmt}, jcfg::Core.Compiler.CFG, handlers::NirHandlers, at::String)::MachineFunction
     local jb = jcfg.blocks

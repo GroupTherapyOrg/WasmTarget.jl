@@ -1,5 +1,5 @@
 # llvm/lib/Target/WebAssembly/WebAssemblyFixIrreducibleControlFlow.cpp at the llvm pin
-# (dev/LEDGER.md D42), modeled by dev/formal/FixIrreducible.tla: every loop with two or more entries
+# (dev/LEDGER.md D42), modeled by formal(dev/formal/FixIrreducible.tla) Reducible, PathsPreserved: every loop with two or more entries
 # made single-entry by a dispatch block, a br_table over the entries indexed by a label register the
 # routing blocks set, so CFGSort and CFGStackify see a reducible CFG.
 
@@ -283,7 +283,7 @@ No register has an ARGUMENT definition, so LLVM's hasArgumentDef skips none and 
 ARGUMENT instructions to the entry's top moves none: a Julia argument is no statement (NirArgument),
 its local a parameter of the function.
 
-formal(dev/formal/ImplicitDefs.tla): every use has a definition on every path of the rewritten CFG
+formal(dev/formal/ImplicitDefs.tla) Defined: every use has a definition on every path of the rewritten CFG
 """
 @parity "llvm/lib/Target/WebAssembly/WebAssemblyFixIrreducibleControlFlow.cpp:521 addImplicitDefs" function add_implicit_defs(mf::MachineFunction)::Nothing
     local entry = mf.layout[1]

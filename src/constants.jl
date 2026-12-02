@@ -139,7 +139,7 @@ Creates the ConstantInfo of a constant: its sub-constants, its type and the code
 `_visiting` holds the constants whose infos are being made, on the way down (the recursion's path): a field
 of none of dart's. dart's constants are immutable, a DAG; a Julia mutable constant can reach itself
 through its fields, and ensureConstant rejects that cycle, located, where the recursion would never
-end (dev/formal/Constants.tla's CyclesReject).
+end (formal(dev/formal/Constants.tla) CyclesReject).
 """
 @parity "dart2wasm/lib/constants.dart:780 ConstantCreator" struct ConstantCreator
     constants::Constants
@@ -735,7 +735,7 @@ end
     # value of the program by its value with each String it holds by its object (HeldStrings), so the key is
     # congruent with its fields'; any other by its value, dart's canonicalization (a mutable value by its identity, and
     # dart's wasm array literal, whose owner keys a program object's storage)
-    # formal(dev/formal/ConstantKeys.tla): the key is Same, one info per Same constant, the module's === by contents, and no initializer reads a constant undefined
+    # formal(dev/formal/ConstantKeys.tla) SharesOnlySame, EgalByContent, ReadsDefined: the key is Same, one info per Same constant, the module's === by contents, and no initializer reads a constant undefined
     local value = constant isa NirConst ? constant.c.val : nothing
     local key = constant isa DummyValueConstant ? constant :
                 value isa String ? StringObject(value) :
@@ -996,7 +996,8 @@ A field Julia holds no value in (`#undef`) holds the null, its set flag false wh
             end
             # each array the Memory's own storage, keyed by its ConstantOwner, the Julia Memory the constant stands for (a
             # live copy's original, key_object) and the field: two Memories of equal elements never share one
-            # (dev/formal/ObjectIdentity.tla WriteUnseenDistinctConstants), a copy keyed by its original (dev/formal/ConstantImageIds.tla CopyOwnKey)
+            # (formal(dev/formal/ObjectIdentity.tla) WriteUnseenDistinctConstants), a copy keyed by its original
+            # (formal(dev/formal/ConstantImageIds.tla) AgreesWithEgal, its Broken variant CopyOwnKey)
             if field.name == "data"
                 make_array_of(self.constants, storage,
                     NirConst[NirConst(Core.Const(isassigned(v, k) ? v[k] : nothing)) for k in eachindex(v)]; owner = ConstantOwner(key_object, field.name)).c.val

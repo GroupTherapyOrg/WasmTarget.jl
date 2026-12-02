@@ -69,7 +69,8 @@ end
 The closed world's class ids: one depth-first pre-order walk of the class tree from `Any`, each
 concrete class the next concrete id from 1 (0 is the artificial top class), each abstract class an
 id after the last concrete one, and each class the ranges of the concrete ids under it and under
-its implementors (the tree walk's model, dev/formal/ClassIdNumbering.tla). A class is a Julia `DataType`, keyed by identity: Julia calls
+its implementors (the tree walk's model, formal(dev/formal/ClassIdNumbering.tla) ConcreteDense, AbstractAfter, RangeIsa).
+A class is a Julia `DataType`, keyed by identity: Julia calls
 `Core.TypeofBottom` and its supertype `Type{Union{}}` equal types, two classes all the same.
 
 The translator is held as `KernelNodes`, the mixin Translator alone applies (src/translator.jl):
@@ -677,7 +678,7 @@ implemented types are its supertypes off that chain, Julia's covariant Tuples
 (`class_implemented_types`); no class is an anonymous mixin; and the root's children keep program
 order (dart's sort, below, is dropped).
 
-formal(dev/formal/ClassIdNumbering.tla): the concrete ids dense, the abstract after, a class's ranges exactly its concrete subtypes
+formal(dev/formal/ClassIdNumbering.tla) ConcreteDense, AbstractAfter, RangeIsa: the concrete ids dense, the abstract after, a class's ranges exactly its concrete subtypes
 """
 @parity "dart2wasm/lib/class_info.dart:864 ClassIdNumbering._number" function ClassIdNumbering__number(translator::Translator, masqueraded::Base.IdSet{DataType})::ClassIdNumbering
     local at = "dart2wasm/lib/class_info.dart:864 ClassIdNumbering._number"

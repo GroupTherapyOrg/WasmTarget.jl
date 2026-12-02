@@ -1224,7 +1224,7 @@ Reshaped: `boxed_class` — dart's boxedClasses keys a box by the wasm type, whi
     # the top type; one narrowed back into its own class is unboxed from the record, each field
     # unboxed to its own type, as dart boxes a value type on upcast and unboxes it on downcast; the
     # null of a nullable slot stays the null.
-    # formal(dev/formal/TupleRecord.tla): no top slot holds a concrete tuple's struct, isa over a top slot answers Julia's, the null kept
+    # formal(dev/formal/TupleRecord.tla) TopHoldsNoConcrete, IsaAgrees, ValueKept: no top slot holds a concrete tuple's struct, isa over a top slot answers Julia's, the null kept
     # (a reference's class read from its struct, translator.classForHeapType)
     # (src/julia/classes.jl boxed_record_class, the boxing rule: a concrete tuple class of at least one field)
     local tuple_of(t::WasmBuilder.IR.ValueType) = t isa WasmBuilder.IR.RefType &&

@@ -1524,6 +1524,187 @@ end
            check_quarantine_pinned(@__MODULE__, SRC, sdk, vcat(debt, exempt))
 end
 
+# ---- each model anchor resolves in its model (dev/LEDGER.md D11, L213) ------------------------------------
+# A src comment or docstring names the dev/formal model that checks it and the claims it relies on, written
+# `formal(dev/formal/IdTable.tla) LookupAgrees, CountAgrees`: the model's file, then (after an optional colon) one
+# or more of its definitions, capitalised TLA+ identifiers separated by ", ", prose after them. Each is read when
+# the package loads (check_formal_anchors): the file exists and defines every name, so a model renamed or a claim
+# moved or removed refuses the load at the anchor instead of leaving prose that names nothing; and one name is a
+# claim a TLC cfg of the model checks, so an anchor naming only an action or a helper cites nothing TLC verified.
+
+# the names a TLA+ module defines at its top level, its own and those of each module of `dir` it EXTENDS, read
+# with its comments blanked: a definition `Name == ...`, `Name(args) == ...` or `Name[x \in S] == ...` begun at
+# column 0; a module of the standard library (Naturals, Sequences, ...), not in `dir`, adds none
+@quarantine pin"pkg/analyzer/lib/src/dart/element/scope.dart:476 LibraryFragmentScope.lookup" "a model's names are its own top-level definitions, then those of each module it extends, as dart's analyzer looks a name up in the library's own declarations, then in the scope of its imports (pkg/analyzer/lib/src/dart/element/scope.dart:476 LibraryFragmentScope.lookup); Julia differs: the library is a TLA+ module of dev/formal read as text, its declarations the definitions begun at column 0 once its comments, (* *) nested and \\* to the line's end, are blanked, its imports the modules EXTENDS names that dev/formal holds (an INSTANCE's names are prefixed, so it adds none), and a module extended twice is read once" Base.eachmatch function _tla_definitions(dir::String, model::String, seen::Set{String} = Set{String}())::Set{String}
+    local names = Set{String}()
+    local path = joinpath(dir, model * ".tla")
+    (model in seen || !isfile(path)) && return names
+    push!(seen, model)
+    local text = read(path, String)
+    # blank every comment and string, character for character, newlines kept, so a definition's column is its own
+    local out = IOBuffer()
+    local depth, i, n = 0, firstindex(text), lastindex(text)
+    while i <= n
+        local c = text[i]
+        local d = i < n ? text[nextind(text, i)] : '\0'
+        if depth == 0 && c == '"'
+            # a string ends at its closing quote, or unclosed at its line's end, whose newline stays
+            local j = nextind(text, i)
+            while j <= n && text[j] != '"' && text[j] != '\n'
+                j = text[j] == '\\' && j < n ? nextind(text, nextind(text, j)) : nextind(text, j)
+            end
+            local closed = j <= n && text[j] == '"'
+            local last_ = closed ? j : prevind(text, min(j, ncodeunits(text) + 1))
+            print(out, ' ' ^ length(text, i, last_))
+            i = nextind(text, last_)
+        elseif c == '(' && d == '*'
+            depth += 1; print(out, "  "); i = nextind(text, nextind(text, i))
+        elseif depth > 0 && c == '*' && d == ')'
+            depth -= 1; print(out, "  "); i = nextind(text, nextind(text, i))
+        elseif depth == 0 && c == '\\' && d == '*'
+            while i <= n && text[i] != '\n'
+                print(out, ' '); i = nextind(text, i)
+            end
+        else
+            print(out, depth > 0 && c != '\n' ? ' ' : c); i = nextind(text, i)
+        end
+    end
+    local code = String(take!(out))
+    for m in eachmatch(r"^([A-Za-z_][A-Za-z0-9_]*)[ \t]*(?:\([^()\n]*\)|\[[^\[\]\n]*\])?[ \t]*==(?!=)"m, code)
+        push!(names, String(m.captures[1]))
+    end
+    for m in eachmatch(r"^EXTENDS\s+(\w+(?:\s*,\s*\w+)*)"m, code), ext in split(m.captures[1], r"\s*,\s*")
+        union!(names, _tla_definitions(dir, String(strip(ext)), seen))
+    end
+    return names
+end
+
+# TLC's cfg keywords, each beginning a section of the names after it (TLC's own list; a constant may be named in
+# capitals, so a section begins only at one of these)
+@quarantine pin"precedent(dart: pkg/status_file/lib/status_file.dart:16 _sectionPattern)" "a TLC cfg's section begins at one of TLC's keywords, as a dart status file's section begins at the header its one pattern matches (precedent(dart: pkg/status_file/lib/status_file.dart:16 _sectionPattern)); Julia differs: the header is a word of TLC's list at a line's start, where dart's is a bracketed condition" Core.String const TLC_CFG_KEYWORDS::Tuple{Vararg{String}} = ("SPECIFICATION", "INIT", "NEXT", "CONSTANT", "CONSTANTS", "INVARIANT", "INVARIANTS", "PROPERTY",
+    "PROPERTIES", "CHECK_DEADLOCK", "SYMMETRY", "VIEW", "CONSTRAINT", "CONSTRAINTS", "ACTION_CONSTRAINT",
+    "ACTION_CONSTRAINTS", "ALIAS", "POSTCONDITION")
+
+# the names a TLC cfg's sections `keys` list, its `\*` comments dropped to the line's end: a section begins at a
+# keyword of TLC_CFG_KEYWORDS, its names after it on that line and on each line up to the next keyword; by
+# default the claims TLC checks, its INVARIANT(S) and PROPERTY(IES). The one reader of a cfg's sections: the
+# ratchet's L227 (test/parity_ratchet.jl cfg_claims, cfg_section_names) reads them through it
+@quarantine pin"precedent(dart: pkg/status_file/lib/status_file.dart:45 StatusFile)" "a TLC cfg is read line by line, its comment dropped, each line a section's header or an entry of the section open above it, as dart's StatusFile.read reads a status file (precedent(dart: pkg/status_file/lib/status_file.dart:45 StatusFile)); Julia differs: a comment is TLC's \\* to the line's end, a header a keyword of TLC_CFG_KEYWORDS and the names on its line, an entry a line of names, and only the sections asked for are collected, where dart's reader keeps every section" Base.split function tlc_cfg_names(text::AbstractString, keys = ("INVARIANT", "INVARIANTS", "PROPERTY", "PROPERTIES"))::Set{String}
+    local out = Set{String}()
+    local section = false
+    for raw in split(text, '\n')
+        local l = strip(replace(raw, r"\\\*.*$" => ""))
+        isempty(l) && continue
+        local w = split(l)
+        if w[1] in TLC_CFG_KEYWORDS
+            section = w[1] in keys
+            section && foreach(x -> push!(out, x), w[2:end])
+        elseif section
+            foreach(x -> push!(out, x), w)
+        end
+    end
+    return out
+end
+
+# the claims TLC checks of each model of `dir`, by name: a cfg `MC*.cfg` of `dir` (the instances
+# dev/formal/run_tlc.sh's `cfgs=(MC*.cfg)` lists) checks the module run_tlc.sh pairs it with, and every module of
+# `dir` that one EXTENDS (_tla_definitions' reading), the names of its INVARIANT(S) and PROPERTY(IES)
+# (tlc_cfg_names), a Broken cfg's among them. The pairing mirrors run_tlc.sh's, which a load cannot run (it
+# fetches and compiles TLC first): `MC<X>.cfg` checks `MC<X>.tla`; `MC<X>Broken.cfg` checks `MC<X>.tla` when that
+# module exists, else the MC module whose name is the longest prefix of `MC<X>`; a cfg with no module checks none
+@quarantine pin"precedent(dart: pkg/test_runner/lib/src/expectation_set.dart:21 ExpectationSet)" "a model's checked claims are the union of the claims of every cfg whose instance is that model or extends it, as dart's test runner unions the expectations of every status entry whose path matches a test, a directory's entry covering each file under it (precedent(dart: pkg/test_runner/lib/src/expectation_set.dart:21 ExpectationSet)); Julia differs: an entry is a TLC cfg paired with its instance module by dev/formal/run_tlc.sh's rule (its own MC module, a Broken cfg's the longest MC module prefixing its name), and the paths it covers are the modules that instance extends" Base.readdir function _tla_checked_claims(dir::String)::Dict{String,Set{String}}
+    local out = Dict{String,Set{String}}()
+    isdir(dir) || return out
+    local files = readdir(dir)
+    local mods = [f[1:end-4] for f in files if startswith(f, "MC") && endswith(f, ".tla")]
+    local covers = Dict{String,Set{String}}()
+    for f in files
+        (startswith(f, "MC") && endswith(f, ".cfg")) || continue
+        local name = f[1:end-4]
+        local inst = name
+        if endswith(name, "Broken")
+            inst = name[1:end-6]
+            if !(inst in mods)
+                local pre = filter(m -> startswith(inst, m), mods)
+                inst = isempty(pre) ? "" : pre[argmax(length.(pre))]
+            end
+        end
+        inst in mods || continue
+        local claims = tlc_cfg_names(read(joinpath(dir, f), String))
+        local within = get!(covers, inst) do
+            local seen = Set{String}()
+            _tla_definitions(dir, inst, seen)
+            seen
+        end
+        for m in within
+            union!(get!(Set{String}, out, m), claims)
+        end
+    end
+    return out
+end
+
+"""
+    check_formal_anchors(src) -> Int
+
+D11's check inside L213: every model anchor in a file under `src` (a comment, a docstring or any other text of it)
+reads `formal(dev/formal/IdTable.tla) LookupAgrees`: the word `formal`, the model's path under the repository at
+`dirname(src)` in parentheses, an optional colon, a space and one or more names separated by ", ", each a
+capitalised TLA+ identifier ended by neither a word character nor an apostrophe, the prose after them free. The
+model's file exists and each name is a top-level definition of it or of a module it extends (_tla_definitions);
+and at least one name is a claim TLC checks of the model, an INVARIANT or a PROPERTY a cfg of it lists, a Broken
+cfg's included (_tla_checked_claims): an anchor may name the action its definition implements, but never that
+alone, or it cites a model whose checked guarantees say nothing about the code. An occurrence of the word with a
+parenthesis that does not read so (a model with no name, a path elsewhere, prose in place of the names) refuses
+as well. Throws a `ConstructionViolation` listing each, at its file and line.
+
+precedent(dart: the analyzer resolves every reference in a doc comment to its declaration; rust: rustdoc denies
+broken intra-doc links). Julia's differs: the reference names a definition of a TLA+ model, which no Julia tool
+reads, so the load reads the model's text.
+"""
+@quarantine pin"pkg/analyzer/lib/src/dart/resolver/comment_reference_resolver.dart:29 CommentReferenceResolver.resolve" "every model anchor of src resolves in the model it names, as dart's analyzer resolves each reference written in a doc comment to its declaration (pkg/analyzer/lib/src/dart/resolver/comment_reference_resolver.dart:29 CommentReferenceResolver.resolve); Julia differs: the reference is a file of dev/formal and the claims it defines, read from the model's text (_tla_definitions), not of the same program, at least one of them a claim a TLC cfg of the model checks (_tla_checked_claims), and one that does not resolve refuses the load where dart reports nothing" Base.eachmatch function check_formal_anchors(src::String)::Int
+    local root = dirname(rstrip(src, ['/', '\\']))
+    local dir = joinpath(root, "dev", "formal")
+    local defs = Dict{String,Set{String}}()
+    local checked = _tla_checked_claims(dir)
+    local out = String[]
+    for (d, _, files) in walkdir(src), f in sort(files)
+        endswith(f, ".jl") || continue
+        local file = joinpath(d, f)
+        for (ln, line) in enumerate(eachline(file)), at in eachmatch(r"\bformal\(", line)
+            local rest = SubString(line, at.offset)
+            local here = "$(relpath(file, root)):$ln"
+            local m = match(r"^formal\(dev/formal/([A-Za-z][A-Za-z0-9_]*)\.tla\):? ([A-Z][A-Za-z0-9_]*(?:, [A-Z][A-Za-z0-9_]*)*)(?![\w'])", rest)
+            if m === nothing
+                push!(out, "$here $(repr(first(rest, 60))): no model anchor, the word formal, the model's path dev/formal/<Model>.tla in parentheses, then the claims it defines, `<Claim>[, <Claim>]...`")
+                continue
+            end
+            local model = String(m.captures[1])
+            if !isfile(joinpath(dir, model * ".tla"))
+                push!(out, "$here dev/formal/$model.tla: dev/formal holds no $model.tla")
+                continue
+            end
+            local has = get!(() -> _tla_definitions(dir, model), defs, model)
+            local names = split(m.captures[2], ", ")
+            for name in names
+                name in has || push!(out, "$here dev/formal/$model.tla $name: $model.tla defines no $name at its top level, nor does a module it extends")
+            end
+            local cover = get(checked, model, Set{String}())
+            any(in(cover), names) || push!(out, "$here dev/formal/$model.tla $(join(names, ", ")): names no claim a cfg of $model checks, " *
+                "no INVARIANT or PROPERTY of a dev/formal/MC*.cfg whose instance is $model or extends it" *
+                (isempty(cover) ? " (no cfg checks $model)" : " ($(join(sort!(collect(cover)), ", ")))"))
+        end
+    end
+    isempty(out) || throw(ConstructionViolation("check_formal_anchors", join(out, "; ")))
+    return 0
+end
+
+# the model anchors' assertion (C8, K8.1): run at every load, the models being files of this repository, not of a
+# pinned checkout, so no pin gates it; the ratchet's ConstructionLock(:check_formal_anchors) calls the same method.
+# precedent(rust: kani's #[kani::proof_for_contract(f)], the harness naming the function the compiler resolves;
+# dart: the analyzer resolves every reference in a doc comment to its declaration). Julia differs: no attribute
+# names a model, so the docstring's anchor is read at load, as the @parity anchors are (L213)
+@quarantine pin"pkg/analyzer/lib/src/dart/analysis/library_analyzer.dart:400 LibraryAnalyzer._computeLints" "the model anchors' assertion, run when the package loads, as dart's analyzer runs each registered lint rule and collects its diagnostics (pkg/analyzer/lib/src/dart/analysis/library_analyzer.dart:400 LibraryAnalyzer._computeLints); Julia differs: one method of construction_check per check, dispatched on its Val tag when the package loads, runs it over WasmTarget's records and whatever pinned checkout or Julia form that check reads, and the load stops at the first check that fails, its ConstructionViolation listing that check's faults, where dart loops over the enabled rules on each file's AST and its reporter collects every rule's diagnostics and goes on" Base.Val construction_check(::Val{:check_formal_anchors})::Int = check_formal_anchors(SRC)
+
 # ---- each @quarantine ports a pinned source (dev/LEDGER.md D45, L213) --------------------------------
 # A src/julia definition ports what Julia forces from a pinned near 1:1 match, never a bespoke build:
 # its @quarantine reason carries a pinned anchor that resolves at its pin (a dart file of the sdk, an

@@ -2903,7 +2903,7 @@ end
 # an operand of one value compared with nothing; the first case whose tests hold answers its constant.
 # Julia's differs at the end: a fully covered split with every case handled tests its last case by
 # nothing (inlining.jl:544, `i == ncases && fully_covered && handled_all_cases`); WasmTarget tests it
-# too, the lookup dev/formal/TypeCacheLookup.tla models, and past it is wasm's trap, as Julia's codegen
+# too, the lookup formal(dev/formal/TypeCacheLookup.tla) Total, Agrees models, and past it is wasm's trap, as Julia's codegen
 # traps where its inference proved a path unreachable (julia/src/codegen.cpp:9202, a ReturnNode with no
 # value, CreateTrap). An operand whose values the cases cannot key, and a case with no constant, rejects
 # at the statement, located (apply_type_cache)
@@ -2948,7 +2948,7 @@ end
 # jl_f_applicable, gf.c:3092 jl_method_lookup) that Julia's codegen leaves to its runtime: split at
 # compile time over the keys the operands can hold, each case's answer the run time's lookup on its
 # key's tuple type (src/julia/classes.jl applicable_cache, the one source of its keys and answers). The
-# cases run as the bool_cases arm runs them, as the apply_type arm runs its own (dev/formal/TypeCacheLookup.tla)
+# cases run as the bool_cases arm runs them, as the apply_type arm runs its own (formal(dev/formal/TypeCacheLookup.tla) Total, Agrees)
 @parity "dart2wasm/lib/intrinsics.dart:1194 Intrinsifier.generateStaticIntrinsic" @nospecializeinfer function generate_static_intrinsic(self::Intrinsifier, ::Val{:applicable}, @nospecialize(f::Core.Builtin), args::Vector{NirValue})::WasmBuilder.IR.ValueType
     local code_gen = self.code_gen
     local t = translator(self)
@@ -2964,7 +2964,7 @@ end
 # `Type{X}` key the operand's ref.eq with X's constant (isa on a type of one value is === X), a class key
 # types.dart's emitIsTest of the class, none where the operand's type is already under the class; the
 # first case whose tests hold answers its Bool as an i32. Past the last case is wasm's trap: the cases
-# cover every key (dev/formal/TypeCacheLookup.tla, dev/formal/TypesEqualSplit.tla)
+# cover every key (formal(dev/formal/TypeCacheLookup.tla) Total, Agrees, formal(dev/formal/TypesEqualSplit.tla) Total, Agrees)
 @parity "dart2wasm/lib/intrinsics.dart:1194 Intrinsifier.generateStaticIntrinsic" function generate_static_intrinsic(self::Intrinsifier, ::Val{:bool_cases}, args::Vector{NirValue}, operands::Vector{Any},
         cache::Vector{Pair{Vector{Any},Bool}}, at::String)::WasmBuilder.IR.ValueType
     local code_gen = self.code_gen

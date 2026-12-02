@@ -19,9 +19,9 @@ compared by `===` (its identity, never its contents), and `storage` names which 
 constant is (a Memory's `"data"` or `"data#isSet"`). Two owners are one exactly when they name one
 object and one storage, so two distinct objects of equal contents are two constants, a write through
 one never read through the other, and one object reached by any number of paths (two bindings, two
-structs' fields, a Vector holding it twice) is one constant (dev/formal/ObjectIdentity.tla:
-WriteSeenSameConstant, WriteUnseenDistinctConstants, ConstantDataAgrees; its ConstByValue variant is
-the key by contents this replaces). An immutable object has no identity apart from its value, so it
+structs' fields, a Vector holding it twice) is one constant
+(formal(dev/formal/ObjectIdentity.tla): WriteSeenSameConstant, WriteUnseenDistinctConstants, ConstantDataAgrees; its
+ConstByValue variant is the key by contents this replaces). An immutable object has no identity apart from its value, so it
 owns nothing: refused, Internal.
 
 precedent(julia: src/staticdata.c:1105 jl_queue_for_serialization_, which enqueues each object once,
@@ -84,7 +84,7 @@ children held, created inside its parent's eager initializer, the re-entry dart2
 against. Keyed by its Strings' objects too, the key is congruent with its fields' keys: two values one key exactly
 when their fields are, so a constant's children are every equal value's, and two such immutables are two constants,
 each holding its own Strings, as natively each holds its own objects (their data ids differ) while `===` on them still
-answers by contents (src/intrinsics.jl Val(:string_egal)). dev/formal/ConstantKeys.tla models the key (Same). A mutable
+answers by contents (src/intrinsics.jl Val(:string_egal)). formal(dev/formal/ConstantKeys.tla) SharesOnlySame, EgalByContent, ReadsDefined models the key (Same). A mutable
 struct, as StringObject is: its `===` is its identity, so Julia's Dict, which tries `===` before `isequal`
 (julia/base/dict.jl:249, ht_keyindex), never takes two keys of egal values with two String objects for one.
 """

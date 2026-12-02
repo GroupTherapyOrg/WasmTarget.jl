@@ -115,7 +115,9 @@ The barrel files' check: every export directive of an in-scope dart file at `sdk
 is in scope is ported as `@dart_export` with its target, combinator and names, and no other
 directive is; then every name a directive makes visible is Julia `public` in the module that binds
 it; then no method of Dart2Wasm refers to a WasmBuilder name wasm_builder.dart does not export
-(`check_wasm_builder_references`). Throws a `ConstructionViolation` naming each fault.
+(`check_wasm_builder_references`). It reads WasmTarget's own entries of the registry, never one a module
+outside WasmTarget registered (a ratchet plant's `@parity`), so it answers the same rerun after a plant.
+Throws a `ConstructionViolation` naming each fault.
 """
 @quarantine pin"pkg/analyzer/lib/src/summary2/link.dart:159 Linker._buildExportScopes" "each library's visible names composed from its export directives, as dart's linker builds every library's export scope; Julia differs: the composition runs when the package loads against the pinned barrel files, and a binding the directives do not make visible refuses the load" Base.ispublic function check_dart_exports(sdk::String)::Int
     local out = String[]
@@ -152,7 +154,8 @@ it; then no method of Dart2Wasm refers to a WasmBuilder name wasm_builder.dart d
         union!(vis, visible(key))
     end
     for e in REGISTRY
-        e isa ParityEntry || continue
+        # WasmTarget's own definitions: a module the ratchet plants registers its @parity entries in the same table
+        e isa ParityEntry && _within(e.mod, @__MODULE__) || continue
         local a = something(parse_anchor(e.anchor))
         a.pin === :dart || continue   # an LLVM unit's anchor names no dart file
         (a.unit, Symbol(a.symbol)) in vis || continue
@@ -197,7 +200,7 @@ pin so an unnamed extension's member, declared at column 2, is left out).
         else
             local lines = readlines(joinpath(sdk, "pkg", key))
             for e in REGISTRY
-                e isa ParityEntry || continue
+                e isa ParityEntry && _within(e.mod, @__MODULE__) || continue   # WasmTarget's own, never a planted module's
                 local a = something(parse_anchor(e.anchor))
                 a.pin === :dart || continue   # an LLVM unit's anchor names no dart file
                 a.unit == key && !occursin('.', a.symbol) && !startswith(a.symbol, '_') || continue
@@ -226,7 +229,7 @@ builder.dart does not export.
 @quarantine pin"pkg/analyzer/lib/src/dart/resolver/scope.dart:86 Namespace.get2" "a visible dart name resolved to what it binds, as dart's Namespace.get2 gives a name's element; Julia differs: a dart name's Julia bindings are its definitions' registry entries and their methods' functions" Base.parentmodule function wasm_builder_reach(visible::Set{Tuple{String,Symbol}})::Set{Tuple{Module,Symbol}}
     local reach = Set{Tuple{Module,Symbol}}([(WasmBuilder, :IR)])
     for e in REGISTRY
-        e isa ParityEntry || continue
+        e isa ParityEntry && _within(e.mod, @__MODULE__) || continue   # WasmTarget's own, never a planted module's
         local a = something(parse_anchor(e.anchor))
         a.pin === :dart || continue   # an LLVM unit's anchor names no dart file
         local parts = split(a.symbol, '.'; limit = 2)

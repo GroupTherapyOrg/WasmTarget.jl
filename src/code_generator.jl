@@ -2271,7 +2271,7 @@ end
 
 # A DataType's field its type value's layout does not hold (dart's _InterfaceType's: name, super, types, instance,
 # layout, hash, flags), read from its table by class id (src/julia/classes.jl kind_field_table,
-# formal(dev/formal/KindFieldTable.tla)), as dart keeps a per-class runtime fact in a table indexed by class id
+# formal(dev/formal/KindFieldTable.tla) ReadAgrees, ReadAnswers), as dart keeps a per-class runtime fact in a table indexed by class id
 # (types.dart:1424 RuntimeTypeInformation._getTypeNames): the receiver's class id, the entry of each table, its
 # state (jl_get_nth_field_checked's #undef raises UndefRefError; a gap is the fatal arm, located), then its value.
 # The one read of such a field, whether its name is a constant (visitInstanceGet's constant arm), only run time

@@ -83,7 +83,7 @@ end
 # whatever the sharing, and same-type literals that differ in their first values hash apart (a hash
 # by the type alone made N of them collide, the cache quadratic, A51S13). A value Julia stores flat
 # (isbits), a String, Symbol or Type is hashed itself, and a mutable object by its address (objectid).
-# formal(dev/formal/ConstantHash.tla): the hash agrees with ===, its walk bounded, a key's hash stable
+# formal(dev/formal/ConstantHash.tla) AgreesWithEgal, Bounded, StableKeys: the hash agrees with ===, its walk bounded, a key's hash stable
 @quarantine pin"julia/src/builtins.c:412 immut_id_" "a literal's hash agreeing with ===, as Julia's objectid hashes an immutable value through its fields; Julia differs: immut_id_ recurses through every path of a value, exponential where its fields share objects, so the hash walks a bounded count of its first values" Base.hash Base.hash(c::NirConst, h::UInt)::UInt = _bounded_hash(c.c.val, h, Ref(64))
 
 @quarantine pin"julia/src/builtins.c:412 immut_id_" "an immutable value's hash over its fields depth first, as Julia's immut_id_ walks them, a mutable object told by its address; Julia differs: the walk stops after a fixed count of values, so its cost is bounded whatever the sharing, and equal literals take the same walk" Base.hash function _bounded_hash(@nospecialize(v), h::UInt, budget::Base.RefValue{Int})::UInt
@@ -694,7 +694,8 @@ member the intrinsifier lowers at its call, whose body is never collected (nir_i
 statement its kind of `NirStmt`, each operand of `NirValue`, each type Julia's. A form outside the
 census rejects with `Unquarantined`, located at the compile `at` names.
 
-formal(dev/formal/FirstListing.tla): a body per CodeInstance from its first listing, a repeat skipped by identity
+formal(dev/formal/NirHandoff.tla) RejectsOnlyGaps, OneBodyPerCI, Aligned: a record no body, one body per CodeInstance, each statement at its position
+formal(dev/formal/FirstListing.tla) EveryCIBuilt, FirstWins, OneBody: a body per CodeInstance from its first listing, a repeat skipped by identity
 """
 @quarantine pin"julia/Compiler/src/typeinfer.jl:1534 typeinf_ext_toplevel" "the closed world Julia inferred comes as CodeInstance and CodeInfo pairs at one world, as julia/Compiler/src/typeinfer.jl:1534 typeinf_ext_toplevel returns them, read once" Core.CodeInfo function build_nir(world::ClosedWorld, at::String)::NirWorld
     # a queued ccallable's svec(rettype, signature) is the verifier's record, no body: its

@@ -91,7 +91,7 @@ computed on the first read). Julia's differs: its structs have no late fields, s
 this cell and the cell checks its one assignment, runs its initializer on first read and names
 the field's dart anchor when it is read unassigned.
 
-formal(dev/formal/LateCell.tla): a value kept once assigned, an init run to completion once, a cycle or misuse rejected
+formal(dev/formal/LateCell.tla) Stable, InitAtMostOnce, RejectsOnlyMisuse: a value kept once assigned, an init run to completion once, a cycle or misuse rejected
 """
 @quarantine pin"precedent(dart: sdk/lib/_internal/js_runtime/lib/late_helper.dart:99 _InitializedCell)" "dart's `late final` field, which Julia's structs lack: a cell set once or initialized on first read, its value untyped, its initializer and the name a refusal names beside it, as dart2js lowers a late variable to a cell holding its name, its value and its initializer (precedent(dart: sdk/lib/_internal/js_runtime/lib/late_helper.dart:99 _InitializedCell), and _Cell at :48 for one without an initializer); Julia differs: one cell serves both forms, a state byte where dart's sentinel is the cell itself, and the name is the field's pinned anchor" Core.Function mutable struct Late{T}
     value::Any                       # T once assigned; held untyped so one compiled body serves every T

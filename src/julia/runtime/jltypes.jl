@@ -24,7 +24,7 @@ and T where defined; any other value holds none. A DataType's parameters are wal
 hasfreetypevars, the C's shortcut, a field WasmTarget's DataType value does not hold (a parameter with no free
 variable has no free `v`). Past the UnionAll loop a type variable reaches no arm and answers false, as the C's.
 
-formal(dev/formal/HasBoundTypevars.tla): the walk answers whether v occurs free, over every term two levels deep
+formal(dev/formal/HasBoundTypevars.tla) Correct: the walk answers whether v occurs free, over every term two levels deep
 """
 @quarantine pin"julia/src/jltypes.c:220 jl_has_bound_typevars" "Julia's runtime tests whether a type mentions a type variable bound by an environment, walking the type's parts; jl_has_typevar's environment holds one variable" Core.TypeVar function jl_has_bound_typevars(@nospecialize(t::Any), v::TypeVar, shadowed::Bool)::Bool
     while true
@@ -140,7 +140,7 @@ svec(var, val, outer) innermost first), an unbound one only itself; two UnionAll
 value by jl_egal (a Vararg, egal_types' last arm, is a value of no class of a closed world). Identity is tested per kind (a DataType's and a type
 variable's `===` a reference compare), so no comparison here calls jl_egal on two type values again.
 
-formal(dev/formal/TypesEgal.tla): the walk answers Julia's egal of two types, up to renaming of bound variables
+formal(dev/formal/TypesEgal.tla) Agrees, AgreesAlpha: the walk answers Julia's egal of two types, up to renaming of bound variables
 formal(dev/formal/DataTypeEgal.tla): Agrees, Ends: with the DataType arm (the TypeName through the class-id table, as many parameters, each pair) the walk answers Julia's egal_types on every pair, with no gap
 """
 @quarantine pin"julia/src/builtins.c:167 egal_types" "Julia's egal of two types compares them structurally, a type variable by the environment of the UnionAlls enclosing it" Core.UnionAll function jl_egal_types(@nospecialize(a::Any), @nospecialize(b::Any), @nospecialize(env::Any), tvar_names::Bool)::Bool

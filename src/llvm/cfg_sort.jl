@@ -1,5 +1,5 @@
 # llvm/lib/Target/WebAssembly/WebAssemblyCFGSort.cpp at the llvm pin (dev/LEDGER.md D42), modeled by
-# dev/formal/CFGStackify.tla: the blocks laid out in a topological order of the CFG without its back
+# formal(dev/formal/CFGStackify.tla) EveryBlockOnce, Topological, LoopsContiguous, ExceptionsContiguous: the blocks laid out in a topological order of the CFG without its back
 # edges, no region interrupted by a block its header does not dominate, the original order kept
 # where it can be.
 
