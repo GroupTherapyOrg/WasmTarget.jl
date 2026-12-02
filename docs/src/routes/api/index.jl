@@ -1,4 +1,4 @@
-# api/index.jl - Searchable API Reference for WasmTarget.jl v0.6.
+# api/index.jl - Searchable API Reference for WasmTarget.jl v0.7.
 
 let WT_API_FILTER_JS = """<script data-therapy-rerun>(function(){
   var input = document.getElementById('wt-api-filter');
@@ -62,7 +62,7 @@ let WT_API_FILTER_JS = """<script data-therapy-rerun>(function(){
                 :class => "max-w-3xl space-y-10",
                 Div(
                     :class => "space-y-4",
-                    P(:class => "wt-eyebrow", "Reference · WasmTarget v0.6"),
+                    P(:class => "wt-eyebrow", "Reference · WasmTarget v0.7"),
                     H1(:class => "wt-display text-4xl sm:text-5xl", "API Reference"),
                     P(
                         :class => "wt-lede",

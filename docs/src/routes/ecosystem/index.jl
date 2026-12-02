@@ -48,19 +48,19 @@
                         Tbody(
                             Tr(
                                 Td(A(:href => "https://github.com/GroupTherapyOrg/WasmTarget.jl", :target => "_blank", :class => "wt-link", "WasmTarget.jl")),
-                                Td(c("v0.6.0")),
+                                Td(c("v0.7.0")),
                                 Td(c("wasm:js-string")),
                                 Td("Pure-Julia WasmGC compiler built on Julia 1.12 and 1.13."),
                             ),
                             Tr(
                                 Td(A(:href => "https://github.com/GroupTherapyOrg/Therapy.jl", :target => "_blank", :class => "wt-link", "Therapy.jl")),
-                                Td(c("v0.3.0")),
+                                Td(c("v0.4.0")),
                                 Td(c("\"dom\""), ", ", c("\"for_fns\"")),
                                 Td("SSR and fine-grained reactive @island web framework."),
                             ),
                             Tr(
                                 Td(A(:href => "https://github.com/GroupTherapyOrg/WasmMakie.jl", :target => "_blank", :class => "wt-link", "WasmMakie.jl")),
-                                Td(c("v0.2.0")),
+                                Td(c("v0.2.1")),
                                 Td(c("\"canvas2d\""), " (72 ops)"),
                                 Td("Makie-compatible plotting compiled directly to browser Canvas2D."),
                             ),
@@ -177,7 +177,7 @@
                     :class => "wt-table-wrap",
                     Table(
                         :class => "wt-table",
-                        Thead(Tr(Th("Property"), Th("WasmTarget.jl v0.6"), Th("Why It Matters"))),
+                        Thead(Tr(Th("Property"), Th("WasmTarget.jl v0.7"), Th("Why It Matters"))),
                         Tbody(
                             Tr(Td("Package dependencies"), Td(c("Binaryen_jll"), " only"), Td("Single-package install with fast precompilation and offline CI support.")),
                             Tr(Td("LLVM Wasm backend"), Td("None"), Td("Compiles straight from Julia typed code with a pure-Julia WasmGC encoder.")),

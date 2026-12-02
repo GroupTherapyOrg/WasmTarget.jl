@@ -177,6 +177,7 @@
 
   button { cursor: pointer; }
   therapy-island { display: contents; }
+  therapy-island[data-hydrate="visible"] { display: block; }
 
   canvas {
     display: block;

@@ -233,7 +233,7 @@ jl_input = WasmTarget.from_js_string(raw_js_str)""";
                     H2(:id => "therapy-pattern", :class => h2_cls, "Case Study: Therapy.jl Reactive DOM Bridge"),
                 ),
                 p(
-                    "Therapy.jl v0.3 compiles every ",
+                    "Therapy.jl v0.4 compiles every ",
                     c("@island"),
                     " component into a standalone WasmGC module importing a compact ",
                     c("\"dom\""),

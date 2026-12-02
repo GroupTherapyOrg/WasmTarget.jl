@@ -1,4 +1,4 @@
-# showcase/index.jl - Live compiled WasmGC @island showcase (WasmMakie v0.2 + Therapy v0.3).
+# showcase/index.jl - Live compiled WasmGC @island showcase (WasmMakie v0.2.1 + Therapy v0.4).
 
 () -> begin
     LORENZ_SRC = """import WasmMakie as WM
@@ -189,7 +189,7 @@ function _build_wave_figure(freq_i::Int64, harm_i::Int64, damp_i::Int64)
     return fig
 end
 
-@island function WaveSpectrumLab()
+@island hydrate = :visible function WaveSpectrumLab()
     freq, set_freq = create_signal(Int64(2))
     harmonics, set_harmonics = create_signal(Int64(4))
     damping, set_damping = create_signal(Int64(2))
@@ -305,7 +305,7 @@ end
 
     return Div(
         Div(
-            P("pi(", Span(prime_limit), ") = ", Span(prime_count)),
+            P("pi(", prime_limit, ") = ", prime_count),
             Button(
                 :on_click =>
                     () -> set_prime_limit(max(Int64(100), prime_limit() - Int64(100))),
@@ -318,12 +318,12 @@ end
             ),
         ),
         Div(
-            P("F(", Span(fib_n), ") = ", Span(fib_val)),
+            P("F(", fib_n, ") = ", fib_val),
             Button(:on_click => () -> set_fib_n(max(Int64(1), fib_n() - Int64(1))), "-"),
             Button(:on_click => () -> set_fib_n(min(Int64(60), fib_n() + Int64(1))), "+"),
         ),
         Div(
-            P("intervals = ", Span(quad_n), " -> ", Span(quad_val)),
+            P("intervals = ", quad_n, " -> ", quad_val),
             Button(:on_click => () -> set_quad_n(max(Int64(4), quad_n() - Int64(4))), "-"),
             Button(
                 :on_click => () -> set_quad_n(min(Int64(200), quad_n() + Int64(4))),
@@ -355,11 +355,11 @@ end"""
                     P(
                         :class => "wt-lede",
                         "Every interactive panel on this page is compiled from pure Julia into standalone WebAssembly GC using ",
-                        c("WasmTarget.jl v0.6"),
+                        c("WasmTarget.jl v0.7"),
                         ", ",
-                        c("Therapy.jl v0.3"),
+                        c("Therapy.jl v0.4"),
                         ", and ",
-                        c("WasmMakie.jl v0.2"),
+                        c("WasmMakie.jl v0.2.1"),
                         ".",
                     ),
                 ),

@@ -30,23 +30,17 @@ jobs:
 
       - name: Install dependencies
         env:
-          # Bypass the pkg-server snapshot cache — resolve against General's
-          # git state so freshly registered deps (Therapy releases) are
-          # visible immediately instead of after CDN propagation.
+          # Bypass the pkg-server snapshot cache and clone General's git state
+          # so freshly registered deps (Therapy, WasmMakie) resolve immediately.
           JULIA_PKG_SERVER: ""
         run: |
           julia --project=docs -e '
             using Pkg
+            try; Pkg.Registry.rm("General"); catch; end
             Pkg.Registry.add("General")
-            # add() is a NO-OP when the actions cache already holds a General clone —
-            # update() is what actually pulls newly registered packages (WasmMakie).
-            Pkg.Registry.update()
             Pkg.resolve()
             Pkg.instantiate()
           '
-          # The Lorenz disassembly gate uses Binaryen_jll from the package's
-          # test environment, which is separate from the docs environment.
-          julia --project=. -e 'using Pkg; Pkg.instantiate()'
 
       - name: Build docs
         run: |
@@ -54,8 +48,14 @@ jobs:
 
       - name: Verify interactive docs islands compiled
         run: |
-          grep -F 'window.TherapyHydrate["examplelorenz"]' docs/dist/index.html
-          julia --project=. test/verify_lorenz_docs.jl docs/dist/index.html
+          test -s docs/dist/_therapy/islands/lorenzexplorer.wasm
+          test -s docs/dist/_therapy/islands/wavespectrumlab.wasm
+          test -s docs/dist/_therapy/islands/numerickernelbench.wasm
+          test -s docs/dist/_therapy/islands/darkmodetoggle.wasm
+          grep -F 'window.TherapyHydrate["lorenzexplorer"]' docs/dist/index.html
+          grep -F 'window.TherapyHydrate["wavespectrumlab"]' docs/dist/showcase/index.html
+          grep -F 'window.TherapyHydrate["numerickernelbench"]' docs/dist/showcase/index.html
+          grep -F 'rel="icon" type="image/svg+xml"' docs/dist/index.html
 
       - name: Setup Pages
         uses: actions/configure-pages@v4

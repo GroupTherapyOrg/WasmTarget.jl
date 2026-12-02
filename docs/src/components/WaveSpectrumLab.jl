@@ -61,7 +61,7 @@ function _build_wave_figure(freq_i::Int64, harm_i::Int64, damp_i::Int64)
     return fig
 end
 
-@island function WaveSpectrumLab()
+@island hydrate = :visible function WaveSpectrumLab()
     freq, set_freq = create_signal(Int64(2))
     harmonics, set_harmonics = create_signal(Int64(4))
     damping, set_damping = create_signal(Int64(2))
@@ -86,7 +86,8 @@ end
             ),
         ),
         Div(
-            :class => "flex flex-wrap justify-center gap-3 w-full px-4 py-3.5 border-t border-[var(--hairline)] bg-[var(--surface-2)]/50",
+            :class =>
+                "flex flex-wrap justify-center gap-3 w-full px-4 py-3.5 border-t border-[var(--hairline)] bg-[var(--surface-2)]/50",
             Div(
                 :class => "wt-control-bar flex items-center gap-2.5 px-3.5 py-2",
                 Span(:class => "text-xs font-mono wt-muted", "freq"),
@@ -120,7 +121,8 @@ end
                     harmonics,
                 ),
                 Button(
-                    :on_click => () -> set_harmonics(min(Int64(10), harmonics() + Int64(1))),
+                    :on_click =>
+                        () -> set_harmonics(min(Int64(10), harmonics() + Int64(1))),
                     :class => btn_cls,
                     "+",
                 ),
