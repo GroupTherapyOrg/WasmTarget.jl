@@ -9,10 +9,10 @@
 # overlay table is the counterpart of).
 
 @quarantine pin"julia/Compiler/src/types.jl:380 NativeInterpreter" "host module isolating the WasmInterpreter submodule so its module name stays :WasmInterpreter without colliding with WasmTarget.WasmInterpreter, the struct binding declared in src/julia/interpreter.jl" Core.Module module _WasmInterpreterHost
-import ..@quarantine, ..@pin_str
+import ..@quarantine
 
 @quarantine pin"julia/Compiler/src/types.jl:380 NativeInterpreter" "the interpreter submodule holding WasmInterpreter, its overlay method table, cache owner, method table view and closed-world walk, each definition declared in src/julia/interpreter.jl and verified by check_package_declared" Core.Module module WasmInterpreter
-import ..@quarantine, ..@pin_str
+import ..@quarantine
 
 """
     METHOD_TABLE
