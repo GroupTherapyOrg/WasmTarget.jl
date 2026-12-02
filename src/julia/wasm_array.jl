@@ -678,3 +678,84 @@ so the code generator meets the call and lowers it; natively C's memmove.
     return nothing
 end
 
+
+"""
+    to_js_string(s::String) -> WasmExternRef
+
+Convert a Julia UTF-8 `String` into a host JS string (`WasmExternRef`) via `wasm:js-string.fromCharCodeArray`
+(`Runtime.JSStringImpl_from_ascii_bytes`, which transcodes full 1-, 2-, 3-, and 4-byte UTF-8 including
+surrogate pairs to UTF-16). Safe for passing to host JS module imports declared via `host_modules`.
+"""
+@quarantine pin"sdk/lib/_internal/wasm/js_common/js_string.dart:151 JSStringImpl.fromAsciiBytes" "a Julia UTF-8 String crosses to a host JS module as a WasmExternRef built from its UTF-16 code units via Runtime.JSStringImpl_from_ascii_bytes" Base.ncodeunits to_js_string(s::String)::WasmExternRef =
+    Runtime.JSStringImpl_from_ascii_bytes(s, 0, Base.ncodeunits(s))
+
+"""
+    from_js_string(s::WasmExternRef) -> String
+
+Convert a host JS string (`WasmExternRef`) into a Julia UTF-8 `String` via the standard `wasm:js-string`
+builtins `length` and `intoCharCodeArray`, transcoding UTF-16 code units (including surrogate pairs) to UTF-8.
+"""
+@quarantine pin"sdk/lib/_internal/wasm/js_common/js_string.dart:858 jsStringFromCharCodeArray" "a host JS string (WasmExternRef) crosses back into a Julia UTF-8 String via wasm:js-string length and intoCharCodeArray into a WasmArray{WasmI16}, transcoded to UTF-8" Core.UInt8 function from_js_string(s::WasmExternRef)::String
+    local n = Int(ccall((:length, "wasm:js-string"), Int32, (Any,), s))
+    n == 0 && return ""
+    local arr = wasm_array_new(WasmArray{WasmI16}, n)
+    ccall((:intoCharCodeArray, "wasm:js-string"), Int32, (Any, Any, Int32), s, arr, Int32(0))
+    local nbytes = 0
+    local i = 0
+    while i < n
+        local u = wasm_array_read_unsigned(arr, i)
+        if u < 0x80
+            nbytes += 1
+        elseif u < 0x800
+            nbytes += 2
+        elseif 0xd800 <= u <= 0xdbff && i + 1 < n
+            local lo = wasm_array_read_unsigned(arr, i + 1)
+            if 0xdc00 <= lo <= 0xdfff
+                nbytes += 4
+                i += 1
+            else
+                nbytes += 3
+            end
+        else
+            nbytes += 3
+        end
+        i += 1
+    end
+    local out = wasm_string_alloc(nbytes)
+    local j = 0
+    i = 0
+    while i < n
+        local u = wasm_array_read_unsigned(arr, i)
+        if u < 0x80
+            wasm_string_write!(out, j, u % Core.UInt8)
+            j += 1
+        elseif u < 0x800
+            wasm_string_write!(out, j, (0xc0 | (u >> 6)) % Core.UInt8)
+            wasm_string_write!(out, j + 1, (0x80 | (u & 0x3f)) % Core.UInt8)
+            j += 2
+        elseif 0xd800 <= u <= 0xdbff && i + 1 < n
+            local lo = wasm_array_read_unsigned(arr, i + 1)
+            if 0xdc00 <= lo <= 0xdfff
+                local cp = 0x10000 + ((u - 0xd800) << 10) + (lo - 0xdc00)
+                wasm_string_write!(out, j, (0xf0 | (cp >> 18)) % Core.UInt8)
+                wasm_string_write!(out, j + 1, (0x80 | ((cp >> 12) & 0x3f)) % Core.UInt8)
+                wasm_string_write!(out, j + 2, (0x80 | ((cp >> 6) & 0x3f)) % Core.UInt8)
+                wasm_string_write!(out, j + 3, (0x80 | (cp & 0x3f)) % Core.UInt8)
+                j += 4
+                i += 1
+            else
+                wasm_string_write!(out, j, (0xe0 | (u >> 12)) % Core.UInt8)
+                wasm_string_write!(out, j + 1, (0x80 | ((u >> 6) & 0x3f)) % Core.UInt8)
+                wasm_string_write!(out, j + 2, (0x80 | (u & 0x3f)) % Core.UInt8)
+                j += 3
+            end
+        else
+            wasm_string_write!(out, j, (0xe0 | (u >> 12)) % Core.UInt8)
+            wasm_string_write!(out, j + 1, (0x80 | ((u >> 6) & 0x3f)) % Core.UInt8)
+            wasm_string_write!(out, j + 2, (0x80 | (u & 0x3f)) % Core.UInt8)
+            j += 3
+        end
+        i += 1
+    end
+    return out
+end

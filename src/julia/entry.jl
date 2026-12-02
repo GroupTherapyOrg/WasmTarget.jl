@@ -4,7 +4,7 @@
 # not ported yet.
 
 """
-    compile(f, argtypes::Tuple; optimize = true, world = Base.get_world_counter()) -> Vector{UInt8}
+    compile(f, argtypes::Tuple; optimize = true, world = Base.get_world_counter(), host_modules = String[]) -> Vector{UInt8}
 
 Compile `f` called with arguments of `argtypes` to a wasm module. The program is first inferred
 once, at `world`, and judged by Julia's own trim verifier (`check_subset`): one outside the strict subset rejects
@@ -22,10 +22,10 @@ program it compiles, so a compile there has no world to name; Julia differs in t
 methods of one table, so a caller holding code defined later (a test's corpus loaded after its judge) names the
 program's world itself.
 """
-@quarantine pin"precedent(dart: pkg/dart2wasm/lib/compile.dart:216 compile)" "a Julia program is a callable, its argument types and the world its methods are read in, where dart's is a Kernel component" Core.Tuple function compile(@nospecialize(f), argtypes::Tuple; optimize::Bool = true, world::UInt = Base.get_world_counter())::Vector{UInt8}
+@quarantine pin"precedent(dart: pkg/dart2wasm/lib/compile.dart:216 compile)" "a Julia program is a callable, its argument types and the world its methods are read in, where dart's is a Kernel component" Core.Tuple function compile(@nospecialize(f), argtypes::Tuple; optimize::Bool = true, world::UInt = Base.get_world_counter(), host_modules::AbstractVector{<:AbstractString} = String[])::Vector{UInt8}
     local at = string(f, argtypes)
     # a standalone build, the one this entry makes: the closed world records it, and the stages read it from there
-    return compile_world(check_subset(f, argtypes, at, world; standalone = true), at; optimize = optimize)
+    return compile_world(check_subset(f, argtypes, at, world; standalone = true, host_modules = host_modules), at; optimize = optimize)
 end
 
 # the stages after the subset check take the ClosedWorld check_subset alone makes: dart's compile

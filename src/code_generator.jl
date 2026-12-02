@@ -1830,7 +1830,7 @@ end
 @parity "dart2wasm/lib/code_generator.dart:1668 AstCodeGenerator.visitStaticInvocation" function visit_static_invocation(self::AstCodeGenerator, node::NirForeignCall, expected_type::WasmBuilder.IR.ValueType)::WasmBuilder.IR.ValueType
     local intrinsic_result = generate_static_intrinsic(self.intrinsifier[], node)
     intrinsic_result === nothing || return intrinsic_result
-    local target = nir_foreign_import(self.body, node)
+    local target = nir_foreign_import(self.body, node, self.translator.component.host_modules)
     target === nothing &&
         reject!(Unquarantined("src/julia/runtime/rtutils.jl nir_foreign_import: a foreign call of $(node.args[1]), whose library no host supplies"), "$(julia_text(self.enclosing_member))")
     # the standalone embedder's function, which a JS host does not supply

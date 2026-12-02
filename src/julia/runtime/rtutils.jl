@@ -924,21 +924,22 @@ The arguments a foreign call passes, one per declared argument type, Julia's `ar
 end
 
 """
-    nir_foreign_import(body, node) -> Union{NirForeignImport,Nothing}
+    nir_foreign_import(body, node, extra_host_modules = String[]) -> Union{NirForeignImport,Nothing}
 
 The host import a foreign call of `body` calls (NirForeignImport), read as Julia's ccall lowering
 reads it (julia/src/ccall.cpp:1419 emit_ccall): its name a literal `(symbol, library)`
-(interpret_symbol_arg) whose library is a host module (`host_modules`), its calling convention C
+(interpret_symbol_arg) whose library is a host module (`host_modules`) or one declared by the caller
+(`extra_host_modules`, from `ClosedWorld.host_modules`), its calling convention C
 (convert_cconv), its argument count fixed. A call to any other library is no import, nothing, and the
 code generator rejects it, located; a host call by another convention or with C varargs, which a
 wasm import cannot take, rejects here, located.
 """
-@quarantine pin"julia/src/ccall.cpp:571 interpret_symbol_arg" "Julia's ccall lowering reads the callee's name, convention and signature from the foreigncall (julia/src/ccall.cpp:571 interpret_symbol_arg)" Core.SimpleVector function nir_foreign_import(body::NirBody, node::NirForeignCall)::Union{NirForeignImport,Nothing}
+@quarantine pin"julia/src/ccall.cpp:571 interpret_symbol_arg" "Julia's ccall lowering reads the callee's name, convention and signature from the foreigncall (julia/src/ccall.cpp:571 interpret_symbol_arg)" Core.SimpleVector function nir_foreign_import(body::NirBody, node::NirForeignCall, extra_host_modules::Vector{String} = String[])::Union{NirForeignImport,Nothing}
     local at = "src/julia/runtime/rtutils.jl nir_foreign_import"
     local sym = node.args[1]
     sym isa NirConst && sym.c.val isa Tuple{Union{Symbol,String},Union{Symbol,String}} || return nothing
     local item, lib = String(sym.c.val[1]), String(sym.c.val[2])
-    lib in HOST_MODULES[] || lib == JS_INTEROP_LIBRARY || return nothing
+    lib in HOST_MODULES[] || lib in extra_host_modules || lib == JS_INTEROP_LIBRARY || return nothing
     # inline JS is the runtime's own (dart:_js_helper, an internal library no program imports): a call to
     # the interop module written outside Runtime's ports is the program's error, located
     local site, site_name = "", ""

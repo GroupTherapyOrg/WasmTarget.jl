@@ -29,10 +29,11 @@ julia/src/codegen.cpp:7190 emit_abi_call); `ports`, the runtime ports its foreig
 `standalone`, whether the build is standalone (dart's TranslatorOptions.standalone), the one source of that option for
 the compile's stages (compile_world sets the translator's from it), which decided whether the standalone build's roots
 (STANDALONE_ROOTS) or a JS-target program's (JS_ROOTS) were queued into it, as dart compiles one target's patch
-libraries for a build (pkg/dart2wasm/lib/target.dart:156 WasmTarget.extraRequiredLibraries).
+libraries for a build (pkg/dart2wasm/lib/target.dart:156 WasmTarget.extraRequiredLibraries); and `host_modules`, the
+caller-declared host JS module names accepted by `nir_foreign_import` alongside `HOST_MODULES[]`.
 
 A typestate by construction, where constructing the world is verifying it (K6.1): its one
-constructor, `ClosedWorld(f, argtypes, at, world, standalone)`, is the subset check itself (Julia's
+constructor, `ClosedWorld(f, argtypes, at, world, standalone, host_modules)`, is the subset check itself (Julia's
 trim inference over the entry and the runtime's roots, then Julia's trim verifier), so a
 `ClosedWorld` exists only for a program Julia's verifier accepted, and every stage after the subset
 check takes one. `check_subset` is its keyword-argument spelling.
@@ -51,12 +52,13 @@ road past it is `Expr(:new)` through `eval`, Julia's counterpart of rust's `tran
     world::UInt
     ports::Vector{Function}
     standalone::Bool
+    host_modules::Vector{String}
     # the one constructor is the subset check (check_subset's text says what it does): Julia's trim inference
     # of `f(argtypes...)` at `world`, judged by Julia's trim verifier, rejecting with OutsideSubset what it does
     # not accept; no constructor takes the fields, so no ClosedWorld holds a world Julia did not verify.
     # (a private-field type whose one constructor validates, as str::from_utf8 returns &str)
     # precedent(rust: "parse, don't validate"; haskell: smart constructors)
-    function ClosedWorld(@nospecialize(f), argtypes::Tuple, at::String, world::UInt, standalone::Bool)
+    function ClosedWorld(@nospecialize(f), argtypes::Tuple, at::String, world::UInt, standalone::Bool, host_modules::Vector{String})
         local sig = Base.signature_type(f, argtypes)
         local mi = _entry_specialization(sig, world)
         if mi === nothing
@@ -122,7 +124,7 @@ road past it is `Expr(:new)` through `eval`, Julia's counterpart of rust's `tran
             any(x -> x isa Core.CodeInstance && x.def === r, codeinfos) ||
                 reject!(Internal("src/julia/subset.jl check_subset: the runtime entry point $r is not in the closed world"), at)
         end
-        return new(entry, codeinfos, notes, parents, world, reached, standalone)
+        return new(entry, codeinfos, notes, parents, world, reached, standalone, host_modules)
     end
 end
 
@@ -796,7 +798,7 @@ end
 end
 
 """
-    check_subset(f, argtypes::Tuple, at::String, world::UInt; standalone::Bool = true) -> ClosedWorld
+    check_subset(f, argtypes::Tuple, at::String, world::UInt; standalone::Bool = true, host_modules::AbstractVector{<:AbstractString} = String[]) -> ClosedWorld
 
 Infer the program `f(argtypes...)` once, at `world` (compile's, the one world of a compile: the verifier and every
 later stage read it from here and from the ClosedWorld), as Julia's trimming does, from the specialization Julia
@@ -814,8 +816,8 @@ the JS patches' entry points (JS_ROOTS) in their place, as dart compiles one tar
 
 formal(dev/formal/NirHandoff.tla) CcallablesJudged, QueuedReached: every reached ccallable's record queued and judged, none the entry never reaches
 """
-@quarantine pin"julia/Compiler/src/verifytrim.jl:300 get_verify_typeinf_trim" "the strict subset is the one Julia's trim verifier accepts over unmodified Base, never re-guessed (julia/Compiler/src/verifytrim.jl:300 get_verify_typeinf_trim), its roots the entry and the runtime's, as juliac adds each entrypoint (julia/src/gf.c:3910 jl_add_entrypoint)" WasmTarget.ClosedWorld function check_subset(@nospecialize(f), argtypes::Tuple, at::String, world::UInt; standalone::Bool = true)::ClosedWorld
-    return ClosedWorld(f, argtypes, at, world, standalone)
+@quarantine pin"julia/Compiler/src/verifytrim.jl:300 get_verify_typeinf_trim" "the strict subset is the one Julia's trim verifier accepts over unmodified Base, never re-guessed (julia/Compiler/src/verifytrim.jl:300 get_verify_typeinf_trim), its roots the entry and the runtime's, as juliac adds each entrypoint (julia/src/gf.c:3910 jl_add_entrypoint)" WasmTarget.ClosedWorld function check_subset(@nospecialize(f), argtypes::Tuple, at::String, world::UInt; standalone::Bool = true, host_modules::AbstractVector{<:AbstractString} = String[])::ClosedWorld
+    return ClosedWorld(f, argtypes, at, world, standalone, String[String(m) for m in host_modules])
 end
 
 # the typestate's assertion, run when the package loads: ClosedWorld has one constructor method, in this
@@ -823,7 +825,7 @@ end
 # state, src/julia/nir.jl's NirWorld, asserts its own one constructor, the conversion of a ClosedWorld
 # (construction_check(::Val{:NirWorld}))
 @quarantine pin"julia/src/gf.c:3910 jl_add_entrypoint" "the typestate's assertion, run when the package loads, its runtime roots each resolved to one method as juliac resolves an entrypoint (julia/src/gf.c:3910 jl_add_entrypoint)" Base.Val construction_check(::Val{:ClosedWorld})::Int =
-    check_verifying_constructor(ClosedWorld, @__FILE__, Tuple{Any,Tuple,String,UInt,Bool}) +
+    check_verifying_constructor(ClosedWorld, @__FILE__, Tuple{Any,Tuple,String,UInt,Bool,Vector{String}}) +
     # a ClosedWorld holds every runtime root, and its target's own roots too: each one names one method
     check_runtime_roots(@__MODULE__, RUNTIME_ROOTS) + check_runtime_roots(@__MODULE__, STANDALONE_ROOTS) +
     check_runtime_roots(@__MODULE__, JS_ROOTS)

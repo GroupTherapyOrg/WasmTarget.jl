@@ -636,8 +636,9 @@ The closed world in NIR, dart's Kernel `Component`: `entry`, the ClosedWorld's e
 (dart's Component.mainMethod), `bodies`, every function of the ClosedWorld Julia's trim verifier
 accepted, in Julia's order, `world`, the ClosedWorld's world, the one its code was inferred in and
 the compiled program's task runs at (julia/src/jlapi.c:316), and `bindings`, every binding its bodies name, each
-read once at that world (NirBinding), and `ports`, the runtime ports its foreign calls reach, the ClosedWorld's
-(src/julia/subset.jl reached_runtime_ports). Read as a list (iterate, index, length), never built as one.
+read once at that world (NirBinding), `ports`, the runtime ports its foreign calls reach, the ClosedWorld's
+(src/julia/subset.jl reached_runtime_ports), and `host_modules`, the ClosedWorld's caller-declared host JS
+module names accepted by `nir_foreign_import`. Read as a list (iterate, index, length), never built as one.
 
 A typestate by construction, where constructing the NIR is converting a verified world (K6.1): its one
 constructor, `NirWorld(world::ClosedWorld, at)`, is the conversion itself (build_nir's text says what it
@@ -659,6 +660,7 @@ counterpart of rust's `transmute`.
     world::UInt
     bindings::NirBindings
     ports::Vector{Function}
+    host_modules::Vector{String}
     # the one constructor is the conversion of a verified world (build_nir's text says what it does): every
     # function of the ClosedWorld, each statement and operand of NIR's sums, rejecting Unquarantined a form
     # outside the census; no constructor takes the fields, so no NirWorld holds bodies no verified world gave.
@@ -693,7 +695,7 @@ counterpart of rust's `transmute`.
         end
         any(b -> b.ci.def === world.entry, bodies) ||
             reject!(Internal("src/julia/nir.jl: the closed world's entry $(world.entry) has no body"), at)
-        return new(world.entry, bodies, bindings.world, bindings, world.ports)
+        return new(world.entry, bodies, bindings.world, bindings, world.ports, world.host_modules)
     end
 end
 
