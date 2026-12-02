@@ -193,11 +193,13 @@ end
 @testset "code_generator.dart: outside standalone mode a catch catches the exception tag alone" begin
     # dart's catch of Object also catches the JS tag, boxing the JS exception (boxJsException); a Julia catch is
     # entered by Julia's throw alone (julia/src/task.c:756 throw_internal), so no guard matches a JS exception
-    # (guardCanMatchJSException) and the catch takes the exception tag alone; the program then reaches the JS
-    # target's stack trace class, the located gap left (JavaScriptStack), never the catch
+    # (guardCanMatchJSException) and the catch takes the exception tag alone; its throw's stack trace is the JS
+    # patch's StackTrace.current (JavaScriptStack.current), the inline JS `() => new Error().stack` the JS runtime
+    # the compile writes beside the module holds
     local ns = D.WasmCompilerOptions(; main_uri = "", output_file = "out/prog.wasm"); ns.translator_options.generate_source_maps = false
-    local r = rejection(() -> D.compile(ns, W.check_subset(TryGenCases.tc, (Int64,), "tc", Base.get_world_counter())))
-    @test r.rejection isa W.Unported && r.rejection.anchor == "sdk/lib/_internal/wasm/js_common/js_helper.dart:830 JavaScriptStack"
+    local r = D.compile(ns, W.check_subset(TryGenCases.tc, (Int64,), "tc", Base.get_world_counter(); standalone = false))
+    @test r isa D.CodegenResult && only([b.bytes for (_, b) in r.wasm_files])[1:4] == UInt8[0x00, 0x61, 0x73, 0x6d]
+    @test any(js -> occursin("() => new Error().stack", js), [js for (_, js) in r.js_files])
 end
 
 @testset "types.dart's type tests read the code generator's late builder" begin

@@ -215,3 +215,37 @@ end
         @test r.ok || (@info r.label r.why; false)
     end
 end
+
+module MustThrowCases
+_as_num(::Type{T}, x) where {T<:Real} = x::T
+function catch_never(n::Int64)
+    local xs = Any[n, 1.5 * n]
+    return try
+        _as_num(Union{}, xs[1]) === xs[1] ? Int64(1) : Int64(3)
+    catch e
+        e isa TypeError ? Int64(2) : Int64(3)
+    end
+end
+_only_str(s::String) = ncodeunits(s)
+function catch_nomethod(n::Int64)
+    return try
+        _only_str(n)
+    catch e
+        e isa MethodError ? Int64(7) : Int64(9)
+    end
+end
+end
+
+@testset "check_subset: must-throw unresolved calls resolve to their covering method or Core.throw_methoderror" begin
+    local M = MustThrowCases
+    local cw = WasmTarget.check_subset(M.catch_never, (Int64,), "subset", Base.get_world_counter())
+    @test any(x -> x isa Core.CodeInstance && x.def.def.name === :_as_num, cw.codeinfos)
+    local b_never = WasmTarget.compile(M.catch_never, (Int64,); optimize = false)
+    local b_nomethod = WasmTarget.compile(M.catch_nomethod, (Int64,); optimize = false)
+    for r in Main.WTChild.run_cases([
+        Main.WTChild.RunCase("catch_never", b_never, (Int64(1),), M.catch_never(Int64(1))),
+        Main.WTChild.RunCase("catch_nomethod", b_nomethod, (Int64(1),), M.catch_nomethod(Int64(1))),
+    ])
+        @test r.ok || (@info r.label r.why; false)
+    end
+end

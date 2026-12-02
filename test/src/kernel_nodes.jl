@@ -1,6 +1,6 @@
 # dart2wasm's kernel_nodes.dart, ported (src/kernel_nodes.jl): the classes and procedures of dart's
-# runtime library the compiler names. Each is a definition of the sdk at the pin, not ported, so each
-# rejects Unported naming it, the target's patch where the target chooses one.
+# runtime library the compiler names, each the runtime's port of it, the target's patch where the target chooses
+# one, or a located rejection where no Julia program reaches it.
 
 module KernelNodesTest
 
@@ -13,7 +13,7 @@ const D = WasmTarget.Dart2Wasm
 f(x::Int) = x + 1
 g(x::Int) = x < 0 ? throw(DomainError(x)) : x
 
-@testset "kernel_nodes.dart: the runtime's classes and procedures, Unported at the sdk" begin
+@testset "kernel_nodes.dart: the runtime's classes and procedures, each its port or a located rejection" begin
     local world = W.build_nir(W.check_subset(f, (Int,), "kernel_nodes", Base.get_world_counter()), "kernel_nodes")
     local data() = D.build_module_output_data(D.DefaultModuleStrategy(D.WasmCompilerOptions_default_options()))
     local js = D.Translator(world, data(), D.TranslatorOptions())
@@ -37,11 +37,13 @@ g(x::Int) = x < 0 ? throw(DomainError(x)) : x
     # every closed world (a runtime root, dart's entry-point pragma)
     @test D.embedder_string_from_char_code_array(standalone).def === only(methods(W.Runtime.string_from_char_code_array))
     @test D.embedder_string_from_ascii_bytes(standalone).def === only(methods(W.Runtime.string_from_ascii_bytes))
-    # the target's patch: standalone or JS; the standalone StackTrace.current is ported, its method in
-    # every closed world (a runtime root)
-    @test anchor(D.stack_trace_current, js) == "sdk/lib/_internal/wasm/js_common/stack_trace_patch.dart:13 StackTrace.current"
+    # the target's patch: standalone or JS, each ported, its method in its own target's closed world (an entry
+    # point, STANDALONE_ROOTS or JS_ROOTS); where the world is the other target's, its method is missing: Internal
     local throwing = D.Translator(W.build_nir(W.check_subset(g, (Int,), "kernel_nodes", Base.get_world_counter(); standalone = true), "kernel_nodes"), data(), D.TranslatorOptions(; standalone = true))
     @test D.stack_trace_current(throwing).def === only(methods(W.Runtime.StackTrace_current))
+    local js_throwing = D.Translator(W.build_nir(W.check_subset(g, (Int,), "kernel_nodes", Base.get_world_counter(); standalone = false), "kernel_nodes"), data(), D.TranslatorOptions())
+    @test D.stack_trace_current(js_throwing).def === only(methods(W.Runtime.current))
+    @test anchor(D.stack_trace_current, js) isa W.RejectionError && anchor(D.stack_trace_current, js).rejection isa W.Internal
     # the JS patch's printToConsole is ported (src/runtime/js_common/print_patch.jl): its method in a closed
     # world that holds it, an Internal where none does
     local printing = D.Translator(W.build_nir(W.check_subset(W.Runtime.print_to_console, (String,), "kernel_nodes", Base.get_world_counter()), "kernel_nodes"), data(), D.TranslatorOptions())
@@ -52,17 +54,6 @@ g(x::Int) = x < 0 ? throw(DomainError(x)) : x
     # JS-target program's closed world holds none (test/src/runtime_ports.jl)
     @test D.print_to_console(throwing).def === only(methods(W.Runtime.printToConsole))
     @test D._string_impl_class_name(js) == "JSStringImpl" && D._string_impl_class_name(standalone) == "EmbedderStringImpl"
-    # each anchor names a line of the pinned sdk that declares it
-    local sdk = W._pin_sdk()
-    if sdk !== nothing
-        for (fn, t) in ((D.stack_trace_current, js),)
-            local a = anchor(fn, t)
-            local (path, rest) = split(a, ':'; limit = 2)
-            local (line, name) = split(rest, ' '; limit = 2)
-            local text = readlines(joinpath(sdk, path))[parse(Int, line)]
-            @test occursin(last(split(name, '.')), text)
-        end
-    end
 end
 
 

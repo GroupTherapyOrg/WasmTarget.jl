@@ -90,7 +90,7 @@ TypeVar), `staticParamInfo`, `_declaredFieldTables`, `_importedFieldTables`,
 `runtimeTypeTypeNullable`, `stringType`, `stringTypeNullable`, `invocationType` (each late with
 dart's initializer, the class it reads Julia's answer where src states one: dart's `Object` and
 `Object?` are `Any`, its `Type` and `_Type` Julia's `Type`, its `String` `String`, its `_Closure`
-`Function`, its `StackTrace` in a standalone module the standalone runtime's _EmbedderStackTrace; a
+`Function`, its `StackTrace` dart:core's abstract StackTrace (src/julia/runtime/rtutils.jl); a
 late field whose class is not ported yet, `Record`, the list base, the boxed classes, `Invocation`, is
 assigned when its class is); `_partialInstantiators`,
 `_polymorphicDispatchers`, `_dynamicDispatchers`, `_dummyValueCollectors`; `builtinTypes`
@@ -268,14 +268,12 @@ the translator holds each collaborator.
                 info === nothing && reject!(Internal("dart2wasm/lib/translator.dart:242 Translator.closureInfo: Function is no class of the closed world"), "Translator.closureInfo")
                 return info
             end),
-            # dart's StackTrace, an abstract class of dart:core: in a standalone module its one
-            # implementation, the standalone runtime's _EmbedderStackTrace; the JS runtime's,
-            # JavaScriptStack, not ported
+            # dart's StackTrace, an abstract class of dart:core (src/julia/runtime/rtutils.jl), which
+            # each target's patch implements: the standalone runtime's _EmbedderStackTrace and the JS
+            # runtime's JavaScriptStack, each a subtype, so its class is the supertype of both
             Late{ClassInfo}(late"dart2wasm/lib/translator.dart:243 Translator.stackTraceInfo", function ()
-                is_standalone(self) ||
-                    reject!(Unported("sdk/lib/_internal/wasm/js_common/js_helper.dart:830 JavaScriptStack"), "Translator.stackTraceInfo: the stack trace class outside standalone mode")
-                local info = get(self.class_info, Runtime._EmbedderStackTrace, nothing)
-                info === nothing && reject!(Internal("dart2wasm/lib/translator.dart:243 Translator.stackTraceInfo: _EmbedderStackTrace is no class of the closed world"), "Translator.stackTraceInfo")
+                local info = get(self.class_info, Runtime.StackTrace, nothing)
+                info === nothing && reject!(Internal("dart2wasm/lib/translator.dart:243 Translator.stackTraceInfo: StackTrace is no class of the closed world"), "Translator.stackTraceInfo")
                 return info
             end),
             Late{ClassInfo}(late"dart2wasm/lib/translator.dart:244 Translator.recordInfo"),

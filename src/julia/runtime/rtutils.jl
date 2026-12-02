@@ -753,6 +753,32 @@ end
 # libraries may import dart:_js_helper (nir_foreign_import)
 @quarantine pin"pkg/dart2wasm/lib/namer.dart:108 _InteropHelperMemberNamer.interopModuleName" "dart's inline JS is an import of the internal interop module (pkg/dart2wasm/lib/namer.dart:108 _InteropHelperMemberNamer.interopModuleName); a Julia port names it in its foreign call" Core.String const JS_INTEROP_LIBRARY::Core.String = "dart2wasm"
 
+# dart:core's StackTrace (sdk/lib/core/stacktrace.dart:14, `abstract interface class StackTrace`), the
+# type of the stack trace every throw carries beside its exception: dart:core is no runtime file of the
+# pin table, so its declaration is quarantined here and imported into the module Runtime (its block in
+# src/julia/packages.jl), where the runtime's ports name it, and each target's patch library implements
+# it: the standalone runtime's _EmbedderStackTrace (src/runtime/standalone/stack_trace_patch.jl) and the
+# JS runtime's JavaScriptStack (src/runtime/js_common/js_helper.jl). Translator.stackTraceInfo is its class.
+@quarantine pin"sdk/lib/core/stacktrace.dart:14 StackTrace" "dart:core declares StackTrace an abstract interface class (sdk/lib/core/stacktrace.dart:14 StackTrace), which each target's patch library implements; Julia differs: Julia's exceptions carry no stack trace object and a type has one supertype, so an abstract type stands for dart's interface and each target's implementation is its subtype" Core.DataType abstract type StackTrace end
+# its hierarchy closed: the two targets' patch classes are its subtypes, and no other type is, as dart's
+# runtime implements StackTrace in its patch libraries alone (check_closed_hierarchy)
+@quarantine pin"pkg/analyzer/lib/src/dart/analysis/library_analyzer.dart:400 LibraryAnalyzer._computeLints" "StackTrace's assertion, run when the package loads, as dart's analyzer runs each registered lint rule and collects its diagnostics; Julia differs: one method of construction_check per check, dispatched on its Val tag when the package loads, and the load stops at the first check that fails" Base.Val construction_check(::Val{:StackTrace})::Int =
+    check_closed_hierarchy(StackTrace, (Runtime._EmbedderStackTrace, Runtime.JavaScriptStack), @__MODULE__)
+
+"""
+The current stack trace, as dart:core declares it (sdk/lib/core/stacktrace.dart:42, `external static
+StackTrace get current`): an external getter whose body the target's patch library supplies, the
+standalone patch's (`StackTrace_current`, src/runtime/standalone/stack_trace_patch.jl) or the JS patch's
+(`current`, src/runtime/js_common/stack_trace_patch.jl). dart's front end binds a call of it to the patch
+of the one library set it compiles a program with (pkg/dart2wasm/lib/target.dart:156
+WasmTarget.extraRequiredLibraries); WasmTarget loads both patches into the module Runtime, so the call
+is the code generator's to bind: its row of the functions lowered at their call (src/julia/lowered.jl)
+calls KernelNodes.stackTraceCurrent's method, the target's patch. Never inlined, so its call stays a call
+the code generator finds; natively it raises, a compiled module's alone.
+"""
+@quarantine pin"sdk/lib/core/stacktrace.dart:42 StackTrace.current" "dart:core declares StackTrace.current external (sdk/lib/core/stacktrace.dart:42 StackTrace.current) and each target's patch library supplies its body, the front end binding a call to the one patch it compiles; Julia differs: both patches are methods of one module, so the call of the declaration is a call the code generator binds to the target's patch" WasmTarget._wasm_only @noinline StackTrace_get_current()::StackTrace =
+    _wasm_only(StackTrace)
+
 """
     nir_statement_frame(body, k) -> Tuple{Method,Int}
 

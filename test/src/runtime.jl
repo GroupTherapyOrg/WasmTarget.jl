@@ -25,7 +25,10 @@ world_of(p, at) = W.build_nir(W.check_subset(p, at, "runtime", Base.get_world_co
     local roots = Set(last(r) for r in W.RUNTIME_ROOTS)
     @test issubset((:Error__throw_with_current_stack_trace, :_TypeError__throw_as_check_error,
                     :throw_divide_error, :throw_bounds_error, :throw_undef_ref_error), roots)
-    @test ((:Runtime,), :StackTrace_current) in W.STANDALONE_ROOTS && !(:StackTrace_current in roots)
+    # each target's patch library's entry points are its own build's roots alone: the standalone StackTrace.current
+    # a standalone build's (STANDALONE_ROOTS), the JS one a JS-target program's (JS_ROOTS), neither every program's
+    @test ((:Runtime,), :StackTrace_current) in W.STANDALONE_ROOTS && ((:Runtime,), :current) in W.JS_ROOTS
+    @test !(:StackTrace_current in roots) && !(:current in roots)
     # Error._throw carries wasm:intrinsic, not wasm:entry-point: no root, reached through its caller
     @test !(:Error__throw in roots)
     # a program with no throw holds every root all the same, as dart's tree shaker roots each entry point
@@ -82,6 +85,41 @@ st(x::Int) = (W.Runtime.StackTrace_current(); x)
     local ns = D.WasmCompilerOptions(; main_uri = "", output_file = "out/prog.wasm"); ns.translator_options.generate_source_maps = false
     local e = try; D.compile(ns, W.check_subset(st, (Int,), "runtime", Base.get_world_counter())); nothing; catch x; x; end
     @test e isa W.RejectionError && e.rejection isa W.Unquarantined && occursin("dart.stackTraceGetCurrent outside standalone mode", e.rejection.row)
+end
+
+# the plants of the closed hierarchy's check: an abstract type, its two named subtypes and a third
+module HierarchyPlant
+abstract type Plant end
+struct A <: Plant end
+struct B <: Plant end
+struct C <: Plant end
+end
+
+@testset "dart:core's StackTrace: each target's patch class its subtype, a call of StackTrace.current the target's patch" begin
+    local R = W.Runtime
+    # the abstract type both patches' classes implement, and no other type (check_closed_hierarchy), the
+    # check refusing a third subtype by name
+    @test R._EmbedderStackTrace <: W.StackTrace && R.JavaScriptStack <: W.StackTrace && R.StackTrace === W.StackTrace
+    @test W.construction_check(Val(:StackTrace)) == 0
+    @test W.check_closed_hierarchy(HierarchyPlant.Plant, (HierarchyPlant.A, HierarchyPlant.B, HierarchyPlant.C), HierarchyPlant) == 0
+    local why = try; W.check_closed_hierarchy(HierarchyPlant.Plant, (HierarchyPlant.A, HierarchyPlant.B), HierarchyPlant); ""; catch x; x isa W.ConstructionViolation ? x.what : rethrow(); end
+    @test occursin("C subtypes it", why)
+    # dart:core's declaration, a leaf the code generator binds to the target's patch (src/julia/lowered.jl), typed
+    # the abstract StackTrace; the JS patch's port a JavaScriptStack, the wrapped reference and whether it is current
+    @test W.lowered_primitive(only(methods(W.StackTrace_get_current))).arm === :stack_trace_current
+    @test only(Base.return_types(W.StackTrace_get_current, ())) === W.StackTrace
+    @test only(Base.return_types(R.current, ())) === R.JavaScriptStack
+    @test fieldnames(R.JavaScriptStack) == (:_extern_ref, :_from_current) && fieldtypes(R.JavaScriptStack) == (Union{Nothing,W.WasmExternRef}, Bool)
+    # Error._throw takes the abstract StackTrace, whichever patch made it
+    @test only(methods(R.Error__throw)).sig == Tuple{typeof(R.Error__throw),Any,W.StackTrace}
+    # a throw of a JS-target program: its stack trace JavaScript's (the inline JS of JavaScriptStack.current, which
+    # the JS runtime written beside the module holds), the standalone embedder's import nowhere in the module
+    local ns = D.WasmCompilerOptions(; main_uri = "", output_file = "out/prog.wasm"); ns.translator_options.generate_source_maps = false
+    local r = D.compile(ns, W.check_subset(g, (Int,), "runtime", Base.get_world_counter(); standalone = false))
+    @test any(js -> occursin("() => new Error().stack", js), [js for (_, js) in r.js_files])
+    @test !occursin("stackTraceGetCurrent", String(copy(only([b.bytes for (_, b) in r.wasm_files]))))
+    # a standalone module's throw: the standalone patch's, the embedder's import (the testset above runs it)
+    @test occursin("stackTraceGetCurrent", String(copy(W.compile(g, (Int,); optimize = false))))
 end
 
 end

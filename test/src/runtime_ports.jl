@@ -89,4 +89,23 @@ end
     @test WasmTarget.compile(PortCases.without, (Int64,); world = w) == WasmTarget.compile_world(sa, string(PortCases.without, (Int64,)))
 end
 
+# each target's patch libraries' entry points are its own build's roots (STANDALONE_ROOTS, JS_ROOTS): the standalone
+# StackTrace.current and the embedder's string makers a standalone build's, the JS StackTrace.current a JS-target
+# program's, as dart compiles one target's patch libraries for a build (pkg/dart2wasm/lib/target.dart:156)
+@testset "each target's patch roots, in its own build's closed world alone" begin
+    local R = WasmTarget.Runtime
+    @test ((:Runtime,), :StackTrace_current) in WasmTarget.STANDALONE_ROOTS && ((:Runtime,), :string_from_ascii_bytes) in WasmTarget.STANDALONE_ROOTS
+    @test ((:Runtime,), :current) in WasmTarget.JS_ROOTS
+    @test isempty(intersect(WasmTarget.RUNTIME_ROOTS, WasmTarget.STANDALONE_ROOTS)) && isempty(intersect(WasmTarget.RUNTIME_ROOTS, WasmTarget.JS_ROOTS)) &&
+          isempty(intersect(WasmTarget.STANDALONE_ROOTS, WasmTarget.JS_ROOTS))
+    local w = Base.get_world_counter()
+    local holds(cw, f) = any(x -> x isa Core.CodeInstance && x.def.def === only(methods(f)), cw.codeinfos)
+    local js = WasmTarget.check_subset(PortCases.without, (Int64,), "runtime_ports", w; standalone = false)
+    local sa = WasmTarget.check_subset(PortCases.without, (Int64,), "runtime_ports", w; standalone = true)
+    @test holds(js, R.current) && holds(js, R.JavaScriptStack_current) && !holds(js, R.StackTrace_current) && !holds(js, R.string_from_ascii_bytes)
+    @test holds(sa, R.StackTrace_current) && holds(sa, R.string_from_ascii_bytes) && !holds(sa, R.current) && !holds(sa, R.JavaScriptStack_current)
+    # dart:core's StackTrace.current is a leaf of both, its body never inferred (src/julia/lowered.jl)
+    @test !holds(js, R.StackTrace_get_current) && !holds(sa, R.StackTrace_get_current)
+end
+
 end # module

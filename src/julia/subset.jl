@@ -28,8 +28,8 @@ julia/src/codegen.cpp:7190 emit_abi_call); `ports`, the runtime ports its foreig
 (reached_runtime_ports, over libjulia_ports), each queued into it, found once here and read by every later stage; and
 `standalone`, whether the build is standalone (dart's TranslatorOptions.standalone), the one source of that option for
 the compile's stages (compile_world sets the translator's from it), which decided whether the standalone build's roots
-(STANDALONE_ROOTS) were queued into it, as dart compiles the standalone target's patch libraries only for a standalone
-build (pkg/dart2wasm/lib/target.dart:156 WasmTarget.extraRequiredLibraries).
+(STANDALONE_ROOTS) or a JS-target program's (JS_ROOTS) were queued into it, as dart compiles one target's patch
+libraries for a build (pkg/dart2wasm/lib/target.dart:156 WasmTarget.extraRequiredLibraries).
 
 A typestate by construction, where constructing the world is verifying it (K6.1): its one
 constructor, `ClosedWorld(f, argtypes, at, world, standalone)`, is the subset check itself (Julia's
@@ -73,19 +73,44 @@ road past it is `Expr(:new)` through `eval`, Julia's counterpart of rust's `tran
         local entry = mi
         # the runtime's roots, every one queued beside the entry (RUNTIME_ROOTS), before it, so Julia's
         # inference returns the program's bodies first and the closed world keeps program order (its classes
-        # met from the entry's callable on); a standalone build's own roots (STANDALONE_ROOTS: the standalone patch's
-        # printer the fatal arm calls, KernelNodes.printToConsole's port) after them, a JS-target program's none
+        # met from the entry's callable on); the target's own roots after them, a standalone build's (STANDALONE_ROOTS: the
+        # standalone patches' entry points and the printer the fatal arm calls, KernelNodes.printToConsole's port) or a
+        # JS-target program's (JS_ROOTS: the JS patches' entry points)
         local roots = _runtime_roots(world, standalone)
         local codeinfos, notes, parents = _infer_verified(Any[roots; entry], world, at)
         # the ccallables the entry reaches, queued beside it as juliac queues each, so the verifier judges
         # each declared signature and return (CCallableMissing); the inference's cache answers the rest
         local ccallables = _reached_ccallables(codeinfos)
         isempty(ccallables) || ((codeinfos, notes, parents) = _infer_verified(Any[roots; entry; ccallables], world, at))
+        # must-throw unresolved calls (Compiler/src/verifytrim.jl:254-256 downgrades an unresolved :call whose
+        # result is Union{} to a warning): where one method covers the call's argument types at `world` (e.g. an
+        # abstract argument on a throwing method Julia's inliner neither inlines nor normalizes to a compileable
+        # signature), queue its MethodInstance so Julia's inference and trim verifier judge its body; where no
+        # method matches, the call is Julia's MethodError (Core.throw_methoderror, as inlining.jl:610 emits)
+        local must_throw = Any[]
+        local must_throw_seen = Base.IdSet{Core.MethodInstance}()
+        while true
+            local added = false
+            for mt in _must_throw_targets(codeinfos, world)
+                mt in must_throw_seen && continue
+                push!(must_throw_seen, mt)
+                push!(must_throw, mt)
+                added = true
+            end
+            added || break
+            codeinfos, notes, parents = _infer_verified(Any[roots; entry; ccallables; must_throw], world, at)
+            local more_cc = _reached_ccallables(codeinfos)
+            if length(more_cc) > length(ccallables)
+                ccallables = more_cc
+                codeinfos, notes, parents = _infer_verified(Any[roots; entry; ccallables; must_throw], world, at)
+            end
+        end
         # the runtime ports the program's foreign calls reach (reached_runtime_ports), queued after the entry as its
         # ccallables are, so the closed world holds a port where, and only where, the program reaches it
         local reached = reached_runtime_ports(codeinfos, world)
         local ports = Any[something(_entry_specialization(only(methods(f)).sig, world)) for f in reached]
-        isempty(ports) || ((codeinfos, notes, parents) = _infer_verified(Any[roots; entry; ccallables; ports], world, at))
+        isempty(ports) || ((codeinfos, notes, parents) = _infer_verified(Any[roots; entry; ccallables; must_throw; ports], world, at))
+        _rewrite_must_throw_calls!(codeinfos, world)
         _check_export_names(entry, codeinfos, at)
         # the runtime's initializers, inferred at the program's world by this constructor too, the one place a
         # program's inference runs (K1.1): the analysis nir_binding_value reads (runtime_init_bindings), memoised
@@ -497,11 +522,14 @@ end
 # (pkg/vm/lib/transformations/type_flow/native_code.dart:144 PragmaEntryPointsVisitor.visitProcedure),
 # so the code generator finds each one's method wherever it lowers a call of it. Julia differs: libjulia
 # is linked whole, no demand keeping one of its functions out, and the code generator emits a root only
-# where its code calls it. STANDALONE_ROOTS, the same block's second list, holds each standalone-patch port a
+# where its code calls it. STANDALONE_ROOTS, the same block's second list, holds each entry point of the standalone
+# patch libraries (the standalone StackTrace.current, the embedder's string makers) and each standalone-patch port a
 # KernelNodes accessor resolves to (the fatal arm's printer, KernelNodes.printToConsole's port): a root of a
-# standalone build alone, queued after RUNTIME_ROOTS only where the build is standalone, as dart compiles the
-# standalone target's patch libraries only for one (pkg/dart2wasm/lib/target.dart:156
-# WasmTarget.extraRequiredLibraries) and never a standalone printer into a JS-target program.
+# standalone build alone, queued after RUNTIME_ROOTS only where the build is standalone; JS_ROOTS, its third, holds
+# each entry point of the JS patch libraries (the JS StackTrace.current): a root of a JS-target program alone, queued
+# after RUNTIME_ROOTS only where the build is not standalone, as dart compiles one target's patch libraries for a
+# build (pkg/dart2wasm/lib/target.dart:156 WasmTarget.extraRequiredLibraries), never a standalone printer into a
+# JS-target program nor a JS stack trace into a standalone one.
 
 # a root's function, resolved in `mod` along its module path, or nothing
 @quarantine pin"pkg/vm/lib/transformations/type_flow/native_code.dart:144 PragmaEntryPointsVisitor.visitProcedure" "a root names its function by module path and name, resolved where the package loaded, as dart's visitor reads each annotated procedure (pkg/vm/lib/transformations/type_flow/native_code.dart:144 PragmaEntryPointsVisitor.visitProcedure)" Core.getglobal function _runtime_entry_function(mod::Module, path::Tuple{Vararg{Symbol}}, name::Symbol)::Union{Function,Nothing}
@@ -519,7 +547,7 @@ end
 """
     check_runtime_roots(mod, roots) -> Int
 
-The runtime roots' check: each of `roots` (RUNTIME_ROOTS' form, STANDALONE_ROOTS' too) names a function of `mod`
+The runtime roots' check: each of `roots` (RUNTIME_ROOTS' form, STANDALONE_ROOTS' and JS_ROOTS' too) names a function of `mod`
 with exactly one method, its signature the root `check_subset` queues; throws a `ConstructionViolation` naming the
 first that does not.
 
@@ -537,10 +565,11 @@ and Base.Experimental.entrypoint). Julia's differs: the roots are data, so the l
 end
 
 # the MethodInstance of each runtime root at `world`, its one method's compileable specialization, as
-# the entry's: RUNTIME_ROOTS', then, for a standalone build alone, STANDALONE_ROOTS'
+# the entry's: RUNTIME_ROOTS', then the build's target's own, STANDALONE_ROOTS' for a standalone build and JS_ROOTS'
+# for a JS-target program
 @quarantine pin"pkg/vm/lib/transformations/type_flow/native_code.dart:144 PragmaEntryPointsVisitor.visitProcedure" "a runtime root is the specialization Julia compiles for it, as juliac's entrypoint takes it, and every one is a root, as dart's visitor roots each (pkg/vm/lib/transformations/type_flow/native_code.dart:144 PragmaEntryPointsVisitor.visitProcedure)" Base.methods function _runtime_roots(world::UInt, standalone::Bool)::Vector{Any}
     local out = Any[]
-    for (path, name) in (standalone ? (RUNTIME_ROOTS..., STANDALONE_ROOTS...) : RUNTIME_ROOTS)
+    for (path, name) in (standalone ? (RUNTIME_ROOTS..., STANDALONE_ROOTS...) : (RUNTIME_ROOTS..., JS_ROOTS...))
         local f = something(_runtime_entry_function(@__MODULE__, path, name))
         # a function the code generator lowers at its call has no body to root (lowered_primitive), as
         # dart's entry-point pragma on an external member roots none
@@ -631,6 +660,122 @@ end
                      TrimCallMissing(cause))
 end
 
+# Resolution of one unresolved generic `:call` whose inferred result is Union{} (a call Julia's trim verifier
+# admits as a must-throw warning, Compiler/src/verifytrim.jl:254-256): reads the call's argument types at `pc` as
+# verify_codeinstance! reads them (argextype, argtypes_to_type) and looks up matching methods at `world`
+# (Base._methods_by_ftype, Julia's jl_apply_generic dispatch, julia/src/gf.c:4207). Where no method matches,
+# returns `:throw_methoderror` (Julia's MethodError, as inlining.jl:610 emits Core.throw_methoderror); where one
+# method covers every concrete tuple in the signature, all static parameters are bound, the argument count matches
+# and the method is not a staged generator on a non-dispatch signature (julia/src/gf.c:1304), returns its
+# specialized MethodInstance so check_subset queues and verifies it and rewrites the call to an invoke; otherwise
+# nothing.
+@quarantine pin"julia/Compiler/src/verifytrim.jl:169 verify_codeinstance!" "reads an unresolved must-throw call's argument types and method matches at the program's world, as Julia's verify_codeinstance! reads a call's types and jl_apply_generic dispatches it" Core.Compiler.argtypes_to_type function _must_throw_resolution(src::Core.CodeInfo, sptypes::AbstractVector, pc::Int, world::UInt)::Union{Core.MethodInstance,Symbol,Nothing}
+    local stmt = src.code[pc]
+    local rhs = Meta.isexpr(stmt, :(=)) ? stmt.args[2] : stmt
+    Meta.isexpr(rhs, :call) && !isempty(rhs.args) || return nothing
+    local types = src.ssavaluetypes
+    types isa Vector{Any} && types[pc] === Union{} || return nothing
+    local ft = Core.Compiler.argextype(rhs.args[1], src, sptypes)
+    local ftyp = Core.Compiler.widenconst(ft)
+    (ft === Union{} || ftyp === Union{} || ftyp <: Core.Builtin || ftyp <: Core.IntrinsicFunction) && return nothing
+    local argtypes = Any[Core.Compiler.argextype(a, src, sptypes) for a in rhs.args]
+    any(a -> a === Union{} || Core.Compiler.isvarargtype(a), argtypes) && return nothing
+    local atype = Core.Compiler.argtypes_to_type(argtypes)
+    atype isa DataType && atype <: Tuple && !Core.Compiler.has_free_typevars(atype) || return nothing
+    local matches = Base._methods_by_ftype(atype, -1, world)
+    matches isa Vector || return nothing
+    isempty(matches) && return :throw_methoderror
+    length(matches) == 1 || return nothing
+    local match = only(matches)::Core.MethodMatch
+    match.fully_covers || return nothing
+    match.spec_types isa DataType && !Base.isvatuple(match.spec_types) || return nothing
+    any(sp -> sp isa TypeVar || sp isa Core.SimpleVector || Core.Compiler.isvarargtype(sp), match.sparams) && return nothing
+    local m = match.method
+    local nargs = length(rhs.args)
+    (m.isva ? nargs >= m.nargs - 1 : nargs == m.nargs) || return nothing
+    (!isdefined(m, :generator) || Base.isdispatchtuple(match.spec_types)) || return nothing
+    lowered_primitive(m) === nothing || return nothing
+    return Core.Compiler.specialize_method(match)
+end
+
+# The MethodInstances of every must-throw unresolved call in `codeinfos` whose unique covering method can be
+# specialized at `world` (_must_throw_resolution), in body order, deduplicated.
+@quarantine pin"julia/src/gf.c:4207 jl_apply_generic" "collects the MethodInstances of single-method must-throw calls left unresolved by Julia's inliner, so check_subset infers and trim-verifies them alongside the entry" Core.MethodInstance function _must_throw_targets(codeinfos::Vector{Any}, world::UInt)::Vector{Core.MethodInstance}
+    local out = Core.MethodInstance[]
+    local seen = Base.IdSet{Core.MethodInstance}()
+    local i = 1
+    while i <= length(codeinfos)
+        local item = codeinfos[i]
+        if !(item isa Core.CodeInstance)
+            i += 1
+            continue
+        end
+        local src = codeinfos[i + 1]
+        if !(src isa Core.CodeInfo)
+            i += 2
+            continue
+        end
+        local sptypes = Core.Compiler.sptypes_from_meth_instance(Core.Compiler.get_ci_mi(item))
+        for pc in eachindex(src.code)
+            local r = _must_throw_resolution(src, sptypes, pc, world)
+            if r isa Core.MethodInstance && !(r in seen)
+                push!(seen, r)
+                push!(out, r)
+            end
+        end
+        i += 2
+    end
+    return out
+end
+
+# Rewrites each resolved must-throw `:call` in `codeinfos` inside a copy of its CodeInfo (never mutating Julia's
+# cache): a 0-match call becomes `Core.throw_methoderror(args...)` (as Julia's inliner emits at
+# Compiler/src/ssair/inlining.jl:610) and a unique-covering call whose specialization was inferred into `codeinfos`
+# becomes `Expr(:invoke, ci, args...)`.
+@quarantine pin"julia/Compiler/src/ssair/inlining.jl:526 ir_inline_unionsplit!" "rewrites each resolved must-throw call in a copy of its CodeInfo to Core.throw_methoderror (zero matches, as inlining.jl:610 emits) or to an :invoke of its inferred CodeInstance" Core.CodeInfo function _rewrite_must_throw_calls!(codeinfos::Vector{Any}, world::UInt)::Nothing
+    local caches = IdDict{Core.MethodInstance,Core.CodeInstance}()
+    for item in codeinfos
+        item isa Core.CodeInstance || continue
+        if item.owner === WasmCacheOwner() && item.min_world <= world <= item.max_world
+            local mi = Core.Compiler.get_ci_mi(item)
+            mi === item.def && (caches[mi] = item)
+        end
+    end
+    local i = 1
+    while i <= length(codeinfos)
+        local item = codeinfos[i]
+        if !(item isa Core.CodeInstance)
+            i += 1
+            continue
+        end
+        local src = codeinfos[i + 1]
+        if !(src isa Core.CodeInfo)
+            i += 2
+            continue
+        end
+        local sptypes = Core.Compiler.sptypes_from_meth_instance(Core.Compiler.get_ci_mi(item))
+        local resolved = src
+        for pc in eachindex(src.code)
+            local r = _must_throw_resolution(src, sptypes, pc, world)
+            r === nothing && continue
+            local stmt = resolved.code[pc]
+            local rhs = Meta.isexpr(stmt, :(=)) ? stmt.args[2] : stmt
+            local call = if r === :throw_methoderror
+                Expr(:call, GlobalRef(Core, :throw_methoderror), rhs.args...)
+            elseif r isa Core.MethodInstance && haskey(caches, r)
+                Expr(:invoke, caches[r], rhs.args...)
+            else
+                continue
+            end
+            resolved === src && (resolved = copy(src))
+            resolved.code[pc] = stmt === rhs ? call : Expr(:(=), stmt.args[1], call)
+        end
+        codeinfos[i + 1] = resolved
+        i += 2
+    end
+    return nothing
+end
+
 """
     check_subset(f, argtypes::Tuple, at::String, world::UInt; standalone::Bool = true) -> ClosedWorld
 
@@ -643,9 +788,9 @@ holding Julia's own record, its statement and its stack frames.
 
 `standalone` is the build's option (dart's TranslatorOptions.standalone), recorded in the ClosedWorld, which the
 compile's stages read: a standalone build's closed world holds the standalone build's roots (STANDALONE_ROOTS, the
-fatal arm's printer), queued after RUNTIME_ROOTS; a JS-target program's holds none, as dart compiles the standalone
-target's patch libraries only for a standalone build (pkg/dart2wasm/lib/target.dart:156
-WasmTarget.extraRequiredLibraries). The default, `true`, is the product entry's own build: `compile`
+standalone patches' entry points and the fatal arm's printer), queued after RUNTIME_ROOTS; a JS-target program's holds
+the JS patches' entry points (JS_ROOTS) in their place, as dart compiles one target's patch libraries for a build
+(pkg/dart2wasm/lib/target.dart:156 WasmTarget.extraRequiredLibraries). The default, `true`, is the product entry's own build: `compile`
 (src/julia/entry.jl) builds standalone.
 
 formal(dev/formal/NirHandoff.tla) CcallablesJudged, QueuedReached: every reached ccallable's record queued and judged, none the entry never reaches
@@ -660,8 +805,9 @@ end
 # (construction_check(::Val{:NirWorld}))
 @quarantine pin"julia/src/gf.c:3910 jl_add_entrypoint" "the typestate's assertion, run when the package loads, its runtime roots each resolved to one method as juliac resolves an entrypoint (julia/src/gf.c:3910 jl_add_entrypoint)" Base.Val construction_check(::Val{:ClosedWorld})::Int =
     check_verifying_constructor(ClosedWorld, @__FILE__, Tuple{Any,Tuple,String,UInt,Bool}) +
-    # a ClosedWorld holds every runtime root, a standalone build's its own roots too: each one names one method
-    check_runtime_roots(@__MODULE__, RUNTIME_ROOTS) + check_runtime_roots(@__MODULE__, STANDALONE_ROOTS)
+    # a ClosedWorld holds every runtime root, and its target's own roots too: each one names one method
+    check_runtime_roots(@__MODULE__, RUNTIME_ROOTS) + check_runtime_roots(@__MODULE__, STANDALONE_ROOTS) +
+    check_runtime_roots(@__MODULE__, JS_ROOTS)
 
 # no method of WasmTarget but check_subset calls ClosedWorld's constructor, and none makes one by `:new`,
 # `:splatnew` or jl_new_struct outside it: read in every method's lowered code when the package loads. A

@@ -1309,6 +1309,16 @@ end
 @parity "dart2wasm/lib/intrinsics.dart:1194 Intrinsifier.generateStaticIntrinsic" generate_static_intrinsic(self::Intrinsifier, ::Val{:check_record_type}, p::LoweredPrimitive, target::Core.MethodInstance, args::Vector{NirValue})::WasmBuilder.IR.ValueType =
     generate_static_intrinsic(self, Val(:check_record_type), args)
 
+# a call of dart:core's StackTrace.current (src/julia/runtime/rtutils.jl StackTrace_get_current, dart's
+# external getter): a call of the target's patch, KernelNodes.stackTraceCurrent's method, the standalone patch's
+# in a standalone module and the JS patch's in a JS-target one, as dart's front end binds the getter to the patch
+# of the library set it compiles the program with and its code generator calls translator.stackTraceCurrent
+# (code_generator.dart:657, :3334, :3358); its value is the patch's stack trace, a subtype of StackTrace's class
+@parity "dart2wasm/lib/intrinsics.dart:1194 Intrinsifier.generateStaticIntrinsic" function generate_static_intrinsic(self::Intrinsifier, ::Val{:stack_trace_current}, p::LoweredPrimitive, target::Core.MethodInstance, args::Vector{NirValue})::WasmBuilder.IR.ValueType
+    local t = translator(self)
+    return output_or_void(t, call(self.code_gen, stack_trace_current(t)))
+end
+
 @parity "dart2wasm/lib/intrinsics.dart:1194 Intrinsifier.generateStaticIntrinsic" generate_static_intrinsic(self::Intrinsifier, ::Val{:to_typeof}, p::LoweredPrimitive, target::Core.MethodInstance, args::Vector{NirValue})::WasmBuilder.IR.ValueType =
     generate_static_intrinsic(self, Val(:to_typeof), args)
 

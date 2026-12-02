@@ -638,14 +638,13 @@ end
         local e = try; getfield(t, f)[]; nothing; catch x; x; end
         @test e isa W.RejectionError && e.rejection isa W.Unported && occursin("translator.dart:$line ", e.rejection.anchor)
     end
-    # the stack trace class outside standalone mode, the JS runtime's JavaScriptStack, not ported: its
-    # info and types reject there (a standalone module's, the standalone runtime's, src/tags.jl's test)
-    for f in (:stack_trace_info, :stack_trace_type, :stack_trace_type_nullable)
-        local e = try; getfield(t, f)[]; nothing; catch x; x; end
-        @test e isa W.RejectionError && e.rejection isa W.Unported && e.rejection.anchor == "sdk/lib/_internal/wasm/js_common/js_helper.dart:830 JavaScriptStack"
-    end
     D._init_modules(t, nothing)
     collect(D.ClassInfoCollector(t))
+    # the stack trace class, dart:core's StackTrace, whichever the target: the abstract type each target's patch
+    # class implements (the standalone runtime's _EmbedderStackTrace, the JS runtime's JavaScriptStack), its types
+    # the class's reference, nullable or not
+    @test t.stack_trace_info[].cls === W.Runtime.StackTrace && t.stack_trace_info[] === t.class_info[W.StackTrace]
+    @test t.stack_trace_type[] == D.translate_type(t, W.StackTrace) && !t.stack_trace_type[].nullable && t.stack_trace_type_nullable[].nullable
     local m = D.main_module(t)
     # dart's Object is Any; Object? Any, the nullable object array's element the top type
     @test t.object_info[] === t.class_info[Any]
@@ -666,9 +665,9 @@ end
     # polymorphic dispatchers, made once (test/src/dispatch_table.jl generates one)
     @test D.get_polymorphic_dispatchers_for_module(t, m) === D.get_polymorphic_dispatchers_for_module(t, m) &&
           !hasmethod(D.get_partial_instantiator_for_module, Tuple{D.Translator,W.WasmBuilder.ModuleBuilder})
-    # the exception tag carries the stack trace, whose class outside standalone mode is not ported
-    local et = try; D.get_dart_exception_tag(t, m); nothing; catch x; x; end
-    @test et isa W.RejectionError && et.rejection isa W.Unported && et.rejection.anchor == "sdk/lib/_internal/wasm/js_common/js_helper.dart:830 JavaScriptStack"
+    # the exception tag carries the exception and its stack trace, dart:core's StackTrace's reference
+    local et = D.get_dart_exception_tag(t, m)
+    @test et.type.inputs == [t.top_type_non_nullable[], t.stack_trace_type[]] && isempty(et.type.outputs)
     local mi = t.component.entry
     @test D.get_closures(t, mi) === D.get_closures(t, mi) && D.get_closures(t, mi; find_captures = false) !== D.get_closures(t, mi)
     local f = D.get_dummy_function(D.get_dummy_values_collector_for_module(t, m), W.WasmBuilder.define_function(m.types[], IR.ValueType[], IR.ValueType[]))

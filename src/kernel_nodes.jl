@@ -93,12 +93,13 @@ end
     reject!(Internal("dart2wasm/lib/kernel_nodes.dart:599 KernelNodes.invocationSetterFactory: Invocation.setter (sdk/lib/core/invocation.dart:60), the noSuchMethod argument; Julia has no noSuchMethod; dart reads it only at dynamic_dispatchers.dart:793, a dynamic setter's miss, which Julia's trim verifier admits none of (D32)"), "KernelNodes.invocationSetterFactory")
 
 # dart:core's StackTrace.current, as the target's patch defines it: the standalone patch's
-# (src/runtime/standalone/stack_trace_patch.jl), its method in the closed world, an entry point every
-# closed world holds (RUNTIME_ROOTS); the JS patch's (JavaScriptStack.current) not ported: Unported there
+# (src/runtime/standalone/stack_trace_patch.jl), its method in every standalone build's closed world (an entry
+# point, STANDALONE_ROOTS); the JS patch's (src/runtime/js_common/stack_trace_patch.jl, JavaScriptStack.current),
+# its method in every JS-target program's (an entry point, JS_ROOTS). A call of dart:core's declaration
+# (StackTrace_get_current) is a call of this method (src/intrinsics.jl, its stack_trace_current arm)
 @parity "dart2wasm/lib/kernel_nodes.dart:620 KernelNodes.stackTraceCurrent" function stack_trace_current(self::KernelNodes)::Core.MethodInstance
-    is_standalone(self) ||
-        reject!(Unported("sdk/lib/_internal/wasm/js_common/stack_trace_patch.dart:13 StackTrace.current"), "KernelNodes.stackTraceCurrent")
-    return nir_runtime_member(self.component, Runtime.StackTrace_current, "KernelNodes.stackTraceCurrent")
+    is_standalone(self) && return nir_runtime_member(self.component, Runtime.StackTrace_current, "KernelNodes.stackTraceCurrent")
+    return nir_runtime_member(self.component, Runtime.current, "KernelNodes.stackTraceCurrent")
 end
 
 # dart:core's _TypeError._throwAsCheckError, the thrower of a failed as check
@@ -170,7 +171,8 @@ end
 
 # dart:_embedder's stringFromCharCodeArray and stringFromAsciiBytes, the standalone embedder's imports making a
 # string of UTF-16 code units and of ASCII bytes (src/runtime/standalone/embedder.jl): each its method in the closed
-# world, an entry point every closed world holds (RUNTIME_ROOTS), as dart's entry-point pragma keeps each
+# world, an entry point every standalone build's closed world holds (STANDALONE_ROOTS), as dart's entry-point pragma
+# keeps each in the standalone patch libraries dart compiles a standalone build with
 @parity "dart2wasm/lib/kernel_nodes.dart:851 KernelNodes.embedderStringFromCharCodeArray" embedder_string_from_char_code_array(self::KernelNodes)::Core.MethodInstance =
     nir_runtime_member(self.component, Runtime.string_from_char_code_array, "KernelNodes.embedderStringFromCharCodeArray")
 

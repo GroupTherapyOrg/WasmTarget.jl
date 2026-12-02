@@ -5,8 +5,8 @@
 # InstCombine's or/and folds, SimplifyCFG's ConstantFoldTerminator and removeUnreachableBlocks): a nonzero
 # constant, and for checked_sdiv_int one that is not -1. Each body emits the raise exactly where that pipeline
 # keeps it; compiled and run, each answers as native Julia, a DivideError where native throws one. Outside
-# standalone mode a body whose raise is deleted translates, and one that keeps it stops at the stack trace
-# class the JS runtime's thrower needs (js_helper.dart's JavaScriptStack, not ported), located.
+# standalone mode each body translates too, a kept raise's stack trace the JS patch's (js_common's
+# StackTrace.current, JavaScriptStack.current).
 module CheckedDivisionConstantTest
 
 using Test
@@ -73,14 +73,14 @@ end
     @test length(results) == length(runs) && all(r -> r.ok, results)
 end
 
-@testset "outside standalone mode: a deleted raise reaches no thrower, a kept one stops at the JS stack trace class" begin
-    for (f, at) in FOLDED
-        @test rejection(() -> D.translate(translator_of(f, at), nothing)) === nothing
-    end
-    for (f, at) in KEPT
-        local r = rejection(() -> D.translate(translator_of(f, at), nothing))
-        @test r isa W.RejectionError && r.rejection isa W.Unported &&
-              r.rejection.anchor == "sdk/lib/_internal/wasm/js_common/js_helper.dart:830 JavaScriptStack"
+@testset "outside standalone mode: a deleted raise reaches no thrower, a kept one throws with the JS stack trace" begin
+    # a JS-target program's closed world (JS_ROOTS) under a JS translator
+    local js_translator(f, at) = D.Translator(W.build_nir(W.check_subset(f, at, "checked_division_constant", Base.get_world_counter(); standalone = false), "test"),
+        D.build_module_output_data(D.DefaultModuleStrategy(D.WasmCompilerOptions_default_options())), D.TranslatorOptions())
+    for (f, at) in (FOLDED..., KEPT...)
+        local t = js_translator(f, at)
+        @test rejection(() -> D.translate(t, nothing)) === nothing
+        @test t.stack_trace_info[].cls === W.StackTrace
     end
 end
 

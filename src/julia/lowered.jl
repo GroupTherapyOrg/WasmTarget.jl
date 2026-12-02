@@ -64,6 +64,8 @@ each row here has a native one, Julia's evaluation of it, so the row names the f
     LoweredPrimitive(set_owner_identity_hash_field, :owner_identity_hash_field, nothing, Core.Nothing),
     LoweredPrimitive(Runtime._InterfaceType_class_id, :interface_type_class_id, nothing, Core.Int32),
     LoweredPrimitive(Runtime.Record__check_record_type, :check_record_type, nothing, Core.Bool),
+    # dart:core's external StackTrace.current, bound to the target's patch at its call (KernelNodes.stackTraceCurrent)
+    LoweredPrimitive(StackTrace_get_current, :stack_trace_current, nothing, StackTrace),
     LoweredPrimitive(jl_to_typeof, :to_typeof, nothing, Core.DataType),
     LoweredPrimitive(jl_typetagis, :typetagis, nothing, Core.Bool),
     LoweredPrimitive(jl_is_tuple_type, :is_tuple_type, nothing, Core.Bool),

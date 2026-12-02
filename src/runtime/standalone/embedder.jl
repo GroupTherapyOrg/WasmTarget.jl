@@ -18,7 +18,7 @@ A host string of the UTF-16 code units `char_codes[start:start+length]` (dart's 
 "dart.stringFromCharCodeArray") @pragma("wasm:entry-point") external WasmExternRef
 stringFromCharCodeArray(WasmArray<WasmI16> charCodes, WasmI32 start, WasmI32 length)`), the string the
 embedder made of them. A foreign call of the embedder's function, never inlined, as stack_trace_get_current;
-the array crosses as a reference. dart's entry-point pragma roots it in every closed world (RUNTIME_ROOTS),
+the array crosses as a reference. dart's entry-point pragma roots it in every standalone build's closed world (STANDALONE_ROOTS),
 where the code generator emits it only where its code calls it (translator.dart:2534
 pushStandaloneStringConstant, a constant of a non-ASCII string), as string_from_ascii_bytes.
 """

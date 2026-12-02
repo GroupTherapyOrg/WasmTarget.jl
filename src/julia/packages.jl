@@ -11,11 +11,11 @@
 # Julia methods compiled into every closed world (RUNTIME_ROOTS, below)
 @quarantine pin"pkg/dart2wasm/lib/target.dart:156 WasmTarget.extraRequiredLibraries" "Julia has no per-file namespace; dart's patch libraries, the program's runtime (pkg/dart2wasm/lib/target.dart:156 WasmTarget.extraRequiredLibraries), are a module" Core.Module module Runtime
 # ---- Runtime's imports, written by dev/skeleton.jl write ----
-import ..@parity, ..JlStEnv, ..WasmArray, ..WasmExternRef, ..WasmI16, ..WasmI32, ..WasmI8,
-       .._wasm_only, ..jl_is_tuple_type, ..jl_is_type_type, ..jl_to_typeof, ..jl_typetagis,
-       ..obviously_in_union, ..pick_union_element, ..set_owner_identity_hash_field,
-       ..wasm_array_length, ..wasm_array_new, ..wasm_array_read, ..wasm_array_read_unsigned,
-       ..wasm_array_write!, ..wasm_string_codeunit
+import ..@parity, ..JlStEnv, ..StackTrace, ..StackTrace_get_current, ..WasmArray, ..WasmExternRef,
+       ..WasmI16, ..WasmI32, ..WasmI8, .._wasm_only, ..jl_is_tuple_type, ..jl_is_type_type,
+       ..jl_to_typeof, ..jl_typetagis, ..obviously_in_union, ..pick_union_element,
+       ..set_owner_identity_hash_field, ..wasm_array_length, ..wasm_array_new, ..wasm_array_read,
+       ..wasm_array_read_unsigned, ..wasm_array_write!, ..wasm_string_codeunit
 # ---- end of Runtime's imports ----
 end
 # ---- the runtime's roots, written by dev/skeleton.jl write ----
@@ -77,7 +77,7 @@ end
     ((:Runtime,), :string_from_char_code_array),
 )
 @quarantine pin"pkg/dart2wasm/lib/target.dart:156 WasmTarget.extraRequiredLibraries" "dart compiles the JS target's patch libraries only for a JS-target program (pkg/dart2wasm/lib/target.dart:156 WasmTarget.extraRequiredLibraries: dart:_embedder only where the mode is standalone, the JS libraries otherwise), rooting their entry points there alone, where Julia differs: both targets' patches load into one module, so each JS-patch entry point is a root of a JS-target program alone, never of a standalone build" Core.Symbol const JS_ROOTS::Tuple{Vararg{Tuple{Tuple{Vararg{Symbol}},Symbol}}} = (
-
+    ((:Runtime,), :current),
 )
 # ---- end of the runtime's roots ----
 

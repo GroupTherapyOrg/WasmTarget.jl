@@ -6,8 +6,9 @@ The exception tags: the one tag that throws and catches every Julia exception, d
 module and imported where another module uses it, and the JS tag catching a JS exception.
 
 The tag's payload is dart's: the exception object, the top type without its null, and its stack
-trace, a StackTrace (translator.dart:285's stackTraceType), the standalone runtime's
-_EmbedderStackTrace (src/runtime/standalone/stack_trace_patch.jl).
+trace, a StackTrace (translator.dart:285's stackTraceType), dart:core's abstract StackTrace
+(src/julia/runtime/rtutils.jl), which the standalone runtime's _EmbedderStackTrace and the JS
+runtime's JavaScriptStack implement.
 """
 @parity "dart2wasm/lib/tags.dart:9 ExceptionTags" struct ExceptionTags
     translator::KernelNodes
