@@ -34,3 +34,19 @@ one.
         read(wasm_out)
     end
 end
+
+"""
+    wasm_opt_level_flag(opt_level::Symbol) -> String
+
+Validate `opt_level` and return the Binaryen `wasm-opt` optimization-level flag string.
+Accepted values: `:Os` (default, size+speed balanced), `:O3` (maximum runtime speed),
+`:O2` (standard speed optimization), `:Oz` (minimum binary size). Throws `ArgumentError`
+for any other symbol.
+"""
+@quarantine pin"dart2wasm/lib/compile.dart:159 _binaryenFlags" "Binaryen wasm-opt optimization level flag (:Os, :O3, :O2, :Oz); dart2wasm hardcodes -Os in _binaryenFlags, while Julia callers compiling CPU-hot kernels or islands need :O3/:O2/:Oz selectable via opt_level without mutating dart's verbatim flag list" Core.Symbol function wasm_opt_level_flag(opt_level::Symbol)::String
+    opt_level === :Os && return "-Os"
+    opt_level === :O3 && return "-O3"
+    opt_level === :O2 && return "-O2"
+    opt_level === :Oz && return "-Oz"
+    throw(ArgumentError("Invalid opt_level: :$opt_level (expected one of :Os, :O3, :O2, :Oz)"))
+end

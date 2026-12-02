@@ -85,7 +85,7 @@ end
 # ---- WasmBuilder's imports, written by dev/skeleton.jl write ----
 import ..@dart_export, ..@late_str, ..@parity, ..@quarantine, ..AbstractInstructionsBuilder,
        ..AbstractModule, ..AbstractModuleBuilder, ..Internal, ..InvalidModule, ..Late,
-       ..LinkedHashMap, ..LinkedHashSet, ..Unported, ..reject!, ..spec_aggregate_write_valid,
+       ..LinkedHashMap, ..LinkedHashSet, ..reject!, ..spec_aggregate_write_valid,
        ..spec_array_copy_storage_valid, ..spec_br_table_arities_valid,
        ..spec_call_indirect_table_valid, ..spec_constant_global_get_valid, ..spec_data_segment_own,
        ..spec_element_expression_constant, ..spec_expression_ended, ..spec_lane_valid,
@@ -99,7 +99,7 @@ import Base: @nospecializeinfer
 # ---- IR's imports, written by dev/skeleton.jl write ----
 import ...@closed, ...@dart_export, ...@late_str, ...@parity, ...AbstractInstructionsBuilder,
        ...AbstractModule, ...Internal, ...InvalidModule, ...Late, ...LinkedHashMap,
-       ...NoCounterpart, ...Unported, ...no_counterpart_rejection, ...reject!, ...spec_name_valid
+       ...NoCounterpart, ...no_counterpart_rejection, ...reject!, ...spec_name_valid
 import ..WasmBuilder
 # ---- end of IR's imports ----
 end
@@ -149,10 +149,10 @@ import ..@closed, ..@exhaustive, ..@late_str, ..@parity, ..@quarantine, ..Abstra
        ..RunTimeArity, ..STANDALONE_EMBEDDER_MODULE, ..STMTS, ..SelectorReference,
        ..SetfieldMessage, ..SetfieldNoField, ..SetfieldRaise, ..StringObject, ..THROW_REF,
        ..TRIM_RESET_FIELDS, ..TRY_TABLE, ..TYPENAME_CACHES, ..TreeNode_no_offset,
-       ..TupleRecordArray, ..TypeFlowMetadata, ..UNREACHABLE, ..UnionFind, ..Unported,
-       ..Unquarantined, ..WASM_OPCODE_CATCH, ..WASM_OPCODE_CATCH_ALL_REF, ..WASM_STORAGE_TYPES,
-       ..WasmArray, ..WasmArrayLiteral, ..WasmEqRef, ..WasmExternRef, ..WasmF32, ..WasmF64,
-       ..WasmI16, ..WasmI32, ..WasmI64, ..WasmI8, .._holds_back, .._jl_symbol, .._jt_show,
+       ..TupleRecordArray, ..TypeFlowMetadata, ..UNREACHABLE, ..UnionFind, ..Unquarantined,
+       ..WASM_OPCODE_CATCH, ..WASM_OPCODE_CATCH_ALL_REF, ..WASM_STORAGE_TYPES, ..WasmArray,
+       ..WasmArrayLiteral, ..WasmEqRef, ..WasmExternRef, ..WasmF32, ..WasmF64, ..WasmI16,
+       ..WasmI32, ..WasmI64, ..WasmI8, .._holds_back, .._jl_symbol, .._jt_show,
        .._runtime_written_holder, .._unowned_memory, ..applicable_cache, ..applies_tuple,
        ..apply_type_cache, ..apply_type_operands, ..atomic_access_plain, ..bigint_constant_field,
        ..boxed_record_class, ..build_nir, ..cfunction_pointer, ..check_emitted_type,
@@ -190,7 +190,7 @@ import ..@closed, ..@exhaustive, ..@late_str, ..@parity, ..@quarantine, ..Abstra
        ..tuple_type_rows, ..type_expand_integer, ..type_operand_values, ..type_promote_integer,
        ..type_value_entries, ..type_value_unmade, ..typename_cache_pruned, ..types_equal_cache,
        ..types_equal_identity_premise, ..udivti3, ..uf_add!, ..uf_find!, ..uf_union!, ..umodti3,
-       ..unionall_class
+       ..unionall_class, ..wasm_opt_level_flag
 import Base: @nospecializeinfer
 import Core: MethodInstance
 import ..LLVM

@@ -1165,52 +1165,144 @@ end
     local translator = self.constants.translator
     local literal = constant.c.val::WasmArrayLiteral
     local array_type = array_type_for_dart_type(translator, literal.element_type; mutable_ = mutable_)
-    local element_type = WasmBuilder.unpacked(array_type.element_type[].type)
+    local field_type = array_type.element_type[].type
+    local element_type = WasmBuilder.unpacked(field_type)
 
     local elements = NirConst[e for e in literal.entries]
     local too_large_for_array_new_fixed = length(elements) > max_array_new_fixed_length()
+    local is_i8  = field_type == WasmBuilder.IR.PackedType_i8
+    local is_i16 = field_type == WasmBuilder.IR.PackedType_i16
+    local is_i32 = field_type == WasmBuilder.IR.NumType_i32
+    local is_i64 = field_type == WasmBuilder.IR.NumType_i64
+    local is_f32 = field_type == WasmBuilder.IR.NumType_f32
+    local is_f64 = field_type == WasmBuilder.IR.NumType_f64
+    local use_data_segment = too_large_for_array_new_fixed && (is_i8 || is_i16 || is_i32 || is_i64 || is_f32 || is_f64)
+
     local child_constants = ConstantInfo[]
-    for element in elements
-        local info = ensure_constant(self, element)
-        info === nothing || push!(child_constants, info)
+    if !use_data_segment
+        for element in elements
+            local info = ensure_constant(self, element)
+            info === nothing || push!(child_constants, info)
+        end
     end
 
-    if too_large_for_array_new_fixed && !mutable_
+    if too_large_for_array_new_fixed && !mutable_ && !use_data_segment
         reject!(Internal("$at: Cannot allocate immutable wasm array of size $(length(elements))"), at)
     end
 
     return create_constant(self, constant, child_constants, WasmBuilder.IR.RefType_def(array_type; nullable = false), function (_::ConstantInfo, b::WasmBuilder.InstructionsBuilder, _::Bool)
         if too_large_for_array_new_fixed
-            # We use WasmArray<WasmI32> for some RTT data structures. Those arrays
-            # can get rather large and cross the 10k limit.
+            # We use WasmArray<WasmI32> for some RTT data structures, and Julia programs embed large
+            # constant numeric arrays (Float64/Float32/Int64/Int32/Int16/UInt8/Bool/etc.) past the
+            # 10k limit.
             #
-            # If so, we prefer to initialize the array from data section over
-            # emitting a *lot* of code to store individual array elements.
-            #
-            # This can be a little bit larger than individual array stores, but the
-            # data section will compress better, so for app.wasm.gz it'a a win and
-            # will cause much faster validation & faster initialization.
-            local field_type = array_type.element_type[].type
-            local is_i32 = field_type == WasmBuilder.IR.NumType_i32
-            local is_i16 = field_type == WasmBuilder.IR.PackedType_i16
-            if is_i32 || is_i16
+            # For every numeric/packed WasmGC storage type (i8, i16, i32, i64, f32, f64), we pack the
+            # elements' little-endian bytes into the module's passive data segment and initialize the
+            # array with one `array.new_data` instruction instead of emitting tens of thousands of
+            # element-store instructions, cutting both binary size and engine startup time.
+            if use_data_segment
                 # Initialize array contents from passive data segment.
                 local segment = byte_segment(self.constants, b.module_builder)
-                # each entry is dart's IntConstant value of its WasmI32: here the integer Julia holds in the
-                # storage (src/julia/classes.jl _memory_element_storage): an Int16 or UInt16 of i16; an Int32
-                # (makeWasmI32's), UInt32 or Char of i32; each written as its bits, little-endian, as dart's
-                # Uint16List and Uint32List hold the value (a negative one by its two's-complement bits), the
-                # bits visitIntConstant's operand stores; an entry of any other type, its storage's width
-                # notwithstanding, is no integer this reads, located
-                local width = is_i16 ? 2 : 4
-                local value(e::NirConst) = (local v = e.c.val; v isa Union{Base.BitInteger64,Char} && sizeof(v) == width ? v :
-                    reject!(Unquarantined("src/constants.jl _makeWasmArrayLiteral: an entry of $(typeof(v)) in a data-initialized $(is_i16 ? "i16" : "i32") array, no integer of its storage's width"), at))
-                local bytes = is_i16 ? reinterpret(UInt8, UInt16[htol(reinterpret(UInt16, value(e))) for e in elements]) :
-                    reinterpret(UInt8, UInt32[htol(reinterpret(UInt32, value(e))) for e in elements])
+                local n = length(elements)
+                local bytes::Vector{UInt8}
+                if is_i8
+                    bytes = Vector{UInt8}(undef, n)
+                    for k in 1:n
+                        local v = elements[k].c.val
+                        if v isa UInt8
+                            bytes[k] = v
+                        elseif v isa Int8
+                            bytes[k] = reinterpret(UInt8, v)
+                        elseif v isa Bool
+                            bytes[k] = UInt8(v)
+                        elseif v isa Int32
+                            # packed i8 set-flag / makeWasmI32 entries (visitInstanceConstant data#isSet)
+                            bytes[k] = UInt8(reinterpret(UInt32, v) & 0xff)
+                        elseif isprimitivetype(typeof(v)) && !(v isa AbstractFloat) && sizeof(v) == 1
+                            bytes[k] = Core.Intrinsics.bitcast(UInt8, v)::UInt8
+                        else
+                            reject!(Unquarantined("src/constants.jl _makeWasmArrayLiteral: an entry of $(typeof(v)) in a data-initialized i8 array, no value of its storage's width"), at)
+                        end
+                    end
+                elseif is_i16
+                    local buf = Vector{UInt16}(undef, n)
+                    for k in 1:n
+                        local v = elements[k].c.val
+                        if v isa UInt16
+                            buf[k] = htol(v)
+                        elseif v isa Int16 || v isa Float16
+                            buf[k] = htol(reinterpret(UInt16, v))
+                        elseif v isa Int32
+                            # dart's WasmI16 table entries made via makeWasmI32 (types.jl type_row_displacement_subst_table)
+                            buf[k] = htol(UInt16(reinterpret(UInt32, v) & 0xffff))
+                        elseif isprimitivetype(typeof(v)) && sizeof(v) == 2
+                            buf[k] = htol(Core.Intrinsics.bitcast(UInt16, v)::UInt16)
+                        else
+                            reject!(Unquarantined("src/constants.jl _makeWasmArrayLiteral: an entry of $(typeof(v)) in a data-initialized i16 array, no value of its storage's width"), at)
+                        end
+                    end
+                    bytes = Vector{UInt8}(reinterpret(UInt8, buf))
+                elseif is_i32
+                    local buf = Vector{UInt32}(undef, n)
+                    for k in 1:n
+                        local v = elements[k].c.val
+                        if v isa UInt32
+                            buf[k] = htol(v)
+                        elseif v isa Int32 || v isa Char
+                            buf[k] = htol(reinterpret(UInt32, v))
+                        elseif isprimitivetype(typeof(v)) && !(v isa AbstractFloat) && sizeof(v) == 4
+                            buf[k] = htol(Core.Intrinsics.bitcast(UInt32, v)::UInt32)
+                        else
+                            reject!(Unquarantined("src/constants.jl _makeWasmArrayLiteral: an entry of $(typeof(v)) in a data-initialized i32 array, no value of its storage's width"), at)
+                        end
+                    end
+                    bytes = Vector{UInt8}(reinterpret(UInt8, buf))
+                elseif is_i64
+                    local buf = Vector{UInt64}(undef, n)
+                    for k in 1:n
+                        local v = elements[k].c.val
+                        if v isa UInt64
+                            buf[k] = htol(v)
+                        elseif v isa Int64
+                            buf[k] = htol(reinterpret(UInt64, v))
+                        elseif isprimitivetype(typeof(v)) && !(v isa AbstractFloat) && sizeof(v) == 8
+                            buf[k] = htol(Core.Intrinsics.bitcast(UInt64, v)::UInt64)
+                        else
+                            reject!(Unquarantined("src/constants.jl _makeWasmArrayLiteral: an entry of $(typeof(v)) in a data-initialized i64 array, no value of its storage's width"), at)
+                        end
+                    end
+                    bytes = Vector{UInt8}(reinterpret(UInt8, buf))
+                elseif is_f32
+                    local buf = Vector{UInt32}(undef, n)
+                    for k in 1:n
+                        local v = elements[k].c.val
+                        if v isa Float32
+                            buf[k] = htol(reinterpret(UInt32, v))
+                        elseif isprimitivetype(typeof(v)) && v isa AbstractFloat && sizeof(v) == 4
+                            buf[k] = htol(Core.Intrinsics.bitcast(UInt32, v)::UInt32)
+                        else
+                            reject!(Unquarantined("src/constants.jl _makeWasmArrayLiteral: an entry of $(typeof(v)) in a data-initialized f32 array, no float of its storage's width"), at)
+                        end
+                    end
+                    bytes = Vector{UInt8}(reinterpret(UInt8, buf))
+                else # is_f64
+                    local buf = Vector{UInt64}(undef, n)
+                    for k in 1:n
+                        local v = elements[k].c.val
+                        if v isa Float64
+                            buf[k] = htol(reinterpret(UInt64, v))
+                        elseif isprimitivetype(typeof(v)) && v isa AbstractFloat && sizeof(v) == 8
+                            buf[k] = htol(Core.Intrinsics.bitcast(UInt64, v)::UInt64)
+                        else
+                            reject!(Unquarantined("src/constants.jl _makeWasmArrayLiteral: an entry of $(typeof(v)) in a data-initialized f64 array, no float of its storage's width"), at)
+                        end
+                    end
+                    bytes = Vector{UInt8}(reinterpret(UInt8, buf))
+                end
                 WasmBuilder.i32_const(b, length(segment))
-                WasmBuilder.i32_const(b, length(elements))
+                WasmBuilder.i32_const(b, n)
                 WasmBuilder.array_new_data(b, array_type, segment)
-                WasmBuilder.append(segment, Vector{UInt8}(bytes))
+                WasmBuilder.append(segment, bytes)
                 return nothing
             end
 
