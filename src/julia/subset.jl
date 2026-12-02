@@ -208,7 +208,40 @@ table's Binding entries.
     name === :jl_get_binding_partition && return (jl_get_binding_partition,)
     name === :jl_bpart_get_kind && return (jl_bpart_get_kind,)
     name === :jl_bpart_get_restriction_value && return (jl_bpart_get_restriction_value,)
+    # Core.getptls's foreign call (julia/base/boot.jl:486) and a C finalizer's registration (julia/base/gcutils.jl:90
+    # finalizer of a Ptr{Cvoid}), each its port in src/julia/runtime/rtutils.jl
+    name === :jl_get_ptls_states && return (jl_get_ptls_states,)
+    name === :jl_gc_add_ptr_finalizer && return (jl_gc_add_ptr_finalizer,)
     return ()
+end
+# the table's entries for a function of a library Julia's process links and Base calls by `(name, library)`: libgmp's
+# mpz functions Base.GMP calls (julia/base/gmp.jl's MPZ, each `(:__gmpz_<op>, libgmp)`), each its port in
+# src/julia/runtime/gmp.jl, keyed by the name and the library Base names (GMP.libgmp, the one string Julia's codegen
+# loads it by, julia/src/ccall.cpp:571 interpret_symbol_arg); a name of another library has none
+@quarantine pin"julia/base/gmp.jl:157 init2!" "Base.GMP calls libgmp's mpz functions by `(name, libgmp)`, which Julia's codegen loads from the library its process links (julia/src/ccall.cpp:571 interpret_symbol_arg); a WasmTarget module's port for one is the runtime function its code generator calls for it" Base.GMP.libgmp function libjulia_ports(name::Tuple{Symbol,String})::Tuple{Vararg{Function}}
+    name[2] == Base.GMP.libgmp || return ()
+    local f = name[1]
+    f === :__gmpz_init2 && return (__gmpz_init2,)
+    f === :__gmpz_mul_si && return (__gmpz_mul_si,)
+    f === :__gmpz_cmp_si && return (__gmpz_cmp_si,)
+    f === :__gmpz_scan1 && return (__gmpz_scan1,)
+    # BigInt's finalizer, `cglobal((:__gmpz_clear, libgmp))` (julia/base/gmp.jl:71), the address its port is
+    f === :__gmpz_clear && return (__gmpz_clear,)
+    return ()
+end
+# a foreign call's or a cglobal's `(name, library)` as Julia's codegen reads it (julia/src/ccall.cpp:571
+# interpret_symbol_arg), each element by static_eval (_nir_static_eval, the one reading of a known value): Julia
+# 1.12's call of Core.tuple and Julia 1.13's tuple syntax; nothing where an element is computed at run time (the NIR
+# rejects it there, located, _nir_ccall_name); `bindings` the closed world's NirBindings (src/julia/nir.jl, which loads after this file)
+@quarantine pin"julia/src/ccall.cpp:571 interpret_symbol_arg" "Julia's codegen reads a foreign call's `(name, library)` by static_eval, a tuple when known" Base.something function _library_name(x, bindings)::Union{Tuple{Symbol,String},Nothing}
+    local v = if Meta.isexpr(x, :tuple)
+        local vals = Any[_nir_static_eval(a, bindings) for a in x.args]
+        any(isnothing, vals) ? nothing : Tuple(something(v) for v in vals)
+    else
+        local known = _nir_static_eval(x, bindings)
+        known === nothing ? nothing : something(known)
+    end
+    return v isa Tuple{Symbol,String} ? v : nothing
 end
 # the table's entries for builtins, each keyed by the builtin itself (libjulia_ports' docstring); a call naming one by
 # a GlobalRef of any module is keyed by the builtin its binding holds at the program's world (reached_runtime_ports)
@@ -225,6 +258,7 @@ end
 # world first meets them, each queued as a runtime root is (_runtime_roots), its one method's specialization
 @quarantine pin"julia/src/ccall.cpp:1419 emit_ccall" "Julia's codegen calls its runtime's function for a foreign call of a libjulia symbol; a WasmTarget module holds the port where a statement reaches it, as dart compiles a runtime member its program reaches" Core.CodeInfo function reached_runtime_ports(codeinfos::Vector{Any}, world::UInt)::Vector{Function}
     local out = Function[]
+    local bindings = NirBindings(world)
     for x in codeinfos
         x isa Core.CodeInfo || continue
         for st in x.code
@@ -239,10 +273,15 @@ end
                     local fb = _binding_at(world, f)
                     fb.defined && fb.value isa Core.Builtin && (key = fb.value)
                 end
+                # cglobal of a `(name, library)`, the address of that library's function (julia/src/ccall.cpp:690
+                # emit_cglobal): keyed by the name, as the foreign call of it is
+                key === Core.Intrinsics.cglobal && length(st.args) >= 2 && (key = _library_name(st.args[2], bindings))
             elseif Meta.isexpr(st, :foreigncall)
                 local name = st.args[1]
                 name isa QuoteNode && (name = name.value)
                 name isa Symbol && (key = name)
+                # a `(name, library)` of a library Julia's process links (libjulia_ports' Tuple table)
+                key === nothing && (key = _library_name(name, bindings))
             end
             key === nothing && continue
             for p in libjulia_ports(key)

@@ -1,0 +1,185 @@
+# libgmp's mpz functions Base.GMP calls (julia/base/gmp.jl's MPZ module, each a ccall of `(:__gmpz_<op>, libgmp)`),
+# ported word for word from GMP 6.3.0, the version Julia's GMP_jll links (mpz/init2.c, mpz/realloc.c, mpz/mul_i.h with
+# mpz/mul_si.c, mpn/generic/mul_1.c, mpz/cmp_si.c, mpz/scan1.c, mpz/clear.c), with GMP_NAIL_BITS 0 and a 64-bit limb,
+# Julia's Limb (julia/base/gmp.jl:52 BITS_PER_LIMB). Julia's process links libgmp and calls each by its name; a wasm
+# module has no libgmp, so a module holds a port where a foreign call of its program names it (src/julia/subset.jl
+# libjulia_ports, reached_runtime_ports), as a static link pulls an archive member only where the program references it.
+#
+# Each takes its mpz_t as Base passes it, a Ptr{BigInt} to the BigInt (MPZ.mpz_t is Ref{BigInt}, converted by
+# jl_value_ptr: the managed pointer whose base is the BigInt itself, src/julia/classes.jl object_pointer_base), and
+# reads and writes its three fields through that pointer at Julia's layout of BigInt (`alloc::Cint`, `size::Cint`,
+# `d::Ptr{Limb}`, julia/base/gmp.jl:64 BigInt; GMP's __mpz_struct `_mp_alloc`, `_mp_size`, `_mp_d`), as GMP's ALLOC,
+# SIZ and PTR macros read the struct. The limbs `d` points to are the memory Julia's allocator gives GMP:
+# julia/base/gmp.jl:117 GMP.__init__ sets GMP's memory functions to jl_gc_counted_malloc,
+# jl_gc_counted_realloc_with_old_size and jl_gc_counted_free_with_size (julia/src/gc-stock.c:3759, :3801, :3793),
+# malloc, realloc and free counted toward collection; here a Memory{Limb}, the managed pointer to its first element
+# keeping it alive as Julia's BigInt keeps its malloc'd limbs until its finalizer frees them.
+
+# Julia's layout of BigInt, the byte offset of each of its fields (julia/src/datatype.c jl_get_field_offset): GMP's
+# __mpz_struct, read through the mpz_t pointer
+@quarantine pin"julia/base/gmp.jl:64 BigInt" "an mpz_t is a pointer to Julia's BigInt, whose three fields are GMP's __mpz_struct; GMP's ALLOC, SIZ and PTR read them through the pointer, at Julia's layout of BigInt" Base.fieldoffset const GMP_MPZ_FIELD_OFFSETS::NTuple{3,UInt} = (fieldoffset(BigInt, 1), fieldoffset(BigInt, 2), fieldoffset(BigInt, 3))
+
+# GMP's ALLOC(x), SIZ(x) and PTR(x) of an mpz_t (gmp-impl.h), read and written through the pointer, each pinned to Base's own
+# access of that field: GMP.__init__ writes ZERO's and ONE's alloc, size and d (julia/base/gmp.jl:122), iszero reads size
+# and mpn_popcount reads d
+@quarantine pin"julia/base/gmp.jl:108 __init__" "GMP's ALLOC, SIZ and PTR macros (gmp-impl.h) read an mpz_t's _mp_alloc, _mp_size and _mp_d, Julia's BigInt fields alloc, size and d, through the pointer Base passes" Base.unsafe_load @inline gmp_alloc(x::Ptr{BigInt})::Cint = unsafe_load(Ptr{Cint}(x + GMP_MPZ_FIELD_OFFSETS[1]))
+@quarantine pin"julia/base/gmp.jl:722 iszero" "GMP's SIZ macro (gmp-impl.h) reads an mpz_t's _mp_size, Julia's BigInt field size, through the pointer Base passes" Base.unsafe_load @inline gmp_siz(x::Ptr{BigInt})::Cint = unsafe_load(Ptr{Cint}(x + GMP_MPZ_FIELD_OFFSETS[2]))
+@quarantine pin"julia/base/gmp.jl:225 mpn_popcount" "GMP's PTR macro (gmp-impl.h) reads an mpz_t's _mp_d, Julia's BigInt field d, through the pointer Base passes" Base.unsafe_load @inline gmp_ptr(x::Ptr{BigInt})::Ptr{Base.GMP.Limb} = unsafe_load(Ptr{Ptr{Base.GMP.Limb}}(x + GMP_MPZ_FIELD_OFFSETS[3]))
+@quarantine pin"julia/base/gmp.jl:108 __init__" "GMP's ALLOC macro (gmp-impl.h) written: an mpz_t's _mp_alloc, Julia's BigInt field alloc, through the pointer Base passes" Base.unsafe_store! @inline gmp_set_alloc!(x::Ptr{BigInt}, v::Cint)::Nothing = (unsafe_store!(Ptr{Cint}(x + GMP_MPZ_FIELD_OFFSETS[1]), v); nothing)
+@quarantine pin"julia/base/gmp.jl:108 __init__" "GMP's SIZ macro (gmp-impl.h) written: an mpz_t's _mp_size, Julia's BigInt field size, through the pointer Base passes" Base.unsafe_store! @inline gmp_set_siz!(x::Ptr{BigInt}, v::Cint)::Nothing = (unsafe_store!(Ptr{Cint}(x + GMP_MPZ_FIELD_OFFSETS[2]), v); nothing)
+@quarantine pin"julia/base/gmp.jl:108 __init__" "GMP's PTR macro (gmp-impl.h) written: an mpz_t's _mp_d, Julia's BigInt field d, through the pointer Base passes" Base.unsafe_store! @inline gmp_set_ptr!(x::Ptr{BigInt}, p::Ptr{Base.GMP.Limb})::Nothing = (unsafe_store!(Ptr{Ptr{Base.GMP.Limb}}(x + GMP_MPZ_FIELD_OFFSETS[3]), p); nothing)
+
+# GMP's __GMP_ALLOCATE_FUNC_LIMBS(n), Julia's jl_gc_counted_malloc of n limbs (julia/base/gmp.jl:117 sets it as GMP's
+# allocate function): new memory of n limbs, here a Memory{Limb}, its first element's managed pointer the address
+@quarantine pin"julia/src/gc-stock.c:3759 jl_gc_counted_malloc" "GMP allocates an mpz_t's limbs by the allocate function Julia sets (julia/base/gmp.jl:117), jl_gc_counted_malloc; a wasm module has no malloc, so the limbs are a Memory{Limb}, the pointer to its first element their address" Base.pointer @noinline gmp_allocate_limbs(n::Int)::Ptr{Base.GMP.Limb} = pointer(Memory{Base.GMP.Limb}(undef, n))
+
+# GMP's __GMP_REALLOCATE_FUNC_LIMBS(p, old, new), Julia's jl_gc_counted_realloc_with_old_size (julia/src/gc-stock.c:3801,
+# C's realloc): new memory of `new` limbs holding the first min(old, new) limbs of p
+@quarantine pin"julia/src/gc-stock.c:3801 jl_gc_counted_realloc_with_old_size" "GMP grows an mpz_t's limbs by the reallocate function Julia sets (julia/base/gmp.jl:117), jl_gc_counted_realloc_with_old_size, C's realloc keeping the old contents; here a new Memory{Limb} the old limbs are copied into" Base.unsafe_copyto! @noinline function gmp_reallocate_limbs(p::Ptr{Base.GMP.Limb}, old::Int, new::Int)::Ptr{Base.GMP.Limb}
+    local q = gmp_allocate_limbs(new)
+    unsafe_copyto!(q, p, min(old, new))
+    return q
+end
+
+# GMP's MPZ_OVERFLOW, an mpz_t too large for its int-sized _mp_size: Julia's GMP calls the overflow function
+# julia/base/gmp.jl:134 GMP.__init__ sets, jl_throw_out_of_memory_error, raising OutOfMemoryError
+@quarantine pin"julia/base/gmp.jl:108 __init__" "GMP's MPZ_OVERFLOW calls the alloc overflow function Julia's GMP.__init__ sets (julia/base/gmp.jl:134), jl_throw_out_of_memory_error" Core.OutOfMemoryError @noinline gmp_overflow_in_mpz()::Union{} = throw(OutOfMemoryError())
+
+# mpz/realloc.c _mpz_realloc: never zero space; a first allocation where ALLOC is 0, else a reallocation, a value
+# that no longer fits cleared to 0
+@quarantine pin"julia/base/gmp.jl:159 realloc2!" "GMP's _mpz_realloc (mpz/realloc.c), which MPZ_REALLOC calls where an mpz_t's alloc is too small, Base's realloc2! the same library's" Base.max function gmp_mpz_realloc(m::Ptr{BigInt}, new_alloc::Int)::Ptr{Base.GMP.Limb}
+    new_alloc = max(new_alloc, 1)
+    new_alloc > typemax(Cint) && gmp_overflow_in_mpz()
+    local mp = if gmp_alloc(m) == 0
+        gmp_allocate_limbs(new_alloc)
+    else
+        local r = gmp_reallocate_limbs(gmp_ptr(m), Int(gmp_alloc(m)), new_alloc)
+        abs(Int(gmp_siz(m))) > new_alloc && gmp_set_siz!(m, Cint(0))
+        r
+    end
+    gmp_set_ptr!(m, mp)
+    gmp_set_alloc!(m, Cint(new_alloc))
+    return mp
+end
+
+# mpz/init2.c mpz_init2: room for `bits` bits, rounded down except 0, at least one limb; the value 0
+@quarantine pin"julia/base/gmp.jl:157 init2!" "Base's init2! calls libgmp's __gmpz_init2 (GMP 6.3.0 mpz/init2.c), every BigInt's constructor (julia/base/gmp.jl:69); a wasm module has no libgmp, so its body is ported" Base.GMP.BITS_PER_LIMB @noinline function __gmpz_init2(x::Ptr{BigInt}, bits::Culong)::Nothing
+    bits -= Culong(bits != 0)
+    local new_alloc = 1 + Int(bits ÷ Culong(Base.GMP.BITS_PER_LIMB))
+    new_alloc > typemax(Cint) && gmp_overflow_in_mpz()
+    gmp_set_ptr!(x, gmp_allocate_limbs(new_alloc))
+    gmp_set_alloc!(x, Cint(new_alloc))
+    gmp_set_siz!(x, Cint(0))
+    return nothing
+end
+
+# mpn/generic/mul_1.c mpn_mul_1: {rp, n} = {up, n} * vl, returning the high limb; rp may be up
+@quarantine pin"julia/base/gmp.jl:200 mul_si!" "GMP's mpn_mul_1 (mpn/generic/mul_1.c), which mpz_mul_si calls (mpz/mul_i.h); Base's mul_si! the libgmp function that calls it" Base.widemul function gmp_mpn_mul_1(rp::Ptr{Base.GMP.Limb}, up::Ptr{Base.GMP.Limb}, n::Int, vl::Base.GMP.Limb)::Base.GMP.Limb
+    local cl = Base.GMP.Limb(0)
+    for i in 1:n
+        local ul = unsafe_load(up, i)
+        local p = widemul(ul, vl)        # umul_ppmm (hpl, lpl, ul, vl)
+        local hpl = (p >> Base.GMP.BITS_PER_LIMB) % Base.GMP.Limb
+        local lpl = p % Base.GMP.Limb
+        lpl += cl
+        cl = Base.GMP.Limb(lpl < cl) + hpl
+        unsafe_store!(rp, lpl, i)
+    end
+    return cl
+end
+
+# mpz/mul_i.h, compiled as mpz_mul_si (mpz/mul_si.c): prod = mult * small_mult, small_mult a signed long; prod may be
+# mult. A zero factor is 0; else the magnitude's mpn_mul_1 into room for one more limb, the carry its top limb, the
+# sign the factors' signs' exclusive or (GMP_NAIL_BITS 0, so every magnitude fits a limb)
+@quarantine pin"julia/base/gmp.jl:200 mul_si!" "Base's mul_si! calls libgmp's __gmpz_mul_si (GMP 6.3.0 mpz/mul_i.h, mpz/mul_si.c), BigInt's product with a Clong (julia/base/gmp.jl:563); a wasm module has no libgmp, so its body is ported" Base.unsigned @noinline function __gmpz_mul_si(prod::Ptr{BigInt}, mult::Ptr{BigInt}, small_mult::Clong)::Nothing
+    local sign_product = Int(gmp_siz(mult))
+    if sign_product == 0 || small_mult == 0
+        gmp_set_siz!(prod, Cint(0))
+        return nothing
+    end
+    local size = abs(sign_product)
+    local sml = unsigned(small_mult) # MULTIPLICAND_ABS, ABS_CAST(unsigned long, small_mult)
+    small_mult < 0 && (sml = -sml)
+    # MPZ_REALLOC(prod, size + 1)
+    local pp = size + 1 > gmp_alloc(prod) ? gmp_mpz_realloc(prod, size + 1) : gmp_ptr(prod)
+    local cy = gmp_mpn_mul_1(pp, gmp_ptr(mult), size, sml)
+    unsafe_store!(pp, cy, size + 1)
+    size += Int(cy != 0)
+    gmp_set_siz!(prod, Cint((sign_product < 0) ⊻ (small_mult < 0) ? -size : size))
+    return nothing
+end
+
+# mpz/cmp_si.c _mpz_cmp_si: the difference of the sizes where they differ or u is 0, else the low limb against |v|,
+# the answer's sign the size's
+@quarantine pin"julia/base/gmp.jl:245 cmp_si" "Base's cmp_si calls libgmp's __gmpz_cmp_si (GMP 6.3.0 mpz/cmp_si.c), BigInt's comparison with a Clong (julia/base/gmp.jl:619); a wasm module has no libgmp, so its body is ported" Base.unsigned @noinline function __gmpz_cmp_si(u::Ptr{BigInt}, v_digit::Clong)::Cint
+    local usize = Int(gmp_siz(u))
+    local vsize = Int(v_digit > 0) - Int(v_digit < 0)
+    (usize == 0) | (usize != vsize) && return Cint(usize - vsize)
+    local u_digit = unsafe_load(gmp_ptr(u), 1)
+    local absv_digit = unsigned(v_digit)   # ABS_CAST(unsigned long, v_digit)
+    v_digit < 0 && (absv_digit = -absv_digit)
+    u_digit == absv_digit && return Cint(0)
+    return u_digit > absv_digit ? Cint(usize) : Cint(-usize)
+end
+
+# mpz/scan1.c mpz_scan1: the index of the first 1 bit at or past starting_bit, in two's complement for a negative u;
+# ~0 where a nonnegative u has none. Limbs are indexed from 1 (unsafe_load's), p the 0-based limb index of GMP's
+# pointer arithmetic
+@quarantine pin"julia/base/gmp.jl:577 trailing_zeros" "Base's MPZ.scan1 (julia/base/gmp.jl:194) calls libgmp's __gmpz_scan1 (GMP 6.3.0 mpz/scan1.c), BigInt's trailing_zeros; a wasm module has no libgmp, so its body is ported" Base.trailing_zeros @noinline function __gmpz_scan1(u::Ptr{BigInt}, starting_bit::Culong)::Culong
+    local u_ptr = gmp_ptr(u)
+    local size = Int(gmp_siz(u))
+    local abs_size = abs(size)
+    local u_end = abs_size - 1
+    local starting_limb = starting_bit ÷ Culong(Base.GMP.BITS_PER_LIMB)
+    # past the end there's no 1 bit for u >= 0, or an immediate 1 bit for u < 0 (u == 0 among them)
+    starting_limb >= abs_size && return size >= 0 ? ~Culong(0) : starting_bit
+    local p = Int(starting_limb)
+    local limb = unsafe_load(u_ptr, p + 1)
+    local shift = Int(starting_bit % Culong(Base.GMP.BITS_PER_LIMB))
+    if starting_bit == 0 || size >= 0
+        if starting_bit != 0
+            # mask to 0 all bits before starting_bit
+            limb &= typemax(Base.GMP.Limb) << shift
+            # the high limb zero after masking: no 1 bit after starting_bit
+            limb == 0 && p == u_end && return ~Culong(0)
+        end
+        # search_nonzero (the short cut's entry where starting_bit is 0, its limb already read)
+        while limb == 0
+            p += 1
+            limb = unsafe_load(u_ptr, p + 1)
+        end
+    else
+        # a nonzero limb before ours puts us in the ones complement region
+        local zero_below = starting_limb == 0 || all(k -> unsafe_load(u_ptr, k) == 0, 1:Int(starting_limb))
+        if zero_below
+            if limb == 0
+                # seeking the first nonzero bit, the same for u and -u: search_nonzero
+                while limb == 0
+                    p += 1
+                    limb = unsafe_load(u_ptr, p + 1)
+                end
+                return Culong(p) * Culong(Base.GMP.BITS_PER_LIMB) + Culong(trailing_zeros(limb))
+            end
+            # adjust so the ~limb searching for a 0 bit implies becomes -limb
+            limb -= Base.GMP.Limb(1)
+        end
+        # seeking a 0 bit: mask to 1 all bits before starting_bit
+        limb |= (Base.GMP.Limb(1) << shift) - Base.GMP.Limb(1)
+        # a limb not all ones; past the end, the zero immediately past it
+        while limb == typemax(Base.GMP.Limb)
+            p == u_end && return Culong(abs_size) * Culong(Base.GMP.BITS_PER_LIMB)
+            p += 1
+            limb = unsafe_load(u_ptr, p + 1)
+        end
+        # seeking the low 1 bit
+        limb = ~limb
+    end
+    return Culong(p) * Culong(Base.GMP.BITS_PER_LIMB) + Culong(trailing_zeros(limb))
+end
+
+# mpz/clear.c mpz_clear: the limbs freed where any were allocated (__GMP_FREE_FUNC_LIMBS, Julia's
+# jl_gc_counted_free_with_size), the finalizer every BigInt registers (julia/base/gmp.jl:71, `finalizer(cglobal((:__gmpz_clear,
+# libgmp)), b)`). The limbs are a Memory{Limb} the collector frees once no pointer holds it, so freeing is a store of
+# nothing: the function is the address the finalizer list holds, which no finalizer of a module runs (src/julia/runtime/
+# rtutils.jl ptls_finalizers)
+@quarantine pin"julia/src/gc-stock.c:3793 jl_gc_counted_free_with_size" "GMP's mpz_clear (mpz/clear.c) frees an mpz_t's limbs by the free function Julia sets (julia/base/gmp.jl:117), jl_gc_counted_free_with_size; a wasm module's limbs are a Memory{Limb} its collector frees, so the port frees nothing" Core.Nothing @noinline __gmpz_clear(x::Ptr{BigInt})::Nothing = nothing

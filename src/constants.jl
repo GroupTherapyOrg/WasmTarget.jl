@@ -891,6 +891,27 @@ A field Julia holds no value in (`#undef`) holds the null, its set flag false wh
     local translator = self.constants.translator
     local v = constant.c.val
     v isa WasmArrayLiteral && return _make_wasm_array_literal(self, constant; mutable_ = v.mutable)
+    if v isa ConstDataPointer
+        # a pointer into a constant's data (src/julia/classes.jl ConstDataPointer, Julia's ConstDataRef relocation): its
+        # class Ptr{T}'s struct, a box's class id then its base, the Memory holding the data, and its offset 0
+        local P = Ptr{eltype(v.data)}
+        local pinfo = get(translator.class_info, P, nothing)
+        pinfo === nothing && reject!(Internal("$at: the pointer class $P of a constant's relocated field has no class info"), at)
+        record_class_allocation(translator.functions[], pinfo._class_id)
+        local data = NirConst(Core.Const(v.data))
+        local dinfo = ensure_constant(self, data)
+        return create_constant(self, constant, dinfo === nothing ? ConstantInfo[] : ConstantInfo[dinfo], pinfo.non_nullable_type, function (_::ConstantInfo, b::WasmBuilder.InstructionsBuilder, _::Bool)
+            WasmBuilder.i32_const(b, class_id(pinfo))
+            for field in sort(class_instance_fields(P, at); by = f -> translator.field_index[f])
+                local slot = WasmBuilder.unpacked(pinfo.struct_.fields[translator.field_index[field] + 1].type)
+                field.name == "base" ? instantiate_constant(self.constants, b, data, slot) :
+                field.name == "offset" ? WasmBuilder.i64_const(b, 0) :
+                reject!(Internal("$at: the field $(field.name) of the pointer $P, neither its base nor its offset"), at)
+            end
+            WasmBuilder.struct_new(b, pinfo.struct_)
+            return nothing
+        end; can_be_eager = true)
+    end
     local cls = typeof(v)
     # dart's wasm value classes make no heap constant: a primitive held in an integer register is its
     # register's literal, pushed (or boxed) where it is instantiated (src/julia/classes.jl register_constant_class)
@@ -1026,6 +1047,10 @@ A field Julia holds no value in (`#undef`) holds the null, its set flag false wh
             # a MemoryRef's index into its memory, from 0 (src/julia/classes.jl _memoryref_instance_fields),
             # where Julia holds an address: Julia's memoryrefoffset, from 1
             Base.memoryrefoffset(v) - 1
+        elseif cls === BigInt && field.index != 0
+            # a BigInt, foreign data Julia's image writer writes by its own arm (julia/src/staticdata.c:1728): nw limbs
+            # copied into constant data, alloc nw, d relocated to them (src/julia/classes.jl bigint_constant_field)
+            bigint_constant_field(self.constants._constant_accessor[].statics, v, field.index, at)
         elseif (owner_of = memory_owner(v, field.name)) !== nothing
             # a memory's owner's field (src/julia/classes.jl MEMORY_OWNERS, the one table): an Array's size's elements
             # from its ref's offset, a Dict's filled slots; the rest of its memory (a capacity tail after sizehint!, a
@@ -1435,6 +1460,8 @@ end
         local array_type = array_type_for_dart_type(self.translator, v.element_type; mutable_ = v.mutable)
         return WasmBuilder.IR.RefType_def(array_type; nullable = false)
     end
+    # a pointer into a constant's data is its Ptr class's object (src/julia/classes.jl ConstDataPointer)
+    v isa ConstDataPointer && return _type_of_class(self, Ptr{eltype(v.data)})
     return _type_of_class(self, typeof(v))
 end
 

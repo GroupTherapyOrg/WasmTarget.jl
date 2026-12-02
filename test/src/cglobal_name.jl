@@ -1,8 +1,9 @@
 # cglobal's name read as a foreigncall's, by Julia's static_eval (julia/src/ccall.cpp:690 emit_cglobal calls
 # interpret_symbol_arg): a `(name, library)` whose library is a constant binding is that tuple, so the cglobal reaches
-# the intrinsifier, where WasmTarget has no host global to answer it and rejects, located; a library only run time
-# knows rejects at the name with Julia's own reading (a library its codegen loads when first called). BigInt's
-# finalizer, cglobal((:__gmpz_clear, libgmp)), is one: libgmp is a const binding (julia/base/gmp.jl).
+# the intrinsifier, where WasmTarget has no host global to answer it and rejects, located (a name whose function is
+# ported is its port's address: BigInt's finalizer, cglobal((:__gmpz_clear, libgmp)), libgmp a const binding,
+# test/src/bigint.jl); a library only run time knows rejects at the name with Julia's own reading (a library its
+# codegen loads when first called).
 module CglobalNameTest
 using Test, WasmTarget
 const CG_LIB = "libcglobal_probe"

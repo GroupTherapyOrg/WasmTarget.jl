@@ -1047,7 +1047,7 @@ const DART_CASES = Dict{String,Tuple{Any,Symbol}}(
     "dart_number/int" => ((((0, true), (1, true), (2, true), (3, true), (3, true)), ((0, true), (-3, true)), ((1, true), (0, true), (1, true), (2, true), (-2, true)), ((0, true), (0, true), (1, true), (5, true), (15, true), (-1, true), (-15, true), (15, true)), ((1, true), (2, true), (2, true), (2, true), (-2, true), (-2, true), (-2, true), (-2, true)), ((3, true), (2, true), (2, true), (-2, false), (7, true), (-7, false)), ((3, true), (2, true), (-7, true), (7, true), (7, true), (-7, true))), :rejects),
     "dart_number/numbers" => (((true, true, true, false), (true, true, false, true), (true, true, false, true), 3.0), :compiled),
     "dart_number/separators" => (((1000000000, 5558675309, -1000000, 100, -99, 0), (true, true, true, false, false), (3.141592653, 19.739, -1.618, 0.0, 0.0), (1.0e30, 12000.0, 123.4, 0.0, 0.0, 0.0), (1.7976931348623157e308, 1.7976931348623157e308, 1.7976931348623157e308, 1.7976931348623157e308), (1000.0, 2000, 3000.3, 4000.0)), :rejects),
-    "dart_number/separators_bigint" => ((1.7976931348623157e308,), :rejects),
+    "dart_number/separators_bigint" => ((1.7976931348623157e308,), :compiled),
     "dart_number/syntax" => (((0.0, 0.5, 0.1234), ("0", "1", "123"), ("0.0", "0.1", "1.1", "123.4"), ("0.0", "10.0", "2.1e-34")), :rejects),
     # tests/language/setter/
     "dart_setter/checked2" => ((true,), :outside),

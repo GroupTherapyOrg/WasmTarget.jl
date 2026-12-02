@@ -556,6 +556,7 @@ ports of what Julia forces are anchored at the C that defines it, as the stackif
     "julia/src/julia-parser", "julia/src/support/strtod", "julia/src/jltypes", "julia/src/llvm-late-gc-lowering", "julia/src/runtime_intrinsics",
     "julia/src/iddict", "julia/src/support/htable", "julia/base/iddict", "julia/base/regex",
     "julia/Compiler/src/ssair/domtree",
+    "julia/base/gmp", "julia/src/gc-stock", "julia/src/gc-common", "julia/src/threading",
 )
 
 """

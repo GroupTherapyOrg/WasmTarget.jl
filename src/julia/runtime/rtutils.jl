@@ -387,6 +387,27 @@ end
     return nothing
 end
 
+# Julia's thread state, Core.getptls's foreign call (julia/base/boot.jl:486, `ccall(:jl_get_ptls_states, Ptr{Cvoid}, ())`):
+# julia/src/threading.c:52 jl_get_ptls_states answers the current task's ptls, the address of its jl_tls_states_t. A
+# module runs one thread, and the one field of its state a program reaches is its finalizer list (ptls_finalizers, the
+# list jl_gc_add_ptr_finalizer appends to), so its address is that list's: the managed pointer whose base is the list
+# itself (jl_value_ptr's, src/julia/classes.jl object_pointer_base). In a closed world exactly where a statement of the
+# program calls it (src/julia/subset.jl reached_runtime_ports)
+@quarantine pin"julia/src/threading.c:52 jl_get_ptls_states" "Core.getptls's foreign call answers the address of the current thread's state (julia/src/julia_threads.h:219 jl_tls_states_t), whose finalizer list a module's one thread holds as ptls_finalizers; its address is that list's" Base.pointer_from_objref @noinline jl_get_ptls_states()::Ptr{Cvoid} = pointer_from_objref(ptls_finalizers)
+
+# A C function registered as a finalizer (julia/base/gcutils.jl:90 finalizer of a Ptr{Cvoid}, BigInt's
+# `finalizer(cglobal((:__gmpz_clear, libgmp)), b)`, julia/base/gmp.jl:71): julia/src/gc-common.c:451
+# jl_gc_add_ptr_finalizer appends the object, tagged by its low bit as one whose finalizer is a C function, and the
+# function's address to the thread's list (jl_gc_add_finalizer_). Here the thread's list is ptls_finalizers, the state
+# jl_get_ptls_states's pointer is to, and the tag is the entry's function itself: a Ptr, a C function's address (the
+# port's, src/intrinsics.jl Val(:cglobal_port)), where a Julia finalizer's is a Julia object. No entry runs
+# (ptls_finalizers)
+@quarantine pin"julia/src/gc-common.c:451 jl_gc_add_ptr_finalizer" "julia/src/gc-common.c:451 jl_gc_add_ptr_finalizer appends an object tagged as having a C finalizer and that function's address to the thread's finalizer list; WasmTarget's list holds the object and the Ptr, its class the tag" Base.push! @noinline function jl_gc_add_ptr_finalizer(ptls::Ptr{Cvoid}, @nospecialize(v::Any), f::Ptr{Cvoid})::Nothing
+    push!(ptls_finalizers, v)
+    push!(ptls_finalizers, f)
+    return nothing
+end
+
 # Julia's symbol table (julia/src/symbol.c:19 `static _Atomic(jl_sym_t*) symtab = NULL`): the root of the
 # binary tree of every symbol, ordered by hash and then by name (symtab_lookup), none before the first
 # symbol is made. A C static is initialized, never undefined, so its cell is a struct whose one field every

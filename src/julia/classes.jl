@@ -819,6 +819,15 @@ end
             fieldname(t, i) in TYPENAME_CACHES ? _meet_value!(out, seen, Core.SimpleVector, at) :
                 _meet_constant!(out, seen, objs, getfield(v, i), at)
         end
+    elseif t === BigInt
+        # a BigInt's fields, its `d` relocated to a copy of its limbs (bigint_constant_field, Julia's image writer's
+        # arm, julia/src/staticdata.c:1728): the pointer's class, and the Memory{Limb} holding the copy with its
+        # length, as the memory arm above meets a memory's
+        for i in 1:fieldcount(t)
+            _meet_constant!(out, seen, objs, getfield(v, i), at)
+        end
+        _meet_value!(out, seen, Memory{Base.GMP.Limb}, at)
+        _meet_value!(out, seen, Int, at)
     elseif !isprimitivetype(t)
         for i in 1:fieldcount(t)
             isdefined(v, i) && _meet_constant!(out, seen, objs, getfield(v, i), at)
@@ -2192,8 +2201,54 @@ keeps an inference session's results in its NativeInterpreter (inf_cache), never
     binding_table::Base.RefValue{Any}
     binding_table_made::Base.RefValue{Bool}
     binding_object_table::Base.RefValue{Any}
+    bigint_limbs::IdDict{BigInt,Memory{Base.GMP.Limb}}
     CompileStatics() = new(Ref(0), IdDict{GenericMemory,Tuple{GenericMemory,UnitRange{Int}}}(), Base.IdSet{GenericMemory}(),
-                           Ref{Union{Nothing,Bool}}(nothing), Int64[], Ref(false), Ref{Any}(nothing), Ref(false), Ref{Any}(nothing))
+                           Ref{Union{Nothing,Bool}}(nothing), Int64[], Ref(false), Ref{Any}(nothing), Ref(false), Ref{Any}(nothing),
+                           IdDict{BigInt,Memory{Base.GMP.Limb}}())
+end
+
+"""
+    ConstDataPointer(data)
+
+A Ptr constant into a constant's data, the value of a constant's pointer field whose bytes Julia's image writer writes
+into the image's constant data and relocates the field to (julia/src/staticdata.c:1728, a BigInt's limbs, the
+relocation's ConstDataRef target): `data`, the Memory holding those bytes, the managed pointer's base (src/julia/
+classes.jl managed_pointer), its offset 0, the data's first byte. Its class is Ptr{T}, T the memory's element type; its
+constant is that class's struct of the base and the offset (src/constants.jl visitInstanceConstant). Julia differs: a
+Ptr is one word, its relocated address into the image's constant data.
+"""
+@quarantine pin"julia/src/staticdata.c:1485 jl_write_values" "Julia's image writer copies a BigInt's limbs into the image's constant data and relocates its d field to them (a ConstDataRef relocation); a module's pointer into constant data is a managed pointer whose base is the Memory holding those limbs" Core.Memory struct ConstDataPointer{T}
+    data::Memory{T}
+end
+
+"""
+    bigint_constant_field(statics, x, i, at) -> the value of the field i of the BigInt constant x
+
+A BigInt constant as Julia's image writer writes it (julia/src/staticdata.c:1728, `jl_bigint_type`'s arm, foreign data
+needing special handling): nw = max(1, |size|) limbs (`sz == 0 ? 1 : (sz < 0 ? -sz : sz)`), `alloc` written as nw and
+`size` as it is, and `d` relocated to a copy of the nw limbs it points to in the image's constant data (ConstDataRef).
+The copy is a Memory{Limb} of exactly those limbs, made once a compile for each BigInt object (statics.bigint_limbs,
+CompileStatics), every element its owner's (statics.live_memories, MEMORY_OWNERS' rule), and `d` the ConstDataPointer
+into it. A BigInt whose `d` is C_NULL (GMP.ZERO before GMP.__init__ sets it, alloc 0) holds no limbs to copy, where
+Julia's writer reads nw of them: refused, located.
+"""
+@quarantine pin"julia/src/staticdata.c:1485 jl_write_values" "Julia's image writer writes a BigInt as its nw = max(1, |size|) limbs copied into constant data, alloc written as nw, size as it is, and d relocated to the copy" Base.unsafe_load function bigint_constant_field(statics::CompileStatics, x::BigInt, i::Int, at::String)
+    local sz = x.size
+    local nw = sz == 0 ? 1 : (sz < 0 ? -Int(sz) : Int(sz))
+    i == 1 && return Cint(nw)
+    i == 2 && return sz
+    i == 3 || reject!(Internal("$at: the BigInt field $i, none of alloc, size and d"), at)
+    x.d == C_NULL &&
+        reject!(Unquarantined("src/julia/classes.jl bigint_constant_field: a BigInt constant whose limbs pointer is C_NULL, from which Julia's image writer reads $nw limb(s) (julia/src/staticdata.c:1728)"), at)
+    local limbs = get!(statics.bigint_limbs, x) do
+        local m = Memory{Base.GMP.Limb}(undef, nw)
+        for k in 1:nw
+            m[k] = unsafe_load(x.d, k)
+        end
+        statics.live_memories[m] = (m, eachindex(m))
+        m
+    end
+    return ConstDataPointer{Base.GMP.Limb}(limbs)
 end
 
 """

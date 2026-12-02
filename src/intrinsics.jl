@@ -644,6 +644,13 @@ end
     libjulia === :jl_value_ptr && return generate_static_intrinsic(self, Val(:value_ptr), node)
     libjulia === :jl_ptr_to_genericmemory && return generate_static_intrinsic(self, Val(:ptr_to_genericmemory), node, false)
     libjulia === :jl_ptr_to_array_1d && return generate_static_intrinsic(self, Val(:ptr_to_genericmemory), node, true)
+    (libjulia === :jl_get_ptls_states || libjulia === :jl_gc_add_ptr_finalizer) &&
+        return generate_static_intrinsic(self, Val(:library_port), node, libjulia)
+    # a `(name, library)` of a library Julia's process links whose function is ported (src/julia/subset.jl
+    # libjulia_ports' Tuple table: libgmp's mpz functions)
+    local name = node.args[1]
+    name isa NirConst && name.c.val isa Tuple{Symbol,String} && !isempty(libjulia_ports(name.c.val)) &&
+        return generate_static_intrinsic(self, Val(:library_port), node, name.c.val)
     libjulia === :jl_get_tls_world_age || return nothing
     local at = "$(julia_text(self.code_gen.enclosing_member))"
     local rt, cc = node.args[2], node.args[5]
@@ -656,6 +663,70 @@ end
         reject!(Internal("julia/src/ccall.cpp:1717 emit_ccall: jl_get_tls_world_age takes no argument"), at)
     WasmBuilder.i64_const(b(self), reinterpret(Int64, UInt64(translator(self).component.world)))
     return WasmBuilder.IR.NumType_i64
+end
+
+# A foreign call of a runtime function ported as a Julia function (src/julia/subset.jl libjulia_ports): Core.getptls's
+# jl_get_ptls_states (julia/base/boot.jl:486), a C finalizer's jl_gc_add_ptr_finalizer (julia/base/gcutils.jl:90), and
+# libgmp's mpz functions Base.GMP calls by `(name, libgmp)` (julia/base/gmp.jl's MPZ), each of which Julia's codegen
+# emits as a call of the function its process links (julia/src/ccall.cpp:1419 emit_ccall): here the call of the port
+# (src/julia/runtime/rtutils.jl, src/julia/runtime/gmp.jl), in the closed world where a statement reaches it
+# (reached_runtime_ports), its operands the declaration's, as dart calls a static target. An mpz_t, Base's
+# Ref{BigInt}, arrives as the Ptr{BigInt} Base converts it to (jl_value_ptr's), the port's parameter. A declaration
+# other than Base's, a convention other than C's, or an operand outside the port's parameter type rejects, located
+@parity "dart2wasm/lib/intrinsics.dart:1194 Intrinsifier.generateStaticIntrinsic" function generate_static_intrinsic(self::Intrinsifier, ::Val{:library_port}, node::NirForeignCall, key::Union{Symbol,Tuple{Symbol,String}})::WasmBuilder.IR.ValueType
+    local t = translator(self)
+    local at = "$(julia_text(self.code_gen.enclosing_member))"
+    local f = key isa Symbol ? key : key[1]
+    local port = first(libjulia_ports(key))
+    # the declaration Base writes for each (julia/base/boot.jl:486, julia/base/gcutils.jl:92, julia/base/gmp.jl's MPZ,
+    # an mpz_t its Ref{BigInt}, a bitcnt_t a Culong)
+    local mpz = Ref{BigInt}
+    local want_rt, want_args = f === :jl_get_ptls_states ? (Ptr{Cvoid}, Core.svec()) :
+        f === :jl_gc_add_ptr_finalizer ? (Nothing, Core.svec(Ptr{Cvoid}, Any, Ptr{Cvoid})) :
+        f === :__gmpz_init2 ? (Nothing, Core.svec(mpz, Culong)) :
+        f === :__gmpz_mul_si ? (Nothing, Core.svec(mpz, mpz, Clong)) :
+        f === :__gmpz_cmp_si ? (Cint, Core.svec(mpz, Clong)) :
+        f === :__gmpz_scan1 ? (Culong, Core.svec(mpz, Culong)) :
+        reject!(Unquarantined("src/intrinsics.jl generateStaticIntrinsic: a foreign call of $key, whose port $(nameof(port)) no declaration of Base's is read for"), at)
+    local rt, argtypes, cc = node.args[2], node.args[3], node.args[5]
+    rt isa NirConst && rt.c.val === want_rt && argtypes isa NirConst && argtypes.c.val == want_args ||
+        reject!(Unquarantined("src/intrinsics.jl generateStaticIntrinsic: $f declared as $(rt isa NirConst ? rt.c.val : rt) of $(argtypes isa NirConst ? argtypes.c.val : argtypes), not Base's $want_rt of $want_args"), at)
+    local conv = cc isa NirConst ? (cc.c.val isa Tuple ? cc.c.val[1] : cc.c.val) : nothing
+    conv === :ccall || conv === :cdecl ||
+        reject!(Unquarantined("src/intrinsics.jl generateStaticIntrinsic: $f called by the convention $(repr(conv)), not C's"), at)
+    local ops = nir_foreign_operands(node)
+    local params = (Base.unwrap_unionall(only(methods(port)).sig)::DataType).parameters[2:end]
+    length(ops) == length(params) ||
+        reject!(Internal("src/intrinsics.jl generateStaticIntrinsic: $f of $(length(ops)) operands, its port $(nameof(port)) of $(length(params))"), at)
+    for (op, P) in zip(ops, params)
+        dart_type_of(self, op) <: P ||
+            reject!(Unquarantined("src/intrinsics.jl generateStaticIntrinsic: $f of an operand that may be a $(julia_text(dart_type_of(self, op))), outside its port's $(julia_text(P)) (an mpz_t is the Ptr{BigInt} Base converts its Ref{BigInt} to)"), at)
+    end
+    local target = nir_runtime_member(t.component, port, at)
+    for (op, w) in zip(ops, signature_for_direct_call(t, target).inputs)
+        translate_expression(self.code_gen, op, w)
+    end
+    return output_or_void(t, call(self.code_gen, target))
+end
+
+# cglobal of a `(name, library)` whose function is ported (src/julia/subset.jl libjulia_ports' Tuple table), BigInt's
+# `cglobal((:__gmpz_clear, libgmp))` (julia/base/gmp.jl:71): Julia's codegen answers the address of that library's
+# function (julia/src/ccall.cpp:690 emit_cglobal). A module's function is the port, so its address is the managed
+# pointer (src/julia/classes.jl managed_pointer) whose base is the port's function object and whose offset is 0: one
+# address a name, egal to every other cglobal of it. No load or store through it reads an element (the pointer
+# access's fatal arm), as no program reads a C function's code. A cglobal of a type other than Cvoid's rejects, located
+@parity "dart2wasm/lib/intrinsics.dart:1194 Intrinsifier.generateStaticIntrinsic" function generate_static_intrinsic(self::Intrinsifier, ::Val{:cglobal_port}, @nospecialize(f::Core.Builtin), args::Vector{NirValue})::WasmBuilder.IR.ValueType
+    local t = translator(self)
+    local b = self.code_gen.b[]
+    local at = "$(julia_text(self.code_gen.enclosing_member)): Julia's cglobal"
+    local key = (args[1]::NirConst).c.val::Tuple{Symbol,String}
+    length(args) == 1 ||
+        reject!(Unquarantined("src/intrinsics.jl generateStaticIntrinsic: cglobal of $key as a $(args[2]), a ported function's address read as data"), at)
+    local port = first(libjulia_ports(key))
+    local _, fs = generate_static_intrinsic(self, Val(:fields_of), Ptr{Cvoid}, at)
+    local base_type = translate_type_of_field(t, generate_static_intrinsic(Val(:field), fs, "base", at))
+    return generate_static_intrinsic(self, Val(:new_pointer), Ptr{Cvoid},
+        () -> translate_expression(self.code_gen, NirConst(Core.Const(port)), base_type), () -> WasmBuilder.i64_const(b, 0), at)
 end
 
 # jl_type_unionall, the foreign call Julia's inliner makes of every UnionAll(v, t) whose v is a TypeVar
@@ -1342,6 +1413,8 @@ end
     f === Core.ifelse && length(args) == 3 && return generate_static_intrinsic(self, Val(:ifelse), f, args)
     f === Core.donotdelete && return generate_static_intrinsic(self, Val(:donotdelete), f, args)
     f === Core.finalizer && 2 <= length(args) <= 4 && return generate_static_intrinsic(self, Val(:finalizer), f, args)
+    f === Core.Intrinsics.cglobal && !isempty(args) && args[1] isa NirConst && args[1].c.val isa Tuple{Symbol,String} &&
+        !isempty(libjulia_ports(args[1].c.val)) && return generate_static_intrinsic(self, Val(:cglobal_port), f, args)
     f isa Core.IntrinsicFunction || return nothing
     # an operation on a pointer, an operand's or a conversion's result: its base and offset (managed_pointer)
     local pointer_to = length(args) == 2 ? dart_type_of(self, args[1]) : nothing
