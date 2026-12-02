@@ -264,7 +264,7 @@ end
 
 The bindings a getfield of a Module whose module or name only run time knows can read, Julia's jl_f_getglobal
 (julia/src/builtins.c:1331) through jl_eval_global_var (julia/src/interpreter.c:165): one per (module, name) pair of
-the values its operands can hold (global_operand_values), each read at the program's world (_binding_at, the one
+the values its operands can hold (global_operand_values), each read at the program's world (NirBinding, the one
 reader of a binding's facts), the switch the code generator writes and the closed world meets. A String, the
 rejection, where an operand holds a value only run time knows, a value of no Module or Symbol, or a pair whose binding
 is defined but not constant (its value is the program's to change, which a static field holds, and no body of the
@@ -279,7 +279,7 @@ closed world names it).
         return "src/julia/classes.jl module_global_pairs: a global read whose operands hold $(ms) and $(ss), not only Modules and Symbols"
     local out = NirBinding[]
     for m in ms, s in ss
-        local bd = _binding_at(world, GlobalRef(m, s))
+        local bd = NirBinding(world, GlobalRef(m, s))
         bd.defined && !bd.constant &&
             return "src/julia/classes.jl module_global_pairs: a global read of $(m).$(s), a binding the program may assign, which no body of the closed world names"
         push!(out, bd)
@@ -1078,25 +1078,27 @@ WasmTarget's struct for a tuple in an open slot, under Any alone, a record's val
 end
 
 """
-    class_implemented_types(supertypes, c, order) -> Vector{DataType}
+    class_implemented_types(supertypes, chain, c, order) -> Vector{DataType}
 
 dart's `cls.implementedTypes`, the classes `c` is a subtype of off its superclass chain, read from the one subtype
-relation (`supertypes`, class_supertypes' answer for `c`), in `order`: for a concrete class, every class it is a
+relation (`supertypes`, class_supertypes' answer for `c`) and the one type chain (`chain`, `c`'s superclasses,
+ClassIdNumbering.superclasses, computed once with the numbering: K1.7), in `order`: for a concrete class, every class it is a
 subtype of that is not on its supertype chain (`Tuple{Int64}` implements `Tuple{Any}`; `Core.TypeofBottom` implements
 the open `Type{T}` that `DataType`'s chain holds). A class that is not concrete implements none: each concrete
 subtype of a class off the tree is that class's implementor itself, so a class's ranges (getConcreteClassIdRange)
 hold every concrete class Julia's `<:` says is its subtype.
 """
-@quarantine pin"julia/src/subtype.c:2348 jl_subtype" "a class's subtypes off its supertype chain are read from Julia's <: relation (julia/src/subtype.c:2348 jl_subtype), its covariant Tuples" Base.supertype function class_implemented_types(supertypes::Base.IdSet{DataType}, c::DataType, order::Vector{DataType})::Vector{DataType}
+@quarantine pin"julia/src/subtype.c:2348 jl_subtype" "a class's subtypes off its supertype chain are read from Julia's <: relation (julia/src/subtype.c:2348 jl_subtype), its covariant Tuples, and from the one type chain the numbering computed" Base.IdSet function class_implemented_types(supertypes::Base.IdSet{DataType}, chain::Vector{DataType}, c::DataType, order::Vector{DataType})::Vector{DataType}
     isconcretetype(c) || return DataType[]
-    local chain = Base.IdSet{DataType}()
-    local s = c
-    while s !== Any
-        s = supertype(s)
-        push!(chain, s)
-    end
-    return DataType[t for t in order if t in supertypes && !(t in chain)]
+    return DataType[t for t in order if t in supertypes && !any(x -> x === t, chain)]
 end
+
+# the numbering's assertion, run when the package loads: src/class_info.jl's ClassIdNumbering has one constructor
+# method, in that file, the depth-first walk of dart's ClassIdNumbering._number, taking the translator and the
+# masqueraded classes and never the ids (K1.3); its type chain and subtype relation are computed there, once
+@quarantine pin"dart2wasm/lib/class_info.dart:864 ClassIdNumbering._number" "the numbering's assertion, run when the package loads: the class ids are dart2wasm/lib/class_info.dart:864 ClassIdNumbering._number's walk alone" Base.Val construction_check(::Val{:ClassIdNumbering})::Int =
+    check_verifying_constructor(Dart2Wasm.ClassIdNumbering, joinpath(dirname(@__DIR__), "class_info.jl"),
+                                Tuple{Dart2Wasm.KernelNodes,Base.IdSet{DataType}})
 
 """
     ClassField

@@ -5,7 +5,7 @@
 # holds. A WasmTarget module holds no Module's bindings; its closed world has one world, so a pair's answers are fixed:
 # the module binding table, one function made after every body is compiled (module_binding_answers), answers each pair
 # of every Module constant by every Symbol constant the module holds with the facts the compiling process reads at the
-# program's world (src/julia/nir.jl _binding_at, the one reader of a binding's facts), and a pair outside it ends the
+# program's world (src/julia/nir.jl NirBinding's one constructor, the one reader of a binding's facts), and a pair outside it ends the
 # program at the fatal arm, located, never "no binding" (D9: native Julia answers from the whole module). dart has no
 # counterpart: a dart program reflects on no top-level binding at run time.
 
@@ -71,7 +71,7 @@ end
 
 The table's body: for every Module constant and every Symbol constant the module holds (its constants once every body is
 compiled, each order its full name's), the pair's answers at the program's world (binding_answers of
-src/julia/nir.jl's _binding_at, the one reader of a binding's facts), compared by identity, as Julia's runtime looks a
+src/julia/nir.jl's NirBinding constructor, the one reader of a binding's facts), compared by identity, as Julia's runtime looks a
 binding up by its module and its interned name (julia/src/module.c:1524 jl_get_module_binding); -1 past every pair.
 After it no Module or Symbol constant is made (ensureConstant refuses one, Internal).
 formal(dev/formal/ModuleBindingTable.tla): Sound, Answered
@@ -84,7 +84,7 @@ formal(dev/formal/ModuleBindingTable.tla): Sound, Answered
     local mods = sort!(Module[v for v in vals if v isa Module]; by = m -> join(fullname(m), "."))
     local syms = sort!(Symbol[v for v in vals if v isa Symbol]; by = String)
     local world = t.component.world
-    # each pair's binding as the module holds it, read before _binding_at's GlobalRef, which makes one (julia/src/module.c:1139 jl_module_globalref)
+    # each pair's binding as the module holds it, read before NirBinding's GlobalRef, which makes one (julia/src/module.c:1139 jl_module_globalref)
     local objects = statics.binding_object_table[]
     local entries = Dict{Tuple{Module,Symbol},Core.Binding}()
     local answers = Dict{Tuple{Module,Symbol},UInt32}()
@@ -103,7 +103,7 @@ formal(dev/formal/ModuleBindingTable.tla): Sound, Answered
                 end
             end
         end
-        answers[(m, s)] = bits | binding_answers(_binding_at(world, GlobalRef(m, s)))
+        answers[(m, s)] = bits | binding_answers(NirBinding(world, GlobalRef(m, s)))
     end
     _pair_switch(t, fn, mods, syms, consts) do b, m, s
         WasmBuilder.i32_const(b, Int(answers[(m, s)]))

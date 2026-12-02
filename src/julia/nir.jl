@@ -23,7 +23,8 @@ end
 A module binding as the program's world holds it, Julia's answers there: `ref`, the binding; `world`, the world it
 was read at, the ClosedWorld's (check_subset's, compile's `world`); `defined` (isdefinedglobal), `constant`
 (jl_is_const), `deprecated` (jl_is_binding_deprecated), `value` (getglobal; `nothing` when it has no value) and `type`, its declared type
-(`Core.get_binding_type`, `Any` when untyped), each run at that world (_binding_at). Read once, where
+(`Core.get_binding_type`, `Any` when untyped), each run at that world by its one constructor, `NirBinding(world, ref)`,
+the one reader of a binding's facts (K1.5). Read once, where
 build_nir meets the binding in an operand or a statement of the closed world, and held by that node and by the
 NirWorld's table (nir_binding): no reader of a binding's fact takes a world, so no reader can read one at another
 (the fact's one source, D5; a wrong world cannot be written, D6). A binding's definedness, constancy and value are a
@@ -48,7 +49,25 @@ program's world; a Kernel StaticGet names its Field, whose declaration the compi
     const type::Any
     # the partition the facts were read in (src/julia.h:775 jl_binding_partition_t), the range of worlds they hold at
     const partition::Core.BindingPartition
+    # the one constructor is the one reader of a binding's facts (K1.5): `ref`'s facts at `world`, Julia's answers
+    # there by its builtins, jl_is_const and jl_is_binding_deprecated alone (isdefinedglobal, getglobal,
+    # get_binding_type), run in that world, and the partition they hold in (lookup_binding_partition), as
+    # Base.@world reads a binding (precedent(julia: base/essentials.jl:1257 _resolve_in_world)); no constructor
+    # takes the facts, so no NirBinding holds a fact Julia did not answer at its world
+    function NirBinding(world::UInt, ref::GlobalRef)
+        local defined = Base.invoke_in_world(world, isdefinedglobal, ref.mod, ref.name)::Bool
+        return new(ref, world, defined, Base.invoke_in_world(world, _binding_is_const, ref.mod, ref.name)::Bool,
+                   Base.invoke_in_world(world, _binding_is_deprecated, ref.mod, ref.name)::Bool,
+                   defined ? Base.invoke_in_world(world, getglobal, ref.mod, ref.name) : nothing,
+                   Base.invoke_in_world(world, Core.get_binding_type, ref.mod, ref.name),
+                   Base.lookup_binding_partition(world, ref))
+    end
 end
+
+# the one reader's assertion, run when the package loads: NirBinding has one constructor method, in this file,
+# the read of a binding at a world, taking the world and the GlobalRef and never the facts (K1.5)
+@quarantine pin"precedent(julia: base/essentials.jl:1257 _resolve_in_world)" "the one reader's assertion, run when the package loads: a binding's facts are read at the program's world alone, as Base.@world reads one (precedent(julia: base/essentials.jl:1257 _resolve_in_world))" Base.Val construction_check(::Val{:NirBinding})::Int =
+    check_verifying_constructor(NirBinding, @__FILE__, Tuple{UInt,GlobalRef})
 
 """
     NirBindings(world)
@@ -596,12 +615,6 @@ read it here.
 """
 @quarantine pin"julia/Compiler/src/typeinfer.jl:1016 cached_return_type" "Julia's compiler reads an inferred function's return type from its CodeInstance in one place (julia/Compiler/src/typeinfer.jl:1016 cached_return_type); a closed world's function is that CodeInstance" Core.CodeInstance nir_return_type(body::NirBody)::Type = (body.ci::Core.CodeInstance).rettype
 
-# The token only this file holds: NirWorld's sole constructor takes it, so no code outside this file
-# makes a NirWorld (construction_check(::Val{:ClosedWorld}), src/julia/subset.jl).
-@quarantine pin"pkg/analyzer/lib/src/dart/element/element.dart:2307 ElementImpl.isAccessibleIn" "a constructor reached only where it is accessible, as dart's analyzer admits a private constructor only in its own library; Julia differs: Julia has no private constructors, so an unexported token held by this file alone is NirWorld's sole constructor's argument" Core.DataType struct _NirToken
-    _NirToken() = new()
-end
-
 """
     NirWorld
 
@@ -612,24 +625,62 @@ the compiled program's task runs at (julia/src/jlapi.c:316), and `bindings`, eve
 read once at that world (NirBinding), and `ports`, the runtime ports its foreign calls reach, the ClosedWorld's
 (src/julia/subset.jl reached_runtime_ports). Read as a list (iterate, index, length), never built as one.
 
-A typestate by construction: its one constructor takes the token `_NirToken`, which only this file
-holds, and `build_nir`, which takes a `ClosedWorld`, is its only caller, so a stage that takes a
-`NirWorld` (the Translator's component) is reached by a program Julia's verifier accepted alone; a
-`Vector{NirBody}` anyone can build would reopen that road (A41-M2).
+A typestate by construction, where constructing the NIR is converting a verified world (K6.1): its one
+constructor, `NirWorld(world::ClosedWorld, at)`, is the conversion itself (build_nir's text says what it
+does), and it takes a `ClosedWorld`, which exists only for a program Julia's verifier accepted, so a stage
+that takes a `NirWorld` (the Translator's component) is reached by such a program alone; no constructor
+takes the fields, since a `Vector{NirBody}` anyone can build would reopen that road (A41-M2). `build_nir`
+is its spelling.
 
-precedent(rust: typestate with a private constructor, the value made by one function of its module).
-Julia's differs: it has no private constructors, so the sole constructor and the token's are checked
-by reflection when the package loads (check_sole_constructor), with ClosedWorld's: the next state of the
-same typestate (construction_check(::Val{:ClosedWorld}), src/julia/subset.jl; L220).
+precedent(rust: "parse, don't validate", a type with private fields whose one constructor
+validates, as `str::from_utf8` returns `&str`; haskell: smart constructors). Julia's differs: an
+inner constructor is a struct's only `new` site, so with no other constructor method (checked by
+reflection when the package loads, check_verifying_constructor: construction_check(::Val{:NirWorld}))
+any value is the NIR of a verified world; the road past it is `Expr(:new)` through `eval`, Julia's
+counterpart of rust's `transmute`.
 """
-@quarantine pin"precedent(dart: pkg/kernel/lib/src/ast/components.dart:12 Component)" "dart's Kernel Component, the program its TFA phase and translator read; Julia differs: it has no private constructors, so the NIR of a closed world, its bodies and the world they were inferred at (julia/Compiler/src/typeinfer.jl:1534 typeinf_ext_toplevel), is a typestate a token guards" Base.Vector struct NirWorld
+@quarantine pin"precedent(dart: pkg/kernel/lib/src/ast/components.dart:12 Component)" "dart's Kernel Component, the program its TFA phase and translator read; Julia differs: it has no private constructors, so the NIR of a closed world, its bodies and the world they were inferred at (julia/Compiler/src/typeinfer.jl:1534 typeinf_ext_toplevel), is a typestate whose one constructor converts a verified world" Base.Vector struct NirWorld
     entry::Core.MethodInstance
     bodies::Vector{NirBody}
     world::UInt
     bindings::NirBindings
     ports::Vector{Function}
-    NirWorld(::_NirToken, entry::Core.MethodInstance, bodies::Vector{NirBody}, bindings::NirBindings, ports::Vector{Function}) =
-        new(entry, bodies, bindings.world, bindings, ports)
+    # the one constructor is the conversion of a verified world (build_nir's text says what it does): every
+    # function of the ClosedWorld, each statement and operand of NIR's sums, rejecting Unquarantined a form
+    # outside the census; no constructor takes the fields, so no NirWorld holds bodies no verified world gave.
+    # (a private-field type whose one constructor validates, as str::from_utf8 returns &str)
+    # precedent(rust: "parse, don't validate"; haskell: smart constructors)
+    function NirWorld(world::ClosedWorld, at::String)
+        # a queued ccallable's svec(rettype, signature) is the verifier's record, no body: its
+        # specialization is a CodeInstance of the world like any other. Julia's inference lists a
+        # CodeInstance a second time when its invokelatest queue (typeinfer.jl:1539-1557, its own inspected
+        # set) compiles a ccallable's or a finalizer's specialization and reaches it again; its CodeInfo
+        # then may be another copy of the same code (a mutable constant decompressed again). Julia's code
+        # generator compiles one function per CodeInstance, from its first listing, and skips a repeat by
+        # its identity (julia/src/aotcompile.cpp:814 `if (compiled_functions.count(codeinst)) continue;`);
+        # two CodeInstances of one MethodInstance are two functions, each built
+        local xs = Any[x for x in world.codeinfos if !(x isa Core.SimpleVector)]
+        iseven(length(xs)) || reject!(Internal("src/julia/nir.jl: the closed world holds $(length(xs)) entries, not CodeInstance and CodeInfo pairs"), at)
+        local bodies = NirBody[]
+        # every binding the bodies name, each read once at the closed world's world
+        local bindings = NirBindings(world.world)
+        local seen = Base.IdSet{Core.CodeInstance}()
+        for k in 1:2:length(xs)
+            local ci = xs[k]; local src = xs[k + 1]
+            ci isa Core.CodeInstance && src isa Core.CodeInfo ||
+                reject!(Internal("src/julia/nir.jl: the closed world's entry $k is a $(typeof(ci)) and $(typeof(src)), not a CodeInstance and its CodeInfo"), at)
+            ci in seen && continue
+            push!(seen, ci)
+            # an intrinsified member is dart's external member: its call stays in its caller's body, its own
+            # body is never collected (nir_intrinsified)
+            nir_intrinsified(ci.def) && ci.def !== world.entry && continue
+            local stmts, cfg, handlers = nir_code(src.code, src.ssaflags, bindings, at)
+            push!(bodies, NirBody(ci, stmts, _nir_types(ci, src, at), cfg, handlers))
+        end
+        any(b -> b.ci.def === world.entry, bodies) ||
+            reject!(Internal("src/julia/nir.jl: the closed world's entry $(world.entry) has no body"), at)
+        return new(world.entry, bodies, bindings.world, bindings, world.ports)
+    end
 end
 
 # the bodies read as a list: iterated, indexed and counted in Julia's order
@@ -708,38 +759,17 @@ census rejects with `Unquarantined`, located at the compile `at` names.
 
 formal(dev/formal/NirHandoff.tla) RejectsOnlyGaps, OneBodyPerCI, Aligned: a record no body, one body per CodeInstance, each statement at its position
 formal(dev/formal/FirstListing.tla) EveryCIBuilt, FirstWins, OneBody: a body per CodeInstance from its first listing, a repeat skipped by identity
+
+NirWorld's one constructor is this conversion; build_nir is its spelling.
 """
-@quarantine pin"julia/Compiler/src/typeinfer.jl:1534 typeinf_ext_toplevel" "the closed world Julia inferred comes as CodeInstance and CodeInfo pairs at one world, as julia/Compiler/src/typeinfer.jl:1534 typeinf_ext_toplevel returns them, read once" Core.CodeInfo function build_nir(world::ClosedWorld, at::String)::NirWorld
-    # a queued ccallable's svec(rettype, signature) is the verifier's record, no body: its
-    # specialization is a CodeInstance of the world like any other. Julia's inference lists a
-    # CodeInstance a second time when its invokelatest queue (typeinfer.jl:1539-1557, its own inspected
-    # set) compiles a ccallable's or a finalizer's specialization and reaches it again; its CodeInfo
-    # then may be another copy of the same code (a mutable constant decompressed again). Julia's code
-    # generator compiles one function per CodeInstance, from its first listing, and skips a repeat by
-    # its identity (julia/src/aotcompile.cpp:814 `if (compiled_functions.count(codeinst)) continue;`);
-    # two CodeInstances of one MethodInstance are two functions, each built
-    local xs = Any[x for x in world.codeinfos if !(x isa Core.SimpleVector)]
-    iseven(length(xs)) || reject!(Internal("src/julia/nir.jl: the closed world holds $(length(xs)) entries, not CodeInstance and CodeInfo pairs"), at)
-    local bodies = NirBody[]
-    # every binding the bodies name, each read once at the closed world's world
-    local bindings = NirBindings(world.world)
-    local seen = Base.IdSet{Core.CodeInstance}()
-    for k in 1:2:length(xs)
-        local ci = xs[k]; local src = xs[k + 1]
-        ci isa Core.CodeInstance && src isa Core.CodeInfo ||
-            reject!(Internal("src/julia/nir.jl: the closed world's entry $k is a $(typeof(ci)) and $(typeof(src)), not a CodeInstance and its CodeInfo"), at)
-        ci in seen && continue
-        push!(seen, ci)
-        # an intrinsified member is dart's external member: its call stays in its caller's body, its own
-        # body is never collected (nir_intrinsified)
-        nir_intrinsified(ci.def) && ci.def !== world.entry && continue
-        local stmts, cfg, handlers = nir_code(src.code, src.ssaflags, bindings, at)
-        push!(bodies, NirBody(ci, stmts, _nir_types(ci, src, at), cfg, handlers))
-    end
-    any(b -> b.ci.def === world.entry, bodies) ||
-        reject!(Internal("src/julia/nir.jl: the closed world's entry $(world.entry) has no body"), at)
-    return NirWorld(_NirToken(), world.entry, bodies, bindings, world.ports)
+@quarantine pin"julia/Compiler/src/typeinfer.jl:1534 typeinf_ext_toplevel" "the closed world Julia inferred comes as CodeInstance and CodeInfo pairs at one world, as julia/Compiler/src/typeinfer.jl:1534 typeinf_ext_toplevel returns them, read once" WasmTarget.NirWorld function build_nir(world::ClosedWorld, at::String)::NirWorld
+    return NirWorld(world, at)
 end
+
+# the typestate's assertion, run when the package loads: NirWorld has one constructor method, in this file, the
+# conversion of a verified world, taking the ClosedWorld and the compile's location and never the fields (K6.1, L220)
+@quarantine pin"julia/Compiler/src/typeinfer.jl:1534 typeinf_ext_toplevel" "the typestate's assertion, run when the package loads: the NIR is made from the closed world Julia inferred and verified alone, its CodeInstance and CodeInfo pairs as julia/Compiler/src/typeinfer.jl:1534 typeinf_ext_toplevel returns them" Base.Val construction_check(::Val{:NirWorld})::Int =
+    check_verifying_constructor(NirWorld, @__FILE__, Tuple{ClosedWorld,String})
 
 # the two closed sums' assertions, run when the package loads
 @quarantine pin"pkg/analyzer/lib/src/dart/analysis/library_analyzer.dart:400 LibraryAnalyzer._computeLints" "the operand sum NirValue's assertion, run when the package loads, as dart's analyzer runs each registered lint rule and collects its diagnostics; Julia differs: one method of construction_check per check, dispatched on its Val tag when the package loads, and the load stops at the first check that fails" Base.Val construction_check(::Val{:NirValue})::Int = check_sum_matched(@__MODULE__, :NirValue)
@@ -881,17 +911,6 @@ treats as a constant (`Core.Compiler.isconstType`). The one source every receive
 @quarantine pin"julia/Compiler/src/typeutils.jl:9 isconstType" "whether a value exists at run time, as Julia's codegen passes no value for a singleton type nor for a constant Type{X}, which isconstType tests; Julia differs: dart's receiver is always passed, so the one test every receiver reads decides whether a callee is a parameter" Core.Compiler.isconstType nir_carries_data(@nospecialize(T))::Bool =
     !(Base.issingletontype(T) || Core.Compiler.isconstType(T))
 
-# a binding's facts at `world`, Julia's answers there by its builtins, jl_is_const and jl_is_binding_deprecated alone
-# (isdefinedglobal, getglobal, get_binding_type), run in that world, and the partition they hold in
-# (lookup_binding_partition): the one reader of a binding's facts (NirBinding)
-@quarantine pin"precedent(julia: base/essentials.jl:1257 _resolve_in_world)" "a binding read at the program's world, as Base.@world reads one, by Julia's builtins and jl_is_const (base/runtime_internals.jl:421 isconst)" Base.invoke_in_world function _binding_at(world::UInt, ref::GlobalRef)::NirBinding
-    local defined = Base.invoke_in_world(world, isdefinedglobal, ref.mod, ref.name)::Bool
-    return NirBinding(ref, world, defined, Base.invoke_in_world(world, _binding_is_const, ref.mod, ref.name)::Bool,
-                      Base.invoke_in_world(world, _binding_is_deprecated, ref.mod, ref.name)::Bool,
-                      defined ? Base.invoke_in_world(world, getglobal, ref.mod, ref.name) : nothing,
-                      Base.invoke_in_world(world, Core.get_binding_type, ref.mod, ref.name),
-                      Base.lookup_binding_partition(world, ref))
-end
 @quarantine pin"precedent(julia: base/runtime_internals.jl:421 isconst)" "Base.isconst(::Module, ::Symbol) is this ccall (base/runtime_internals.jl:421), called here so no generic dispatch runs in the program's world" Base.Cint _binding_is_const(m::Module, s::Symbol)::Bool =
     ccall(:jl_is_const, Cint, (Any, Any), m, s) != 0
 @quarantine pin"precedent(julia: base/runtime_internals.jl:181 isdeprecated)" "Base.isdeprecated(::Module, ::Symbol) is this ccall (base/runtime_internals.jl:181), called here so no generic dispatch runs in the program's world" Base.Cint _binding_is_deprecated(m::Module, s::Symbol)::Bool =
@@ -900,11 +919,11 @@ end
 """
     nir_binding!(bindings, ref) -> NirBinding
 
-The binding `ref` at `bindings`' world: read the first time a conversion to NIR meets it (_binding_at), the same
+The binding `ref` at `bindings`' world: read the first time a conversion to NIR meets it (NirBinding's one constructor), the same
 NirBinding every later time.
 """
 @quarantine pin"precedent(julia: Compiler/src/abstractinterpretation.jl:3736 abstract_eval_globalref)" "a binding's facts are read once per world, as Julia's inference resolves a GlobalRef's binding partition once at its world" Base.get! nir_binding!(bindings::NirBindings, ref::GlobalRef)::NirBinding =
-    get!(() -> _binding_at(bindings.world, ref), bindings.table, ref)
+    get!(() -> NirBinding(bindings.world, ref), bindings.table, ref)
 
 """
     nir_binding(world, ref) -> NirBinding
@@ -1108,10 +1127,10 @@ end
     local dynamic = Pair{Function,Int}[]
     local cis = Core.CodeInstance[]
     local read = IdDict{GlobalRef,Core.BindingPartition}()
-    # a binding's value at `world`, the world the initializers are inferred at (_binding_at), or nothing; its partition
+    # a binding's value at `world`, the world the initializers are inferred at (NirBinding's one constructor), or nothing; its partition
     # there kept, which the analysis then rests on
     local value_at(r::GlobalRef) = begin
-        local b = _binding_at(world, r)
+        local b = NirBinding(world, r)
         haskey(read, r) || (read[r] = b.partition)
         b.defined ? b.value : nothing
     end

@@ -400,13 +400,13 @@ end
         for st in x.code
             # a call of a builtin, named directly or by a GlobalRef of any module whose binding at the program's world
             # holds it (Base.isdefinedglobal is Core's builtin), keyed by the builtin; a foreign call by its name. The
-            # binding is read by _binding_at, the one reader of a binding's facts (src/julia/nir.jl)
+            # binding is read by NirBinding's one constructor, the one reader of a binding's facts (src/julia/nir.jl)
             local key = nothing
             if Meta.isexpr(st, :call)
                 local f = st.args[1]
                 f isa Core.Builtin && (key = f)
                 if f isa GlobalRef
-                    local fb = _binding_at(world, f)
+                    local fb = NirBinding(world, f)
                     fb.defined && fb.value isa Core.Builtin && (key = fb.value)
                 end
                 # cglobal of a `(name, library)`, the address of that library's function (julia/src/ccall.cpp:690
@@ -449,10 +449,10 @@ end
     for (i, st) in enumerate(x.code)
         Meta.isexpr(st, :call) || continue
         local f = st.args[1]
-        # a GlobalRef callee is the value its const binding holds at the program's world, read by _binding_at, the one
+        # a GlobalRef callee is the value its const binding holds at the program's world, read by NirBinding's one constructor, the one
         # reader of a binding's facts (src/julia/nir.jl)
         if f isa GlobalRef
-            local fb = _binding_at(world, f)
+            local fb = NirBinding(world, f)
             fb.defined && fb.constant && (f = fb.value)
         end
         f isa Core.IntrinsicFunction || continue
@@ -655,12 +655,11 @@ formal(dev/formal/NirHandoff.tla) CcallablesJudged, QueuedReached: every reached
 end
 
 # the typestate's assertion, run when the package loads: ClosedWorld has one constructor method, in this
-# file, the subset check, taking the program and never the fields (a construction, L220, K6.1); and its
-# next state, src/julia/nir.jl's NirWorld, which build_nir makes from a ClosedWorld, has one constructor
-# method taking its file's token
+# file, the subset check, taking the program and never the fields (a construction, L220, K6.1); its next
+# state, src/julia/nir.jl's NirWorld, asserts its own one constructor, the conversion of a ClosedWorld
+# (construction_check(::Val{:NirWorld}))
 @quarantine pin"julia/src/gf.c:3910 jl_add_entrypoint" "the typestate's assertion, run when the package loads, its runtime roots each resolved to one method as juliac resolves an entrypoint (julia/src/gf.c:3910 jl_add_entrypoint)" Base.Val construction_check(::Val{:ClosedWorld})::Int =
     check_verifying_constructor(ClosedWorld, @__FILE__, Tuple{Any,Tuple,String,UInt,Bool}) +
-    check_sole_constructor(NirWorld, _NirToken, joinpath(@__DIR__, "nir.jl")) +
     # a ClosedWorld holds every runtime root, a standalone build's its own roots too: each one names one method
     check_runtime_roots(@__MODULE__, RUNTIME_ROOTS) + check_runtime_roots(@__MODULE__, STANDALONE_ROOTS)
 

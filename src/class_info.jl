@@ -83,6 +83,15 @@ Reshaped: `supertypes` — the closed world's one subtype relation, each class's
 ClassHierarchy (translator.subtypes, pkg/kernel/lib/class_hierarchy.dart:713 getSubtypesOf), its implementors and
 the runtime type rules (types.dart:1236 _buildTypeRules) read it (dev/formal/SubtypeRelation.tla).
 
+Reshaped: `superclasses` — the closed world's one type chain, each class's superclasses nearest first (Julia's
+`supertype` chain, src/julia/classes.jl class_superclass), computed once with `class_ids` from one link per class;
+dart's counterpart is Kernel's `Class.superclass` chain, which dart walks where it asks (translator.dart:1056
+Translator._hasSuperclass): every reader of a class's superclasses (_hasSuperclass, its implemented types, its
+struct's parent) reads this field (K1.7).
+
+Its one constructor is the numbering (K1.3): `ClassIdNumbering(translator, masqueraded)`, dart's static
+`ClassIdNumbering._number`, whose walk is the only way a numbering is made (construction_check(::Val{:ClassIdNumbering})).
+
 Reshaped: `covered_arities` — the arities whose record class is among the closed world's classes
 (src/julia/classes.jl record_arities), set once with `class_ids`; dart's counterpart is the keys of
 `translator.recordClasses` (dart2wasm/lib/translator.dart:228), the record shapes fixed when the
@@ -105,12 +114,120 @@ an is check pick one class for one tuple.
     first_non_masqueraded_interface_class_cid::Late{Int}
     covered_arities::Set{Int}
     supertypes::IdDict{DataType,Base.IdSet{DataType}}
-    # dart's constructor `ClassIdNumbering._` with its field initializers, the struct's one
-    # constructor tagged by the dart name; the late field's initializer reads the numbering itself
-    function ClassIdNumbering(::Val{:_}, translator::KernelNodes, _subclasses::IdDict{DataType,Vector{DataType}},
-            _implementors::IdDict{DataType,Vector{DataType}}, _concrete_subclass_id_range::IdDict{DataType,Vector{Range}},
-            _masqueraded::Base.IdSet{DataType}, dfs_order::Vector{DataType}, class_ids::IdDict{DataType,Int},
-            max_concrete_class_id::Int, max_class_id::Int, supertypes::IdDict{DataType,Base.IdSet{DataType}})
+    superclasses::IdDict{DataType,Vector{DataType}}
+    # the one constructor is the numbering (K1.3): dart's `ClassIdNumbering._number` (ClassIdNumbering__number its
+    # spelling), the depth-first pre-order walk of the class tree, with dart's private `ClassIdNumbering._` its
+    # field initializers (ClassIdNumbering__); no constructor takes the fields, so no numbering holds ids the walk
+    # did not give. (a newtype whose one constructor numbers, as rustc_index's newtype_index! makes an index)
+    # precedent(rust: rustc_index's `newtype_index!`)
+    function ClassIdNumbering(translator::KernelNodes, masqueraded::Base.IdSet{DataType})
+        local at = "dart2wasm/lib/class_info.dart:864 ClassIdNumbering._number"
+        # Make graph from class to its subclasses.
+        local root::Union{DataType,Nothing} = nothing
+        local subclasses = IdDict{DataType,Vector{DataType}}()
+        local implementors = IdDict{DataType,Vector{DataType}}()
+        local class_ids = IdDict{DataType,Int}()
+        # the closed world's one subtype relation, Julia's <: (class_supertypes), computed once here
+        local supertypes = IdDict{DataType,Base.IdSet{DataType}}()
+        # the closed world's one type chain, each class's superclasses nearest first (class_superclass, one link
+        # each), computed once here, every reader of a class's superclass chain reading it (K1.7)
+        local superclasses = IdDict{DataType,Vector{DataType}}()
+        local chain_of
+        chain_of = function (cls::DataType)
+            local known = get(superclasses, cls, nothing)
+            known === nothing || return known
+            local parent = class_superclass(cls)
+            return superclasses[cls] = parent === nothing ? DataType[] : DataType[parent; chain_of(parent)]
+        end
+
+        local concrete_class_count = 0
+        local abstract_class_count = 0
+        local already_assigned_count = 0
+        local world = closed_world_classes(translator.component, at)
+        for cls in world
+            if !haskey(class_ids, cls)
+                if class_is_abstract(cls)
+                    abstract_class_count += 1
+                else
+                    concrete_class_count += 1
+                end
+            else
+                already_assigned_count += 1
+            end
+            local chain = chain_of(cls)
+            local super_class = isempty(chain) ? nothing : chain[1]
+            if super_class === nothing
+                root = cls
+            else
+                push!(get!(() -> DataType[], subclasses, super_class), cls)
+            end
+            local sups = get!(() -> class_supertypes(cls, world), supertypes, cls)
+            for interface in class_implemented_types(sups, chain, cls, world)
+                push!(get!(() -> DataType[], implementors, interface), cls)
+            end
+        end
+        root === nothing && reject!(Internal("$at: the closed world has no root class, Any"), at)
+
+        # dart sorts the root's children by a fixed preference (class_info.dart:910-944: bool, num, its
+        # string, type, list and hash base classes first, then masqueraded classes, then by library), to
+        # keep the class ids of its core hierarchies and masqueraded classes low. A Julia program has
+        # none of those classes and no class masquerades (Julia's typeof is a value's own class), so the
+        # sort is dropped and the root's children keep program order.
+
+        # Traverse class inheritence graph in depth-first pre-order.
+        local dfs
+        dfs = function (root::DataType, pre::Function, post::Function)
+            local class_id = pre(root)::Int
+            local children = get(subclasses, root, nothing)
+            if children !== nothing
+                for sub in children
+                    dfs(sub, pre, post)
+                end
+            end
+            post(root, class_id)
+            return nothing
+        end
+
+        # Make a list of the depth-first pre-order traversal.
+        local dfs_order = DataType[]
+        local in_dfs_order = Base.IdSet{DataType}(dfs_order)
+
+        # Maps any class to a dense range of concrete class ids that are subclasses
+        # of that class.
+        local concrete_subclass_ranges = IdDict{DataType,Vector{Range}}()
+
+        # `0` is occupied by artificial non-Dart top class.
+        local next_concrete_class_id = 1
+        local next_abstract_class_id = next_concrete_class_id + concrete_class_count
+
+        # dart's saved class ids (class_info.dart:968) are read only when `classIds` is not empty, which
+        # the fresh map above never is; the block has no counterpart
+
+        dfs(root,
+            function (cls::DataType)
+                cls in in_dfs_order || push!(dfs_order, cls)
+                haskey(class_ids, cls) && return next_concrete_class_id
+                if class_is_abstract(cls)
+                    haskey(class_ids, cls) || (class_ids[cls] = (next_abstract_class_id += 1) - 1)
+                    return next_concrete_class_id
+                end
+                haskey(class_ids, cls) && reject!(Internal("$at: the concrete class $cls is numbered twice"), at)
+                class_ids[cls] = (next_concrete_class_id += 1) - 1
+                return next_concrete_class_id - 1
+            end,
+            function (cls::DataType, first_class_id::Int)
+                local range = Range(first_class_id, next_concrete_class_id - 1)
+                is_empty(range) || push!(get!(() -> Range[], concrete_subclass_ranges, cls), range)
+                return nothing
+            end)
+
+        length(dfs_order) == concrete_class_count + abstract_class_count + already_assigned_count ||
+            reject!(Internal("$at: the walk met $(length(dfs_order)) classes of the closed world's $(concrete_class_count + abstract_class_count + already_assigned_count)"), at)
+
+        # dart's `ClassIdNumbering._` with its field initializers (ClassIdNumbering__), the late field's initializer
+        # reading the numbering itself
+        local fields = ClassIdNumbering__(translator, subclasses, implementors, concrete_subclass_ranges, masqueraded, dfs_order,
+                                          class_ids, next_concrete_class_id - 1, next_abstract_class_id - 1, supertypes, superclasses)
         local self
         local cid = Late{Int}(late"dart2wasm/lib/class_info.dart:853 ClassIdNumbering.firstNonMasqueradedInterfaceClassCid", function ()
             local last_masqueraded_class_id = 0
@@ -120,9 +237,10 @@ an is check pick one class for one tuple.
             end
             return last_masqueraded_class_id + 1
         end)
-        self = new(translator, _subclasses, _implementors, _concrete_subclass_id_range, _masqueraded, dfs_order,
-                         class_ids, max_concrete_class_id, max_class_id, IdDict{DataType,Base.IdSet{DataType}}(),
-                         IdDict{Type,Vector{Range}}(), cid, record_arities(keys(class_ids)), supertypes)
+        self = new(fields.translator, fields._subclasses, fields._implementors, fields._concrete_subclass_id_range,
+                   fields._masqueraded, fields.dfs_order, fields.class_ids, fields.max_concrete_class_id, fields.max_class_id,
+                   fields._transitive_implementors, fields._concrete_class_id_ranges, cid, fields.covered_arities,
+                   fields.supertypes, fields.superclasses)
         return self
     end
 end
@@ -425,7 +543,10 @@ counterpart: Julia's classes are instances, their parameters bound, and implemen
     haskey(translator.class_info, cls) && return nothing
 
     local class_id = class_ids[cls]
-    local superclass = class_superclass(cls)
+    # dart's `cls.superclass`, the first of the class's one type chain (ClassIdNumbering.superclasses)
+    local numbering = translator.class_id_numbering[]
+    local chain = numbering.superclasses[cls]
+    local superclass = isempty(chain) ? nothing : chain[1]
     local info::ClassInfo
     if superclass === nothing
         local super_info = self.top_info[]
@@ -437,8 +558,7 @@ counterpart: Julia's classes are instances, their parameters bound, and implemen
     else
         # Recursively initialize all supertypes before initializing this class.
         _create_struct_for_class(self, class_ids, superclass)
-        local numbering = translator.class_id_numbering[]
-        for interface in class_implemented_types(numbering.supertypes[cls], cls, numbering.dfs_order)
+        for interface in class_implemented_types(numbering.supertypes[cls], chain, cls, numbering.dfs_order)
             _create_struct_for_class(self, class_ids, interface)
         end
 
@@ -597,12 +717,19 @@ the field indices of the classes WasmTarget reads by a FieldIndex constant (its 
     return nothing
 end
 
+# dart's private constructor `ClassIdNumbering._`, called by `_number` alone: its parameters and its field
+# initializers, the fields the numbering's one constructor stores. Julia's differs: a struct's `new` is written in
+# its inner constructor alone, so the stored fields are this list, which the one constructor, the walk, makes its
+# value of; nothing else makes a ClassIdNumbering (K1.3)
 @parity "dart2wasm/lib/class_info.dart:792 ClassIdNumbering._" ClassIdNumbering__(translator::KernelNodes, _subclasses::IdDict{DataType,Vector{DataType}},
         _implementors::IdDict{DataType,Vector{DataType}}, _concrete_subclass_id_range::IdDict{DataType,Vector{Range}},
         _masqueraded::Base.IdSet{DataType}, dfs_order::Vector{DataType}, class_ids::IdDict{DataType,Int},
-        max_concrete_class_id::Int, max_class_id::Int, supertypes::IdDict{DataType,Base.IdSet{DataType}})::ClassIdNumbering =
-    ClassIdNumbering(Val(:_), translator, _subclasses, _implementors, _concrete_subclass_id_range, _masqueraded, dfs_order,
-                     class_ids, max_concrete_class_id, max_class_id, supertypes)
+        max_concrete_class_id::Int, max_class_id::Int, supertypes::IdDict{DataType,Base.IdSet{DataType}},
+        superclasses::IdDict{DataType,Vector{DataType}})::NamedTuple =
+    (; translator, _subclasses, _implementors, _concrete_subclass_id_range, _masqueraded, dfs_order, class_ids,
+       max_concrete_class_id, max_class_id, _transitive_implementors = IdDict{DataType,Base.IdSet{DataType}}(),
+       _concrete_class_id_ranges = IdDict{Type,Vector{Range}}(), covered_arities = record_arities(keys(class_ids)),
+       supertypes, superclasses)
 
 # formal(dev/formal/ClassIdNumbering.tla) RangeIsa: a class's implementors, transitively, whose ids its ranges hold
 @parity "dart2wasm/lib/class_info.dart:805 ClassIdNumbering._getTransitiveImplementors" function _get_transitive_implementors(self::ClassIdNumbering, klass::DataType)::Base.IdSet{DataType}
@@ -688,100 +815,7 @@ anonymous mixin; and the root's children keep program order (dart's sort, below,
 formal(dev/formal/ClassIdNumbering.tla) ConcreteDense, AbstractAfter, RangeIsa: the concrete ids dense, the abstract after, a class's ranges exactly its concrete subtypes
 """
 @parity "dart2wasm/lib/class_info.dart:864 ClassIdNumbering._number" function ClassIdNumbering__number(translator::Translator, masqueraded::Base.IdSet{DataType})::ClassIdNumbering
-    local at = "dart2wasm/lib/class_info.dart:864 ClassIdNumbering._number"
-    # Make graph from class to its subclasses.
-    local root::Union{DataType,Nothing} = nothing
-    local subclasses = IdDict{DataType,Vector{DataType}}()
-    local implementors = IdDict{DataType,Vector{DataType}}()
-    local class_ids = IdDict{DataType,Int}()
-    # the closed world's one subtype relation, Julia's <: (class_supertypes), computed once here
-    local supertypes = IdDict{DataType,Base.IdSet{DataType}}()
-
-    local concrete_class_count = 0
-    local abstract_class_count = 0
-    local already_assigned_count = 0
-    local world = closed_world_classes(translator.component, at)
-    for cls in world
-        if !haskey(class_ids, cls)
-            if class_is_abstract(cls)
-                abstract_class_count += 1
-            else
-                concrete_class_count += 1
-            end
-        else
-            already_assigned_count += 1
-        end
-        local super_class = class_superclass(cls)
-        if super_class === nothing
-            root = cls
-        else
-            push!(get!(() -> DataType[], subclasses, super_class), cls)
-        end
-        local sups = get!(() -> class_supertypes(cls, world), supertypes, cls)
-        for interface in class_implemented_types(sups, cls, world)
-            push!(get!(() -> DataType[], implementors, interface), cls)
-        end
-    end
-    root === nothing && reject!(Internal("$at: the closed world has no root class, Any"), at)
-
-    # dart sorts the root's children by a fixed preference (class_info.dart:910-944: bool, num, its
-    # string, type, list and hash base classes first, then masqueraded classes, then by library), to
-    # keep the class ids of its core hierarchies and masqueraded classes low. A Julia program has
-    # none of those classes and no class masquerades (Julia's typeof is a value's own class), so the
-    # sort is dropped and the root's children keep program order.
-
-    # Traverse class inheritence graph in depth-first pre-order.
-    local dfs
-    dfs = function (root::DataType, pre::Function, post::Function)
-        local class_id = pre(root)::Int
-        local children = get(subclasses, root, nothing)
-        if children !== nothing
-            for sub in children
-                dfs(sub, pre, post)
-            end
-        end
-        post(root, class_id)
-        return nothing
-    end
-
-    # Make a list of the depth-first pre-order traversal.
-    local dfs_order = DataType[]
-    local in_dfs_order = Base.IdSet{DataType}(dfs_order)
-
-    # Maps any class to a dense range of concrete class ids that are subclasses
-    # of that class.
-    local concrete_subclass_ranges = IdDict{DataType,Vector{Range}}()
-
-    # `0` is occupied by artificial non-Dart top class.
-    local next_concrete_class_id = 1
-    local next_abstract_class_id = next_concrete_class_id + concrete_class_count
-
-    # dart's saved class ids (class_info.dart:968) are read only when `classIds` is not empty, which
-    # the fresh map above never is; the block has no counterpart
-
-    dfs(root,
-        function (cls::DataType)
-            cls in in_dfs_order || push!(dfs_order, cls)
-            haskey(class_ids, cls) && return next_concrete_class_id
-            if class_is_abstract(cls)
-                haskey(class_ids, cls) || (class_ids[cls] = (next_abstract_class_id += 1) - 1)
-                return next_concrete_class_id
-            end
-            haskey(class_ids, cls) && reject!(Internal("$at: the concrete class $cls is numbered twice"), at)
-            class_ids[cls] = (next_concrete_class_id += 1) - 1
-            return next_concrete_class_id - 1
-        end,
-        function (cls::DataType, first_class_id::Int)
-            local range = Range(first_class_id, next_concrete_class_id - 1)
-            is_empty(range) || push!(get!(() -> Range[], concrete_subclass_ranges, cls), range)
-            return nothing
-        end)
-
-    length(dfs_order) == concrete_class_count + abstract_class_count + already_assigned_count ||
-        reject!(Internal("$at: the walk met $(length(dfs_order)) classes of the closed world's $(concrete_class_count + abstract_class_count + already_assigned_count)"), at)
-
-    return ClassIdNumbering__(translator, subclasses, implementors, concrete_subclass_ranges, masqueraded, dfs_order,
-                              class_ids, next_concrete_class_id - 1, next_abstract_class_id - 1, supertypes)
+    return ClassIdNumbering(translator, masqueraded)
 end
 
 @parity "dart2wasm/lib/class_info.dart:1054 ClassIdNumbering.getConcreteSubclassRanges" get_concrete_subclass_ranges(self::ClassIdNumbering, klass::DataType)::Vector{Range} =

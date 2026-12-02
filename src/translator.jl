@@ -991,14 +991,12 @@ read as the zero-extended i32 (dart's WasmI8 and WasmI16; Julia's 8- and 16-bit 
     reject!(Internal("dart2wasm/lib/translator.dart:1044 Translator.translateType: Cannot translate $type_ to wasm type."), "Translator.translateType")
 end
 
-# a class's superclasses are Julia's supertype chain, Any its root (class_superclass)
+# a class's superclasses are Julia's supertype chain, Any its root, read from the closed world's one type chain,
+# computed once with the class ids (ClassIdNumbering.superclasses, K1.7), never walked again here
 @parity "dart2wasm/lib/translator.dart:1056 Translator._hasSuperclass" function _has_superclass(self::Translator, cls::DataType, superclass::DataType)::Bool
-    local c = class_superclass(cls)
-    while c !== nothing
-        c === superclass && return true
-        c = class_superclass(c)
-    end
-    return false
+    local chain = get(self.class_id_numbering[].superclasses, cls, nothing)
+    chain === nothing && reject!(Internal("dart2wasm/lib/translator.dart:1056 Translator._hasSuperclass: $cls is no class of the closed world"), "Translator._hasSuperclass")
+    return any(c -> c === superclass, chain)
 end
 
 # dart's classes of dart:_wasm, those under its wasm types' base class; Julia's runtime has none of them
