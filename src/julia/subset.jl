@@ -87,6 +87,10 @@ road past it is `Expr(:new)` through `eval`, Julia's counterpart of rust's `tran
         local ports = Any[something(_entry_specialization(only(methods(f)).sig, world)) for f in reached]
         isempty(ports) || ((codeinfos, notes, parents) = _infer_verified(Any[roots; entry; ccallables; ports], world, at))
         _check_export_names(entry, codeinfos, at)
+        # the runtime's initializers, inferred at the program's world by this constructor too, the one place a
+        # program's inference runs (K1.1): the analysis nir_binding_value reads (runtime_init_bindings), memoised
+        # across worlds while Julia says it holds
+        runtime_init_analysis!(world)
         # each root queued is inferred into the closed world, Julia's answer for a queued item; one missing is
         # WasmTarget's own defect
         for r in roots
@@ -108,6 +112,14 @@ end
 # inferred into the closed world.
 @quarantine pin"julia/Compiler/src/typeinfer.jl:1534 typeinf_ext_toplevel" "the closed world is inferred by Julia's trim entry over WasmTarget's interpreter, a package of its own, its leaves the functions the code generator lowers at their call" WasmTarget.infer_closed_world _trim_infer(queue::Vector{Any}, world::UInt)::Vector{Any} =
     infer_closed_world(queue, world; leaves = Core.Method[p.method for p in LOWERED_PRIMITIVES])
+
+# Julia's inference of one runtime initializer's closed world at `world`, as juliac's trim infers each module of the
+# init list as an entrypoint (julia/src/precompile.c:98 jl_write_compiler_output), unverified (TRIM_NO: Base's
+# initializers are trimmed only once juliac stubs their host setup, which WasmTarget does not do), never queued into
+# the program's closed world (no __init__ is compiled, dev/MODULE_INIT.md). Its one caller is init_world_bindings,
+# reached only from ClosedWorld's constructor (runtime_init_analysis!), the one place a program's inference runs (K1.1)
+@quarantine pin"julia/Compiler/src/typeinfer.jl:1534 typeinf_ext_toplevel" "the runtime initializers' closed worlds are inferred by Julia's trim entry, unverified, as juliac's trim infers the init list's entrypoints (julia/Compiler/src/typeinfer.jl:1534 typeinf_ext_toplevel)" Core.Compiler.typeinf_ext_toplevel _infer_initializer(mi::Core.MethodInstance, world::UInt)::Vector{Any} =
+    Core.Compiler.typeinf_ext_toplevel(Any[mi], [world], Core.Compiler.TRIM_NO)
 
 # Julia's trim verifier over the closed world: TrimVerifier.get_verify_typeinf_trim (Julia's
 # Compiler/src/verifytrim.jl) with two changes. Julia's takes as a resolved callee only a native
@@ -663,3 +675,96 @@ end
                      (only(methods(something(Base.bodyfunction(only(methods(check_subset)))))),),
                      (which(check_closed_world_makers, Tuple{}), which(construction_check, Tuple{Val{:ClosedWorld}})),
                      (joinpath(@__DIR__, "parity.jl"), joinpath(@__DIR__, "construction.jl")))
+
+"""
+    one_inference() -> Tuple
+
+Every caller of Julia's inference in WasmTarget, by what it calls (C1, K1.1): callee => the definitions whose lowered
+code calls it, exactly. A program's inference runs in ClosedWorld's one constructor alone: its closed world through
+`_infer_verified` and `_trim_infer` (WasmInterpreter's `infer_closed_world`), its runtime initializers' through
+`runtime_init_analysis!`, `init_world_bindings` and `_infer_initializer`. The other rows are WasmTarget's own
+load-time checks, which infer WasmTarget's methods and no program: `rejection_only_kinds` (src/julia/parity.jl),
+`check_overlays_agree` (the overlays against Base), `check_translators` (the two translators, src/julia/parity.jl)
+and `check_lowered_primitives` (src/julia/lowered.jl). Each of
+Julia's other inference entries has no caller. A row whose caller no longer calls it is refused as a new caller is:
+the table is exact, never a floor (D20).
+
+precedent(rust: rustc's query system, each query one provider in `Providers`, memoised). Julia differs: Core.Compiler
+is callable from any method, so the load reads every WasmTarget method's lowered code for its calls of it.
+"""
+@quarantine pin"julia/Compiler/src/typeinfer.jl:1534 typeinf_ext_toplevel" "a program's inference is Julia's trim entry, called by one constructor (julia/Compiler/src/typeinfer.jl:1534 typeinf_ext_toplevel); Julia differs: its inference is callable from anywhere, so every caller WasmTarget has is named" Core.Compiler.typeinf_ext_toplevel one_inference()::Tuple = (
+    Core.Compiler.typeinf_ext_toplevel => (:_infer_initializer,),
+    infer_closed_world => (:_trim_infer,),
+    _trim_infer => (:_infer_verified,),
+    _infer_verified => (:ClosedWorld,),
+    _infer_initializer => (:init_world_bindings,),
+    init_world_bindings => (:runtime_init_analysis!,),
+    runtime_init_analysis! => (:ClosedWorld,),
+    Core.Compiler.typeinf_frame => (:rejection_only_kinds,),
+    Base.code_typed_by_type => (:check_overlays_agree, :check_translators),
+    Base.infer_return_type => (:check_lowered_primitives,),
+    Core.Compiler.typeinf_ext => (),
+    Core.Compiler.typeinf_type => (),
+    Core.Compiler.typeinf_code => (),
+    Core.Compiler.typeinf_ircode => (),
+    Base.code_typed => (),
+    Base.code_ircode => (),
+    Base.code_ircode_by_type => (),
+    Base.return_types => (),
+    Base.infer_effects => (),
+    Base.infer_exception_type => (),
+)
+
+# the definition (its first name in REGISTRY) whose text holds the method `m`, a closure's by its enclosing
+# definition's lines; nothing for a method of no registered definition
+@quarantine pin"julia/base/docs/Docs.jl:233 doc!" "a method is found in the record of the definition written around it, as Julia's docsystem registers a docstring's record where it was written (julia/base/docs/Docs.jl:233 doc!)" Core.Method function _definition_of(m::Method)::Union{Symbol,Nothing}
+    local file = normpath(string(m.file))
+    for e in REGISTRY
+        normpath(string(e.file)) == file && e.first <= m.line <= e.last && !isempty(e.names) && return first(e.names)
+    end
+    return nothing
+end
+
+"""
+    one_inference_faults(root, table) -> Vector{String}
+
+The faults of `table` (`one_inference()`'s form) over the methods of `root`: a definition whose lowered code calls one of
+the table's callees and is not among its row's callers (a second inference path), and a row's caller that no longer
+calls it (a stale row).
+"""
+@quarantine pin"julia/Compiler/src/typeinfer.jl:1534 typeinf_ext_toplevel" "every caller of Julia's inference in WasmTarget, read in its lowered code against the one table (julia/Compiler/src/typeinfer.jl:1534 typeinf_ext_toplevel the program's entry)" Base.uncompressed_ast function one_inference_faults(root::Module, table::Tuple)::Vector{String}
+    local out = String[]
+    local callees = Function[first(row) for row in table]
+    local found = IdDict{Function,Vector{Symbol}}(f => Symbol[] for f in callees)
+    Base.visit(Core.methodtable) do m
+        (m isa Method && _within(m.module, root) && isdefined(m, :source)) || return
+        local code = Base.uncompressed_ast(m).code
+        local walk(x) = if x isa Expr
+            if x.head === :call && !isempty(x.args)
+                local f = _binding(code, x.args[1])
+                # a call with keywords is Core.kwcall(kws, f, args...), Julia's lowering of it
+                f === Core.kwcall && length(x.args) >= 3 && (f = _binding(code, x.args[3]))
+                if f isa Function && haskey(found, f)
+                    local d = _definition_of(m)
+                    push!(found[f], d === nothing ? m.name : d)
+                    d === nothing || d in last(table[findfirst(r -> first(r) === f, table)]) ||
+                        push!(out, "$(d) ($(m.file):$(m.line)) calls $(nameof(f)), whose callers are $(last(table[findfirst(r -> first(r) === f, table)]))")
+                    d === nothing && push!(out, "$(m.name) ($(m.file):$(m.line)), no registered definition, calls $(nameof(f))")
+                end
+            end
+            foreach(walk, x.args)
+        end
+        foreach(walk, code)
+    end
+    for (f, callers) in table, c in callers
+        c in found[f] || push!(out, "$(nameof(f))'s row names $c, which does not call it")
+    end
+    return out
+end
+
+# the one inference path's assertion, run when the package loads (src/WasmTarget.jl calls it once every definition exists)
+@quarantine pin"julia/Compiler/src/typeinfer.jl:1534 typeinf_ext_toplevel" "the one inference path, asserted when the package loads (julia/Compiler/src/typeinfer.jl:1534 typeinf_ext_toplevel the program's entry)" Base.Val function construction_check(::Val{:one_inference})::Int
+    local out = one_inference_faults(@__MODULE__, one_inference())
+    isempty(out) || throw(ConstructionViolation("one_inference", join(out, "; ")))
+    return 0
+end

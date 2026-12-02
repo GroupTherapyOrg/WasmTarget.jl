@@ -1059,29 +1059,50 @@ A juliac executable starts from the heap before any __init__ (julia/src/toplevel
 saved by jl_write_compiler_output) and runs them at startup (julia/src/init.c:563 _finish_jl_init_), so a
 binding no initializer sets, and a const object none mutates, holds the same value in the image, after
 startup and in this session. Inferred at `world`, the compile's program world (as juliac infers them in the
-program's world), and reused at a later world while Julia says it holds there (_analysis_holds: every CodeInstance
-it rests on serves that world, every binding it read has the same partition), so a process recomputes it only after a
-method or a binding invalidated it; measured 5.5 G of instructions cold, about 3 G recomputed in a warm process.
+program's world), by the ClosedWorld made at that world (`runtime_init_analysis!`, which its one constructor calls,
+src/julia/subset.jl: the one place a program's inference runs, K1.1), and read here; a world no ClosedWorld was made
+at has none, WasmTarget's own defect, an Internal rejection.
 """
-@quarantine pin"julia/Compiler/src/typeinfer.jl:1534 typeinf_ext_toplevel" "julia/Compiler/src/typeinfer.jl:1534 typeinf_ext_toplevel infers each runtime initializer's closed world, as juliac's trim infers the init list's entrypoints (julia/src/precompile.c:98 jl_write_compiler_output); julia/Compiler/src/effects.jl:119 Effects judges each call; once per world" Core.GlobalRef function runtime_init_bindings(world::UInt)::@NamedTuple{touched::IdDict{GlobalRef,Function}, mutated::IdDict{GlobalRef,Function}, dynamic::Vector{Pair{Function,Int}}}
+@quarantine pin"julia/src/precompile.c:98 jl_write_compiler_output" "the runtime initializers' closed worlds, inferred as juliac's trim infers the init list's entrypoints (julia/src/precompile.c:98 jl_write_compiler_output) by the ClosedWorld made at the world, read here" Core.GlobalRef function runtime_init_bindings(world::UInt)::@NamedTuple{touched::IdDict{GlobalRef,Function}, mutated::IdDict{GlobalRef,Function}, dynamic::Vector{Pair{Function,Int}}}
+    # the analysis the ClosedWorld at `world` made (runtime_init_analysis!), read: no inference runs here (K1.1)
+    local a = get(_RUNTIME_INIT_AT, world, nothing)
+    a === nothing && reject!(Internal("src/julia/nir.jl runtime_init_bindings: no ClosedWorld was made at world $world, whose constructor analyses the runtime's initializers"), "runtime_init_bindings")
+    return a.result
+end
+
+"""
+    runtime_init_analysis!(world) -> RuntimeInitAnalysis
+
+The runtime's initializers' analysis at `world` (`runtime_init_bindings` reads its result): the one an earlier world
+made while Julia says it holds at `world` (_analysis_holds: every CodeInstance it rests on serves that world, every
+binding it read has the same partition), else made now (init_world_bindings) and kept, so a process recomputes it only
+after a method or a binding invalidated it; measured 5.5 G of instructions cold, about 3 G recomputed in a warm
+process. Called by `ClosedWorld`'s one constructor alone (src/julia/subset.jl), the one place a program's inference
+runs (K1.1), checked when the package loads (construction_check(::Val{:one_inference})).
+
+precedent(rust: rustc's query system, each query one provider in `Providers`, memoised). Julia differs: Core.Compiler is
+callable from any method, so the load reads WasmTarget's lowered code for every caller of Julia's inference.
+"""
+@quarantine pin"precedent(julia: src/gf.c:3150 _jl_rettype_inferred)" "an analysis is reused at a world inside the ranges of what it rests on, as Julia's code cache serves an inference result at a world inside its CodeInstance's range (precedent(julia: src/gf.c:3150 _jl_rettype_inferred)); Julia differs: one analysis rests on many CodeInstances and binding partitions, each checked" Base.invoke_in_world function runtime_init_analysis!(world::UInt)::RuntimeInitAnalysis
     # a world asked before: its analysis, with no walk and no search (_RUNTIME_INIT_AT)
     local seen = get(_RUNTIME_INIT_AT, world, nothing)
-    seen === nothing || return seen.result
+    seen === nothing || return seen
     # the runtime's module tree walked at `world` too, its initializers the ones that world holds
     local inits = Base.invoke_in_world(world, runtime_initializers)
     for a in _RUNTIME_INIT_ANALYSES
-        _analysis_holds(a, world, inits) && return (_RUNTIME_INIT_AT[world] = a).result
+        _analysis_holds(a, world, inits) && return (_RUNTIME_INIT_AT[world] = a)
     end
     local a = init_world_bindings(inits, world)
     push!(_RUNTIME_INIT_ANALYSES, a)
     _RUNTIME_INIT_AT[world] = a
-    return a.result
+    return a
 end
 
 # runtime_init_bindings' analysis over the closed worlds of `inits`, each a function of no argument, with what it rests
-# on: the CodeInstances typeinf_ext_toplevel inferred them from (its result holds each beside its source,
-# typeinfer.jl:1520) and each binding it read with its partition at `world`
-@quarantine pin"julia/Compiler/src/typeinfer.jl:1534 typeinf_ext_toplevel" "julia/Compiler/src/typeinfer.jl:1534 typeinf_ext_toplevel infers each initializer's closed world; julia/Compiler/src/effects.jl:119 Effects judges each call it holds" Core.Compiler.typeinf_ext_toplevel function init_world_bindings(inits::Vector{Function}, world::UInt)::RuntimeInitAnalysis
+# on: the CodeInstances Julia's inference inferred them from (_infer_initializer, src/julia/subset.jl, the one place a
+# program's inference runs: its result holds each beside its source, typeinfer.jl:1520) and each binding it read with
+# its partition at `world`
+@quarantine pin"julia/Compiler/src/effects.jl:297 is_effect_free" "julia/Compiler/src/effects.jl:297 is_effect_free judges each call an initializer's closed world holds, the closed world inferred by src/julia/subset.jl's _infer_initializer" Core.Compiler.is_effect_free function init_world_bindings(inits::Vector{Function}, world::UInt)::RuntimeInitAnalysis
     local touched = IdDict{GlobalRef,Function}()
     local mutated = IdDict{GlobalRef,Function}()
     local dynamic = Pair{Function,Int}[]
@@ -1139,7 +1160,7 @@ end
     for init in inits
         local mi = Core.Compiler.specialize_method(only(methods(init, ())), Tuple{typeof(init)}, Core.svec())
         local ndynamic = 0
-        for x in Core.Compiler.typeinf_ext_toplevel(Any[mi], [world], Core.Compiler.TRIM_NO)
+        for x in _infer_initializer(mi, world)
             x isa Core.CodeInstance && push!(cis, x)
             x isa Core.CodeInfo || continue
             foreach(st -> collect_refs!(st, init), x.code)

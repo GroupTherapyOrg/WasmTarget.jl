@@ -87,6 +87,8 @@ construction_check(Val(:check_typed_fields))
 construction_check(Val(:check_translators))
 construction_check(Val(:ClosedWorld))
 check_closed_world_makers()   # a stopgap read of lowered code (L224), run at load all the same
+# a program's inference runs in ClosedWorld's one constructor alone, every caller of Julia's inference named (C1, K1.1)
+construction_check(Val(:one_inference))
 construction_check(Val(:NirValue))
 construction_check(Val(:NirStmt))
 construction_check(Val(:LoweredPrimitives))
