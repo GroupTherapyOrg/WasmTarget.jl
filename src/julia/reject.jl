@@ -125,15 +125,61 @@ end
     text::String
 end
 @quarantine pin"precedent(julia: base/docs/utils.jl:93 show)" "a text prints as itself, as Julia's Docs.Text shows" Base.show Base.show(io::IO, t::_TrimText)::Nothing = print(io, t.text)
-# the statement verify_print_stmt prints (its Expr of the SSA values' types, Julia's mapssavaluetypes), each value not
-# itself syntax replaced by its text
-@quarantine pin"precedent(julia: Compiler/src/verifytrim.jl:72 mapssavalues)" "a statement's values print by their text, its syntax as Julia's" Core.Expr function _trim_stmt(@nospecialize(x))::Any
-    x isa Expr && return Expr(x.head, Any[_trim_stmt(a) for a in x.args]...)
-    x isa QuoteNode && return QuoteNode(_trim_stmt(x.value))
-    x isa Union{Symbol,Core.SSAValue,Core.SlotNumber,Core.Argument,LineNumberNode,Core.PhiNode} && return x
-    # a name of Julia's own modules prints as Base prints it; a program module's by its bare name (an operator infix)
-    x isa GlobalRef && return Base.moduleroot(x.mod) === Core || Base.moduleroot(x.mod) === Base ? x : x.name
-    return _TrimText(_trim_value_text(x))
+# the statement verify_print_stmt prints (julia/Compiler/src/verifytrim.jl:53 mapssavaluetypes and
+# :72 mapssavalues, ported because Julia 1.13.4 removed mapssavaluetypes from TrimVerifier), each value
+# not itself syntax replaced by its text so Base's printer never invokes a program's show (spec v14 V7, X5)
+@quarantine pin"julia/Compiler/src/verifytrim.jl:103 verify_print_stmt" "the statement verify_print_stmt prints, as Julia's verify_print_stmt and its mapssavaluetypes/mapssavalues build and print an SSA statement with its types; Julia differs: Julia 1.13.4 removed mapssavaluetypes from TrimVerifier, and Base's printer runs a program's show, so each non-syntax value is replaced by _TrimText(_trim_value_text(x))" Core.Compiler.argextype function _trim_print_stmt(io::IO, codeinfo::Core.CodeInfo, sptypes::Vector{Core.Compiler.VarState}, stmtidx::Int)::Nothing
+    function map_values(@nospecialize(stmt))
+        if stmt isa Core.SSAValue
+            return map_values(codeinfo.code[stmt.id])
+        elseif stmt isa Core.PiNode
+            return map_values(stmt.val)
+        elseif stmt isa Expr
+            stmt.head in (:quote, :inert) && return stmt
+            local newstmt = Expr(stmt.head)
+            if stmt.head === :foreigncall
+                return Expr(:call, :ccall, map_values(stmt.args[1]))
+            elseif !(stmt.head in (:new, :method, :toplevel, :thunk))
+                newstmt.args = Any[map_types(arg) for arg in stmt.args]
+                if newstmt.head === :invoke
+                    popfirst!(newstmt.args)
+                    newstmt.head = :call
+                end
+            end
+            return newstmt
+        elseif stmt isa Core.PhiNode || stmt isa Core.PhiCNode
+            return Core.PhiNode()
+        end
+        return stmt
+    end
+    function map_types(@nospecialize(stmt))
+        local newstmt = map_values(stmt)
+        local typ = Core.Compiler.widenconst(Core.Compiler.argextype(stmt, codeinfo, sptypes))
+        if newstmt isa Expr
+            if newstmt.head in (:quote, :inert)
+                return newstmt
+            end
+        elseif newstmt isa GlobalRef && Core.Compiler.isdispatchelem(typ)
+            return newstmt
+        elseif newstmt isa Union{Int,UInt8,UInt16,UInt32,UInt64,Float16,Float32,Float64,String,QuoteNode}
+            return newstmt
+        elseif newstmt isa Base.Callable
+            return newstmt
+        end
+        return Expr(:(::), newstmt, typ)
+    end
+    function sanitize(@nospecialize(x))
+        x isa Expr && return Expr(x.head, Any[sanitize(a) for a in x.args]...)
+        x isa QuoteNode && return QuoteNode(sanitize(x.value))
+        x isa Union{Symbol,Core.SSAValue,Core.SlotNumber,Core.Argument,LineNumberNode,Core.PhiNode} && return x
+        # a name of Julia's own modules prints as Base prints it; a program module's by its bare name (an operator infix)
+        x isa GlobalRef && return Base.moduleroot(x.mod) === Core || Base.moduleroot(x.mod) === Base ? x : x.name
+        return _TrimText(_trim_value_text(x))
+    end
+    local ctx = codeinfo.slotnames === nothing ? io :
+        IOContext(io, :SOURCE_SLOTNAMES => Base.sourceinfo_slotnames(codeinfo))
+    print(ctx, sanitize(map_types(Core.SSAValue(stmtidx))))
+    return nothing
 end
 # Julia's stack frames, as show_backtrace prints them (its numbered frames, each the call and its file and line), each
 # frame's call by julia_text
@@ -152,15 +198,12 @@ end
 
 # one verifier error in Julia's own words, as juliac prints it (verify_print_error): its description, the statement
 # and the stack frames, from the records the error keeps, each value by its text (_trim_value_text)
-@quarantine pin"precedent(julia: Compiler/src/verifytrim.jl:110 verify_print_error)" "the verifier's text, from its own records" Core.Compiler.TrimVerifier.mapssavaluetypes function _trim_text(e::TrimError)::String
+@quarantine pin"precedent(julia: Compiler/src/verifytrim.jl:110 verify_print_error)" "the verifier's text, from its own records" Base.sprint function _trim_text(e::TrimError)::String
     return sprint() do io
         @exhaustive e.cause::TrimCause begin
             (c::TrimCallMissing) => begin
                 print(io, c.record.desc, " from statement ")
-                local ci = c.record.codeinfo
-                local ctx = ci.slotnames === nothing ? io :
-                    IOContext(io, :SOURCE_SLOTNAMES => Core.Compiler.TrimVerifier.sourceinfo_slotnames(ci))
-                print(ctx, _trim_stmt(Core.Compiler.TrimVerifier.mapssavaluetypes(ci, c.record.sptypes, Core.SSAValue(c.record.stmtidx))))
+                _trim_print_stmt(io, c.record.codeinfo, c.record.sptypes, c.record.stmtidx)
                 _trim_frames(io, e.frames)
             end
             (c::TrimCCallableMissing) => print(io, c.record.desc, " for ", _trim_value_text(c.record.sig), " => ", _trim_value_text(c.record.rt))

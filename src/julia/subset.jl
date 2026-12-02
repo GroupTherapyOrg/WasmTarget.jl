@@ -143,8 +143,13 @@ end
 # initializers are trimmed only once juliac stubs their host setup, which WasmTarget does not do), never queued into
 # the program's closed world (no __init__ is compiled, dev/MODULE_INIT.md). Its one caller is init_world_bindings,
 # reached only from ClosedWorld's constructor (runtime_init_analysis!), the one place a program's inference runs (K1.1)
-@quarantine pin"julia/Compiler/src/typeinfer.jl:1534 typeinf_ext_toplevel" "the runtime initializers' closed worlds are inferred by Julia's trim entry, unverified, as juliac's trim infers the init list's entrypoints (julia/Compiler/src/typeinfer.jl:1534 typeinf_ext_toplevel)" Core.Compiler.typeinf_ext_toplevel _infer_initializer(mi::Core.MethodInstance, world::UInt)::Vector{Any} =
-    Core.Compiler.typeinf_ext_toplevel(Any[mi], [world], Core.Compiler.TRIM_NO)
+@quarantine pin"julia/Compiler/src/typeinfer.jl:1534 typeinf_ext_toplevel" "the runtime initializers' closed worlds are inferred by Julia's trim entry, unverified, as juliac's trim infers the init list's entrypoints (julia/Compiler/src/typeinfer.jl:1534 typeinf_ext_toplevel)" Core.Compiler.typeinf_ext_toplevel function _infer_initializer(mi::Core.MethodInstance, world::UInt)::Vector{Any}
+    @static if VERSION >= v"1.13-"
+        return Core.Compiler.typeinf_ext_toplevel(Any[mi], [world], Core.Compiler.TRIM_NO, false)
+    else
+        return Core.Compiler.typeinf_ext_toplevel(Any[mi], [world], Core.Compiler.TRIM_NO)
+    end
+end
 
 # Julia's trim verifier over the closed world: TrimVerifier.get_verify_typeinf_trim (Julia's
 # Compiler/src/verifytrim.jl) with two changes. Julia's takes as a resolved callee only a native

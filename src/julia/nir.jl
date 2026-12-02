@@ -1252,9 +1252,15 @@ end
     end
     # the callee of a `:call` statement, a builtin read through its binding
     local callee_of(st::Expr) = (local f = st.args[1]; f isa GlobalRef ? value_at(f) : f)
+    # whether a builtin is a special builtin that dispatches another function (1.12's _SPECIAL_BUILTINS; removed in 1.13)
+    local is_special_builtin(@nospecialize(f))::Bool = @static if VERSION >= v"1.13-"
+        f === Core._apply_iterate
+    else
+        Core.Compiler.contains_is(Core.Compiler._SPECIAL_BUILTINS, f)
+    end
     # whether a call is dynamic: Julia dispatches it at run time, or a special builtin calls another function
     local is_dynamic(st::Expr)::Bool = st.head === :call &&
-        (local f = callee_of(st); !(f isa Core.Builtin) || Core.Compiler.contains_is(Core.Compiler._SPECIAL_BUILTINS, f))
+        (local f = callee_of(st); !(f isa Core.Builtin) || is_special_builtin(f))
     # whether a call statement may write what it is passed, by Julia's effects
     local may_write(st::Expr, src::Core.CodeInfo)::Bool = begin
         if st.head === :invoke
@@ -1271,7 +1277,7 @@ end
             Core.Compiler.argextype(a, src, Core.Compiler.VarState[], slottypes) for a in st.args[2:end]]
         f isa Core.IntrinsicFunction && return !Core.Compiler.is_effect_free(Core.Compiler.intrinsic_effects(f, argtypes))
         # a special builtin (invoke, _apply_iterate, ...) calls another function: one that may write
-        f isa Core.Builtin && Core.Compiler.contains_is(Core.Compiler._SPECIAL_BUILTINS, f) && return true
+        f isa Core.Builtin && is_special_builtin(f) && return true
         f isa Core.Builtin && return !Core.Compiler.is_effect_free(Core.Compiler.builtin_effects(Core.Compiler.fallback_lattice, f, argtypes, Any))
         return true
     end

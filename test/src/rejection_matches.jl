@@ -59,4 +59,61 @@ end
     @test twice isa W.ConstructionViolation && occursin("two arms", sprint(showerror, twice))
 end
 
+# _trim_text and _trim_print_stmt format TrimError records without relying on Julia 1.12's
+# Core.Compiler.TrimVerifier.mapssavaluetypes (removed in Julia 1.13.4) and without invoking a
+# program's Base.show inside the compiler (spec v14 V7, spec v16 X5).
+struct _TrimTestNum <: Number
+    x::Int64
+end
+Base.show(io::IO, ::_TrimTestNum) = error("a program's show ran inside the compiler")
+_trim_dyn(x::Int) = Base.inferencebarrier(x) + 1
+_trim_dyn_num(x::Int) = Base.inferencebarrier(x) + _TrimTestNum(7)
+
+@testset "_trim_text: formats CallMissing, CCallableMissing, and EntryText without TrimVerifier.mapssavaluetypes" begin
+    local rejection(f, at) = try
+        W.check_subset(f, at, "reject", Base.get_world_counter()); nothing
+    catch e
+        e isa W.RejectionError ? e : rethrow()
+    end
+
+    # TrimCallMissing: statement with types and stacktrace
+    local e = rejection(_trim_dyn, (Int,))
+    @test e isa W.RejectionError && e.rejection isa W.OutsideSubset
+    local err = only(e.rejection.errors)
+    @test err.cause isa W.TrimCallMissing
+    local txt = W._trim_text(err)
+    @test startswith(txt, "unresolved call from statement ")
+    @test occursin("::Any", txt)
+    @test occursin("Stacktrace:", txt) && occursin("_trim_dyn", txt)
+    # where Julia still defines mapssavaluetypes (1.12 / early 1.13), our statement printer matches it
+    if isdefined(Core.Compiler.TrimVerifier, :mapssavaluetypes)
+        local rec = err.cause.record
+        local ci = rec.codeinfo
+        local got = sprint(W._trim_print_stmt, ci, rec.sptypes, rec.stmtidx)
+        local expected = sprint() do io
+            local ctx = ci.slotnames === nothing ? io :
+                IOContext(io, :SOURCE_SLOTNAMES => Base.sourceinfo_slotnames(ci))
+            print(ctx, Core.Compiler.TrimVerifier.mapssavaluetypes(ci, rec.sptypes, Core.SSAValue(rec.stmtidx)))
+        end
+        @test got == expected
+    end
+
+    # TrimCallMissing with a program's custom Number: prints structurally, never invokes program show
+    local en = rejection(_trim_dyn_num, (Int,))
+    @test en isa W.RejectionError && en.rejection isa W.OutsideSubset
+    local tn = W._trim_text(only(en.rejection.errors))
+    @test startswith(tn, "unresolved call from statement ")
+    @test occursin("_TrimTestNum(7)", tn) && !occursin("ran inside", tn)
+
+    # TrimCCallableMissing
+    local cc = Core.Compiler.TrimVerifier.CCallableMissing(Int32, Tuple{typeof(_trim_dyn), Int}, "unresolved ccallable")
+    local cc_err = W.TrimError(W.unresolved_ccallable, nothing, 0, Base.StackTraces.StackFrame[], W.TrimCCallableMissing(cc))
+    local cc_txt = W._trim_text(cc_err)
+    @test startswith(cc_txt, "unresolved ccallable for ") && endswith(cc_txt, " => Int32")
+
+    # TrimEntryText
+    local et_err = W.TrimError(W.no_unique_method, nothing, 0, Base.StackTraces.StackFrame[], W.TrimEntryText("no unique method"))
+    @test W._trim_text(et_err) == "no unique method"
+end
+
 end
