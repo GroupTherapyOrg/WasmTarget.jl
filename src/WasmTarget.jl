@@ -6,11 +6,8 @@
 # the path through it is a located rejection, never a value.
 module WasmTarget
 
-# the interpreter the closed world is inferred with, a package of its own (lib/WasmInterpreter), each
-# of its definitions declared in src/julia/interpreter.jl, and Julia's consistent overlay, the form of
-# each overlay of src/patch/, and its plain overlay, for one whose answer native Julia does not give at
-# every site
-import WasmInterpreter as WasmInterpreterPackage
+# Julia's consistent overlay, the form of each overlay of src/patch/, and its plain overlay, for one
+# whose answer native Julia does not give at every site
 using Base.Experimental: @consistent_overlay, @overlay
 # a method serving every type alike is inferred once, not once per caller's type (src/julia/late.jl's read)
 import Base: @nospecializeinfer
@@ -20,6 +17,7 @@ include("julia/formal_implements.jl")
 include("julia/construction.jl")
 include("julia/reject.jl")
 include("julia/show.jl")
+include("julia/wasm_interpreter.jl")
 include("julia/interpreter.jl")
 include("julia/subset.jl")
 include("julia/nir.jl")

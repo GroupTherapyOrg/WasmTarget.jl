@@ -491,7 +491,10 @@ def environment(sha):
     `sha` runs."""
     proj, man = sh(["git", "show", f"{sha}:Project.toml"], check=True).stdout, manifest()
     if extensions(proj, "extensions") != extensions(man, "deps.WasmTarget.extensions"):
-        files = {f: sh(["git", "show", f"{sha}:{f}"], check=True).stdout for f in ("Project.toml", "lib/WasmInterpreter/Project.toml")}
+        files = {"Project.toml": sh(["git", "show", f"{sha}:Project.toml"], check=True).stdout}
+        wi = sh(["git", "show", f"{sha}:lib/WasmInterpreter/Project.toml"], check=False)
+        if wi.returncode == 0:
+            files["lib/WasmInterpreter/Project.toml"] = wi.stdout
         key = hashlib.sha1(json.dumps([files, man]).encode()).hexdigest()[:16]
         p = os.path.join(STATE, "env", f"{key}.toml")
         if not os.path.exists(p):

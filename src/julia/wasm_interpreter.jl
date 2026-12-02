@@ -1,18 +1,18 @@
-# WasmInterpreter: the interpreter WasmTarget infers a program's closed world with, kept in a package of
-# its own so that its compiled code (Julia's Compiler, specialized for this interpreter, tens of seconds
-# to compile) is built into this package's image once, when this package changes, and never again when
-# WasmTarget's sources change (WasmTarget's landing check precompiles WasmTarget on every change: the
-# interpreter in WasmTarget's own image added about 19 CPU-s to each, a precompile workload compiling
-# it lazily instead about 70 s to every process's first compile, 2026-10-29).
+# WasmInterpreter: the interpreter WasmTarget infers a program's closed world with, kept in an
+# internal submodule of its own so its namespace holds exactly the interpreter, its method table
+# and the closed-world walk (test/src/interpreter.jl reads its names); every overlay lives in
+# WasmTarget's src/patch/, and WasmTarget's src/julia/subset.jl, which runs the walk, is the one
+# place that calls it.
 #
-# precedent(julia: GPUCompiler.jl, the package holding GPUInterpreter, its method table and its
-# precompiled Compiler code, which CUDA.jl's frequently changing sources build on; dart: the wasm
-# target's @patch libraries, sdk/lib/_internal/wasm, which the overlay table is the counterpart of).
-# It holds exactly the interpreter, its method table and the closed-world walk (WasmTarget's
-# test/src/interpreter.jl reads its names); every overlay lives in WasmTarget's src/patch/, and
-# WasmTarget's src/julia/subset.jl, which runs the walk, is the one place that calls it.
-module WasmInterpreter
+# precedent(julia: GPUCompiler.jl, the module holding GPUInterpreter, its method table and its
+# Compiler hooks; dart: the wasm target's @patch libraries, sdk/lib/_internal/wasm, which the
+# overlay table is the counterpart of).
 
+@quarantine pin"julia/Compiler/src/types.jl:380 NativeInterpreter" "host module isolating the WasmInterpreter submodule so its module name stays :WasmInterpreter without colliding with WasmTarget.WasmInterpreter, the struct binding declared in src/julia/interpreter.jl" Core.Module module _WasmInterpreterHost
+import ..@quarantine, ..@pin_str
+
+@quarantine pin"julia/Compiler/src/types.jl:380 NativeInterpreter" "the interpreter submodule holding WasmInterpreter, its overlay method table, cache owner, method table view and closed-world walk, each definition declared in src/julia/interpreter.jl and verified by check_package_declared" Core.Module module WasmInterpreter
+import ..@quarantine, ..@pin_str
 
 """
     METHOD_TABLE
@@ -26,8 +26,7 @@ patch libraries, sdk/lib/libraries.yaml). Julia's differs: dart merges a patch i
 compiling, where Julia keeps the overlay in a table of its own, which only an interpreter that asks
 for it consults.
 """
-# Julia replaces a Base method for one compiler by an overlay method table, its own @MethodTable (Julia API: Base.Experimental.var"@MethodTable")
-Base.Experimental.@MethodTable METHOD_TABLE
+@quarantine pin"julia/src/datatype.c:54 jl_new_method_table" "Julia replaces a Base method for one compiler by an overlay method table, its own @MethodTable" Base.Experimental.var"@MethodTable" Base.Experimental.@MethodTable METHOD_TABLE
 
 """
     WasmCacheOwner
@@ -38,8 +37,7 @@ code inferred over `METHOD_TABLE` apart from the native code inferred over Base'
 
 precedent(julia: GPUCompiler.jl's GPUCompilerCacheToken, the cache_owner of its interpreter).
 """
-# Julia's integrated code cache is partitioned by an interpreter's cache owner (Julia API: Core.DataType)
-struct WasmCacheOwner end
+@quarantine pin"julia/Compiler/src/types.jl:380 NativeInterpreter" "Julia's integrated code cache is partitioned by an interpreter's cache owner (NativeInterpreter uses owner nothing; WasmInterpreter uses WasmCacheOwner)" Core.DataType struct WasmCacheOwner end
 
 """
     WasmMethodTable(world)
@@ -58,17 +56,16 @@ differs: it reads the consistency of one overlay where the call resolves to it, 
 cannot resolve as possibly reaching an overlay that is not consistent, so an OverlayMethodTable folds
 less than the native table even when empty; here every overlay is consistent by construction.
 """
-# Julia folds a call natively only through a method table view that answers isoverlayed false (Julia API: Core.Compiler.MethodTableView)
-struct WasmMethodTable <: Core.Compiler.MethodTableView
+@quarantine pin"julia/Compiler/src/methodtable.jl:37 OverlayMethodTable" "Julia folds a call natively only through a method table view that answers isoverlayed false" Core.Compiler.MethodTableView struct WasmMethodTable <: Core.Compiler.MethodTableView
     overlay::Core.Compiler.OverlayMethodTable
     WasmMethodTable(world::UInt) = new(Core.Compiler.OverlayMethodTable(world, METHOD_TABLE))
 end
-# a method table view answers its matches, here the overlay's (Julia API: Core.Compiler.findall)
-Core.Compiler.findall(@nospecialize(sig::Type), table::WasmMethodTable; limit::Int = -1) = Core.Compiler.findall(sig, table.overlay; limit)
-# a method table view answers its unique match, here the overlay's (Julia API: Core.Compiler.findsup)
-Core.Compiler.findsup(@nospecialize(sig::Type), table::WasmMethodTable) = Core.Compiler.findsup(sig, table.overlay)
-# a method table view answers whether Julia may fold its calls natively; every overlay is consistent (Julia API: Core.Compiler.isoverlayed)
-Core.Compiler.isoverlayed(::WasmMethodTable) = false
+
+@quarantine pin"julia/Compiler/src/methodtable.jl:73 findall" "a method table view answers its matches, here the overlay's" Core.Compiler.findall Core.Compiler.findall(@nospecialize(sig::Type), table::WasmMethodTable; limit::Int = -1)::Union{Nothing,Core.Compiler.MethodLookupResult} = Core.Compiler.findall(sig, table.overlay; limit)
+
+@quarantine pin"julia/Compiler/src/methodtable.jl:144 findsup" "a method table view answers its unique match, here the overlay's" Core.Compiler.findsup Core.Compiler.findsup(@nospecialize(sig::Type), table::WasmMethodTable)::Tuple{Union{Nothing,Core.MethodMatch},Core.Compiler.WorldRange} = Core.Compiler.findsup(sig, table.overlay)
+
+@quarantine pin"julia/Compiler/src/inferencestate.jl:432 isoverlayed" "a method table view answers whether Julia may fold its calls natively; every overlay is consistent" Core.Compiler.isoverlayed Core.Compiler.isoverlayed(::WasmMethodTable)::Bool = false
 
 """
     WasmInterpreter(world; inf_params, leaves)
@@ -84,8 +81,7 @@ interpreter's.
 
 precedent(julia: GPUCompiler.jl's GPUInterpreter, Core.Compiler.NativeInterpreter).
 """
-# Julia's inference runs over an overlay method table only through an AbstractInterpreter of its own (Julia API: Core.Compiler.AbstractInterpreter)
-struct WasmInterpreter <: Core.Compiler.AbstractInterpreter
+@quarantine pin"julia/Compiler/src/types.jl:380 NativeInterpreter" "Julia's inference runs over an overlay method table only through an AbstractInterpreter of its own" Core.Compiler.AbstractInterpreter struct WasmInterpreter <: Core.Compiler.AbstractInterpreter
     world::UInt
     method_table::Core.Compiler.CachedMethodTable{WasmMethodTable}
     inf_cache::Vector{Core.Compiler.InferenceResult}
@@ -100,26 +96,17 @@ struct WasmInterpreter <: Core.Compiler.AbstractInterpreter
 end
 
 # the AbstractInterpreter interface, each answer NativeInterpreter's but the method table and the owner
-# an AbstractInterpreter answers its inference parameters, NativeInterpreter's (Julia API: Core.Compiler.InferenceParams)
-Core.Compiler.InferenceParams(interp::WasmInterpreter) = interp.inf_params
-# an AbstractInterpreter answers its optimization parameters, NativeInterpreter's (Julia API: Core.Compiler.OptimizationParams)
-Core.Compiler.OptimizationParams(interp::WasmInterpreter) = interp.opt_params
-# an AbstractInterpreter answers the world it infers in (Julia API: Core.Compiler.get_inference_world)
-Core.Compiler.get_inference_world(interp::WasmInterpreter) = interp.world
-# an AbstractInterpreter keeps its local inference cache (Julia API: Core.Compiler.get_inference_cache)
-Core.Compiler.get_inference_cache(interp::WasmInterpreter) = interp.inf_cache
-# an AbstractInterpreter keeps the sources it infers for codegen; Compiler.compile! reads them (Julia API: Core.Compiler.codegen_cache)
-Core.Compiler.codegen_cache(interp::WasmInterpreter) = interp.codegen
-# the overlay is applied by the interpreter's method table, GPUInterpreter's method_table (Julia API: Core.Compiler.method_table)
-Core.Compiler.method_table(interp::WasmInterpreter) = interp.method_table
-# the overlaid code is cached under its own owner, GPUInterpreter's cache_owner (Julia API: Core.Compiler.cache_owner)
-Core.Compiler.cache_owner(::WasmInterpreter) = WasmCacheOwner()
-# NativeInterpreter infers each call's compilation signature too, as the closed world needs (Julia API: Core.Compiler.infer_compilation_signature)
-Core.Compiler.infer_compilation_signature(::WasmInterpreter) = true
+@quarantine pin"julia/Compiler/src/types.jl:415 InferenceParams" "an AbstractInterpreter answers its inference parameters, NativeInterpreter's" Core.Compiler.InferenceParams Core.Compiler.InferenceParams(interp::WasmInterpreter)::Core.Compiler.InferenceParams = interp.inf_params
+@quarantine pin"julia/Compiler/src/types.jl:416 OptimizationParams" "an AbstractInterpreter answers its optimization parameters, NativeInterpreter's" Core.Compiler.OptimizationParams Core.Compiler.OptimizationParams(interp::WasmInterpreter)::Core.Compiler.OptimizationParams = interp.opt_params
+@quarantine pin"julia/Compiler/src/types.jl:417 get_inference_world" "an AbstractInterpreter answers the world it infers in" Core.Compiler.get_inference_world Core.Compiler.get_inference_world(interp::WasmInterpreter)::UInt = interp.world
+@quarantine pin"julia/Compiler/src/types.jl:418 get_inference_cache" "an AbstractInterpreter keeps its local inference cache" Core.Compiler.get_inference_cache Core.Compiler.get_inference_cache(interp::WasmInterpreter)::Vector{Core.Compiler.InferenceResult} = interp.inf_cache
+@quarantine pin"julia/Compiler/src/types.jl:464 codegen_cache" "an AbstractInterpreter keeps the sources it infers for codegen; Compiler.compile! reads them" Core.Compiler.codegen_cache Core.Compiler.codegen_cache(interp::WasmInterpreter)::IdDict{Core.CodeInstance,Core.CodeInfo} = interp.codegen
+@quarantine pin"julia/Compiler/src/types.jl:451 method_table" "the overlay is applied by the interpreter's method table, GPUInterpreter's method_table" Core.Compiler.method_table Core.Compiler.method_table(interp::WasmInterpreter)::Core.Compiler.CachedMethodTable{WasmMethodTable} = interp.method_table
+@quarantine pin"julia/Compiler/src/types.jl:419 cache_owner" "the overlaid code is cached under its own owner, GPUInterpreter's cache_owner" Core.Compiler.cache_owner Core.Compiler.cache_owner(::WasmInterpreter)::WasmCacheOwner = WasmCacheOwner()
+@quarantine pin"julia/Compiler/src/types.jl:489 infer_compilation_signature" "NativeInterpreter infers each call's compilation signature too, as the closed world needs" Core.Compiler.infer_compilation_signature Core.Compiler.infer_compilation_signature(::WasmInterpreter)::Bool = true
 
 # Julia 1.13 keeps a NativeInterpreter's trees when the runtime asks it to (its flag); 1.12 discards them
-# NativeInterpreter keeps its trees on the runtime's flag from Julia 1.13 (Julia API: Core.Compiler.may_discard_trees)
-function Core.Compiler.may_discard_trees(::WasmInterpreter)::Bool
+@quarantine pin"julia/Compiler/src/types.jl:441 may_discard_trees" "NativeInterpreter keeps its trees on the runtime's flag from Julia 1.13" Core.Compiler.may_discard_trees function Core.Compiler.may_discard_trees(::WasmInterpreter)::Bool
     @static if VERSION >= v"1.13-"
         return ccall(:jl_get_type_infer_preserve_ir, Int8, ()) == 0
     else
@@ -131,8 +118,7 @@ end
 # Julia's own ci_has_source, its branch for a native CodeInstance (owner nothing) taken for
 # WasmTarget's owner, whose code is kept as the native code is. Julia's branch for another owner
 # assumes the owner keeps its sources itself, which would leave Compiler.compile! with none.
-# Julia's ci_has_source reads a stored source into the codegen cache for the native owner alone (Julia API: Core.Compiler.ci_has_source)
-function Core.Compiler.ci_has_source(interp::WasmInterpreter, code::Core.CodeInstance)::Bool
+@quarantine pin"julia/Compiler/src/typeinfer.jl:1180 ci_has_source" "Julia's ci_has_source reads a stored source into the codegen cache for the native owner alone" Core.Compiler.ci_has_source function Core.Compiler.ci_has_source(interp::WasmInterpreter, code::Core.CodeInstance)::Bool
     local codegen = Core.Compiler.codegen_cache(interp)
     Core.Compiler.use_const_api(code) && return true
     haskey(codegen, code) && return true
@@ -153,9 +139,8 @@ end
 # never inlined, @noinline), an :invoke the code generator lowers; Julia may still fold it natively, by
 # concrete evaluation, where the native effects allow, as it folds a call through a consistent overlay
 # (concrete_eval_eligible's is_consistent_overlay: the native method runs).
-# an edge to a leaf is answered by the native inference of its body, Julia's cached-result path; any other is Julia's own (Julia API: Core.Compiler.typeinf_edge)
-function Core.Compiler.typeinf_edge(interp::WasmInterpreter, method::Method, @nospecialize(atype), sparams::Core.SimpleVector,
-                                    caller::Core.Compiler.AbsIntState, edgecycle::Bool, edgelimited::Bool)
+@quarantine pin"julia/Compiler/src/typeinfer.jl:897 typeinf_edge" "an edge to a leaf is answered by the native inference of its body, Julia's cached-result path; any other is Julia's own" Core.Compiler.typeinf_edge function Core.Compiler.typeinf_edge(interp::WasmInterpreter, method::Method, @nospecialize(atype), sparams::Core.SimpleVector,
+                                    caller::Core.Compiler.AbsIntState, edgecycle::Bool, edgelimited::Bool)::Core.Compiler.Future{Core.Compiler.MethodCallResult}
     any(m -> m === method, interp.leaves) ||
         return @invoke Core.Compiler.typeinf_edge(interp::Core.Compiler.AbstractInterpreter, method::Method, atype::Any, sparams::Core.SimpleVector,
                                                   caller::Core.Compiler.AbsIntState, edgecycle::Bool, edgelimited::Bool)
@@ -169,10 +154,10 @@ function Core.Compiler.typeinf_edge(interp::WasmInterpreter, method::Method, @no
 end
 
 # a leaf's call is never constant-propagated into its body (const-prop and semi-concrete evaluation would infer
-# the body over this interpreter); concrete evaluation, the native method run, comes first and stays Julia's (Julia API: Core.Compiler.maybe_get_const_prop_profitable)
-function Core.Compiler.maybe_get_const_prop_profitable(interp::WasmInterpreter, result::Core.Compiler.MethodCallResult, @nospecialize(f),
+# the body over this interpreter); concrete evaluation, the native method run, comes first and stays Julia's
+@quarantine pin"julia/Compiler/src/abstractinterpretation.jl:1036 maybe_get_const_prop_profitable" "a leaf's call is never constant-propagated into its body over this interpreter" Core.Compiler.maybe_get_const_prop_profitable function Core.Compiler.maybe_get_const_prop_profitable(interp::WasmInterpreter, result::Core.Compiler.MethodCallResult, @nospecialize(f),
                                                        arginfo::Core.Compiler.ArgInfo, si::Core.Compiler.StmtInfo,
-                                                       match::Core.MethodMatch, sv::Core.Compiler.AbsIntState)
+                                                       match::Core.MethodMatch, sv::Core.Compiler.AbsIntState)::Union{Nothing,Core.MethodInstance}
     any(m -> m === match.method, interp.leaves) && return nothing
     return @invoke Core.Compiler.maybe_get_const_prop_profitable(interp::Core.Compiler.AbstractInterpreter, result::Core.Compiler.MethodCallResult, f::Any,
                                                                  arginfo::Core.Compiler.ArgInfo, si::Core.Compiler.StmtInfo,
@@ -190,8 +175,7 @@ end
 # already compiled into a package image (WasmTarget compiles every body to wasm). A call the optimizer
 # left to a bare MethodInstance (`_resolve_invokes!`) is inferred and walked too, until none is left;
 # a call of a leaf (`leaves`, WasmInterpreter's) is resolved and never walked.
-# the closed world is inferred by Julia's trim entry over WasmTarget's interpreter; the entry builds a NativeInterpreter (Julia API: Core.Compiler.compile!)
-function infer_closed_world(queue::Vector{Any}, world::UInt; leaves::Vector{Method} = Method[])::Vector{Any}
+@quarantine pin"julia/Compiler/src/typeinfer.jl:1534 typeinf_ext_toplevel" "the closed world is inferred by Julia's trim entry over WasmTarget's interpreter; the entry builds a NativeInterpreter" Core.Compiler.compile! function infer_closed_world(queue::Vector{Any}, world::UInt; leaves::Vector{Method} = Method[])::Vector{Any}
     local inf_params = Core.Compiler.InferenceParams(; force_enable_inference = true)
     local invokelatest_queue = Core.Compiler.CompilationQueue(; interp = WasmInterpreter(Base.get_world_counter(); inf_params, leaves))
     local workqueue = Core.Compiler.CompilationQueue(; interp = WasmInterpreter(world; inf_params, leaves))
@@ -222,8 +206,7 @@ end
 # A call of a leaf (the interpreter's `leaves`, never inferred over it, typeinf_edge above) is rewritten to
 # invoke the native CodeInstance its answer came from, and never queued: the leaf has no body in the
 # closed world. A body is never mutated in Julia's cache.
-# Julia's inliner leaves a call uncached at optimization as a bare MethodInstance invoke, which CompilerCaching.jl resolves (Julia API: Core.Compiler.typeinf_ext)
-function _resolve_invokes!(codeinfos::Vector{Any}, from::Int, workqueue::Core.Compiler.CompilationQueue)::Nothing
+@quarantine pin"julia/Compiler/src/typeinfer.jl:1212 typeinf_ext" "Julia's inliner leaves a call uncached at optimization as a bare MethodInstance invoke, which CompilerCaching.jl resolves" Core.Compiler.typeinf_ext function _resolve_invokes!(codeinfos::Vector{Any}, from::Int, workqueue::Core.Compiler.CompilationQueue)::Nothing
     local interp = workqueue.interp
     # the walked entries, each a CodeInstance followed by its CodeInfo or a ccallable's svec alone
     local i = from
@@ -261,14 +244,7 @@ function _resolve_invokes!(codeinfos::Vector{Any}, from::Int, workqueue::Core.Co
     return nothing
 end
 
-# Julia's Compiler is compiled into the system image for NativeInterpreter alone; inferring a program's
-# closed world while this package's image is written keeps the code compiled for WasmInterpreter in the
-# image, as a package's precompile workload does (GPUCompiler's own)
-if Base.generating_output()
-    let f = n::Int64 -> (v = Int64[]; for i in 1:n; push!(v, i * i); end; sum(v)),
-        mi = Core.Compiler.specialize_method(Base._which(Base.signature_type(f, (Int64,))))
-        infer_closed_world(Any[mi], Base.get_world_counter(); leaves = Method[])
-    end
-end
+end # module WasmInterpreter
+end # module _WasmInterpreterHost
 
-end # module
+@quarantine pin"julia/Compiler/src/types.jl:380 NativeInterpreter" "the interpreter submodule bound as WasmInterpreterPackage, the one module src/julia/interpreter.jl and check_package_declared read its definitions through" WasmTarget._WasmInterpreterHost const WasmInterpreterPackage = _WasmInterpreterHost.WasmInterpreter

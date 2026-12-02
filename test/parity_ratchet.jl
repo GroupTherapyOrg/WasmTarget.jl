@@ -6419,10 +6419,9 @@ const LOCKS = convert(Vector{Pair{String,Lock}}, [
             # the kinds' file records what the load and the reader read (A78S2): the pin's file, the scope, WasmTarget's
             # includes and the interpreter's
             local recorded = Set(split(l, '\t')[2] for l in eachline(cache) if startswith(l, "#input\t"))
-            for f in ("dev/PARITY_MASTER.md", "dev/skeleton_scope.toml", "src/WasmTarget.jl", "src/julia/parity.jl")
+            for f in ("dev/PARITY_MASTER.md", "dev/skeleton_scope.toml", "src/WasmTarget.jl", "src/julia/parity.jl", "src/julia/wasm_interpreter.jl")
                 f in recorded || push!(v, "the kinds cache $(basename(cache)) does not record $f, an input the kinds read")
             end
-            any(startswith("lib/WasmInterpreter/"), recorded) || push!(v, "the kinds cache $(basename(cache)) records no file of lib/WasmInterpreter")
             occursin(SHIP_SRC_LINE, read(joinpath(ROOT, "dev", "ship.sh"), String)) ||
                 push!(v, "dev/ship.sh does not print the src progress line after its landing")
             foreach(x -> println("    ✗ ", x), v)

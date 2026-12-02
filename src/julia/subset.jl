@@ -857,7 +857,7 @@ is callable from any method, so the load reads every WasmTarget method's lowered
     Core.Compiler.typeinf_frame => (:rejection_only_kinds,),
     Base.code_typed_by_type => (:check_overlays_agree, :check_translators),
     Base.infer_return_type => (:check_lowered_primitives,),
-    Core.Compiler.typeinf_ext => (),
+    Core.Compiler.typeinf_ext => (:typeinf_edge, :_resolve_invokes!),
     Core.Compiler.typeinf_type => (),
     Core.Compiler.typeinf_code => (),
     Core.Compiler.typeinf_ircode => (),
@@ -870,7 +870,7 @@ is callable from any method, so the load reads every WasmTarget method's lowered
     Core.Compiler.typeinf => (),
     Core.Compiler.typeinf_edge => (),
     Core.Compiler.typeinf_local => (),
-    Core.Compiler.NativeInterpreter => (@static VERSION >= v"1.13-" ? (:_verify_trim, :check_overlays_agree, :rejection_only_kinds) : (:_verify_trim, :_entry_specialization, :check_overlays_agree, :rejection_only_kinds)),
+    Core.Compiler.NativeInterpreter => (@static VERSION >= v"1.13-" ? (:_verify_trim, :check_overlays_agree, :rejection_only_kinds, :typeinf_edge, :_resolve_invokes!) : (:_verify_trim, :_entry_specialization, :check_overlays_agree, :rejection_only_kinds, :typeinf_edge, :_resolve_invokes!)),
     Core.Compiler.compileable_specialization_for_call => (@static VERSION >= v"1.13-" ? () : (:_entry_specialization,)),
 )
 
@@ -879,7 +879,7 @@ is callable from any method, so the load reads every WasmTarget method's lowered
 @quarantine pin"julia/base/docs/Docs.jl:233 doc!" "a method is found in the record of the definition written around it, as Julia's docsystem registers a docstring's record where it was written (julia/base/docs/Docs.jl:233 doc!)" Core.Method function _definition_of(m::Method)::Union{Symbol,Nothing}
     local file = normpath(string(m.file))
     for e in REGISTRY
-        normpath(string(e.file)) == file && e.first <= m.line <= e.last && !isempty(e.names) && return first(e.names)
+        normpath(string(e.file)) == file && e.first <= m.line <= e.last && return (isempty(e.names) ? m.name : first(e.names))
     end
     return nothing
 end

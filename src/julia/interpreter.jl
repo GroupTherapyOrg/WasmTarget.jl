@@ -1,6 +1,5 @@
-# The interpreter the closed world is inferred with, WasmTarget's from its own package
-# (lib/WasmInterpreter), whose image keeps the Compiler code it specializes, built once per depot and
-# never again with WasmTarget's. Each of the package's definitions WasmTarget takes is declared here,
+# The interpreter the closed world is inferred with, WasmTarget's internal submodule
+# (src/julia/wasm_interpreter.jl). Each of the submodule's definitions WasmTarget takes is declared here,
 # one binding each, so the registry covers it as any src/julia definition; check_package_declared
 # finds the package's definitions exactly these when WasmTarget loads.
 # precedent(gpucompiler: CUDA.jl takes its interpreter, method table and cache owner from

@@ -99,8 +99,8 @@ verdicts+=("1 sweep:   $( [ $rc = 0 ] && echo green || echo RED ) — $(head -1 
 # 2. the ratchet, behind the gates
 if gates; then
   r="$s/ratchet"; git clone -q --no-hardlinks "$here" "$r" && git -C "$r" checkout -q --detach "$sha" && git -C "$r" update-ref refs/remotes/origin/wt2 "$sha~1"
-  man=$(grep -l '^\[\[deps.WasmInterpreter\]\]' "$state"/env/*.toml 2>/dev/null | xargs ls -t 2>/dev/null | head -1)
-  if [ -z "$man" ]; then verdicts+=("2 ratchet: not run — no resolved Manifest naming WasmInterpreter in $state/env"); red=1
+  man=$(grep -l '^\[\[deps.Binaryen_jll\]\]' "$state"/env/*.toml 2>/dev/null | xargs ls -t 2>/dev/null | head -1)
+  if [ -z "$man" ]; then verdicts+=("2 ratchet: not run — no resolved Manifest naming Binaryen_jll in $state/env"); red=1
   else
     cp "$man" "$r/Manifest.toml"; printf '[WasmTarget]\nprecompile_workload = false\n' > "$r/LocalPreferences.toml"; mkdir -p "$r/.wtd"
     depot="${TMPDIR:-/tmp}/driver-evidence-depot"; mkdir -p "$depot"

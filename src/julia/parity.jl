@@ -357,6 +357,9 @@ let defs = quote
             # an export directive (src/julia/exports.jl): no binding; its target names it
             length(def.args) >= 3 && def.args[3] isa String || refuse()
             return ([Symbol("export ", def.args[3])], :export)
+        elseif Meta.isexpr(def, :macrocall) && _is_macro(def, Symbol("@MethodTable"))
+            length(def.args) >= 3 && def.args[3] isa Symbol || refuse()
+            return ([def.args[3]], def.args[3])
         elseif Meta.isexpr(def, :macrocall) && def.args[1] === Symbol("@enum")
             local head = def.args[3]
             local x = Meta.isexpr(head, :(::)) ? head.args[1] : head
