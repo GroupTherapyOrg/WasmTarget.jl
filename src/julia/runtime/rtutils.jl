@@ -448,14 +448,43 @@ end
     return wasm_symbol_new(copy, hash_symbol(name))
 end
 
-# jl_symbol_n (julia/src/symbol.c:113), the Symbol a program makes of a name's bytes, Core's _Symbol
-# (julia/base/boot.jl:683): a name holding a NUL raises ArgumentError (:115-116), else _jl_symbol's.
-@quarantine pin"julia/src/symbol.c:113 jl_symbol_n" "Julia's jl_symbol_n refuses a name holding a NUL and interns the rest (_jl_symbol)" Core.Symbol function jl_symbol_n(name::String)::Symbol
-    for i in 0:ncodeunits(name)-1
-        wasm_string_codeunit(name, i) == 0x00 &&
+# jl_pchar_to_string (julia/src/array.c:307): a new String of `len` bytes (jl_alloc_string) and, where `len` is
+# positive, memcpy of the bytes at `p` into it; over WasmTarget's managed pointer (src/julia/classes.jl
+# managed_pointer) each byte read through it (pointerref, src/intrinsics.jl) and written into the String's data
+# array (wasm_string_write!), as memcpy copies them in order
+@quarantine pin"julia/src/array.c:307 jl_pchar_to_string" "Julia's jl_pchar_to_string allocates a String of len bytes and copies the bytes at the pointer into it (memcpy)" Base.unsafe_load function jl_pchar_to_string(p::Ptr{UInt8}, len::Int)::String
+    local s = Base._string_n(len)
+    for i in 0:len-1
+        wasm_string_write!(s, i, unsafe_load(p, i + 1))
+    end
+    return s
+end
+
+# jl_cstr_to_string (julia/src/array.c:315): the String of the bytes at `p` up to their NUL, strlen's count
+# (each byte read through the pointer until a 0) given to jl_pchar_to_string
+@quarantine pin"julia/src/array.c:315 jl_cstr_to_string" "Julia's jl_cstr_to_string copies the NUL-terminated bytes at the pointer, strlen's count, into a String (jl_pchar_to_string)" Base.unsafe_load function jl_cstr_to_string(p::Ptr{UInt8})::String
+    local n = 0
+    while unsafe_load(p, n + 1) != 0x00
+        n += 1
+    end
+    return jl_pchar_to_string(p, n)
+end
+
+# jl_symbol_n (julia/src/symbol.c:113), the Symbol a program makes of `len` bytes at `str`, Core's _Symbol's
+# foreign call (julia/base/boot.jl:683), which Symbol of a String (:687, the String's jl_string_ptr), of a
+# Vector{UInt8} (:692, its MemoryRef's address) and of a SubString{String} (julia/base/strings/substring.jl:195,
+# its pointer) make: memchr's search of the bytes for a NUL (:115) raises ArgumentError (:116), else
+# _jl_symbol's Symbol of them (:117). Over WasmTarget's managed pointer (src/julia/classes.jl managed_pointer)
+# each byte is read through it (pointerref, src/intrinsics.jl), as memchr reads them in order; _jl_symbol's port
+# takes the name as a String, its bytes copied by jl_pchar_to_string as mk_symbol copies them (:45). Under
+# minify a symbol constant's name is its ordinal (src/symbols.jl get_mangled_symbol_name), so the walk's read of
+# a name rejects there, located (src/intrinsics.jl, the symbol_name arm)
+@quarantine pin"julia/src/symbol.c:113 jl_symbol_n" "Julia's jl_symbol_n refuses a name holding a NUL (memchr) and interns the rest (_jl_symbol)" Base.unsafe_load function jl_symbol_n(str::Ptr{UInt8}, len::Int)::Symbol
+    for i in 1:len
+        unsafe_load(str, i) == 0x00 &&
             Runtime.Error__throw_with_current_stack_trace(ArgumentError("Symbol name may not contain \\0"))
     end
-    return _jl_symbol(name)
+    return _jl_symbol(jl_pchar_to_string(str, len))
 end
 
 """

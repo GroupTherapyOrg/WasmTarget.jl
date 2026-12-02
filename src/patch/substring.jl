@@ -77,7 +77,3 @@ end
     return out
 end
 
-# Base's Symbol of a SubString{String} (julia/base/strings/substring.jl:195): jl_symbol_n of its pointer and
-# sizeof; WasmGC has no pointer, so the port of jl_symbol_n (src/julia/runtime/rtutils.jl) takes the String of
-# its bytes, its copy as String(s) makes it
-@quarantine pin"julia/base/strings/substring.jl:195 Symbol" "julia/base/strings/substring.jl:195 Symbol of a SubString{String} is jl_symbol_n of its pointer and size; WasmGC has no pointer, so the port of jl_symbol_n reads a String of its bytes" Core.Symbol @consistent_overlay METHOD_TABLE Core.Symbol(s::SubString{String}) = jl_symbol_n(String(s))

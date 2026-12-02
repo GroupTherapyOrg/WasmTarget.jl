@@ -2,7 +2,9 @@
 # _reinterpret copies the bytes between two Refs' addresses, and the overlay stores the value's leaves into
 # a byte Memory at their field offsets and reads the result's back. Every case compiles and answers as
 # native Julia, both modules: a case that rejects or answers wrong fails, named. A value the overlay does
-# not take (a nested tuple) stays Base's method, its jl_value_ptr a located rejection.
+# not take (a nested tuple) stays Base's method: its Refs' jl_value_ptr is each Ref as a managed pointer's base
+# (src/julia/classes.jl object_pointer_base), and the memcpy between two objects, no data array, the fatal arm at run
+# time, named.
 using Test, WasmTarget
 isdefined(Main, :WTChild) || Base.include(Main, joinpath(@__DIR__, "..", "run_child.jl"))
 
@@ -53,15 +55,16 @@ const REINTERPRET_CASES = (
 end
 
 # Base's _reinterpret is the overlay for a tuple of leaves over WasmTarget's overlay table, and Base's own
-# for a nested tuple, which rejects at its Refs' jl_value_ptr, located; a Bool read from a byte, which the
-# overlay takes, rejects at WasmTarget's bitcast of a byte to a Bool, located
-@testset "reinterpret takes the overlay for leaves; a nested tuple and a Bool reject, located" begin
+# for a nested tuple, whose memcpy between its Refs (each jl_value_ptr's object as a managed pointer's base) is the
+# fatal arm at run time, named; a Bool read from a byte, which the overlay takes, rejects at WasmTarget's bitcast of
+# a byte to a Bool, located
+@testset "reinterpret takes the overlay for leaves; a nested tuple ends at run time, named, and a Bool rejects, located" begin
     local overlaid(Out, In) = Base._which(Tuple{typeof(Base._reinterpret), Type{Out}, In};
         method_table = Core.Compiler.OverlayMethodTable(Base.get_world_counter(), WasmTarget.METHOD_TABLE)).method.module
     @test overlaid(NTuple{8, UInt8}, Int64) === WasmTarget && overlaid(UInt32, NTuple{4, UInt8}) === WasmTarget
     @test overlaid(NTuple{2, NTuple{4, UInt8}}, Int64) === Base
-    local e = try; WasmTarget.compile(ReinterpretCases.nested, (Int64,)); nothing; catch x; x; end
-    @test e isa WasmTarget.RejectionError && e.rejection isa WasmTarget.Unquarantined && occursin("jl_value_ptr", sprint(showerror, e))
+    local nested = only(Main.WTChild.run_cases([Main.WTChild.RunCase("reinterpretarray/nested(3)", WasmTarget.compile(ReinterpretCases.nested, (Int64,)), (Int64(3),), 0)]))
+    @test nested.outcome === :unported && occursin("memmove between managed pointers with no base or into data arrays of different storage", nested.why)
     local eb = try; WasmTarget.compile(ReinterpretCases.bl, (Int64,)); nothing; catch x; x; end
     @test eb isa WasmTarget.RejectionError && eb.rejection isa WasmTarget.Unported && occursin("bitcast on Type{Bool}", sprint(showerror, eb))
 end

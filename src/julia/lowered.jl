@@ -1,0 +1,118 @@
+# The functions the code generator lowers at their call: one table, the one answer to whether a call is
+# lowered in place (lowered_primitive, src/julia/nir.jl), read by every recogniser of src/intrinsics.jl, by
+# the closed world's NIR (nir_intrinsified) and by its inference (the WasmInterpreter's leaves, which it
+# never infers a body of). Loaded after the ports, whose runtime functions it names.
+
+"""
+    LOWERED_PRIMITIVES
+
+Every function the code generator lowers at its call, each a `LoweredPrimitive`: the function, the
+intrinsifier's arm that lowers it (a method of `generate_static_intrinsic` taking the row, src/intrinsics.jl),
+the operation of that arm, and the declared return type its native body's answer lies in. A function that
+is no row is compiled from its body; a row's body never is, and the closed world never infers it.
+
+precedent(julia: Compiler/src/tfuncs.jl:2759 builtin_tfunction, Julia's one table of the builtins whose calls
+inference answers without a body, each by its tfunc; dart: the intrinsifier's lookup of dart:_wasm's external
+members, intrinsics.dart:401 StaticIntrinsic._lookup). Julia's differs: its builtins have no Julia body, where
+each row here has a native one, Julia's evaluation of it, so the row names the function.
+"""
+@quarantine pin"precedent(dart: pkg/dart2wasm/lib/intrinsics.dart:103 StaticIntrinsic)" "dart keeps one enum of the external members its intrinsifier lowers, and Julia one table of the builtins whose calls inference answers without a body; a function the code generator lowers at its call has a native body, so the table names it" Core.Tuple const LOWERED_PRIMITIVES::Tuple{Vararg{LoweredPrimitive}} = (
+    # a String's data (src/julia/wasm_array.jl), the string_data arm
+    LoweredPrimitive(wasm_string_length, :string_data, :length, Core.Int),
+    LoweredPrimitive(wasm_string_codeunit, :string_data, :codeunit, Core.UInt8),
+    LoweredPrimitive(wasm_string_write!, :string_data, :write, Core.Nothing),
+    LoweredPrimitive(wasm_string_alloc, :string_data, :alloc, Core.String),
+    LoweredPrimitive(wasm_string_copy!, :string_data, :copy, Core.Nothing),
+    LoweredPrimitive(wasm_string_memory, :string_data, :memory, Core.Memory{Core.UInt8}),
+    LoweredPrimitive(wasm_memory_string, :string_data, :string, Core.String),
+    LoweredPrimitive(wasm_symbol_name, :string_data, :symbol_name, Core.String),
+    # a Symbol's symbol-table fields, the symbol_data arm
+    LoweredPrimitive(wasm_symbol_new, :symbol_data, :new, Core.Symbol),
+    LoweredPrimitive(wasm_symbol_hash, :symbol_data, :hash, Core.UInt64),
+    LoweredPrimitive(wasm_symbol_child, :symbol_data, :child, Union{Core.Nothing,Core.Symbol}),
+    LoweredPrimitive(wasm_symbol_set_child!, :symbol_data, :set_child, Core.Nothing),
+    # dart:_wasm's operations on a wasm array, the wasm_array arm
+    LoweredPrimitive(wasm_array_new, :wasm_array, :new, WasmArray),
+    LoweredPrimitive(wasm_array_write!, :wasm_array, :write, Core.Nothing),
+    LoweredPrimitive(wasm_array_length, :wasm_array, :length, Core.Int),
+    LoweredPrimitive(wasm_array_read, :wasm_array, :read, Core.Int32),
+    LoweredPrimitive(wasm_array_read_unsigned, :wasm_array, :read_unsigned, Core.Int),
+    # a memory's data, the memory_data arm
+    LoweredPrimitive(wasm_memory_copy!, :memory_data, :copy, Core.Nothing),
+    LoweredPrimitive(wasm_memory_unset!, :memory_data, :unset, Core.Nothing),
+    LoweredPrimitive(wasm_memory_fill!, :memory_data, :fill, Core.Nothing),
+    LoweredPrimitive(wasm_memory_overlaps, :memory_data, :overlaps, Core.Bool),
+    LoweredPrimitive(wasm_memory_data_root, :memory_data, :root, Core.Any),
+    # a managed pointer's parts, the pointer_query arm
+    LoweredPrimitive(wasm_pointer_based, :pointer_query, :based, Core.Bool),
+    LoweredPrimitive(wasm_pointer_same_base, :pointer_query, :same_base, Core.Bool),
+    LoweredPrimitive(wasm_pointer_offset, :pointer_query, :offset, Core.UInt),
+    LoweredPrimitive(wasm_pointer_copy!, :pointer_query, :copy, Core.Nothing),
+    # dart's runtime getters of its type tables (src/runtime/common/type.jl), generateStaticGetterIntrinsic's
+    LoweredPrimitive(Runtime._no_substitution_index, :static_getter, :no_substitution_index, Core.Int32),
+    LoweredPrimitive(Runtime._type_row_displacement_offsets, :static_getter, :type_row_displacement_offsets, WasmArray{WasmI32}),
+    LoweredPrimitive(Runtime._type_row_displacement_table, :static_getter, :type_row_displacement_table, WasmArray{WasmI32}),
+    LoweredPrimitive(Runtime._type_row_displacement_subst_table, :static_getter, :type_row_displacement_subst_table, WasmArray{WasmI16}),
+    # dart's static intrinsics whose member the runtime ports, each by dart's library, class and name (StaticIntrinsic.fromProcedure)
+    LoweredPrimitive(Runtime.ClassID_get_id, :static_intrinsic, ("dart:_internal", "ClassID", "getID"), Core.Int32),
+    LoweredPrimitive(Runtime._is_record_class_id, :static_intrinsic, ("dart:core", nothing, "_isRecordClassId"), Core.Bool),
+    LoweredPrimitive(Runtime.unsafe_cast, :static_intrinsic, ("dart:_internal", nothing, "unsafeCast"), Core.Any),
+    LoweredPrimitive(Runtime.get_identity_hash_field, :static_intrinsic, ("dart:_object_helper", nothing, "getIdentityHashField"), Core.Int64),
+    LoweredPrimitive(Runtime.set_identity_hash_field, :static_intrinsic, ("dart:_object_helper", nothing, "setIdentityHashField"), Core.Nothing),
+    # the runtime's other operations the intrinsifier writes, one arm each
+    LoweredPrimitive(wasm_egal, :egal, nothing, Core.Bool),
+    LoweredPrimitive(set_owner_identity_hash_field, :owner_identity_hash_field, nothing, Core.Nothing),
+    LoweredPrimitive(Runtime._InterfaceType_class_id, :interface_type_class_id, nothing, Core.Int32),
+    LoweredPrimitive(Runtime.Record__check_record_type, :check_record_type, nothing, Core.Bool),
+    LoweredPrimitive(jl_to_typeof, :to_typeof, nothing, Core.DataType),
+    LoweredPrimitive(jl_typetagis, :typetagis, nothing, Core.Bool),
+    LoweredPrimitive(jl_is_tuple_type, :is_tuple_type, nothing, Core.Bool),
+    LoweredPrimitive(jl_is_type_type, :is_type_type, nothing, Core.Bool),
+    LoweredPrimitive(jl_nothing_subtype_var_gap, :nothing_subtype_var_gap, nothing, Core.Bool),
+    LoweredPrimitive(jl_new_unionall, :new_unionall, nothing, Core.UnionAll),
+    LoweredPrimitive(jl_datatype_same_name, :datatype_same_name, nothing, Core.Bool),
+    LoweredPrimitive(jl_type_identity_premise, :type_identity_premise, nothing, Core.Bool),
+    LoweredPrimitive(jl_types_equal_gap, :types_equal_gap, nothing, Core.Int32),
+    LoweredPrimitive(jl_datatype_hash_of, :datatype_hash_of, nothing, Core.UInt32),
+    LoweredPrimitive(jl_type_hash_gap, :type_hash_gap, nothing, Core.UInt),
+    LoweredPrimitive(image_object_id, :image_object_id, nothing, Core.UInt64),
+    LoweredPrimitive(module_binding_answers, :module_binding_answers, nothing, Core.UInt32),
+)
+
+"""
+    check_lowered_primitives(table, lower) -> Int
+
+The table's check, run when the package loads: each row's function appears once; each row's declared return
+type holds what Julia's native inference gives its body at its method's signature (the answer the
+WasmInterpreter gives its call, lib/WasmInterpreter typeinf_edge); each row's arm is a method of `lower`
+(src/intrinsics.jl's generate_static_intrinsic) taking the row; and each such method's arm is some row's, so no
+arm lowers a primitive the table lacks. Throws a `ConstructionViolation` naming every row and arm that fails.
+
+precedent(julia: Compiler/src/tfuncs.jl:2759 builtin_tfunction, every builtin's call answered by a tfunc Julia
+registers for it, a builtin with none failing Julia's build). Julia's differs: the rows are data, so the load
+checks them against Julia's inference and the intrinsifier's methods.
+"""
+@quarantine pin"precedent(julia: Compiler/src/abstractinterpretation.jl:1966 abstract_call_builtin)" "Julia registers a tfunc for each builtin it answers without a body; the table's rows are data, so the load checks each against Julia's native inference and the intrinsifier's arms" Base.infer_return_type function check_lowered_primitives(table::Tuple{Vararg{LoweredPrimitive}}, @nospecialize(lower::Function), self_type::Type, args_type::Type)::Int
+    local out = String[]
+    local arm_sig(arm::Symbol) = Tuple{self_type, Val{arm}, LoweredPrimitive, Core.MethodInstance, args_type}
+    for p in table
+        count(q -> q.method === p.method, table) == 1 || push!(out, "$(p.f) is two rows")
+        local native = Base.infer_return_type(p.f, Base.tuple_type_tail(p.method.sig))
+        native <: p.returns || push!(out, "$(p.f) declares $(p.returns), where Julia's native inference of its body gives $native")
+        hasmethod(lower, arm_sig(p.arm)) || push!(out, "$(p.f)'s arm $(p.arm) is no method of $lower taking the row")
+    end
+    for m in methods(lower)
+        local sig = Base.unwrap_unionall(m.sig)
+        length(sig.parameters) == 6 && sig.parameters[4] === LoweredPrimitive || continue
+        local v = sig.parameters[3]
+        v isa DataType && v <: Val && v.parameters[1] isa Symbol ||
+            (push!(out, "the arm $(m.sig) takes a row but names no arm"); continue)
+        any(p -> p.arm === v.parameters[1], table) || push!(out, "the arm $(v.parameters[1]) ($(m.file):$(m.line)) lowers no row of the table")
+    end
+    isempty(out) || throw(ConstructionViolation("LOWERED_PRIMITIVES", join(out, "; ")))
+    return 0
+end
+
+# the table's assertion, run when the package loads, over the intrinsifier's arms
+@quarantine pin"precedent(julia: Compiler/src/abstractinterpretation.jl:1966 abstract_call_builtin)" "the table of the functions lowered at their call is checked when the package loads, against Julia's native inference and the intrinsifier's arms" Base.Val construction_check(::Val{:LoweredPrimitives})::Int =
+    check_lowered_primitives(LOWERED_PRIMITIVES, Dart2Wasm.generate_static_intrinsic, Dart2Wasm.Intrinsifier, Vector{NirValue})

@@ -65,14 +65,17 @@ end
 # and whose record it keeps for the verifier. It is typeinf_ext_toplevel's trim entry over
 # WasmInterpreter (lib/WasmInterpreter), so the closed world is inferred over WasmTarget's overlays,
 # walked by Julia's own Compiler.compile!; the walk lives in that package, whose image holds its
-# compiled code apart from WasmTarget's.
-@quarantine unpinned "the closed world is inferred by Julia's trim entry over WasmTarget's interpreter, a package of its own" WasmTarget.infer_closed_world _trim_infer(queue::Vector{Any}, world::UInt)::Vector{Any} =
-    infer_closed_world(queue, world)
+# compiled code apart from WasmTarget's. Its leaves are the methods of the table of the functions the
+# code generator lowers at their call (LOWERED_PRIMITIVES, src/julia/lowered.jl): no body of one is
+# inferred into the closed world.
+@quarantine pin"julia/Compiler/src/typeinfer.jl:1534 typeinf_ext_toplevel" "the closed world is inferred by Julia's trim entry over WasmTarget's interpreter, a package of its own, its leaves the functions the code generator lowers at their call" WasmTarget.infer_closed_world _trim_infer(queue::Vector{Any}, world::UInt)::Vector{Any} =
+    infer_closed_world(queue, world; leaves = Core.Method[p.method for p in LOWERED_PRIMITIVES])
 
 # Julia's trim verifier over the closed world: TrimVerifier.get_verify_typeinf_trim (Julia's
-# Compiler/src/verifytrim.jl) with one change. Julia's takes as a resolved callee only a native
+# Compiler/src/verifytrim.jl) with two changes. Julia's takes as a resolved callee only a native
 # CodeInstance (owner nothing), where every one the closed world holds is WasmTarget's
-# (`WasmCacheOwner`, src/julia/interpreter.jl); each body is judged by Julia's own verify_codeinstance!, and each queued
+# (`WasmCacheOwner`, src/julia/interpreter.jl); and a call of a function the code generator lowers at its
+# call is resolved, as a foreigncall is, its body none of the closed world's; each body is judged by Julia's own verify_codeinstance!, and each queued
 # ccallable's svec by Julia's check of its declared return against inference (CCallableMissing), as
 # 1.12 and 1.13 write it. Julia's reads the world counter again (verifytrim.jl:301); this one judges
 # `this_world`, check_subset's, the world the closed world was inferred at (ClosedWorld.world).
@@ -96,6 +99,14 @@ end
             local src = codeinfos[i + 1]
             src isa Core.CodeInfo ||
                 reject!(Internal("src/julia/subset.jl: the closed world's CodeInstance at $i is followed by a $(typeof(src)), not its CodeInfo"), at)
+            # a call of a function the code generator lowers at its call (lowered_primitive) is resolved: it has
+            # no body in the closed world, its CodeInstance the native one its answer came from (the
+            # WasmInterpreter's leaf), as Julia's verifier takes a foreigncall
+            for st in src.code
+                local e = Meta.isexpr(st, :(=)) ? st.args[2] : st
+                Meta.isexpr(e, :invoke) && e.args[1] isa Core.CodeInstance && lowered_primitive(Core.Compiler.get_ci_mi(e.args[1])) !== nothing &&
+                    push!(inspected, e.args[1])
+            end
             Core.Compiler.TrimVerifier.verify_codeinstance!(interp, item, src, inspected, caches, parents, errors)
         elseif item isa Core.SimpleVector
             local rt = item[1]::Type
@@ -163,7 +174,9 @@ v is a TypeVar (Compiler/src/ssair/inlining.jl:1745), lowers to the port src/jul
 jl_type_unionall, whose UnionAlls made at run time reach jl_egal_unionall, their egal (Julia's jl_egal's unionall
 arm, builtins.c:167 egal_types), which the egal arm calls. `jl_types_equal` (Base's == of two types,
 base/operators.jl:295) lowers to the port jl_types_equal, which the types_equal arm calls where no key splits the
-operands; `jl_type_hash` (Base's hash of a type, base/hashing.jl:32) to the port jl_type_hash. A builtin is keyed
+operands; `jl_type_hash` (Base's hash of a type, base/hashing.jl:32) to the port jl_type_hash; `jl_symbol_n` (Core's
+_Symbol, base/boot.jl:683, and Base's Symbol of a SubString{String}) to the port src/julia/runtime/rtutils.jl
+jl_symbol_n, which reads its bytes through the managed pointer. A builtin is keyed
 by itself: Julia's codegen emits a call of the builtin Core.finalizer as its runtime's jl_f_finalizer
 (julia/src/builtins.c:2078), whose port is src/julia/runtime/rtutils.jl jl_gc_add_finalizer_, which the finalizer
 arm calls. A module's binding queries, `jl_is_const` and `jl_is_binding_deprecated` (julia/src/module.c:1800,
@@ -183,6 +196,7 @@ jl_f_isdefinedglobal) to its port jl_f_isdefinedglobal, each reading the module 
     # compiler-rt's own __extendhfsf2 (compiler-rt/lib/builtins/extendhfsf2.c), an arithmetic operand's extension, which
     # keeps a signalling NaN signalling
     name === :__extendhfsf2 && return (extendhfsf2,)
+    name === :jl_symbol_n && return (jl_symbol_n,)
     return ()
 end
 # the table's entries for builtins, each keyed by the builtin itself (libjulia_ports' docstring); a call naming one by
@@ -341,6 +355,9 @@ end
     local out = Any[]
     for (path, name) in (standalone ? (RUNTIME_ROOTS..., STANDALONE_ROOTS...) : RUNTIME_ROOTS)
         local f = something(_runtime_entry_function(@__MODULE__, path, name))
+        # a function the code generator lowers at its call has no body to root (lowered_primitive), as
+        # dart's entry-point pragma on an external member roots none
+        lowered_primitive(only(methods(f))) === nothing || continue
         push!(out, something(_entry_specialization(only(methods(f)).sig, world)))
     end
     return out

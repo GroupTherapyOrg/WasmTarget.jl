@@ -428,13 +428,14 @@ overlay table's beside it, `check_include_patch` and `check_patch`); every
 directory of src/ is a dependency of the package image by its listing, so a file added anywhere
 under src/ rebuilds the image and meets the check, rather than loading the image built before it.
 """
-@quarantine unpinned "Julia rebuilds a package image only for its include dependencies" Base.include_dependency function construction_check(::Val{:include_dart})::Int
+@quarantine pin"precedent(julia: base/loading.jl:2368 include_dependency)" "Julia rebuilds a package image only for its include dependencies" Base.include_dependency function construction_check(::Val{:include_dart})::Int
     for (dir, _, _) in walkdir(SRC)
         include_dependency(dir; track_content = true)
     end
     return check_include_dart(SRC, INCLUDED) + check_include_patch(SRC, PATCHED) +
            check_patch(METHOD_TABLE, joinpath(SRC, "patch")) +
-           check_overlays_agree(WasmInterpreter(Base.get_world_counter(); inf_params = Core.Compiler.InferenceParams()),
+           check_overlays_agree(WasmInterpreter(Base.get_world_counter(); inf_params = Core.Compiler.InferenceParams(),
+                                                leaves = Core.Method[p.method for p in LOWERED_PRIMITIVES]),
                                 METHOD_TABLE, _methods_of_file(joinpath(SRC, "julia", "wasm_array.jl")))
 end
 

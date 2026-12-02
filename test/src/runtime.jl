@@ -30,7 +30,9 @@ world_of(p, at) = W.build_nir(W.check_subset(p, at, "runtime", Base.get_world_co
     # a program with no throw holds every root all the same, as dart's tree shaker roots each entry point
     # in every program, and it compiles as before
     local fw = world_of(f, (Int,))
-    @test issubset(roots, names_of(fw)) && :Error__throw in names_of(fw)
+    # but a root the code generator lowers at its call, which has no body to root (src/julia/lowered.jl)
+    local leaves = Set(nameof(p.f) for p in W.LOWERED_PRIMITIVES)
+    @test issubset(setdiff(roots, leaves), names_of(fw)) && isempty(intersect(leaves, names_of(fw))) && :Error__throw in names_of(fw)
     @test W.compile(f, (Int,); optimize = false)[1:4] == UInt8[0x00, 0x61, 0x73, 0x6d]
     # the program's bodies first: the roots are queued before the entry
     local gw = world_of(g, (Int,))

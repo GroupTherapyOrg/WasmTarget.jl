@@ -159,7 +159,6 @@ julia/nir.jl nir_argument_type
 julia/nir.jl nir_body_of
 julia/nir.jl nir_carries_data
 julia/nir.jl nir_const_type
-julia/nir.jl nir_intrinsified
 julia/nir.jl nir_invoke_target
 julia/nir.jl nir_operands
 julia/nir.jl nir_tuple_type
@@ -257,7 +256,6 @@ julia/parity.jl check_parity
 julia/parity.jl check_quarantine
 julia/parity.jl check_typed_fields
 julia/parity.jl check_typed_signatures
-julia/parity.jl construction_check(::Val{:include_dart})::Int
 julia/parity.jl include_dart
 julia/parity.jl include_patch
 julia/parity.jl mirror_samples!
@@ -295,7 +293,6 @@ julia/subset.jl _SubsetToken
 julia/subset.jl _check_export_names
 julia/subset.jl _entry_specialization
 julia/subset.jl _reached_ccallables
-julia/subset.jl _trim_infer
 julia/subset.jl program_export_name
 julia/union_find.jl UnionFind
 julia/union_find.jl uf_add!

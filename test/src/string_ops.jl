@@ -95,7 +95,8 @@ ctx(n::Int64) = (b = IOBuffer(); io = IOContext(b, :compact => true); print(io, 
     w = write(io, "Q"); Int64(w) * 10^8 + Int64(b.size) * 10^6 + Int64(b.data[2]) * 1000 + Int64(b.data[b.size - 1]))
 # an IOContext over a program's own AbstractPipe whose write of a String is not its unsafe_write (it writes
 # the string twice, where Base's write into the IOContext reaches the pipe's unsafe_write and writes it once):
-# the IOContext overlay covers a buffer writer alone, so this one stays Base's pointer write, rejected, located
+# the IOContext overlay covers a buffer writer alone, so this one stays Base's pointer write, its pointer(s)
+# jl_string_ptr's managed pointer (src/intrinsics.jl), copied into the buffer by memcpy's port
 struct TwicePipe <: Base.AbstractPipe
     io::IOBuffer
 end
@@ -123,7 +124,8 @@ const STRING_OP_CASES = (
     ("cus", StringOpCases.cus, (Int64(1),)), ("cus", StringOpCases.cus, (Int64(0),)),
     ("rep", StringOpCases.rep, (Int64(3),)), ("rep", StringOpCases.rep, (Int64(2),)), ("rep", StringOpCases.rep, (Int64(1),)),
     ("rpl", StringOpCases.rpl, (Int64(2),)), ("rpl", StringOpCases.rpl, (Int64(1),)), ("rpl", StringOpCases.rpl, (Int64(0),)),
-    ("ctx", StringOpCases.ctx, (Int64(7),)), ("ctx", StringOpCases.ctx, (Int64(-12),)))
+    ("ctx", StringOpCases.ctx, (Int64(7),)), ("ctx", StringOpCases.ctx, (Int64(-12),)),
+    ("twc", StringOpCases.twc, (Int64(1),)), ("twc", StringOpCases.twc, (Int64(0),)))
 
 @testset "String's operations against native Julia" begin
     local runs = Main.WTChild.RunCase[]
@@ -140,10 +142,13 @@ const STRING_OP_CASES = (
 end
 
 # each String operation reaches dart:_wasm's array operations through src/patch/string.jl's overlays,
-# never Base's pointer forms: its closed world calls the operation on the String's data
+# never Base's pointer forms: its closed world calls the operation on the String's data, an operation the
+# code generator lowers at its call, so a body's invoke of it, never a body of its own (src/julia/lowered.jl)
 @testset "String's operations reach its data through the overlays" begin
-    local reached(f, T) = Set{Symbol}(Core.Compiler.get_ci_mi(x).def.name for x in WasmTarget.check_subset(f, T, "string_ops", Base.get_world_counter()).codeinfos
-                                      if x isa Core.CodeInstance)
+    local reached(f, T) = (local w = WasmTarget.check_subset(f, T, "string_ops", Base.get_world_counter());
+        Set{Symbol}(Iterators.flatten(((Core.Compiler.get_ci_mi(x).def.name for x in w.codeinfos if x isa Core.CodeInstance),
+            (Core.Compiler.get_ci_mi(e.args[1]).def.name for x in w.codeinfos if x isa Core.CodeInfo
+             for e in (Meta.isexpr(st, :(=)) ? st.args[2] : st for st in x.code) if Meta.isexpr(e, :invoke) && e.args[1] isa Core.CodeInstance)))))
     @test :wasm_string_codeunit in reached(StringOpCases.cu, (Int64,))
     @test :wasm_string_length in reached(StringOpCases.lens, (Bool,))
     @test [:wasm_string_alloc, :wasm_string_copy!] ⊆ reached(StringOpCases.cat3, (Bool,))
@@ -157,8 +162,12 @@ end
     @test [:wasm_symbol_name, :wasm_string_copy!] ⊆ reached(StringOpCases.syms, (Int64,))
     # endswith and _search of CodeUnits reach their overlays, WasmTarget's methods of Base's names (Base's own
     # are Base's); wasm_string_memcmp inlines into its callers, so its overlay's method is the one named
-    local overlaid(f, T) = Set{Symbol}(Core.Compiler.get_ci_mi(x).def.name for x in WasmTarget.check_subset(f, T, "string_ops", Base.get_world_counter()).codeinfos
-                                       if x isa Core.CodeInstance && Core.Compiler.get_ci_mi(x).def.module === WasmTarget)
+    # (an operation lowered at its call, src/julia/lowered.jl, named by a body's invoke of it)
+    local overlaid(f, T) = (local w = WasmTarget.check_subset(f, T, "string_ops", Base.get_world_counter());
+        Set{Symbol}(Core.Compiler.get_ci_mi(c).def.name for c in Iterators.flatten(((x for x in w.codeinfos if x isa Core.CodeInstance),
+            (e.args[1] for x in w.codeinfos if x isa Core.CodeInfo
+             for e in (Meta.isexpr(st, :(=)) ? st.args[2] : st for st in x.code) if Meta.isexpr(e, :invoke) && e.args[1] isa Core.CodeInstance)))
+            if Core.Compiler.get_ci_mi(c).def.module === WasmTarget))
     @test [:endswith, :wasm_string_codeunit] ⊆ overlaid(StringOpCases.ends, (Int64,))
     @test [:repeat, :wasm_string_write!, :wasm_string_copy!] ⊆ overlaid(StringOpCases.rep, (Int64,))
     @test [:_search, :wasm_string_place, :wasm_string_codeunit] ⊆ overlaid(StringOpCases.cus, (Int64,))
@@ -172,17 +181,11 @@ end
 end
 
 # a String written into an IOContext over a writer other than a buffer is Base's write through pointer(s),
-# rejected at its jl_string_ptr, located; never the overlay's forward to the writer's own write (natively
-# twc(1) is 303, Base's one write through the pipe's unsafe_write; the forward would answer 606)
-@testset "a String written into an IOContext over a program's own pipe rejects, located" begin
-    @test StringOpCases.twc(1) == 303
-    local e = try
-        WasmTarget.compile(StringOpCases.twc, (Int64,))
-        nothing
-    catch err
-        err isa WasmTarget.RejectionError ? err : rethrow()
-    end
-    @test e isa WasmTarget.RejectionError && e.rejection isa WasmTarget.Unquarantined && occursin("jl_string_ptr", sprint(showerror, e))
+# jl_string_ptr's managed pointer, never the overlay's forward to the writer's own write: natively twc(1) is
+# 303, Base's one write through the pipe's unsafe_write, where the forward would answer 606; its module
+# answers as native among the cases above ("twc")
+@testset "a String written into an IOContext over a program's own pipe is Base's one pointer write" begin
+    @test StringOpCases.twc(1) == 303 && StringOpCases.twc(0) == 101
 end
 
 # under minify a symbol constant keeps its name (src/symbols.jl get_mangled_symbol_name), so a Symbol's name read,

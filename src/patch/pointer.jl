@@ -6,21 +6,22 @@
 # exists only where it has no base. Each method is replaced in WasmTarget's overlay method table
 # (METHOD_TABLE, src/julia/interpreter.jl) by one that answers over the parts (src/julia/wasm_array.jl
 # wasm_pointer_based, wasm_pointer_same_base, wasm_pointer_offset) only where Julia's answer is fixed by them:
-# - two pointers of one base, by their offsets: the address of each is its base's plus its offset, as dart
-#   reads a view's byte at its offsetInBytes plus the index within one buffer (typed_data.dart:515);
-# - two of distinct data arrays, unequal: dart's two buffers are equal only when their data arrays are one
-#   object (sdk/lib/_internal/wasm/common/typed_data.dart:1243 _I8ByteBuffer.==), and Julia gives each memory
-#   its own storage, inline behind its own header or a block of its own (julia/src/genericmemory.c:30
-#   jl_alloc_genericmemory_unchecked), so no address within one is an address within another. A pointer
-#   past one's end (`pointer(a) + sizeof(a)`, an offset of the array's length times its elsize) is within
-#   none, and whether its native address equals another object's address depends on where the allocator
-#   placed the two, which Julia's semantics do not define: Base's `==` of two pointers is the equality of
-#   their integers (julia/base/pointer.jl:310 `==(x::Ptr, y::Ptr) = UInt(x) == UInt(y)`) and its `+` adds
-#   bytes to the integer (:314 `+(x::Ptr, y::Integer) = add_ptr(x, (y % UInt) % UInt)`, whose intrinsic is
-#   julia/src/runtime_intrinsics.c:1742 jl_add_ptr, `(char*)jl_unbox_long(ptr) + jl_unbox_ulong(offset)`),
-#   each answering whatever addresses the allocator gave. So the differential oracle cannot decide that pair
-#   either (a native run answers by its heap's layout), and false across data owners is the one
-#   well-defined answer: Julia's own for every pair within the two, and dart's buffer identity's;
+# - two pointers of one base, the root holding their data (its owner, or for a wrap the memory whose data it
+#   shares), by their offsets: the address of each is its data's plus its offset, as dart reads a view's byte at
+#   its offsetInBytes plus the index within one buffer (typed_data.dart:515);
+# - two of distinct bases, unequal: dart's two buffers are equal only when their data arrays are one object
+#   (sdk/lib/_internal/wasm/common/typed_data.dart:1243 _I8ByteBuffer.==), one base holds one data range, and
+#   Julia gives each memory its own storage, inline behind its own header or a block of its own
+#   (julia/src/genericmemory.c:30 jl_alloc_genericmemory_unchecked), so no address within one is an address
+#   within another. A pointer past one's end (`pointer(a) + sizeof(a)`, an offset of the array's length times
+#   its elsize) is within none, and whether its native address equals another object's address depends on where
+#   the allocator placed the two, which Julia's semantics do not define: Base's `==` of two pointers is the
+#   equality of their integers (julia/base/pointer.jl:310 `==(x::Ptr, y::Ptr) = UInt(x) == UInt(y)`) and its `+`
+#   adds bytes to the integer (:314 `+(x::Ptr, y::Integer) = add_ptr(x, (y % UInt) % UInt)`, whose intrinsic is
+#   julia/src/runtime_intrinsics.c:1742 jl_add_ptr, `(char*)jl_unbox_long(ptr) + jl_unbox_ulong(offset)`), each
+#   answering whatever addresses the allocator gave. So the differential oracle cannot decide that pair either (a
+#   native run answers by its heap's layout), and false across bases is the one well-defined answer: Julia's own
+#   for every pair within the two, and dart's buffer identity's;
 # - C_NULL, address 0 (julia/base/pointer.jl:18 C_NULL), against a pointer into a data array: unequal and
 #   below it, as Julia's allocator throws rather than return a null block (jl_gc_managed_malloc,
 #   julia/src/gc-stock.c:3827), so no object's address is 0; and no unsigned address is below 0, Base's own
@@ -36,7 +37,7 @@
 
 @quarantine pin"julia/base/boot.jl:968 UInt" "Base compares two pointers' integer addresses, UInt of each (julia/base/pointer.jl:310); a managed pointer into a data array has none, so two of one base compare their offsets, as dart's view reads at its offsetInBytes within one buffer, two of distinct data arrays are unequal, as dart's two buffers are equal only when their data arrays are identical and Julia gives each memory its own storage, the one well-defined answer (a pointer past one array's end equals another object's address natively only by the allocator's layout, which Julia's semantics, julia/base/pointer.jl:310 and :314's integer == and +, do not define, so the differential oracle cannot decide it either), and one into a data array is unequal to C_NULL, as no object's address is 0; any other pair reads the integer addresses, a located gap at run time where one has a base" Base.:(==) @consistent_overlay METHOD_TABLE function Base.:(==)(x::Ptr, y::Ptr)
     wasm_pointer_same_base(x, y) && return wasm_pointer_offset(x) == wasm_pointer_offset(y)
-    # distinct bases: two data arrays, or one and an integer address
+    # distinct bases: two owners of data, or one and an integer address
     wasm_pointer_based(x) && wasm_pointer_based(y) && return false
     (wasm_pointer_based(x) ? wasm_pointer_offset(y) : wasm_pointer_offset(x)) == 0 && return false
     return UInt(x) == UInt(y)
@@ -53,3 +54,21 @@ end
     wasm_pointer_same_base(x, y) && return wasm_pointer_offset(x) - wasm_pointer_offset(y)
     return UInt(x) - UInt(y)
 end
+
+# C's memcpy and memmove by overlay: Base calls the C library's through a ccall (julia/base/cmem.jl:12 memcpy, :26
+# memmove), which no host supplies, and over managed pointers the bytes are the data arrays their bases own: each is
+# replaced by the copy between those arrays (src/julia/wasm_array.jl wasm_pointer_copy!), returning `dst` as C's
+# do. The overlays are consistent: natively the copy is C's memmove, which memcpy's answer is wherever memcpy's is
+# defined (the ranges apart).
+@quarantine pin"julia/base/cmem.jl:12 memcpy" "Base's memcpy is the C library's through a ccall no host supplies; over managed pointers it copies the data arrays their bases own" Base.memcpy @consistent_overlay METHOD_TABLE function Base.memcpy(dst::Ptr, src::Ptr, n::Integer)
+    Base.@_terminates_globally_meta
+    wasm_pointer_copy!(Ptr{Cvoid}(dst), Ptr{Cvoid}(src), n % Csize_t)
+    return Ptr{Cvoid}(dst)
+end
+
+@quarantine pin"julia/base/cmem.jl:26 memmove" "Base's memmove is the C library's through a ccall no host supplies; over managed pointers it copies the data arrays their bases own" Base.memmove @consistent_overlay METHOD_TABLE function Base.memmove(dst::Ptr, src::Ptr, n::Integer)
+    Base.@_terminates_globally_meta
+    wasm_pointer_copy!(Ptr{Cvoid}(dst), Ptr{Cvoid}(src), n % Csize_t)
+    return Ptr{Cvoid}(dst)
+end
+

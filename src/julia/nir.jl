@@ -627,24 +627,64 @@ end
 @quarantine unpinned "Julia's indexing reads a NirWorld's bodies by position" Base.getindex Base.getindex(w::NirWorld, i::Int)::NirBody = w.bodies[i]
 
 """
+    LoweredPrimitive(f, arm, op, returns)
+
+One row of the table of the functions the code generator lowers at their call (`LOWERED_PRIMITIVES`,
+src/julia/lowered.jl): `f`, a function of one method (`method`); `arm`, the intrinsifier's arm that lowers
+its call (src/intrinsics.jl `PRIMITIVE_ARMS`); `op`, the operation that arm lowers it to (nothing for an
+arm of one operation, or dart's `(library, class, name)` of the static intrinsic it is the runtime's port
+of); `returns`, its declared return type, which holds what Julia's native inference gives its body.
+
+Each is dart's `external` member: its call the intrinsifier meets, no body of its own. Julia's native body
+of one is Julia's evaluation of it, never the program's, so the closed world never infers it: the
+WasmInterpreter treats its call as Julia treats a builtin's or a foreigncall's, an opaque call answered by
+Julia's native inference (lib/WasmInterpreter typeinf_edge), never walked (a leaf of the closed world).
+
+precedent(dart: pkg/dart2wasm/lib/intrinsics.dart:103 StaticIntrinsic, the enum naming each external member
+the intrinsifier lowers, whose body TFA never analyses; julia: Compiler/src/abstractinterpretation.jl:1966
+abstract_call_builtin, a builtin's call answered by its tfunc with no callee inferred, and :3508
+abstract_eval_foreigncall, a foreigncall's by its declared type). Julia's differs: every function has a body,
+so the table names each one the code generator lowers.
+"""
+@quarantine pin"precedent(dart: pkg/dart2wasm/lib/intrinsics.dart:103 StaticIntrinsic)" "dart names each external member its intrinsifier lowers by a value of its StaticIntrinsic enum, the member's library, class and name; Julia answers a builtin's call by its tfunc and a foreigncall's by its declared type, never inferring a callee, where a function the code generator lowers at its call has a native body Julia would infer, so a row names the function, its arm and its declared return" Core.Method struct LoweredPrimitive
+    f::Function
+    method::Core.Method
+    arm::Symbol
+    op::Union{Symbol,Nothing,Tuple{String,Union{String,Nothing},String}}
+    returns::Type
+    LoweredPrimitive(f::Function, arm::Symbol, op::Union{Symbol,Nothing,Tuple{String,Union{String,Nothing},String}}, returns::Type) =
+        new(f, only(methods(f)), arm, op, returns)
+end
+
+"""
+    lowered_primitive(m) -> Union{LoweredPrimitive,Nothing}
+
+The row of `LOWERED_PRIMITIVES` (src/julia/lowered.jl) whose function's one method is `m` (a Method, or a
+MethodInstance's), or nothing: the one answer to whether the code generator lowers a call at its site.
+"""
+@quarantine pin"precedent(julia: Compiler/src/abstractinterpretation.jl:1966 abstract_call_builtin)" "Julia decides by the callee whether a call is a builtin's, answered without a body; the table decides whether a method is one the code generator lowers" Core.Method function lowered_primitive(m::Core.Method)::Union{LoweredPrimitive,Nothing}
+    for p in LOWERED_PRIMITIVES
+        p.method === m && return p
+    end
+    return nothing
+end
+@quarantine pin"precedent(julia: Compiler/src/abstractinterpretation.jl:1966 abstract_call_builtin)" "Julia decides by the callee whether a call is a builtin's; a MethodInstance's is its method's" Core.MethodInstance lowered_primitive(mi::Core.MethodInstance)::Union{LoweredPrimitive,Nothing} =
+    mi.def isa Core.Method ? lowered_primitive(mi.def) : nothing
+
+"""
     nir_intrinsified(mi) -> Bool
 
-Whether `mi` is a member the code generator's intrinsifier lowers at its call (src/intrinsics.jl,
-read from the intrinsifier's own decision, generateStaticIntrinsic's): dart's `external` member,
-whose call the intrinsifier meets and which has no body of its own. Julia's native body of one (a
-String's data operations read and write its bytes through pointers, a wasm array's operations raise,
-src/julia/wasm_array.jl) is
-Julia's evaluation of it, not the program's, so the closed world's NIR never collects it; a call the
-intrinsifier then declines finds no body and rejects, located (nir_body_of).
+Whether `mi` is a member the code generator's intrinsifier lowers at its call: a row of the table of them
+(`lowered_primitive`), dart's `external` member, whose call the intrinsifier meets and which has no body
+of its own. The closed world never infers its body (a leaf, lib/WasmInterpreter), so its NIR never
+collects one; a call the intrinsifier then declines finds no body and rejects, located (nir_body_of).
 
 precedent(dart: an external member, which TFA records at its call and compiles no body for; LLVM: an
 intrinsic declaration, a call with no definition). Julia's differs: every callee Julia infers has a
-body, so the one the intrinsifier lowers is left out here.
+body, so the table names the ones the intrinsifier lowers.
 """
-@quarantine unpinned "an intrinsified member has no body of its own, as dart's external member: its call is recorded, its body never collected" Core.MethodInstance nir_intrinsified(mi::Core.MethodInstance)::Bool =
-    Dart2Wasm.generate_static_intrinsic(Val(:string_data_op), mi) !== nothing ||
-    Dart2Wasm.generate_static_intrinsic(Val(:wasm_array_op), mi) !== nothing ||
-    Dart2Wasm.generate_static_intrinsic(Val(:memory_data_op), mi) !== nothing
+@quarantine pin"precedent(julia: Compiler/src/abstractinterpretation.jl:1966 abstract_call_builtin)" "an intrinsified member has no body of its own, as dart's external member: its call is recorded, its body never collected" Core.MethodInstance nir_intrinsified(mi::Core.MethodInstance)::Bool =
+    lowered_primitive(mi) !== nothing
 
 """
     build_nir(world::ClosedWorld, at::String) -> NirWorld
@@ -1251,6 +1291,41 @@ value holds.
 end
 
 """
+    jl_get_atomic_order(order, loading, storing) -> Symbol
+
+Julia's memory order of the Symbol `order` for an access that loads, stores or both (julia/src/builtins.c:967
+jl_get_atomic_order): `:notatomic`, `:unordered` (a load or a store, not both), `:monotonic`, `:acquire` (loading),
+`:release` (storing), `:acq_rel` (loading and storing), `:seq_cst`, or `:invalid`, which Julia's builtins and codegen
+raise as ConcurrencyViolationError("invalid atomic ordering") (jl_get_atomic_order_checked, emit_atomic_error).
+"""
+@quarantine pin"julia/src/builtins.c:967 jl_get_atomic_order" "Julia's memory order of an access, read from its order Symbol by the runtime's one table; WasmTarget reads it at compile time from the literal" Core.Symbol function jl_get_atomic_order(order::Symbol, loading::Bool, storing::Bool)::Symbol
+    order === :not_atomic && return :notatomic
+    order === :unordered && (loading ⊻ storing) && return :unordered
+    order === :monotonic && (loading || storing) && return :monotonic
+    order === :acquire && loading && return :acquire
+    order === :release && storing && return :release
+    order === :acquire_release && loading && storing && return :acq_rel
+    order === :sequentially_consistent && return :seq_cst
+    return :invalid
+end
+
+"""
+    atomic_access_plain(mo) -> Bool
+
+Whether an access of the valid memory order `mo` (jl_get_atomic_order's, never `:invalid`) is the plain access in a
+WasmTarget module: always. A WasmGC module runs on one thread, so no other thread observes an access between its
+parts or reorders around it, and LLVM's WebAssembly backend lowers every atomic load and store to the plain one where
+the target has no threads (llvm/lib/Target/WebAssembly/WebAssemblyTargetMachine.cpp:353
+CoalesceFeaturesAndStripAtomics::stripAtomics, LowerAtomicPass over each function). The one place an atomic order's
+access is decided: a pointer's load and store (src/intrinsics.jl's pointer arm) and a global's read
+(nir_getglobal_ref) ask it; an operation whose meaning a thread's absence changes (none of those) would not.
+"""
+@quarantine pin"llvm/lib/Target/WebAssembly/WebAssemblyTargetMachine.cpp:353 CoalesceFeaturesAndStripAtomics::stripAtomics" "a single-threaded WasmGC module's atomic load or store is the plain access, as LLVM's WebAssembly backend strips atomics with no threads; Julia's memory orders are the threads' contract" Core.Symbol function atomic_access_plain(mo::Symbol)::Bool
+    mo === :invalid && throw(ArgumentError("atomic_access_plain: an invalid order is jl_get_atomic_order's error, never an access"))
+    return mo in (:notatomic, :unordered, :monotonic, :acquire, :release, :acq_rel, :seq_cst)
+end
+
+"""
     nir_getglobal_ref(node) -> Union{GlobalRef,Nothing}
 
 The binding a `getglobal(mod, name[, order])` call reads, or nothing. Julia's codegen emits the call as
@@ -1276,7 +1351,12 @@ redefined, so the run-time read and the value at that world are the same.
     mod !== nothing && something(mod) isa Module && name !== nothing && something(name) isa Symbol || return nothing
     if length(node.args) == 4
         local order = constant(node.args[4])
-        order !== nothing && something(order) in (:unordered, :monotonic, :acquire, :sequentially_consistent) || return nothing
+        # an atomic order a load may take is the plain read (atomic_access_plain); :not_atomic and an invalid one
+        # are the builtin's call, which raises
+        order !== nothing && something(order) isa Symbol || return nothing
+        local mo = jl_get_atomic_order(something(order), true, false)
+        (mo === :notatomic || mo === :invalid) && return nothing
+        atomic_access_plain(mo) || return nothing
     end
     return GlobalRef(something(mod), something(name))
 end

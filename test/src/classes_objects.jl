@@ -98,6 +98,7 @@ end
 module MemoryCases
 alloc(n::Int) = Vector{Int}(undef, n)
 names(n::Int) = Vector{String}(undef, n)
+refptr(n::Int) = getfield(getfield(Vector{Int}(undef, n), :ref), :ptr_or_offset)
 end
 
 @testset "a Memory is its elements in one wasm array and Julia's length; a MemoryRef its index and memory" begin
@@ -105,17 +106,20 @@ end
     # Julia's layout: length and ptr, the elements inline after them; ptr_or_offset and mem
     @test fieldnames(M) == (:length, :ptr) && fieldnames(R) == (:ptr_or_offset, :mem)
     # the elements one array of their storage class (an Int64 unboxed, a String a nullable reference),
-    # Julia's own length beside it, ptr left out; the reference's offset an index, then its memory
-    @test W.class_instance_fields(M, "classes") == [W.ClassField(M, 0, "data", W.WasmArray{W.WasmI64}, false), W.ClassField(M, 1, "length", Int, false)]
+    # its data's identity where a wrap of a pointer holds another's (`data#root`) and Julia's own length beside
+    # it, ptr left out; a byte memory also its data owner (julia.h:1326); the reference's offset an index, then its memory
+    @test W.class_instance_fields(M, "classes") == [W.ClassField(M, 0, "data", W.WasmArray{W.WasmI64}, false),
+                                                    W.ClassField(M, 0, "data#root", Union{Nothing,W.WasmEqRef}, false), W.ClassField(M, 1, "length", Int, false)]
     @test W.class_instance_fields(Memory{String}, "classes")[1].type === W.WasmArray{Union{String,Nothing}}
     @test W.class_instance_fields(Memory{Float64}, "classes")[1].type === W.WasmArray{W.WasmF64}
     @test W.class_instance_fields(Memory{Bool}, "classes")[1].type === W.WasmArray{W.WasmI8}
     # elements that may hold nothing keep a set flag each (dart's late lowering, useIsSetField), one i8
     # array beside the data; a reference excluding nothing, or an inline bits union, none
-    @test [f.name for f in W.class_instance_fields(Memory{Any}, "classes")] == ["data", "data#isSet", "length"]
+    @test [f.name for f in W.class_instance_fields(Memory{Any}, "classes")] == ["data", "data#isSet", "data#root", "length"]
+    @test [f.name for f in W.class_instance_fields(Memory{UInt8}, "classes")] == ["data", "data#owner", "data#root", "length"]
     @test W.class_instance_fields(Memory{Union{Nothing,String}}, "classes")[2] == W.ClassField(Memory{Union{Nothing,String}}, 0, "data#isSet", W.WasmArray{W.WasmI8}, false)
-    @test [f.name for f in W.class_instance_fields(Memory{String}, "classes")] == ["data", "length"]
-    @test [f.name for f in W.class_instance_fields(Memory{Union{Nothing,Int}}, "classes")] == ["data", "length"]
+    @test [f.name for f in W.class_instance_fields(Memory{String}, "classes")] == ["data", "data#root", "length"]
+    @test [f.name for f in W.class_instance_fields(Memory{Union{Nothing,Int}}, "classes")] == ["data", "data#root", "length"]
     @test W.class_instance_fields(R, "classes") == [W.ClassField(R, 1, "ptr_or_offset", Int, false), W.ClassField(R, 2, "mem", M, false)]
     # a direct read of ptr_or_offset builds Julia's element address as a managed pointer (src/intrinsics.jl
     # memoryref_address); through a getter selector, which reads the held index, it rejects for every memory,
@@ -138,10 +142,12 @@ end
     # a memory of 128-bit primitives holds each element's struct of two halves by reference (de233c7a,
     # LegalizeIntegerTypes.cpp ExpandIntOp_STORE), as a memory of pointers holds each pointer's struct
     @test W.class_instance_fields(Memory{Int128}, "classes")[1].type === W.WasmArray{Union{Int128,Nothing}}
-    # a Vector's own fields, its MemoryRef and its size, bring the memory and the reference, and the reference's
-    # ptr_or_offset field type, Ptr{Nothing}, the managed pointer class a read of it builds
+    # a Vector's own fields, its MemoryRef and its size, bring the memory and the reference; the reference's
+    # ptr_or_offset field type, Ptr{Nothing}, is the managed pointer class a read of it builds, and only a read
+    # brings it (no native body of an operation the code generator lowers at its call, src/julia/lowered.jl)
     local cs = _classes(MemoryCases.alloc, (Int,))
-    @test Vector{Int} in cs && R in cs && M in cs && Ptr{Nothing} in cs
+    @test Vector{Int} in cs && R in cs && M in cs && !(Ptr{Nothing} in cs)
+    @test Ptr{Nothing} in _classes(MemoryCases.refptr, (Int,))
     @test String in _classes(MemoryCases.names, (Int,))
     # class_info.dart's collector lays each out: the memory's struct, the header, then data and length
     local D = W.Dart2Wasm

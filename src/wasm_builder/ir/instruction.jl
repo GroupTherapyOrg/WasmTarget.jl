@@ -2891,6 +2891,16 @@ end
 
 @parity "wasm_builder/lib/src/ir/instruction.dart:2873 RefTest.name" WasmBuilder.name(::RefTest)::String = "ref.test"
 
+# A departure from dart (D10): dart's RefTest (instruction.dart:2854) overrides no usedValueTypes, so a type it tests
+# is defined in the module only where another instruction, a local or a field also names it, and a ref.test of a type
+# nothing else uses leaves its heap type index unresolved, which the wasm spec refuses (every type index resolves) and
+# the serializer here refuses at DefType.index. dart never emits such a test; Julia's ports do: a switch over the
+# classes holding a field tests each class before it reads, and a class whose fields are all immutable and whose
+# matched field is never written (TypeVar under a store through a Ptr{Any}, src/intrinsics.jl pointer_dispatch) is
+# named by its test alone. So RefTest reports its target as RefCast does (:2887), dart's Instruction.usedValueTypes
+# (:15) overridden for it
+@parity "wasm_builder/lib/src/ir/instruction.dart:15 Instruction.usedValueTypes" WasmBuilder.used_value_types(i::RefTest)::Vector{ValueType} = ValueType[i.target_type]
+
 @parity "wasm_builder/lib/src/ir/instruction.dart:2887 RefCast.usedValueTypes" WasmBuilder.used_value_types(i::RefCast)::Vector{ValueType} = ValueType[i.target_type]
 
 # dart's constructor is the struct's one inner constructor, which its definition makes;

@@ -10,12 +10,15 @@ module PortCases
 mk(n::Int64) = (local v = TypeVar(:T, n > 0 ? Integer : Real); UnionAll(v, Vector{v}))
 with_unionall(n::Int64)::Int64 = Int64(mk(n) === mk(n))
 without(n::Int64)::Int64 = n + 1
+# Core's _Symbol makes a foreign call of jl_symbol_n of a byte Vector's address and length (julia/base/boot.jl:683)
+with_symbol(n::Int64)::Int64 = Int64(Symbol(UInt8[0x61, UInt8(n)]) === :ab)
 end
 
 @testset "one table from a foreign call to its runtime ports, carried by the closed world" begin
     @test WasmTarget.libjulia_ports(:jl_type_unionall) === (WasmTarget.jl_type_unionall, WasmTarget.jl_egal_unionall)
     @test WasmTarget.libjulia_ports(:jl_types_equal) === (WasmTarget.jl_types_equal,)
     @test WasmTarget.libjulia_ports(:jl_type_hash) === (WasmTarget.jl_type_hash,)
+    @test WasmTarget.libjulia_ports(:jl_symbol_n) === (WasmTarget.jl_symbol_n,)
     @test WasmTarget.libjulia_ports(Core.finalizer) === (WasmTarget.jl_gc_add_finalizer_,)
     @test WasmTarget.libjulia_ports(Core.tuple) === ()
     @test WasmTarget.libjulia_ports(:julia__gnu_h2f_ieee) === (WasmTarget.julia_half_to_float,)
@@ -29,6 +32,7 @@ end
     @test all(f -> any(x -> x isa Core.CodeInstance && x.def.def in methods(f), cw.codeinfos), cw.ports)
     @test WasmTarget.build_nir(cw, "runtime_ports").ports === cw.ports
     @test isempty(WasmTarget.check_subset(PortCases.without, (Int64,), "runtime_ports", w).ports)
+    @test WasmTarget.check_subset(PortCases.with_symbol, (Int64,), "runtime_ports", w).ports == Function[WasmTarget.jl_symbol_n]
 end
 
 # the standalone build's own roots (STANDALONE_ROOTS: the fatal arm's printer, the standalone patch's printToConsole)

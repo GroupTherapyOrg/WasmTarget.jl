@@ -86,16 +86,19 @@ end
 end
 
 # Base's dataids of a Memory (julia/base/abstractarray.jl:1591) is its data's address, `(UInt(A.ptr),)`, one per
-# data: its own, or the String's whose bytes it wraps (julia/src/genericmemory.c:113). WasmGC has no address, so
-# the data's id is its owner's (codegen's data-owner reader, as array_new_memory above reads it): a serial of the
+# data: its own, the String's whose bytes it wraps (julia/src/genericmemory.c:113), or the memory's whose data a
+# wrap of its pointer shares (unsafe_wrap, src/intrinsics.jl ptr_to_genericmemory, its owner the pointer's base).
+# WasmGC has no address, so the data's id is the identity of the root holding it (src/julia/wasm_array.jl
+# wasm_memory_data_root: a wrap's recorded root, else codegen's data-owner reader's answer, as array_new_memory
+# above reads it): a serial of the
 # one identity counter (src/runtime/common/object_patch.jl Object__object_hash_code), written into the owner's
 # identity hash field by the data owner's arm (set_owner_identity_hash_field, src/julia/runtime/hashing.jl
 # jl_genericmemory_owner_arm), which admits a String, whose field holds its data's id and nothing else. Two
 # Memories answer one id exactly when their data is one, as natively; an image constant's is its image id. A plain
 # overlay, as muladd's (src/patch/floatfuncs.jl): natively the answer is an address, never the module's serial.
 # formal(dev/formal/ObjectIdentity.tla): DataIdsExact; formal(dev/formal/ObjectIdentityStrings.tla): StringSlotDataOnly
-@quarantine pin"julia/base/abstractarray.jl:1591 dataids" "Base's dataids of a Memory is its data's address, A.ptr; WasmGC has none, so the data's id is its owner's, read by codegen's data-owner reader (julia/src/cgutils.cpp:3371 emit_genericmemoryowner), a serial of the one identity counter; natively the answer is the address, never the module's" Base.dataids @overlay METHOD_TABLE function Base.dataids(A::Memory)
-    local owner = A isa Memory{UInt8} ? (@ccall jl_genericmemory_owner(A::Any,)::Any)::Union{String,Memory{UInt8}} : A
+@quarantine pin"julia/base/abstractarray.jl:1591 dataids" "Base's dataids of a Memory is its data's address, A.ptr; WasmGC has none, so the data's id is its root's, read by codegen's data-owner reader (julia/src/cgutils.cpp:3371 emit_genericmemoryowner) where no wrap recorded another, a serial of the one identity counter; natively the answer is the address, never the module's" Base.dataids @overlay METHOD_TABLE function Base.dataids(A::Memory)
+    local owner = wasm_memory_data_root(A)::Union{String,Memory}
     return (UInt(Runtime.Object__object_hash_code(owner, set_owner_identity_hash_field)),)
 end
 

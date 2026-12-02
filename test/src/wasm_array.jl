@@ -250,9 +250,12 @@ end
     end
     @test !W.wasm_memory_overlaps(b32, 1, Memory{Int64}(undef, 4), 1, 4)
     # a copy between memories of one element type takes Base's own method, its memoryrefs and the
-    # MemoryRef copy (wasm_memory_copy!, array.copy); one between different element types the fallback's walk
-    local reached(f, T) = Set{Symbol}(Core.Compiler.get_ci_mi(x).def.name for x in W.check_subset(f, T, "wasm_array", Base.get_world_counter()).codeinfos
-                                      if x isa Core.CodeInstance)
+    # MemoryRef copy (wasm_memory_copy!, array.copy); one between different element types the fallback's walk.
+    # Each operation is lowered at its call (src/julia/lowered.jl), so the closed world holds a body's invoke of it
+    local reached(f, T) = (local w = W.check_subset(f, T, "wasm_array", Base.get_world_counter());
+        Set{Symbol}(Iterators.flatten(((Core.Compiler.get_ci_mi(x).def.name for x in w.codeinfos if x isa Core.CodeInstance),
+            (Core.Compiler.get_ci_mi(e.args[1]).def.name for x in w.codeinfos if x isa Core.CodeInfo
+             for e in (Meta.isexpr(st, :(=)) ? st.args[2] : st for st in x.code) if Meta.isexpr(e, :invoke) && e.args[1] isa Core.CodeInstance)))))
     local same = reached(same_type_copy, (Int64,))
     @test :wasm_memory_copy! in same && !(:wasm_memory_overlaps in same)
     local mixed = reached(mixed_type_copy, (Int64,))

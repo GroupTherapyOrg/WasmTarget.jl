@@ -354,7 +354,7 @@ no Julia operation reads it.
 dart:_wasm's `eqref` (sdk/lib/_wasm/wasm_types.dart:118, `class WasmEqRef extends WasmAnyRef`): a
 reference wasm compares by identity (`ref.eq`), the abstract supertype of every struct and array. A
 field's type names it where the field holds a reference of no one class: a managed pointer's base, the
-data array it points into (src/julia/classes.jl _pointer_instance_fields), nullable as
+owner of the data it points into, a Memory or a String (src/julia/classes.jl _pointer_instance_fields), nullable as
 `Union{Nothing,WasmEqRef}` where it may hold none. Julia's runtime has no such reference; no Julia
 operation reads it.
 """
@@ -605,8 +605,21 @@ inlined, so the code generator meets the call and lowers it (src/intrinsics.jl);
     end
 end
 
+"""
+    wasm_memory_data_root(m) -> Union{String,Memory}
+
+The object holding the data range of the memory `m`, whose identity is the data's (Julia's is its address,
+julia/base/abstractarray.jl:1591 dataids, `UInt(A.ptr)`): the root a wrap of a pointer recorded (`data#root`,
+src/julia/classes.jl _memory_instance_fields), else the memory's data owner, codegen's data-owner reader's answer
+(julia/src/cgutils.cpp:3371 emit_genericmemoryowner), the String whose bytes a byte memory wraps or the memory
+itself. Lowered by the code generator (src/intrinsics.jl's memory_data arm, data_root), so it stays a call
+(`@noinline`); natively the data-owner reader's own answer.
+"""
+@quarantine pin"julia/src/cgutils.cpp:3371 emit_genericmemoryowner" "Julia identifies a memory's data by its address; WasmGC has none, so the data's identity is the object holding its range, the data owner or, for a wrap of a pointer, the root it recorded" Core.Memory @noinline wasm_memory_data_root(m::Memory)::Any =
+    ccall(:jl_genericmemory_owner, Any, (Any,), m)
+
 # ---- a managed pointer's parts (src/julia/classes.jl managed_pointer) ------------------------------------
-# A Ptr is its class's struct of a base, the data array it points into or none, and a byte offset. Base's
+# A Ptr is its class's struct of a base, the owner of the data it points into or none, and a byte offset. Base's
 # comparisons of two pointers (julia/base/pointer.jl:310-312) read their integer addresses; these read the
 # parts the address stands for, each lowered by the code generator to its instruction (src/intrinsics.jl's
 # pointer_query arm), so each stays a call (`@noinline`), and natively each answers over Julia's one address
@@ -615,8 +628,9 @@ end
 """
     wasm_pointer_based(p) -> Bool
 
-Whether the pointer `p` points into a data array (its base is one), not an integer address. Julia's late
-GC lowering asks the same of a pointer at compile time: FindBaseValue walks a derived pointer back to the
+Whether the pointer `p` points into an object's data (its base is the object holding it), not an integer
+address. Julia's late GC lowering asks the same of a pointer at compile time: FindBaseValue walks a derived
+pointer back to the
 object it came from, and gives one not derived from a tracked object the null base
 (julia/src/llvm-late-gc-lowering.cpp:108 FindBaseValue, :155-158). Natively never: Julia's pointers are
 addresses; the answer is hidden from inference (Julia's compilerbarrier builtin,
@@ -627,8 +641,8 @@ julia/src/builtins.c:2065 jl_f_compilerbarrier), so Julia folds no call of it.
 """
     wasm_pointer_same_base(x, y) -> Bool
 
-Whether the pointers `x` and `y` share their base: one data array (`ref.eq`), or both none. dart compares
-two byte buffers so: equal only when their data arrays are one object, `identical(_data, other._data)`
+Whether the pointers `x` and `y` share their base: one object holding their data (`ref.eq`), whose one data
+range is one data array, or both none. dart compares two byte buffers so: equal only when their data arrays are one object, `identical(_data, other._data)`
 (sdk/lib/_internal/wasm/common/typed_data.dart:1243 _I8ByteBuffer.==). Julia's differs: its pointers are
 integers of one address space, so natively always; two base-less pointers, of which dart has none, share
 their none.
@@ -645,3 +659,22 @@ as dart's byte view holds the index of its first byte in its buffer's data array
 (julia/base/boot.jl:968 UInt), its offset in the one address space.
 """
 @quarantine pin"precedent(dart: sdk/lib/_internal/wasm/common/typed_data.dart:93 ByteDataBase.offsetInBytes)" "a pointer's byte offset from its base's first element, as dart's byte view holds its offsetInBytes into its buffer's data array; Julia differs: natively a Ptr's address is its offset in the one address space, UInt of it" Core.Ptr @noinline wasm_pointer_offset(p::Ptr)::UInt = UInt(p)
+
+"""
+    wasm_pointer_copy!(dst, src, n) -> Nothing
+
+Copies `n` bytes from the pointer `src` to the pointer `dst`, the ranges possibly overlapping: C's memmove
+(Base.memmove, base/cmem.jl:26), and memcpy, whose overlapping ranges C leaves undefined, the same. Over two managed
+pointers (src/julia/classes.jl managed_pointer) one `array.copy` of the data arrays their bases own where both are arrays
+of one storage and the offsets and the count fall on its elements, as dart copies a typed list's elements from
+another's buffer (sdk/lib/_internal/wasm/common/typed_data.dart:2459 WasmI8ArrayBase._trySetRangeFastPath,
+`_data.copy`); any other pair is a gap at run time, located (src/intrinsics.jl's pointer_copy arm). Never inlined,
+so the code generator meets the call and lowers it; natively C's memmove.
+"""
+@quarantine pin"sdk/lib/_internal/wasm/common/typed_data.dart:2459 WasmI8ArrayBase._trySetRangeFastPath" "C's memmove copies bytes between two addresses; a managed pointer's bytes are its base's data array from its offset, so two of one storage copy by array.copy, as dart's typed lists copy their buffers" Core.Ptr @noinline function wasm_pointer_copy!(dst::Ptr{Cvoid}, src::Ptr{Cvoid}, n::UInt)::Nothing
+    # Base's memmove written out (julia/base/cmem.jl:26): its method is the overlay's own in WasmTarget's table
+    # (src/patch/pointer.jl), a call of which would be a cycle with no way out
+    ccall(:memmove, Ptr{Cvoid}, (Ptr{Cvoid}, Ptr{Cvoid}, Csize_t), dst, src, n)
+    return nothing
+end
+

@@ -181,6 +181,23 @@ second_short(n::Int) = read_second(Holder(n > 0 ? A(n, 1) : C(n)))
 # WasmTarget holds is not, for an Int64 and a Float64 memory alike; a union element's is the offset
 union_ref_ptr(n::Int) = (x = n > 0 ? Core.memoryref(Memory{Int64}(undef, 1)) : Core.memoryref(Memory{Float64}(undef, 1)); Int(UInt(getfield(x, :ptr_or_offset))))
 union_ref_offset(n::Int) = (x = n > 0 ? Core.memoryref(Memory{Union{Nothing,Int64}}(undef, 1)) : Core.memoryref(Memory{Union{Nothing,Float64}}(undef, 1)); Int(UInt(getfield(x, :ptr_or_offset))))
+# the same read on an abstract receiver, Union{GenericMemoryRef,Int} (cleanup B.md:5): the classes holding
+# ptr_or_offset are each a MemoryRef class, so the read is their switch, never a selector; an Int raises Julia's
+# FieldError at the site first. Its answer the element's distance from the memory's first element, 16 for the
+# third Int64. (An Any receiver's site also raises for each tuple record class the world holds, whose FieldError
+# type record_typeof does not yet write, a gap of its own.)
+function any_ref_ptr(n::Int)
+    local m = Memory{Int64}(undef, 4); local f = Memory{Float64}(undef, 2)
+    local xs = Union{Core.GenericMemoryRef,Int}[Core.memoryref(m, 3), Core.memoryref(f, 2), n]
+    GC.@preserve m f begin
+        local p = try
+            getfield(xs[n], :ptr_or_offset)::Ptr{Cvoid}
+        catch e
+            return e isa FieldError ? -1 : -2
+        end
+        return n == 1 ? Int(p - Ptr{Cvoid}(pointer(m))) : Int(p - Ptr{Cvoid}(pointer(f)))
+    end
+end
 end
 
 @testset "dispatch_table.dart: field selectors, each class's accessor by class id (dev/formal/FieldSelectorTable.tla)" begin
@@ -273,7 +290,7 @@ end
     # a MemoryRef's ptr_or_offset on a union of reference classes is no selector's: the read builds each class's
     # element address by its own switch (src/julia/classes.jl memoryref_union_classes, src/intrinsics.jl
     # memoryref_union_address), the address form and the offset form alike
-    for f in (F.union_ref_ptr, F.union_ref_offset)
+    for f in (F.union_ref_ptr, F.union_ref_offset, F.any_ref_ptr)
         local tu = numbered(f)
         @test isempty(W.field_selector_calls(tu.component, admitted(tu)))
     end
@@ -282,6 +299,12 @@ end
     isdefined(Main, :WTChild) || Base.include(Main, joinpath(@__DIR__, "..", "run_child.jl"))
     local fb = W.compile(F.first_int, (Int,); optimize = false)
     for r in Main.WTChild.run_cases([Main.WTChild.RunCase("first_int($n)", fb, (n,), Main.WTChild.native_answer(F.first_int, (n,))) for n in (3, -2)])
+        @test r.ok || (@info r.label r.why; false)
+    end
+    # the abstract receiver's ptr_or_offset: each MemoryRef class's element address by the switch, another class's
+    # FieldError raised at the site, as native Julia (cleanup B.md:5)
+    local fa = W.compile(F.any_ref_ptr, (Int,); optimize = false)
+    for r in Main.WTChild.run_cases([Main.WTChild.RunCase("any_ref_ptr($n)", fa, (n,), Main.WTChild.native_answer(F.any_ref_ptr, (n,))) for n in (1, 2, 3)])
         @test r.ok || (@info r.label r.why; false)
     end
 end

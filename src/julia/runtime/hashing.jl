@@ -351,8 +351,8 @@ jl_object_id__cold reads it back when the header's GC_IN_IMAGE bit is set (julia
 so a module's id of a constant is the one the compiling process folded and laid its Dicts out by. A
 WasmGC object has no word before its header: its identity hash slot (dart's, src/class_info.jl
 FieldIndex_identity_hash) holds -k, the sign standing for GC_IN_IMAGE, and the module's table IMAGE_IDS
-holds the id at k (image_object_id). Taken when the program reads an object's identity slot (its closed
-world calls Runtime.get_identity_hash_field, decided once a compile) and `object`'s id is its identity
+holds the id at k (image_object_id). Taken when the program reads an object's identity slot (a body of its
+closed world calls Runtime.get_identity_hash_field, decided once a compile) and `object`'s id is its identity
 (jl_object_id_identity_arm). `object` is the Julia object the constant stands for, the one its key names
 (src/julia/classes.jl memory_constant_object: a live copy's original), so its id is that object's whether
 or not inference folds objectid of it. Else nothing: the constant keeps dart's initialIdentityHash, so a
@@ -370,7 +370,10 @@ out by it.
 @quarantine pin"julia/src/staticdata.c:1485 jl_write_values" "a WasmGC object has no word before its header for the id Julia's image keeps; its identity slot's sign marks the image and indexes the module's table of the compiling process's ids" Base.objectid function image_slot!(statics::CompileStatics, component::NirWorld, object, at::String)::Union{Int32,Nothing}
     local reads = statics.reads_identity[]
     if reads === nothing
-        reads = any(nb -> nb.ci.def.def in methods(Runtime.get_identity_hash_field), component)
+        # a call of the slot's read, which the code generator lowers at its call (its row of LOWERED_PRIMITIVES,
+        # so no body of it is in the closed world)
+        local read_slot = only(methods(Runtime.get_identity_hash_field))
+        reads = any(nb -> any(st -> st isa NirInvoke && nir_invoke_target(st).def === read_slot, nb.stmts), component)
         statics.reads_identity[] = reads
         # the module's identity counter is a constant, its value the compiling process's, as every
         # constant's is; it means "no serial given" only at 0, and the compiling process never gives one

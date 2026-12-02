@@ -75,6 +75,19 @@ function gc_module()
     return mb
 end
 
+# a struct named by a ref.test alone, all its fields immutable: the test is its one use, which defines it in
+# the module (RefTest's used value types, a departure from dart's instruction.dart:2854)
+function tested_only_module()
+    local mb = W.ModuleBuilder("m", nothing)
+    local tested = W.define_struct(mb.types[], "Tested"; fields = [I.FieldType(I.NumType_i64; mutable = false)], brand = false)
+    local f = W.define(mb.functions[], W.define_function(mb.types[], I.ValueType[I.RefType_any(nullable = true)], I.ValueType[I.NumType_i32]))
+    local b = W.body(f)
+    W.local_get(b, W.locals(f)[1]); W.ref_test(b, I.RefType_def(tested; nullable = false))
+    W.var"end"(b)
+    W.var"export"(mb.exports, "f", f)
+    return mb
+end
+
 # a tag and try_table, a table with an active and a declarative element segment, call_indirect,
 # br_table, select, a memory with an active data segment, i31, packed struct and array fields
 function broad_module()
@@ -161,6 +174,14 @@ end
     #     struct.set $Node 1
     #     i32.const 3  array.new_default $Bytes  array.len  drop
     #     local.get 0  ref.cast (ref $Node)  struct.get $Node 0))
+    # (module $m
+    #   (type $Tested (struct (field i64)))
+    #   (type (func (param anyref) (result i32)))
+    #   (export "f" (func 0))
+    #   (func (type 1) (param anyref) (result i32)
+    #     local.get 0  ref.test (ref $Tested)))
+    @test bytes2hex(module_bytes(tested_only_module())) == "0061736d01000000010a025f017e0060016e017f03020101070501016600000a090107002000fb14000b0014046e616d650002016d0409010006546573746564"
+
     @test bytes2hex(module_bytes(gc_module())) == "0061736d010000000110035f027e006300015e780160016e017e03020102070501016600000a250123002000fb16004207d071fb0000fb0500014103fb0701fb0f1a2000fb1600fb0200000b0019046e616d650002016d040e0200044e6f646501054279746573"
 
     # (module $m

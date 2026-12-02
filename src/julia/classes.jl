@@ -716,8 +716,8 @@ end
         foreach(x -> _meet_constant!(out, seen, objs, x, at), v)
     elseif t <: Core.GenericMemory
         # a memory's length and its elements, the values its data array holds (_memory_instance_fields;
-        # Julia's `ptr`, a host address, is not one), each element written; a byte memory's data owner, a
-        # constant's `nothing` (src/constants.jl)
+        # Julia's `ptr`, a host address, is not one), each element written; its data owner, a constant's
+        # `nothing` (src/constants.jl)
         _meet_value!(out, seen, Int, at)
         foreach(k -> isassigned(v, k) && _meet_constant!(out, seen, objs, v[k], at), eachindex(v))
     elseif t <: Core.GenericMemoryRef
@@ -856,7 +856,7 @@ end
         foreach(f -> _meet_value!(out, seen, f.type, at), class_instance_fields(t, at))
     elseif t <: Core.GenericMemory
         # a memory holds its length and its elements, each a value of its element type when the
-        # elements are boxed (_memory_instance_fields), and a byte memory its data owner, a String
+        # elements are boxed (_memory_instance_fields), and its data owner, a byte memory's a String among them
         _meet_value!(out, seen, Int, at)
         t === Memory{UInt8} && _meet_value!(out, seen, String, at)
         local e = _memory_element_storage(t.parameters[2], at)
@@ -975,8 +975,13 @@ and a byte offset (`_pointer_instance_fields`), never an address. dart's wasm ru
 the same way: a ByteData is the data array of its buffer beside the view's `offsetInBytes`, and it reads the
 byte at `offsetInBytes + byteOffset` of that array (sdk/lib/_internal/wasm/common/typed_data.dart:92
 ByteDataBase, its `offsetInBytes` at :93, I8ByteData's `_data` at :487 read at :515). Here the base is the
-WasmGC data array the pointer points into and the offset its byte distance from the array's start, the
-address the element holds in Julia's own layout (an element's `elsize` times its index).
+object holding the data the pointer points into, its root (src/intrinsics.jl data_root: the data's owner,
+Julia's own answer of who holds it, codegen's data-owner reader julia/src/cgutils.cpp:3371
+emit_genericmemoryowner over julia.h:1326's field, a Memory or the String whose bytes a byte Memory wraps; for a
+wrap of a pointer the memory whose data it shares), and the offset its byte distance from the data's start, the
+address the element holds in Julia's own layout (an element's `elsize` times its index). One root holds one
+data range, so its identity is the data's (`ref.eq`), as dart's buffer is its data array, and a load, a store
+or a copy reads the root's data array (src/intrinsics.jl pointer_data).
 precedent(dart: sdk/lib/_internal/wasm/common/typed_data.dart:92 ByteDataBase). Julia's differs: a `Ptr` is
 an integer address (julia/base/boot.jl:968 UInt, a bitcast of its bits), and Julia's codegen keeps an
 address into an object apart from that object only in its analyses (its late GC lowering finds a derived
@@ -986,15 +991,33 @@ base is no object (C_NULL, `Ptr{T}(n)`) is WasmTarget's base-less pointer whose 
 a base's address as an integer is no value WasmTarget has (rejected at run time where a program reads it,
 src/intrinsics.jl's pointer arm).
 """
-@quarantine pin"precedent(dart: sdk/lib/_internal/wasm/common/typed_data.dart:92 ByteDataBase)" "a Ptr is an address; WasmTarget holds its base, the data array it points into, beside its byte offset, as dart's ByteData holds its buffer's data array beside its offsetInBytes; Julia differs: a Ptr is one integer, and a pointer of no object keeps that integer as its offset with no base" Core.Ptr managed_pointer(@nospecialize(T::Any))::Bool =
+@quarantine pin"precedent(dart: sdk/lib/_internal/wasm/common/typed_data.dart:92 ByteDataBase)" "a Ptr is an address; WasmTarget holds its base, the object holding the data it points into, beside its byte offset, as dart's ByteData holds its buffer's data array beside its offsetInBytes; Julia differs: a Ptr is one integer, and a pointer of no object keeps that integer as its offset with no base" Core.Ptr managed_pointer(@nospecialize(T::Any))::Bool =
     T isa DataType && T <: Ptr
+
+"""    object_pointer_base(T) -> Bool
+
+Whether an object of the class `T` is, itself, the base of the managed pointer (managed_pointer) Julia's
+`jl_value_ptr` makes of it (`pointer_from_objref`, julia/base/pointer.jl:300; julia/src/ccall.cpp:1571
+emit_ccall's jl_value_ptr arm, emit_pointer_from_objref of the boxed operand: the object's own address,
+that of its first field), the offset 0 that address and a field's offset its byte offset in Julia's layout
+(`fieldoffset`, julia/src/datatype.c:2313 jl_get_field_offset). A concrete mutable class whose data are
+its own fields (class_instance_fields' struct of Julia's fields, or a mutable struct of none): each object
+one identity, as its address natively. Never an immutable one (pointer_from_objref's error: no stable
+address), a kind, nor a class whose data Julia holds outside its fields (a String, a Symbol, a Module, a
+SimpleVector, a Memory): a String or a Memory is already the base of the pointers into its data
+(the data owner), whose offset 0 is the data's first byte, which the object's own address is not.
+"""
+@quarantine pin"precedent(julia: src/llvm-late-gc-lowering.cpp:108 FindBaseValue)" "jl_value_ptr's address of a mutable object is the object itself as a managed pointer's base and the offset 0, as Julia's late GC lowering derives every pointer into an object from that object" Base.ismutabletype object_pointer_base(@nospecialize(T::Any))::Bool =
+    T isa DataType && isconcretetype(T) && Base.ismutabletype(T) && !Base.iskindtype(T) && !(T <: Core.GenericMemory) &&
+    (fieldcount(T) > 0 || !(T === String || T === Symbol || T === Module || T === Core.SimpleVector))
 
 """
     _pointer_instance_fields(c, at) -> Vector{ClassField}
 
-The fields of a `Ptr{T}` (managed_pointer), immutable: `base`, the data array it points into or `nothing`
+The fields of a `Ptr{T}` (managed_pointer), immutable: `base`, the owner of the data it points into (a
+Memory or a String; a mutable object itself where jl_value_ptr made it, object_pointer_base) or `nothing`
 for a pointer of no object (an integer address: C_NULL, `Ptr{T}(n)`, a union memory's element offset),
-and `offset`, the byte offset from the base's first element, or the integer address itself where there is
+and `offset`, the byte offset from the first element of the base's data, or the integer address itself where there is
 no base.
 
 Reshaped: Julia's `Ptr` is one machine word, the address; a wasm array has none, so the word is split
@@ -1527,17 +1550,27 @@ Julia-forced: `data#owner`, a byte memory's alone (`Memory{UInt8}`), its data ow
 `nothing`: Julia's data-owner field (julia.h:1326 `jl_genericmemory_data_owner_field`), which
 jl_string_to_genericmemory sets to the String whose bytes the memory wraps (julia/src/genericmemory.c:113)
 and which, of the memories over another's data, only a byte memory holds (:109-110 allocate its word, a
-`jl_memory_uint8_type`'s); codegen
-reads it as the memory's owner (julia/src/cgutils.cpp:3371 emit_genericmemoryowner), `nothing` reading as
-the memory itself. Every constructor of the struct (src/intrinsics.jl's memorynew and its String wrap,
-src/constants.jl's constant) names it; no setter exists.
+`jl_memory_uint8_type`'s); every other store of the field is the memory itself (:48) or NULL (:167, a wrap of
+foreign data), both read as the memory by codegen's reader (julia/src/cgutils.cpp:3371
+emit_genericmemoryowner) and both copied by jl_genericmemory_to_string (julia.h:1354 jl_genericmemory_how), so
+`nothing` stands for either. Every constructor of the struct (src/intrinsics.jl's memorynew, its String wrap
+and its wrap of a pointer, src/constants.jl's constant) names it; no setter exists.
+
+Julia-forced: `data#root`, every memory's, the identity of the data it holds where that is not its data
+owner's: a reference of no one class (`WasmEqRef`) or `nothing`. Julia identifies a memory's data by its
+address (julia/base/abstractarray.jl:1591 dataids, `UInt(A.ptr)`); WasmGC has none, so the data's identity is
+the object that holds its range: the data owner's (the field above, else the memory) for every memory but a
+wrap of a pointer (jl_ptr_to_genericmemory, src/intrinsics.jl ptr_to_genericmemory), whose data owner is
+Julia's NULL and whose data is the pointer's base's, recorded here. Read by data_root (src/intrinsics.jl), the
+one answer of a managed pointer's base and of dataids(::Memory): a wrap and what it wraps answer one data id,
+as their addresses are one natively. formal(dev/formal/DataOwnerWrap.tla): DataIdsExact, PointerBaseExact.
 
 precedent(dart: list.dart:15 WasmListBase, its `WasmArray<Object?> _data` beside `int _length`;
 Julia's jl_genericmemory_t, its length beside its inline data). Julia's differs: a Memory is an
 object of its own class (it flows into `Any`), so the array sits in a field of its struct, as a
 SimpleVector's does (`_svec_instance_fields`).
 """
-@quarantine pin"julia/src/julia.h:181 jl_genericmemory_t" "a Memory's elements lie outside its fields: Julia's jl_genericmemory_t, its length beside its inline data and a byte memory's data owner (julia.h:1326)" Core.GenericMemory function _memory_instance_fields(c::DataType, at::String)::Vector{ClassField}
+@quarantine pin"julia/src/julia.h:181 jl_genericmemory_t" "a Memory's elements lie outside its fields: Julia's jl_genericmemory_t, its length beside its inline data, a byte memory's data owner (julia.h:1326) and the data's identity where a wrap holds another's" Core.GenericMemory function _memory_instance_fields(c::DataType, at::String)::Vector{ClassField}
     c <: Core.GenericMemory || reject!(Internal("src/julia/classes.jl _memory_instance_fields: $c, no GenericMemory"), at)
     c.parameters[1] === :not_atomic && c.parameters[3] === Core.CPU ||
         reject!(Unquarantined("src/julia/classes.jl _memory_instance_fields: $c, an atomic memory or one of another address space"), at)
@@ -1551,6 +1584,8 @@ SimpleVector's does (`_svec_instance_fields`).
                    ClassField[data, length]
     # a byte memory's data owner (julia.h:1326, genericmemory.c:109-113)
     c === Memory{UInt8} && insert!(fields, 2, ClassField(c, 0, "data#owner", Union{String,Nothing}, false))
+    # the identity of its data where a wrap of a pointer holds another's (data_root), ahead of its length
+    insert!(fields, lastindex(fields), ClassField(c, 0, "data#root", Union{Nothing,WasmEqRef}, false))
     return fields
 end
 
@@ -1591,19 +1626,21 @@ the only one.
 end
 
 """
-    memoryref_union_classes(receiver, key) -> Union{Vector{DataType},Nothing}
+    memoryref_union_classes(held, key) -> Union{Vector{DataType},Nothing}
 
 The MemoryRef classes of a read of `ptr_or_offset` (named `key`, its name or Julia's field index 1) on a
-receiver whose type is a union of concrete MemoryRef classes, or `nothing` for any other read: such a read
+receiver Julia left abstract (a union, or an abstract type such as Any) whose classes holding the field,
+`held` (field_receiver_classes less classes_without_field, the classes that raise Julia's FieldError or
+BoundsError at the site), are each a concrete MemoryRef class, or `nothing` for any other read: such a read
 builds each class's element address (src/intrinsics.jl memoryref_address) in a switch over the classes,
-as dart's DynamicGet switches over the classes holding a field (code_generator.dart:2317 visitDynamicGet).
+as dart's DynamicGet switches over the classes holding a field (code_generator.dart:2317 visitDynamicGet),
+never a getter selector, whose getter would read the index WasmTarget holds (memoryref_address_unread).
 """
-@quarantine pin"julia/base/pointer.jl:75 unsafe_convert" "a MemoryRef's ptr_or_offset is the element's address; on a union of reference classes each class's read builds its own managed pointer, never a selector's getter of the held index" Core.GenericMemoryRef function memoryref_union_classes(@nospecialize(receiver::Any), @nospecialize(key::Any))::Union{Vector{DataType},Nothing}
+@quarantine pin"julia/base/pointer.jl:75 unsafe_convert" "a MemoryRef's ptr_or_offset is the element's address; on a union of reference classes each class's read builds its own managed pointer, never a selector's getter of the held index" Core.GenericMemoryRef function memoryref_union_classes(held::Vector{DataType}, @nospecialize(key::Any))::Union{Vector{DataType},Nothing}
     key === :ptr_or_offset || key === 1 || return nothing
-    receiver isa Union || return nothing
-    local cs = Base.uniontypes(receiver)
-    all(c -> c isa DataType && isconcretetype(c) && c <: Core.GenericMemoryRef, cs) || return nothing
-    return DataType[c for c in cs]
+    isempty(held) && return nothing
+    all(c -> isconcretetype(c) && c <: Core.GenericMemoryRef, held) || return nothing
+    return copy(held)
 end
 
 """
@@ -1612,7 +1649,9 @@ end
 Why a read of the field `field` through a getter selector (a receiver of no one class) gives no value of
 Julia's, or `nothing` where the field holds Julia's own: a MemoryRef's `ptr_or_offset`
 (`_memoryref_instance_fields`) holds the element's index from 0, and Julia's value is the element's address,
-which a direct read builds as a managed pointer (src/intrinsics.jl memoryref_address); a selector's getter
+which a direct read builds as a managed pointer (src/intrinsics.jl memoryref_address), and a read whose classes
+holding the field are each a MemoryRef builds by a switch over them (memoryref_union_classes); a selector
+reaches a MemoryRef only where a position names its field and another class's other field, and its getter
 reads the field as it is held, so that read is Unquarantined, located, never the index read as an address.
 """
 @quarantine pin"julia/base/pointer.jl:75 unsafe_convert" "a MemoryRef's ptr_or_offset is the element's address or, for union or zero-size elements, its index; WasmTarget holds the index, and a selector's getter reads the field as held" Core.GenericMemoryRef function memoryref_address_unread(field::ClassField)::Union{Rejection,Nothing}
@@ -2013,9 +2052,11 @@ reads it where dart reads TFA's selector ids. A receiver of a concrete type is a
         # a getter selector reads its field in every class it admits (ImplicitFieldAccessorCodeGenerator):
         # a field WasmTarget holds in another form than Julia's rejects at this site, as _directGet's read
         # rejects (memoryref_address_unread), never the selector's getter reading it as Julia's value
-        # a MemoryRef's ptr_or_offset on a union of reference classes is read by its own class switch at the
-        # read (src/intrinsics.jl memoryref_union_address), no selector
-        is_setter || memoryref_union_classes(receiver, name_op.c.val) === nothing || continue
+        # a MemoryRef's ptr_or_offset on a receiver whose classes holding the field are each a MemoryRef class
+        # (a union of them, or an abstract type such as Any) is read by its own class switch at the read
+        # (src/intrinsics.jl memoryref_union_address), no selector; the unread rejection below is left to a
+        # position naming the field in a MemoryRef class and another field in another class
+        is_setter || memoryref_union_classes(admitted, name_op.c.val) === nothing || continue
         is_setter || for c in admitted
             c <: Core.GenericMemoryRef || continue      # memoryref_address_unread's one class
             local fs = class_instance_fields(c, "src/julia/classes.jl field_selector_calls")

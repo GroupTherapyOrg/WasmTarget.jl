@@ -2059,19 +2059,22 @@ end
     # no selector serves it (field_selector_calls skips a tuple receiver), located
     cls isa Type && !(cls isa DataType) && cls <: Tuple &&
         reject!(Unquarantined("src/intrinsics.jl generateInstanceGetterIntrinsic: a field read on $cls, a tuple type of no layout read at no Int index or with free parameters, dart's DynamicGet over the record classes, not lowered"), "$(julia_text(self.enclosing_member))")
-    # a MemoryRef's ptr_or_offset on a union of reference classes: each class's element address, by a switch
-    local union_refs = memoryref_union_classes(cls, key)
-    union_refs === nothing || return generate_static_intrinsic(self.intrinsifier[], Val(:memoryref_union_address), union_refs, receiver)
     if !(cls isa DataType && isconcretetype(cls))
-        statement === nothing && reject!(Internal("$at: a field access on $cls reached with no statement index, its call site unnamed"), "$(julia_text(self.enclosing_member))")
         # a class the receiver holds that has no field of the name or position: Julia's getfield checks the
         # field against the value's own type before it reads (julia/src/builtins.c:994 get_checked_fieldindex),
         # raising BoundsError of the value and the position (:1006 jl_bounds_error) or FieldError of its type
         # and the name (julia/src/rtutils.c:169 jl_has_no_field_error): the site check below, before the
         # selector's call, whose classes are the rest (field_selector_calls).
         # formal(dev/formal/MCFieldSelectorTableSiteCheck.tla) SiteCheckTraps
-        local without = classes_without_field(field_receiver_classes(self.translator, cls), key, at)
+        local held_classes = field_receiver_classes(self.translator, cls)
+        local without = classes_without_field(held_classes, key, at)
         isempty(without) || visit_instance_get(self, cls, key, receiver, without, Tuple{Vector{DataType},Function}[])
+        # a MemoryRef's ptr_or_offset where each class holding the field is a MemoryRef class (a union of them,
+        # or an abstract receiver such as Any, the others raising above): each class's element address, by a
+        # switch over them (memoryref_union_classes, the classes field_selector_calls leaves no selector)
+        local union_refs = memoryref_union_classes(filter(c -> !(c in without), held_classes), key)
+        union_refs === nothing || return generate_static_intrinsic(self.intrinsifier[], Val(:memoryref_union_address), union_refs, receiver)
+        statement === nothing && reject!(Internal("$at: a field access on $cls reached with no statement index, its call site unnamed"), "$(julia_text(self.enclosing_member))")
         local reference = SelectorReference(FieldAccessSite(self.enclosing_member::Core.MethodInstance, statement), FieldReferenceKind_getter)
         local result = _virtual_call(self, node, reference, _VirtualCallKind_Get,
             signature -> (translate_expression(self, receiver, signature.inputs[1]); nothing), (signature, param_info) -> nothing;
