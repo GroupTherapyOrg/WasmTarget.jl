@@ -14,7 +14,7 @@ f_sum(n::Int64) = (s = 0; for i in 1:n; s += i * i; end; s)
 
 @testset "interpreter.jl" begin
     @test WI.METHOD_TABLE isa Core.MethodTable
-    local interp = WI.WasmInterpreter(Base.get_world_counter(); inf_params = Core.Compiler.InferenceParams())
+    local interp = WI.WasmInterpreter(Base.get_world_counter(); inf_params = Core.Compiler.InferenceParams(), leaves = Method[])
     @test Core.Compiler.cache_owner(interp) === WI.WasmCacheOwner() && !Core.Compiler.isoverlayed(Core.Compiler.method_table(interp).table)
     # every body of a closed world is WasmTarget's, inferred over the overlay table
     local world = W.check_subset(f_sum, (Int64,), "interpreter", Base.get_world_counter())

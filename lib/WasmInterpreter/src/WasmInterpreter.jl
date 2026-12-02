@@ -71,13 +71,16 @@ Core.Compiler.findsup(@nospecialize(sig::Type), table::WasmMethodTable) = Core.C
 Core.Compiler.isoverlayed(::WasmMethodTable) = false
 
 """
-    WasmInterpreter(world; inf_params)
+    WasmInterpreter(world; inf_params, leaves)
 
 Julia's `NativeInterpreter` with GPUCompiler's `GPUInterpreter`'s two changes: its method table is
 `METHOD_TABLE` overlaid on Base's at `world` (`WasmMethodTable`, cached as the native one's is),
-and its cache owner is `WasmCacheOwner()`. Every other answer, its parameters, its inference cache,
-its codegen cache of inferred sources (`Compiler.compile!` reads the field `codegen`) and its
-compilation signatures, is the native interpreter's.
+and its cache owner is `WasmCacheOwner()`; and one of its own: `leaves`, the methods WasmTarget's
+code generator lowers at their call (WasmTarget's table of them, src/julia/lowered.jl), each a leaf
+of the closed world, whose body this interpreter never infers (the leaf hooks below). Every other
+answer, its parameters, its inference cache, its codegen cache of inferred sources
+(`Compiler.compile!` reads the field `codegen`) and its compilation signatures, is the native
+interpreter's.
 
 precedent(julia: GPUCompiler.jl's GPUInterpreter, Core.Compiler.NativeInterpreter).
 """
@@ -89,10 +92,11 @@ struct WasmInterpreter <: Core.Compiler.AbstractInterpreter
     codegen::IdDict{Core.CodeInstance,Core.CodeInfo}
     inf_params::Core.Compiler.InferenceParams
     opt_params::Core.Compiler.OptimizationParams
-    WasmInterpreter(world::UInt; inf_params::Core.Compiler.InferenceParams) =
+    leaves::Vector{Method}
+    WasmInterpreter(world::UInt; inf_params::Core.Compiler.InferenceParams, leaves::Vector{Method} = Method[]) =
         new(world, Core.Compiler.CachedMethodTable(WasmMethodTable(world)),
             Core.Compiler.InferenceResult[], IdDict{Core.CodeInstance,Core.CodeInfo}(), inf_params,
-            Core.Compiler.OptimizationParams())
+            Core.Compiler.OptimizationParams(), leaves)
 end
 
 # the AbstractInterpreter interface, each answer NativeInterpreter's but the method table and the owner
@@ -139,6 +143,41 @@ function Core.Compiler.ci_has_source(interp::WasmInterpreter, code::Core.CodeIns
     return true
 end
 
+# A leaf of the closed world: a method WasmTarget's code generator lowers at its call, so no body of it is
+# compiled into wasm and nothing its native body reaches belongs in the closed world. This interpreter
+# treats its call as Julia's inference treats a call it does not walk into, a builtin (abstract_call_builtin,
+# its tfunc's answer, no callee inferred) or a foreigncall (abstract_eval_foreigncall, its declared type):
+# the call's answer is the one Julia's native inference gives the native body, its return type and effects
+# (typeinf_edge's own cached-result path, return_cached_result over the NativeInterpreter's CodeInstance),
+# never this interpreter's inference of the body over the overlay table. The call stays a call (the leaf is
+# never inlined, @noinline), an :invoke the code generator lowers; Julia may still fold it natively, by
+# concrete evaluation, where the native effects allow, as it folds a call through a consistent overlay
+# (concrete_eval_eligible's is_consistent_overlay: the native method runs).
+# an edge to a leaf is answered by the native inference of its body, Julia's cached-result path; any other is Julia's own (Julia API: Core.Compiler.typeinf_edge)
+function Core.Compiler.typeinf_edge(interp::WasmInterpreter, method::Method, @nospecialize(atype), sparams::Core.SimpleVector,
+                                    caller::Core.Compiler.AbsIntState, edgecycle::Bool, edgelimited::Bool)
+    any(m -> m === method, interp.leaves) ||
+        return @invoke Core.Compiler.typeinf_edge(interp::Core.Compiler.AbstractInterpreter, method::Method, atype::Any, sparams::Core.SimpleVector,
+                                                  caller::Core.Compiler.AbsIntState, edgecycle::Bool, edgelimited::Bool)
+    # the native interpreter's answer for the leaf's specialization, its CodeInstance
+    local native = Core.Compiler.typeinf_ext(Core.Compiler.NativeInterpreter(interp.world), Core.Compiler.specialize_method(method, atype, sparams),
+                                             Core.Compiler.SOURCE_MODE_NOT_REQUIRED)
+    # Julia's answer where the native inference gives none: typeinfer.jl's own, a call it knows nothing of
+    native isa Core.CodeInstance ||
+        return Core.Compiler.Future(Core.Compiler.MethodCallResult(interp, caller, method, Any, Any, Core.Compiler.Effects(), nothing, edgecycle, edgelimited))
+    return Core.Compiler.return_cached_result(interp, method, native, caller, edgecycle, edgelimited)
+end
+
+# a leaf's call is never constant-propagated into its body (const-prop and semi-concrete evaluation would infer
+# the body over this interpreter); concrete evaluation, the native method run, comes first and stays Julia's (Julia API: Core.Compiler.maybe_get_const_prop_profitable)
+function Core.Compiler.maybe_get_const_prop_profitable(interp::WasmInterpreter, result::Core.Compiler.MethodCallResult, @nospecialize(f),
+                                                       arginfo::Core.Compiler.ArgInfo, si::Core.Compiler.StmtInfo,
+                                                       match::Core.MethodMatch, sv::Core.Compiler.AbsIntState)
+    any(m -> m === match.method, interp.leaves) && return nothing
+    return @invoke Core.Compiler.maybe_get_const_prop_profitable(interp::Core.Compiler.AbstractInterpreter, result::Core.Compiler.MethodCallResult, f::Any,
+                                                                 arginfo::Core.Compiler.ArgInfo, si::Core.Compiler.StmtInfo,
+                                                                 match::Core.MethodMatch, sv::Core.Compiler.AbsIntState)
+end
 
 # Julia's closed-world inference for trimming at `world`, of its queue: the entry's MethodInstance and
 # each @ccallable as `svec(rettype, signature)`, the item juliac queues for one
@@ -149,12 +188,13 @@ end
 # made at the latest world (a finalizer, a ccallable's adapter), aliased as Julia aliases it. Julia
 # 1.13 adds external_linkage: false, so every body the queue reaches is inferred and none is taken as
 # already compiled into a package image (WasmTarget compiles every body to wasm). A call the optimizer
-# left to a bare MethodInstance (`_resolve_invokes!`) is inferred and walked too, until none is left.
+# left to a bare MethodInstance (`_resolve_invokes!`) is inferred and walked too, until none is left;
+# a call of a leaf (`leaves`, WasmInterpreter's) is resolved and never walked.
 # the closed world is inferred by Julia's trim entry over WasmTarget's interpreter; the entry builds a NativeInterpreter (Julia API: Core.Compiler.compile!)
-function infer_closed_world(queue::Vector{Any}, world::UInt)::Vector{Any}
+function infer_closed_world(queue::Vector{Any}, world::UInt; leaves::Vector{Method} = Method[])::Vector{Any}
     local inf_params = Core.Compiler.InferenceParams(; force_enable_inference = true)
-    local invokelatest_queue = Core.Compiler.CompilationQueue(; interp = WasmInterpreter(Base.get_world_counter(); inf_params))
-    local workqueue = Core.Compiler.CompilationQueue(; interp = WasmInterpreter(world; inf_params))
+    local invokelatest_queue = Core.Compiler.CompilationQueue(; interp = WasmInterpreter(Base.get_world_counter(); inf_params, leaves))
+    local workqueue = Core.Compiler.CompilationQueue(; interp = WasmInterpreter(world; inf_params, leaves))
     local codeinfos = Any[]
     foreach(item -> push!(workqueue, item), queue)
     local walked = 0
@@ -179,7 +219,9 @@ end
 # earlier inference happened to cache. Each such call whose specialization a native ABI can call (a
 # dispatch tuple, its static parameters resolved) is inferred by the queue's interpreter, the statement
 # rewritten in a copy of the body to invoke the CodeInstance, and the CodeInstance queued to be walked.
-# A body is never mutated in Julia's cache.
+# A call of a leaf (the interpreter's `leaves`, never inferred over it, typeinf_edge above) is rewritten to
+# invoke the native CodeInstance its answer came from, and never queued: the leaf has no body in the
+# closed world. A body is never mutated in Julia's cache.
 # Julia's inliner leaves a call uncached at optimization as a bare MethodInstance invoke, which CompilerCaching.jl resolves (Julia API: Core.Compiler.typeinf_ext)
 function _resolve_invokes!(codeinfos::Vector{Any}, from::Int, workqueue::Core.Compiler.CompilationQueue)::Nothing
     local interp = workqueue.interp
@@ -202,14 +244,16 @@ function _resolve_invokes!(codeinfos::Vector{Any}, from::Int, workqueue::Core.Co
             local rhs = Meta.isexpr(stmt, :(=)) ? stmt.args[2] : stmt
             (Meta.isexpr(rhs, :invoke) || Meta.isexpr(rhs, :invoke_modify)) && rhs.args[1] isa Core.MethodInstance || continue
             local callee = rhs.args[1]::Core.MethodInstance
-            callee.def isa Method && Base.isdispatchtuple(callee.specTypes) &&
+            local leaf = any(m -> m === callee.def, interp.leaves)
+            leaf || callee.def isa Method && Base.isdispatchtuple(callee.specTypes) &&
                 !any(sp -> sp isa TypeVar || sp isa Core.SimpleVector || Core.Compiler.isvarargtype(sp), callee.sparam_vals) || continue
-            local ci = Core.Compiler.typeinf_ext(interp, callee, Core.Compiler.SOURCE_MODE_GET_SOURCE)
+            local ci = leaf ? Core.Compiler.typeinf_ext(Core.Compiler.NativeInterpreter(interp.world), callee, Core.Compiler.SOURCE_MODE_NOT_REQUIRED) :
+                              Core.Compiler.typeinf_ext(interp, callee, Core.Compiler.SOURCE_MODE_GET_SOURCE)
             ci isa Core.CodeInstance || continue
             resolved === src && (resolved = copy(src))
             local call = Expr(rhs.head, ci, rhs.args[2:end]...)
             resolved.code[pc] = stmt === rhs ? call : Expr(:(=), stmt.args[1], call)
-            push!(workqueue, ci)
+            leaf || push!(workqueue, ci)
         end
         codeinfos[i + 1] = resolved
         i += 2
@@ -223,7 +267,7 @@ end
 if Base.generating_output()
     let f = n::Int64 -> (v = Int64[]; for i in 1:n; push!(v, i * i); end; sum(v)),
         mi = Core.Compiler.specialize_method(Base._which(Base.signature_type(f, (Int64,))))
-        infer_closed_world(Any[mi], Base.get_world_counter())
+        infer_closed_world(Any[mi], Base.get_world_counter(); leaves = Method[])
     end
 end
 
