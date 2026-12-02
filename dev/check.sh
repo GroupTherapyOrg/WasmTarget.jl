@@ -347,8 +347,18 @@ reported=$(grep -cE '^src ' .wtd/src_tests.out)
 # the ratchet reports its charter block, or the check is red, for the same reason
 grep -q '── charter' .wtd/ratchet.out || { echo "check: the ratchet reported no charter block (its output is lost or cut short)"; exit 1; }
 # the models the change touches: a changed dev/formal/<Name>.tla or MC<Name>*.{tla,cfg} selects
-# every instance MC<Name>*.cfg of that model
-models=$(git diff --name-only "$base" HEAD -- dev/formal | sed -nE 's#^dev/formal/(MC)?([A-Z][A-Za-z0-9]*)\.(tla|cfg)$#\2#p' | sort -u)
+# every instance MC<Name>*.cfg of that model. A .tla whose change adds or removes only `\*` comment lines and blank
+# lines selects none: TLA+'s `\*` comments to the line's end and SANY drops it before TLC reads the module, so TLC's
+# verdict cannot change (C8's `\* implements:` lines, read by the load's check_formal_implements, touched every
+# MC*.tla, which selected all 366 instances). A .cfg always selects: run_tlc.sh reads its `\* expect:` line
+tla_comment_only() {
+  [ -e "$1" ] || return 1
+  ! git diff -U0 "$base" HEAD -- "$1" | grep -qvE '^(diff --git |index |--- |\+\+\+ |@@ |[+-][[:space:]]*(\\\*.*)?$)'
+}
+models=$(git diff --name-only "$base" HEAD -- dev/formal | while read -r p; do
+  [[ $p == *.tla ]] && tla_comment_only "$p" && continue
+  echo "$p"
+done | sed -nE 's#^dev/formal/(MC)?([A-Z][A-Za-z0-9]*)\.(tla|cfg)$#\2#p' | sort -u)
 cfgs=""
 for m in $models; do
   for c in dev/formal/MC"$m"*.cfg; do [ -e "$c" ] && cfgs="$cfgs $(basename "$c")"; done
