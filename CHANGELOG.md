@@ -1,5 +1,26 @@
 # Changelog
 
+## [0.7.0](https://github.com/GroupTherapyOrg/WasmTarget.jl/compare/v0.6.0...v0.7.0) (2026-12-02)
+
+### Highlights
+
+* **Stdlib & SciML Unlocks (38/56 Ecosystem Audit PASS, +90%):**
+  * **Pure-Julia `LinearAlgebra` (10/10 PASS, zero BLAS/LAPACK C dependencies):** `dot`, `norm`, `A * B`, `lu`, `qr`, `cholesky`, `det`, `eigvals`, `svd`, and idiomatic matrix literals `[a b; c d]` (`Base.hvcat_fill!`) compile to pure WasmGC with native Julia parity.
+  * **`Random` (4/4 PASS):** Bulk vector `rand(Xoshiro(seed), Float64, n)` via pure-Julia `XoshiroSimd` overlay alongside scalar `rand`, `randn`, and `shuffle!`.
+  * **`Statistics` & `StatsBase` (6/6 `StatsBase` PASS):** `mean`, `std`, `var`, `cor`, `sample`, `fit(Histogram, ...)`, `mean_and_std`, `zscore`, `autocor`, and `countmap` via specialized `Base.mapreduce_empty_iter` and dead-path error-formatting overlays.
+  * **`ForwardDiff` & `NonlinearSolve`:** Heap `Vector` gradients with `ForwardDiff.GradientConfig(..., Chunk{N}())` verified bit-exact; `NonlinearSolve.SimpleNewtonRaphson()` (~2.1 KB) and `NewtonRaphson()` compile cleanly.
+  * **Logging & `Bool` -> `AbstractFloat` intrinsics:** `Base.CoreLogging` dead-code folding (`@warn`/`@info`/`@debug`) and bit-exact `uitofp`/`sitofp` on `Bool`.
+* **Compiler Performance & Binary Size:**
+  * **Passive WasmGC data segments (`array.new_data`)** for constant numeric arrays: cuts 32k `Float64` LUT raw `.wasm` size by **54.4% (`2.19×` smaller)** and speeds up cold compile + instantiate + first-call by **5.59×**.
+  * **Reusable `_codeUnitsCache` scratch buffer + fast ASCII path** in `to_js_string`: **1.76×–1.84× faster** with zero per-call `WasmArray{WasmI16}` allocations.
+  * **`opt_level` keyword (`:Os` | `:O3` | `:O2` | `:Oz`)** in `WasmTarget.compile` (default `:Os`).
+* **Platform, Julia 1.13 & Ecosystem Interop:**
+  * Exported public **`WasmTarget.@wasm_overlay`** macro for dual native-CPU + WasmGC host bindings.
+  * **Windows precompile fix:** normalized path separators (`\` -> `/`) across all load-time verification helpers.
+  * **Julia 1.13 fix:** unwrapped 1-element foreigncall name tuples (`:jl_genericmemory_owner` / `Base.sizehint!`).
+  * **Zero-warning precompilation** on Julia 1.12 & 1.13.
+* **Fresh Documentation Site:** Rebuilt with `Therapy.jl` + `WasmMakie.jl`, plain-English guides, live WasmGC canvas demos, and an honest ecosystem `/support/` matrix.
+
 ## [0.6.0](https://github.com/GroupTherapyOrg/WasmTarget.jl/compare/v0.5.3...v0.6.0) (2026-12-02)
 
 ### Highlights

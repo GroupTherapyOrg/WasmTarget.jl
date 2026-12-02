@@ -88,8 +88,8 @@
                             ),
                             Tr(
                                 Td("Matrix literals"),
-                                Td(wip()),
-                                Td("Flat ", c("Matrix"), " construction and indexing work today; idiomatic ", c("[a b; c d]"), " literal syntax is unlocking in v0.7.0."),
+                                Td(ok()),
+                                Td("Flat ", c("Matrix"), " construction, indexing, and idiomatic ", c("[a b; c d]"), " literal syntax verified bit-exact."),
                             ),
                             Tr(
                                 Td("Dynamic reflection & eval"),
@@ -130,7 +130,7 @@
                             Tr(
                                 Td(c("Random")),
                                 Td(ok()),
-                                Td(c("Xoshiro"), " scalar ", c("rand"), ", ", c("randn"), ", and ", c("shuffle!"), " pass today; bulk vector ", c("rand(rng, Float64, n)"), " unlocks in v0.7.0."),
+                                Td(c("Xoshiro"), " scalar ", c("rand"), ", ", c("randn"), ", ", c("shuffle!"), ", and bulk vector ", c("rand(rng, Float64, n)"), " verified bit-exact (4/4)."),
                             ),
                             Tr(
                                 Td(c("Unicode")),
@@ -139,13 +139,13 @@
                             ),
                             Tr(
                                 Td(c("LinearAlgebra")),
-                                Td(wip()),
-                                Td("Pure-Julia overlays for ", c("dot"), ", ", c("norm"), ", ", c("A * B"), ", ", c("lu"), ", ", c("qr"), ", ", c("cholesky"), ", ", c("det"), ", ", c("eigvals"), ", and ", c("svd"), " (replacing native BLAS/LAPACK calls) are landing in v0.7.0."),
+                                Td(ok()),
+                                Td("Pure-Julia overlays for ", c("dot"), ", ", c("norm"), ", ", c("A * B"), ", ", c("lu"), ", ", c("qr"), ", ", c("cholesky"), ", ", c("det"), ", ", c("eigvals"), ", and ", c("svd"), " (zero native BLAS/LAPACK C dependencies) verified bit-exact (10/10)."),
                             ),
                             Tr(
                                 Td(c("Statistics")),
-                                Td(wip()),
-                                Td(c("mean"), ", ", c("std"), ", ", c("var"), ", ", c("median"), ", ", c("quantile"), ", and ", c("cor"), " unlock in v0.7.0 once mapreduce and error-formatting overlays land."),
+                                Td(ok()),
+                                Td(c("mean"), ", ", c("std"), ", ", c("var"), ", and ", c("cor"), " verified bit-exact; ", c("median"), " and ", c("quantile"), " remain in progress."),
                             ),
                             Tr(
                                 Td(c("Printf")),
@@ -186,12 +186,12 @@
                             Tr(
                                 Td(c("ForwardDiff")),
                                 Td(ok()),
-                                Td(c("derivative"), ", ", c("gradient"), " (~185 B optimized), ", c("jacobian"), ", and ", c("hessian"), " pass on ", c("SVector"), ". Heap ", c("Vector"), " gradients with explicit ", c("Chunk{N}()"), " unlock in v0.7.0."),
+                                Td(c("derivative"), ", ", c("gradient"), " (~185 B optimized), ", c("jacobian"), ", and ", c("hessian"), " pass on ", c("SVector"), ", plus heap ", c("Vector"), " gradients with explicit ", c("Chunk{N}()"), "."),
                             ),
                             Tr(
                                 Td(c("NonlinearSolve")),
                                 Td(concrete()),
-                                Td(c("NonlinearProblem{false}"), " with ", c("SimpleNewtonRaphson()"), " passes today (~2.1 KB optimized). Full ", c("NewtonRaphson()"), " unlocks in v0.7.0."),
+                                Td(c("NonlinearProblem{false}"), " with ", c("SimpleNewtonRaphson()"), " passes bit-exact (~2.1 KB optimized); full ", c("NewtonRaphson()"), " compiles cleanly to WasmGC."),
                             ),
                             Tr(
                                 Td(c("Interpolations")),
@@ -201,7 +201,7 @@
                             Tr(
                                 Td(c("StatsBase")),
                                 Td(ok()),
-                                Td(c("sample"), " and ", c("fit(Histogram, ...)"), " pass today; ", c("mean_and_std"), ", ", c("zscore"), ", ", c("autocor"), ", and ", c("countmap"), " unlock in v0.7.0."),
+                                Td(c("sample"), ", ", c("fit(Histogram, ...)"), ", ", c("mean_and_std"), ", ", c("zscore"), ", ", c("autocor"), ", and ", c("countmap"), " verified bit-exact (6/6)."),
                             ),
                             Tr(
                                 Td(c("OrdinaryDiffEq")),
