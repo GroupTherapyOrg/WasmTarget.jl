@@ -22,6 +22,18 @@ typed(f, tt) = Base.code_typed(f, tt; optimize = false)
 quiet(x::Int) = x + 1
 end
 
+module ExtraInferencePlants
+bad_typeinf(interp, frame) = Core.Compiler.typeinf(interp, frame)
+bad_native(w::UInt) = Core.Compiler.NativeInterpreter(w)
+bad_comp_spec(interp, sig) = Core.Compiler.compileable_specialization_for_call(interp, sig)
+end
+
+module EscapeInferencePlants
+@generated bad_gen(x) = :(x)
+bad_eval(ex) = Core.eval(EscapeInferencePlants, ex)
+bad_dyn(n::Symbol) = getfield(Core, n)
+end
+
 @testset "one inference path: ClosedWorld's constructor alone infers a program (K1.1)" begin
     @test W.construction_check(Val(:one_inference)) == 0
     @test isempty(W.one_inference_faults(W, W.one_inference()))
@@ -53,6 +65,22 @@ end
     @test any(r -> first(r) === Core.Compiler.typeinf_ext_toplevel && last(r) == (:_infer_initializer,), table)
     @test any(r -> first(r) === W.runtime_init_analysis! && last(r) == (:ClosedWorld,), table)
     @test any(r -> first(r) === W._infer_verified && last(r) == (:ClosedWorld,), table)
+
+    # HIGH-4: typeinf / NativeInterpreter / compileable_specialization_for_call are guarded
+    local extra_faults = W.one_inference_faults(ExtraInferencePlants, (
+        Core.Compiler.typeinf => (),
+        Core.Compiler.NativeInterpreter => (),
+        Core.Compiler.compileable_specialization_for_call => (),
+    ))
+    @test any(f -> occursin("bad_typeinf", f) && occursin("calls typeinf", f), extra_faults)
+    @test any(f -> occursin("bad_native", f) && occursin("calls NativeInterpreter", f), extra_faults)
+    @test any(f -> occursin("bad_comp_spec", f) && occursin("calls compileable_specialization_for_call", f), extra_faults)
+
+    # HIGH-4: @generated, eval, and dynamic getfield(Module, var) escapes are refused
+    local esc_faults = W.one_inference_faults(EscapeInferencePlants, ())
+    @test any(f -> occursin("@generated", f) && occursin("bad_gen", f), esc_faults)
+    @test any(f -> occursin("bad_eval", f) && occursin("escapes lowered inspection", f), esc_faults)
+    @test any(f -> occursin("bad_dyn", f) && occursin("escapes lowered inspection", f), esc_faults)
 end
 
 end

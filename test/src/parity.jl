@@ -75,6 +75,7 @@ struct KindB end
 struct Thing end
 check(::Val{:Thing}) = 0
 check(::Val{:closed}) = 0
+check(::Val{:BogusUndefined}) = 0
 end
 
 @testset "every closed sum, enum and construction names its precedent (K0.3)" begin
@@ -108,7 +109,8 @@ end
     # a construction's assertion made by no marked definition, then one naming none, then its tag's definition unmarked
     local checks = collect(methods(P.check))
     local thing = only(m for m in checks if Base.unwrap_unionall(m.sig).parameters[end] === Val{:Thing})
-    local closed = only(m for m in checks if m !== thing)
+    local closed = only(m for m in checks if Base.unwrap_unionall(m.sig).parameters[end] === Val{:closed})
+    local bogus = only(m for m in checks if Base.unwrap_unionall(m.sig).parameters[end] === Val{:BogusUndefined})
     local color = q([:Color], "julia/base/Enums.jl:144 enum", "x")
     r = refusal(() -> W.check_precedents(P, W.RegistryEntry[color], Tuple{Module,Symbol}[], [thing]))
     @test r !== nothing && occursin("is made by no marked definition", r)
@@ -117,6 +119,9 @@ end
         occursin("Thing, the definition construction_check(::Val{:Thing}) asserts, is written without", r)
     @test W.check_precedents(P, W.RegistryEntry[color, q([:check], "pkg/x.dart:1 y", "x"; methods = [thing, closed]),
                                                 q([:Thing], "", "precedent(rust: newtype)")], Tuple{Module,Symbol}[], [thing, closed]) == 0
+    # HIGH-4: a construction_check(::Val{name}) whose name is not defined in c.module/submodules and not a check-only tag is refused
+    r = refusal(() -> W.check_precedents(P, W.RegistryEntry[color, q([:check], "pkg/x.dart:1 y", "x"; methods = [bogus])], Tuple{Module,Symbol}[], [bogus]))
+    @test r !== nothing && occursin("Val{:BogusUndefined}", r) && occursin("names no binding", r)
 end
 
 # a @quarantine sum or enum whose record names no precedent is refused at its own line (K0.3)
@@ -139,4 +144,47 @@ end
     r = refusal(:(@enum Color red green), :(Base.var"@enum"))
     @test r !== nothing && occursin("the @enum names no precedent", r)
     @test !isdefined(PrecedentLine, :Sum) && !isdefined(PrecedentLine, :Color)
+end
+
+module KwargSigPlant
+using WasmTarget: @parity
+end
+
+module KwargGoodPlant
+using WasmTarget: @parity
+end
+
+@testset "L214: check_typed_signatures refuses untyped keyword parameters on @parity methods" begin
+    local n0 = length(W.REGISTRY)
+    try
+        mktempdir() do dir
+            local good_f = joinpath(dir, "kw_good.jl")
+            write(good_f, """
+                @parity "dart2wasm/lib/translator.dart:10 Translator.okKw" ok_kw(x::Int; flag::Bool = false)::Int = flag ? x : 0
+                """)
+            Base.include(KwargGoodPlant, good_f)
+            local bad_f = joinpath(dir, "kw_bad.jl")
+            write(bad_f, """
+                @parity "dart2wasm/lib/translator.dart:10 Translator.okKw" ok_kw(x::Int; flag::Bool = false)::Int = flag ? x : 0
+                @parity "dart2wasm/lib/translator.dart:10 Translator.badUntypedKw" bad_untyped_kw(x::Int; flag = false)::Int = flag ? x : 0
+                @parity "dart2wasm/lib/translator.dart:10 Translator.badReqKw" bad_req_kw(x::Int; flag)::Int = flag ? x : 0
+                @parity "dart2wasm/lib/translator.dart:10 Translator.badTvarKw" function bad_tvar_kw(x::Vector{T}; flag::T = 0)::Int where {T}
+                    return 0
+                end
+                @parity "dart2wasm/lib/translator.dart:10 Translator.badVarargKw" bad_vararg_kw(x::Int; kw...)::Int = x
+                """)
+            Base.include(KwargSigPlant, bad_f)
+            local sdk = something(W._pin_sdk(), "")
+            @test W.check_typed_signatures(KwargGoodPlant, sdk) == 0
+            local err = try; W.check_typed_signatures(KwargSigPlant, sdk); nothing; catch e; e isa W.ConstructionViolation ? e.what : rethrow(); end
+            @test err !== nothing
+            @test !occursin("ok_kw", err)
+            @test occursin("bad_untyped_kw's keyword parameter flag is untyped (Any)", err)
+            @test occursin("bad_req_kw's keyword parameter flag is untyped (Any)", err)
+            @test occursin("bad_tvar_kw's keyword parameter flag is an unbounded type variable", err)
+            @test occursin("bad_vararg_kw's keyword parameter kw... is an untyped keyword vararg", err)
+        end
+    finally
+        resize!(W.REGISTRY, n0)
+    end
 end

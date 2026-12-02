@@ -342,6 +342,19 @@ package loads (construction_check(::Val{:RUNTIME_PORTS}), check_runtime_ports).
 )
 
 """
+    RUNTIME_PORTS
+
+The one table of runtime ports (C1, K1.4): the constant binding of `runtime_port_rows`, which returns the
+table's rows once `src/julia/runtime` has loaded; asserted at package load by
+`construction_check(::Val{:RUNTIME_PORTS})` (`check_runtime_ports`) and checked by `check_precedents` (L202).
+
+precedent(julia: julia/src/ccall.cpp:1464 is_libjulia_func, Julia's own one table of libjulia's special functions).
+Julia's differs: the ports load after this file, so the binding holds the table builder `runtime_port_rows` and
+the load checks `RUNTIME_PORTS()` against the runtime's files and the intrinsifier's arms.
+"""
+@quarantine pin"julia/src/ccall.cpp:1419 emit_ccall" "the one table of runtime ports bound as RUNTIME_PORTS so construction_check(::Val{:RUNTIME_PORTS}) and check_precedents verify its precedent, as Julia keys libjulia's special functions in one table (julia/src/ccall.cpp:1464 is_libjulia_func)" Core.typeof const RUNTIME_PORTS::typeof(runtime_port_rows) = runtime_port_rows
+
+"""
     libjulia_func(key) -> Union{Nothing,Tuple{Union{Nothing,Symbol},Tuple{Vararg{Function}}}}
 
 The row of the one table of runtime ports (runtime_port_rows) keyed by `key`, a libjulia function's C name or a
@@ -418,7 +431,7 @@ end
 
 # the one table of runtime ports' assertion (K1.4), run when the package loads, over the intrinsifier's arms
 @quarantine pin"julia/src/ccall.cpp:1419 emit_ccall" "the one table of runtime ports is checked when the package loads, against the runtime's files and the intrinsifier's arms, as Julia's build fails on a libjulia name its codegen keys and does not define (julia/src/ccall.cpp:1419 emit_ccall)" Base.Val construction_check(::Val{:RUNTIME_PORTS})::Int =
-    check_runtime_ports(runtime_port_rows(), Dart2Wasm.generate_static_intrinsic, Dart2Wasm.Intrinsifier, NirForeignCall)
+    check_runtime_ports(RUNTIME_PORTS(), Dart2Wasm.generate_static_intrinsic, Dart2Wasm.Intrinsifier, NirForeignCall)
 
 # The runtime ports a closed world's foreign calls reach: each foreign call's libjulia_ports, in the order the closed
 # world first meets them, each queued as a runtime root is (_runtime_roots), its one method's specialization
@@ -815,18 +828,6 @@ end
     check_runtime_roots(@__MODULE__, RUNTIME_ROOTS) + check_runtime_roots(@__MODULE__, STANDALONE_ROOTS) +
     check_runtime_roots(@__MODULE__, JS_ROOTS)
 
-# no method of WasmTarget but check_subset calls ClosedWorld's constructor, and none makes one by `:new`,
-# `:splatnew` or jl_new_struct outside it: read in every method's lowered code when the package loads. A
-# stopgap, not a construction (L224), which K6.1 leaves with nothing to guard but the `Expr(:new)` road,
-# its constructor being the verification: it goes when the charter deletes L224. The maker is
-# check_subset's keyword body (it takes `standalone`), the method Julia's lowering puts a keyword method's
-# body in, found as Julia's reflection finds it (Base.bodyfunction), its one method
-@quarantine pin"precedent(julia: base/reflection.jl:1062 bodyfunction)" "Julia has no module privacy; WasmTarget's own lowered code is read when the package loads, the maker check_subset's keyword body, found as Julia's reflection finds a keyword method's body (precedent(julia: base/reflection.jl:1062 bodyfunction))" Base.bodyfunction check_closed_world_makers()::Int =
-    check_sole_maker(Base.moduleroot(@__MODULE__), ClosedWorld, nothing,
-                     (only(methods(something(Base.bodyfunction(only(methods(check_subset)))))),),
-                     (which(check_closed_world_makers, Tuple{}), which(construction_check, Tuple{Val{:ClosedWorld}})),
-                     (joinpath(@__DIR__, "parity.jl"), joinpath(@__DIR__, "construction.jl")))
-
 """
     one_inference() -> Tuple
 
@@ -864,6 +865,11 @@ is callable from any method, so the load reads every WasmTarget method's lowered
     Base.return_types => (),
     Base.infer_effects => (),
     Base.infer_exception_type => (),
+    Core.Compiler.typeinf => (),
+    Core.Compiler.typeinf_edge => (),
+    Core.Compiler.typeinf_local => (),
+    Core.Compiler.NativeInterpreter => (@static VERSION >= v"1.13-" ? (:_verify_trim, :check_overlays_agree, :rejection_only_kinds) : (:_verify_trim, :_entry_specialization, :check_overlays_agree, :rejection_only_kinds)),
+    Core.Compiler.compileable_specialization_for_call => (@static VERSION >= v"1.13-" ? () : (:_entry_specialization,)),
 )
 
 # the definition (its first name in REGISTRY) whose text holds the method `m`, a closure's by its enclosing
@@ -877,31 +883,45 @@ is callable from any method, so the load reads every WasmTarget method's lowered
 end
 
 """
-    one_inference_faults(root, table) -> Vector{String}
+    one_inference_faults(root, table, reflection = (parity.jl, construction.jl)) -> Vector{String}
 
-The faults of `table` (`one_inference()`'s form) over the methods of `root`: a definition whose lowered code calls one of
-the table's callees and is not among its row's callers (a second inference path), and a row's caller that no longer
-calls it (a stale row).
+The faults of `table` (`one_inference()`'s form) over the methods of `root`: a definition whose lowered code calls (or
+constructs via `:new`/`:splatnew`) one of the table's callees and is not among its row's callers (a second inference
+path), a method outside `reflection` whose code escapes lowered inspection (`@generated`, `eval`, `include`,
+`include_string`, or a module lookup by a computed name via `_code_escapes`), and a row's caller that no longer calls
+it (a stale row).
 """
-@quarantine pin"julia/Compiler/src/typeinfer.jl:1534 typeinf_ext_toplevel" "every caller of Julia's inference in WasmTarget, read in its lowered code against the one table (julia/Compiler/src/typeinfer.jl:1534 typeinf_ext_toplevel the program's entry)" Base.uncompressed_ast function one_inference_faults(root::Module, table::Tuple)::Vector{String}
+@quarantine pin"julia/Compiler/src/typeinfer.jl:1534 typeinf_ext_toplevel" "every caller of Julia's inference in WasmTarget, read in its lowered code against the one table (julia/Compiler/src/typeinfer.jl:1534 typeinf_ext_toplevel the program's entry)" Base.uncompressed_ast function one_inference_faults(root::Module, table::Tuple, reflection::Tuple = (joinpath(@__DIR__, "parity.jl"), joinpath(@__DIR__, "construction.jl")))::Vector{String}
     local out = String[]
-    local callees = Function[first(row) for row in table]
-    local found = IdDict{Function,Vector{Symbol}}(f => Symbol[] for f in callees)
+    local callees = Union{Function,DataType}[first(row) for row in table]
+    local found = IdDict{Union{Function,DataType},Vector{Symbol}}(f => Symbol[] for f in callees)
+    local record(m::Method, f) = begin
+        local d = _definition_of(m)
+        push!(found[f], d === nothing ? m.name : d)
+        d === nothing || d in last(table[findfirst(r -> first(r) === f, table)]) ||
+            push!(out, "$(d) ($(m.file):$(m.line)) calls $(nameof(f)), whose callers are $(last(table[findfirst(r -> first(r) === f, table)]))")
+        d === nothing && push!(out, "$(m.name) ($(m.file):$(m.line)), no registered definition, calls $(nameof(f))")
+    end
     Base.visit(Core.methodtable) do m
-        (m isa Method && _within(m.module, root) && isdefined(m, :source)) || return
+        (m isa Method && _within(m.module, root)) || return
+        local in_reflection = any(f -> normpath(string(m.file)) == normpath(f), reflection)
+        if Base.hasgenerator(m)
+            in_reflection || push!(out, "@generated $(m.name) ($(m.file):$(m.line)) escapes lowered inspection")
+            return
+        end
+        isdefined(m, :source) || return
         local code = Base.uncompressed_ast(m).code
+        !in_reflection && _code_escapes(code) &&
+            push!(out, "$(m.name) ($(m.file):$(m.line)) escapes lowered inspection (eval, include, or dynamic module lookup)")
         local walk(x) = if x isa Expr
             if x.head === :call && !isempty(x.args)
                 local f = _binding(code, x.args[1])
                 # a call with keywords is Core.kwcall(kws, f, args...), Julia's lowering of it
                 f === Core.kwcall && length(x.args) >= 3 && (f = _binding(code, x.args[3]))
-                if f isa Function && haskey(found, f)
-                    local d = _definition_of(m)
-                    push!(found[f], d === nothing ? m.name : d)
-                    d === nothing || d in last(table[findfirst(r -> first(r) === f, table)]) ||
-                        push!(out, "$(d) ($(m.file):$(m.line)) calls $(nameof(f)), whose callers are $(last(table[findfirst(r -> first(r) === f, table)]))")
-                    d === nothing && push!(out, "$(m.name) ($(m.file):$(m.line)), no registered definition, calls $(nameof(f))")
-                end
+                (f isa Function || f isa DataType) && haskey(found, f) && record(m, f)
+            elseif (x.head === :new || x.head === :splatnew) && !isempty(x.args)
+                local f = _binding(code, x.args[1])
+                f isa DataType && haskey(found, f) && record(m, f)
             end
             foreach(walk, x.args)
         end

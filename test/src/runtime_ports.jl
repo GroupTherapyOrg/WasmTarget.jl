@@ -51,7 +51,9 @@ port_refusal(f) = try; f(); nothing; catch e; e isa WasmTarget.ConstructionViola
 @testset "the one table of runtime ports: a name lowered is a name queued, each port one row's" begin
     local W = WasmTarget
     # the package's own table passes; each libjulia name's row is its arm and its ports, a builtin's its ports alone
+    @test W.RUNTIME_PORTS === W.runtime_port_rows
     @test W.construction_check(Val(:RUNTIME_PORTS)) == 0
+    @test W.construction_check(Val(:precedent)) == 0
     @test W.libjulia_func(:jl_type_unionall) === (:type_unionall, (W.jl_type_unionall, W.jl_egal_unionall))
     @test W.libjulia_func(:jl_ptr_to_array_1d) === (:ptr_to_array_1d, ())
     @test W.libjulia_func(Core.isdefinedglobal) === (nothing, (W.jl_f_isdefinedglobal,))

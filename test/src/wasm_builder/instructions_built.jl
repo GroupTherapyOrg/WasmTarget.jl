@@ -65,6 +65,11 @@ end
         local c = W.InstructionsBuilder(W.ModuleBuilder("m", nothing), I.ValueType[], I.ValueType[])
         @test refusal(() -> W.i32_add(c)) isa WasmTarget.InvalidModule
         @test isempty(c._instructions)
+        # HIGH-5: calling IR.Instructions directly on an unterminated builder (is_complete == false) is refused
+        local d = W.InstructionsBuilder(W.ModuleBuilder("m", nothing), I.ValueType[], I.ValueType[i32])
+        W.i32_const(d, 1)
+        @test !W.is_complete(d)
+        @test refusal(() -> I.Instructions(d, d._instructions, nothing)) isa WasmTarget.InvalidModule
     end
     @testset "a patch region's instructions are spliced in, and only they" begin
         local b = W.InstructionsBuilder(W.ModuleBuilder("m", nothing), I.ValueType[], I.ValueType[i32])

@@ -4,8 +4,8 @@
 # Nothing here guesses a type or re-derives an answer Julia gave: a statement keeps Julia's form and its
 # operands, a literal is Julia's own `Core.Const`, and a statement's type is its `ssavaluetypes` entry,
 # or, for a body Julia stored without them (a constant return), its CodeInstance's `rettype`. A form
-# outside the census is a located rejection, never a guess. WT1's NIR (legacy/src/frontend/nir.jl) is
-# not carried: an open abstract node type, `Any` fields and comment anchors fail WT2's load-time checks.
+# outside the census is a located rejection, never a guess. Every node kind is a concrete struct in the
+# closed `NirStmt`/`NirValue` sums, with typed fields and load-time exhaustiveness checks.
 
 """An operand that is a statement's value, Julia's `Core.SSAValue`; `id` its statement."""
 @quarantine pin"julia/src/julia.h:1669 jl_is_ssavalue" "Core's SSAValue, the IR node julia.h's jl_is_ssavalue tests, naming a statement's value by its index; Julia differs: dart's Kernel nests the subexpression where Julia's optimized IR names it" Core.SSAValue struct NirSSA
@@ -834,19 +834,29 @@ is exact, never a floor (D20).
 )
 
 """
-    one_location_reader_faults(root, table) -> Vector{String}
+    one_location_reader_faults(root, table, reflection = (parity.jl, construction.jl)) -> Vector{String}
 
 The faults of `table` (`LOCATION_READERS`'s form) over the methods of `root`, read in each method's lowered code: a
 method that calls one of the table's functions (a keyword call through Core.kwcall too), or reads one of its fields by
 `getproperty` or `getfield` of a literal name on a value that is no module, and is no method of that row's readers (a
-second reader); and a row's reader none of whose methods reads it (a stale row).
+second reader); a method outside `reflection` whose code escapes lowered inspection (`@generated`, `eval`, `include`,
+`include_string`, or a module lookup by a computed name via `_code_escapes`); and a row's reader none of whose methods
+reads it (a stale row).
 """
-@quarantine pin"julia/Compiler/src/verifytrim.jl:169 verify_codeinstance!" "every method's code read for its reads of a statement's debuginfo, as Julia's trim verifier reads each code instance for the calls it cannot resolve (julia/Compiler/src/verifytrim.jl:169 verify_codeinstance!); Julia differs: Julia has no module privacy, so WasmTarget's own lowered code is read when the package loads" Base.uncompressed_ast function one_location_reader_faults(root::Module, table::Tuple)::Vector{String}
+@quarantine pin"julia/Compiler/src/verifytrim.jl:169 verify_codeinstance!" "every method's code read for its reads of a statement's debuginfo, as Julia's trim verifier reads each code instance for the calls it cannot resolve (julia/Compiler/src/verifytrim.jl:169 verify_codeinstance!); Julia differs: Julia has no module privacy, so WasmTarget's own lowered code is read when the package loads" Base.uncompressed_ast function one_location_reader_faults(root::Module, table::Tuple, reflection::Tuple = (joinpath(@__DIR__, "parity.jl"), joinpath(@__DIR__, "construction.jl")))::Vector{String}
     local out = String[]
     local found = IdDict{Union{Function,Symbol},Vector{Method}}(first(r) => Method[] for r in table)
     Base.visit(Core.methodtable) do m
-        (m isa Method && _within(m.module, root) && isdefined(m, :source)) || return
+        (m isa Method && _within(m.module, root)) || return
+        local in_reflection = any(f -> normpath(string(m.file)) == normpath(f), reflection)
+        if Base.hasgenerator(m)
+            in_reflection || push!(out, "@generated $(m.name) ($(m.file):$(m.line)) escapes lowered inspection")
+            return
+        end
+        isdefined(m, :source) || return
         local code = Base.uncompressed_ast(m).code
+        !in_reflection && _code_escapes(code) &&
+            push!(out, "$(m.name) ($(m.file):$(m.line)) escapes lowered inspection (eval, include, or dynamic module lookup)")
         local walk(x) = begin
             local b = _binding(code, x)
             b isa Function && haskey(found, b) && (m in found[b] || push!(found[b], m))

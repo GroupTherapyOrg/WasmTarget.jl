@@ -47,6 +47,9 @@ include("julia/runtime/runtime_intrinsics.jl")
 include("julia/runtime/gmp.jl")
 include("julia/spec_validation.jl")
 include("julia/module_bytes.jl")
+# forward-declare check_emitted_type (defined in src/julia/emitted.jl after WasmBuilder loads)
+# so Dart2Wasm's import in src/julia/packages.jl binds an already-declared generic function
+function check_emitted_type end
 include("julia/packages.jl")
 include("julia/serializable.jl")
 include("julia/validation.jl")
@@ -95,7 +98,6 @@ construction_check(Val(:NirBinding))
 construction_check(Val(:ClassIdNumbering))
 # one reader of where a statement was written, Julia's debuginfo read nowhere else (C1, K1.6)
 construction_check(Val(:one_location_reader))
-check_closed_world_makers()   # a stopgap read of lowered code (L224), run at load all the same
 # a program's inference runs in ClosedWorld's one constructor alone, every caller of Julia's inference named (C1, K1.1)
 construction_check(Val(:one_inference))
 construction_check(Val(:NirValue))

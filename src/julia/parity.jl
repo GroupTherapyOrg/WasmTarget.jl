@@ -252,12 +252,46 @@ let defs = quote
         return Meta.isexpr(sig, :call) ? sig : nothing
     end
 
-    # why a marked function form declares no return type, or nothing (C4, K4.1): a method definition, long
-    # or short, under the annotation macros that leave it the definition it is, whose signature under its
-    # where clauses is no `call::R`; a form that is no method definition (`function f end`, a struct, a
-    # constant, a macro) declares none. precedent(rust: an item's signature states its return type, never
-    # inferred from its body)
-    @quarantine pin"julia/src/julia-syntax.scm:1175 expand-function-def-" "a method's declared return type read from its signature, under its where clauses, as Julia's lowering reads a function definition's `::` declaration for the return type it converts each return to (julia/src/julia-syntax.scm:1175 expand-function-def-, its rett); Julia differs: Julia defaults a missing declaration to Any, inferred from the body, where the port refuses the form with none, as rust requires an item's signature to state its return type" Base.Meta.isexpr function _return_fault(def)::Union{String,Nothing}
+    # whether a parsed return-type annotation names `Any` (or `Core.Any`)
+    @quarantine pin"julia/src/julia-syntax.scm:1175 expand-function-def-" "a return-type annotation naming Any is Julia's default untyped return (julia/src/julia-syntax.scm:1175 expand-function-def-)" Base.Meta.isexpr function _is_any_expr(ex)::Bool
+        ex === :Any && return true
+        Meta.isexpr(ex, :., 2) && ex.args[1] === :Core && ex.args[2] isa QuoteNode && ex.args[2].value === :Any && return true
+        return false
+    end
+
+    # the `(call_name, first_param_name)` key of a parsed method `:call` signature, used to key
+    # HETEROGENEOUS_RETURNS rows uniquely even where two methods share a function name (e.g. Base.get)
+    @quarantine pin"julia/base/docs/Docs.jl:395 callargs" "a method signature's callee and first parameter name read from its parsed call expression, as Julia's Docs reads call arguments" Base.Meta.isexpr function _sig_call_key(call_ex::Expr)::Tuple{String,String}
+        local dotted(x) = x isa Symbol ? string(x) :
+                          Meta.isexpr(x, :., 2) && x.args[2] isa QuoteNode ? "$(dotted(x.args[1])).$(x.args[2].value)" :
+                          Meta.isexpr(x, :curly) && !isempty(x.args) ? dotted(x.args[1]) : string(x)
+        local cname = dotted(call_ex.args[1])
+        local pname = ""
+        for a in call_ex.args[2:end]
+            Meta.isexpr(a, :parameters) && continue
+            local x = a
+            while true
+                if Meta.isexpr(x, :kw) && !isempty(x.args)
+                    x = x.args[1]
+                elseif Meta.isexpr(x, :macrocall) && !isempty(x.args)
+                    x = x.args[end]
+                elseif Meta.isexpr(x, :(...)) && !isempty(x.args)
+                    x = x.args[1]
+                elseif Meta.isexpr(x, :(::))
+                    x = length(x.args) == 2 ? x.args[1] : Symbol("")
+                else
+                    break
+                end
+            end
+            pname = x isa Symbol ? string(x) : ""
+            break
+        end
+        return (cname, pname)
+    end
+
+    # if `def` is a method definition declaring return type `Any` (or `Core.Any`), returns its
+    # `(relpath, call_name, first_param_name)` key; otherwise `nothing`
+    @quarantine pin"julia/src/julia-syntax.scm:1175 expand-function-def-" "extracts the key of a method declaring return type Any for lookup in HETEROGENEOUS_RETURNS (julia/src/julia-syntax.scm:1175 expand-function-def-)" Base.Meta.isexpr function _any_return_key(def, file::String)::Union{Tuple{String,String,String},Nothing}
         local d = def
         while Meta.isexpr(d, :macrocall)
             local head = d.args[1]
@@ -272,7 +306,40 @@ let defs = quote
         while Meta.isexpr(sig, :where)
             sig = sig.args[1]
         end
-        Meta.isexpr(sig, :(::), 2) && Meta.isexpr(sig.args[1], :call) && return nothing
+        if Meta.isexpr(sig, :(::), 2) && Meta.isexpr(sig.args[1], :call) && _is_any_expr(sig.args[2])
+            local cname, pname = _sig_call_key(sig.args[1])
+            local rel = _inside(file, SRC) ? replace(relpath(file, SRC), '\\' => '/') : basename(file)
+            return (rel, cname, pname)
+        end
+        return nothing
+    end
+
+    # why a marked function form declares no return type (or declares `Any` outside HETEROGENEOUS_RETURNS),
+    # or nothing (C4, K4.1): a method definition, long or short, under the annotation macros that leave it
+    # the definition it is, whose signature under its where clauses is no `call::R` (or has `R === Any` when
+    # `allow_any` is false); a form that is no method definition (`function f end`, a struct, a constant, a
+    # macro) declares none. precedent(rust: an item's signature states its return type, never inferred from its body)
+    @quarantine pin"julia/src/julia-syntax.scm:1175 expand-function-def-" "a method's declared return type read from its signature, under its where clauses, as Julia's lowering reads a function definition's `::` declaration for the return type it converts each return to (julia/src/julia-syntax.scm:1175 expand-function-def-, its rett); Julia differs: Julia defaults a missing declaration to Any, inferred from the body, where the port refuses the form with none or an unlisted Any, as rust requires an item's signature to state its return type" Base.Meta.isexpr function _return_fault(def; allow_any::Bool = false)::Union{String,Nothing}
+        local d = def
+        while Meta.isexpr(d, :macrocall)
+            local head = d.args[1]
+            local mname = head isa Symbol ? head :
+                          head isa GlobalRef ? head.name :
+                          Meta.isexpr(head, :., 2) && head.args[2] isa QuoteNode ? head.args[2].value : nothing
+            (mname in _TRANSPARENT_MACROS || mname === Symbol("@unported")) || break
+            d = d.args[end]
+        end
+        (Meta.isexpr(d, :function, 2) || Meta.isexpr(d, :(=), 2)) || return nothing
+        local sig = d.args[1]
+        while Meta.isexpr(sig, :where)
+            sig = sig.args[1]
+        end
+        if Meta.isexpr(sig, :(::), 2) && Meta.isexpr(sig.args[1], :call)
+            if _is_any_expr(sig.args[2]) && !allow_any
+                return "the method $(sig.args[1].args[1]) declares return type Any: tighten its return type or register it in HETEROGENEOUS_RETURNS (K4.1)"
+            end
+            return nothing
+        end
         Meta.isexpr(sig, :call) || return nothing
         return "the method $(sig.args[1]) declares no return type: its signature is written `$(sig)::R` (K4.1), never left for Julia's inference to read from its body"
     end
@@ -419,7 +486,13 @@ let defs = quote
         (_inside(file, SRC) || _within(mod, @__MODULE__)) && !_inside(file, julia) && !_inside(file, joinpath(SRC, "patch")) &&
             refuse("a definition outside src/julia and src/patch carries @parity, the dart definition it copies")
         if _inside(file, SRC) || _within(mod, @__MODULE__)
-            local untyped = _return_fault(def)
+            local allow_any = if isdefined(@__MODULE__, :HETEROGENEOUS_RETURNS)
+                local k = _any_return_key(def, file)
+                k !== nothing && any(r -> r[1] == k[1] && r[2] == k[2] && r[3] == k[3], getglobal(@__MODULE__, :HETEROGENEOUS_RETURNS))
+            else
+                true
+            end
+            local untyped = _return_fault(def; allow_any = allow_any)
             untyped === nothing || refuse(untyped)
         end
         local names, _ = _defines(def, source)
@@ -2542,6 +2615,14 @@ end
     check_quarantine(@__MODULE__, SRC) + check_package_declared(WasmInterpreterPackage, @__MODULE__)
 
 # ---- every closed sum, enum and construction names its precedent (dev/CHARTER.md C0, MAP K0.3, L202) ---
+# Val tags of construction_check(::Val{name}) that name a package-wide check or macro rather than a
+# single binding defined in its module (L202): any other tag must resolve to a binding in c.module or
+# one of mod's submodules, so a missing constant cannot silently skip its precedent check
+@quarantine pin"pkg/analyzer/lib/src/dart/analysis/library_analyzer.dart:400 LibraryAnalyzer._computeLints" "the check-only Val tags of construction_check that name a package-wide rule rather than a single binding, as dart's analyzer names each lint rule by its own code; Julia differs: most construction_check tags name a binding whose precedent is checked alongside the check, so only tags in this explicit list or prefixed check_ may omit a binding" Core.Symbol const _CHECK_ONLY_TAGS::Tuple{Vararg{Symbol}} = (
+    :closed, :parity, :quarantine, :precedent,
+    :heterogeneous_seams, :one_location_reader, :one_inference, :LoweredPrimitives,
+)
+
 """
     check_precedents(mod, registry, sums, checks) -> Int
 
@@ -2588,9 +2669,18 @@ and the load reflects over the modules for a sum or enum written without one.
             push!(out, "$(registry[i].file):$(registry[i].first) construction_check(::Val{:$name}) names no precedent(<ecosystem>: <mechanism>)")
         end
         name === nothing && continue
-        isdefined(c.module, name) || continue
-        local home = Base.binding_module(c.module, name)
-        _within(home, mod) && need(home, name, "the definition construction_check(::Val{:$name}) asserts")
+        if isdefined(c.module, name)
+            local home = Base.binding_module(c.module, name)
+            _within(home, mod) && need(home, name, "the definition construction_check(::Val{:$name}) asserts")
+        else
+            local subs = _modules(mod)
+            local sub = findfirst(m -> isdefined(m, name) && Base.binding_module(m, name) === m, subs)
+            if sub !== nothing
+                need(subs[sub], name, "the definition construction_check(::Val{:$name}) asserts")
+            elseif !(startswith(String(name), "check_") || name in _CHECK_ONLY_TAGS)
+                push!(out, "construction_check(::Val{:$name}) at $(c.file):$(c.line) names no binding in $(c.module) or its submodules and is not a check-only tag")
+            end
+        end
     end
     isempty(out) || throw(ConstructionViolation("precedent", join(out, "; ")))
     return 0
@@ -2603,13 +2693,34 @@ end
 # definition is exempt: it carries a Julia API's own types (Julia's trim inference returns an untyped
 # Vector{Any}), the named heterogeneous seam the charter allows (C4).
 
-# whether a type mentions Any: itself, a member of a Union, a parameter of a parametric type
-@quarantine pin"julia/src/jltypes.c:273 jl_has_typevar" "whether a type mentions Any, its Unions, parameters and Varargs walked, as Julia's jl_has_typevar walks a type for a variable; Julia differs: the walk looks for Any, which a typed signature or field must not hold" Base.unwrap_unionall function _mentions_any(@nospecialize(T))::Bool
+# the TypeVars bound by a parametric struct's own UnionAll wrapper (empty for a non-parametric struct)
+@quarantine pin"julia/src/jltypes.c:273 jl_has_typevar" "the type variables a parametric struct's own UnionAll binds, walked as Julia's type machinery peels UnionAll layers" Core.UnionAll function _struct_tvars(@nospecialize(S))::Tuple{Vararg{TypeVar}}
+    local vars = TypeVar[]
+    local cur = S
+    while cur isa UnionAll
+        push!(vars, cur.var)
+        cur = cur.body
+    end
+    return Tuple(vars)
+end
+
+# whether a type mentions Any: itself, an unbound TypeVar with upper bound Any (outside `struct_tvars`,
+# the enclosing struct's own parameters), an unbound UnionAll whose parameter has upper bound Any
+# (e.g. bare `Vector`, `Dict`, `Ref`, `GenericMemory`, except `Type` itself which is `Type{T} where T`),
+# a member of a Union, a bare Vararg, or a parameter of a parametric DataType
+@quarantine pin"julia/src/jltypes.c:273 jl_has_typevar" "whether a type mentions Any, its Unions, UnionAlls, TypeVars, parameters and Varargs walked, as Julia's jl_has_typevar walks a type for a variable; Julia differs: the walk looks for Any and unbound Any-bounded UnionAll containers, which a typed signature or field must not hold" Core.UnionAll function _mentions_any(@nospecialize(T), struct_tvars::Tuple{Vararg{TypeVar}} = ())::Bool
     T === Any && return true
-    T isa Union && return any(_mentions_any, Base.uniontypes(T))
-    T isa UnionAll && return _mentions_any(Base.unwrap_unionall(T))
-    T isa Core.TypeofVararg && return !isdefined(T, :T) || _mentions_any(T.T)
-    T isa DataType && return any(p -> (p isa Type || p isa Core.TypeofVararg) && _mentions_any(p), T.parameters)
+    T === Type && return false
+    if T isa TypeVar
+        return T.ub === Any && !any(v -> v === T, struct_tvars)
+    end
+    T isa Union && return any(u -> _mentions_any(u, struct_tvars), Base.uniontypes(T))
+    if T isa UnionAll
+        T.var.ub === Any && return true
+        return _mentions_any(T.body, (struct_tvars..., T.var))
+    end
+    T isa Core.TypeofVararg && return !isdefined(T, :T) || _mentions_any(T.T, struct_tvars)
+    T isa DataType && return any(p -> (p isa Type || p isa TypeVar || p isa Core.TypeofVararg) && _mentions_any(p, struct_tvars), T.parameters)
     return false
 end
 
@@ -2647,6 +2758,29 @@ untyped parameter is `Any`, which Julia accepts, so the load reads each method's
                     p isa Core.TypeofVararg && (!isdefined(p, :T) || p.T === Any) ? "is a bare Vararg" : nothing
                 why === nothing || push!(out, "$(basename(string(m.file))):$(m.line) $(m.name)'s parameter $(i - 1) $why ($(e.anchor))")
             end
+            local kwnames = Base.kwarg_decl(m)
+            local bf = isempty(kwnames) ? nothing : Base.bodyfunction(m)
+            if bf !== nothing
+                local bms = methods(bf)
+                if length(bms) == 1
+                    local bm = only(bms)
+                    local bps = Base.unwrap_unionall(bm.sig).parameters
+                    local dart_ps = sdk === nothing ? nothing : _dart_params(sdk, e.anchor)
+                    for (j, kwn) in enumerate(kwnames)
+                        local kwstr = string(kwn)
+                        local kidx = j + 1
+                        kidx <= length(bps) || break
+                        local p = bps[kidx]
+                        local top = p === Any && (sdk === nothing ||
+                            get(something(dart_ps, Dict{String,String}()), kwstr, "") in ("Object", "Object?"))
+                        local why = endswith(kwstr, "...") ? "is an untyped keyword vararg" :
+                            top ? nothing :
+                            p === Any ? "is untyped (Any)" :
+                            p isa TypeVar && p.ub === Any ? "is an unbounded type variable" : nothing
+                        why === nothing || push!(out, "$(basename(string(m.file))):$(m.line) $(m.name)'s keyword parameter $kwstr $why ($(e.anchor))")
+                    end
+                end
+            end
         end
     end
     empty!(_PIN_LINES)
@@ -2670,8 +2804,10 @@ precedent(rust: an item's signature states its return type, never inferred from 
 differs: a missing declaration is Any, inferred from the body, so the macros refuse it where it is
 written and the load reads each marked definition's signature again.
 """
-@quarantine pin"julia/src/julia-syntax.scm:1175 expand-function-def-" "every marked method declares its return type, read from its signature as Julia's lowering reads a definition's `::` declaration for the type each return converts to (julia/src/julia-syntax.scm:1175 expand-function-def-); Julia differs: a missing declaration is Any, so the load parses each marked definition's statement at its recorded line again and refuses one with none" Base.Meta.parse function check_typed_returns(mod::Module, registry::Vector{RegistryEntry} = REGISTRY)::Int
+@quarantine pin"julia/src/julia-syntax.scm:1175 expand-function-def-" "every marked method declares its return type, read from its signature as Julia's lowering reads a definition's `::` declaration for the type each return converts to (julia/src/julia-syntax.scm:1175 expand-function-def-); Julia differs: a missing declaration is Any, so the load parses each marked definition's statement at its recorded line again and refuses one with none or an unlisted Any" Base.Meta.parse function check_typed_returns(mod::Module, registry::Vector{RegistryEntry} = REGISTRY,
+                                     allow::Tuple = (mod === (@__MODULE__) && isdefined(@__MODULE__, :HETEROGENEOUS_RETURNS)) ? getglobal(@__MODULE__, :HETEROGENEOUS_RETURNS) : ())::Int
     local out = String[]
+    local seen_allow = Set{Tuple{String,String,String}}()
     for e in registry
         _within(e.mod, mod) || continue
         local file = string(e.file)
@@ -2687,11 +2823,30 @@ written and the load reads each marked definition's signature again.
             push!(out, "$at: the line holds no @parity or @quarantine definition, where one was recorded")
             continue
         end
-        local why = _return_fault(st.args[end])
+        local def = st.args[end]
+        local key = _any_return_key(def, file)
+        local allow_any = false
+        if e isa QuarantineEntry && key !== nothing
+            if any(r -> r[1] == key[1] && r[2] == key[2] && r[3] == key[3], allow)
+                push!(seen_allow, key)
+                allow_any = true
+            end
+        end
+        local why = _return_fault(def; allow_any = allow_any)
         why === nothing || push!(out, "$at: $why")
     end
+    for (rel, fn, param, reason, pin) in allow
+        local k = (rel, fn, param)
+        local label = isempty(param) ? "$rel $fn()" : "$rel $fn($param, ...)"
+        count(r -> r[1] == rel && r[2] == fn && r[3] == param, allow) > 1 &&
+            push!(out, "HETEROGENEOUS_RETURNS: duplicate row for $label")
+        k in seen_allow ||
+            push!(out, "HETEROGENEOUS_RETURNS: stale row $label matches no @quarantine method declaring ::Any")
+        isempty(strip(reason)) && push!(out, "HETEROGENEOUS_RETURNS: row $label gives no reason")
+        _cited_precedent(pin) === nothing && push!(out, "HETEROGENEOUS_RETURNS: row $label's pin $(repr(pin)) names no precedent(<ecosystem>: <mechanism>)")
+    end
     _SOURCE[] = ("", "", Int[])
-    isempty(out) || throw(ConstructionViolation("check_typed_returns", join(out, "; ")))
+    isempty(out) || throw(ConstructionViolation("check_typed_returns", join(unique!(out), "; ")))
     return 0
 end
 @quarantine pin"pkg/analyzer/lib/src/dart/analysis/library_analyzer.dart:400 LibraryAnalyzer._computeLints" "the typed returns' assertion, run when the package loads, as dart's analyzer runs each registered lint rule and collects its diagnostics (pkg/analyzer/lib/src/dart/analysis/library_analyzer.dart:400 LibraryAnalyzer._computeLints); Julia differs: one method of construction_check per check, dispatched on its Val tag when the package loads, runs it over WasmTarget's records and whatever pinned checkout or Julia form that check reads, and the load stops at the first check that fails, its ConstructionViolation listing that check's faults, where dart loops over the enabled rules on each file's AST and its reporter collects every rule's diagnostics and goes on" Base.Val construction_check(::Val{:check_typed_returns})::Int = check_typed_returns(@__MODULE__)
@@ -2986,14 +3141,16 @@ Any or nothing by its declared type alone, so the load reads each field type and
         e isa ParityEntry && e.declares && _within(e.mod, mod) || continue
         for n in e.names
             isdefined(e.mod, n) || continue
-            local T = Base.unwrap_unionall(getglobal(e.mod, n))
+            local S = getglobal(e.mod, n)
+            local tvars = _struct_tvars(S)
+            local T = Base.unwrap_unionall(S)
             T isa DataType && isstructtype(T) && !isabstracttype(T) || continue
             # by index, one loop for every struct: zipping each struct's field-type tuple compiled a
             # specialization per struct, 5.5 s of compilation over the skeleton's 561 declarations
             for i in 1:fieldcount(T)
                 local f = fieldname(T, i)::Symbol
                 local F = fieldtype(T, i)
-                _mentions_any(F) && push!(out, "$n.$f holds Any ($F; $(e.anchor))")
+                _mentions_any(F, tvars) && push!(out, "$n.$f holds Any ($F; $(e.anchor))")
                 local cpin = something(parse_anchor(e.anchor)).pin
                 local isllvm = cpin in (:llvm, :julia)
                 local llvm = isllvm ? _c_pin_checkout(cpin) : nothing

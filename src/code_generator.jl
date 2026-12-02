@@ -996,10 +996,13 @@ end
             NirNothing => reject!(Internal("dart2wasm/lib/code_generator.dart:665 AstCodeGenerator.translateExpression: an emptied statement as a value"), "$(julia_text(self.enclosing_member))")
         end)
         # every emitted value typed at its emission (C4, K4.3): the type the visitor returns is the type of
-        # the value it left on the builder's stack, refused here otherwise
-        b0 === nothing ||
-            check_emitted_type(b0, height, reachable && self.b[] === b0, result_type, void_marker(self),
+        # the value it left on the builder's stack, refused here otherwise; self.b[] is set once in generate
+        # and must never switch during a visitor
+        if b0 !== nothing
+            self.b[] === b0 || reject!(Internal("dart2wasm/lib/code_generator.dart:665 AstCodeGenerator.translateExpression: visitor switched the active builder"), "$(julia_text(self.enclosing_member))")
+            check_emitted_type(b0, height, reachable, result_type, void_marker(self),
                                "dart2wasm/lib/code_generator.dart:665 AstCodeGenerator.translateExpression", self.enclosing_member)
+        end
         # a box is the value's own Julia class, which the NIR types (convertType's boxed_class): a
         # literal's its value's, read with no body (a static field's initializer has none); a
         # statement's the type its caller passes

@@ -48,6 +48,8 @@
             ok &= k == length(instructions)
         end
         ok || reject!(Internal("wasm_builder/lib/src/ir/instructions.dart:37 Instructions: the instruction list is not the emission its builder recorded and verified"), "Instructions")
+        WasmBuilder.spec_expression_ended(WasmBuilder.is_complete(b)) ||
+            reject!(InvalidModule("wasm_builder/lib/src/ir/instructions.dart:37 Instructions: the instructions are built before their final 'end'"), "Instructions")
         return new(b.locals, b.local_names, instructions, b._stack_traces, b._trace_lines, _source_mappings)
     end
 end

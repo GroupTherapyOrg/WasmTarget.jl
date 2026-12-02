@@ -613,7 +613,7 @@ end
 Push `name` to the inlining stack, emit the stack as a comment, and run `fun`. dart does this only
 with asserts enabled; the port's checks always are.
 """
-@parity "wasm_builder/lib/src/builder/instructions.dart:656 InstructionsBuilder.withInlinedFrame" function with_inlined_frame(fun::F, b::InstructionsBuilder, name::String)::Any where {F<:Base.Callable}
+@parity "wasm_builder/lib/src/builder/instructions.dart:656 InstructionsBuilder.withInlinedFrame" function with_inlined_frame(fun::F, b::InstructionsBuilder, name::String)::Vector{IR.ValueType} where {F<:Base.Callable}
     push!(b._inlined_frames, name)
     try
         inlining_stack = join(("[$p]" for p in b._inlined_frames), " ")

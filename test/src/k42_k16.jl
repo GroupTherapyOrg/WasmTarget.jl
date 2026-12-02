@@ -20,6 +20,19 @@ end
 struct Outside
     x::Any
 end
+struct _BadBareVec
+    x::Vector
+end
+struct _BadBareDict
+    x::Dict
+end
+struct _BadBareRef
+    x::Ref
+end
+end
+
+module BareFieldParityPlant
+using WasmTarget: @parity
 end
 
 module LocClean
@@ -80,6 +93,24 @@ module LocStale
 not_a_reader(x::Int) = x
 end
 
+module LocEscapeGen
+only_reader(ci::Core.CodeInstance, k::Int, p::Core.Compiler.TrimVerifier.ParentMap) =
+    Core.Compiler.TrimVerifier.verify_create_stackframes(ci, k, p)
+@generated bad_gen(x) = :(x)
+end
+
+module LocEscapeEval
+only_reader(ci::Core.CodeInstance, k::Int, p::Core.Compiler.TrimVerifier.ParentMap) =
+    Core.Compiler.TrimVerifier.verify_create_stackframes(ci, k, p)
+bad_eval(ex) = Core.eval(LocEscapeEval, ex)
+end
+
+module LocEscapeDynGetfield
+only_reader(ci::Core.CodeInstance, k::Int, p::Core.Compiler.TrimVerifier.ParentMap) =
+    Core.Compiler.TrimVerifier.verify_create_stackframes(ci, k, p)
+bad_dyn(n::Symbol) = getfield(Core, n)
+end
+
 module FrameCases
 @inline inner_add(x::Int64)::Int64 = x + 1
 outer_call(x::Int64)::Int64 = inner_add(x) * 2
@@ -93,11 +124,14 @@ end
     @test fieldtype(W.NirBinding, :type) === Type
     @test !W._mentions_any(fieldtype(W.NirBinding, :type))
     @test W.CompileStatics isa UnionAll
+    local cs_tvars = W._struct_tvars(W.CompileStatics)
     local cs_dt = Base.unwrap_unionall(W.CompileStatics)
-    @test !W._mentions_any(fieldtype(cs_dt, :binding_table))
-    @test !W._mentions_any(fieldtype(cs_dt, :binding_object_table))
-    @test !W._mentions_any(fieldtype(cs_dt, :cfunction_table))
-    @test !W._mentions_any(fieldtype(cs_dt, :cfunction_slots))
+    @test !W._mentions_any(fieldtype(cs_dt, :binding_table), cs_tvars)
+    @test !W._mentions_any(fieldtype(cs_dt, :binding_object_table), cs_tvars)
+    @test !W._mentions_any(fieldtype(cs_dt, :cfunction_table), cs_tvars)
+    @test !W._mentions_any(fieldtype(cs_dt, :cfunction_slots), cs_tvars)
+    @test W._mentions_any(fieldtype(cs_dt, :live_memories), cs_tvars)
+    @test W._mentions_any(fieldtype(cs_dt, :whole_memories), cs_tvars)
     @test fieldtype(W.Dart2Wasm._ConstantAccessor, :statics) === W.CompileStatics{W.WasmBuilder.FunctionBuilder,W.WasmBuilder.TableBuilder}
 
     # exact set of registered seams in WasmTarget
@@ -109,6 +143,9 @@ end
         (W.Late, :value),
         (W.LinkedHashMap, :_slots),
         (W.jl_excstack_t, :raw),
+        (W.CompileStatics, :live_memories),
+        (W.CompileStatics, :whole_memories),
+        (W.WasmArrayLiteral, :owner),
     ]
     local structs = W.src_julia_structs(W)
     @test all(r -> any(s -> s === r[1], structs), W.HETEROGENEOUS_SEAMS)
@@ -162,6 +199,39 @@ end
     # negative: unpinned / invalid precedent pin
     local f_nopin = W.heterogeneous_seam_faults(Type[SeamPlant.RawAny], ((SeamPlant.RawAny, :val, "reason", "unpinned"),))
     @test any(s -> occursin("names no precedent", s), f_nopin)
+
+    # HIGH-1: bare UnionAll containers (Vector, Dict, Ref) are refused by _mentions_any, heterogeneous_seam_faults, AND check_typed_fields
+    @test W._mentions_any(Vector)
+    @test W._mentions_any(Dict)
+    @test W._mentions_any(Ref)
+    @test !W._mentions_any(Vector{<:Integer})
+    local f_bare_vec = W.heterogeneous_seam_faults(Type[SeamPlant._BadBareVec], ())
+    @test length(f_bare_vec) == 1 && occursin("_BadBareVec.x holds Any", f_bare_vec[1])
+    local f_bare_dict = W.heterogeneous_seam_faults(Type[SeamPlant._BadBareDict], ())
+    @test length(f_bare_dict) == 1 && occursin("_BadBareDict.x holds Any", f_bare_dict[1])
+    local f_bare_ref = W.heterogeneous_seam_faults(Type[SeamPlant._BadBareRef], ())
+    @test length(f_bare_ref) == 1 && occursin("_BadBareRef.x holds Any", f_bare_ref[1])
+    local n0 = length(W.REGISTRY)
+    try
+        mktempdir() do dir
+            local bf = joinpath(dir, "bare_fields.jl")
+            write(bf, """
+                @parity "dart2wasm/lib/translator.dart:1 BadBareVec" struct BadBareVec
+                    x::Vector
+                    BadBareVec(x::Vector) = new(x)
+                end
+                @parity "dart2wasm/lib/translator.dart:1 BadBareDict" struct BadBareDict
+                    x::Dict
+                    BadBareDict(x::Dict) = new(x)
+                end
+                """)
+            Base.include(BareFieldParityPlant, bf)
+            local tf_err = try; W.check_typed_fields(BareFieldParityPlant, nothing); nothing; catch e; e isa W.ConstructionViolation ? e.what : rethrow(); end
+            @test tf_err !== nothing && occursin("BadBareVec.x holds Any", tf_err) && occursin("BadBareDict.x holds Any", tf_err)
+        end
+    finally
+        resize!(W.REGISTRY, n0)
+    end
 end
 
 @testset "K1.6: one reader of where a statement was written" begin
@@ -230,6 +300,14 @@ end
     # negative: stale row naming a function that does not read the key
     local f_stale = W.one_location_reader_faults(LocStale, mk_table(LocStale.not_a_reader))
     @test length(f_stale) == 1 && occursin("not_a_reader", f_stale[1]) && occursin("does not read it", f_stale[1])
+
+    # HIGH-4: @generated, eval, and dynamic getfield(Module, var) escapes are refused
+    local f_gen = W.one_location_reader_faults(LocEscapeGen, mk_table(LocEscapeGen.only_reader))
+    @test any(s -> occursin("@generated", s) && occursin("bad_gen", s), f_gen)
+    local f_eval = W.one_location_reader_faults(LocEscapeEval, mk_table(LocEscapeEval.only_reader))
+    @test any(s -> occursin("bad_eval", s) && occursin("escapes lowered inspection", s), f_eval)
+    local f_dyn = W.one_location_reader_faults(LocEscapeDynGetfield, mk_table(LocEscapeDynGetfield.only_reader))
+    @test any(s -> occursin("bad_dyn", s) && occursin("escapes lowered inspection", s), f_dyn)
 end
 
 end # module

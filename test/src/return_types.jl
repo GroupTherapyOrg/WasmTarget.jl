@@ -62,6 +62,17 @@ end
         local why = W._return_fault(ex)
         @test why !== nothing && occursin(name, why) && occursin("K4.1", why)
     end
+
+    # HIGH-2: explicit ::Any / ::Core.Any is refused unless allow_any = true
+    for ex in (
+        :(function f_any(x::Int)::Any; x; end),
+        :(g_any(x::Int)::Core.Any = x),
+        :(function h_any(x::T)::Any where {T}; x; end),
+    )
+        local why = W._return_fault(ex)
+        @test why !== nothing && occursin("HETEROGENEOUS_RETURNS", why)
+        @test W._return_fault(ex; allow_any = true) === nothing
+    end
 end
 
 @testset "K4.1 return types: @parity and @quarantine refuse untyped methods at their line" begin
@@ -104,6 +115,15 @@ end
         r = refusal("@parity \"dart2wasm/lib/translator.dart:20 Translator.isStruct\" @unported function is_struct(t::Int) end\n", pfile)
         @test r !== nothing && occursin("is_struct", r) && occursin("K4.1", r)
         @test !isdefined(ReturnTypesMacroPlant, :is_struct)
+
+        # HIGH-2: unlisted ::Any is refused at macro expansion for both @parity and @quarantine
+        r = refusal("@parity \"dart2wasm/lib/translator.dart:10 Translator.translateType\" translate_any(t::Int)::Any = t\n", pfile)
+        @test r !== nothing && occursin("translate_any", r) && occursin("HETEROGENEOUS_RETURNS", r)
+        @test !isdefined(ReturnTypesMacroPlant, :translate_any)
+
+        r = refusal("@quarantine pin\"julia/base/expr.jl:277 inline\" \"why\" Base.identity q_any(x::Int)::Any = identity(x)\n", qfile)
+        @test r !== nothing && occursin("q_any", r) && occursin("HETEROGENEOUS_RETURNS", r)
+        @test !isdefined(ReturnTypesMacroPlant, :q_any)
 
         # typed definitions at the same src paths load and bind normally
         Base.include_string(ReturnTypesMacroPlant,
@@ -162,6 +182,27 @@ end
             local nomark = W.RegistryEntry[W.QuarantineEntry(ReturnTypesGoodPlant, "why", "Base.identity", [:plain_fn], Symbol(plain), 1, 1, "plain", "unpinned", UInt(0):UInt(0), Int32(0), Method[])]
             r = refusal(() -> W.check_typed_returns(ReturnTypesGoodPlant, nomark))
             @test r !== nothing && occursin("plain.jl:1", r) && occursin("holds no @parity or @quarantine definition", r)
+
+            # HIGH-2: unlisted ::Any on @quarantine or @parity is refused; stale allowlist row is refused
+            local any_q = joinpath(dir, "any_q.jl")
+            write(any_q, "@quarantine pin\"julia/base/expr.jl:277 inline\" \"why\" Base.identity q_any(x::Int)::Any = identity(x)\n")
+            local q_any_reg = W.RegistryEntry[W.QuarantineEntry(ReturnTypesGoodPlant, "why", "Base.identity", [:q_any], Symbol(any_q), 1, 1, "q_any", "julia/base/expr.jl:277 inline", UInt(0):UInt(0), Int32(0), Method[])]
+            r = refusal(() -> W.check_typed_returns(ReturnTypesGoodPlant, q_any_reg, ()))
+            @test r !== nothing && occursin("q_any", r) && occursin("HETEROGENEOUS_RETURNS", r)
+            # when listed in allow with valid reason & pin, it passes
+            local allow_one = (("any_q.jl", "q_any", "x", "holds arbitrary Julia value", "julia/base/expr.jl:277 inline"),)
+            @test W.check_typed_returns(ReturnTypesGoodPlant, q_any_reg, allow_one) == 0
+            # stale row in allowlist is refused
+            local allow_stale = (allow_one..., ("any_q.jl", "gone", "x", "stale", "julia/base/expr.jl:277 inline"))
+            r = refusal(() -> W.check_typed_returns(ReturnTypesGoodPlant, q_any_reg, allow_stale))
+            @test r !== nothing && occursin("stale row", r)
+            # @parity ::Any is refused even if listed in allow
+            local any_p = joinpath(dir, "any_p.jl")
+            write(any_p, "@parity \"dart2wasm/lib/translator.dart:10 Translator.translateType\" translate_any(t::Int)::Any = t\n")
+            local p_any_reg = W.RegistryEntry[W.ParityEntry(ReturnTypesGoodPlant, "dart2wasm/lib/translator.dart:10 Translator.translateType", true, false, [:translate_any], Symbol(any_p), 1, 1, UInt(0):UInt(0), Int32(0), Method[])]
+            local allow_p = (("any_p.jl", "translate_any", "t", "not allowed", "dart2wasm/lib/translator.dart:10 Translator.translateType"),)
+            r = refusal(() -> W.check_typed_returns(ReturnTypesGoodPlant, p_any_reg, allow_p))
+            @test r !== nothing && occursin("translate_any", r) && occursin("HETEROGENEOUS_RETURNS", r)
         end
     finally
         resize!(W.REGISTRY, n0)

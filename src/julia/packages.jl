@@ -81,23 +81,6 @@ end
 )
 # ---- end of the runtime's roots ----
 
-@quarantine pin"precedent(julia: base/ryu/Ryu.jl:1 Ryu)" "Julia has no per-file namespace; the ports of LLVM's WebAssembly backend, the second oracle (dev/LEDGER.md D42), and of the compiler-rt builtins its libcalls name are one module, as Julia keeps its port of the Ryu algorithm, an external code base (Ulf Adams' reference C implementation), in one module of its own (precedent(julia: base/ryu/Ryu.jl:1 Ryu))" Core.Module module LLVM
-# ---- LLVM's imports, written by dev/skeleton.jl write ----
-import ..@parity, ..BLOCK, ..BLOCK_TYPE_CATCH, ..BLOCK_TYPE_EXNREF, ..BLOCK_TYPE_RESULTS,
-       ..BLOCK_TYPE_VOID, ..BR, ..BR_IF, ..BR_TABLE, ..BR_UNLESS, ..CATCH, ..CATCH_ALL_REF,
-       ..CONST_I32, ..COPY, ..END_BLOCK, ..END_LOOP, ..END_TRY_TABLE, ..IMPLICIT_DEF, ..Internal,
-       ..LOOP, ..LinkedHashMap, ..LinkedHashSet, ..MOBlock, ..MOImm, ..MachineFunction,
-       ..MachineInstr, ..MachineOperand, ..NirHandlers, ..NirPhi, ..NirStmt, ..PriorityQueue,
-       ..STMTS, ..THROW_REF, ..TRY_TABLE, ..UNREACHABLE, ..WASM_OPCODE_CATCH,
-       ..WASM_OPCODE_CATCH_ALL_REF, ..create_label_register!, ..create_machine_basic_block!,
-       ..get_block_numbered, ..get_prev_node, ..is_barrier, ..is_terminator, ..machine_function,
-       ..nir_valid_phiblock_stmt, ..post_order, ..pq_empty, ..pq_pop!, ..pq_push!,
-       ..recompute_domtree!, ..reg_operands, ..reject!, ..renumber_blocks!, ..sd_get, ..stmt_form,
-       ..strongly_connected_components, ..terminators
-import ..WasmBuilder
-# ---- end of LLVM's imports ----
-end
-
 @quarantine pin"pkg/wasm_builder/lib/wasm_builder.dart:5 export" "Julia has no per-file namespace; dart's wasm_builder package is a module" Core.Module module WasmBuilder
 # ---- WasmBuilder's imports, written by dev/skeleton.jl write ----
 import ..@dart_export, ..@late_str, ..@parity, ..@quarantine, ..AbstractInstructionsBuilder,
@@ -120,6 +103,23 @@ import ...@closed, ...@dart_export, ...@late_str, ...@parity, ...AbstractInstruc
 import ..WasmBuilder
 # ---- end of IR's imports ----
 end
+end
+
+@quarantine pin"precedent(julia: base/ryu/Ryu.jl:1 Ryu)" "Julia has no per-file namespace; the ports of LLVM's WebAssembly backend, the second oracle (dev/LEDGER.md D42), and of the compiler-rt builtins its libcalls name are one module, as Julia keeps its port of the Ryu algorithm, an external code base (Ulf Adams' reference C implementation), in one module of its own (precedent(julia: base/ryu/Ryu.jl:1 Ryu))" Core.Module module LLVM
+# ---- LLVM's imports, written by dev/skeleton.jl write ----
+import ..@parity, ..BLOCK, ..BLOCK_TYPE_CATCH, ..BLOCK_TYPE_EXNREF, ..BLOCK_TYPE_RESULTS,
+       ..BLOCK_TYPE_VOID, ..BR, ..BR_IF, ..BR_TABLE, ..BR_UNLESS, ..CATCH, ..CATCH_ALL_REF,
+       ..CONST_I32, ..COPY, ..END_BLOCK, ..END_LOOP, ..END_TRY_TABLE, ..IMPLICIT_DEF, ..Internal,
+       ..LOOP, ..LinkedHashMap, ..LinkedHashSet, ..MOBlock, ..MOImm, ..MachineFunction,
+       ..MachineInstr, ..MachineOperand, ..NirHandlers, ..NirPhi, ..NirStmt, ..PriorityQueue,
+       ..STMTS, ..THROW_REF, ..TRY_TABLE, ..UNREACHABLE, ..WASM_OPCODE_CATCH,
+       ..WASM_OPCODE_CATCH_ALL_REF, ..create_label_register!, ..create_machine_basic_block!,
+       ..get_block_numbered, ..get_prev_node, ..is_barrier, ..is_terminator, ..machine_function,
+       ..nir_valid_phiblock_stmt, ..post_order, ..pq_empty, ..pq_pop!, ..pq_push!,
+       ..recompute_domtree!, ..reg_operands, ..reject!, ..renumber_blocks!, ..sd_get, ..stmt_form,
+       ..strongly_connected_components, ..terminators
+import ..WasmBuilder
+# ---- end of LLVM's imports ----
 end
 
 @quarantine pin"pkg/dart2wasm/lib/dart2wasm.dart:298 main" "Julia has no per-file namespace; dart's dart2wasm package, its library entered at pkg/dart2wasm/lib/dart2wasm.dart:298 main, is a module" Core.Module module Dart2Wasm
