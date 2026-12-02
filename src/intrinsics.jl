@@ -4264,10 +4264,15 @@ end
         emit = WasmBuilder.i64_extend_i32_u
     elseif f === Core.Intrinsics.zext_int && from === Bool && full(to, to_w) && to_w == i32
         emit = _ -> nothing
-    elseif (f === Core.Intrinsics.sitofp || f === Core.Intrinsics.uitofp) && full(from, from_w) && full(to, to_w) && int(from_w) && flt(to_w)
+    elseif (f === Core.Intrinsics.sitofp || f === Core.Intrinsics.uitofp) && (full(from, from_w) || from === Bool) && full(to, to_w) && int(from_w) && flt(to_w)
         local s = f === Core.Intrinsics.sitofp
-        emit = to_w == f64 ? (from_w == i64 ? (s ? WasmBuilder.f64_convert_i64_s : WasmBuilder.f64_convert_i64_u) : (s ? WasmBuilder.f64_convert_i32_s : WasmBuilder.f64_convert_i32_u)) :
-                             (from_w == i64 ? (s ? WasmBuilder.f32_convert_i64_s : WasmBuilder.f32_convert_i64_u) : (s ? WasmBuilder.f32_convert_i32_s : WasmBuilder.f32_convert_i32_u))
+        if from === Bool && s
+            local conv = to_w == f64 ? WasmBuilder.f64_convert_i32_s : WasmBuilder.f32_convert_i32_s
+            emit = b -> (WasmBuilder.i32_const(b, 31); WasmBuilder.i32_shl(b); WasmBuilder.i32_const(b, 31); WasmBuilder.i32_shr_s(b); conv(b))
+        else
+            emit = to_w == f64 ? (from_w == i64 ? (s ? WasmBuilder.f64_convert_i64_s : WasmBuilder.f64_convert_i64_u) : (s ? WasmBuilder.f64_convert_i32_s : WasmBuilder.f64_convert_i32_u)) :
+                                 (from_w == i64 ? (s ? WasmBuilder.f32_convert_i64_s : WasmBuilder.f32_convert_i64_u) : (s ? WasmBuilder.f32_convert_i32_s : WasmBuilder.f32_convert_i32_u))
+        end
     elseif (f === Core.Intrinsics.fptosi || f === Core.Intrinsics.fptoui) && full(from, from_w) && full(to, to_w) && flt(from_w) && int(to_w)
         local s = f === Core.Intrinsics.fptosi
         emit = to_w == i64 ? (from_w == f64 ? (s ? WasmBuilder.i64_trunc_sat_f64_s : WasmBuilder.i64_trunc_sat_f64_u) : (s ? WasmBuilder.i64_trunc_sat_f32_s : WasmBuilder.i64_trunc_sat_f32_u)) :

@@ -1,0 +1,188 @@
+# Random.XoshiroSimd bulk generation by overlay (julia/stdlib/Random/src/XoshiroSimd.jl:25 _lshr,
+# :168 xoshiro_bulk, :180/:211 xoshiro_bulk_nosimd): Base's XoshiroSimd uses llvmcall SIMD vector
+# intrinsics for multi-lane Xoshiro256++ and a Ref-pointer memcpy for trailing bytes, neither of
+# which exists in WasmGC. These pure-Julia N-lane forkRand implementations reproduce Base's exact
+# bulk stream bit-for-bit with zero llvmcall intrinsics. The overlays are consistent.
+# precedent(dart: the wasm target's @patch libraries, sdk/lib/_internal/wasm; gpucompiler: a device's
+# overlays of Base in its method table).
+
+@quarantine pin"julia/stdlib/Random/src/XoshiroSimd.jl:25 _lshr" "julia/stdlib/Random/src/XoshiroSimd.jl:25 _lshr uses llvmcall for unsigned 64-bit shift right; use Julia's >>> operator" Random.XoshiroSimd._lshr @consistent_overlay METHOD_TABLE @inline function Random.XoshiroSimd._lshr(x::UInt64, y::Int64)::UInt64
+    return x >>> (y % UInt64)
+end
+
+@quarantine pin"julia/stdlib/Random/src/XoshiroSimd.jl:253 xoshiro_bulk_simd" "pure-Julia N-lane forkRand Xoshiro256++ helper replacing llvmcall SIMD in julia/stdlib/Random/src/XoshiroSimd.jl:253 xoshiro_bulk_simd" Random.XoshiroSimd.forkRand function _xoshiro_bulk_simd(rng::Union{Random.TaskLocalRNG, Random.Xoshiro}, dst::Ptr{UInt8}, len::Int, ::Type{T}, ::Val{N}, f::F)::Int where {T, N, F}
+    local fs0, fs1, fs2, fs3 = Random.XoshiroSimd.forkRand(rng, Val(N))
+    local s0 = Vector{UInt64}(undef, N)
+    local s1 = Vector{UInt64}(undef, N)
+    local s2 = Vector{UInt64}(undef, N)
+    local s3 = Vector{UInt64}(undef, N)
+    @inbounds for k in 1:N
+        s0[k] = fs0[k].value
+        s1[k] = fs1[k].value
+        s2[k] = fs2[k].value
+        s3[k] = fs3[k].value
+    end
+    local i = 0
+    local step = 8 * N
+    while i + step <= len
+        @inbounds for k in 1:N
+            local a0 = s0[k]
+            local a1 = s1[k]
+            local a2 = s2[k]
+            local a3 = s3[k]
+            local sum03 = a0 + a3
+            local res = ((sum03 << 23) | (sum03 >>> 41)) + a0
+            local t = a1 << 17
+            a2 = xor(a2, a0)
+            a3 = xor(a3, a1)
+            a1 = xor(a1, a2)
+            a0 = xor(a0, a3)
+            a2 = xor(a2, t)
+            a3 = (a3 << 45) | (a3 >>> 19)
+            s0[k] = a0
+            s1[k] = a1
+            s2[k] = a2
+            s3[k] = a3
+            unsafe_store!(reinterpret(Ptr{UInt64}, dst + i + (k - 1) * 8), f(res, T)::UInt64)
+        end
+        i += step
+    end
+    return i
+end
+
+@quarantine pin"julia/stdlib/Random/src/XoshiroSimd.jl:272 xoshiro_bulk_simd" "pure-Julia N-lane forkRand Xoshiro256++ Bool helper replacing llvmcall SIMD in julia/stdlib/Random/src/XoshiroSimd.jl:272 xoshiro_bulk_simd" Random.XoshiroSimd.forkRand function _xoshiro_bulk_simd(rng::Union{Random.TaskLocalRNG, Random.Xoshiro}, dst::Ptr{UInt8}, len::Int, ::Type{Bool}, ::Val{N}, f)::Int where {N}
+    local fs0, fs1, fs2, fs3 = Random.XoshiroSimd.forkRand(rng, Val(N))
+    local s0 = Vector{UInt64}(undef, N)
+    local s1 = Vector{UInt64}(undef, N)
+    local s2 = Vector{UInt64}(undef, N)
+    local s3 = Vector{UInt64}(undef, N)
+    local resv = Vector{UInt64}(undef, N)
+    @inbounds for k in 1:N
+        s0[k] = fs0[k].value
+        s1[k] = fs1[k].value
+        s2[k] = fs2[k].value
+        s3[k] = fs3[k].value
+    end
+    local i = 0
+    local step = 64 * N
+    while i + step <= len
+        @inbounds for k in 1:N
+            local a0 = s0[k]
+            local a1 = s1[k]
+            local a2 = s2[k]
+            local a3 = s3[k]
+            local sum03 = a0 + a3
+            resv[k] = ((sum03 << 23) | (sum03 >>> 41)) + a0
+            local t = a1 << 17
+            a2 = xor(a2, a0)
+            a3 = xor(a3, a1)
+            a1 = xor(a1, a2)
+            a0 = xor(a0, a3)
+            a2 = xor(a2, t)
+            a3 = (a3 << 45) | (a3 >>> 19)
+            s0[k] = a0
+            s1[k] = a1
+            s2[k] = a2
+            s3[k] = a3
+        end
+        @inbounds for b in 0:7
+            for k in 1:N
+                local word = (resv[k] >>> (b % UInt64)) & 0x0101010101010101
+                unsafe_store!(reinterpret(Ptr{UInt64}, dst + i + (b * N + k - 1) * 8), word)
+            end
+        end
+        i += step
+    end
+    return i
+end
+
+@quarantine pin"julia/stdlib/Random/src/XoshiroSimd.jl:180 xoshiro_bulk_nosimd" "julia/stdlib/Random/src/XoshiroSimd.jl:180 xoshiro_bulk_nosimd copies trailing bytes via memcpy from a RefValue pointer; write trailing bytes directly via unsafe_store! on managed Ptr{UInt8}" Random.XoshiroSimd.xoshiro_bulk_nosimd @consistent_overlay METHOD_TABLE function Random.XoshiroSimd.xoshiro_bulk_nosimd(rng::Union{Random.TaskLocalRNG, Random.Xoshiro}, dst::Ptr{UInt8}, len::Int, ::Type{T}, f::F)::Nothing where {T, F}
+    local s0, s1, s2, s3 = Random.getstate(rng)
+    local i = 0
+    while i + 8 <= len
+        local sum03 = s0 + s3
+        local res = ((sum03 << 23) | (sum03 >>> 41)) + s0
+        unsafe_store!(reinterpret(Ptr{UInt64}, dst + i), f(res, T)::UInt64)
+        local t = s1 << 17
+        s2 = xor(s2, s0)
+        s3 = xor(s3, s1)
+        s1 = xor(s1, s2)
+        s0 = xor(s0, s3)
+        s2 = xor(s2, t)
+        s3 = (s3 << 45) | (s3 >>> 19)
+        i += 8
+    end
+    if i < len
+        local sum03 = s0 + s3
+        local res = ((sum03 << 23) | (sum03 >>> 41)) + s0
+        local t = s1 << 17
+        s2 = xor(s2, s0)
+        s3 = xor(s3, s1)
+        s1 = xor(s1, s2)
+        s0 = xor(s0, s3)
+        s2 = xor(s2, t)
+        s3 = (s3 << 45) | (s3 >>> 19)
+        local word = f(res, T)::UInt64
+        for b in 0:(len - i - 1)
+            unsafe_store!(dst + i + b, (word >>> (8 * b)) % UInt8)
+        end
+    end
+    Random.setstate!(rng, (s0, s1, s2, s3, nothing))
+    return nothing
+end
+
+@quarantine pin"julia/stdlib/Random/src/XoshiroSimd.jl:213 xoshiro_bulk_nosimd" "julia/stdlib/Random/src/XoshiroSimd.jl:211 Bool xoshiro_bulk_nosimd calls _lshr and copies trailing bytes via RefValue pointer; compute in pure Julia and write trailing bytes directly" Random.XoshiroSimd.xoshiro_bulk_nosimd @consistent_overlay METHOD_TABLE function Random.XoshiroSimd.xoshiro_bulk_nosimd(rng::Union{Random.TaskLocalRNG, Random.Xoshiro}, dst::Ptr{UInt8}, len::Int, ::Type{Bool}, f)::Nothing
+    local s0, s1, s2, s3 = Random.getstate(rng)
+    local i = 0
+    while i + 8 <= len
+        local sum03 = s0 + s3
+        local res = ((sum03 << 23) | (sum03 >>> 41)) + s0
+        local shift = 0
+        while i + 8 <= len && shift < 8
+            local resLoc = (res >>> (shift % UInt64)) & 0x0101010101010101
+            unsafe_store!(reinterpret(Ptr{UInt64}, dst + i), resLoc)
+            i += 8
+            shift += 1
+        end
+        local t = s1 << 17
+        s2 = xor(s2, s0)
+        s3 = xor(s3, s1)
+        s1 = xor(s1, s2)
+        s0 = xor(s0, s3)
+        s2 = xor(s2, t)
+        s3 = (s3 << 45) | (s3 >>> 19)
+    end
+    if i < len
+        local sum03 = s0 + s3
+        local res = ((sum03 << 23) | (sum03 >>> 41)) + s0
+        local resLoc = res & 0x0101010101010101
+        for b in 0:(len - i - 1)
+            unsafe_store!(dst + i + b, (resLoc >>> (8 * b)) % UInt8)
+        end
+        local t = s1 << 17
+        s2 = xor(s2, s0)
+        s3 = xor(s3, s1)
+        s1 = xor(s1, s2)
+        s0 = xor(s0, s3)
+        s2 = xor(s2, t)
+        s3 = (s3 << 45) | (s3 >>> 19)
+    end
+    Random.setstate!(rng, (s0, s1, s2, s3, nothing))
+    return nothing
+end
+
+@quarantine pin"julia/stdlib/Random/src/XoshiroSimd.jl:168 xoshiro_bulk" "julia/stdlib/Random/src/XoshiroSimd.jl:168 xoshiro_bulk dispatches to llvmcall xoshiro_bulk_simd; route to pure-Julia N-lane _xoshiro_bulk_simd and xoshiro_bulk_nosimd" Random.XoshiroSimd.xoshiro_bulk @consistent_overlay METHOD_TABLE @inline function Random.XoshiroSimd.xoshiro_bulk(rng::Union{Random.TaskLocalRNG, Random.Xoshiro}, dst::Ptr{UInt8}, len::Int, T::Union{Type{UInt8}, Type{Bool}, Type{Float16}, Type{Float32}, Type{Float64}}, ::Val{N}, f::F)::Nothing where {N, F}
+    if len >= Random.XoshiroSimd.simdThreshold(T)
+        local written = _xoshiro_bulk_simd(rng, dst, len, T, Val(N), f)
+        len -= written
+        dst += written
+    end
+    if len != 0
+        Random.XoshiroSimd.xoshiro_bulk_nosimd(rng, dst, len, T, f)
+    end
+    return nothing
+end
+
+@quarantine pin"julia/stdlib/Random/src/XoshiroSimd.jl:168 xoshiro_bulk" "5-arg default-f entry for julia/stdlib/Random/src/XoshiroSimd.jl:168 xoshiro_bulk routing to pure-Julia N-lane _xoshiro_bulk_simd and xoshiro_bulk_nosimd" Random.XoshiroSimd.xoshiro_bulk @consistent_overlay METHOD_TABLE @inline function Random.XoshiroSimd.xoshiro_bulk(rng::Union{Random.TaskLocalRNG, Random.Xoshiro}, dst::Ptr{UInt8}, len::Int, T::Union{Type{UInt8}, Type{Bool}, Type{Float16}, Type{Float32}, Type{Float64}}, ::Val{N})::Nothing where {N}
+    return Random.XoshiroSimd.xoshiro_bulk(rng, dst, len, T, Val(N), Random.XoshiroSimd._id)
+end

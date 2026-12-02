@@ -49,3 +49,6 @@ end
 # subtype's own methods, the overlay table answering before Base's; those stay Base's, a located rejection
 @quarantine pin"julia/base/strings/io.jl:246 write" "julia/base/strings/io.jl:246 write of a String or SubString{String} into an IOContext over a GenericIOBuffer is unsafe_write of pointer(s), which an AbstractPipe forwards to its pipe_writer's unsafe_write (julia/base/io.jl:454, julia/base/iobuffer.jl:822); WasmGC has no pointer, so the string itself is written to the buffer by its overlay, as dart's _StdSink.write forwards its object to its sink (sdk/lib/io/stdio.dart:429 _StdSink._write)" Base.write @consistent_overlay METHOD_TABLE Base.write(io::Base.IOContext{<:Base.GenericIOBuffer}, s::Union{String,SubString{String}})::Int =
     write(Base.pipe_writer(io)::Base.GenericIOBuffer, s)::Int
+
+@quarantine pin"julia/base/io.jl:884 write" "julia/base/io.jl:884 write of a Symbol into an IOContext over a GenericIOBuffer calls unsafe_convert(Ptr{UInt8}, s) and strlen on jl_symbol_name; WasmGC writes its name's String to the underlying GenericIOBuffer" Base.write @consistent_overlay METHOD_TABLE Base.write(io::Base.IOContext{<:Base.GenericIOBuffer}, s::Symbol)::Int =
+    write(Base.pipe_writer(io)::Base.GenericIOBuffer, wasm_symbol_name(s))::Int

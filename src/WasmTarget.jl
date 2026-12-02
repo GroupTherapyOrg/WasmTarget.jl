@@ -11,6 +11,8 @@ module WasmTarget
 using Base.Experimental: @consistent_overlay, @overlay
 # a method serving every type alike is inferred once, not once per caller's type (src/julia/late.jl's read)
 import Base: @nospecializeinfer
+import LinearAlgebra
+import Random
 
 include("julia/parity.jl")
 include("julia/formal_implements.jl")
