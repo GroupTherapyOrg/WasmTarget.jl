@@ -188,3 +188,21 @@ end
         resize!(W.REGISTRY, n0)
     end
 end
+
+@testset "Windows mixed path-separator normalization across parity checks" begin
+    local win_src = raw"C:\Users\runner\.julia\packages\WasmTarget\abc\src"
+    local win_mixed = raw"C:\Users\runner\.julia\packages\WasmTarget\abc\src\wasm_builder/serialize/serializer.jl"
+    local win_norm = raw"C:\Users\runner\.julia\packages\WasmTarget\abc\src\wasm_builder\serialize\serializer.jl"
+    local win_other = raw"C:\Users\runner\.julia\packages\WasmTarget\abc\src_other\wasm_builder\serialize\serializer.jl"
+    @test W._norm_path(win_mixed) == W._norm_path(win_norm)
+    @test W._inside(win_mixed, win_src)
+    @test W._inside(win_norm, win_src)
+    @test !W._inside(win_other, win_src)
+    local win_julia = raw"C:\Users\runner\.julia\packages\WasmTarget\abc\src\julia/parity.jl"
+    local win_patch = raw"C:\Users\runner\.julia\packages\WasmTarget\abc\src\patch/string.jl"
+    @test W._inside(win_julia, win_src * raw"\julia")
+    @test W._inside(win_patch, win_src * raw"\patch")
+    local ser_path = W._jl_path("wasm_builder/lib/src/serialize/serializer.dart")
+    local ser_mixed = replace(ser_path, "/" => "\\")
+    @test W._norm_path(ser_path) == W._norm_path(ser_mixed)
+end

@@ -197,8 +197,11 @@ let defs = quote
         return join(fullname(mod), ".") * " " * form * table
     end
 
+    # path normalized with forward slashes so mixed separators (e.g. Windows `C:\...\a/b.jl`) compare equal
+    @quarantine pin"julia/base/path.jl:390 normpath" "a path normalized across OS path separators, as Julia's normpath collapses separators; Julia differs: backslashes are rewritten to forward slashes before and after normpath so mixed-separator paths match on Windows and Unix alike" Base.normpath _norm_path(path::AbstractString)::String = replace(normpath(replace(path, '\\' => '/')), '\\' => '/')
+
     # whether `file` lies in the directory `dir` (both absolute)
-    @quarantine pin"julia/base/path.jl:573 relpath" "whether a file lies under a directory, by its path, as Julia's relpath reads one path relative to another; Julia differs: the answer is whether the normalized path starts with the directory's, never a relative path" Base.startswith _inside(file::AbstractString, dir::AbstractString)::Bool = startswith(normpath(file), joinpath(normpath(dir), ""))
+    @quarantine pin"julia/base/path.jl:573 relpath" "whether a file lies under a directory, by its path, as Julia's relpath reads one path relative to another; Julia differs: the answer is whether the normalized path starts with the directory's, never a relative path" Base.startswith _inside(file::AbstractString, dir::AbstractString)::Bool = startswith(_norm_path(file), rstrip(_norm_path(dir), '/') * "/")
 
     # the module and its submodules
     @quarantine pin"julia/base/runtime_internals.jl:32 moduleroot" "whether a module lies under another, walking its parent modules, as Julia's moduleroot walks them to the root; Julia differs: the walk stops at the given root, not at a module that is its own parent" Base.parentmodule function _within(m::Module, root::Module)::Bool
@@ -768,7 +771,7 @@ file of src/patch/ loads, called once with every one.
         f in PATCH_FILES || throw(ConstructionViolation("include_patch", "$f is no file of the overlay table PATCH_FILES"))
         f in PATCHED && throw(ConstructionViolation("include_patch", "$f is included twice"))
         push!(PATCHED, f)
-        Base.include(@__MODULE__, joinpath(SRC, f))
+        Base.include(@__MODULE__, normpath(joinpath(SRC, f)))
     end
     return nothing
 end
@@ -818,7 +821,7 @@ an overlay names nothing but its method's signature, so the load reads each over
         local f = Base.unwrap_unionall(m.sig).parameters[1]
         local named = false
         for e in REGISTRY
-            e isa QuarantineEntry && string(e.file) == file && e.first <= m.line <= e.last || continue
+            e isa QuarantineEntry && _norm_path(string(e.file)) == _norm_path(file) && e.first <= m.line <= e.last || continue
             local api = _resolve_name(e.mod, Meta.parse(e.api))
             # the method's function type as Julia's signatures write it: a constructor's is Type{T}
             named |= api !== nothing && Core.Typeof(something(api)) === f
@@ -871,7 +874,7 @@ table of Compiler/src/methodtable.jl:37 OverlayMethodTable). Julia's differs: it
     local claims(p) = (local e = Core.Compiler.decode_effects_override(p); Tuple(getfield(e, f) for f in effects))
     local none = claims(0x0000)
     # whether the @quarantine standing over `m` (its file and lines, REGISTRY's record) states the effect `n` it drops
-    local stated(m::Method, n::Symbol) = any(e -> e isa QuarantineEntry && string(e.file) == string(m.file) &&
+    local stated(m::Method, n::Symbol) = any(e -> e isa QuarantineEntry && _norm_path(string(e.file)) == _norm_path(string(m.file)) &&
                                                   e.first <= m.line <= e.last && occursin(Regex("\\b$(n): \\S"), e.necessity), REGISTRY)
     Base.visit(table) do m
         push!(overlays, m)
@@ -920,7 +923,8 @@ end
 # operations, the native bodies src/patch's overlays call
 @quarantine pin"julia/src/method.c:1191 jl_method_def" "julia/src/method.c:1191 jl_method_def records each method's file as it defines it, which this reads back from Julia's method table" Base.visit function _methods_of_file(file::String)::Vector{Method}
     local out = Method[]
-    Base.visit(m -> string(m.file) == file && push!(out, m), Core.methodtable)
+    local target = _norm_path(file)
+    Base.visit(m -> _norm_path(string(m.file)) == target && push!(out, m), Core.methodtable)
     return out
 end
 
@@ -1156,7 +1160,7 @@ end
     m === nothing && throw(ConstructionViolation("include_dart", "$dart is no path under dart2wasm/lib or wasm_builder/lib"))
     return something(m[1], "") * m[2] * ".jl"
 end
-@quarantine pin"julia/base/path.jl:448 abspath" "a port's file named by its absolute path, as Julia's abspath gives one; Julia differs: the path is src joined to the port's relative path, which _jl_rel maps from the pinned file" Base.joinpath _jl_path(dart::String)::String = joinpath(SRC, _jl_rel(dart))
+@quarantine pin"julia/base/path.jl:448 abspath" "a port's file named by its absolute path, as Julia's abspath gives one; Julia differs: the path is src joined to the port's relative path, which _jl_rel maps from the pinned file" Base.joinpath _jl_path(dart::String)::String = normpath(joinpath(SRC, _jl_rel(dart)))
 
 """
     PIN
@@ -1176,9 +1180,9 @@ Throws a `ConstructionViolation` naming a file loaded otherwise or a dart file w
 @quarantine pin"julia/base/file.jl:1194 walkdir" "the port files on disk, listed by walking the directory, as Julia's walkdir lists a tree; Julia differs: the listing is the file map's other side, and a file it holds that include_dart did not load refuses the load" Base.Filesystem.walkdir function check_include_dart(src::String, included::Vector{String})::Int
     local listed = String[]
     for (dir, _, files) in walkdir(src), f in files
-        local path = joinpath(dir, f)
+        local path = normpath(joinpath(dir, f))
         (endswith(f, ".jl") && !_inside(path, joinpath(src, "julia")) && !_inside(path, joinpath(src, "patch")) &&
-         path != joinpath(src, "WasmTarget.jl")) || continue
+         _norm_path(path) != _norm_path(joinpath(src, "WasmTarget.jl"))) || continue
         push!(listed, replace(relpath(path, src), '\\' => '/'))
     end
     local loaded = String[_jl_rel(d) for d in included]
@@ -2297,7 +2301,7 @@ end
     local file = string(something(source.file, :none))
     local own = _within(mod, @__MODULE__)
     _inside(file, joinpath(SRC, "julia")) && refuse("a definition in src/julia carries @quarantine, the Julia necessity that forces it")
-    (_inside(file, SRC) || own) && !any(d -> _jl_path(d) == normpath(file), INCLUDED) &&
+    (_inside(file, SRC) || own) && !any(d -> _norm_path(_jl_path(d)) == _norm_path(file), INCLUDED) &&
         refuse("$file is not a file include_dart loaded")
     if _inside(file, SRC) || own
         local untyped = _return_fault(def)
@@ -2502,7 +2506,7 @@ end
         m.name in (:eval, :include) && m.module in mods && return nothing
         return "$(m.module).$(m.name) at $(m.file):$(m.line) lies in a module's body with no mark of its own"
     end
-    m.file === e.file && return nothing
+    (m.file === e.file || _norm_path(string(m.file)) == _norm_path(string(e.file))) && return nothing
     m.file === :none && startswith(string(m.name), '#') && return nothing
     if string(m.file) == "Enums.jl"
         local enums = Any[getglobal(e.mod, n) for n in e.names if isdefined(e.mod, n)]

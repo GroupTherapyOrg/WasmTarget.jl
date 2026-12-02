@@ -411,7 +411,7 @@ against the runtime's files and the intrinsifier's methods.
             local ms = methods(p)
             isempty(ms) && push!(out, "the port $p of $k has no method")
             for m in ms
-                startswith(abspath(string(m.file)), runtime_dir) ||
+                _inside(abspath(string(m.file)), runtime_dir) ||
                     push!(out, "the port $p of $k is defined at $(m.file):$(m.line), not in src/julia/runtime")
             end
         end
@@ -459,9 +459,13 @@ end
                 key === Core.Intrinsics.cglobal && length(st.args) >= 2 && (key = _library_name(st.args[2], bindings))
             elseif Meta.isexpr(st, :foreigncall)
                 # its name as the NIR reads it (static_eval, _nir_static_eval): quoted, literal or a constant
-                # binding's, a Symbol or a String, libjulia's own function as nir_libjulia_func keys it
-                local name = _nir_static_eval(st.args[1], bindings)
-                name !== nothing && something(name) isa Union{Symbol,String} && (key = Symbol(something(name)))
+                # binding's, a Symbol or a String (or Julia 1.13's 1-element tuple syntax `Expr(:tuple, name)`),
+                # libjulia's own function as nir_libjulia_func keys it
+                local raw = Meta.isexpr(st.args[1], :tuple) && length(st.args[1].args) == 1 ? st.args[1].args[1] : st.args[1]
+                local name = _nir_static_eval(raw, bindings)
+                local nv = name === nothing ? nothing : something(name)
+                nv isa Tuple{Union{Symbol,String}} && (nv = nv[1])
+                nv isa Union{Symbol,String} && (key = Symbol(nv))
                 # a `(name, library)` of a library Julia's process links (runtime_port_rows' Tuple keys)
                 key === nothing && (key = _library_name(st.args[1], bindings))
             end

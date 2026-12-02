@@ -46,3 +46,14 @@ end
         reject!(Internal("src/julia/entry.jl: the compile ended at $(typeof(result)), not its code"), at)
     return result.wasm_files[basename(result.main_wasm_file)].bytes
 end
+
+"""
+    @wasm_overlay def
+
+Define a Wasm-only method overlay in `WasmTarget.METHOD_TABLE`, leaving the native CPU method
+untouched. Wraps `Base.Experimental.@overlay WasmTarget.METHOD_TABLE def`.
+"""
+@quarantine pin"julia/base/experimental.jl:363 overlay" "a public macro wrapping Base.Experimental.@overlay over WasmTarget.METHOD_TABLE so user packages can register Wasm-only method overlays while keeping native CPU methods untouched" Base.Experimental.var"@overlay" macro wasm_overlay(def)
+    return Base.Experimental.var"@overlay"(__source__, __module__, GlobalRef(@__MODULE__, :METHOD_TABLE), def)
+end
+export @wasm_overlay

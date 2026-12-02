@@ -46,4 +46,27 @@ end
     @test rejects_with(read(Expr(:tuple)), "a foreigncall name tuple of 0 elements")
     @test rejects_with(read(Expr(:tuple, QuoteNode(:sin), QuoteNode("Math"), QuoteNode(:x))), "a foreigncall name tuple of 3 elements")
 end
+@testset "1.13 1-element name tuples resolve libjulia runtime ports" begin
+    local bindings = W.NirBindings(Base.get_world_counter())
+    local read(x) = W._nir_ccall_name(x, bindings, "foreigncall_name_tuple")
+    local fc_sym = W.NirForeignCall(W.NirValue[read(Expr(:tuple, QuoteNode(:jl_genericmemory_owner))),
+        W.NirConst(Core.Const(Any)), W.NirConst(Core.Const(Core.svec(Any))),
+        W.NirConst(Core.Const(0)), W.NirConst(Core.Const((:ccall, 0x0000, false)))])
+    @test W.nir_libjulia_func(fc_sym) === :jl_genericmemory_owner
+    @test W.nir_runtime_port_key(fc_sym) === :jl_genericmemory_owner
+    local fc_str = W.NirForeignCall(W.NirValue[read(Expr(:tuple, "jl_genericmemory_owner")),
+        W.NirConst(Core.Const(Any)), W.NirConst(Core.Const(Core.svec(Any))),
+        W.NirConst(Core.Const(0)), W.NirConst(Core.Const((:ccall, 0x0000, false)))])
+    @test W.nir_libjulia_func(fc_str) === :jl_genericmemory_owner
+    local fc_host = W.NirForeignCall(W.NirValue[read(Expr(:tuple, QuoteNode(:sin), GlobalRef(Cases, :FC_HOST))),
+        W.NirConst(Core.Const(Float64)), W.NirConst(Core.Const(Core.svec(Float64))),
+        W.NirConst(Core.Const(0)), W.NirConst(Core.Const(:ccall))])
+    @test W.nir_libjulia_func(fc_host) === nothing
+    # reached_runtime_ports discovers libjulia ports from 1.13 1-element tuple syntax too
+    local ci = only(code_lowered(identity, (Int,)))
+    local ci_copy = copy(ci)
+    ci_copy.code = Any[Expr(:foreigncall, Expr(:tuple, QuoteNode(:jl_types_equal)), Cint, Core.svec(Any, Any), 0, QuoteNode(:ccall))]
+    local ports = W.reached_runtime_ports(Any[ci_copy], Base.get_world_counter())
+    @test W.jl_types_equal in ports
+end
 end

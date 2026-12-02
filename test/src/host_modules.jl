@@ -256,4 +256,60 @@ end
     end
 end
 
+module DualOverlayDemo
+using WasmTarget: @wasm_overlay
+
+const NATIVE_LOG = Ref{Float64}(0.0)
+
+@noinline function draw_rect(x::Float64, y::Float64, w::Float64, h::Float64)::Float64
+    NATIVE_LOG[] += x + y + w + h
+    return w * h
+end
+
+@wasm_overlay @noinline function draw_rect(x::Float64, y::Float64, w::Float64, h::Float64)::Float64
+    return ccall((:draw_rect, "canvas"), Float64, (Float64, Float64, Float64, Float64), x, y, w, h)
+end
+
+function render_scene(scale::Float64)::Float64
+    return draw_rect(1.0, 2.0, 3.0 * scale, 4.0 * scale)
+end
+end
+
+@testset "@wasm_overlay: exported public macro for dual native-CPU + WasmGC host ccall" begin
+    @test Symbol("@wasm_overlay") in names(WasmTarget)
+    # Native CPU runs the original Julia method untouched
+    DualOverlayDemo.NATIVE_LOG[] = 0.0
+    @test DualOverlayDemo.render_scene(2.0) == 48.0
+    @test DualOverlayDemo.NATIVE_LOG[] == 17.0
+
+    # WasmTarget compiles the overlaid ccall method cleanly for both optimize=false and optimize=true
+    for opt in (false, true)
+        local bytes = W.compile(DualOverlayDemo.render_scene, (Float64,); optimize = opt, host_modules = ["canvas"])
+        local path = tempname() * ".wasm"
+        write(path, bytes)
+        try
+            local script = """
+            (async () => {
+              const fs = require('fs');
+              const buf = fs.readFileSync(process.argv[1]);
+              const m = await WebAssembly.compile(buf, { builtins: ['js-string'] });
+              const calls = [];
+              const canvas = {
+                draw_rect: (x, y, w, h) => {
+                  calls.push([x, y, w, h]);
+                  return w * h + 100.0;
+                },
+              };
+              const inst = await WebAssembly.instantiate(m, { canvas });
+              const res = inst.exports.render_scene(2.0);
+              console.log(JSON.stringify({ res, calls }));
+            })().catch(e => { console.error(e); process.exit(1); });
+            """
+            local out = readchomp(`node -e $script $path`)
+            @test out == """{"res":148,"calls":[[1,2,6,8]]}"""
+        finally
+            rm(path; force = true)
+        end
+    end
+end
 end

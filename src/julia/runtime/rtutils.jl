@@ -981,8 +981,10 @@ nir_foreign_import and rejects, located.
 """
 @quarantine pin"julia/src/ccall.cpp:1419 emit_ccall" "Julia's ccall lowering reads a name with no library as libjulia's own function and keys its special functions by that name (julia/src/ccall.cpp:1419 emit_ccall)" Core.Symbol function nir_libjulia_func(node::NirForeignCall)::Union{Symbol,Nothing}
     local sym = node.args[1]
-    sym isa NirConst && sym.c.val isa Union{Symbol,String} || return nothing
-    return Symbol(sym.c.val)
+    sym isa NirConst || return nothing
+    local v = sym.c.val
+    v isa Tuple{Union{Symbol,String}} && (v = v[1])
+    return v isa Union{Symbol,String} ? Symbol(v) : nothing
 end
 
 """
