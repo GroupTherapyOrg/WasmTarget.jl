@@ -30,9 +30,7 @@ To run compiled modules outside the browser, use **Node.js 26+** (required for W
 ```julia
 using WasmTarget
 
-function add(a::Int32, b::Int32)::Int32
-    return a + b
-end
+add(a, b) = a + b
 
 wasm_bytes = WasmTarget.compile(add, (Int32, Int32))
 write("add.wasm", wasm_bytes)
@@ -65,31 +63,29 @@ WasmTarget.compile(
 
 ## Writing Wasm-Compatible (Trimmable) Julia
 
-WasmTarget.jl compiles the exact static subset accepted by Julia's built-in trim verifier (`Core.Compiler.TrimVerifier`). Every call target and field layout must resolve to concrete types during type inference, with no runtime dynamic dispatch.
+WasmTarget.jl relies on Julia's type inference and built-in trim verifier (`Core.Compiler.TrimVerifier`), so functions generally work best when types can be inferred statically without falling back to runtime dynamic dispatch. When a call cannot be resolved statically, `WasmTarget.compile` raises a `WasmTarget.RejectionError` with the verifier message and call stack.
 
-If a function falls outside this subset, `WasmTarget.compile` rejects it loudly with a `WasmTarget.RejectionError` showing Julia's verifier message and inline call stack rather than silently miscompiling.
-
-Here is how normal dynamic Julia compares side by side with the concrete, trimmable Julia that compiles cleanly to WasmGC:
+Most regular Julia code does not need heavy type annotations, because `WasmTarget.compile` specializes on the entry argument types you pass in. In practice, making code trimmable usually comes down to avoiding a few dynamic patterns, such as abstract struct fields, non-`const` globals, or `Any`-typed containers. Here is one small example showing common patterns to avoid alongside a trimmable version with minimal type annotations:
 
 <table>
 <tr>
-<th>Normal Julia (rejected: dynamic dispatch / abstract types)</th>
-<th>Trimmable Julia (compiles cleanly to WasmGC)</th>
+<th>Dynamic patterns (may be rejected)</th>
+<th>Trimmable style (minimal annotations)</th>
 </tr>
 <tr>
 <td>
 
 ```julia
-# Abstract field type forces runtime dispatch
+# Abstract field types
 struct Body
     mass::Real
     vel::Vector
 end
 
-# Non-constant global has unknown type Any
+# Non-constant global
 scale = 2.0
 
-function kinetic_energy(bodies::Vector{Any})
+function energy(bodies::Vector{Any})
     total = 0.0
     for b in bodies
         v2 = sum(x -> x^2, b.vel)
@@ -103,16 +99,16 @@ end
 <td>
 
 ```julia
-# Parameterized struct with concrete fields
-struct Body{T<:AbstractFloat}
+# Parameterized struct fields
+struct Body{T}
     mass::T
     vel::Vector{T}
 end
 
-# Typed constant (or pass as a function argument)
-const SCALE::Float64 = 2.0
+# Constant global (or pass as arg)
+const SCALE = 2.0
 
-function kinetic_energy(bodies::Vector{Body{Float64}})::Float64
+function energy(bodies)
     total = 0.0
     for b in bodies
         v2 = 0.0
@@ -131,8 +127,8 @@ end
 <td>
 
 ```julia
-# Mixed container widens elements to Any
-function sum_items(flag::Bool)
+# Mixed container widens to Any
+function pick(flag)
     xs = Any[1, 2.5]
     return flag ? xs[1] : xs[2]
 end
@@ -142,9 +138,9 @@ end
 <td>
 
 ```julia
-# Uniform element type or small concrete Union
-function sum_items(flag::Bool)::Float64
-    xs = Float64[1.0, 2.5]
+# Uniform element type inferred
+function pick(flag)
+    xs = [1.0, 2.5]
     return flag ? xs[1] : xs[2]
 end
 ```
@@ -152,6 +148,8 @@ end
 </td>
 </tr>
 </table>
+
+Entry types are supplied at the compile call site, for example `WasmTarget.compile(energy, (Vector{Body{Float64}},))` or `WasmTarget.compile(pick, (Bool,))`.
 
 ### Helpful Authoring Tools
 
