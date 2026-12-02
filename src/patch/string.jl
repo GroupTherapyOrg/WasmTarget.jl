@@ -7,16 +7,16 @@
 # answer. precedent(dart: the wasm target's @patch libraries, sdk/lib/_internal/wasm; gpucompiler: a
 # device's overlays of Base in its method table).
 
-@quarantine unpinned "Base's ncodeunits is Core.sizeof of the String's memory; WasmGC has no raw memory, so it is the data array's length" Base.ncodeunits @consistent_overlay METHOD_TABLE Base.ncodeunits(s::String) = wasm_string_length(s)
+@quarantine pin"julia/base/strings/string.jl:134 ncodeunits" "Base's ncodeunits of a String, Core.sizeof of its memory; Julia differs: WasmGC has no raw memory, so it is the data array's length" Base.ncodeunits @consistent_overlay METHOD_TABLE Base.ncodeunits(s::String) = wasm_string_length(s)
 
-@quarantine unpinned "Base's sizeof of a String is Core.sizeof of its memory; WasmGC has no raw memory, so it is the data array's length" Base.sizeof @consistent_overlay METHOD_TABLE Base.sizeof(s::String) = wasm_string_length(s)
+@quarantine pin"julia/base/Base.jl:50 sizeof" "Base's sizeof of a String, Core.sizeof of its memory; Julia differs: WasmGC has no raw memory, so it is the data array's length" Base.sizeof @consistent_overlay METHOD_TABLE Base.sizeof(s::String) = wasm_string_length(s)
 
-@quarantine unpinned "Base's codeunit loads through pointer(s, i); WasmGC has no pointer, so the byte is the data array's element" Base.codeunit @consistent_overlay METHOD_TABLE @inline function Base.codeunit(s::String, i::Int)
+@quarantine pin"julia/base/strings/string.jl:138 codeunit" "Base's codeunit of a String, checked and loaded through pointer(s, i); Julia differs: WasmGC has no pointer, so the byte is the data array's element, read after the same bounds check" Base.codeunit @consistent_overlay METHOD_TABLE @inline function Base.codeunit(s::String, i::Int)
     @boundscheck checkbounds(s, i)
     return wasm_string_codeunit(s, i - 1)
 end
 
-@quarantine unpinned "Base's _string_n is a jl_alloc_string foreigncall; WasmGC allocates the String's struct and a new data array" Base._string_n @consistent_overlay METHOD_TABLE Base._string_n(n::Integer) = wasm_string_alloc(Int(n))
+@quarantine pin"julia/src/array.c:290 jl_alloc_string" "Base's _string_n, a foreigncall of jl_alloc_string, which allocates a String of n bytes; Julia differs: WasmGC allocates the String's struct and a new data array, where the runtime allocates one object holding its length and bytes" Base._string_n @consistent_overlay METHOD_TABLE Base._string_n(n::Integer) = wasm_string_alloc(Int(n))
 
 @quarantine pin"julia/base/strings/string.jl:118 String" "julia/base/strings/string.jl:118 String of a Symbol copies the bytes at its jl_symbol_name pointer; WasmGC reads the Symbol's name, dart's Symbol.getName; Base's @assume_effects :total is not carried over, so no call of it folds" Base.String @consistent_overlay METHOD_TABLE Base.String(s::Symbol) = wasm_symbol_name(s)
 
@@ -66,7 +66,7 @@ end
 
 # Base's takes any `out` it can take a pointer to; the String its callers allocate is the one a data
 # array holds, so any other `out` stays Base's, a located rejection where it is reached
-@quarantine unpinned "Base's __unsafe_string! copies a String's bytes through pointers; WasmGC copies the data arrays (array.copy)" Base.__unsafe_string! @consistent_overlay METHOD_TABLE @inline function Base.__unsafe_string!(out::String, s::String, offs::Integer)
+@quarantine pin"julia/base/strings/substring.jl:217 __unsafe_string!" "Base's __unsafe_string! copies a String's bytes into out through pointers; Julia differs: WasmGC copies the data arrays (array.copy), and any other out stays Base's, a located rejection where it is reached" Base.__unsafe_string! @consistent_overlay METHOD_TABLE @inline function Base.__unsafe_string!(out::String, s::String, offs::Integer)
     local n = wasm_string_length(s)
     wasm_string_copy!(out, Int(offs) - 1, s, 0, n)
     return n

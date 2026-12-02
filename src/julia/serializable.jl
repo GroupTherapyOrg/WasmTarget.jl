@@ -6,7 +6,7 @@
 
 # whether the dart class at line `ln` of `lines` reaches `target` through extends, implements and
 # with, reading each superclass in the files of the anchor's package (`find`)
-@quarantine unpinned "dart's analyzer knows a class's interfaces; Julia reads the pinned class headers" Base.any function _dart_reaches(lines::Vector{String}, ln::Int, target::String, find::Function, depth::Int = 0)::Bool
+@quarantine pin"pkg/kernel/lib/class_hierarchy.dart:852 ClosedWorldClassHierarchy.isSubInterfaceOf" "whether a class reaches another through its supertypes, as kernel's closed-world hierarchy answers it; Julia differs: Julia resolves no dart class, so the class headers of the pinned files are read, following extends, implements and with to a bounded depth" Base.any function _dart_reaches(lines::Vector{String}, ln::Int, target::String, find::Function, depth::Int = 0)::Bool
     depth > 16 && return false
     return any(_dart_supers(lines, ln)) do sup
         sup == target && return true
@@ -26,7 +26,7 @@ precedent(dart: `void write(Serializable object)`, the analyzer refusing a call 
 type; rust: a trait bound checked at each impl). Julia's differs: an implementor that cannot subtype
 Serializable is named in write's signature by hand, so the load checks the names against dart.
 """
-@quarantine unpinned "Julia has no interfaces; an implementor outside Serializable's subtypes is checked against dart when the package loads" Base.hasmethod function check_serializable_writable(serialize::Function, write::Function, serializer::DataType, sdk::String)::Int
+@quarantine pin"wasm_builder/lib/src/serialize/serializer.dart:109 Serializer.write" "write takes a Serializable, and dart's analyzer refuses a call with any other type; Julia differs: Julia has no interfaces, so an implementor outside Serializable's subtypes is named in write's signature by hand and the load checks each name against the pinned dart" Base.hasmethod function check_serializable_writable(serialize::Function, write::Function, serializer::DataType, sdk::String)::Int
     local out = String[]
     for m in methods(serialize)
         local ps = Base.unwrap_unionall(m.sig).parameters
@@ -59,5 +59,5 @@ Serializable is named in write's signature by hand, so the load checks the names
 end
 
 # checked when every definition exists and the pinned checkout is there (src/WasmTarget.jl)
-@quarantine unpinned "Serializer.write's assertion, run when the package loads" Base.Val construction_check(::Val{:check_serializable_writable})::Int =
+@quarantine pin"pkg/analyzer/lib/src/dart/analysis/library_analyzer.dart:400 LibraryAnalyzer._computeLints" "Serializer.write's assertion, run when the package loads, as dart's analyzer runs each registered lint rule and collects its diagnostics; Julia differs: one method of construction_check per check, dispatched on its Val tag when the package loads, and the load stops at the first check that fails" Base.Val construction_check(::Val{:check_serializable_writable})::Int =
     check_serializable_writable(WasmBuilder.serialize, Base.write, WasmBuilder.Serializer, something(_pin_sdk()))

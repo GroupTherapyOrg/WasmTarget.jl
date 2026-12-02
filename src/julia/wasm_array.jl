@@ -163,8 +163,8 @@ precedent(dart: dart:_wasm's WasmArray and ImmutableWasmArray; rust: `[T]`, a ty
 reference). Julia's differs: its runtime has no wasm array, so the type names the representation and
 no Julia operation reads it.
 """
-@quarantine unpinned "dart:_wasm's WasmArray is a class of dart's runtime; Julia's runtime has no wasm array, so a value's type names it" Core.Any primitive type WasmArray{T} <: Any 64 end
-@quarantine unpinned "dart:_wasm's ImmutableWasmArray is a class of dart's runtime; Julia's runtime has no wasm array, so a field's type names it" Core.Union struct ImmutableWasmArray{T}
+@quarantine pin"sdk/lib/_wasm/wasm_types.dart:731 WasmArray" "dart:_wasm's WasmArray, a class of dart's runtime naming a wasm array of T; Julia differs: Julia's runtime has no wasm array, so a 64-bit primitive type names the representation in a value's type and no Julia operation reads it" Core.Any primitive type WasmArray{T} <: Any 64 end
+@quarantine pin"sdk/lib/_wasm/wasm_types.dart:814 ImmutableWasmArray" "dart:_wasm's ImmutableWasmArray, a class of dart's runtime naming an immutable wasm array of T; Julia differs: Julia's runtime has no wasm array, so a field's type names it" Core.Union struct ImmutableWasmArray{T}
     _never::Union{}
     ImmutableWasmArray{T}(args...) where {T} = reject!(Internal("src/julia/wasm_array.jl: ImmutableWasmArray has no Julia value; a field of its type holds the wasm array itself"), "ImmutableWasmArray")
 end
@@ -182,7 +182,7 @@ precedent(dart: dart:_wasm's WasmI8, a storage type of packed arrays only; rust:
 Julia's differs: its UInt8 is a class of its own, boxed where it flows into `Any`, so the packed
 storage type is named apart from it.
 """
-@quarantine unpinned "dart:_wasm's WasmI8 is a storage type of dart's runtime; Julia's UInt8 is a boxable class, so a field's element type names the packed i8" Core.Union struct WasmI8
+@quarantine pin"sdk/lib/_wasm/wasm_types.dart:147 WasmI8" "dart:_wasm's WasmI8, the packed i8 storage type of dart's runtime; Julia differs: Julia's UInt8 is a class of its own, boxed where it flows into Any, so a field's element type names the packed i8 apart from it" Core.Union struct WasmI8
     _never::Union{}
     WasmI8(args...) = reject!(Internal("src/julia/wasm_array.jl: WasmI8 has no Julia value; it names a packed array's element type"), "WasmI8")
 end
@@ -199,7 +199,7 @@ precedent(dart: dart:_wasm's WasmI32, a storage type of wasm arrays; rust: a pri
 Julia's differs: its Int32 and UInt32 are classes of their own, boxed where they flow into `Any`, so the unboxed
 storage type is named apart from them.
 """
-@quarantine unpinned "dart:_wasm's WasmI32 is a storage type of dart's runtime; Julia's Int32 and UInt32 are boxable classes, so an array's element type names the unboxed i32" Core.Union struct WasmI32
+@quarantine pin"sdk/lib/_wasm/wasm_types.dart:155 WasmI32" "dart:_wasm's WasmI32, the unboxed i32 storage type of dart's runtime; Julia differs: Julia's Int32 and UInt32 are boxable classes, so an array's element type names the unboxed i32 apart from them" Core.Union struct WasmI32
     _never::Union{}
     WasmI32(args...) = reject!(Internal("src/julia/wasm_array.jl: WasmI32 has no Julia value; it names an array's element type"), "WasmI32")
 end
@@ -216,7 +216,7 @@ precedent(dart: dart:_wasm's WasmI64, a storage type of wasm arrays; rust: a pri
 Julia's differs: its Int64 and UInt64 are classes of their own, boxed where they flow into `Any`, so the unboxed
 storage type is named apart from them.
 """
-@quarantine unpinned "dart:_wasm's WasmI64 is a storage type of dart's runtime; Julia's Int64 and UInt64 are boxable classes, so an array's element type names the unboxed i64" Core.Union struct WasmI64
+@quarantine pin"sdk/lib/_wasm/wasm_types.dart:203 WasmI64" "dart:_wasm's WasmI64, the unboxed i64 storage type of dart's runtime; Julia differs: Julia's Int64 and UInt64 are boxable classes, so an array's element type names the unboxed i64 apart from them" Core.Union struct WasmI64
     _never::Union{}
     WasmI64(args...) = reject!(Internal("src/julia/wasm_array.jl: WasmI64 has no Julia value; it names an array's element type"), "WasmI64")
 end
@@ -233,7 +233,7 @@ precedent(dart: dart:_wasm's WasmF32, a storage type of wasm arrays; rust: a pri
 Julia's differs: its Float32 are classes of their own, boxed where they flow into `Any`, so the unboxed
 storage type is named apart from them.
 """
-@quarantine unpinned "dart:_wasm's WasmF32 is a storage type of dart's runtime; Julia's Float32 are boxable classes, so an array's element type names the unboxed f32" Core.Union struct WasmF32
+@quarantine pin"sdk/lib/_wasm/wasm_types.dart:249 WasmF32" "dart:_wasm's WasmF32, the unboxed f32 storage type of dart's runtime; Julia differs: Julia's Float32 is a boxable class, so an array's element type names the unboxed f32 apart from it" Core.Union struct WasmF32
     _never::Union{}
     WasmF32(args...) = reject!(Internal("src/julia/wasm_array.jl: WasmF32 has no Julia value; it names an array's element type"), "WasmF32")
 end
@@ -250,7 +250,7 @@ precedent(dart: dart:_wasm's WasmF64, a storage type of wasm arrays; rust: a pri
 Julia's differs: its Float64 are classes of their own, boxed where they flow into `Any`, so the unboxed
 storage type is named apart from them.
 """
-@quarantine unpinned "dart:_wasm's WasmF64 is a storage type of dart's runtime; Julia's Float64 are boxable classes, so an array's element type names the unboxed f64" Core.Union struct WasmF64
+@quarantine pin"sdk/lib/_wasm/wasm_types.dart:265 WasmF64" "dart:_wasm's WasmF64, the unboxed f64 storage type of dart's runtime; Julia differs: Julia's Float64 is a boxable class, so an array's element type names the unboxed f64 apart from it" Core.Union struct WasmF64
     _never::Union{}
     WasmF64(args...) = reject!(Internal("src/julia/wasm_array.jl: WasmF64 has no Julia value; it names an array's element type"), "WasmF64")
 end
@@ -274,7 +274,7 @@ packed storage type is named apart from it.
 end
 
 # dart:_wasm's storage classes this file defines, each never boxed (translateStorageType)
-@quarantine unpinned "dart:_wasm's storage classes are the wasm types translateStorageType never boxes" Core.Tuple const WASM_STORAGE_TYPES::Tuple{Vararg{DataType}} = (WasmI8, WasmI16, WasmI32, WasmI64, WasmF32, WasmF64)
+@quarantine pin"dart2wasm/lib/translator.dart:1067 Translator.translateStorageType" "dart:_wasm's storage classes, the wasm types translateStorageType gives unboxed; Julia differs: the classes are the structs this file defines, collected in a tuple where dart's translator matches each class it knows" Core.Tuple const WASM_STORAGE_TYPES::Tuple{Vararg{DataType}} = (WasmI8, WasmI16, WasmI32, WasmI64, WasmF32, WasmF64)
 
 # a dart:_wasm operation's native body: no wasm array exists natively, so the body raises, loud, and
 # its value is hidden from inference (compilerbarrier) so Julia never folds a wasm array's operation;
@@ -377,7 +377,7 @@ operation reads it.
 The number of code units in `s`'s data: dart's `WasmArray.length`, `struct.get _data; array.len`
 (zero-extended). Natively Julia's `Core.sizeof(s)`, a String's byte length (jl_string_len).
 """
-@quarantine unpinned "a String's byte length is its wasm data array's length, Julia's Core.sizeof natively" Core.sizeof @noinline wasm_string_length(s::String)::Int = Core.sizeof(s)
+@quarantine pin"sdk/lib/_wasm/wasm_types.dart:142 WasmArrayRef.length" "a String's byte length is its wasm data array's length, as dart's WasmArrayRef.length reads array.len; Julia differs: natively it is Core.sizeof of the String, its byte length, and the String's struct holds the array" Core.sizeof @noinline wasm_string_length(s::String)::Int = Core.sizeof(s)
 
 """
     wasm_string_codeunit(s, i) -> UInt8
@@ -385,7 +385,7 @@ The number of code units in `s`'s data: dart's `WasmArray.length`, `struct.get _
 The code unit at offset `i` (from 0) of `s`'s data, unchecked: dart's `WasmArray<WasmI8>.readUnsigned`,
 `struct.get _data; array.get_u`. Natively Julia's byte of the String (jl_string_data), its `i + 1`th.
 """
-@quarantine unpinned "a String's byte at an offset is its wasm data array's element, Julia's byte natively" Base.unsafe_load @noinline function wasm_string_codeunit(s::String, i::Int)::UInt8
+@quarantine pin"sdk/lib/_wasm/wasm_types.dart:766 I8ArrayExt.readUnsigned" "a String's byte at an offset is its wasm data array's element, read unsigned as dart's I8ArrayExt.readUnsigned does with array.get_u; Julia differs: natively it is the String's byte at offset plus one, read unchecked" Base.unsafe_load @noinline function wasm_string_codeunit(s::String, i::Int)::UInt8
     return GC.@preserve s unsafe_load(pointer(s), i + 1)
 end
 
@@ -410,7 +410,7 @@ jl_alloc_string, called as `Base._string_n` calls it, a fresh String whose bytes
 never through `_string_n` itself, which src/patch/string.jl's overlay maps back here, so the closed
 world would infer the pair as a loop that never returns.
 """
-@quarantine unpinned "a new String of n bytes is a new wasm data array in its struct, Julia's jl_alloc_string natively" Base.Csize_t @noinline wasm_string_alloc(n::Int)::String =
+@quarantine pin"sdk/lib/_wasm/wasm_types.dart:737 WasmArray" "a new String of n bytes is a new wasm data array of that length in its struct, as dart allocates a WasmArray of a length; Julia differs: natively it is jl_alloc_string, one object holding the length and bytes" Base.Csize_t @noinline wasm_string_alloc(n::Int)::String =
     ccall(:jl_alloc_string, Ref{String}, (Csize_t,), n)
 
 """
@@ -420,7 +420,7 @@ Copies `n` code units of `src`'s data from `src_offset` into `dst`'s from `dst_o
 fresh String's (wasm_string_alloc): dart's `WasmArray.copy`, `array.copy`. Natively Julia's
 `unsafe_copyto!` of the bytes, as Base's `_string` fills a fresh String.
 """
-@quarantine unpinned "copying bytes into a fresh String is a wasm array.copy, Julia's unsafe_copyto! natively" Base.unsafe_copyto! @noinline function wasm_string_copy!(dst::String, dst_offset::Int, src::String, src_offset::Int, n::Int)::Nothing
+@quarantine pin"sdk/lib/_wasm/wasm_types.dart:750 WasmArrayExt.copy" "copying bytes into a fresh String is a wasm array.copy between the data arrays, as dart's WasmArrayExt.copy is; Julia differs: natively it is unsafe_copyto! of the bytes, as Base's _string fills a fresh String" Base.unsafe_copyto! @noinline function wasm_string_copy!(dst::String, dst_offset::Int, src::String, src_offset::Int, n::Int)::Nothing
     GC.@preserve dst src unsafe_copyto!(pointer(dst) + dst_offset, pointer(src) + src_offset, n)
     return nothing
 end

@@ -5,7 +5,7 @@
 
 # Binaryen_jll's package id, loaded on the first run: the jll is WasmTarget's dependency, its
 # artifact the wasm-opt executable
-@quarantine unpinned "wasm-opt is Binaryen's executable, which Binaryen_jll ships as an artifact" Base.PkgId const _BINARYEN_JLL = Base.PkgId(Base.UUID("a54ac8ab-712d-5a0e-8e11-9296c0d3c20e"), "Binaryen_jll")
+@quarantine pin"dart2wasm/lib/compiler_options.dart:57 WasmCompilerOptions.wasmOptPath" "where the wasm-opt executable lies, as dart2wasm's option names its path; Julia differs: the executable is Binaryen_jll's artifact, a dependency of WasmTarget found by its package id on the first run, where dart takes a path from its command line or the SDK" Base.PkgId const _BINARYEN_JLL = Base.PkgId(Base.UUID("a54ac8ab-712d-5a0e-8e11-9296c0d3c20e"), "Binaryen_jll")
 
 """
     run_wasm_opt(bytes, flags, at) -> Vector{UInt8}
@@ -21,7 +21,7 @@ wasm-opt's output is not built by WasmTarget's builder, so the builder's refusal
 the differential runner checks the optimized module against native Julia beside the unoptimized
 one.
 """
-@quarantine unpinned "dart runs wasm-opt as a process over files; Julia's run of Binaryen_jll's executable over temporary files is that call" Base.pipeline function run_wasm_opt(bytes::Vector{UInt8}, flags::Vector{String}, at::String)::Vector{UInt8}
+@quarantine pin"dart2wasm/lib/io_util.dart:133 CompilerPhaseInputOutputManager.runWasmOpt" "wasm-opt run as a process over a module written to a file, its flags then the input and -o output, as dart2wasm runs it; Julia differs: the process is Binaryen_jll's executable run over temporary files and its output read back as bytes, with no source map or module split" Base.pipeline function run_wasm_opt(bytes::Vector{UInt8}, flags::Vector{String}, at::String)::Vector{UInt8}
     local jll = Base.require(_BINARYEN_JLL)
     local wasm_opt = Base.invokelatest(getfield(jll, :wasmopt))::Cmd
     return mktempdir() do dir

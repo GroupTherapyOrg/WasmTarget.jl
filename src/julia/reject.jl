@@ -5,12 +5,12 @@
 # type, Rust's Result<_, E> over a sealed E.
 
 """A path reached a dart definition not yet ported; `anchor` is `<file>.dart:<line> <Symbol>`."""
-@quarantine unpinned "Julia has no checked exceptions; a rejection's kind is a struct of the closed sum" Core.String struct Unported
+@quarantine pin"sdk/lib/core/errors.dart:595 UnimplementedError" "a path reached a dart definition not yet ported, as dart throws UnimplementedError where a member is not yet implemented; Julia differs: Julia has no checked exceptions, so a rejection's kind is a struct of the closed sum Rejection, thrown inside one RejectionError, its anchor naming the dart definition" Core.String struct Unported
     anchor::String
 end
 
 """A path reached a Julia-only definition (src/julia/) not yet written; `row` names it."""
-@quarantine unpinned "Julia has no checked exceptions; a rejection's kind is a struct of the closed sum" Core.String struct Unquarantined
+@quarantine pin"sdk/lib/core/errors.dart:595 UnimplementedError" "a path reached a Julia-only definition not yet written, as dart throws UnimplementedError where a member is not yet implemented; Julia differs: Julia has no checked exceptions, so a rejection's kind is a struct of the closed sum Rejection, thrown inside one RejectionError, its row naming the definition" Core.String struct Unquarantined
     row::String
 end
 
@@ -25,7 +25,7 @@ precedent(rust: a fieldless enum; dart: enum). Julia's differs: an @enum is clos
 the verifier states each kind only as text, which `TRIM_ERROR_KINDS` (src/julia/subset.jl) reads
 into a member; a text with no member is an Internal rejection, never a guess.
 """
-@quarantine unpinned "Julia's verifier states each error's kind as text; an @enum closes the set of kinds" Base.var"@enum" @enum TrimErrorKind begin
+@quarantine pin"julia/Compiler/src/verifytrim.jl:110 verify_print_error" "the kinds of error Julia's trim verifier reports, each printed by its verify_print_error as text; Julia differs: the verifier states each kind only as text, so an @enum closes the set and a text with no member is an Internal rejection, never a guess" Base.var"@enum" @enum TrimErrorKind begin
     unresolved_invoke
     unresolved_builtin_call
     unresolved_function_call
@@ -52,23 +52,23 @@ end
 
 """A verifier error at a statement: Julia's own `CallMissing` record, its CodeInstance, CodeInfo and
 sptypes, the statement index and the description."""
-@quarantine unpinned "the verifier's CallMissing, kept as Julia gives it" Core.Compiler.TrimVerifier.CallMissing struct TrimCallMissing
+@quarantine pin"julia/Compiler/src/verifytrim.jl:27 CallMissing" "the verifier's CallMissing record, its CodeInstance, CodeInfo and sptypes, the statement index and the description, kept as Julia gives it; Julia differs: the record is held in a struct of WasmTarget's closed sum TrimCause rather than thrown into the verifier's error list" Core.Compiler.TrimVerifier.CallMissing struct TrimCallMissing
     record::Core.Compiler.TrimVerifier.CallMissing
 end
 
 """A verifier error at a ccallable: Julia's own `CCallableMissing` record, its types and description."""
-@quarantine unpinned "the verifier's CCallableMissing, kept as Julia gives it" Core.Compiler.TrimVerifier.CCallableMissing struct TrimCCallableMissing
+@quarantine pin"julia/Compiler/src/verifytrim.jl:35 CCallableMissing" "the verifier's CCallableMissing record, its types and description, kept as Julia gives it; Julia differs: the record is held in a struct of WasmTarget's closed sum TrimCause rather than thrown into the verifier's error list" Core.Compiler.TrimVerifier.CCallableMissing struct TrimCCallableMissing
     record::Core.Compiler.TrimVerifier.CCallableMissing
 end
 
 """An entry with nothing to verify: Julia's own text for it (its `which` error, or that it names no
 compileable specialization)."""
-@quarantine unpinned "an entry the verifier never sees is described by Julia's own text" Core.String struct TrimEntryText
+@quarantine pin"julia/base/boot.jl:440 MethodError" "an entry the verifier never sees, described by Julia's own text, its which MethodError or that the call has no compileable specialization; Julia differs: the text is kept as a kind of TrimCause beside the verifier's records, where Julia throws the MethodError" Core.String struct TrimEntryText
     text::String
 end
 
 """The cause of a TrimError, one of the verifier's two records or the entry's text: a closed sum."""
-@quarantine unpinned "a closed sum is a Union in Julia, which has no sealed classes or enums" Core.Union @closed const TrimCause = Union{TrimCallMissing, TrimCCallableMissing, TrimEntryText}
+@quarantine pin"julia/Compiler/src/verifytrim.jl:27 CallMissing" "the cause of a TrimError, one of the verifier's two records, CallMissing or CCallableMissing, or the entry's text; Julia differs: a closed sum is a Union, since Julia has no sealed classes or enums, and its matches are checked exhaustive when the package loads" Core.Union @closed const TrimCause = Union{TrimCallMissing, TrimCCallableMissing, TrimEntryText}
 
 """
     TrimError(kind, codeinst, stmtidx, frames, cause)
@@ -79,7 +79,7 @@ verify, Julia's text); `codeinst` and `stmtidx` the statement, nothing and 0 whe
 `frames`, Julia's stack frames for it, the inline chain innermost first and then each caller
 (TrimVerifier.verify_create_stackframes), empty where there is no statement.
 """
-@quarantine unpinned "the verifier's own records, its CallMissing and the stack frames it builds, kept as Julia gives them" Base.StackTraces.StackFrame struct TrimError
+@quarantine pin"julia/base/stacktraces.jl:51 StackFrame" "the verifier's error with its stack frames, the inline chain innermost first and then each caller, as Julia's StackFrame records each; Julia differs: the kind, statement and cause are held beside the frames in one record, where the verifier prints them" Base.StackTraces.StackFrame struct TrimError
     kind::TrimErrorKind
     codeinst::Union{Nothing,Core.CodeInstance}
     stmtidx::Int
@@ -88,7 +88,7 @@ verify, Julia's text); `codeinst` and `stmtidx` the statement, nothing and 0 whe
 end
 
 """Julia's trim verifier rejects the program: `errors`, each it reports, in its order."""
-@quarantine unpinned "Julia has no checked exceptions; a rejection's kind is a struct of the closed sum" Base.Vector struct OutsideSubset
+@quarantine pin"julia/Compiler/src/verifytrim.jl:42 ErrorList" "Julia's trim verifier rejects the program with the errors it reports, in its order, as its ErrorList holds them; Julia differs: Julia has no checked exceptions, so a rejection's kind is a struct of the closed sum Rejection, thrown inside one RejectionError" Base.Vector struct OutsideSubset
     errors::Vector{TrimError}
 end
 
@@ -171,7 +171,7 @@ end
 
 # the errors' text, each the verifier reports numbered as juliac numbers them; an entry with nothing to
 # verify, Julia's own text alone
-@quarantine unpinned "the verifier's errors numbered as juliac prints them" Base.join function _trim_texts(errors::Vector{TrimError})::String
+@quarantine pin"julia/Compiler/src/verifytrim.jl:361 verify_typeinf_trim" "the verifier's errors numbered as juliac prints them, as Julia's verify_typeinf_trim prints each; Julia differs: the text is returned as one String for the rejection, and an entry with nothing to verify gives Julia's own text alone" Base.join function _trim_texts(errors::Vector{TrimError})::String
     local numbered(i, e) = @exhaustive e.cause::TrimCause begin
         TrimCallMissing => "Verifier error #$i: "
         TrimCCallableMissing => "Verifier error #$i: "
@@ -189,17 +189,17 @@ precedent(c: a linker refusing two definitions of one symbol, the program's erro
 compiler's). Julia's differs: Julia accepts both definitions, and only the image they are compiled
 into holds one name once.
 """
-@quarantine unpinned "Julia has no checked exceptions; a rejection's kind is a struct of the closed sum" Core.String struct ProgramError
+@quarantine pin"dart2wasm/lib/compile.dart:132 CFECompileTimeErrors" "the program cannot be built as written, the user's error to fix, as dart2wasm reports a program's compile-time errors apart from a crash; Julia differs: Julia accepts the program and its verifier passes it, so the judgment is WasmTarget's, and Julia has no checked exceptions, so a rejection's kind is a struct of the closed sum Rejection, thrown inside one RejectionError" Core.String struct ProgramError
     text::String
 end
 
 """The module WasmTarget built is not valid wasm; `site` names where it was found."""
-@quarantine unpinned "Julia has no checked exceptions; a rejection's kind is a struct of the closed sum" Core.String struct InvalidModule
+@quarantine pin"wasm_builder/lib/src/builder/instructions.dart:20 ValidationError" "the module built is not valid wasm, found where it was, as wasm_builder's ValidationError reports an instruction that does not validate; Julia differs: Julia has no checked exceptions, so a rejection's kind is a struct of the closed sum Rejection, thrown inside one RejectionError" Core.String struct InvalidModule
     site::String
 end
 
 """WasmTarget broke its own invariant; `site` names where."""
-@quarantine unpinned "Julia has no checked exceptions; a rejection's kind is a struct of the closed sum" Core.String struct Internal
+@quarantine pin"dart2wasm/lib/compile.dart:113 CFECrashError" "WasmTarget broke its own invariant, as dart2wasm reports a crash of its compiler apart from a program's errors; Julia differs: Julia has no checked exceptions, so a rejection's kind is a struct of the closed sum Rejection, thrown inside one RejectionError, naming the site" Core.String struct Internal
     site::String
 end
 
@@ -220,7 +220,7 @@ precedent(rust: enum + exhaustive match; dart: sealed class + exhaustive switch)
 a `Union` of concrete types where Rust declares an enum and dart a sealed hierarchy, and its
 exhaustiveness checked when the package loads, since Julia checks no match at compile time.
 """
-@quarantine unpinned "a closed sum is a Union in Julia, which has no sealed classes or enums" Core.Union @closed const Rejection = Union{Unported, Unquarantined, OutsideSubset, ProgramError, InvalidModule, Internal}
+@quarantine pin"dart2wasm/lib/compile.dart:108 CompilationError" "the closed sum of a compile's rejections, as dart2wasm's CompilationError is the base of its compile's error results; Julia differs: a closed sum is a Union, since Julia has no sealed classes or enums, and its matches are checked exhaustive when the package loads" Core.Union @closed const Rejection = Union{Unported, Unquarantined, OutsideSubset, ProgramError, InvalidModule, Internal}
 
 """
     RejectionError(rejection, at)
@@ -228,13 +228,13 @@ exhaustiveness checked when the package loads, since Julia checks no match at co
 The one exception a compile raises: its `Rejection` and `at`, the compile it stopped (the function
 and argument types; the statement and its inline chain once code is generated, dev/MARCH.md 1.D).
 """
-@quarantine unpinned "Julia has no checked exceptions; one exception type carries the sum" Core.Exception struct RejectionError <: Exception
+@quarantine pin"julia/base/boot.jl:369 ErrorException" "the one exception a compile raises, carrying its rejection and where it stopped, as Julia's ErrorException carries its message; Julia differs: Julia has no checked exceptions, so one exception type carries the closed sum" Core.Exception struct RejectionError <: Exception
     rejection::Rejection
     at::String
 end
 
 # why a rejection stops the compile: one arm per kind (dart's switch over a sealed class)
-@quarantine unpinned "the sum's one match, an exhaustive switch where dart switches over a sealed class" Base.string function _reason(r::Rejection)::String
+@quarantine pin"julia/Compiler/src/verifytrim.jl:110 verify_print_error" "why a rejection stops the compile, one text per kind, as the verifier's verify_print_error has one method per record it prints; Julia differs: the kinds are a closed sum matched by one @exhaustive switch, as dart switches over a sealed class, where the verifier dispatches" Base.string function _reason(r::Rejection)::String
     @exhaustive r::Rejection begin
         (u::Unported) => "unported: the dart definition $(u.anchor)"
         (q::Unquarantined) => "unported: the Julia-only definition $(q.row)"
@@ -245,14 +245,14 @@ end
     end
 end
 
-@quarantine unpinned "the rejection's text, Julia's error display" Base.showerror Base.showerror(io::IO, e::RejectionError) = print(io, "WasmTarget rejects ", e.at, ": ", _reason(e.rejection))
+@quarantine pin"julia/base/errorshow.jl:164 showerror" "the rejection's text, Julia's error display, as showerror prints an ErrorException's message; Julia differs: the text names the compile it stopped and the rejection's reason" Base.showerror Base.showerror(io::IO, e::RejectionError) = print(io, "WasmTarget rejects ", e.at, ": ", _reason(e.rejection))
 
 """
     reject!(rejection, at) -> Union{}
 
 Stop the compile `at` names with `rejection`.
 """
-@quarantine unpinned "a rejection stops the compile by throwing, where dart throws at the site" Core.throw reject!(r::Rejection, at::String)::Union{} = throw(RejectionError(r, at))
+@quarantine pin"julia/base/error.jl:44 error" "a rejection stops the compile by throwing, as Julia's error throws its exception where it is called; Julia differs: the exception is RejectionError carrying a kind of the closed sum, never an ErrorException, and the function's type is Union{}" Core.throw reject!(r::Rejection, at::String)::Union{} = throw(RejectionError(r, at))
 
 """
     rejection_text(x) -> String
@@ -274,6 +274,6 @@ call made where the caller's inference cannot specialize it.
 # The sum's load-time check: Rejection is a @closed sum (its kinds concrete, subtyping nothing),
 # `_reason` an @exhaustive match over it, and every match over it names every kind (check_closed).
 # A violation refuses the package's load.
-@quarantine unpinned "the closed sum's assertion, run when the package loads" Base.Val construction_check(::Val{:Rejection})::Int = check_sum_matched(@__MODULE__, :Rejection)
-@quarantine unpinned "the closed sum's assertion, run when the package loads" Base.Val construction_check(::Val{:TrimCause})::Int = check_sum_matched(@__MODULE__, :TrimCause)
+@quarantine pin"pkg/analyzer/lib/src/dart/analysis/library_analyzer.dart:400 LibraryAnalyzer._computeLints" "the closed sum Rejection's assertion, run when the package loads, as dart's analyzer runs each registered lint rule and collects its diagnostics; Julia differs: one method of construction_check per check, dispatched on its Val tag when the package loads, and the load stops at the first check that fails" Base.Val construction_check(::Val{:Rejection})::Int = check_sum_matched(@__MODULE__, :Rejection)
+@quarantine pin"pkg/analyzer/lib/src/dart/analysis/library_analyzer.dart:400 LibraryAnalyzer._computeLints" "the closed sum TrimCause's assertion, run when the package loads, as dart's analyzer runs each registered lint rule and collects its diagnostics; Julia differs: one method of construction_check per check, dispatched on its Val tag when the package loads, and the load stops at the first check that fails" Base.Val construction_check(::Val{:TrimCause})::Int = check_sum_matched(@__MODULE__, :TrimCause)
 construction_check(Val(:Rejection))

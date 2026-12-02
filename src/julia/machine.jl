@@ -42,27 +42,27 @@ place of the block's Julia statements, which LLVM holds as the block's other ins
 """    BLOCK_TYPE_VOID
 
 A BLOCK's or LOOP's type with no params or results (WebAssembly::BlockType::Void)."""
-@quarantine unpinned "LLVM's WebAssembly::BlockType::Void, the binary format's empty block type" Core.Int const BLOCK_TYPE_VOID::Int = 0x40
+@quarantine pin"precedent(llvm: llvm/lib/Target/WebAssembly/WebAssemblyCFGStackify.cpp:283 WebAssemblyCFGStackify::placeBlockMarker)" "LLVM's WebAssembly::BlockType::Void, the type placeBlockMarker gives a BLOCK with no params or results, the binary format's empty block type 0x40; Julia differs: the block type is an Int immediate of the passes' own MachineInstr" Core.Int const BLOCK_TYPE_VOID::Int = 0x40
 """    BLOCK_TYPE_CATCH
 
 A BLOCK's type that is its catch clause's payload, the exception tag's parameters (LLVM's pointer
 type for CATCH), filled where the instructions are lowered."""
-@quarantine unpinned "LLVM's catch destination BLOCK takes the caught value's type; WasmTarget's tag holds the exception" Core.Int const BLOCK_TYPE_CATCH::Int = -2
+@quarantine pin"precedent(llvm: llvm/lib/Target/WebAssembly/WebAssemblyCFGStackify.cpp:695 WebAssemblyCFGStackify::placeTryTableMarker)" "LLVM's catch destination BLOCK takes the caught value's type, the pointer type placeTryTableMarker gives a CATCH's block; Julia differs: WasmTarget's tag holds the exception, so the type is filled from the tag's parameters where the instructions are lowered" Core.Int const BLOCK_TYPE_CATCH::Int = -2
 
 """    BLOCK_TYPE_EXNREF
 
 A BLOCK's type whose result is an exnref, a trampoline's, which a catch_all_ref branches to
 (WebAssembly::BlockType::Exnref, wasm::ValType::EXNREF)."""
-@quarantine unpinned "LLVM's WebAssembly::BlockType::Exnref, the binary format's exnref value type" Core.Int const BLOCK_TYPE_EXNREF::Int = 0x69
+@quarantine pin"precedent(llvm: llvm/lib/Target/WebAssembly/WebAssemblyCFGStackify.cpp:695 WebAssemblyCFGStackify::placeTryTableMarker)" "LLVM's WebAssembly::BlockType::Exnref, the type placeTryTableMarker gives a CATCH_ALL_REF's destination block, the binary format's exnref value type 0x69; Julia differs: the block type is an Int immediate of the passes' own MachineInstr" Core.Int const BLOCK_TYPE_EXNREF::Int = 0x69
 
 """    WASM_OPCODE_CATCH
 
 A TRY_TABLE's catch clause of a tag, its payload to the label (BinaryFormat/Wasm.h)."""
-@quarantine unpinned "LLVM's wasm::WASM_OPCODE_CATCH, the binary format's catch clause kind" Core.Int const WASM_OPCODE_CATCH::Int = 0x00
+@quarantine pin"precedent(llvm: llvm/lib/Target/WebAssembly/WebAssemblyCFGStackify.cpp:695 WebAssemblyCFGStackify::placeTryTableMarker)" "LLVM's wasm::WASM_OPCODE_CATCH, the catch clause kind placeTryTableMarker gives a TRY_TABLE's tag clause, the binary format's 0x00; Julia differs: the kind is an Int immediate of the passes' own MachineInstr" Core.Int const WASM_OPCODE_CATCH::Int = 0x00
 """    WASM_OPCODE_CATCH_ALL_REF
 
 A TRY_TABLE's catch clause of every exception, its exnref to the label (BinaryFormat/Wasm.h)."""
-@quarantine unpinned "LLVM's wasm::WASM_OPCODE_CATCH_ALL_REF, the binary format's catch clause kind" Core.Int const WASM_OPCODE_CATCH_ALL_REF::Int = 0x03
+@quarantine pin"precedent(llvm: llvm/lib/Target/WebAssembly/WebAssemblyCFGStackify.cpp:695 WebAssemblyCFGStackify::placeTryTableMarker)" "LLVM's wasm::WASM_OPCODE_CATCH_ALL_REF, the catch clause kind placeTryTableMarker gives a TRY_TABLE's catch-all clause, the binary format's 0x03; Julia differs: the kind is an Int immediate of the passes' own MachineInstr" Core.Int const WASM_OPCODE_CATCH_ALL_REF::Int = 0x03
 
 """    REGISTER_VALUE
 
@@ -84,14 +84,14 @@ made (create_label_register!)."""
 
 A BLOCK's or LOOP's type that is the function's results, filled where the instructions are lowered
 (WebAssembly::BlockType::Multivalue, which MCInstLower fills from the function's signature)."""
-@quarantine unpinned "LLVM's WebAssembly::BlockType::Multivalue, the function's results filled at lowering" Core.Int const BLOCK_TYPE_RESULTS::Int = 0xffff
+@quarantine pin"precedent(llvm: llvm/lib/Target/WebAssembly/WebAssemblyCFGStackify.cpp:2401 WebAssemblyCFGStackify::fixEndsAtEndOfFunction)" "LLVM's WebAssembly::BlockType::Multivalue, the type fixEndsAtEndOfFunction gives a block that ends the function, its results filled from the signature at lowering; Julia differs: the block type is an Int immediate of the passes' own MachineInstr" Core.Int const BLOCK_TYPE_RESULTS::Int = 0xffff
 
 """A block operand: the block's number in the machine CFG (LLVM's MachineOperand::isMBB)."""
-@quarantine unpinned "LLVM's MachineOperand of kind MO_MachineBasicBlock; a block is its number, Julia's BBNumber" Core.Int struct MOBlock
+@quarantine pin"precedent(llvm: llvm/lib/Target/WebAssembly/WebAssemblyMCInstLower.cpp:224 WebAssemblyMCInstLower::lower)" "LLVM's MachineOperand of kind MO_MachineBasicBlock, one of the two kinds WebAssemblyMCInstLower::lower reads from a control instruction; Julia differs: a block is its number, Julia's BBNumber, not a pointer" Core.Int struct MOBlock
     mbb::Int
 end
 """An immediate operand (LLVM's MachineOperand::isImm): a block type, a depth, a statement index."""
-@quarantine unpinned "LLVM's MachineOperand of kind MO_Immediate" Core.Int struct MOImm
+@quarantine pin"precedent(llvm: llvm/lib/Target/WebAssembly/WebAssemblyMCInstLower.cpp:224 WebAssemblyMCInstLower::lower)" "LLVM's MachineOperand of kind MO_Immediate, one of the two kinds WebAssemblyMCInstLower::lower reads from a control instruction; Julia differs: the immediate is an Int field of a struct of its own" Core.Int struct MOImm
     imm::Int
 end
 
@@ -104,7 +104,7 @@ A closed sum by construction: a `@closed` `Union` of two concrete structs.
 precedent(llvm: MachineOperand's MachineOperandType tag; rust: an enum). Julia's differs: a `Union`
 of concrete types, its matches checked `@exhaustive` when the package loads.
 """
-@quarantine unpinned "LLVM's MachineOperand is a tagged union; Julia's is a closed Union" Core.Union @closed const MachineOperand = Union{MOBlock, MOImm}
+@quarantine pin"precedent(llvm: llvm/lib/Target/WebAssembly/WebAssemblyMCInstLower.cpp:224 WebAssemblyMCInstLower::lower)" "LLVM's MachineOperand is a tagged union whose kinds WebAssemblyMCInstLower::lower switches over; Julia differs: a closed Union of the two concrete kinds the passes use" Core.Union @closed const MachineOperand = Union{MOBlock, MOImm}
 
 """
     MachineInstr(opcode, operands, parent)
@@ -118,7 +118,7 @@ index of a PhiNode and the index of its edge whose value goes into the PHI's inc
 IMPLICIT_DEF the register it defines, its kind (REGISTER_VALUE, REGISTER_INCOMING, REGISTER_LABEL)
 then its index in that kind.
 """
-@quarantine unpinned "LLVM's MachineInstr: an opcode with operands, its parent block a number in Julia's CFG" Base.Vector mutable struct MachineInstr
+@quarantine pin"precedent(llvm: llvm/lib/CodeGen/MachineBasicBlock.cpp:152 ilist_traits::addNodeToList)" "LLVM's MachineInstr, an opcode with operands whose parent block is set as the block's instruction list takes it (addNodeToList); Julia differs: its parent is a block number in Julia's CFG, not a pointer" Base.Vector mutable struct MachineInstr
     opcode::Opcode
     operands::Vector{MachineOperand}
     parent::Int
@@ -131,7 +131,7 @@ A block's state: `number`, its place in the layout (LLVM's getNumber, renumbered
 RenumberBlocks), Julia's predecessors and successors by number, the instructions in order, and
 whether it is an EH pad.
 """
-@quarantine unpinned "LLVM's MachineBasicBlock, its edges Julia's CFG's and its instructions the passes'" Base.Vector mutable struct MachineBasicBlock
+@quarantine pin"precedent(llvm: llvm/lib/CodeGen/MachineBasicBlock.cpp:51 MachineBasicBlock::MachineBasicBlock)" "LLVM's MachineBasicBlock, its number, edges and instruction list; Julia differs: its edges are Julia's CFG's and its instructions the passes', numbered by Julia's BBNumber" Base.Vector mutable struct MachineBasicBlock
     number::Int
     preds::Vector{Int}
     succs::Vector{Int}
@@ -251,7 +251,7 @@ end
 """    renumber_blocks!(mf) -> Nothing
 
 Numbers each block by its place in the layout (LLVM's MachineFunction::RenumberBlocks)."""
-@quarantine unpinned "LLVM's MachineFunction::RenumberBlocks (MachineFunction.cpp), a block's number its place in the layout" Base.enumerate function renumber_blocks!(mf::MachineFunction)::Nothing
+@quarantine pin"precedent(llvm: llvm/lib/Target/WebAssembly/WebAssemblyCFGSort.cpp:183 sortBlocks)" "LLVM's MachineFunction::RenumberBlocks, which sortBlocks calls so a block's number is its place in the layout; Julia differs: the layout is a vector of block numbers beside Julia's CFG" Base.enumerate function renumber_blocks!(mf::MachineFunction)::Nothing
     for (i, b) in enumerate(mf.layout)
         mf.blocks[b].number = i
     end
@@ -262,7 +262,7 @@ end
 
 A new block with no edges or instructions, outside the layout (LLVM's
 MachineFunction::CreateMachineBasicBlock); a pass places it."""
-@quarantine unpinned "LLVM's MachineFunction::CreateMachineBasicBlock: a block Julia's CFG lacks, numbered after its blocks" Base.push! function create_machine_basic_block!(mf::MachineFunction)::Int
+@quarantine pin"precedent(llvm: llvm/lib/Target/WebAssembly/WebAssemblyFixIrreducibleControlFlow.cpp:352 WebAssemblyFixIrreducibleControlFlow::makeSingleEntryLoop)" "LLVM's MachineFunction::CreateMachineBasicBlock, as makeSingleEntryLoop creates its dispatch block outside the layout; Julia differs: the new block, which Julia's CFG lacks, is numbered after its blocks" Base.push! function create_machine_basic_block!(mf::MachineFunction)::Int
     push!(mf.blocks, MachineBasicBlock(0, Int[], Int[], MachineInstr[], false))
     return length(mf.blocks)
 end
@@ -270,7 +270,7 @@ end
 """    get_prev_node(mf, b) -> Union{Int,Nothing}
 
 The block before `b` in the layout, nothing for the first (LLVM's ilist getPrevNode)."""
-@quarantine unpinned "LLVM's ilist_node getPrevNode over the layout" Base.findfirst function get_prev_node(mf::MachineFunction, b::Int)::Union{Int,Nothing}
+@quarantine pin"precedent(llvm: llvm/lib/Target/WebAssembly/WebAssemblyCFGStackify.cpp:283 WebAssemblyCFGStackify::placeBlockMarker)" "LLVM's ilist_node getPrevNode over the layout, the layout predecessor placeBlockMarker reads; Julia differs: the layout is a vector of block numbers, searched for the block" Base.findfirst function get_prev_node(mf::MachineFunction, b::Int)::Union{Int,Nothing}
     local i = findfirst(==(b), mf.layout)
     i === nothing && reject!(Internal("src/julia/machine.jl get_prev_node: block $b is not in the layout"), "get_prev_node")
     return i == 1 ? nothing : mf.layout[i - 1]
@@ -280,18 +280,18 @@ end
 
 Whether an instruction ends its block's straight-line code (LLVM's MachineInstr::isTerminator, the
 isTerminator flag WebAssemblyInstrControl.td sets on BR, BR_IF, BR_UNLESS, BR_TABLE and UNREACHABLE)."""
-@quarantine unpinned "LLVM's MCInstrDesc isTerminator flag, TableGen's, for the branches and unreachable" Base.in is_terminator(mi::MachineInstr)::Bool = mi.opcode in (BR, BR_IF, BR_UNLESS, BR_TABLE, UNREACHABLE, THROW_REF)
+@quarantine pin"precedent(llvm: llvm/lib/CodeGen/MachineBasicBlock.cpp:244 MachineBasicBlock::getFirstTerminator)" "LLVM's MachineInstr::isTerminator, the TableGen flag getFirstTerminator reads, set on the branches, unreachable and throw_ref; Julia differs: the flag is the opcode's membership in a tuple, as TableGen's records are not read" Base.in is_terminator(mi::MachineInstr)::Bool = mi.opcode in (BR, BR_IF, BR_UNLESS, BR_TABLE, UNREACHABLE, THROW_REF)
 
 """    is_barrier(mi) -> Bool
 
 Whether control never falls through an instruction (LLVM's MachineInstr::isBarrier, the isBarrier
 flag WebAssemblyInstrControl.td sets on BR and BR_TABLE)."""
-@quarantine unpinned "LLVM's MCInstrDesc isBarrier flag, TableGen's" Base.in is_barrier(mi::MachineInstr)::Bool = mi.opcode in (BR, BR_TABLE, UNREACHABLE, THROW_REF)
+@quarantine pin"precedent(llvm: llvm/lib/CodeGen/MachineBasicBlock.cpp:1007 MachineBasicBlock::getFallThrough)" "LLVM's MachineInstr::isBarrier, the TableGen flag getFallThrough reads to tell a block that cannot fall through; Julia differs: the flag is the opcode's membership in a tuple, as TableGen's records are not read" Base.in is_barrier(mi::MachineInstr)::Bool = mi.opcode in (BR, BR_TABLE, UNREACHABLE, THROW_REF)
 
 """    create_label_register!(mf) -> Int
 
 A new i32 register (LLVM's MachineRegisterInfo::createVirtualRegister of I32RegClass)."""
-@quarantine unpinned "LLVM's MachineRegisterInfo::createVirtualRegister, an i32 label register its code generator gives a local" Core.Int function create_label_register!(mf::MachineFunction)::Int
+@quarantine pin"precedent(llvm: llvm/lib/Target/WebAssembly/WebAssemblyFixIrreducibleControlFlow.cpp:352 WebAssemblyFixIrreducibleControlFlow::makeSingleEntryLoop)" "LLVM's MachineRegisterInfo::createVirtualRegister of I32RegClass, the label register makeSingleEntryLoop's dispatch switches on; Julia differs: a label register is an index of its own kind, given a local by WasmTarget's code generator" Core.Int function create_label_register!(mf::MachineFunction)::Int
     mf.label_registers += 1
     return mf.label_registers
 end
@@ -299,7 +299,7 @@ end
 """    recompute_domtree!(mf) -> Nothing
 
 Julia's dominator tree of the CFG as the passes have changed it (construct_domtree)."""
-@quarantine unpinned "Julia's construct_domtree over the machine CFG a pass changed" Core.Compiler.construct_domtree function recompute_domtree!(mf::MachineFunction)::Nothing
+@quarantine pin"precedent(julia: Compiler/src/ssair/domtree.jl:241 construct_domtree)" "Julia's dominator tree of a CFG is construct_domtree's; Julia differs: it is built again over the machine CFG a pass changed, its blocks holding no statements" Core.Compiler.construct_domtree function recompute_domtree!(mf::MachineFunction)::Nothing
     mf.domtree = Core.Compiler.construct_domtree(Core.Compiler.BasicBlock[
         Core.Compiler.BasicBlock(Core.Compiler.StmtRange(0, -1), copy(b.preds), copy(b.succs)) for b in mf.blocks])
     return nothing
@@ -309,7 +309,7 @@ end
 
 The block's instructions from its first terminator to its end (LLVM's
 MachineBasicBlock::terminators)."""
-@quarantine unpinned "LLVM's MachineBasicBlock::terminators, the instructions from the first terminator on" Base.findfirst function terminators(mf::MachineFunction, b::Int)::Vector{MachineInstr}
+@quarantine pin"precedent(llvm: llvm/lib/CodeGen/MachineBasicBlock.cpp:244 MachineBasicBlock::getFirstTerminator)" "LLVM's MachineBasicBlock::terminators, the instructions from getFirstTerminator to the block's end; Julia differs: a vector slice of the block's instructions" Base.findfirst function terminators(mf::MachineFunction, b::Int)::Vector{MachineInstr}
     local instrs = mf.blocks[b].instrs
     local i = findfirst(is_terminator, instrs)
     return i === nothing ? MachineInstr[] : instrs[i:end]
@@ -370,7 +370,7 @@ end
 
 The blocks reachable from `entry` in a depth-first postorder over successors (LLVM's po_iterator,
 llvm/ADT/PostOrderIterator.h)."""
-@quarantine unpinned "LLVM's po_iterator (ADT/PostOrderIterator.h); Julia's Base has no graph traversal" Base.push! function post_order(mf::MachineFunction, entry::Int)::Vector{Int}
+@quarantine pin"precedent(julia: Compiler/src/ssair/domtree.jl:123 DFS!)" "a depth-first walk of a CFG's successors from its entry, Julia's DFS! numbering its blocks in pre and post order, as LLVM's po_iterator walks them; Julia differs: the blocks alone are returned, in postorder, where DFS! records both numberings" Base.push! function post_order(mf::MachineFunction, entry::Int)::Vector{Int}
     local out = Int[]
     local seen = Set{Int}([entry])
     local stack = Tuple{Int,Int}[(entry, 1)]
@@ -395,13 +395,13 @@ end
 Blocks by priority (LLVM's PriorityQueue, llvm/ADT/PriorityQueue.h, a std::priority_queue): `pq_top`
 is the block no other block outranks under the queue's comparator `less`, as a max-heap's top.
 """
-@quarantine unpinned "LLVM's PriorityQueue over std::priority_queue; Julia's Base has no heap" Base.Vector struct PriorityQueue
+@quarantine pin"precedent(llvm: llvm/lib/Target/WebAssembly/WebAssemblyCFGSort.cpp:183 sortBlocks)" "LLVM's PriorityQueue over std::priority_queue, the ready lists sortBlocks orders blocks by; Julia differs: a vector whose top is found under the comparator, where Julia's compiler keeps a binary heap of its own (Compiler/src/ssair/heap.jl)" Base.Vector struct PriorityQueue
     items::Vector{Int}
     PriorityQueue() = new(Int[])
 end
 
 """    pq_push!(q, b) -> Nothing"""
-@quarantine unpinned "std::priority_queue::push" Base.push! function pq_push!(q::PriorityQueue, b::Int)::Nothing
+@quarantine pin"precedent(llvm: llvm/lib/Target/WebAssembly/WebAssemblyCFGSort.cpp:183 sortBlocks)" "std::priority_queue::push, as sortBlocks pushes a ready block; Julia differs: push! onto the queue's vector, the order found at pop" Base.push! function pq_push!(q::PriorityQueue, b::Int)::Nothing
     push!(q.items, b)
     return nothing
 end
@@ -410,7 +410,7 @@ end
 
 Removes and returns the top: the block `b` with `less(b, c)` for no other `c` (std::priority_queue's
 top then pop, its comparator a strict weak order)."""
-@quarantine unpinned "std::priority_queue::top and pop, the greatest under the comparator" Base.deleteat! function pq_pop!(q::PriorityQueue, less::Function)::Int
+@quarantine pin"precedent(llvm: llvm/lib/Target/WebAssembly/WebAssemblyCFGSort.cpp:183 sortBlocks)" "std::priority_queue::top and pop, the greatest under the comparator, as sortBlocks takes its next block; Julia differs: the top is found by one scan under the comparator, a strict weak order, and removed by deleteat!" Base.deleteat! function pq_pop!(q::PriorityQueue, less::Function)::Int
     isempty(q.items) && reject!(Internal("src/julia/machine.jl pq_pop!: top of an empty queue"), "PriorityQueue.top")
     local t = 1
     for i in 2:length(q.items)
@@ -422,12 +422,12 @@ top then pop, its comparator a strict weak order)."""
 end
 
 """    pq_empty(q) -> Bool"""
-@quarantine unpinned "std::priority_queue::empty" Base.isempty pq_empty(q::PriorityQueue)::Bool = isempty(q.items)
+@quarantine pin"precedent(llvm: llvm/lib/Target/WebAssembly/WebAssemblyCFGSort.cpp:183 sortBlocks)" "std::priority_queue::empty, as sortBlocks tests its ready lists; Julia differs: isempty of the queue's vector" Base.isempty pq_empty(q::PriorityQueue)::Bool = isempty(q.items)
 
 """    get_block_numbered(mf, n) -> Union{Int,Nothing}
 
 The block numbered `n`, nothing past the last (LLVM's MachineFunction::getBlockNumbered)."""
-@quarantine unpinned "LLVM's MachineFunction::getBlockNumbered over the layout's numbers" Base.findfirst function get_block_numbered(mf::MachineFunction, n::Int)::Union{Int,Nothing}
+@quarantine pin"precedent(llvm: llvm/lib/Target/WebAssembly/WebAssemblyCFGSort.cpp:77 maybeUpdateTerminator)" "LLVM's MachineFunction::getBlockNumbered, as maybeUpdateTerminator finds a block's original layout successor by its number; Julia differs: the block is found by its number over the layout's vector" Base.findfirst function get_block_numbered(mf::MachineFunction, n::Int)::Union{Int,Nothing}
     local i = findfirst(b -> mf.blocks[b].number == n, mf.layout)
     return i === nothing ? nothing : mf.layout[i]
 end

@@ -17,11 +17,11 @@ let defs = quote
 
     A construction's load-time check failed: `definition` names the construction and `what` the fault.
     """
-    @quarantine unpinned "a refused load needs an exception type; dart's analyzer reports instead" Core.Exception struct ConstructionViolation <: Exception
+    @quarantine pin"julia/base/boot.jl:460 LoadError" "a refused load raises an exception naming what failed, as Julia's LoadError reports a failed load; Julia differs: dart's analyzer reports a diagnostic and goes on, where the construction's check throws and stops the package's load" Core.Exception struct ConstructionViolation <: Exception
         definition::String
         what::String
     end
-    @quarantine unpinned "the refusal's text, Julia's error display" Base.showerror Base.showerror(io::IO, e::ConstructionViolation) = print(io, "WasmTarget: construction ", e.definition, " broken: ", e.what)
+    @quarantine pin"julia/base/errorshow.jl:120 showerror" "the refusal's text, Julia's error display, as showerror prints a LoadError; Julia differs: the text names the construction and its faults" Base.showerror Base.showerror(io::IO, e::ConstructionViolation) = print(io, "WasmTarget: construction ", e.definition, " broken: ", e.what)
 
     """
         ParityEntry(mod, anchor, ported, declares, names, file, first, last, worlds, pid, methods)
@@ -33,7 +33,7 @@ let defs = quote
     text, `worlds` the world ages its evaluation spanned in the process `pid`, and `methods` the
     methods that evaluation made, matched when the package has loaded (`_attribute!`).
     """
-    @quarantine unpinned "dart's analyzer knows each declaration's members; Julia knows a method's world" Base.Method struct ParityEntry
+    @quarantine pin"julia/base/docs/Docs.jl:161 DocStr" "a parity-checked definition's record, as Julia records one docstring with its metadata; Julia differs: the record holds the dart anchor it copies, its file lines, the worlds its evaluation spanned and the methods it made, matched when the package has loaded" Base.Method struct ParityEntry
         mod::Module
         anchor::String
         ported::Bool
@@ -71,19 +71,19 @@ let defs = quote
         methods::Vector{Method}
     end
 
-    @quarantine unpinned "the macros' refusals name the line they stand on, Julia's LineNumberNode" Core.LineNumberNode _at(source::LineNumberNode)::String = string(something(source.file, :none), ":", source.line)
+    @quarantine pin"julia/base/show.jl:1708 show_linenumber" "a refusal names the line it stands on, file and line, as Julia shows a LineNumberNode; Julia differs: the text is file:line without the comment markers, for a refusal's message" Core.LineNumberNode _at(source::LineNumberNode)::String = string(something(source.file, :none), ":", source.line)
 
     """
         CLOSED_SUMS
 
     Every `@closed` sum, by its module and name, in load order; `check_closed` reads it.
     """
-    @quarantine unpinned "Julia keeps no list of the Unions a module means as closed; @closed builds it" Base.Vector const CLOSED_SUMS = Vector{Tuple{Module,Symbol}}()
+    @quarantine pin"pkg/kernel/lib/src/ast/declarations.dart:102 Class.isSealed" "every closed sum by its module and name, as dart's Kernel records each sealed class; Julia differs: Julia keeps no list of the Unions a module means as closed, so @closed pushes each in load order for check_closed to read" Base.Vector const CLOSED_SUMS = Vector{Tuple{Module,Symbol}}()
 
     # the name of the sum `@closed` marks, or a refusal at its line: `const X = Union{K1, K2, ...}`,
     # two kinds or more, each a concrete type defined above it that subtypes nothing, so no other
     # module can add a kind
-    @quarantine unpinned "a closed sum's kinds are checked where it is written; Julia checks no sealed hierarchy" Base.supertype function _closed_sum(mod::Module, def, source::LineNumberNode)::Symbol
+    @quarantine pin"pkg/analyzer/lib/src/generated/error_verifier.dart:7102 ErrorVerifier._checkForSealedSupertypeOutsideOfLibrary" "a closed sum's kinds are checked where it is written, as dart's analyzer refuses a sealed class's subtype outside its library; Julia differs: the sum is a Union of two kinds or more, each a concrete type defined above it that subtypes nothing, so no other module can add a kind" Base.supertype function _closed_sum(mod::Module, def, source::LineNumberNode)::Symbol
         refuse(why) = throw(ConstructionViolation("@closed", "$(_at(source)): $why"))
         Meta.isexpr(def, :const) && Meta.isexpr(def.args[1], :(=)) && def.args[1].args[1] isa Symbol ||
             refuse("@closed marks a `const X = Union{...}`")
@@ -112,7 +112,7 @@ let defs = quote
     `Union` of concrete types is closed by its type, but Julia marks no Union as a sum, so the macro
     checks the kinds where it is written and the load refuses a Union binding without it.
     """
-    @quarantine unpinned "Julia has no sealed classes or enums of structs; a macro marks a Union as a closed sum" Base.esc macro closed(def)
+    @quarantine pin"pkg/_fe_analyzer_shared/lib/src/scanner/token.dart:506 Keyword.SEALED" "the mark of a closed sum, as dart's sealed modifier marks a class whose subclasses its library holds; Julia differs: Julia has no sealed classes or enums of structs, so a macro marks a Union as a closed sum and checks its kinds where it is written" Base.esc macro closed(def)
         local n = _closed_sum(__module__, def, __source__)
         return esc(Expr(:block, Expr(:macrocall, GlobalRef(Core, Symbol("@__doc__")), __source__, def),
                         Expr(:call, GlobalRef(Base, :push!), GlobalRef(@__MODULE__, :CLOSED_SUMS), Expr(:tuple, __module__, QuoteNode(n))), nothing))
@@ -126,7 +126,7 @@ let defs = quote
 
     precedent(rust: enum; dart: sealed class). Julia's differs: a `Union` of concrete types.
     """
-    @quarantine unpinned "a closed sum is a Union in Julia, which has no sealed classes" Core.Union @closed const RegistryEntry = Union{ParityEntry, QuarantineEntry}
+    @quarantine pin"julia/base/docs/Docs.jl:161 DocStr" "a definition's record, one of the two kinds a macro records, as Julia records a docstring with its metadata; Julia differs: a closed sum is a Union, since Julia has no sealed classes, of the parity and quarantine records" Core.Union @closed const RegistryEntry = Union{ParityEntry, QuarantineEntry}
 
     """
         REGISTRY
@@ -136,31 +136,31 @@ let defs = quote
     definition evaluated again (Revise reloading its file in a live session, D39) replaces its own
     entry, found by its identity (`_identity`), so the registry holds one entry per definition.
     """
-    @quarantine unpinned "Julia keeps no declaration table to reflect on; the macros build one at load" Base.Vector const REGISTRY = Vector{RegistryEntry}()
+    @quarantine pin"julia/base/docs/Docs.jl:77 meta" "the table of every checked definition, built as the package loads, as Julia's Docs keeps each module's table of documented bindings; Julia differs: one vector holds every entry in load order, read by the load's checks" Base.Vector const REGISTRY = Vector{RegistryEntry}()
 
     # each definition's place in REGISTRY by its identity (`_identity`)
-    @quarantine unpinned "Julia keeps no declaration table; an index by identity finds a definition evaluated again" Base.Dict const _IDENTITIES = Dict{String,Int}()
+    @quarantine pin"julia/base/docs/Docs.jl:216 MultiDoc" "an index by identity that finds a definition evaluated again, as Julia's MultiDoc keys a binding's docstrings by signature so documenting one again replaces it; Julia differs: the identity is the definition's text as written, and the index points into the registry" Base.Dict const _IDENTITIES = Dict{String,Int}()
 
     # the worlds at which the definitions being evaluated began, innermost last (a module's
     # definitions are evaluated inside its own)
-    @quarantine unpinned "Julia numbers each new method by a world age, which brackets a definition's evaluation" Base.Vector const _WORLDS = Vector{UInt}()
+    @quarantine pin"julia/base/runtime_internals.jl:1269 get_world_counter" "the world ages that bracket a definition's evaluation, read from Julia's world counter; Julia differs: a stack of the opening world for each definition being evaluated, popped when it registers" Base.Vector const _WORLDS = Vector{UInt}()
 
     # the mirrors claimed: a quarantined type declaration whose Julia API is the Julia form it mirrors,
     # which its own text need not name (a mirror holds a projection of the form); each claim is
     # verified at load by converting a sample of exactly that form (check_mirrors)
-    @quarantine unpinned "a mirror of a Julia form names the form, verified by converting a sample, where its text holds only a projection" Base.Vector const MIRRORS = Vector{Tuple{Module,Symbol,Any}}()
+    @quarantine pin"julia/Compiler/src/ssair/legacy.jl:22 inflate_ir!" "each mirror's claim that it projects a Julia form, as Julia's compiler converts a CodeInfo into its IRCode; Julia differs: a mirror holds a projection of its form, not the form, so each claim is recorded and verified at load by converting a sample" Base.Vector const MIRRORS = Vector{Tuple{Module,Symbol,Any}}()
 
     # the src directory, which the location rules and the include set are relative to
-    @quarantine unpinned "a Julia package's source files have a path, Julia's include unit" Base.dirname const SRC = dirname(@__DIR__)
+    @quarantine pin"julia/base/loading.jl:565 pkgdir" "the package's source directory, as Julia's pkgdir gives a package's root; Julia differs: it is the src directory, the parent of this file's, which every check reads files under" Base.dirname const SRC = dirname(@__DIR__)
 
     # notes the world a definition's evaluation begins at
-    @quarantine unpinned "a definition's evaluation begins at the world it reads" Base.get_world_counter _mark!()::Nothing = (push!(_WORLDS, Base.get_world_counter()); nothing)
+    @quarantine pin"julia/base/runtime_internals.jl:1269 get_world_counter" "a definition's evaluation begins at the world it reads, Julia's world counter; Julia differs: the world is pushed so the definition's methods are attributed to it when it registers" Base.get_world_counter _mark!()::Nothing = (push!(_WORLDS, Base.get_world_counter()); nothing)
 
     # records a checked definition of identity `id` with the worlds its evaluation spanned, after `w0`
     # up to `w1`, in this process: a new entry, or in place of the entry of its earlier evaluation
     # (two definitions of one identity at load are one method overwriting another, whose first
     # method no entry then covers, so the load refuses it, _attribute!'s orphans)
-    @quarantine unpinned "the registry grows as the package loads, each entry stamped with its worlds" Base.getpid function _register_range!(e::RegistryEntry, id::String, w0::UInt, w1::UInt)::Nothing
+    @quarantine pin"julia/base/docs/Docs.jl:233 doc!" "a definition's record registered as the package loads, as Julia's doc! registers a docstring for its binding; Julia differs: each entry is stamped with its identity, the worlds its evaluation spanned and the process that evaluated it, and one evaluated again replaces its entry" Base.getpid function _register_range!(e::RegistryEntry, id::String, w0::UInt, w1::UInt)::Nothing
         local T = typeof(e)
         local fields = Any[getfield(e, i) for i in 1:fieldcount(T)-3]
         local entry = T(fields..., (w0 + 1):w1, Int32(getpid()), Method[])
@@ -170,7 +170,7 @@ let defs = quote
     end
 
     # records a checked definition whose evaluation began at the last _mark! and ends now
-    @quarantine unpinned "the registry grows as the package loads, Julia's top-level evaluation" Base.get_world_counter _register!(e::RegistryEntry, id::String)::Nothing = _register_range!(e, id, pop!(_WORLDS), Base.get_world_counter())
+    @quarantine pin"julia/base/docs/Docs.jl:233 doc!" "a definition's record registered where its macro expands, as Julia's doc! registers a docstring for its binding; Julia differs: the entry is stamped with the world its evaluation opened at and the world after it" Base.get_world_counter _register!(e::RegistryEntry, id::String)::Nothing = _register_range!(e, id, pop!(_WORLDS), Base.get_world_counter())
 
     # the macros a definition may stand under that leave it the definition it is: Julia's inlining and
     # inference annotations (an effects assumption, as Base's hash(::String) carries, kept by its
@@ -198,10 +198,10 @@ let defs = quote
     end
 
     # whether `file` lies in the directory `dir` (both absolute)
-    @quarantine unpinned "a source file's place is its path" Base.startswith _inside(file::AbstractString, dir::AbstractString)::Bool = startswith(normpath(file), joinpath(normpath(dir), ""))
+    @quarantine pin"julia/base/path.jl:573 relpath" "whether a file lies under a directory, by its path, as Julia's relpath reads one path relative to another; Julia differs: the answer is whether the normalized path starts with the directory's, never a relative path" Base.startswith _inside(file::AbstractString, dir::AbstractString)::Bool = startswith(normpath(file), joinpath(normpath(dir), ""))
 
     # the module and its submodules
-    @quarantine unpinned "a module's methods are found by their module, Julia's reflection" Base.parentmodule function _within(m::Module, root::Module)::Bool
+    @quarantine pin"julia/base/runtime_internals.jl:32 moduleroot" "whether a module lies under another, walking its parent modules, as Julia's moduleroot walks them to the root; Julia differs: the walk stops at the given root, not at a module that is its own parent" Base.parentmodule function _within(m::Module, root::Module)::Bool
         while true
             m === root && return true
             local p = parentmodule(m)
@@ -212,10 +212,10 @@ let defs = quote
 
     # the file whose text the definitions being evaluated come from, its text and the byte index each
     # line starts at: one file at a time, as the package loads them
-    @quarantine unpinned "a definition's text is read from its file, one file held while the package loads it" Base.Ref const _SOURCE = Ref{Tuple{String,String,Vector{Int}}}(("", "", Int[]))
+    @quarantine pin"julia/base/loading.jl:3002 _include" "the text of the file being loaded, held while the package loads it, as Julia's _include reads a file's text once to evaluate it; Julia differs: the file's line starts are kept beside its text so each definition's text is read by its lines" Base.Ref const _SOURCE = Ref{Tuple{String,String,Vector{Int}}}(("", "", Int[]))
 
     # the text of `file` and the byte index each of its lines starts at
-    @quarantine unpinned "a definition's text is read from its file, Julia's include unit" Base.read function _source_text(file::String)::Tuple{String,Vector{Int}}
+    @quarantine pin"julia/base/loading.jl:3002 _include" "a definition's text read from its file, as Julia's _include reads the file it includes; Julia differs: the text and its line starts are read once per file and held while the package loads it" Base.read function _source_text(file::String)::Tuple{String,Vector{Int}}
         local held = _SOURCE[]
         held[1] == file && return (held[2], held[3])
         local text = read(file, String)
@@ -229,7 +229,7 @@ let defs = quote
     # expression records no line for a closing `end`, so its last LineNumberNode stops a line short);
     # a definition with no file, evaluated from an expression alone, ends at the last line its
     # expression records
-    @quarantine unpinned "Julia's parser says where a statement's text ends; the parsed expression records no line for its closing end" Base.Meta.parse function _last_line(def, source::LineNumberNode)::Int
+    @quarantine pin"julia/base/meta.jl:236 parse" "where a statement's text ends, as Julia's parser returns the position after the expression it reads; Julia differs: the parsed expression records no line for its closing end, so the line is computed from that position" Base.Meta.parse function _last_line(def, source::LineNumberNode)::Int
         local file = string(something(source.file, :none))
         if isfile(file)
             local text, starts = _source_text(file)
@@ -245,7 +245,7 @@ let defs = quote
     end
 
     # a function definition's call, under its `where` and return annotation; nothing for no call
-    @quarantine unpinned "Julia's method signatures nest where clauses and return annotations" Base.Meta.isexpr function _call(sig)
+    @quarantine pin"julia/base/docs/Docs.jl:395 callargs" "a method signature's call, under its where clauses and return annotation, as Julia's Docs reads a signature's call; Julia differs: the call is returned for the names and the arguments a check reads" Base.Meta.isexpr function _call(sig)
         while Meta.isexpr(sig, :where) || Meta.isexpr(sig, :(::), 2)
             sig = sig.args[1]
         end
@@ -255,7 +255,7 @@ let defs = quote
     # the bindings a definition creates in its module and the Julia name the anchor's rule judges, or
     # a refusal naming its line: function (long, short, `function f end`), macro, struct, abstract and
     # primitive type, const, @enum and module, under @inline, @noinline or @closed
-    @quarantine unpinned "Julia's definition forms, read from the parsed expression" Base.Meta.isexpr function _defines(def, source::LineNumberNode)::Tuple{Vector{Symbol},Symbol}
+    @quarantine pin"julia/base/docs/Docs.jl:296 astname" "the names a definition binds, read from its parsed expression, as Julia's Docs reads the name a documented expression binds; Julia differs: every form a port writes is read, a function, a struct, a constant, a macro or a module, and a form it cannot read is refused at its line" Base.Meta.isexpr function _defines(def, source::LineNumberNode)::Tuple{Vector{Symbol},Symbol}
         refuse() = throw(ConstructionViolation("the definition forms",
             "$(_at(source)): not a definition @parity or @quarantine reads (function, macro, struct, abstract or primitive type, const, @enum, module)"))
         typename(t) = t isa Symbol ? t : Meta.isexpr(t, :(<:)) || Meta.isexpr(t, :curly) ? typename(t.args[1]) : refuse()
@@ -313,7 +313,7 @@ let defs = quote
     end
 
     # the value a dotted name resolves to in `mod`, every prefix a module, or nothing
-    @quarantine unpinned "a qualified name resolves through modules, Julia's getglobal" Core.getglobal function _resolve_name(mod::Module, ex)
+    @quarantine pin"julia/base/docs/bindings.jl:22 splitexpr" "a qualified name resolved through its modules, as Julia's Docs splits a dotted name into its module and the name; Julia differs: the name is resolved to the value it binds by getglobal, and one that does not resolve gives nothing" Core.getglobal function _resolve_name(mod::Module, ex)
         ex isa Symbol && return isdefined(mod, ex) ? Some(getglobal(mod, ex)) : nothing
         ex isa GlobalRef && return isdefined(ex.mod, ex.name) ? Some(getglobal(ex.mod, ex.name)) : nothing
         Meta.isexpr(ex, :., 2) && ex.args[2] isa QuoteNode || return nothing
@@ -326,7 +326,7 @@ let defs = quote
     # whether the definition's own text references `v`: a name, a qualified name or a GlobalRef in it
     # resolving to `v` in `mod`, or a form whose syntax stands for it (a module definition for
     # Core.Module, a type declaration for Core.DataType, an interpolated string for Base.string)
-    @quarantine unpinned "the API a definition rests on is one its code references, read from its expression" Base.Meta.isexpr function _references(mod::Module, ex, @nospecialize(v))::Bool
+    @quarantine pin"julia/src/method.c:81 resolve_definition_effects" "the bindings a definition's code references, as Julia resolves each name of a definition's expression to its binding; Julia differs: the expression is read for the definition's declared Julia API, a type declaration counting for Core.DataType and an interpolated string for Base.string" Base.Meta.isexpr function _references(mod::Module, ex, @nospecialize(v))::Bool
         Meta.isexpr(ex, :module) && v === Core.Module && return true
         (Meta.isexpr(ex, :struct) || Meta.isexpr(ex, :abstract) || Meta.isexpr(ex, :primitive)) && v === Core.DataType && return true
         Meta.isexpr(ex, :string) && v === Base.string && return true
@@ -366,7 +366,7 @@ let defs = quote
 
     # a checked definition's expansion: the evaluation bracketed by its worlds, then the entry; a
     # module, whose expression must stand at top level, in a top-level expression
-    @quarantine unpinned "a definition's evaluation is bracketed by world reads, Julia's top-level evaluation" Base.Meta.isexpr function _expansion(source::LineNumberNode, def, e::RegistryEntry)::Expr
+    @quarantine pin"julia/base/docs/Docs.jl:504 __doc__!" "a definition's expansion, the definition with its record attached, as Julia's Docs expands a documented definition in place; Julia differs: the evaluation is bracketed by world reads, and a module stands at top level" Base.Meta.isexpr function _expansion(source::LineNumberNode, def, e::RegistryEntry)::Expr
         local mark = Expr(:call, GlobalRef(@__MODULE__, :_mark!))
         local reg = Expr(:call, GlobalRef(@__MODULE__, :_register!), e, _identity(e.mod, def, source))
         Meta.isexpr(def, :module) && return Expr(:toplevel, mark, def, reg, nothing)
@@ -448,7 +448,7 @@ under the sdk's pkg/ exactly as it sits at the pin (`dart2wasm/lib/translator.da
 (`_jl_path`), and an anchor names only these. The files left out are out of scope (dev/MARCH.md
 1.A4's dev/skeleton_scope.toml gives each its reason).
 """
-@quarantine unpinned "Julia's include takes any path; the pin table is the file map dart's part directives fix" Core.String const DART_FILES::Tuple{Vararg{String}} = (
+@quarantine pin"julia/base/Base_compiler.jl:10 _included_files" "the pin table of the dart files ported, as Julia keeps a table of the source files it includes; Julia differs: include takes any path, so the table is the file map dart's part directives fix, each port's file under src checked against it" Core.String const DART_FILES::Tuple{Vararg{String}} = (
     "dart2wasm/lib/abi.dart", "dart2wasm/lib/class_info.dart", "dart2wasm/lib/closures.dart",
     "dart2wasm/lib/code_generator.dart", "dart2wasm/lib/compile.dart",
     "dart2wasm/lib/compiler_options.dart", "dart2wasm/lib/constant_evaluator.dart",
@@ -495,7 +495,7 @@ under the sdk's pkg/ exactly as it sits at the pin (`dart2wasm/lib/translator.da
 The dart files `include_dart` has loaded, in order; when the package has loaded they are exactly
 the .jl files under src/ outside src/julia (`construction_check(::Val{:include_dart})`).
 """
-@quarantine unpinned "Julia records no include set a module can reflect on; include_dart keeps it" Core.String const INCLUDED = String[]
+@quarantine pin"julia/base/Base_compiler.jl:10 _included_files" "the set of files include_dart loaded, as Julia keeps the files it includes; Julia differs: Julia records no include set a module can reflect on, so include_dart keeps it for the load's checks" Core.String const INCLUDED = String[]
 
 """
     LLVM_FILES
@@ -512,7 +512,7 @@ after the dart files, into the module LLVM.
 precedent(dart: `part` naming each file, as DART_FILES; rust: `mod`). Julia's differs: as for
 DART_FILES, `include` takes any path, so the second oracle's file map is a table too.
 """
-@quarantine unpinned "Julia's include takes any path; the LLVM pin table is the file map of the second oracle's ports" Core.String const LLVM_FILES::Tuple{Vararg{String}} = (
+@quarantine pin"julia/base/Base_compiler.jl:10 _included_files" "the LLVM pin table, the units of the second oracle ported, as Julia keeps a table of the source files it includes; Julia differs: include takes any path, so the table is the file map of the second oracle's ports" Core.String const LLVM_FILES::Tuple{Vararg{String}} = (
     "llvm/include/llvm/Support/GenericLoopInfo", "llvm/include/llvm/Support/GenericLoopInfoImpl",
     "llvm/include/llvm/Analysis/DominanceFrontier", "llvm/include/llvm/Analysis/DominanceFrontierImpl",
     "llvm/lib/Target/WebAssembly/WebAssemblyExceptionInfo", "llvm/lib/Target/WebAssembly/WebAssemblyUtilities",
@@ -555,6 +555,7 @@ ports of what Julia forces are anchored at the C that defines it, as the stackif
     "julia/src/ast", "julia/src/flisp/julia_extensions", "julia/src/flisp/julia_opsuffs", "julia/src/support/utf8",
     "julia/src/julia-parser", "julia/src/support/strtod", "julia/src/jltypes", "julia/src/llvm-late-gc-lowering", "julia/src/runtime_intrinsics",
     "julia/src/iddict", "julia/src/support/htable", "julia/base/iddict", "julia/base/regex",
+    "julia/Compiler/src/ssair/domtree",
 )
 
 """
@@ -607,7 +608,7 @@ differs: `include` takes any path, so the overlays' file map is a table too, bes
 )
 
 # the patch files include_patch has loaded, in order
-@quarantine unpinned "Julia records no include set a module can reflect on; include_patch keeps it" Core.String const PATCHED = String[]
+@quarantine pin"julia/base/Base_compiler.jl:10 _included_files" "the set of overlay files include_patch loaded, as Julia keeps the files it includes; Julia differs: Julia records no include set a module can reflect on, so include_patch keeps it for the load's checks" Core.String const PATCHED = String[]
 
 """
     include_patch("patch/<file>.jl", ...)
@@ -615,7 +616,7 @@ differs: `include` takes any path, so the overlays' file map is a table too, bes
 Loads the overlay files, each a key of `PATCH_FILES`, into WasmTarget, in their order: the only way a
 file of src/patch/ loads, called once with every one.
 """
-@quarantine unpinned "Julia's include loads any path; include_patch admits the overlay table's files and records each" Base.include function include_patch(files::String...)::Nothing
+@quarantine pin"julia/base/loading.jl:3002 _include" "the overlay files included, as Julia's _include evaluates a file in a module; Julia differs: include loads any path, so include_patch admits the overlay table's files alone and records each it loads" Base.include function include_patch(files::String...)::Nothing
     isempty(PATCHED) || throw(ConstructionViolation("include_patch", "include_patch is called once, with every overlay file"))
     for f in files
         f in PATCH_FILES || throw(ConstructionViolation("include_patch", "$f is no file of the overlay table PATCH_FILES"))
@@ -632,7 +633,7 @@ end
 The overlay file map's check: the .jl files under `src/patch` are exactly `patched`. Throws a
 `ConstructionViolation` naming a file loaded otherwise or a listed file with no source.
 """
-@quarantine unpinned "the directory listing is the overlay file map's other side, Julia's filesystem API" Base.Filesystem.walkdir function check_include_patch(src::String, patched::Vector{String})::Int
+@quarantine pin"julia/base/file.jl:1194 walkdir" "the overlay files on disk, listed by walking the directory, as Julia's walkdir lists a tree; Julia differs: the listing is the overlay file map's other side, and a file it holds that include_patch did not load refuses the load" Base.Filesystem.walkdir function check_include_patch(src::String, patched::Vector{String})::Int
     # a tree with no src/patch directory holds no overlay file
     local listed = String[]
     local root = joinpath(src, "patch")
@@ -791,7 +792,7 @@ modules are bound where src/julia/packages.jl declares them.
 precedent(dart: an import prefix, the library's names under it; rust: a module per namespace).
 Julia's differs: it has no per-file namespace, so a prefix is a module, and a file is loaded into it.
 """
-@quarantine unpinned "Julia has no per-file namespace; a dart package or prefixed library is a module" Base.Pair const DART_MODULES = (
+@quarantine pin"pkg/analyzer/lib/src/dart/resolver/scope.dart:243 PrefixedNamespace" "the namespace a dart package or prefixed library gives its names, as dart's analyzer keeps a prefixed import's namespace; Julia differs: Julia has no per-file namespace, so each dart package or prefixed library is a Julia module" Base.Pair const DART_MODULES = (
     "dart2wasm/lib/util.dart" => (:Dart2Wasm, :Util),
     "dart2wasm/lib/js/runtime_generator.dart" => (:Dart2Wasm, :JS),
     "dart2wasm/lib/" => (:Dart2Wasm,),
@@ -808,12 +809,12 @@ Julia's differs: it has no per-file namespace, so a prefix is a module, and a fi
 
 # the module a runtime file loads into: dart's patch libraries patch dart:core and its siblings, one
 # runtime the program is compiled with, WasmTarget's module Runtime
-@quarantine unpinned "Julia has no per-file namespace; the runtime's ports share one module, the program's runtime" Base.Pair const RUNTIME_MODULES = (
+@quarantine pin"pkg/dart2wasm/lib/target.dart:156 WasmTarget.extraRequiredLibraries" "the runtime's libraries, which every program is compiled with, as dart2wasm's target names them; Julia differs: Julia has no per-file namespace, so the runtime's ports share one module, the program's runtime" Base.Pair const RUNTIME_MODULES = (
     "sdk/lib/_internal/wasm/" => (:Runtime,),
 )
 
 # the module a file of the pin tables loads into
-@quarantine unpinned "a dart file's namespace is its package's or prefixed library's module" Core.getglobal function _module_of(dart::String)::Module
+@quarantine pin"pkg/front_end/lib/src/base/uri_translator.dart:40 UriTranslator.translate" "a dart file's library resolved to where it lies, as dart's UriTranslator translates a package URI; Julia differs: the file key resolves to its package's or prefixed library's module, read by getglobal" Core.getglobal function _module_of(dart::String)::Module
     for (prefix, path) in (DART_MODULES..., LLVM_MODULES..., RUNTIME_MODULES...)
         startswith(dart, prefix) || continue
         local m = @__MODULE__
@@ -827,7 +828,7 @@ Julia's differs: it has no per-file namespace, so a prefix is a module, and a fi
 end
 
 # the definition a top-level statement of a port carries, its docstring and @parity peeled, or nothing
-@quarantine unpinned "a port's top-level statements are Julia expressions, read by their parsed form" Base.Meta.isexpr function _marked_definition(st)
+@quarantine pin"julia/base/docs/Docs.jl:538 finddoc" "the definition a top-level statement marks, found inside its wrappers, as Julia's Docs finds the definitions inside a documented expression; Julia differs: a port's statement is a @parity or @quarantine definition, read by its parsed form" Base.Meta.isexpr function _marked_definition(st)
     Meta.isexpr(st, :macrocall) && length(st.args) == 4 && st.args[1] == GlobalRef(Core, Symbol("@doc")) && (st = st.args[4])
     Meta.isexpr(st, :macrocall) && length(st.args) == 4 && _is_macro(st, Symbol("@parity")) || return nothing
     local def = st.args[4]
@@ -837,7 +838,7 @@ end
 
 # whether a top-level statement of a port declares a type: a struct, abstract or primitive type,
 # @enum or @closed sum behind @parity, which the first pass evaluates
-@quarantine unpinned "Julia needs a type to exist before a signature names it; a declaration is read by its head" Base.Meta.isexpr function _is_declaration(st)::Bool
+@quarantine pin"julia/src/builtins.c:1978 jl_f__structtype" "a type declaration, evaluated before any signature names it, as Julia's lowering makes a struct's type with _structtype before its body; Julia differs: a declaration is read by its head, struct, abstract or primitive, so every file's declarations are evaluated first" Base.Meta.isexpr function _is_declaration(st)::Bool
     local def = _marked_definition(st)
     def === nothing && return false
     return Meta.isexpr(def, :struct) || Meta.isexpr(def, :abstract) || Meta.isexpr(def, :primitive) ||
@@ -846,7 +847,7 @@ end
 
 # the names a declaration's supertype and field types mention, each with the module path it is
 # qualified by (empty for a bare name): the declarations it must follow
-@quarantine unpinned "a type's supertype and field types are read from its parsed declaration" Base.Meta.isexpr function _declaration_needs(def)::Vector{Tuple{Vector{Symbol},Symbol}}
+@quarantine pin"julia/src/builtins.c:2204 jl_f__typebody" "a type's supertype and field types, which must exist before it is declared, as Julia sets a struct's fields with _typebody once its types exist; Julia differs: they are read from the parsed declaration to order the declarations" Base.Meta.isexpr function _declaration_needs(def)::Vector{Tuple{Vector{Symbol},Symbol}}
     local out = Tuple{Vector{Symbol},Symbol}[]
     local walk(ex) = if ex isa Symbol
         push!(out, (Symbol[], ex))
@@ -882,7 +883,7 @@ end
 # path it is qualified by (empty for a bare name; `WasmBuilder.f` from an ir file, a package's member
 # function owned by the package module) and its name, the generic the loader declares before the
 # second pass
-@quarantine unpinned "Julia needs a function to exist before another module adds a method to it; dart resolves a library's names first" Base.Meta.isexpr function _generic_name(st)::Union{Tuple{Any,Symbol},Nothing}
+@quarantine pin"julia/src/method.c:1141 jl_declare_const_gf" "a generic function declared before another module adds a method to it, as Julia declares a function's binding before its methods; Julia differs: dart resolves a library's names first, so the function's name is read from the definition and declared between passes" Base.Meta.isexpr function _generic_name(st)::Union{Tuple{Any,Symbol},Nothing}
     local def = _marked_definition(st)
     def === nothing && return nothing
     while Meta.isexpr(def, :macrocall) && def.args[1] in _TRANSPARENT_MACROS
@@ -914,7 +915,7 @@ its bodies; rust: `mod`, and items independent of their order). Julia's differs:
 path and a signature can name only a type that exists, so the file map is a table checked against
 the directory and the loader orders the passes.
 """
-@quarantine unpinned "Julia's include loads any path in its text's order; include_dart admits the pin table's files and records each it loads" Base.push! function include_dart(darts::String...)::Nothing
+@quarantine pin"julia/base/loading.jl:3002 _include" "the pinned files included, as Julia's _include evaluates a file in a module; Julia differs: include loads any path in its text's order, so include_dart admits the pin table's files alone and records each it loads" Base.push! function include_dart(darts::String...)::Nothing
     isempty(INCLUDED) || throw(ConstructionViolation("include_dart", "include_dart is called once, with every port"))
     for d in darts
         d in DART_FILES || d in LLVM_FILES || d in RUNTIME_FILES ||
@@ -935,7 +936,7 @@ ordered so each follows the declarations its supertype and field types name in t
 module and name; a dotted name by the module named last before it), then each file's other
 statements in order. Two declarations that need each other refuse the load, naming both.
 """
-@quarantine unpinned "Julia evaluates a file top to bottom; the type declarations of every file are evaluated first" Base.include function _load_two_pass!(units::Vector{Tuple{Module,String}})::Nothing
+@quarantine pin"pkg/front_end/lib/src/kernel/kernel_target.dart:431 KernelTarget.buildOutlines" "every file's declarations built before any body, as dart's front end builds each library's outlines first; Julia differs: Julia evaluates a file top to bottom, so the type declarations of every file are evaluated in a first pass and the rest in a second" Base.include function _load_two_pass!(units::Vector{Tuple{Module,String}})::Nothing
     local decls = Tuple{Module,String,Any,Symbol}[]
     local generics = Tuple{Module,Tuple{Any,Symbol}}[]
     for (m, path) in units
@@ -1009,7 +1010,7 @@ end
     m === nothing && throw(ConstructionViolation("include_dart", "$dart is no path under dart2wasm/lib or wasm_builder/lib"))
     return something(m[1], "") * m[2] * ".jl"
 end
-@quarantine unpinned "a source file is included by its absolute path, Julia's include unit" Base.joinpath _jl_path(dart::String)::String = joinpath(SRC, _jl_rel(dart))
+@quarantine pin"julia/base/path.jl:448 abspath" "a port's file named by its absolute path, as Julia's abspath gives one; Julia differs: the path is src joined to the port's relative path, which _jl_rel maps from the pinned file" Base.joinpath _jl_path(dart::String)::String = joinpath(SRC, _jl_rel(dart))
 
 """
     PIN
@@ -1017,7 +1018,7 @@ end
 The dart-lang/sdk commit every anchor cites (dev/PARITY_MASTER.md states it; the ratchet's L213
 holds the two equal). An anchor's file is its path under that checkout's pkg/.
 """
-@quarantine unpinned "the oracle's commit, which the anchors' resolver reads the pinned sdk at" Core.String const PIN::String = "898a1e4bbfbc472dc0a9505dc7d2e4c21d6f856e"
+@quarantine pin"julia/stdlib/LibGit2/src/types.jl:19 GitHash" "the oracle's commit, a git object id, as Julia's LibGit2 holds a commit by its GitHash; Julia differs: the id is a constant string the anchors' resolver compares to the pinned checkout's HEAD" Core.String const PIN::String = "898a1e4bbfbc472dc0a9505dc7d2e4c21d6f856e"
 
 """
     check_include_dart(src, included) -> Int
@@ -1026,7 +1027,7 @@ The file map's check: the .jl files under `src` outside `src/julia`, the module 
 `src/WasmTarget.jl` aside, are exactly the source files of the dart files `included` names.
 Throws a `ConstructionViolation` naming a file loaded otherwise or a dart file with no source.
 """
-@quarantine unpinned "the directory listing is the file map's other side, Julia's filesystem API" Base.Filesystem.walkdir function check_include_dart(src::String, included::Vector{String})::Int
+@quarantine pin"julia/base/file.jl:1194 walkdir" "the port files on disk, listed by walking the directory, as Julia's walkdir lists a tree; Julia differs: the listing is the file map's other side, and a file it holds that include_dart did not load refuses the load" Base.Filesystem.walkdir function check_include_dart(src::String, included::Vector{String})::Int
     local listed = String[]
     for (dir, _, files) in walkdir(src), f in files
         local path = joinpath(dir, f)
@@ -1049,7 +1050,7 @@ end
 The one naming rule: a dart symbol's Julia name, camelCase to snake_case, an acronym run kept
 together (`toJSON` → `to_json`, `i32Const` → `i32_const`), a leading `_` kept.
 """
-@quarantine unpinned "Julia names functions in snake_case where dart uses camelCase" Base.lowercase function snake(s::AbstractString)::String
+@quarantine pin"pkg/linter/lib/src/utils.dart:67 isLowerCamelCase" "a dart member's name, lowerCamelCase as dart's linter requires, written in Julia's convention; Julia differs: Julia names functions in snake_case, so the camelCase is split at each capital and lowercased" Base.lowercase function snake(s::AbstractString)::String
     local m = match(r"^(_*)(.*)$"s, s)
     local body = replace(m[2], r"([A-Z]+)([A-Z][a-z])" => s"\1_\2")
     body = replace(body, r"([a-z0-9])([A-Z])" => s"\1_\2")
@@ -1059,7 +1060,7 @@ end
 # the dart members Julia spells as a Base function, the one name the rule admits for each: the
 # operators dart declares on a class, and Object's toString and hashCode, which Julia's show and hash
 # answer
-@quarantine unpinned "dart's operators and Object members are Base functions in Julia" Base.Dict const DART_BASE = Dict{String,Symbol}(
+@quarantine pin"dart2wasm/lib/intrinsics.dart:437 Intrinsifier._binaryOperatorMap" "dart's operators, each by its name, as dart2wasm's intrinsifier keys its operators; Julia differs: each operator and Object's toString and hashCode is a Base function, the one name the rule admits for it" Base.Dict const DART_BASE = Dict{String,Symbol}(
     "toString" => :show, "hashCode" => :hash,
     "==" => :(==), "[]" => :getindex, "[]=" => :setindex!, "+" => :+, "-" => :-, "unary-" => :-,
     "*" => :*, "/" => :/, "~/" => :div, "%" => :mod, "<" => :<, ">" => :>, "<=" => :<=, ">=" => :>=,
@@ -1071,7 +1072,7 @@ end
 # field), X_snake(m) (a static or named constructor) or set_snake(m)! (a setter). A dart name that is
 # a Julia keyword is written var"<name>", Julia's own spelling of any identifier, so the rule needs no
 # case for it
-@quarantine unpinned "dart and Julia name a definition by different conventions; one rule maps them" Base.Symbol function _admitted_names(symbol::AbstractString)::Vector{Symbol}
+@quarantine pin"pkg/kernel/lib/src/ast/names.dart:21 Name" "a dart member's name, an operator, a getter, a setter or a constructor, as dart's Kernel names each member; Julia differs: dart and Julia name a definition by different conventions, so one rule gives the Julia names it admits" Base.Symbol function _admitted_names(symbol::AbstractString)::Vector{Symbol}
     local parts = split(symbol, '.'; limit = 2)
     # a class another extends is also its hierarchy, Abstract<X>: Julia's own convention for a
     # concrete type with subtypes (precedent(julia: AbstractArray and Array, AbstractDict and Dict))
@@ -1085,7 +1086,7 @@ end
 # with no fields (its dart fields come with its port) whose only constructor does. The struct holds one
 # field of type Union{}, which no value has, so no value of it exists: a fieldless struct would be a
 # singleton, its `instance` a value no constructor made
-@quarantine unpinned "an unported definition must stop the compile at itself, Rust's todo!()" Base.Meta.isexpr function _unported(anchor::String, def, source::LineNumberNode)
+@quarantine pin"sdk/lib/core/errors.dart:595 UnimplementedError" "an unported definition stops the compile at itself, as dart throws UnimplementedError at a member not yet implemented; Julia differs: the stub's body rejects with its anchor, and a struct stub holds a field of type Union{}, so no value of it exists" Base.Meta.isexpr function _unported(anchor::String, def, source::LineNumberNode)
     local reject = GlobalRef(@__MODULE__, :reject!)
     local unported = GlobalRef(@__MODULE__, :Unported)
     local refuse(why) = throw(ConstructionViolation("@unported", "$(_at(source)): $why"))
@@ -1107,7 +1108,7 @@ end
 end
 
 # whether an expression is a call of the macro named `name` (bare or qualified)
-@quarantine unpinned "a macro call names its macro bare or qualified, Julia's syntax" Base.Meta.isexpr _is_macro(ex, name::Symbol)::Bool =
+@quarantine pin"julia/base/docs/Docs.jl:563 isquotedmacrocall" "whether an expression is a call of a named macro, as Julia's Docs reads a macro call's form; Julia differs: the macro is named bare or qualified, by its module or a GlobalRef" Base.Meta.isexpr _is_macro(ex, name::Symbol)::Bool =
     Meta.isexpr(ex, :macrocall) && (ex.args[1] === name || (Meta.isexpr(ex.args[1], :.) && ex.args[1].args[end] == QuoteNode(name)) ||
                                      (ex.args[1] isa GlobalRef && ex.args[1].name === name))
 
@@ -1128,10 +1129,10 @@ end
 The llvm/llvm-project commit every LLVM anchor cites (dev/PARITY_MASTER.md's second oracle,
 dev/LEDGER.md D42). An LLVM anchor's file is its path under that checkout.
 """
-@quarantine unpinned "the second oracle's commit, which the LLVM anchors' resolver reads llvm-project at" Core.String const LLVM_PIN::String = "7a941dfb2877a0b8cf30323fefa85ad019e0b0f5"
+@quarantine pin"julia/stdlib/LibGit2/src/types.jl:19 GitHash" "the second oracle's commit, a git object id, as Julia's LibGit2 holds a commit by its GitHash; Julia differs: the id is a constant string the LLVM anchors' resolver compares to llvm-project's HEAD" Core.String const LLVM_PIN::String = "7a941dfb2877a0b8cf30323fefa85ad019e0b0f5"
 
 # the checkout of llvm-project at LLVM_PIN, or nothing when there is none at the one path
-@quarantine unpinned "the second oracle's checkout is the developer's, at one path under the home directory" Base.Filesystem.homedir function _pin_llvm()::Union{String,Nothing}
+@quarantine pin"julia/base/initdefs.jl:105 init_depot_path" "the second oracle's checkout at one path under the home directory, as Julia's default depot lies under it; Julia differs: the checkout counts only at the commit LLVM_PIN names, and nothing is given where there is none" Base.Filesystem.homedir function _pin_llvm()::Union{String,Nothing}
     local dir = joinpath(homedir(), ".cache", "wasmtarget", "llvm-project")
     return _head_commit(dir) == LLVM_PIN ? dir : nothing
 end
@@ -1147,10 +1148,10 @@ end
 The JuliaLang/julia commit every Julia anchor cites: the julia WasmTarget runs, 1.12.7's tag
 (Base.GIT_VERSION_INFO.commit). A Julia anchor's file is its path under that checkout.
 """
-@quarantine unpinned "the julia WasmTarget runs is a commit of JuliaLang/julia, which Julia records in Base.GIT_VERSION_INFO" Core.String const JULIA_PIN::String = "6d172b025e4befc4d274d9fbc9339917a8a86b65"
+@quarantine pin"julia/stdlib/LibGit2/src/types.jl:19 GitHash" "the julia WasmTarget runs, a commit of JuliaLang/julia, a git object id as Julia's LibGit2 holds a commit by its GitHash; Julia differs: the id is a constant string, the one Julia records in Base.GIT_VERSION_INFO, which the Julia anchors' resolver compares to the checkout's HEAD" Core.String const JULIA_PIN::String = "6d172b025e4befc4d274d9fbc9339917a8a86b65"
 
 # the checkout of Julia's sources at JULIA_PIN, or nothing when there is none at the one path
-@quarantine unpinned "the julia checkout is the developer's, at one path under the home directory" Base.Filesystem.homedir function _pin_julia()::Union{String,Nothing}
+@quarantine pin"julia/base/initdefs.jl:105 init_depot_path" "the julia checkout at one path under the home directory, as Julia's default depot lies under it; Julia differs: the checkout counts only at the commit JULIA_PIN names, and nothing is given where there is none" Base.Filesystem.homedir function _pin_julia()::Union{String,Nothing}
     local dir = joinpath(homedir(), ".cache", "wasmtarget", "julia")
     return _head_commit(dir) == JULIA_PIN ? dir : nothing
 end
@@ -1175,7 +1176,7 @@ end
     local dir = joinpath(homedir(), ".cache", "wasmtarget", "utf8proc")
     return _head_commit(dir) == m[1] ? dir : nothing
 end
-@quarantine unpinned "the C-family pins, LLVM's and Julia's, each a checkout at its commit and a pin table" Base.Symbol _c_pin_units(pin::Symbol)::Tuple{Vararg{String}} = pin === :julia ? JULIA_FILES : LLVM_FILES
+@quarantine pin"julia/base/Base_compiler.jl:10 _included_files" "the pin table of a C-family pin, the units its ports include, as Julia keeps a table of the source files it includes; Julia differs: LLVM's and Julia's each have a table, chosen by the pin's name" Base.Symbol _c_pin_units(pin::Symbol)::Tuple{Vararg{String}} = pin === :julia ? JULIA_FILES : LLVM_FILES
 # why a C-family pin has no checkout, and the command that makes it
 @quarantine unpinned "the refusal of a C-family pin with no checkout, naming the dev/fetch_*.sh command that makes it; a message over WasmTarget's own pin records, which no ecosystem defines" Base.Symbol function _c_pin_missing(pin::Symbol)::String
     pin === :julia && return "no checkout of JuliaLang/julia at $JULIA_PIN at ~/.cache/wasmtarget/julia: bash dev/fetch_julia.sh"
@@ -1185,12 +1186,12 @@ end
 end
 
 # a C++ class or struct declared at column 0, a template's parameters before it, and its name
-@quarantine unpinned "C++'s class keys, read from LLVM's clang-formatted source" Base.var"@r_str" const CPP_DECL_RX = r"^(?:template\s*<[^>]*>\s*)?(?:class|struct)\s+([A-Za-z_]\w*)"
+@quarantine pin"precedent(dart: pkg/dap_adapters/lib/src/utils.dart:73 _stackFrameLocationPattern)" "a C++ class or struct declared at column 0 read by one regex, its template parameters before it, as dart's debug adapter reads a stack frame's location by one; Julia differs: the regex is anchored at the line's start, since clang-format puts a namespace's declarations at column 0" Base.var"@r_str" const CPP_DECL_RX = r"^(?:template\s*<[^>]*>\s*)?(?:class|struct)\s+([A-Za-z_]\w*)"
 
 # the class or struct whose body holds line `i` of an LLVM source: the nearest code line above it at
 # column 0 (clang-format puts a namespace's declarations there and their members at column 2; an
 # access specifier sits at column 0 inside the body), nothing for no class
-@quarantine unpinned "clang-format fixes the columns, so a class's body is read from indentation" Base.match function _cpp_enclosing(lines::Vector{String}, i::Int)::Union{String,Nothing}
+@quarantine pin"pkg/analyzer/lib/src/dart/ast/utilities.dart:23 NodeLocator" "the class whose body holds a line of an LLVM source, as dart's NodeLocator finds the node enclosing an offset; Julia differs: Julia parses no C++, so the class is read from clang-format's columns, the nearest code line above it at column 0" Base.match function _cpp_enclosing(lines::Vector{String}, i::Int)::Union{String,Nothing}
     for j in i-1:-1:1
         local l = lines[j]
         (isempty(l) || l[1] in (' ', '}', '/', '#', '*')) && continue
@@ -1258,7 +1259,7 @@ path without the extension, `LLVM_FILES`; a Julia unit, `julia/` and its path wi
 `symbol`, as the naming rule reads it (dart's X or X.m; an LLVM member X::m read as X.m); and
 `written`, the symbol as the anchor writes it.
 """
-@quarantine unpinned "an anchor's parts, read once from its string where dart's analyzer and clang name a declaration" Core.Symbol struct Anchor
+@quarantine pin"pkg/dap_adapters/lib/src/utils.dart:143 StackFrameLocation" "an anchor's parts, its file, line and symbol, read once from its string, as dart's debug adapter keeps a stack frame's parsed location; Julia differs: the parts name a pinned declaration, its pin and its unit in the pin table, where the location names a file, line and column" Core.Symbol struct Anchor
     pin::Symbol
     unit::String
     file::String
@@ -1303,7 +1304,7 @@ The parts of `s`, an anchor of either pin; nothing when it reads as neither
 end
 
 # the commit a git checkout's HEAD names, or nothing (no checkout, or a HEAD it cannot resolve)
-@quarantine unpinned "git records a checkout's commit in its HEAD file, which Julia reads without a git process" Base.read function _head_commit(dir::String)::Union{String,Nothing}
+@quarantine pin"julia/stdlib/LibGit2/src/repository.jl:60 head_oid" "a checkout's commit, read from its HEAD, as Julia's LibGit2 reads a repository's head commit; Julia differs: the HEAD file and its ref are read without a git process or libgit2, and a HEAD it cannot resolve gives nothing" Base.read function _head_commit(dir::String)::Union{String,Nothing}
     local git = joinpath(dir, ".git")
     isdir(git) || return nothing
     local head = strip(read(joinpath(git, "HEAD"), String))
@@ -1320,21 +1321,21 @@ end
 end
 
 # the checkout of dart-lang/sdk at PIN, or nothing when there is none at the one path
-@quarantine unpinned "the oracle's checkout is the developer's, at one path under the home directory" Base.Filesystem.homedir function _pin_sdk()::Union{String,Nothing}
+@quarantine pin"julia/base/initdefs.jl:105 init_depot_path" "the oracle's checkout at one path under the home directory, as Julia's default depot lies under it; Julia differs: the checkout counts only at the commit PIN names, and nothing is given where there is none" Base.Filesystem.homedir function _pin_sdk()::Union{String,Nothing}
     local dir = joinpath(homedir(), ".cache", "wasmtarget", "dart-sdk")
     return _head_commit(dir) == PIN ? dir : nothing
 end
 
 # the pinned files' lines, read once while the package loads and emptied before its image is saved
-@quarantine unpinned "Julia reads a file per call; the resolver reads each pinned file once" Base.Dict const _PIN_LINES = Dict{String,Vector{String}}()
+@quarantine pin"pkg/analyzer/lib/src/dart/analysis/file_content_cache.dart:23 FileContentCache" "the pinned files' lines, each file read once, as dart's analyzer caches each file's content; Julia differs: the cache is emptied after each check reads it, so the package's saved image holds none" Base.Dict const _PIN_LINES = Dict{String,Vector{String}}()
 
 # a dart declaration that opens a body at column 0, and its name
-@quarantine unpinned "dart's declaration keywords, read from its formatted source" Base.var"@r_str" const DART_DECL_RX = r"^(?:(?:abstract|sealed|base|final|interface|mixin)\s+)*(?:class|mixin|enum|typedef|extension(?:\s+type)?)\s+([A-Za-z_$][\w$]*)"
+@quarantine pin"pkg/_fe_analyzer_shared/lib/src/scanner/token.dart:109 Keyword" "dart's declaration keywords and modifiers, as dart's scanner knows each keyword; Julia differs: Julia parses no dart, so a declaration that opens a body at column 0 is read from the formatted source by a regex" Base.var"@r_str" const DART_DECL_RX = r"^(?:(?:abstract|sealed|base|final|interface|mixin)\s+)*(?:class|mixin|enum|typedef|extension(?:\s+type)?)\s+([A-Za-z_$][\w$]*)"
 
 # the name of the declaration whose body holds line `i`: the nearest code line above it at column 0
 # (dart's formatter puts every top-level declaration there and its members at column 2); "" for an
 # unnamed `extension on T`, nothing for no declaration with a body
-@quarantine unpinned "dart's formatter fixes the columns, so a declaration's body is read from indentation" Base.match function _enclosing(lines::Vector{String}, i::Int)::Union{String,Nothing}
+@quarantine pin"pkg/analyzer/lib/src/dart/ast/utilities.dart:23 NodeLocator" "the declaration whose body holds a line, as dart's NodeLocator finds the node enclosing an offset; Julia differs: Julia parses no dart, so the declaration is read from the formatter's columns, the nearest code line above it at column 0" Base.match function _enclosing(lines::Vector{String}, i::Int)::Union{String,Nothing}
     for j in i-1:-1:1
         local l = lines[j]
         (isempty(l) || l[1] in (' ', '}', '/', '@', '*', ')')) && continue
@@ -1350,7 +1351,7 @@ end
 # unnamed constructor at column 2 of X's body; `X.m` a member at column 2 of X's body (a method,
 # getter, setter, field, named constructor X.m or operator m); a bare `m` also a member of an unnamed
 # extension, which has no name to anchor by
-@quarantine unpinned "dart's analyzer resolves a name to its declaration; Julia reads the pinned line" Base.occursin function _declares(lines::Vector{String}, ln::Int, symbol::AbstractString)::Union{String,Nothing}
+@quarantine pin"pkg/analyzer/lib/src/dart/resolver/comment_reference_resolver.dart:29 CommentReferenceResolver.resolve" "a dart symbol resolved by its form, a simple name as a top-level declaration and a qualified one as a member of its class, as dart's analyzer resolves a comment reference; Julia differs: the declaration is the one line of the pinned file the anchor names, read by the formatter's columns, and it returns why the line does not declare the symbol" Base.occursin function _declares(lines::Vector{String}, ln::Int, symbol::AbstractString)::Union{String,Nothing}
     ln <= length(lines) || return "line $ln is past the file's end ($(length(lines)) lines)"
     local l = lines[ln]
     local s = lstrip(l)
@@ -1384,7 +1385,7 @@ end
 end
 
 # the dart class `name`'s declaration line in `lines`, or 0
-@quarantine unpinned "a dart class is found by its declaration at column 0, dart's formatted source" Base.match function _class_line(lines::Vector{String}, name::AbstractString)::Int
+@quarantine pin"pkg/analyzer/lib/src/dart/element/element.dart:7371 LibraryElementImpl.getClass" "a class found by its name, as dart's analyzer finds a class element in a library; Julia differs: the class is found by its declaration at column 0 of the pinned file's text, its line or 0" Base.match function _class_line(lines::Vector{String}, name::AbstractString)::Int
     for (i, l) in enumerate(lines)
         local d = match(DART_DECL_RX, l)
         d !== nothing && d[1] == name && occursin(r"\bclass\b", l) && return i
@@ -1394,7 +1395,7 @@ end
 
 # the classes a dart class declaration at line `ln` extends, implements or mixes in, read up to the
 # body's `{`, type arguments dropped
-@quarantine unpinned "dart's supertypes follow extends, implements and with in the class header" Base.eachmatch function _dart_supers(lines::Vector{String}, ln::Int)::Vector{String}
+@quarantine pin"pkg/_fe_analyzer_shared/lib/src/parser/parser_impl.dart:3128 Parser.parseClassHeaderOpt" "a class's supertypes, after extends, implements and with, as dart's parser reads a class header; Julia differs: the header is read from the pinned file's text up to its body's brace, type arguments dropped" Base.eachmatch function _dart_supers(lines::Vector{String}, ln::Int)::Vector{String}
     local head = ""
     for j in ln:min(length(lines), ln + 8)
         head *= " " * lines[j]
@@ -1409,7 +1410,7 @@ end
 # whether the dart class at line `ln` is reachable from a sealed class through its supertypes: a kind
 # of a sealed sum, its subclasses then the sum's too; `find(name)` gives a class declared in another
 # file as `(lines, line)`, or nothing
-@quarantine unpinned "WasmTarget compiles a closed world: the pinned sdk holds every subclass" Base.occursin function _sealed_ancestor(lines::Vector{String}, ln::Int, find::Function, depth::Int = 0)::Bool
+@quarantine pin"pkg/analyzer/lib/src/error/best_practices_verifier.dart:1057 BestPracticesVerifier._checkForInvalidSealedSuperclass" "whether a class reaches a sealed class through its supertypes, as dart's analyzer walks a class's supertypes for a sealed one; Julia differs: the supertypes are read from the pinned files' class headers, to a bounded depth, since WasmTarget compiles a closed world the pinned sdk holds" Base.occursin function _sealed_ancestor(lines::Vector{String}, ln::Int, find::Function, depth::Int = 0)::Bool
     depth > 16 && return false
     for sup in _dart_supers(lines, ln)
         local i = _class_line(lines, sup)
@@ -1427,7 +1428,7 @@ end
 # type or a struct; a `@closed` sum mirrors a sealed class, or an abstract class that is a kind of a
 # sealed sum (reachable from one through its supertypes), whose subclasses the closed world holds
 # (A34S4; the lead's ruling (a), 2026-10-22); `find` as _sealed_ancestor's
-@quarantine unpinned "dart's sealed modifier closes a hierarchy, which Julia spells as a closed Union, not an abstract type" Base.occursin function _form_fault(lines::Vector{String}, ln::Int, def, find::Function = _ -> nothing)::Union{String,Nothing}
+@quarantine pin"pkg/analyzer/lib/src/generated/error_verifier.dart:7102 ErrorVerifier._checkForSealedSupertypeOutsideOfLibrary" "a mirror's form against its dart declaration, a sealed class closing its hierarchy as dart's analyzer enforces it; Julia differs: Julia spells a sealed hierarchy as a closed Union, never an abstract type or a struct, and a @closed sum mirrors a sealed class or an abstract kind of one" Base.occursin function _form_fault(lines::Vector{String}, ln::Int, def, find::Function = _ -> nothing)::Union{String,Nothing}
     ln <= length(lines) || return nothing
     local sealed = occursin(r"^(?:(?:abstract|base|final|interface|mixin)\s+)*sealed\s+class\b", lines[ln])
     local closed = _is_macro(def, Symbol("@closed"))
@@ -1496,7 +1497,7 @@ compile; rust: rustdoc denies broken intra-doc links). Julia's differs: nothing 
 another language's source, so the macro reads the pinned dart line where the anchor is written and
 the load checks every anchor, both where the pinned checkout exists.
 """
-@quarantine unpinned "Julia resolves no name in dart's source; the anchors are read against the pinned files" Base.empty! function check_anchors_resolve(mod::Module, sdk::String, llvm::Union{String,Nothing} = _pin_llvm())::Int
+@quarantine pin"pkg/analyzer/lib/src/dart/resolver/comment_reference_resolver.dart:29 CommentReferenceResolver.resolve" "every anchor resolves at its pin, as dart's analyzer resolves each reference to its declaration; Julia differs: Julia resolves no name in dart's or LLVM's source, so every anchor is read against the pinned files when the package loads, and one that does not resolve refuses the load" Base.empty! function check_anchors_resolve(mod::Module, sdk::String, llvm::Union{String,Nothing} = _pin_llvm())::Int
     local out = String[]
     for e in REGISTRY
         e isa ParityEntry && _within(e.mod, mod) || continue
@@ -1536,8 +1537,8 @@ end
 # the anchors a reason cites, each form of the pins', a C-family or Julia path read as ANCHOR_RX reads it: a component may
 # hold a hyphen, as Julia's own sources do (julia/src/gc-stock.c, julia/src/llvm-late-gc-lowering.cpp)
 @quarantine pin"precedent(dart: pkg/dap_adapters/lib/src/utils.dart:73 _stackFrameLocationPattern)" "an anchor in a reason's prose is found by its pins' forms with one unanchored regex, as dart's debug adapter finds a stack frame's location inside a line of output with one (precedent(dart: pkg/dap_adapters/lib/src/utils.dart:73 _stackFrameLocationPattern)); Julia differs: every anchor of the prose is read (eachmatch), where :73's pattern is read by firstMatch, and each ends in the declared symbol where :73's ends in a column" Base.var"@r_str" const REASON_ANCHOR_RX = r"((?:dart2wasm|wasm_builder)/lib/[\w/]+\.dart:[1-9]\d* [A-Za-z_$][\w$]*(?:\.(?:[\w$]+|\[\]=?|[-+*/%<>=~&|^]+))?|sdk/lib/[\w/]+\.dart:[1-9]\d* [A-Za-z_$][\w$]*(?:\.(?:[\w$]+|\[\]=?|[-+*/%<>=~&|^]+))?|(?:llvm|julia|compiler-rt|utf8proc)/[\w/-]+\.(?:cpp|c|h|inc|jl):[1-9]\d* [A-Za-z_]\w*!?(?:::[A-Za-z_]\w*)?|julia/src/[\w/-]+\.scm:[1-9]\d* [A-Za-z_][\w<>-]*\??)"
-@quarantine unpinned "a citation of any file of the dart checkout names its path under the checkout and a line, read with a regex" Base.var"@r_str" const REASON_PATH_RX = r"((?:pkg|sdk)/[\w/.-]+\.dart):([1-9]\d*)(?: ([A-Za-z_$][\w$]*(?:\.(?:[A-Za-z_$][\w$]*|\[\]=?|[-+*/%<>=~&|^]+))?))?"
-@quarantine unpinned "a precedent in prose names its ecosystem and a file and line, read with a regex" Base.var"@r_str" const REASON_PRECEDENT_RX = r"precedent\(([\w+#.-]+): ([^\s():]+):([1-9]\d*)(?: ([A-Za-z_$][\w$]*!?(?:(?:\.|::)[A-Za-z_$][\w$]*)?))?"
+@quarantine pin"precedent(dart: pkg/dap_adapters/lib/src/utils.dart:73 _stackFrameLocationPattern)" "a citation of a dart checkout file found in prose by its path, line and symbol, read with one unanchored regex, as dart's debug adapter finds a location in a line of output; Julia differs: every citation of the prose is read, and each ends in the declared symbol where the pattern ends in a column" Base.var"@r_str" const REASON_PATH_RX = r"((?:pkg|sdk)/[\w/.-]+\.dart):([1-9]\d*)(?: ([A-Za-z_$][\w$]*(?:\.(?:[A-Za-z_$][\w$]*|\[\]=?|[-+*/%<>=~&|^]+))?))?"
+@quarantine pin"precedent(dart: pkg/dap_adapters/lib/src/utils.dart:73 _stackFrameLocationPattern)" "a precedent found in prose by its ecosystem, file, line and symbol, read with one unanchored regex, as dart's debug adapter finds a location in a line of output; Julia differs: every precedent of the prose is read, and each ends in the declared symbol where the pattern ends in a column" Base.var"@r_str" const REASON_PRECEDENT_RX = r"precedent\(([\w+#.-]+): ([^\s():]+):([1-9]\d*)(?: ([A-Za-z_$][\w$]*!?(?:(?:\.|::)[A-Za-z_$][\w$]*)?))?"
 
 # why a quarantine's reason pins no source, or nothing when it does: its precedents, each resolving at
 # its ecosystem's pinned checkout, or an anchor that resolves at its pin's checkout (an anchor whose
@@ -1774,7 +1775,7 @@ end
 
 # how many inner constructors a struct's body defines: the function definitions in it named for the
 # struct
-@quarantine unpinned "Julia gives a struct with no inner constructor its default ones, which a port must not lean on" Base.Meta.isexpr function _inner_constructors(def::Expr, name::Symbol)::Int
+@quarantine pin"julia/src/julia-syntax.scm:768 default-inner-ctor-body" "the inner constructors a struct's body defines, counted because Julia's lowering gives a struct with none its default inner constructor; Julia differs: a port must not lean on the default, so the definitions named for the struct are counted from its parsed body" Base.Meta.isexpr function _inner_constructors(def::Expr, name::Symbol)::Int
     local n = 0
     for st in def.args[3].args
         Meta.isexpr(st, :macrocall) && st.args[1] == GlobalRef(Core, Symbol("@doc")) && (st = st.args[end])
@@ -2014,7 +2015,7 @@ precedent(rust: the deny missing_docs lint, every item documented or the crate d
 Julia's differs: nothing requires a definition to say where it comes from, so the macro checks it
 where it is written and the totality check refuses any definition without it when the package loads.
 """
-@quarantine unpinned "Julia has no lint that denies an unanchored item; a macro checks and records each" Base.esc macro parity(anchor, def)
+@quarantine pin"precedent(julia: base/docs/Docs.jl:639 docm)" "a macro attaches a record to the definition it precedes, as Julia's @doc attaches a docstring's; Julia differs: Julia has no lint that denies an unanchored item, so the record names the dart definition copied, resolved where it is written and when the package loads" Base.esc macro parity(anchor, def)
     local e, def2 = _parity_entry(__module__, __source__, anchor, def)
     return esc(_expansion(__source__, def2, e))
 end
@@ -2027,8 +2028,8 @@ form a mirror names, built by Julia's own constructors, and the function convert
 mirror; and `MIRROR_SUMS`, the closed sums whose every kind a sample must cover. Registered by
 `mirror_samples!` beside the converters.
 """
-@quarantine unpinned "a mirror's claim is checked by converting a sample of its form, which a table holds" Base.Vector const MIRROR_SAMPLES = Vector{Tuple{Module,Symbol,Any,Function}}()
-@quarantine unpinned "the closed sums whose kinds the mirror samples must cover" Base.Vector const MIRROR_SUMS = Vector{Tuple{Module,Symbol}}()
+@quarantine pin"julia/Compiler/src/ssair/legacy.jl:22 inflate_ir!" "the samples that verify the mirrors, each a value of a Julia form and the function converting it, as Julia's compiler converts a CodeInfo into its IRCode; Julia differs: a mirror holds a projection, so its claim is checked by converting a sample built by Julia's own constructors when the package loads" Base.Vector const MIRROR_SAMPLES = Vector{Tuple{Module,Symbol,Any,Function}}()
+@quarantine pin"pkg/_fe_analyzer_shared/lib/src/exhaustiveness/exhaustive.dart:435 expandSealedSubtypes" "the closed sums whose every kind a mirror sample must cover, as dart expands a sealed type into its subtypes; Julia differs: each sum is a Union recorded beside its samples, and a kind with no sample refuses the load" Base.Vector const MIRROR_SUMS = Vector{Tuple{Module,Symbol}}()
 
 """
     mirror_samples!(convert, sum, mirror => sample, ...)
@@ -2036,7 +2037,7 @@ mirror; and `MIRROR_SUMS`, the closed sums whose every kind a sample must cover.
 Registers a sample of each mirror's Julia form and the function converting it (`convert(form, at)`),
 and the closed sum `sum` (a Symbol in the mirrors' module) whose every kind must have a sample.
 """
-@quarantine unpinned "the samples are values of Julia's own forms, kept in a table the load reads" Base.push! function mirror_samples!(convert::Function, sum::Symbol, pairs::Pair...)::Nothing
+@quarantine pin"julia/base/docs/Docs.jl:233 doc!" "the samples registered in a table the load reads, as Julia's doc! registers a record for a binding; Julia differs: each sample is a value of a Julia form with its converter, and the sum whose kinds they cover is registered beside them" Base.push! function mirror_samples!(convert::Function, sum::Symbol, pairs::Pair...)::Nothing
     local mod = parentmodule(first(first(pairs)))
     push!(MIRROR_SUMS, (mod, sum))
     for (T, sample) in pairs
@@ -2057,7 +2058,7 @@ precedent(rust: a mirror type's `From<Form>` impl, its source type named in the 
 compiler). Julia's differs: a mirror holds a projection of its form, not the form, so the claim is
 checked by converting a sample of the form, built by Julia's own constructors, when the package loads.
 """
-@quarantine unpinned "a mirror's form is Julia's, checked by a conversion run when the package loads" Core.typeof function check_mirrors(mod::Module)::Int
+@quarantine pin"julia/Compiler/src/ssair/verify.jl:106 verify_ir" "each mirror checked against its Julia form by converting a sample, as Julia's compiler verifies the IR it converted; Julia differs: the conversion runs when the package loads, and a mirror whose sample does not come back as itself, or a sum kind with no sample, refuses the load" Core.typeof function check_mirrors(mod::Module)::Int
     local out = String[]
     local samples = [s for s in MIRROR_SAMPLES if _within(s[1], mod)]
     for (m, n, T) in MIRRORS
@@ -2092,7 +2093,7 @@ The `@parity` anchor of the one definition that binds `f`, found by identity in 
 whose module binds one of its names to `f` itself), so a rejection can name the dart definition it
 stands for without writing the anchor a second time. No entry, or more than one, refuses.
 """
-@quarantine unpinned "a definition's dart anchor is read from the registry by the object it binds, Julia's identity" Core.getglobal function anchor_of(@nospecialize(f))::String
+@quarantine pin"julia/base/docs/Docs.jl:571 _doc" "a definition's record read by the object it binds, as Julia's Docs reads a binding's docstring; Julia differs: the record read is the definition's dart anchor, found in the registry by the object's identity" Core.getglobal function anchor_of(@nospecialize(f))::String
     local hits = ParityEntry[e for e in REGISTRY if e isa ParityEntry &&
                              any(n -> isdefined(e.mod, n) && getglobal(e.mod, n) === f, e.names)]
     length(hits) == 1 || throw(ConstructionViolation("anchor_of",
@@ -2106,14 +2107,14 @@ end
 Inside `@parity` only, which expands it: a definition not yet ported, its body
 `reject!(Unported(<anchor>), <signature>)` with the enclosing `@parity`'s anchor.
 """
-@quarantine unpinned "a stub's anchor is its @parity's, so the stub cannot name another" Base.throw macro unported(def)
+@quarantine pin"sdk/lib/core/errors.dart:595 UnimplementedError" "a stub stops the compile at itself, as dart throws UnimplementedError at a member not yet implemented; Julia differs: the stub's anchor is its @parity's, so the stub cannot name another" Base.throw macro unported(def)
     throw(ConstructionViolation("@unported", "$(_at(__source__)): @unported outside @parity, whose anchor is the stub's"))
 end
 
 # ---- totality: every method and binding a definition's (L211, L212) -------------------------------
 
 # the modules under `mod`, itself first
-@quarantine unpinned "a package's modules are bindings of their parents, found by Julia's reflection" Base.names function _modules(mod::Module)::Vector{Module}
+@quarantine pin"julia/base/runtime_internals.jl:118 names" "a package's modules, found among their parents' bindings, as Julia's names lists a module's bindings; Julia differs: each binding that is a module defined in its parent is followed in turn" Base.names function _modules(mod::Module)::Vector{Module}
     local out = Module[mod]
     for n in names(mod; all = true)
         isdefined(mod, n) || continue
@@ -2133,7 +2134,7 @@ pushed to it. The matching runs while the package loads (where each definition's
 worlds), so the package image keeps each entry's methods; a definition evaluated later in a session
 (by Revise) is matched the same way. Returns the methods no definition made.
 """
-@quarantine unpinned "a method records the world it was defined at, which identifies the definition that made it" Base.visit function _attribute!(mod::Module)::Vector{Method}
+@quarantine pin"julia/base/runtime_internals.jl:1611 visit" "each method attributed to the definition whose evaluation made it, by the world it was defined at, as Julia's visit walks a method table's methods; Julia differs: a method's world is matched to the worlds a registry entry's evaluation spanned" Base.visit function _attribute!(mod::Module)::Vector{Method}
     local entries = RegistryEntry[e for e in REGISTRY if _within(e.mod, mod)]
     local held = IdSet{Method}(m for e in entries for m in e.methods)
     local here = RegistryEntry[e for e in entries if e.pid == getpid()]
@@ -2149,7 +2150,7 @@ end
 # why a method a definition made does not lie in it, or nothing: in the definition's own file, a body
 # Julia's lowering gives no location (a closure's or a generator's), or a method Julia's @enum writes
 # for the enum the definition declares (in Base's Enums.jl, its signature naming that type)
-@quarantine unpinned "Julia's @enum writes its methods in Base's Enums.jl; every other method lies in its definition" Base.unwrap_unionall function _misplaced(m::Method, e::RegistryEntry, src::String)::Union{String,Nothing}
+@quarantine pin"julia/base/Enums.jl:144 enum" "whether a method lies in its definition's text, Julia's @enum writing its methods in Base's Enums.jl; Julia differs: every other method of a definition lies in its own lines, and one outside them is refused" Base.unwrap_unionall function _misplaced(m::Method, e::RegistryEntry, src::String)::Union{String,Nothing}
     local mods = Module[getglobal(e.mod, n) for n in e.names if isdefined(e.mod, n) && getglobal(e.mod, n) isa Module]
     if !isempty(mods)
         m.name in (:eval, :include) && m.module in mods && return nothing
@@ -2168,7 +2169,7 @@ end
 # the faults of `mod`'s definitions under one mark, in `src/julia` (`julia`, @quarantine) or
 # elsewhere (@parity): each method made by no definition, or lying outside the one that made it, and
 # each binding of `mod` or a module under it that no entry names
-@quarantine unpinned "Julia's methods and bindings are reflected on, the only declaration list it keeps" Base.names function _unmarked(mod::Module, src::String, julia::Bool)::Vector{String}
+@quarantine pin"julia/base/runtime_internals.jl:119 unsorted_names" "a module's bindings and methods, as Julia's names lists its bindings; Julia differs: every definition WasmTarget makes is read and each not marked by @parity or @quarantine is returned" Base.names function _unmarked(mod::Module, src::String, julia::Bool)::Vector{String}
     local mark = julia ? "@quarantine" : "@parity"
     local jdir = joinpath(src, "julia")
     local side(file) = _inside(string(file), jdir) == julia
@@ -2209,7 +2210,7 @@ The anchors' check: every method `mod` or a module under it defines outside `src
 an `@parity` definition's evaluation and lies in it, and every binding it owns is a marked
 definition's; throws a `ConstructionViolation` listing the rest.
 """
-@quarantine unpinned "the anchors' totality, by reflection when the package loads" Core.throw function check_parity(mod::Module, src::String)::Int
+@quarantine pin"julia/base/docs/Docs.jl:832 undocumented_names" "every definition of a port anchored, as Julia's Docs lists the names of a module with no docstring; Julia differs: a definition with no @parity refuses the load, read by reflection when the package loads" Core.throw function check_parity(mod::Module, src::String)::Int
     local out = _unmarked(mod, src, false)
     isempty(out) || throw(ConstructionViolation("parity", join(out, "; ")))
     return 0
@@ -2224,7 +2225,7 @@ The quarantine's check: every method `mod` or a module under it defines in `src/
 definition's; throws a `ConstructionViolation` listing the rest. Each definition's Julia API was
 checked where it was written: a qualified name that resolves and that the definition references.
 """
-@quarantine unpinned "the quarantine's totality, by reflection when the package loads" Core.throw function check_quarantine(mod::Module, src::String)::Int
+@quarantine pin"julia/base/docs/Docs.jl:832 undocumented_names" "every Julia-only definition quarantined, as Julia's Docs lists the names of a module with no docstring; Julia differs: a definition with no @quarantine refuses the load, read by reflection when the package loads" Core.throw function check_quarantine(mod::Module, src::String)::Int
     local out = _unmarked(mod, src, true)
     isempty(out) || throw(ConstructionViolation("quarantine", join(out, "; ")))
     return 0
@@ -2242,7 +2243,7 @@ precedent(gpucompiler: CUDA.jl names each GPUCompiler definition it takes). Juli
 package's bindings reach WasmTarget through `import` unmarked, so each is declared and the load
 compares the two lists.
 """
-@quarantine unpinned "a package's definitions reach WasmTarget through import unmarked; the load compares them to the declared ones" Base.names function check_package_declared(pkg::Module, mod::Module)::Int
+@quarantine pin"julia/base/runtime_internals.jl:119 unsorted_names" "a package's definitions that reach WasmTarget through import, as Julia's names lists a module's imported bindings; Julia differs: the bindings reached are compared to the ones the package declares, and one undeclared refuses the load" Base.names function check_package_declared(pkg::Module, mod::Module)::Int
     local out = String[]
     local defined = Set{Symbol}(n for n in names(pkg; all = true) if !startswith(string(n), '#') && !startswith(string(n), '_') &&
                                 n ∉ (:eval, :include) && isdefined(pkg, n) && which(pkg, n) === pkg && getglobal(pkg, n) !== pkg)
@@ -2277,7 +2278,7 @@ end
 # Vector{Any}), the named heterogeneous seam the charter allows (C4).
 
 # whether a type mentions Any: itself, a member of a Union, a parameter of a parametric type
-@quarantine unpinned "Julia's types nest Any in Unions, parameters and Varargs, found by reflection" Base.unwrap_unionall function _mentions_any(@nospecialize(T))::Bool
+@quarantine pin"julia/src/jltypes.c:273 jl_has_typevar" "whether a type mentions Any, its Unions, parameters and Varargs walked, as Julia's jl_has_typevar walks a type for a variable; Julia differs: the walk looks for Any, which a typed signature or field must not hold" Base.unwrap_unionall function _mentions_any(@nospecialize(T))::Bool
     T === Any && return true
     T isa Union && return any(_mentions_any, Base.uniontypes(T))
     T isa UnionAll && return _mentions_any(Base.unwrap_unionall(T))
@@ -2300,7 +2301,7 @@ type is the faithful port of dart's (the lead's ruling, 2026-10-29).
 precedent(typescript: noImplicitAny; dart: the always_specify_types lint). Julia's differs: an
 untyped parameter is `Any`, which Julia accepts, so the load reads each method's signature.
 """
-@quarantine unpinned "Julia accepts an untyped parameter as Any; the load reads every ported signature" Base.unwrap_unionall function check_typed_signatures(mod::Module, sdk::Union{String,Nothing})::Int
+@quarantine pin"pkg/linter/lib/src/rules/always_specify_types.dart:135 _Visitor.visitRegularFormalParameter" "every ported signature typed, as dart's always_specify_types lint reports an untyped parameter; Julia differs: Julia accepts an untyped parameter as Any, so the load reads every ported signature and refuses one that is Any where dart's declaration is typed" Base.unwrap_unionall function check_typed_signatures(mod::Module, sdk::Union{String,Nothing})::Int
     local out = String[]
     _attribute!(mod)
     for e in REGISTRY
@@ -2332,7 +2333,7 @@ end
 # written, read from the pinned source: the list that opens after the member's name on the anchor's
 # line, split at its top-level commas (a named or optional section's brackets, a default and a
 # modifier dropped); nothing for an anchor of no dart declaration with a parameter list
-@quarantine unpinned "dart's analyzer types each parameter; Julia reads the pinned declaration's text" Base.readlines function _dart_params(sdk::String, anchor::String)::Union{Dict{String,String},Nothing}
+@quarantine pin"pkg/_fe_analyzer_shared/lib/src/parser/parser_impl.dart:1916 Parser.parseFormalParameters" "a dart declaration's parameter types, as dart's parser reads its formal parameters; Julia differs: the parameters are read from the pinned declaration's text, each name with its type" Base.readlines function _dart_params(sdk::String, anchor::String)::Union{Dict{String,String},Nothing}
     local a = parse_anchor(anchor)
     a === nothing || a.pin === :dart || return nothing
     local path = joinpath(sdk, a.file)
@@ -2368,7 +2369,7 @@ end
 # when it does: a member at column 2 of the class's body, or of a class it extends or mixes in (a
 # struct holds its dart superclasses' fields), declaring the field whose snake name it is, its type
 # ending in `?`
-@quarantine unpinned "dart's sound null safety marks a nullable field T?; Julia reads the pinned class body" Base.readlines function _dart_nullable(sdk::String, anchor::String, field::Symbol)::Union{String,Nothing}
+@quarantine pin"pkg/analyzer/lib/src/dart/element/type_system.dart:1239 TypeSystemImpl.isNullable" "whether a dart field is nullable, its type T?, as dart's type system answers it; Julia differs: the field's type is read from the pinned class body's text" Base.readlines function _dart_nullable(sdk::String, anchor::String, field::Symbol)::Union{String,Nothing}
     local a = something(parse_anchor(anchor))
     local path = joinpath(sdk, a.file)
     isfile(path) || return "the pin has no $(a.file)"
@@ -2421,7 +2422,7 @@ end
 # why the C++ class at an LLVM `anchor` does not declare `field` (a Julia field name) a pointer, or
 # nothing when it does: a member at column 2 of the class's body declaring the field whose snake name
 # it is, `T *Name`, the one C++ type that may be null
-@quarantine unpinned "C++ marks a member that may be null by a pointer type; Julia reads the pinned class body" Base.readlines function _cpp_nullable(llvm::String, anchor::String, field::Symbol)::Union{String,Nothing}
+@quarantine pin"llvm/lib/CodeGen/MachineBasicBlock.cpp:1007 MachineBasicBlock::getFallThrough" "whether a C++ member may be null, a pointer type, as getFallThrough returns a null pointer where there is no fall-through; Julia differs: the member's type is read from the pinned class body's text" Base.readlines function _cpp_nullable(llvm::String, anchor::String, field::Symbol)::Union{String,Nothing}
     local c = something(parse_anchor(anchor))
     local path = joinpath(llvm, c.file)
     isfile(path) || return "the llvm pin has no $(c.file)"
@@ -2447,7 +2448,7 @@ anywhere in its type; a field that may hold `nothing` is one the dart class decl
 precedent(typescript: strictNullChecks; dart: sound null safety). Julia's differs: a field may hold
 Any or nothing by its declared type alone, so the load reads each field type and the pinned class.
 """
-@quarantine unpinned "Julia's field types may hold Any or nothing; the load reads every ported struct" Base.fieldcount function check_typed_fields(mod::Module, sdk::Union{String,Nothing})::Int
+@quarantine pin"pkg/linter/lib/src/rules/type_annotate_public_apis.dart:62 _Visitor.visitFieldDeclaration" "every ported struct's field typed, as dart's type_annotate_public_apis lint reports an untyped field; Julia differs: Julia's field types may hold Any or nothing, so the load reads every ported struct and refuses a field whose type dart's declaration does not give" Base.fieldcount function check_typed_fields(mod::Module, sdk::Union{String,Nothing})::Int
     local out = String[]
     for e in REGISTRY
         e isa ParityEntry && e.declares && _within(e.mod, mod) || continue

@@ -8,12 +8,12 @@
 # not carried: an open abstract node type, `Any` fields and comment anchors fail WT2's load-time checks.
 
 """An operand that is a statement's value, Julia's `Core.SSAValue`; `id` its statement."""
-@quarantine unpinned "Julia's optimized IR names a statement's value by SSAValue; dart's Kernel nests the subexpression" Core.SSAValue struct NirSSA
+@quarantine pin"julia/src/julia.h:1669 jl_is_ssavalue" "Core's SSAValue, the IR node julia.h's jl_is_ssavalue tests, naming a statement's value by its index; Julia differs: dart's Kernel nests the subexpression where Julia's optimized IR names it" Core.SSAValue struct NirSSA
     id::Int
 end
 
 """An operand that is an argument, Julia's `Core.Argument`; `n` its position, 1 the callee itself."""
-@quarantine unpinned "Julia's optimized IR names an argument by its position, Core.Argument" Core.Argument struct NirArgument
+@quarantine pin"julia/src/julia.h:1679 jl_is_argument" "Core's Argument, the IR node julia.h's jl_is_argument tests, naming an argument by its position; Julia differs: dart's Kernel names a parameter by its variable, where Julia's optimized IR names it by its index" Core.Argument struct NirArgument
     n::Int
 end
 
@@ -71,7 +71,7 @@ end
 
 """An operand that is a literal (a `QuoteNode`'s payload or any other constant), as Julia's own
 `Core.Const` lattice element holds it."""
-@quarantine unpinned "Julia's literal operands are any value; Julia's Const lattice element holds one" Core.QuoteNode struct NirConst
+@quarantine pin"julia/src/julia.h:1684 jl_is_quotenode" "a literal operand, any value, as Julia's IR quotes one in a QuoteNode, the node julia.h's jl_is_quotenode tests; Julia differs: NIR holds it in Julia's Const lattice element whatever form the IR gave it, where dart's Kernel has a node per kind of literal" Core.QuoteNode struct NirConst
     c::Core.Const
 end
 
@@ -84,9 +84,9 @@ end
 # by the type alone made N of them collide, the cache quadratic, A51S13). A value Julia stores flat
 # (isbits), a String, Symbol or Type is hashed itself, and a mutable object by its address (objectid).
 # formal(dev/formal/ConstantHash.tla): the hash agrees with ===, its walk bounded, a key's hash stable
-@quarantine unpinned "a literal's hash agrees with === at a bounded cost: Julia's objectid recurses through every path of an immutable value" Base.hash Base.hash(c::NirConst, h::UInt)::UInt = _bounded_hash(c.c.val, h, Ref(64))
+@quarantine pin"julia/src/builtins.c:412 immut_id_" "a literal's hash agreeing with ===, as Julia's objectid hashes an immutable value through its fields; Julia differs: immut_id_ recurses through every path of a value, exponential where its fields share objects, so the hash walks a bounded count of its first values" Base.hash Base.hash(c::NirConst, h::UInt)::UInt = _bounded_hash(c.c.val, h, Ref(64))
 
-@quarantine unpinned "an immutable value's hash over its first values, depth first, at most a fixed count of them" Base.hash function _bounded_hash(@nospecialize(v), h::UInt, budget::Base.RefValue{Int})::UInt
+@quarantine pin"julia/src/builtins.c:412 immut_id_" "an immutable value's hash over its fields depth first, as Julia's immut_id_ walks them, a mutable object told by its address; Julia differs: the walk stops after a fixed count of values, so its cost is bounded whatever the sharing, and equal literals take the same walk" Base.hash function _bounded_hash(@nospecialize(v), h::UInt, budget::Base.RefValue{Int})::UInt
     budget[] -= 1
     (isbits(v) || v isa Union{String,Symbol,Type}) && return hash(v, h)
     # a mutable object is told by its address, as === tells it, never its contents (which change, and
@@ -111,10 +111,10 @@ subtype nothing, `@closed`, and `value_form` its `@exhaustive` match, checked wh
 precedent(rust: enum + exhaustive match; dart: sealed class + exhaustive switch). Julia's differs: a
 `Union` of concrete types, its exhaustiveness checked when the package loads.
 """
-@quarantine unpinned "a closed sum is a Union in Julia, which has no sealed classes or enums" Core.Union @closed const NirValue = Union{NirSSA, NirArgument, NirGlobal, NirConst}
+@quarantine pin"pkg/kernel/lib/src/ast/expressions.dart:11 Expression" "the operand sum, SSA value, argument, global and literal, the forms an operand takes as dart's sealed Expression is the base of its Kernel's expressions; Julia differs: a closed sum is a Union, since Julia has no sealed classes or enums, and its matches are checked exhaustive when the package loads" Core.Union @closed const NirValue = Union{NirSSA, NirArgument, NirGlobal, NirConst}
 
 # an operand's form, one arm per kind (dart's switch over a sealed class)
-@quarantine unpinned "the operand sum's one match, an exhaustive switch where dart switches over a sealed class" Core.String function value_form(v::NirValue)::String
+@quarantine pin"julia/base/show.jl:1827 show_unquoted" "an operand's form named in text, one arm per kind, as Julia's show_unquoted prints an SSAValue and has a method per IR form; Julia differs: the kinds are a closed sum matched by one @exhaustive switch, as dart switches over a sealed class, where show dispatches" Core.String function value_form(v::NirValue)::String
     @exhaustive v::NirValue begin
         NirSSA => "ssa"
         NirArgument => "argument"
@@ -125,56 +125,56 @@ end
 
 # ---- the statement kinds, one per form of Julia's optimized IR ----------------------------------
 """`Expr(:call, f, args...)`: a call Julia's optimizer left; `args` its operands, the callee first."""
-@quarantine unpinned "Julia's optimized IR keeps a call as Expr(:call)" Core.Expr struct NirCall
+@quarantine pin"julia/src/ast.c:24 jl_call_sym" "a call, Expr(:call), its head jl_call_sym; Julia differs: dart's Kernel nests a structured tree, where Julia's optimized IR is a flat statement list, so NIR mirrors the form as a struct of its closed sum" Core.Expr struct NirCall
     args::Vector{NirValue}
 end
 """`Expr(:invoke, target, f, args...)`: a call Julia resolved; `target` the instance it calls."""
-@quarantine unpinned "Julia's optimized IR resolves a call to its MethodInstance or CodeInstance, Expr(:invoke)" Core.Expr struct NirInvoke
+@quarantine pin"julia/src/ast.c:25 jl_invoke_sym" "a call resolved to its MethodInstance or CodeInstance, Expr(:invoke), its head jl_invoke_sym; Julia differs: dart's Kernel nests a structured tree, where Julia's optimized IR is a flat statement list, so NIR mirrors the form as a struct of its closed sum" Core.Expr struct NirInvoke
     target::Union{Core.MethodInstance, Core.CodeInstance}
     args::Vector{NirValue}
 end
 """`Expr(:new, T, fields...)`: an allocation; `args` its type operand and fields."""
-@quarantine unpinned "Julia's optimized IR allocates with Expr(:new)" Core.Expr struct NirNew
+@quarantine pin"julia/src/ast.c:53 jl_new_sym" "an allocation, Expr(:new), its head jl_new_sym; Julia differs: dart's Kernel nests a structured tree, where Julia's optimized IR is a flat statement list, so NIR mirrors the form as a struct of its closed sum" Core.Expr struct NirNew
     args::Vector{NirValue}
 end
 """`Expr(:foreigncall, name, rt, argtypes, nreq, cc, args...)`: a foreign call, its operands as Julia wrote them."""
-@quarantine unpinned "Julia's optimized IR calls a foreign function with Expr(:foreigncall)" Core.Expr struct NirForeignCall
+@quarantine pin"julia/src/ast.c:61 jl_foreigncall_sym" "a foreign call, Expr(:foreigncall), its head jl_foreigncall_sym; Julia differs: dart's Kernel nests a structured tree, where Julia's optimized IR is a flat statement list, so NIR mirrors the form as a struct of its closed sum" Core.Expr struct NirForeignCall
     args::Vector{NirValue}
 end
 """`Expr(:boundscheck[, flag])`: whether bounds are checked here."""
-@quarantine unpinned "Julia's bounds-check elision, Expr(:boundscheck); dart has none" Core.Expr struct NirBoundscheck
+@quarantine pin"julia/src/ast.c:69 jl_boundscheck_sym" "Julia's bounds-check elision, Expr(:boundscheck), its head jl_boundscheck_sym; Julia differs: dart has no bounds-check elision, so NIR mirrors the form as a struct of its closed sum" Core.Expr struct NirBoundscheck
     args::Vector{NirValue}
 end
 """`Expr(:gc_preserve_begin, values...)`: the values kept alive until its end."""
-@quarantine unpinned "Julia's GC preservation regions, Expr(:gc_preserve_begin); WasmGC needs none but the IR holds them" Core.Expr struct NirGCPreserveBegin
+@quarantine pin"julia/src/ast.c:96 jl_gc_preserve_begin_sym" "the opening of a GC preservation region, Expr(:gc_preserve_begin), its head jl_gc_preserve_begin_sym; Julia differs: WasmGC needs no preservation, but the IR holds the form, so NIR mirrors it as a struct of its closed sum" Core.Expr struct NirGCPreserveBegin
     args::Vector{NirValue}
 end
 """`Expr(:gc_preserve_end, token)`: the end of a preservation region."""
-@quarantine unpinned "Julia's GC preservation regions, Expr(:gc_preserve_end)" Core.Expr struct NirGCPreserveEnd
+@quarantine pin"julia/src/ast.c:97 jl_gc_preserve_end_sym" "the close of a GC preservation region, Expr(:gc_preserve_end), its head jl_gc_preserve_end_sym; Julia differs: WasmGC needs no preservation, but the IR holds the form, so NIR mirrors it as a struct of its closed sum" Core.Expr struct NirGCPreserveEnd
     args::Vector{NirValue}
 end
 """`Expr(:leave, tokens...)`: leaving try regions."""
-@quarantine unpinned "Julia's try regions are left with Expr(:leave)" Core.Expr struct NirLeave
+@quarantine pin"julia/src/ast.c:49 jl_leave_sym" "the exit from try regions, Expr(:leave), its head jl_leave_sym; Julia differs: dart's Kernel nests a structured tree, where Julia's optimized IR is a flat statement list, so NIR mirrors the form as a struct of its closed sum" Core.Expr struct NirLeave
     args::Vector{NirValue}
 end
 """`Expr(:pop_exception, token)`: restoring the exception stack after a catch."""
-@quarantine unpinned "Julia's exception stack, Expr(:pop_exception)" Core.Expr struct NirPopException
+@quarantine pin"julia/src/ast.c:50 jl_pop_exception_sym" "the restore of Julia's exception stack, Expr(:pop_exception), its head jl_pop_exception_sym; Julia differs: dart has no exception stack, so NIR mirrors the form as a struct of its closed sum" Core.Expr struct NirPopException
     args::Vector{NirValue}
 end
 """`Expr(:the_exception)`: the exception a catch region received."""
-@quarantine unpinned "Julia's caught exception, Expr(:the_exception)" Core.Expr struct NirTheException
+@quarantine pin"julia/src/ast.c:51 jl_exc_sym" "the caught exception, Expr(:the_exception), its head jl_exc_sym, the symbol the_exception; Julia differs: dart's Kernel nests a structured tree, where Julia's optimized IR is a flat statement list, so NIR mirrors the form as a struct of its closed sum" Core.Expr struct NirTheException
     args::Vector{NirValue}
 end
 """`Expr(:loopinfo, hints...)`: loop hints, with no effect on a value."""
-@quarantine unpinned "Julia's loop hints, Expr(:loopinfo)" Core.Expr struct NirLoopInfo
+@quarantine pin"julia/src/ast.c:73 jl_loopinfo_sym" "Julia's loop hints, Expr(:loopinfo), its head jl_loopinfo_sym; Julia differs: dart has no loop hints, so NIR mirrors the form as a struct of its closed sum" Core.Expr struct NirLoopInfo
     args::Vector{NirValue}
 end
 """`Expr(:throw_undef_if_not, name, cond)`: an UndefVarError unless `cond`."""
-@quarantine unpinned "Julia's undefined-variable check, Expr(:throw_undef_if_not)" Core.Expr struct NirThrowUndefIfNot
+@quarantine pin"julia/src/ast.c:94 jl_throw_undef_if_not_sym" "Julia's undefined-variable check, Expr(:throw_undef_if_not), its head jl_throw_undef_if_not_sym; Julia differs: dart's Kernel nests a structured tree, where Julia's optimized IR is a flat statement list, so NIR mirrors the form as a struct of its closed sum" Core.Expr struct NirThrowUndefIfNot
     args::Vector{NirValue}
 end
 """`Expr(:cfunction, ...)`: a C function pointer to a Julia function, its operands as Julia wrote them."""
-@quarantine unpinned "Julia's @cfunction, Expr(:cfunction)" Core.Expr struct NirCFunction
+@quarantine pin"julia/src/ast.c:72 jl_cfunction_sym" "Julia's @cfunction, Expr(:cfunction), its head jl_cfunction_sym; Julia differs: dart has no C function pointer, so NIR mirrors the form as a struct of its closed sum" Core.Expr struct NirCFunction
     args::Vector{NirValue}
 end
 """`Expr(:invoke_modify, target, f, args...)`: a resolved modifyfield!-style call; `target` the instance of
@@ -185,46 +185,46 @@ emit_invoke_modify, `lival`), a callee as an invoke's target is, no value of the
     args::Vector{NirValue}
 end
 """`Core.GotoNode`: a jump to statement `label`."""
-@quarantine unpinned "Julia's IR is a flat statement list with GotoNode jumps; dart's Kernel is structured" Core.GotoNode struct NirGoto
+@quarantine pin"julia/src/julia.h:1675 jl_is_gotonode" "Core's GotoNode, the IR node julia.h's jl_is_gotonode tests, a jump to a statement; Julia differs: Julia's IR is a flat statement list with jumps, where dart's Kernel is structured" Core.GotoNode struct NirGoto
     label::Int
 end
 """`Core.GotoIfNot`: a jump to statement `dest` unless `cond`."""
-@quarantine unpinned "Julia's conditional jump, GotoIfNot" Core.GotoIfNot struct NirGotoIfNot
+@quarantine pin"julia/src/julia.h:1676 jl_is_gotoifnot" "Core's GotoIfNot, the IR node julia.h's jl_is_gotoifnot tests, a conditional jump; Julia differs: Julia's IR is a flat statement list with jumps, where dart's Kernel is structured" Core.GotoIfNot struct NirGotoIfNot
     cond::NirValue
     dest::Int
 end
 """`Core.ReturnNode` with a value: the body returns `val`."""
-@quarantine unpinned "Julia's return, ReturnNode" Core.ReturnNode struct NirReturn
+@quarantine pin"julia/src/julia.h:1677 jl_is_returnnode" "Core's ReturnNode with a value, the IR node julia.h's jl_is_returnnode tests; Julia differs: a ReturnNode with no value marks unreachable code, so NIR mirrors the two apart" Core.ReturnNode struct NirReturn
     val::NirValue
 end
 """`Core.ReturnNode` with no value: a statement Julia proved unreachable."""
-@quarantine unpinned "Julia marks unreachable code with a ReturnNode of no value" Core.ReturnNode struct NirUnreachable
+@quarantine pin"julia/src/julia.h:1677 jl_is_returnnode" "Core's ReturnNode with no value, the IR node julia.h's jl_is_returnnode tests, which marks unreachable code; Julia differs: dart's Kernel has no unreachable statement, so NIR mirrors it apart from a return" Core.ReturnNode struct NirUnreachable
 end
 """`Core.PhiNode`: the value from the predecessor statement `edges[k]` is `values[k]`, `nothing` where unassigned."""
-@quarantine unpinned "Julia's optimized IR is in SSA form, PhiNode; dart's Kernel merges through variables" Core.PhiNode struct NirPhi
+@quarantine pin"julia/src/julia.h:1681 jl_is_phinode" "Core's PhiNode, the IR node julia.h's jl_is_phinode tests, an SSA merge of its edges' values; Julia differs: Julia's optimized IR is in SSA form, where dart's Kernel merges through variables" Core.PhiNode struct NirPhi
     edges::Vector{Int32}
     values::Vector{Union{Nothing, NirValue}}
 end
 """`Core.PiNode`: `val` narrowed to `typ` on this path, as Julia's inference proved."""
-@quarantine unpinned "Julia's PiNode narrows a value to a type on one path" Core.PiNode struct NirPi
+@quarantine pin"julia/src/julia.h:1680 jl_is_pinode" "Core's PiNode, the IR node julia.h's jl_is_pinode tests, narrowing a value to a type on one path; Julia differs: dart's Kernel promotes a variable's type by flow analysis, where Julia's IR names the narrowed value" Core.PiNode struct NirPi
     val::NirValue
     typ::Type
 end
 """`Core.EnterNode`: a try region whose catch begins at statement `catch_dest`; `scope` its scope, if any."""
-@quarantine unpinned "Julia's try regions, EnterNode" Core.EnterNode struct NirEnter
+@quarantine pin"julia/src/julia.h:1678 jl_is_enternode" "Core's EnterNode, the IR node julia.h's jl_is_enternode tests, entering a try region; Julia differs: Julia's IR is a flat statement list, where dart's Kernel nests a try block" Core.EnterNode struct NirEnter
     catch_dest::Int
     scope::Union{Nothing, NirValue}
 end
 """`Core.UpsilonNode`: a value a PhiC of a catch region receives, `nothing` where unassigned."""
-@quarantine unpinned "Julia's exception phis, UpsilonNode" Core.UpsilonNode struct NirUpsilon
+@quarantine pin"julia/src/julia.h:1683 jl_is_upsilonnode" "Core's UpsilonNode, the IR node julia.h's jl_is_upsilonnode tests, a value sent to an exception phi; Julia differs: dart's Kernel merges through variables, where Julia's IR sends each value to its PhiCNode" Core.UpsilonNode struct NirUpsilon
     val::Union{Nothing, NirValue}
 end
 """`Core.PhiCNode`: the value a catch region receives from its Upsilons."""
-@quarantine unpinned "Julia's exception phis, PhiCNode" Core.PhiCNode struct NirPhiC
+@quarantine pin"julia/src/julia.h:1682 jl_is_phicnode" "Core's PhiCNode, the IR node julia.h's jl_is_phicnode tests, an exception phi of its upsilons' values; Julia differs: dart's Kernel merges through variables, where Julia's IR merges at a catch" Core.PhiCNode struct NirPhiC
     values::Vector{NirValue}
 end
 """A `nothing` statement: a statement the optimizer emptied."""
-@quarantine unpinned "Julia's optimizer leaves an emptied statement as nothing" Core.Nothing struct NirNothing
+@quarantine pin"julia/src/julia.h:1644 jl_is_nothing" "an emptied statement, nothing, the value julia.h's jl_is_nothing tests, which Julia's optimizer leaves in a deleted statement's place; Julia differs: dart's Kernel removes a node, so NIR mirrors the empty place as a struct of its closed sum" Core.Nothing struct NirNothing
 end
 """A statement that is a `GlobalRef`: a read of a module binding, `ref`, and `binding`, its facts at the program's
 world (NirBinding)."""
@@ -246,14 +246,14 @@ precedent(rust: enum + exhaustive match; dart: sealed class + exhaustive switch,
 node kinds). Julia's differs: a `Union` of concrete types, its exhaustiveness checked when the package
 loads.
 """
-@quarantine unpinned "a closed sum is a Union in Julia, which has no sealed classes or enums" Core.Union @closed const NirStmt = Union{
+@quarantine pin"pkg/kernel/lib/src/ast/statements.dart:11 Statement" "the statement sum, each form of Julia's optimized IR, as dart's sealed Statement is the base of its Kernel's statements; Julia differs: a closed sum is a Union, since Julia has no sealed classes or enums, and its matches are checked exhaustive when the package loads" Core.Union @closed const NirStmt = Union{
     NirCall, NirInvoke, NirNew, NirForeignCall, NirBoundscheck, NirGCPreserveBegin, NirGCPreserveEnd,
     NirLeave, NirPopException, NirTheException, NirLoopInfo, NirThrowUndefIfNot, NirCFunction,
     NirInvokeModify, NirGoto, NirGotoIfNot, NirReturn, NirUnreachable, NirPhi, NirPi, NirEnter,
     NirUpsilon, NirPhiC, NirNothing, NirGlobalRead}
 
 # a statement's form, one arm per kind (dart's switch over a sealed class)
-@quarantine unpinned "the statement sum's one match, an exhaustive switch where dart switches over a sealed class" Core.String function stmt_form(st::NirStmt)::String
+@quarantine pin"julia/Compiler/src/ssair/show.jl:78 print_stmt" "a statement's form named in text, one arm per kind, as Julia's print_stmt prints each IR statement; Julia differs: the kinds are a closed sum matched by one @exhaustive switch, as dart switches over a sealed class" Core.String function stmt_form(st::NirStmt)::String
     @exhaustive st::NirStmt begin
         NirCall => "call"
         NirInvoke => "invoke"
@@ -336,7 +336,7 @@ exception stack at statement `i`, the one `the_exception` and `rethrow()` read, 
 decides it: a return or a :leave never does, every other statement unless it carries IR_FLAG_NOTHROW.
 The stackifier reads them as LLVM reads an invoke's unwind edge (src/julia/machine.jl).
 """
-@quarantine unpinned "Julia's compiler answers each statement's try handler and whether it can throw; the stackifier reads both" Base.BitVector struct NirHandlers
+@quarantine pin"julia/Compiler/src/inferencestate.jl:243 HandlerInfo" "each statement's try handler, as Julia's inference records handler_at for each statement, and whether it can throw; Julia differs: the nothrow flags, read from IR_FLAG_NOTHROW, are kept beside the handlers, which the stackifier reads as LLVM reads an invoke's unwind edge" Base.BitVector struct NirHandlers
     handler_at::Vector{Int}
     exception_at::Vector{Int}
     nothrow::BitVector
@@ -350,7 +350,7 @@ in Julia's order; `types`, the type Julia inferred for each statement; `cfg`, Ju
 statements (compute_basic_blocks), and `handlers`, its try regions (NirHandlers), which the
 stackifier reads beside them (src/julia/machine.jl).
 """
-@quarantine unpinned "a function of the closed world is a CodeInstance and its optimized CodeInfo, Julia's own" Core.CodeInstance struct NirBody
+@quarantine pin"julia/src/julia.h:494 jl_code_instance_t" "a function of the closed world, the CodeInstance Julia inferred and its optimized code, its statements, types, CFG and try regions; Julia differs: dart's member holds a Kernel body, where NIR holds Julia's own CodeInstance beside the statements it reads from it" Core.CodeInstance struct NirBody
     ci::Core.CodeInstance
     stmts::Vector{NirStmt}
     types::Vector{Type}
@@ -573,7 +573,7 @@ mirror_samples!(_nir_stmt_sample, :NirStmt,
 
 # each statement's type, Julia's: its ssavaluetypes entry; a body Julia stored without them (a constant
 # return, ssavaluetypes a count) has the one statement, typed by its CodeInstance's rettype
-@quarantine unpinned "Julia's inferred statement types, CodeInfo.ssavaluetypes, or the CodeInstance's rettype where Julia stored none" Core.CodeInfo function _nir_types(ci::Core.CodeInstance, src::Core.CodeInfo, at::String)::Vector{Type}
+@quarantine pin"julia/Compiler/src/ssair/legacy.jl:22 inflate_ir!" "each statement's type, read from CodeInfo.ssavaluetypes, as Julia's inflate_ir! reads them; Julia differs: a body Julia stored without them is one returning statement typed by its CodeInstance's rettype, where inflate_ir! types each as Any, and any other is a located rejection" Core.CodeInfo function _nir_types(ci::Core.CodeInstance, src::Core.CodeInfo, at::String)::Vector{Type}
     local ts = src.ssavaluetypes
     if ts isa Vector
         length(ts) == length(src.code) || reject!(Internal("src/julia/nir.jl: $(length(ts)) statement types for $(length(src.code)) statements"), at)
@@ -586,7 +586,7 @@ end
 
 # The token only this file holds: NirWorld's sole constructor takes it, so no code outside this file
 # makes a NirWorld (construction_check(::Val{:ClosedWorld}), src/julia/subset.jl).
-@quarantine unpinned "Julia has no private constructors; an unexported token held by this file alone stands in for one" Core.DataType struct _NirToken
+@quarantine pin"pkg/analyzer/lib/src/dart/element/element.dart:2307 ElementImpl.isAccessibleIn" "a constructor reached only where it is accessible, as dart's analyzer admits a private constructor only in its own library; Julia differs: Julia has no private constructors, so an unexported token held by this file alone is NirWorld's sole constructor's argument" Core.DataType struct _NirToken
     _NirToken() = new()
 end
 
@@ -621,10 +621,10 @@ same typestate (construction_check(::Val{:ClosedWorld}), src/julia/subset.jl; L2
 end
 
 # the bodies read as a list: iterated, indexed and counted in Julia's order
-@quarantine unpinned "Julia's iteration protocol reads a NirWorld's bodies as a list" Base.iterate Base.iterate(w::NirWorld, i::Int = 1) = iterate(w.bodies, i)
-@quarantine unpinned "Julia's collection protocol counts a NirWorld's bodies" Base.length Base.length(w::NirWorld)::Int = length(w.bodies)
-@quarantine unpinned "Julia's collection protocol names a NirWorld's element type" Base.eltype Base.eltype(::Type{NirWorld}) = NirBody
-@quarantine unpinned "Julia's indexing reads a NirWorld's bodies by position" Base.getindex Base.getindex(w::NirWorld, i::Int)::NirBody = w.bodies[i]
+@quarantine pin"julia/base/array.jl:901 iterate" "a NirWorld's bodies read as a list, as Julia's iterate reads an Array from its first element; Julia differs: the iteration is the bodies vector's, forwarded from the world that holds it" Base.iterate Base.iterate(w::NirWorld, i::Int = 1) = iterate(w.bodies, i)
+@quarantine pin"julia/base/essentials.jl:11 length" "a NirWorld's bodies counted, as Julia's length counts a vector's elements; Julia differs: the count is the bodies vector's, forwarded from the world that holds it" Base.length Base.length(w::NirWorld)::Int = length(w.bodies)
+@quarantine pin"julia/base/abstractarray.jl:239 eltype" "a NirWorld's element type named, NirBody, as Julia's eltype names a collection's; Julia differs: the method replaces the fallback's Any for the world's type" Base.eltype Base.eltype(::Type{NirWorld}) = NirBody
+@quarantine pin"julia/base/essentials.jl:917 getindex" "a NirWorld's bodies read by position, as Julia's getindex reads an Array's element; Julia differs: the read is the bodies vector's, forwarded from the world that holds it" Base.getindex Base.getindex(w::NirWorld, i::Int)::NirBody = w.bodies[i]
 
 """
     LoweredPrimitive(f, arm, op, returns)
@@ -729,8 +729,8 @@ formal(dev/formal/FirstListing.tla): a body per CodeInstance from its first list
 end
 
 # the two closed sums' assertions, run when the package loads
-@quarantine unpinned "the operand sum's assertion, run when the package loads" Base.Val construction_check(::Val{:NirValue})::Int = check_sum_matched(@__MODULE__, :NirValue)
-@quarantine unpinned "the statement sum's assertion, run when the package loads" Base.Val construction_check(::Val{:NirStmt})::Int = check_sum_matched(@__MODULE__, :NirStmt)
+@quarantine pin"pkg/analyzer/lib/src/dart/analysis/library_analyzer.dart:400 LibraryAnalyzer._computeLints" "the operand sum NirValue's assertion, run when the package loads, as dart's analyzer runs each registered lint rule and collects its diagnostics; Julia differs: one method of construction_check per check, dispatched on its Val tag when the package loads, and the load stops at the first check that fails" Base.Val construction_check(::Val{:NirValue})::Int = check_sum_matched(@__MODULE__, :NirValue)
+@quarantine pin"pkg/analyzer/lib/src/dart/analysis/library_analyzer.dart:400 LibraryAnalyzer._computeLints" "the statement sum NirStmt's assertion, run when the package loads, as dart's analyzer runs each registered lint rule and collects its diagnostics; Julia differs: one method of construction_check per check, dispatched on its Val tag when the package loads, and the load stops at the first check that fails" Base.Val construction_check(::Val{:NirStmt})::Int = check_sum_matched(@__MODULE__, :NirStmt)
 
 # ---- what the code generator reads from a body (code_generator.jl), Julia's answers ----------------
 """
@@ -740,7 +740,7 @@ A NIR statement's file offset: dart's Kernel `TreeNode.noOffset` (-1), the offse
 position, which stops the source mapping; NIR carries no statement position until it reads Julia's
 debuginfo.
 """
-@quarantine unpinned "dart's Kernel TreeNode.noOffset; a NIR statement has no position until NIR reads Julia's debuginfo" Core.Int const TreeNode_no_offset = Int(-1)
+@quarantine pin"pkg/kernel/lib/src/ast/misc.dart:61 TreeNode.noOffset" "a node with no position, offset -1, as dart's Kernel TreeNode.noOffset, which stops the source mapping; Julia differs: a NIR statement carries no position until NIR reads Julia's debuginfo" Core.Int const TreeNode_no_offset = Int(-1)
 
 """
     nir_used_statements(stmts) -> BitSet
@@ -848,7 +848,7 @@ The type of argument `a` of `mi`'s body: its MethodInstance's signature, the typ
 for (`Argument(1)` the callee itself), a varargs method's last argument the packed tuple
 (NirVarargPacking).
 """
-@quarantine unpinned "a Julia argument's type is its MethodInstance's specialization, specTypes" Core.MethodInstance function nir_argument_type(mi::Core.MethodInstance, a::NirArgument)::Type
+@quarantine pin"julia/Compiler/src/inferenceresult.jl:146 most_general_argtypes" "an argument's type, its MethodInstance's specialization, as Julia's most_general_argtypes reads each argument's type from specTypes; Julia differs: a varargs method's last argument is the packed tuple, and an argument outside the signature is a located rejection" Core.MethodInstance function nir_argument_type(mi::Core.MethodInstance, a::NirArgument)::Type
     local va = nir_vararg_packing(mi)
     va === nothing || a.n != va.first || return va.packed
     local ps = Base.unwrap_unionall(mi.specTypes).parameters
@@ -865,7 +865,7 @@ Julia's codegen passes no value for a singleton type (a function's type, `isdefi
 `Type{X}` with `X` free of type variables, the type of one type object (a constructor's callee), which it
 treats as a constant (`Core.Compiler.isconstType`). The one source every receiver test reads.
 """
-@quarantine unpinned "Julia's codegen passes no value for a singleton type or a constant Type{X}, isconstType" Core.Compiler.isconstType nir_carries_data(@nospecialize(T))::Bool =
+@quarantine pin"julia/Compiler/src/typeutils.jl:9 isconstType" "whether a value exists at run time, as Julia's codegen passes no value for a singleton type nor for a constant Type{X}, which isconstType tests; Julia differs: dart's receiver is always passed, so the one test every receiver reads decides whether a callee is a parameter" Core.Compiler.isconstType nir_carries_data(@nospecialize(T))::Bool =
     !(Base.issingletontype(T) || Core.Compiler.isconstType(T))
 
 # a binding's facts at `world`, Julia's answers there by its builtins, jl_is_const and jl_is_binding_deprecated alone
@@ -921,7 +921,7 @@ Whether the module `m` is the runtime's: its parentmodule chain reaches Core or 
 `__init__` set up the host process (stdio, the depot and load paths, the logger; base/Base.jl:368 at
 Julia v1.12.7), the setup dart's embedder does outside the compiled program (dev/MODULE_INIT.md).
 """
-@quarantine unpinned "Core's and Base's __init__ are the host's setup, as dart's runtime is set up by its embedder" Base.parentmodule function runtime_module(m::Module)::Bool
+@quarantine pin"julia/base/Base.jl:368 __init__" "a module of the runtime, its parent chain reaching Core or Base, whose __init__ sets up the host process; Julia differs: dart's runtime is set up by its embedder outside the compiled program, so a module of Core or Base is the host's" Base.parentmodule function runtime_module(m::Module)::Bool
     while !(m === Core || m === Base)
         local p = parentmodule(m)
         p === m && return false
@@ -1176,7 +1176,7 @@ rejects the read itself at (globals.dart's getConstantInitializer decides that r
 expression (dartTypeOf) and the closed world's classes (closed_world_classes) both read it.
 """
 # a literal's type is its value's own, read with no body (a static field's initializer, a constant)
-@quarantine unpinned "a Julia literal's type is its value's type, Core.Typeof" Core.Typeof nir_const_type(c::NirConst)::Type = Core.Typeof(c.c.val)
+@quarantine pin"julia/Compiler/src/typelattice.jl:688 widenconst" "a literal's type is its value's type, as Julia's widenconst of a Const gives its value's type; Julia differs: the literal is read with no body, a static field's initializer or a constant, and a Type value is its own type object's type, Core.Typeof" Core.Typeof nir_const_type(c::NirConst)::Type = Core.Typeof(c.c.val)
 
 @quarantine pin"precedent(julia: Compiler/src/abstractinterpretation.jl:3736 abstract_eval_globalref)" "a Julia operand's type is its statement's inferred type, its argument's specialization or its value's type, a constant binding's its value's at the program's world (NirBinding)" Core.Typeof function nir_value_type(body::NirBody, v::NirValue)::Type
     @exhaustive v::NirValue begin
@@ -1199,7 +1199,7 @@ widens `tuple(x, y)` to `Tuple{Any, Any}` where the result flows to a wider plac
 object's class is always its operands' runtime types: the one source of that class, read by the
 closed world's classes and by the code generator's record literal.
 """
-@quarantine unpinned "a tuple's class is Julia's tuple inference of its operands' types, which a statement's widened type may hide" Core.Compiler.tuple_tfunc function nir_tuple_type(body::NirBody, st::NirCall)::Type
+@quarantine pin"julia/Compiler/src/tfuncs.jl:1992 tuple_tfunc" "a tuple's class, Julia's tuple inference of its operands' types, as tuple_tfunc infers it; Julia differs: the result is widened to a class, and a statement's widened type, which can be wider than the tuple built, is not read" Core.Compiler.tuple_tfunc function nir_tuple_type(body::NirBody, st::NirCall)::Type
     return Core.Compiler.widenconst(Core.Compiler.tuple_tfunc(Core.Compiler.fallback_lattice, Any[nir_value_type(body, a) for a in st.args[2:end]]))
 end
 
@@ -1221,7 +1221,7 @@ end
 The body in `world` (the closed world's NIR) Julia inferred for `mi`: dart's member's
 `function.body`; a method the closed world lacks rejects, located.
 """
-@quarantine unpinned "a MethodInstance's body is the CodeInstance Julia inferred for it in the closed world" Core.MethodInstance function nir_body_of(world::NirWorld, mi::Core.MethodInstance)::NirBody
+@quarantine pin"julia/Compiler/src/typeinfer.jl:1212 typeinf_ext" "a MethodInstance's body, the CodeInstance Julia inferred for it, as typeinf_ext infers one; Julia differs: the body is found in the closed world already inferred, and a method the closed world lacks is a located rejection" Core.MethodInstance function nir_body_of(world::NirWorld, mi::Core.MethodInstance)::NirBody
     for nb in world
         nb.ci.def === mi && return nb
     end
@@ -1253,7 +1253,7 @@ end
 
 The MethodInstance an invoke calls: its target, or the MethodInstance its CodeInstance instantiates.
 """
-@quarantine unpinned "Julia's invoke names its target by MethodInstance or by a CodeInstance of one" Core.MethodInstance function nir_invoke_target(node::NirInvoke)::Core.MethodInstance
+@quarantine pin"julia/Compiler/src/abstractinterpretation.jl:2227 get_ci_mi" "an invoke's target MethodInstance, given directly or as the MethodInstance a CodeInstance instantiates, as Julia's get_ci_mi reads it; Julia differs: dart's invocation names its member, where Julia's invoke names an instance" Core.MethodInstance function nir_invoke_target(node::NirInvoke)::Core.MethodInstance
     local t = node.target
     t isa Core.MethodInstance && return t
     local d = t.def
@@ -1370,7 +1370,7 @@ assigned), a pi's value, a try region's scope, an upsilon's value; a jump, an un
 statement and a binding read (whose GlobalRef is no operand) read none. One @exhaustive match, the
 one place a pass over every operand of the NIR reads them.
 """
-@quarantine unpinned "Julia's optimized IR holds each form's operands in its own place; one match reads them all" Base.isnothing function nir_operands(st::NirStmt)::Vector{NirValue}
+@quarantine pin"julia/Compiler/src/ssair/ir.jl:643 userefs" "every operand a statement reads, in Julia's order, as Julia's userefs walks a statement's uses; Julia differs: one @exhaustive match over the closed statement sum reads them, a jump, an emptied statement and a binding read reading none" Base.isnothing function nir_operands(st::NirStmt)::Vector{NirValue}
     local some(xs) = NirValue[x for x in xs if !isnothing(x)]   # the assigned ones
     @exhaustive st::NirStmt begin
         (x::NirCall) => x.args
@@ -1415,7 +1415,7 @@ builtins' arities at its add_tfunc calls, `getglobal(module, name, order)`, and
 `get_binding_type(module, name)`). Every other builtin takes data alone, and a call of a generic
 function (Base's getproperty among them, left unresolved) passes each argument as a value.
 """
-@quarantine unpinned "Julia's builtins take a field's, a binding's or an ordering's name as an operand, each at its tfunc's parameter" Core.getfield function _builtin_name_operands(@nospecialize(f))::Tuple{Vararg{Int}}
+@quarantine pin"julia/src/builtins.c:1023 jl_f_getfield" "the operands a builtin takes as a name, a field's, a binding's or an ordering's, as Julia's getfield takes its field name and ordering apart from its object; Julia differs: each is the parameter of that name in the builtin's tfunc, and every other builtin takes data alone" Core.getfield function _builtin_name_operands(@nospecialize(f))::Tuple{Vararg{Int}}
     f === Core.getfield && return (2, 3)
     f === Core.setfield! && return (2, 4)
     f === Core.isdefined && return (2, 3)

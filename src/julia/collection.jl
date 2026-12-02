@@ -10,7 +10,7 @@ vertex is a key of `graph`, its edges the key's set. package:collection's
 `stronglyConnectedComponents` (pkgs/collection/lib/src/functions.dart:176), which wasm_builder's
 types.dart:246 calls to form the rec groups.
 """
-@quarantine unpinned "package:collection's stronglyConnectedComponents (dart-lang/core be0b1531 pkgs/collection/lib/src/functions.dart:176), which wasm_builder's types.dart:246 calls; a dependency outside the pinned SDK" Base.IdDict function strongly_connected_components(graph::LinkedHashMap{T,LinkedHashSet{T}})::Vector{LinkedHashSet{T}} where {T}
+@quarantine pin"precedent(dart: pkg/kernel/lib/util/graph.dart:46 computeStrongComponents)" "the strongly connected components of a graph in Tarjan's order, as kernel's computeStrongComponents finds them in the pinned SDK, and as package:collection's stronglyConnectedComponents (dart-lang/core be0b1531 pkgs/collection/lib/src/functions.dart:176), which wasm_builder's types.dart:246 calls, finds them outside it; Julia differs: Base has no graph algorithms, so the graph is WasmTarget's insertion-ordered map of sets and each component an insertion-ordered set" Base.IdDict function strongly_connected_components(graph::LinkedHashMap{T,LinkedHashSet{T}})::Vector{LinkedHashSet{T}} where {T}
     index = 0
     stack = T[]
     result = LinkedHashSet{T}[]
