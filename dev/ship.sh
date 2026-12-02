@@ -68,7 +68,7 @@ fi
 # STOPGAP (A79S3): the owner is named by worktree, and the diff spans merge-base..HEAD, every commit the lane holds, not
 # only the SHIP_MAX carried (it over-refuses, never under). It ends when MARCH.md's rows become per-lane files the plan includes.
 case "$(basename "$lane")" in
-  wt3-lead*) ;;
+  wt3-lead*|climb-land) ;;
   *) if [ -n "$(git diff --name-only "$(git merge-base "origin/$MARCH" HEAD)" HEAD -- dev/MARCH.md 2>/dev/null)" ]; then
        echo "ship: REFUSED — this lane's commits touch dev/MARCH.md, the lead's file; drop that hunk and send the lead the row"; finish 2 REFUSED march-md
      fi;;
