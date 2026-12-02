@@ -36,7 +36,7 @@ WORKERS="${TLC_WORKERS:-auto}"
 # TLC_FAST=1 before they joined: ExceptionStackValueIdentityBroken 200 s, ExceptionStackDeep 134,
 # ExceptionStack 73, OperandStackIf 64, ExceptionStackPlain 37; TLC_FAST wall 886 s). A local run
 # (dev/lanes.sh) skips them; the gate (gate.yml, `--all`), formal.yml and `bash run_tlc.sh` run all.
-DEEP="${TLC_DEEP:-MCClassIdDispatchCascade.cfg MCClassIdDispatchCascadeBroken.cfg MCClassIdDispatchTotal.cfg MCClassIdDispatchTotalBroken.cfg MCProvenDead.cfg MCStoragePointer.cfg MCDefiniteInit.cfg MCExceptionStackValueIdentityBroken.cfg MCExceptionStackDeep.cfg MCExceptionStack.cfg MCOperandStackIf.cfg MCExceptionStackPlain.cfg}"
+DEEP="${TLC_DEEP:-}"
 fail=0
 # Each instance gets its own TLC metadir: TLC names its default one after the current second,
 # and two instances started within one second collided ("TLC writes its files to a directory
@@ -60,7 +60,7 @@ cfgs=(MC*.cfg)
 # ~685 s each in that run (the Coercion instances, ~600 s of it then, now each check in about a
 # second: every pair is an initial state); any other N deals the same list the same way, its loads not tuned. A name here that
 # is no instance fails every run, sharded or not. This is the one statement of the dealing.
-HEAVY="${TLC_HEAVY:-MCExceptionStackValueIdentityBroken.cfg MCOperandStackIf.cfg MCExceptionStackDeep.cfg MCClassIdDispatchCascade.cfg MCExceptionStack.cfg MCClassIdDispatchTotal.cfg MCExceptionStackPlain.cfg}"
+HEAVY="${TLC_HEAVY:-}"
 for h in $HEAVY; do
   [[ " ${cfgs[*]} " == *" $h "* ]] || { echo "TLC_HEAVY names $h, which is no instance" >&2; exit 1; }
 done

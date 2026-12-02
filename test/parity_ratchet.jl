@@ -2434,11 +2434,19 @@ function formal_implements_negatives_missed(wt::Module)::Vector{String}
     local root = mktempdir()
     try
         local formal = joinpath(root, "dev", "formal")
-        mkpath(formal); mkpath(joinpath(root, "src", "julia"))
+        mkpath(formal); mkpath(joinpath(root, "src", "julia")); mkpath(joinpath(root, "dev", "climb"))
         local src = joinpath(root, "src")
         local defined = Dict("src/julia/x.jl" => Set([:walk!, :Table]), "src/y.jl" => Set([:build]))
+        write(joinpath(formal, "M.tla"), "---- MODULE M ----\nSafe == TRUE\n====\n")
+        write(joinpath(formal, "MCWalkBroken.cfg"), "\\* expect: Safe\nSPECIFICATION Spec\nINVARIANT Safe\n")
+        write(joinpath(root, "dev", "climb", "driver.py"), "def lock_step(x):\n    return x\n")
         local mc(name, body) = write(joinpath(formal, "$name.tla"), "---- MODULE $name ----\n$(body)EXTENDS M\n====\n")
-        local ok(unported = String[]) = try; Base.invokelatest(check_fn, src, defined, unported) == 0; catch e; e isa V ? false : rethrow(); end
+        local two_arg = Base.invokelatest(applicable, check_fn, src, defined)
+        local ok(unported = String[]) = try
+            (two_arg ? Base.invokelatest(check_fn, src, defined) : Base.invokelatest(check_fn, src, defined, unported)) == 0
+        catch e
+            e isa V ? false : rethrow()
+        end
         mc("MCWalk", "\\* implements: src/julia/x.jl walk!\n")
         ok() || push!(out, "negative missed: a valid MC instance with an implements line failed")
         mc("MCNothing", "\\* no implements line\n")
@@ -2449,12 +2457,26 @@ function formal_implements_negatives_missed(wt::Module)::Vector{String}
         rm(joinpath(formal, "MCBad.tla"))
         mc("MCOutside", "\\* implements: legacy/src/x.jl walk!\n")
         ok() && push!(out, "negative missed: an implements line naming a file outside src passed")
-        ok(["MCOutside"]) || push!(out, "negative missed: a listed unported MC instance failed")
-        ok(["MCOutside", "MCWalk"]) && push!(out, "negative missed: a stale implements_unported entry whose lines now resolve passed")
-        ok(["MCOutside", "MCRetired"]) && push!(out, "negative missed: an implements_unported entry naming no file in dev/formal passed")
+        if !two_arg
+            ok(["MCOutside"]) || push!(out, "negative missed: a listed unported MC instance failed")
+            ok(["MCOutside", "MCWalk"]) && push!(out, "negative missed: a stale implements_unported entry whose lines now resolve passed")
+            ok(["MCOutside", "MCRetired"]) && push!(out, "negative missed: an implements_unported entry naming no file in dev/formal passed")
+        end
         rm(joinpath(formal, "MCOutside.tla"))
         mc("MCGone", "\\* implements: src/julia/x.jl missing_fn\n")
         ok() && push!(out, "negative missed: an implements line naming an unbound symbol passed")
+        rm(joinpath(formal, "MCGone.tla"))
+        if two_arg
+            mc("MCClimb", "\\* implements: dev/climb/driver.py lock_step\n")
+            ok() || push!(out, "negative missed: a valid dev/climb Python implements line failed")
+            mc("MCClimbMissing", "\\* implements: dev/climb/driver.py no_such_def\n")
+            ok() && push!(out, "negative missed: a dev/climb implements line naming an undefined Python def passed")
+            rm(joinpath(formal, "MCClimbMissing.tla"))
+            rm(joinpath(formal, "MCClimb.tla"))
+            write(joinpath(formal, "NoBroken.tla"), "---- MODULE NoBroken ----\nSafe == TRUE\n====\n")
+            ok() && push!(out, "negative missed: a base .tla without a *Broken.cfg variant passed")
+            rm(joinpath(formal, "NoBroken.tla"))
+        end
     finally
         rm(root; recursive = true)
     end
@@ -5581,7 +5603,30 @@ function invariants_dropped(root::AbstractString, base::AbstractString)::Vector{
     for c in claims_before, n in reach(c)
         n in all_names && !haskey(polarity, n) && (polarity[n] = Set([1, -1]))
     end
+    local now_extends = Set{String}()
+    for s in tlas_now
+        for m in eachmatch(r"(?m)^\s*EXTENDS\s+([^\r\n]+)", show("HEAD", s))
+            local body = replace(replace(m.captures[1], r"\\\*.*$" => ""), r"\(\*.*?\*\)" => "")
+            for tok in split(body, ",")
+                local id = strip(tok)
+                isempty(id) || push!(now_extends, id)
+            end
+        end
+    end
+    local now_mc_mods = Set(basename(s)[1:end-4] for s in tlas_now if startswith(basename(s), "MC"))
+    local now_cfg_insts = Set{String}()
+    for f in now
+        local nm = basename(f)[1:end-4]
+        local inst = endswith(nm, "Broken") ? nm[1:end-6] : nm
+        if endswith(nm, "Broken") && !(inst in now_mc_mods)
+            local pre = filter(m -> startswith(inst, m), collect(now_mc_mods))
+            inst = isempty(pre) ? "" : pre[argmax(length.(pre))]
+        end
+        isempty(inst) || push!(now_cfg_insts, inst)
+    end
     for t in tlas_mb
+        local tmod = basename(t)[1:end-4]
+        (!(t in tlas_now) && !(tmod in now_extends) && !(tmod in now_cfg_insts)) && continue
         local db = defs_mb[t]
         local da = get(defs_now, t, Dict{String,String}())
         for (name, text) in db
@@ -5783,6 +5828,26 @@ function invariants_negatives_missed()::Vector{String}
             judged(gone_before, "P == y = 1\nHolds == P\n", "SPECIFICATION Spec\nINVARIANT Holds\n", "SPECIFICATION Spec\nINVARIANT Holds\n",
                    "Invariant-dropped: Done — moot: gone, the model has no end\nInvariant-dropped: Holds — moot: strengthened, no longer conditional")) ||
             push!(out, "negative missed: a definition gone under `moot: gone` while a claim that read it is still listed passes")
+        # retiring a whole standalone model whose local names (TypeOK) collide with a surviving live model:
+        # still refused if any claim or Broken cfg is unnamed, or if a surviving MC still extends it; passed once named moot: gone
+        local d = joinpath(t, "dev", "formal")
+        write(joinpath(d, "Live.tla"), "---- MODULE Live ----\nTypeOK == TRUE\nLiveSafe == TRUE\n====\n")
+        write(joinpath(d, "MCLive.tla"), "---- MODULE MCLive ----\nEXTENDS Live\n====\n")
+        write(joinpath(d, "MCLive.cfg"), "SPECIFICATION Spec\nINVARIANT TypeOK\nINVARIANT LiveSafe\n")
+        write(joinpath(d, "Dead.tla"), "---- MODULE Dead ----\nTypeOK == FALSE\nDeadSafe == TRUE\n====\n")
+        write(joinpath(d, "MCDead.tla"), "---- MODULE MCDead ----\nEXTENDS Dead\n====\n")
+        write(joinpath(d, "MCDead.cfg"), "SPECIFICATION Spec\nINVARIANT TypeOK\nINVARIANT DeadSafe\n")
+        write(joinpath(d, "MCDeadBroken.cfg"), "\\* expect: DeadSafe\nSPECIFICATION Spec\nINVARIANT DeadSafe\n")
+        g("add", "-A"); g("commit", "-qm", "retire0")
+        local r0 = readchomp(`git -C $t rev-parse HEAD`)
+        g("rm", "-q", "dev/formal/Dead.tla", "dev/formal/MCDead.cfg", "dev/formal/MCDeadBroken.cfg")
+        g("commit", "-qm", "retire1\n\nInvariant-dropped: TypeOK — moot: gone, retired\nInvariant-dropped: DeadSafe — moot: gone, retired\nInvariant-dropped: MCDeadBroken — moot: gone, retired")
+        isempty(invariants_dropped(t, r0)) && push!(out, "negative missed: deleting a base .tla while its MC*.tla still extends it passes")
+        g("rm", "-q", "dev/formal/MCDead.tla")
+        g("commit", "-q", "--amend", "-m", "retire2\n\nInvariant-dropped: DeadSafe — moot: gone, retired")
+        any(r -> occursin("MCDeadBroken", r), invariants_dropped(t, r0)) || push!(out, "negative missed: retiring a whole model with its Broken cfg unnamed passes")
+        g("commit", "-q", "--amend", "-m", "retire3\n\nInvariant-dropped: TypeOK — moot: gone, retired\nInvariant-dropped: DeadSafe — moot: gone, retired\nInvariant-dropped: MCDeadBroken — moot: gone, retired")
+        isempty(invariants_dropped(t, r0)) || push!(out, "negative missed: retiring a wholly dead model sharing TypeOK with a live model is refused")
     end
     return out
 end
