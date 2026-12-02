@@ -1,5 +1,14 @@
 # Changelog
 
+## [0.6.0](https://github.com/GroupTherapyOrg/WasmTarget.jl/compare/v0.5.3...v0.6.0) (2026-12-02)
+
+### Highlights
+
+* **Clean-room WasmGC compiler rebuilt by construction** following dart2wasm architecture over Julia typed IR (closed-world inference + `TrimVerifier` subset verification + typed instruction builder + `Binaryen_jll` `wasm-opt`).
+* **Caller-declared `host_modules` & UTF-8 JS string interop:** `WasmTarget.compile(f, argtypes; host_modules=..., optimize=true)` supports typed `@noinline ccall((:op, "mod"), ...)` host imports and public `WasmTarget.to_js_string` / `WasmTarget.from_js_string` over standard `wasm:js-string` builtins (`WasmExternRef`).
+* **Full Julia 1.12 & 1.13 support** with differential verification (Supposition.jl fuzzing, Aqua.jl QA, TLA+ formal models, and 12/12 Charter clauses closed).
+* **Single-package distribution:** Folded internal `WasmInterpreter` into `src/julia/wasm_interpreter.jl` (only `Binaryen_jll` in `[deps]`).
+
 ## [0.5.3](https://github.com/GroupTherapyOrg/WasmTarget.jl/compare/v0.5.2...v0.5.3) (2026-07-14)
 
 
