@@ -1,0 +1,94 @@
+# dev/formal/implements_unported.txt — the model instances whose `\* implements:` lines name no definition of src
+# yet (dev/CHARTER.md C8, K8.2; check_formal_implements, src/julia/formal_implements.jl): one MC module per line. Every
+# dev/formal/MC*.tla names the definitions it models, one `\* implements: <file> <name>` line each, and the load
+# resolves each against WasmTarget's checked definitions (@parity and @quarantine record each one's file and names);
+# a module listed here still carries its lines, naming the definition it was written against, which the load does not
+# resolve. The list is exact: an unlisted module whose line does not resolve refuses the load, and so does a listed
+# module whose every line now resolves, or that dev/formal no longer holds, so the list only shrinks (D20): a line
+# leaves when its model is re-anchored on the port of its definition, or when the model is retired (D11).
+# BoxJoin: WT1 code: its definition is in legacy/ (the agreement oracle until dev/MARCH.md 1.F), unported to src
+MCBoxJoin
+MCBoxJoinCaptorMissed
+MCBoxJoinIncomplete
+MCBoxJoinOrder
+# BoxValueTypes: WT1 code: its definition is in legacy/ (the agreement oracle until dev/MARCH.md 1.F), unported to src
+MCBoxValueTypes
+MCBoxValueTypesLiteral
+# CaptureType: WT1 code: its definition is in legacy/ (the agreement oracle until dev/MARCH.md 1.F), unported to src
+MCCaptureType
+# ClassIdDispatch: WT1 code: its definition is in legacy/ (the agreement oracle until dev/MARCH.md 1.F), unported to src
+MCClassIdDispatch
+MCClassIdDispatchCascade
+MCClassIdDispatchTotal
+# ClassIdSwitch: WT1 code: its definition is in legacy/ (the agreement oracle until dev/MARCH.md 1.F), unported to src
+MCClassIdSwitch
+MCClassIdSwitchShared
+# ClosureLayout: WT1 code: its definition is in legacy/ (the agreement oracle until dev/MARCH.md 1.F), unported to src
+MCClosureLayout
+MCClosureLayoutArityDrift
+MCClosureLayoutHashOrder
+# Coercion: WT1 code: its definition is in legacy/ (the agreement oracle until dev/MARCH.md 1.F), unported to src
+MCCoercion
+# ConsultChain: WT1 code: its definition is in legacy/ (the agreement oracle until dev/MARCH.md 1.F), unported to src
+MCConsultChain
+# DefiniteInit: WT1 code: its definition is in legacy/ (the agreement oracle until dev/MARCH.md 1.F), unported to src
+MCDefiniteInit
+MCDefiniteInitNoCatchEdge
+MCDefiniteInitRegion
+MCDefiniteInitRegionAnyNothing
+MCDefiniteInitRegionUpsilonNotUse
+MCDefiniteInitUnion
+# Diagnostics: WT1 code: its definition is in legacy/ (the agreement oracle until dev/MARCH.md 1.F), unported to src
+MCDiagnostics
+MCDiagnosticsOrdering
+# EgalDispatch: WT1 code: its definition is in legacy/ (the agreement oracle until dev/MARCH.md 1.F), unported to src
+MCEgalDispatch
+# Enrollment: WT1 code: its definition is in legacy/ (the agreement oracle until dev/MARCH.md 1.F), unported to src
+MCEnrollment
+MCEnrollmentBound
+MCEnrollmentBoundOverReject
+MCEnrollmentOneSet
+MCEnrollmentProduct
+MCEnrollmentUnseen
+# ExceptionStack: WT1 code: its definition is in legacy/ (the agreement oracle until dev/MARCH.md 1.F), unported to src
+MCExceptionStack
+MCExceptionStackDeep
+MCExceptionStackPlain
+# Int128Limbs: WT1 code: its definition is in legacy/ (the agreement oracle until dev/MARCH.md 1.F), unported to src
+MCInt128Limbs
+# LocalInit: WT1 code: its definition is in legacy/ (the agreement oracle until dev/MARCH.md 1.F), unported to src
+MCLocalInit
+MCLocalInitNested
+# MeasureLocks: the climb harness, Python (dev/climb), outside src
+MCMeasureLocks
+MCMeasureLocksScore
+# NumericJoin: WT1 code: its definition is in legacy/ (the agreement oracle until dev/MARCH.md 1.F), unported to src
+MCNumericJoin
+MCNumericJoinDroppedPhi
+MCNumericJoinSeededPhi
+# ObjectIdDispatch: never written in src: object_id_row! is the model's planned definition
+MCObjectIdDispatch
+# ObjectIdSiteValues: never written in src: closed_world_classes keeps no function_type_only
+MCObjectIdSiteValues
+# OperandStack: WT1 code: its definition is in legacy/ (the agreement oracle until dev/MARCH.md 1.F), unported to src
+MCOperandStack
+MCOperandStackIf
+# ProvenDead: WT1 code: its definition is in legacy/ (the agreement oracle until dev/MARCH.md 1.F), unported to src
+MCProvenDead
+MCProvenDeadAnyNothing
+MCProvenDeadNoCatchEdge
+MCProvenDeadNoFallthrough
+# RecGroup: WT1 code: its definition is in legacy/ (the agreement oracle until dev/MARCH.md 1.F), unported to src
+MCRecGroup
+# Sidecar: WT1's test/sidecar, retired with the rebuild (dev/formal/README.md Components)
+MCSidecar
+# StoragePointer: WT1 code: its definition is in legacy/ (the agreement oracle until dev/MARCH.md 1.F), unported to src
+MCStoragePointer
+MCStoragePointerFirstArm
+MCStoragePointerPhiEscape
+# StorageRef: WT1 code: its definition is in legacy/ (the agreement oracle until dev/MARCH.md 1.F), unported to src
+MCStorageRef
+# TypeIdentity: WT1 code: its definition is in legacy/ (the agreement oracle until dev/MARCH.md 1.F), unported to src
+MCTypeIdentity
+# Undef: WT1 code: its definition is in legacy/ (the agreement oracle until dev/MARCH.md 1.F), unported to src
+MCUndef
