@@ -559,6 +559,7 @@ formal(dev/formal/TypeParamClasses.tla) ParamsClosed, NothingExtra, Terminates: 
     local out = DataType[]
     local seen = Base.IdSet{DataType}()
     local objs = Set{NirConst}()
+    local erased_memref_types = Type[]
     for b in world
         foreach(t -> _meet_value!(out, seen, t, at), Base.unwrap_unionall(b.ci.def.specTypes).parameters)
         # a varargs method's body reads its trailing arguments as one tuple (NirVarargPacking); one packed
@@ -639,9 +640,12 @@ formal(dev/formal/TypeParamClasses.tla) ParamsClosed, NothingExtra, Terminates: 
             # a memory builtin on a reference whose type is no concrete GenericMemoryRef checks its
             # operand at run time (builtins.c:1781 jl_f_memoryrefget's JL_TYPECHK, the erased arm of
             # src/intrinsics.jl), raising TypeError with GenericMemoryRef, the type as a value
-            st isa NirCall && length(st.args) >= 2 && nir_callee(st) isa Core.Builtin &&
-                Dart2Wasm.generate_static_intrinsic(Val(:memory_erased_call), nir_callee(st), length(st.args) - 1, nir_value_type(b, st.args[2])) &&
+            if st isa NirCall && length(st.args) >= 2 && nir_callee(st) isa Core.Builtin &&
+                    Dart2Wasm.generate_static_intrinsic(Val(:memory_erased_call), nir_callee(st), length(st.args) - 1, nir_value_type(b, st.args[2]))
                 _meet_constant!(out, seen, objs, GenericMemoryRef, at)
+                (@static VERSION >= v"1.13-" ? true : false) && nir_callee(st) === Core.memoryrefnew && length(st.args) in (3, 4) &&
+                    push!(erased_memref_types, nir_value_type(b, st.args[2]))
+            end
             if st isa NirInvoke
                 local vt = nir_vararg_call_tuple(b, st)
                 vt !== nothing && (isconcretetype(vt) ? _meet_value!(out, seen, vt, at) : _meet_tuple_record!(out, seen, vt, at))
@@ -676,6 +680,10 @@ formal(dev/formal/TypeParamClasses.tla) ParamsClosed, NothingExtra, Terminates: 
         end
         local r = boxed_record_class(c)
         r === nothing || _meet_value!(out, seen, r, at)
+        if !isempty(erased_memref_types) && c <: Core.GenericMemory && c.parameters[1] === :not_atomic && c.parameters[3] === Core.CPU &&
+                any(RT -> c <: RT, erased_memref_types)
+            _meet_value!(out, seen, Core.GenericMemoryRef{c.parameters...}, at)
+        end
     end
     return out
 end

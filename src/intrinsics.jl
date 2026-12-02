@@ -2517,7 +2517,9 @@ end
 #   emit_memory_zeroinit_and_stores leaves it (a number's zero, a 128-bit integer's struct of zero halves
 #   and an inline struct's all-zero bits, Julia's arbitrary contents; a reference's #undef, the null); a count past a wasm array's i32
 #   length is an allocation that cannot be made, raising OutOfMemoryError as Julia's allocator does.
-# - memoryrefnew(m) (codegen.cpp:4230, _emit_memoryref) is {0, m}; memoryrefnew(r, i, bc)
+# - memoryrefnew(m) (codegen.cpp:4230, _emit_memoryref) is {0, m}; on Julia 1.13+,
+#   memoryrefnew(m, i[, bc]) is {i - 1, m}, raising BoundsError(m, i) where bounds_check_enabled
+#   holds and i - 1 is not below the length (ICmpULT); memoryrefnew(r, i, bc)
 #   (codegen.cpp:4241, cgutils.cpp:4686 emit_memoryref's offset arm) is {r.offset + i - 1, r.mem},
 #   raising BoundsError(r, i) where bounds_check_enabled holds and the new offset is not below the
 #   length (ICmpULT).
@@ -2642,15 +2644,43 @@ end
         local rinfo, rfs = fields_of(R)
         (rinfo, rfs, field(rfs, "ptr_or_offset"), field(rfs, "mem"))
     end
-    if f === Core.memoryrefnew && length(args) == 1
-        RT isa DataType && RT <: GenericMemory || return nothing
+    local mem_offset = @static VERSION >= v"1.13-" ? true : false
+    if f === Core.memoryrefnew && (length(args) == 1 || (mem_offset && length(args) in (2, 3) && RT isa DataType && RT <: GenericMemory && isconcretetype(RT)))
+        RT isa DataType && RT <: GenericMemory && isconcretetype(RT) || return nothing
         # its own names: the reference's parts below are captured by get_offset and get_mem, and a name
         # assigned twice in one function is boxed for its closures, its type lost (Julia's Core.Box)
         local new_info, new_fs, _, _ = ref_parts(GenericMemoryRef{RT.parameters...})
-        local m = add_local(code_gen, WasmBuilder.with_nullability(repr(t.class_info[RT]), false))
-        translate_expression(code_gen, args[1], m.type)
+        local new_minfo, new_mfs = fields_of(RT)
+        local m = add_local(code_gen, WasmBuilder.with_nullability(repr(new_minfo), false))
+        if ref === nothing
+            translate_expression(code_gen, args[1], m.type)
+        else
+            WasmBuilder.local_get(b, ref[2])
+            WasmBuilder.ref_cast(b, m.type)
+        end
         WasmBuilder.local_set(b, m)
-        new_struct(new_info, new_fs, Dict{String,Function}("ptr_or_offset" => () -> WasmBuilder.i64_const(b, 0), "mem" => () -> WasmBuilder.local_get(b, m)))
+        if length(args) == 1
+            new_struct(new_info, new_fs, Dict{String,Function}("ptr_or_offset" => () -> WasmBuilder.i64_const(b, 0), "mem" => () -> WasmBuilder.local_get(b, m)))
+        else
+            local new_i = add_local(code_gen, I64)
+            translate_expression(code_gen, args[2], I64)
+            WasmBuilder.local_set(b, new_i)
+            local new_o = add_local(code_gen, I64)
+            WasmBuilder.local_get(b, new_i)
+            WasmBuilder.i64_const(b, 1)
+            WasmBuilder.i64_sub(b)
+            WasmBuilder.local_set(b, new_o)
+            if bounds_check_enabled(length(args) == 3 ? args[3] : nothing)
+                WasmBuilder.local_get(b, new_o)
+                WasmBuilder.local_get(b, m)
+                WasmBuilder.struct_get(b, new_minfo.struct_, t.field_index[field(new_mfs, "length")])
+                WasmBuilder.i64_ge_u(b)
+                WasmBuilder.if_(b)
+                raise_bounds(() -> (WasmBuilder.local_get(b, m); convert_type(t, b, m.type, t.top_type[])), () -> WasmBuilder.local_get(b, new_i))
+                WasmBuilder.var"end"(b)
+            end
+            new_struct(new_info, new_fs, Dict{String,Function}("ptr_or_offset" => () -> WasmBuilder.local_get(b, new_o), "mem" => () -> WasmBuilder.local_get(b, m)))
+        end
         return WasmBuilder.with_nullability(repr(new_info), false)
     end
     RT isa DataType && RT <: GenericMemoryRef && isconcretetype(RT) ||
@@ -2830,10 +2860,13 @@ end
     local b = code_gen.b[]
     local at = "$(julia_text(code_gen.enclosing_member)): Julia's $(nameof(f)) of a $(julia_text(RT))"
     generate_static_intrinsic(Val(:memory_erased_call), f, length(args), RT) || return nothing
-    # the closed world's reference classes below RT, their ids read through the one reading of a
-    # type's concrete classes (getConcreteClassIdRange), each id's class the translator's
-    local refs = [(id, c) for (id, c) in zip(concrete_class_ids(t, RT), concrete_classes(t, RT)) if c <: GenericMemoryRef]
+    # the closed world's reference classes below RT (and on Julia 1.13+, concrete GenericMemory
+    # classes for 2/3-arg memoryrefnew), their ids read through the one reading of a type's concrete
+    # classes (getConcreteClassIdRange), each id's class the translator's
+    local mem_ok = (@static VERSION >= v"1.13-" ? true : false) && f === Core.memoryrefnew && length(args) in (2, 3)
+    local refs = [(id, c) for (id, c) in zip(concrete_class_ids(t, RT), concrete_classes(t, RT)) if c <: GenericMemoryRef || (mem_ok && c <: GenericMemory)]
     isempty(refs) && return nothing
+    local ref_class(c::DataType)::DataType = c <: GenericMemory ? GenericMemoryRef{c.parameters...} : c
     local value_type = f === Core.memoryrefset! ? dart_type_of(self, args[2]) : nothing
     for (_, c) in refs
         value_type === nothing || value_type <: eltype(c) ||
@@ -2843,10 +2876,10 @@ end
     # union for a new reference, Bool and Int for isassigned and the offset
     local R = f === Core.memoryrefget ? Union{(eltype(c) for (_, c) in refs)...} :
         f === Core.memoryrefset! ? value_type :
-        f === Core.memoryref_isassigned ? Bool : f === Core.memoryrefoffset ? Int : Union{(c for (_, c) in refs)...}
+        f === Core.memoryref_isassigned ? Bool : f === Core.memoryrefoffset ? Int : Union{(ref_class(c) for (_, c) in refs)...}
     local out = translate_type(t, R)
     out isa WasmBuilder.IR.RefType && out.nullable && !(Nothing <: R) && (out = WasmBuilder.with_nullability(out, false))
-    local boxed_class(c::DataType) = (local own = f === Core.memoryrefget ? eltype(c) : f === Core.memoryrefset! ? value_type : c;
+    local boxed_class(c::DataType) = (local own = f === Core.memoryrefget ? eltype(c) : f === Core.memoryrefset! ? value_type : ref_class(c);
         own isa DataType && isconcretetype(own) ? own : nothing)
     # JL_TYPECHK(<builtin>, genericmemoryref, x): jl_type_error(<builtin>, GenericMemoryRef, x), the
     # name as the builtin's check spells it (memoryrefoffset's, builtins.c:1765, `memoryrefoffest`)
@@ -2889,7 +2922,9 @@ end
     (f === Core.memoryrefget && nargs == 3 || f === Core.memoryrefset! && nargs == 4 ||
      f === Core.memoryref_isassigned && nargs == 3 || f === Core.memoryrefoffset && nargs == 1 ||
      f === Core.memoryrefnew && nargs in (2, 3)) &&
-    !(RT isa DataType && RT <: GenericMemoryRef && isconcretetype(RT))
+    !(RT isa DataType && RT <: GenericMemoryRef && isconcretetype(RT)) &&
+    !((@static VERSION >= v"1.13-" ? true : false) && f === Core.memoryrefnew && nargs in (2, 3) &&
+      RT isa DataType && RT <: GenericMemory && isconcretetype(RT))
 
 # the operands of a statement split at compile time (the apply_type, applicable and jl_types_equal arms), each as
 # its cache keys it (src/julia/classes.jl apply_type_operands, the one source): its value where compile time knows it

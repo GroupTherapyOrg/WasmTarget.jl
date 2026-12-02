@@ -441,6 +441,76 @@ end
     end
 end
 
+@testset "builtins.c: Julia 1.13+ 2/3-arg Core.memoryrefnew(::GenericMemory, ...)" begin
+    local is_erased(n::Int, T::Type) = WI.Dart2Wasm.generate_static_intrinsic(Val(:memory_erased_call), Core.memoryrefnew, n, T)
+    @test is_erased(2, Memory{Int64}) == (VERSION < v"1.13-")
+    @test is_erased(3, Memory{Int64}) == (VERSION < v"1.13-")
+    @test is_erased(3, Memory{Any}) == (VERSION < v"1.13-")
+    @test !is_erased(2, MemoryRef{Int64})
+    @test !is_erased(3, MemoryRef{Int64})
+    @test is_erased(2, Memory)
+    @test is_erased(3, Any)
+    @static if VERSION >= v"1.13-"
+        @test !isempty(WI.compile(Base.getindex, (Memory{Int64}, Int64); optimize = false))
+        @test !isempty(WI.compile(Base.getindex, (Memory{Any}, Int64); optimize = false))
+        local memref_mem_cases(k::Int64, a::Int64, b::Int64)::Int64 = begin
+            if k == 1
+                local m = Memory{Int64}(undef, 3); m[1] = 11; m[2] = 22; m[3] = 33
+                return Core.memoryrefget(Core.memoryrefnew(m, a), :not_atomic, true)
+            elseif k == 2
+                local m = Memory{Int64}(undef, 3); m[1] = 11; m[2] = 22; m[3] = 33
+                return Core.memoryrefget(Core.memoryrefnew(m, a, true), :not_atomic, true)
+            elseif k == 3
+                local m = Memory{Int64}(undef, 3); m[1] = 11; m[2] = 22; m[3] = 33
+                return Core.memoryrefget(Core.memoryrefnew(m, a, false), :not_atomic, false)
+            elseif k == 4
+                local m = Memory{Int64}(undef, b)
+                return try
+                    Core.memoryrefnew(m, a, true)
+                    Int64(0)
+                catch e
+                    local be = e::BoundsError
+                    Int64(be.a === m) * 100 + Int64(be.i::Int64)
+                end
+            elseif k == 5
+                local m = Memory{Any}(undef, 3); m[1] = Int64(10); m[2] = "hi"; m[3] = Int64(30)
+                local v = Core.memoryrefget(Core.memoryrefnew(m, a, true), :not_atomic, true)
+                return v isa Int64 ? v : Int64(ncodeunits(v::String))
+            else
+                local m1 = Memory{Int64}(undef, 3); m1[1] = 7; m1[2] = 8; m1[3] = 9
+                local m2 = Memory{Float64}(undef, 2); m2[1] = 1.5; m2[2] = 2.5
+                local x::Any = b == 1 ? Base.inferencebarrier(m1) :
+                               b == 2 ? Base.inferencebarrier(Core.memoryrefnew(m1)) :
+                               b == 3 ? Base.inferencebarrier(m2) :
+                               Base.inferencebarrier(Int64(42))
+                return try
+                    local r = Core.memoryrefnew(x, a, true)
+                    local v = Core.memoryrefget(r, :not_atomic, true)
+                    v isa Int64 ? v : Int64(round(v::Float64 * 10))
+                catch e
+                    e isa TypeError && (e::TypeError).expected === GenericMemoryRef ? Int64(-99) :
+                    e isa BoundsError ? Int64(-10 - Int64((e::BoundsError).i::Int64)) : Int64(-1)
+                end
+            end
+        end
+        local plain = WI.compile(memref_mem_cases, (Int64, Int64, Int64); optimize = false)
+        local own = WI.compile(memref_mem_cases, (Int64, Int64, Int64))
+        local argsets = [
+            (1, 2, 0), (1, 0, 0), (1, 4, 0),
+            (2, 3, 0), (2, 4, 0),
+            (3, 2, 0),
+            (4, 4, 3), (4, 0, 3), (4, 1, 0),
+            (5, 2, 0), (5, 3, 0), (5, 4, 0),
+            (6, 2, 1), (6, 3, 2), (6, 2, 3), (6, 5, 1), (6, 1, 4),
+        ]
+        local cases = [WTChild.RunCase("memref113$((k, a, b))", plain, Int64.((k, a, b)), WTChild.native_answer(memref_mem_cases, Int64.((k, a, b))); optimized = own)
+                       for (k, a, b) in argsets]
+        for r in WTChild.run_cases(cases)
+            @test r.ok || (@info r.label r.why; false)
+        end
+    end
+end
+
 module AllocationCases
 using WasmTarget: wasm_string_length, wasm_string_alloc, wasm_string_memory, wasm_memory_string
 # each a struct one arm of the intrinsics alone builds: a fresh String (wasm_string_alloc), a byte
