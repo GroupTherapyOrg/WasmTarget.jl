@@ -1772,7 +1772,18 @@ end
 # precedent(rust: kani's #[kani::proof_for_contract(f)], the harness naming the function the compiler resolves;
 # dart: the analyzer resolves every reference in a doc comment to its declaration). Julia differs: no attribute
 # names a model, so the docstring's anchor is read at load, as the @parity anchors are (L213)
-@quarantine pin"pkg/analyzer/lib/src/dart/analysis/library_analyzer.dart:400 LibraryAnalyzer._computeLints" "the model anchors' assertion, run when the package loads, as dart's analyzer runs each registered lint rule and collects its diagnostics (pkg/analyzer/lib/src/dart/analysis/library_analyzer.dart:400 LibraryAnalyzer._computeLints); Julia differs: one method of construction_check per check, dispatched on its Val tag when the package loads, runs it over WasmTarget's records and whatever pinned checkout or Julia form that check reads, and the load stops at the first check that fails, its ConstructionViolation listing that check's faults, where dart loops over the enabled rules on each file's AST and its reporter collects every rule's diagnostics and goes on" Base.Val construction_check(::Val{:check_formal_anchors})::Int = check_formal_anchors(SRC)
+@quarantine pin"pkg/analyzer/lib/src/dart/analysis/library_analyzer.dart:400 LibraryAnalyzer._computeLints" "the model anchors' assertion, run when the package loads, as dart's analyzer runs each registered lint rule and collects its diagnostics (pkg/analyzer/lib/src/dart/analysis/library_analyzer.dart:400 LibraryAnalyzer._computeLints); Julia differs: one method of construction_check per check, dispatched on its Val tag when the package loads, runs it over WasmTarget's records and whatever pinned checkout or Julia form that check reads, and the load stops at the first check that fails, its ConstructionViolation listing that check's faults, where dart loops over the enabled rules on each file's AST and its reporter collects every rule's diagnostics and goes on" Base.include_dependency function construction_check(::Val{:check_formal_anchors})::Int
+    local root = dirname(rstrip(SRC, ['/', '\\']))
+    local dir = joinpath(root, "dev", "formal")
+    if isdir(dir)
+        include_dependency(dir; track_content = true)
+        for f in readdir(dir)
+            (endswith(f, ".tla") || (startswith(f, "MC") && endswith(f, ".cfg"))) &&
+                include_dependency(joinpath(dir, f); track_content = true)
+        end
+    end
+    return check_formal_anchors(SRC)
+end
 
 # ---- each @quarantine ports a pinned source (dev/LEDGER.md D45, L213) --------------------------------
 # A src/julia definition ports what Julia forces from a pinned near 1:1 match, never a bespoke build:
