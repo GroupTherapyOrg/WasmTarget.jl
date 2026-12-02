@@ -7,7 +7,7 @@
 
 # Julia's kinds, the concrete types of a type as a value, read from Base.iskindtype over Core's
 # bindings (src/julia/construction.jl, core_kinds), never a copy of its list (D3, D5)
-@quarantine unpinned "a type is a value in Julia, its class one of Julia's kinds, which Base.iskindtype names" Core.DataType const _KINDS = core_kinds()::Tuple{Vararg{DataType}}
+@quarantine pin"julia/base/runtime_internals.jl:911 iskindtype" "a type is a value in Julia, its class one of Julia's kinds, which Base.iskindtype names" Core.DataType const _KINDS = core_kinds()::Tuple{Vararg{DataType}}
 
 # Whether a value's class tells whether it is of the type `T`: each kind wholly in `T` or wholly out of
 # it. Julia's isa tests a type value against a type that splits its kind (Type{Int} holds Int and no
@@ -235,6 +235,56 @@ end
 # the operands of one apply_type statement as apply_type_cache keys them (type_operand_values)
 @quarantine pin"julia/src/builtins.c:1547 jl_f_apply_type" "Julia's apply_type statement reads its operands' values at run time; WasmTarget keys its cache by every value each can hold (type_operand_values)" Base.Vector function apply_type_operands(b::NirBody, args::Vector{NirValue}, at::String)::Vector{Any}
     return Vector{Any}(Any[type_operand_values(b, a, at) for a in args])
+end
+
+# the values one operand of a run-time global read can hold, each a value compile time knows: a literal or a constant
+# binding's (nir_compile_time_operand), a PiNode's narrowed value's, or every incoming value of a PhiNode, each in turn;
+# nothing where one is a value only run time knows (an argument, a call's result)
+@quarantine pin"julia/src/builtins.c:1331 jl_f_getglobal" "Julia's getglobal reads its module and name at run time; WasmTarget reads the values each can hold through the SSA merges of compile-time values, nothing where one is run time's alone" Base.something function global_operand_values(b::NirBody, a::NirValue, at::String, seen::Set{Int} = Set{Int}())::Union{Nothing,Vector{Any}}
+    local c = nir_compile_time_operand(a, at)
+    c === nothing || return Any[something(c)]
+    a isa NirSSA || return nothing
+    a.id in seen && return Any[]
+    push!(seen, a.id)
+    local st = b.stmts[a.id]
+    st isa NirPi && return global_operand_values(b, st.val, at, seen)
+    st isa NirPhi || return nothing
+    local out = Any[]
+    for v in st.values
+        v === nothing && continue
+        local r = global_operand_values(b, v, at, seen)
+        r === nothing && return nothing
+        foreach(x -> any(y -> y === x, out) || push!(out, x), r)
+    end
+    return out
+end
+
+"""
+    module_global_pairs(b, st, world, at) -> Union{String,Vector{NirBinding}}
+
+The bindings a getfield of a Module whose module or name only run time knows can read, Julia's jl_f_getglobal
+(julia/src/builtins.c:1331) through jl_eval_global_var (julia/src/interpreter.c:165): one per (module, name) pair of
+the values its operands can hold (global_operand_values), each read at the program's world (_binding_at, the one
+reader of a binding's facts), the switch the code generator writes and the closed world meets. A String, the
+rejection, where an operand holds a value only run time knows, a value of no Module or Symbol, or a pair whose binding
+is defined but not constant (its value is the program's to change, which a static field holds, and no body of the
+closed world names it).
+"""
+@quarantine pin"julia/src/builtins.c:1331 jl_f_getglobal" "Julia's getglobal reads the binding of a (module, name) pair at run time (jl_eval_global_var, interpreter.c:165); WasmTarget reads each pair the operands can hold at the program's world and switches over them" Core.GlobalRef function module_global_pairs(b::NirBody, st::NirCall, world::UInt, at::String)::Union{String,Vector{NirBinding}}
+    local ms = global_operand_values(b, st.args[2], at)
+    local ss = global_operand_values(b, st.args[3], at)
+    (ms === nothing || ss === nothing) &&
+        return "src/julia/classes.jl module_global_pairs: a global read of a module or name only run time knows (julia/src/builtins.c:1331 jl_f_getglobal)"
+    all(m -> m isa Module, ms) && all(s -> s isa Symbol, ss) ||
+        return "src/julia/classes.jl module_global_pairs: a global read whose operands hold $(ms) and $(ss), not only Modules and Symbols"
+    local out = NirBinding[]
+    for m in ms, s in ss
+        local bd = _binding_at(world, GlobalRef(m, s))
+        bd.defined && !bd.constant &&
+            return "src/julia/classes.jl module_global_pairs: a global read of $(m).$(s), a binding the program may assign, which no body of the closed world names"
+        push!(out, bd)
+    end
+    return out
 end
 
 """
@@ -572,6 +622,19 @@ formal(dev/formal/TypeParamClasses.tla) ParamsClosed, NothingExtra, Terminates: 
                     let rt = nir_value_type(b, st.args[2]); rt === DataType || Base.isType(rt) && rt.parameters[1] isa DataType end
                 _meet_value!(out, seen, Int32, at)
                 _meet_value!(out, seen, UInt16, at)
+            end
+            # a getfield of a Module that only run time names (src/code_generator.jl visit_instance_get of a Module): each pair
+            # its operands can hold (module_global_pairs, the one source), compared by its module and name constants,
+            # read as the binding's value, or raising UndefVarError of its name and module where it holds none
+            if st isa NirCall && nir_callee(st) === Core.getfield && length(st.args) == 3 && nir_value_type(b, st.args[2]) === Module
+                local pairs = module_global_pairs(b, st, world.world, at)
+                if pairs isa Vector{NirBinding}
+                    for bd in pairs
+                        _meet_constant!(out, seen, objs, bd.ref.mod, at)
+                        _meet_constant!(out, seen, objs, bd.ref.name, at)
+                        foreach(c -> _meet_constant!(out, seen, objs, c, at), nir_binding_initializer(bd, at))
+                    end
+                end
             end
             # a memory builtin on a reference whose type is no concrete GenericMemoryRef checks its
             # operand at run time (builtins.c:1781 jl_f_memoryrefget's JL_TYPECHK, the erased arm of
@@ -975,7 +1038,7 @@ three mutable classes jl_egal compares by content, String (its bytes), SimpleVec
 and DataType (the type it is), Julia's src/builtins.c jl_egal__unboxed_. The one source of that
 rule, read by the code generator's `==` fallback and the intrinsifier's `===`.
 """
-@quarantine unpinned "Julia's egal compares a mutable object by identity, except the String, SimpleVector and DataType it compares by content (builtins.c)" Base.ismutabletype function egal_by_identity(T::Type)::Bool
+@quarantine pin"julia/src/julia.h:1874 jl_egal__unboxed_" "Julia's egal compares a mutable object by identity, except the String, SimpleVector and DataType it compares by content (builtins.c)" Base.ismutabletype function egal_by_identity(T::Type)::Bool
     return T isa DataType && ismutabletype(T) && !(T === String || T === Core.SimpleVector || T === DataType)
 end
 
@@ -985,7 +1048,7 @@ end
 dart's `cls.superclass`: Julia's `supertype`, `nothing` for `Any`, the root (Julia's own
 `supertype(Any)` is `Any`).
 """
-@quarantine unpinned "a class's parent is Julia's supertype; Any, the root, has none" Base.supertype class_superclass(c::DataType)::Union{DataType,Nothing} = c === Any ? nothing : supertype(c)
+@quarantine pin"julia/base/operators.jl:86 supertype" "a class's parent is Julia's supertype; Any, the root, has none" Base.supertype class_superclass(c::DataType)::Union{DataType,Nothing} = c === Any ? nothing : supertype(c)
 
 """
     class_is_abstract(c) -> Bool
@@ -993,7 +1056,7 @@ dart's `cls.superclass`: Julia's `supertype`, `nothing` for `Any`, the root (Jul
 dart's `cls.isAbstract`, a class no value has exactly: Julia's `!isconcretetype` (an abstract type,
 or a covariant Tuple such as `Tuple{Any}`).
 """
-@quarantine unpinned "a class is abstract when no value has it exactly: Julia's isconcretetype" Base.isconcretetype class_is_abstract(c::DataType)::Bool = !isconcretetype(c)
+@quarantine pin"julia/base/runtime_internals.jl:957 isconcretetype" "a class is abstract when no value has it exactly: Julia's isconcretetype" Base.isconcretetype class_is_abstract(c::DataType)::Bool = !isconcretetype(c)
 
 """
     class_supertypes(c, classes) -> Base.IdSet{DataType}
@@ -1371,7 +1434,7 @@ class_info.dart like any class). Julia's differs: its kinds are runtime classes 
 (`DataType.name`, `.parameters`, ...) are Julia's internals, so a type value takes dart's layout
 where dart has one, and Julia's own fields where only Julia has the kind.
 """
-@quarantine unpinned "a type is a value in Julia, its class a kind whose own fields are the runtime's internals" Core.TypeofBottom function _kind_instance_fields(c::DataType, at::String)::Vector{ClassField}
+@quarantine pin"julia/src/julia.h:626 jl_datatype_t" "a type is a value in Julia, its class a kind whose own fields are the runtime's internals" Core.TypeofBottom function _kind_instance_fields(c::DataType, at::String)::Vector{ClassField}
     local nullable = ClassField(c, 0, "isDeclaredNullable", Bool, false)
     c === DataType && return ClassField[nullable, ClassField(c, 0, "classId", Int32, false),
         ClassField(c, Base.fieldindex(c, :parameters), "parameters", fieldtype(c, :parameters), false)]
@@ -1516,7 +1579,7 @@ precedent(dart: `_InterfaceType.typeArguments`, a WasmArray<_Type> field; rust: 
 length-carrying slice behind a pointer). Julia's differs: its SimpleVector stores the elements
 inline after the length, where wasm's array is an object of its own the struct references.
 """
-@quarantine unpinned "a SimpleVector's data lies outside its fields: Julia's jl_svec_t, an immutable pointer array" Core.SimpleVector function _svec_instance_fields(c::DataType, at::String)::Vector{ClassField}
+@quarantine pin"julia/src/julia.h:163 jl_svec_t" "a SimpleVector's data lies outside its fields: Julia's jl_svec_t, an immutable pointer array" Core.SimpleVector function _svec_instance_fields(c::DataType, at::String)::Vector{ClassField}
     c === Core.SimpleVector || reject!(Internal("src/julia/classes.jl _svec_instance_fields: $c, no SimpleVector"), at)
     return ClassField[ClassField(c, 0, "data", ImmutableWasmArray{eltype(c)}, false)]
 end
@@ -1560,7 +1623,7 @@ OneByteString, an i8 wasm array of code units; rust: `String`, a UTF-8 byte buff
 its String stores the bytes inline after the length, where wasm's array is an object the struct
 references.
 """
-@quarantine unpinned "a String's data lies outside its fields (Julia's jl_string_len, jl_string_data), its UTF-8 bytes in place of dart's host externref, since Base indexes the bytes; immutable once made by Julia's convention, not by the wasm type" Core.String function _string_instance_fields(c::DataType, at::String)::Vector{ClassField}
+@quarantine pin"julia/src/julia.h:1496 jl_string_data" "a String's data lies outside its fields (Julia's jl_string_len, jl_string_data), its UTF-8 bytes in place of dart's host externref, since Base indexes the bytes; immutable once made by Julia's convention, not by the wasm type" Core.String function _string_instance_fields(c::DataType, at::String)::Vector{ClassField}
     c === String || reject!(Internal("src/julia/classes.jl _string_instance_fields: $c, no String"), at)
     return ClassField[ClassField(c, 0, "_data", WasmArray{WasmI8}, false)]
 end
@@ -1727,7 +1790,7 @@ memory of union or zero-size elements, its index from 0 (genericmemory.c, `jl_me
 answering `ptr_or_offset + 1`); a wasm array has no addresses, so the index form, Julia's own, is
 the only one.
 """
-@quarantine unpinned "a MemoryRef is Julia's element address or index beside its memory; a wasm array has no addresses, so the index" Core.GenericMemoryRef function _memoryref_instance_fields(c::DataType, at::String)::Vector{ClassField}
+@quarantine pin"julia/src/julia.h:187 jl_genericmemoryref_t" "a MemoryRef is Julia's element address or index beside its memory; a wasm array has no addresses, so the index" Core.GenericMemoryRef function _memoryref_instance_fields(c::DataType, at::String)::Vector{ClassField}
     c <: Core.GenericMemoryRef || reject!(Internal("src/julia/classes.jl _memoryref_instance_fields: $c, no GenericMemoryRef"), at)
     c.parameters[1] === :not_atomic && c.parameters[3] === Core.CPU ||
         reject!(Unquarantined("src/julia/classes.jl _memoryref_instance_fields: $c, an atomic memory reference or one of another address space"), at)
@@ -1927,7 +1990,7 @@ precedent(julia: jl_module_t, its name its first field after the header; dart: n
 value). Julia's differs: a module is a value a program can hold (a GlobalRef's `mod`, TypeError's
 context), so it is a class, its layout Julia's own leading field.
 """
-@quarantine unpinned "a Module's data lies outside its fields (Julia's jl_module_t); dart has no library value, so the layout is Julia's own, its leading name" Core.Module function _module_instance_fields(c::DataType, at::String)::Vector{ClassField}
+@quarantine pin"julia/src/julia.h:831 jl_module_t" "a Module's data lies outside its fields (Julia's jl_module_t); dart has no library value, so the layout is Julia's own, its leading name" Core.Module function _module_instance_fields(c::DataType, at::String)::Vector{ClassField}
     c === Module || reject!(Internal("src/julia/classes.jl _module_instance_fields: $c, no Module"), at)
     return ClassField[ClassField(c, 0, "name", Symbol, false)]
 end
@@ -2221,9 +2284,11 @@ keeps an inference session's results in its NativeInterpreter (inf_cache), never
     binding_table_made::Base.RefValue{Bool}
     binding_object_table::Base.RefValue{Any}
     bigint_limbs::IdDict{BigInt,Memory{Base.GMP.Limb}}
+    cfunction_table::Base.RefValue{Any}
+    cfunction_slots::Dict{Any,Int}
     CompileStatics() = new(Ref(0), IdDict{GenericMemory,Tuple{GenericMemory,UnitRange{Int}}}(), Base.IdSet{GenericMemory}(),
                            Ref{Union{Nothing,Bool}}(nothing), Int64[], Ref(false), Ref{Any}(nothing), Ref(false), Ref{Any}(nothing),
-                           IdDict{BigInt,Memory{Base.GMP.Limb}}())
+                           IdDict{BigInt,Memory{Base.GMP.Limb}}(), Ref{Any}(nothing), Dict{Any,Int}())
 end
 
 """
@@ -2268,6 +2333,92 @@ Julia's writer reads nw of them: refused, located.
         m
     end
     return ConstDataPointer{Base.GMP.Limb}(limbs)
+end
+
+"""
+    cfunction_pointer(translator, node, world, at) -> Int
+
+The address Julia's `@cfunction(f, rt, (argtypes...))` answers, `Expr(:cfunction)` (julia/src/codegen.cpp:7605
+emit_cfunction): the C function pointer of an adapter with the C signature that calls the specialization Julia compiles
+for `Tuple{typeof(f), argtypes...}` (compileable_specialization_for_call, the MethodInstance Julia's trim inference
+queues for the statement, julia/Compiler/src/typeinfer.jl:1361, and its verifier requires compiled,
+julia/Compiler/src/verifytrim.jl:258). WebAssembly has no function address: LLVM lowers the address of a function to its
+index in the module's indirect function table (llvm/lib/Target/WebAssembly/WebAssemblyISelLowering.cpp:2112
+LowerGlobalAddress, a R_WASM_TABLE_INDEX relocation the linker resolves to the function's slot), where the linker keeps
+slot 0 empty so that no function's address is the null pointer. So the pointer is the adapter's slot in the compile's one
+funcref table (defined at the first, slot 0 null), one slot per target and C signature, its value a managed pointer of no
+base whose offset is the slot (src/julia/classes.jl managed_pointer). A cfunction of a closure (its pointer type a
+`Base.CFunction`), of an operand only run time knows, of a convention other than C's, of a signature naming a type
+variable, or of a target whose return Julia must convert to `rt`, rejects at the statement, located.
+"""
+@quarantine pin"llvm/lib/Target/WebAssembly/WebAssemblyISelLowering.cpp:2112 WebAssemblyTargetLowering::LowerGlobalAddress" "LLVM's WebAssembly target lowers a function's address to its index in the indirect function table, slot 0 kept null; WasmTarget's cfunction is the slot of an adapter of the C signature in the compile's funcref table" Core.SimpleVector function cfunction_pointer(t, node::NirCFunction, world::UInt, at::String)::Int
+    local here = "src/julia/classes.jl cfunction_pointer"
+    length(node.args) == 5 || reject!(Internal("$here: an Expr(:cfunction) of $(length(node.args)) operands, not Julia's five"), at)
+    local vals = Any[]
+    for a in node.args
+        local c = nir_compile_time_operand(a, at)
+        c === nothing && reject!(Unquarantined("$here: a cfunction operand only run time knows ($a), a closure's cfunction (julia/src/codegen.cpp:7605 emit_cfunction)"), at)
+        push!(vals, something(c))
+    end
+    local (ptype, f, rt, argt, cc) = vals
+    cc isa QuoteNode && (cc = cc.value)
+    f isa QuoteNode && (f = f.value)
+    ptype === Ptr{Cvoid} || reject!(Unquarantined("$here: a cfunction whose pointer is a $ptype, a closure's Base.CFunction"), at)
+    cc === :ccall || cc === :cdecl || reject!(Unquarantined("$here: a cfunction of the convention $(repr(cc)), not C's"), at)
+    argt isa Core.SimpleVector && rt isa Type && all(T -> T isa Type && !Base.has_free_typevars(T), argt) && !Base.has_free_typevars(rt) ||
+        reject!(Unquarantined("$here: a cfunction of the signature $rt of $argt, a type variable among them"), at)
+    local mi = _entry_specialization(Tuple{Core.Typeof(f), argt...}, world)
+    mi === nothing && reject!(Unquarantined("$here: no specialization Julia compiles for $f of $(Tuple{argt...})"), at)
+    local body = nothing
+    for b in t.component
+        b.ci.def === mi && (body = b; break)
+    end
+    body === nothing && reject!(Internal("$here: $mi, which Julia's verifier requires compiled (julia/Compiler/src/verifytrim.jl:258), no body of the closed world"), at)
+    body.ci.rettype <: rt ||
+        reject!(Unquarantined("$here: $mi returns $(body.ci.rettype), which emit_cfunction converts to $rt (julia/src/codegen.cpp:7605)"), at)
+    local statics = t.constants[]._constant_accessor[].statics
+    local key = (mi, rt, argt)
+    local slot = get(statics.cfunction_slots, key, 0)
+    slot == 0 || return slot
+    local table = statics.cfunction_table[]
+    if table === nothing
+        table = WasmBuilder.define(Dart2Wasm.main_module(t).tables[], WasmBuilder.IR.RefType(WasmBuilder.IR.HeapType_func; nullable = true), 1)
+        statics.cfunction_table[] = table
+    end
+    slot = length(statics.cfunction_slots) + 1
+    WasmBuilder.set_function_at(WasmBuilder.active_function_segment_builder_for(table.module_builder.elements[], table), slot,
+                                _cfunction_adapter(t, mi, rt, argt, at))
+    statics.cfunction_slots[key] = slot
+    return slot
+end
+
+# the adapter of a cfunction (cfunction_pointer): the C signature's parameters, each converted to the specialization's
+# parameter, the specialization called, its result converted to the C return, none for Cvoid, as Julia's
+# gen_cfun_wrapper (julia/src/codegen.cpp:7268) converts each C argument to the callee's and its result back
+@quarantine pin"julia/src/codegen.cpp:7268 gen_cfun_wrapper" "Julia's cfunction wrapper converts each C argument to the callee's calling convention and the callee's result to the C return; WasmTarget's adapter is a wasm function of the C signature doing the same" Core.MethodInstance function _cfunction_adapter(t, mi::Core.MethodInstance, @nospecialize(rt::Type), argt::Core.SimpleVector, at::String)
+    local here = "src/julia/classes.jl _cfunction_adapter"
+    local cin = WasmBuilder.IR.ValueType[Dart2Wasm.translate_type(t, T) for T in argt]
+    local cout = rt === Nothing ? WasmBuilder.IR.ValueType[] : WasmBuilder.IR.ValueType[Dart2Wasm.translate_type(t, rt)]
+    local fn = WasmBuilder.define(Dart2Wasm.main_module(t).functions[],
+        WasmBuilder.define_function(Dart2Wasm.types_builder(t), cin, cout), "cfunction $(julia_text(mi))")
+    local b = WasmBuilder.body(fn)
+    local sig = Dart2Wasm.signature_for_direct_call(t, mi)
+    length(sig.inputs) == length(cin) ||
+        reject!(Unquarantined("$here: $mi takes $(length(sig.inputs)) wasm parameters, the C signature $(length(cin)) (a callee carrying data)"), at)
+    for (l, w) in zip(WasmBuilder.locals(fn), sig.inputs)
+        WasmBuilder.local_get(b, l)
+        Dart2Wasm.convert_type(t, b, l.type, w)
+    end
+    local outs = Dart2Wasm.call_reference(t, mi, b)
+    if isempty(cout)
+        foreach(_ -> WasmBuilder.drop(b), outs)
+    elseif isempty(outs)
+        WasmBuilder.unreachable(b)
+    else
+        Dart2Wasm.convert_type(t, b, outs[1], cout[1])
+    end
+    WasmBuilder.var"end"(b)
+    return fn
 end
 
 """

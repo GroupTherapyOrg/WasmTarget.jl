@@ -186,7 +186,7 @@ end
 # WasmTarget compiles one entry as an executable does, and exports the ccallables that entry reaches,
 # dart2wasm's precedent: TFA keeps a wasm:export member the program's libraries declare, and the
 # program here is what the entry reaches (A54S2)
-@quarantine unpinned "a ccallable is queued for Julia's trim inference as its Method's svec(rettype, signature)" Core.Method function _reached_ccallables(codeinfos::Vector{Any})::Vector{Any}
+@quarantine pin"julia/Compiler/src/typeinfer.jl:1451 compile!" "a ccallable is queued for Julia's trim inference as its Method's svec(rettype, signature)" Core.Method function _reached_ccallables(codeinfos::Vector{Any})::Vector{Any}
     local out = Any[]
     local seen = Base.IdSet{Method}()
     for x in codeinfos
@@ -453,7 +453,7 @@ end
 # (Method.ccallable's third entry, `Base.@ccallable "name" f(...)`) else its function's name, as
 # juliac's image exports it; the entry's, its function's name (dart's main). The one statement of the
 # rule: util.jl's getWasmExportPragma reads it, and check_subset refuses two exports sharing a name
-@quarantine unpinned "a ccallable's C name is the one Base.@ccallable records in Method.ccallable, else its function's" Core.Method function program_export_name(member::Core.MethodInstance, entry::Core.MethodInstance)::Union{String,Nothing}
+@quarantine pin"julia/src/codegen.cpp:7766 jl_generate_ccallable" "a ccallable's C name is the one Base.@ccallable records in Method.ccallable, else its function's" Core.Method function program_export_name(member::Core.MethodInstance, entry::Core.MethodInstance)::Union{String,Nothing}
     local method = member.def::Method
     isdefined(method, :ccallable) && return length(method.ccallable) == 3 ? method.ccallable[3]::String : string(method.name)
     member === entry || return nothing
@@ -463,7 +463,7 @@ end
 # Two members of the closed world exporting one name: a program juliac's image would export as one
 # symbol, the user's to rename, a ProgramError naming both methods, located at `at` (WasmTarget's
 # judgment, not Julia's verifier's)
-@quarantine unpinned "a C name names one symbol of juliac's image; two methods sharing one are the program's error" Core.MethodInstance function _check_export_names(entry::Core.MethodInstance, codeinfos::Vector{Any}, at::String)::Nothing
+@quarantine pin"julia/src/codegen.cpp:7766 jl_generate_ccallable" "a C name names one symbol of juliac's image; two methods sharing one are the program's error" Core.MethodInstance function _check_export_names(entry::Core.MethodInstance, codeinfos::Vector{Any}, at::String)::Nothing
     local by_name = Dict{String,Core.MethodInstance}()
     for x in codeinfos
         x isa Core.CodeInstance && x.def isa Core.MethodInstance || continue
@@ -557,7 +557,7 @@ end
 # jl_get_compile_hint_specialization, the call Compiler/src/precompile.jl's add_entrypoint makes; 1.12's
 # compileable_specialization_for_call, which its trim inference and verifier use); nothing when Julia
 # names none.
-@quarantine unpinned "the entry is the specialization Julia compiles for it, its compileable signature, as juliac's entrypoint takes it" Core.Compiler.compileable_specialization_for_call function _entry_specialization(@nospecialize(sig::Type), world::UInt)::Union{Nothing,Core.MethodInstance}
+@quarantine pin"julia/Compiler/src/typeinfer.jl:1286 compileable_specialization_for_call" "the entry is the specialization Julia compiles for it, its compileable signature, as juliac's entrypoint takes it" Core.Compiler.compileable_specialization_for_call function _entry_specialization(@nospecialize(sig::Type), world::UInt)::Union{Nothing,Core.MethodInstance}
     @static if VERSION >= v"1.13-"
         return ccall(:jl_get_compile_hint_specialization, Any, (Any, Csize_t, Cint), sig, world, 1)
     else
@@ -567,7 +567,7 @@ end
 
 # Each description Julia's trim verifier gives (Compiler/src/verifytrim.jl's CallMissing and
 # CCallableMissing, 1.12 and 1.13), read into its TrimErrorKind
-@quarantine unpinned "Julia's verifier states each error's kind as text, read here into the closed set of kinds" Base.Dict const TRIM_ERROR_KINDS = Dict{String,TrimErrorKind}(
+@quarantine pin"julia/Compiler/src/verifytrim.jl:27 CallMissing" "Julia's verifier states each error's kind as text, read here into the closed set of kinds" Base.Dict const TRIM_ERROR_KINDS = Dict{String,TrimErrorKind}(
     "unresolved invoke" => unresolved_invoke,
     "unresolved call to (unknown) builtin" => unresolved_builtin_call,
     "unresolved call to function" => unresolved_function_call,

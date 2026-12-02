@@ -23,7 +23,7 @@ end
 # generator emits one only where its code calls it.
 
 # jl_diverror_exception, raised by checked_sdiv_int and its kin at a zero divisor (runtime_intrinsics.c)
-@quarantine unpinned "Julia's runtime raises DivideError where a checked integer division fails" Core.DivideError @noinline throw_divide_error()::Union{} =
+@quarantine pin"julia/src/runtime_intrinsics.c:1245 jl_intrinsiclambda_checkeddiv" "Julia's runtime raises DivideError where a checked integer division fails" Core.DivideError @noinline throw_divide_error()::Union{} =
     Runtime.Error__throw_with_current_stack_trace(DivideError())
 
 # the ArgumentError Julia's codegen raises where memorynew's element count is negative or its byte size
@@ -50,7 +50,7 @@ end
     Runtime.Error__throw_with_current_stack_trace(ErrorException(msg))
 
 # jl_undefref_exception, raised where an undefined field or array element is read (rtutils.c)
-@quarantine unpinned "Julia's runtime raises UndefRefError where an undefined reference is read" Core.UndefRefError @noinline throw_undef_ref_error()::Union{} =
+@quarantine pin"julia/src/cgutils.cpp:1640 null_pointer_check" "Julia's runtime raises UndefRefError where an undefined reference is read" Core.UndefRefError @noinline throw_undef_ref_error()::Union{} =
     Runtime.Error__throw_with_current_stack_trace(UndefRefError())
 
 # jl_undefined_var_error, which Julia's codegen calls where a variable is read before it is assigned
@@ -65,7 +65,7 @@ end
 # jl_bounds_error_int, raised with the indexed value and the integer index where a bounds check fails
 # (rtutils.c); BoundsError's constructor specializes on its index, so the index is an Int, as the C
 # runtime's size_t
-@quarantine unpinned "Julia's runtime raises BoundsError with the value and the index where a bounds check fails" Core.BoundsError @noinline throw_bounds_error(@nospecialize(a::Any), i::Int)::Union{} =
+@quarantine pin"julia/src/rtutils.c:189 jl_bounds_error" "Julia's runtime raises BoundsError with the value and the index where a bounds check fails" Core.BoundsError @noinline throw_bounds_error(@nospecialize(a::Any), i::Int)::Union{} =
     Runtime.Error__throw_with_current_stack_trace(BoundsError(a, i))
 
 # jl_has_no_field_error (julia/src/rtutils.c:169), raised by jl_field_index (julia/src/datatype.c:1781)
@@ -724,7 +724,7 @@ The MethodInstance of the runtime's function `f` in the closed world `world`: an
 dart2wasm's KernelNodes names by `index.getProcedure`. None, or more than one, is WasmTarget's own
 defect.
 """
-@quarantine unpinned "the runtime's method is found among the closed world's CodeInstances, by its Method" Core.MethodInstance function nir_runtime_member(world::NirWorld, f::Function, at::String)::Core.MethodInstance
+@quarantine pin"pkg/kernel/lib/library_index.dart:132 LibraryIndex.getProcedure" "the runtime's method is found among the closed world's CodeInstances, by its Method" Core.MethodInstance function nir_runtime_member(world::NirWorld, f::Function, at::String)::Core.MethodInstance
     local ms = methods(f)
     local hits = Core.MethodInstance[b.ci.def for b in world if b.ci.def.def in ms]
     length(hits) == 1 || reject!(Internal("src/julia/runtime/rtutils.jl nir_runtime_member: $f has $(length(hits)) specializations in the closed world, not one"), at)
@@ -734,7 +734,7 @@ end
 # the exception tag's export name (src/tags.jl _define_dart_exception_tag): a host matches a Julia
 # exception by the tag the main module exports under it. `$` keeps it apart from every export a
 # program names, a Julia identifier holding none
-@quarantine unpinned "dart exports no tag for its host; a Julia program's host matches its exceptions by the exported tag" Core.String const EXCEPTION_TAG_EXPORT::Core.String = "\$exceptionTag"
+@quarantine pin"llvm/lib/Target/WebAssembly/WebAssemblyAsmPrinter.cpp:225 WebAssemblyAsmPrinter::getOrCreateWasmSymbol" "dart exports no tag for its host; a Julia program's host matches its exceptions by the exported tag" Core.String const EXCEPTION_TAG_EXPORT::Core.String = "\$exceptionTag"
 
 # the module of the JS string builtins (`builtins: ['js-string']`, the JS String Builtins proposal's
 # `wasm:js-string`), which the engine supplies or the JS runtime's polyfill stands in for

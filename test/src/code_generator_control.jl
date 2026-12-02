@@ -190,12 +190,14 @@ end
     queue_native!("hints", W.compile(HintCases.hints, (Int64,); optimize = false), HintCases.hints, [(x,) for x in Int64[0, 3, 100]])
 end
 
-@testset "code_generator.dart: outside standalone mode a catch catches a JS exception, a located gap" begin
-    # dart's catch of the JS tag boxes the JS exception through the runtime's boxJsException, not
-    # ported: the catch rejects there, never a module whose catch lets a JS exception pass
+@testset "code_generator.dart: outside standalone mode a catch catches the exception tag alone" begin
+    # dart's catch of Object also catches the JS tag, boxing the JS exception (boxJsException); a Julia catch is
+    # entered by Julia's throw alone (julia/src/task.c:756 throw_internal), so no guard matches a JS exception
+    # (guardCanMatchJSException) and the catch takes the exception tag alone; the program then reaches the JS
+    # target's stack trace class, the located gap left (JavaScriptStack), never the catch
     local ns = D.WasmCompilerOptions(; main_uri = "", output_file = "out/prog.wasm"); ns.translator_options.generate_source_maps = false
     local r = rejection(() -> D.compile(ns, W.check_subset(TryGenCases.tc, (Int64,), "tc", Base.get_world_counter())))
-    @test r.rejection isa W.Unported && r.rejection.anchor == "sdk/lib/_internal/wasm/js_common/js_helper.dart:803 boxJsException"
+    @test r.rejection isa W.Unported && r.rejection.anchor == "sdk/lib/_internal/wasm/js_common/js_helper.dart:830 JavaScriptStack"
 end
 
 @testset "types.dart's type tests read the code generator's late builder" begin

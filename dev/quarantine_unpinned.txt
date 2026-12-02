@@ -8,30 +8,3 @@
 # that resolves at its pin (a dart file, an LLVM unit, a unit of JULIA_FILES, a runtime file) or a
 # `precedent(<ecosystem>: <file>:<line> <symbol>)` resolving the same way in its ecosystem's pinned checkout
 # (dart, llvm, julia or utf8proc; any other ecosystem has no pin table and is refused); its owner pins it and deletes its line in the same commit.
-julia/classes.jl _KINDS
-julia/classes.jl _kind_instance_fields
-julia/classes.jl _memoryref_instance_fields
-julia/classes.jl _module_instance_fields
-julia/classes.jl _string_instance_fields
-julia/classes.jl _svec_instance_fields
-julia/classes.jl class_is_abstract
-julia/classes.jl class_superclass
-julia/classes.jl egal_by_identity
-julia/kernel.jl FieldReference
-julia/kernel.jl FieldReferenceKind,FieldReferenceKind_getter,FieldReferenceKind_setter,FieldReferenceKind_initializer
-julia/kernel.jl InstanceConstant
-julia/kernel.jl NoCounterpart
-julia/packages.jl IR
-julia/packages.jl JS
-julia/packages.jl Util
-julia/packages.jl WasmBuilder
-julia/runtime/rtutils.jl EXCEPTION_TAG_EXPORT
-julia/runtime/rtutils.jl nir_runtime_member
-julia/runtime/rtutils.jl throw_bounds_error
-julia/runtime/rtutils.jl throw_divide_error
-julia/runtime/rtutils.jl throw_undef_ref_error
-julia/subset.jl TRIM_ERROR_KINDS
-julia/subset.jl _check_export_names
-julia/subset.jl _entry_specialization
-julia/subset.jl _reached_ccallables
-julia/subset.jl program_export_name

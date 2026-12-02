@@ -307,11 +307,14 @@ end
 end
 
 @testset "code_generator.dart: guardCanMatchJSException" begin
-    # outside standalone mode a guard catches JS exceptions only when every value passes it, Julia's Any
+    # outside standalone mode no Julia guard catches a JS exception, Any among them: a Julia catch is entered by
+    # Julia's throw alone (julia/src/task.c:756 throw_internal), never by a foreign exception
     local t = translator_of(CodegenCases.f_add, (Int32,))
     @test !t.options.standalone
-    @test D.guard_can_match_js_exception(t, Any)
+    @test !D.guard_can_match_js_exception(t, Any)
     @test !D.guard_can_match_js_exception(t, Exception) && !D.guard_can_match_js_exception(t, TypeVar(:T))
+    local task_c = readlines(joinpath(homedir(), ".cache", "wasmtarget", "julia", "src", "task.c"))
+    @test occursin("static void JL_NORETURN throw_internal(", task_c[756])
     # standalone mode has no JS exceptions: no guard catches one
     local ts = D.Translator(WasmTarget.build_nir(W.check_subset(CodegenCases.f_add, (Int32,), "code_generator", Base.get_world_counter()), "test"),
         D.build_module_output_data(D.DefaultModuleStrategy(D.WasmCompilerOptions_default_options())), D.TranslatorOptions(; standalone = true))

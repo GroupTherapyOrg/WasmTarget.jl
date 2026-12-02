@@ -42,17 +42,19 @@ end
 """
 A dynamic selector: a call shape a dynamic call site has, its wasm signature, its targets by class id
 and its offset in the tables once placed. Julia's trim verifier leaves no dynamic call (ledger D32),
-so DynamicDispatchTable.build makes none in a Julia program. Equal by shape, as dart's is.
+so DynamicDispatchTable.build makes none in a Julia program. Equal by shape, as dart's is. Its targets
+are the members _lookupTarget answers, which takes the Kernel table's DynamicInvocation row, a
+NoCounterpart: a target is one too, so the map holds no value and no forwarder can be asked for.
 """
 @parity "dart2wasm/lib/dynamic_dispatch_table.dart:330 DynamicSelector" struct DynamicSelector
     shape::CallShape
     signature::WasmBuilder.IR.FunctionType
-    targets::Late{LinkedHashMap{Int,Core.MethodInstance}}
+    targets::Late{LinkedHashMap{Int,NoCounterpart}}
     offset::Late{Union{Int,Nothing}}
     # the struct's one constructor, tagged; dart's constructor at :337 is its outer function, and the
     # late targets and offset are assigned by build
     DynamicSelector(::Val{:_}, shape::CallShape, signature::WasmBuilder.IR.FunctionType) =
-        new(shape, signature, Late{LinkedHashMap{Int,Core.MethodInstance}}(late"dart2wasm/lib/dynamic_dispatch_table.dart:333 DynamicSelector.targets"),
+        new(shape, signature, Late{LinkedHashMap{Int,NoCounterpart}}(late"dart2wasm/lib/dynamic_dispatch_table.dart:333 DynamicSelector.targets"),
             Late{Union{Int,Nothing}}(late"dart2wasm/lib/dynamic_dispatch_table.dart:335 DynamicSelector.offset"))
 end
 

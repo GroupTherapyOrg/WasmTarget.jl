@@ -16,10 +16,15 @@ external members marked `wasm:intrinsic`); `code_gen` the code generator whose b
 end
 
 # dart's enhanced-enum constructor gives each intrinsic the dart:core member (library, class, name) it
-# stands for; a Julia intrinsic is a function of its own (Core.IntrinsicFunction), matched by identity,
-# so no library, class or name names one
-@parity "dart2wasm/lib/intrinsics.dart:73 MemberIntrinsic" MemberIntrinsic(library::String, cls::Union{String,Nothing}, name::String)::MemberIntrinsic =
-    reject!(Internal("dart2wasm/lib/intrinsics.dart:73 MemberIntrinsic: a Julia intrinsic is a function of its own, matched by identity; no dart:core member ($library, $cls, $name) names one"), "MemberIntrinsic")
+# stands for, the triple _populateLookup files the value under. Julia's @enum values carry no fields, so the
+# constructor answers the value that triple names, the one the lookup (below, the one source) files there; a
+# triple no intrinsic stands for is WasmTarget's own error, Internal. A Julia intrinsic is a function of its own
+# (Core.IntrinsicFunction), matched by identity, so the lookup files only the members the runtime ports
+@parity "dart2wasm/lib/intrinsics.dart:73 MemberIntrinsic" function MemberIntrinsic(library::String, cls::Union{String,Nothing}, name::String)::MemberIntrinsic
+    local v = get(get(get(MemberIntrinsic__lookup[], library, Dict{Union{String,Nothing},Dict{String,MemberIntrinsic}}()), cls, Dict{String,MemberIntrinsic}()), name, nothing)
+    v === nothing && reject!(Internal("dart2wasm/lib/intrinsics.dart:73 MemberIntrinsic: no member intrinsic stands for the dart member ($library, $cls, $name); a Julia intrinsic is a function of its own, matched by identity"), "MemberIntrinsic")
+    return v
+end
 
 """
 The member intrinsics by library, class and name, built on first read (dart's static, populated by
@@ -46,10 +51,15 @@ library, class and name.
     return get(get(get(MemberIntrinsic__lookup[], "dart:core", Dict{Union{String,Nothing},Dict{String,MemberIntrinsic}}()), "Error", Dict{String,MemberIntrinsic}()), "_throw", nothing)
 end
 
-# dart's enhanced-enum constructor gives each intrinsic the dart:_wasm member it stands for; Julia's own
+# dart's enhanced-enum constructor gives each intrinsic the dart:_wasm member it stands for, the triple
+# _populateLookup files the value under; as MemberIntrinsic's, the constructor answers the value the lookup
+# (below, the one source) files under the triple, and a triple no intrinsic stands for is Internal. Julia's own
 # operations are its builtins, which generateStaticIntrinsic matches by the callee
-@parity "dart2wasm/lib/intrinsics.dart:399 StaticIntrinsic" StaticIntrinsic(library::String, cls::Union{String,Nothing}, name::String)::StaticIntrinsic =
-    reject!(Internal("dart2wasm/lib/intrinsics.dart:399 StaticIntrinsic: Julia's operations are its builtins, matched by the callee; no dart:_wasm member ($library, $cls, $name) names one"), "StaticIntrinsic")
+@parity "dart2wasm/lib/intrinsics.dart:399 StaticIntrinsic" function StaticIntrinsic(library::String, cls::Union{String,Nothing}, name::String)::StaticIntrinsic
+    local v = get(get(get(StaticIntrinsic__lookup[], library, Dict{Union{String,Nothing},Dict{String,StaticIntrinsic}}()), cls, Dict{String,StaticIntrinsic}()), name, nothing)
+    v === nothing && reject!(Internal("dart2wasm/lib/intrinsics.dart:399 StaticIntrinsic: no static intrinsic stands for the dart member ($library, $cls, $name); Julia's operations are its builtins, matched by the callee"), "StaticIntrinsic")
+    return v
+end
 
 """
 The static intrinsics by library, class and name, built on first read. The Julia methods that are dart
@@ -6418,14 +6428,24 @@ pushes the operands (a Memory's data array at the reference's offset) and nothin
     return WasmBuilder.unpacked(wasm_type)
 end
 
-# the memory a dart:_wasm memory intrinsic names, which no Julia call is: Julia's memory is its
-# objects (WasmGC), not a linear memory a call names
-@parity "dart2wasm/lib/intrinsics.dart:3536 Intrinsifier._extractMemoryFromCall" _extract_memory_from_call(self::Intrinsifier, expr::NirValue, builder::WasmBuilder.InstructionsBuilder)::WasmBuilder.IR.Memory =
-    reject!(Internal("dart2wasm/lib/intrinsics.dart:3536 Intrinsifier._extractMemoryFromCall: a dart:_wasm memory access, which no Julia call is"), "Intrinsifier._extractMemoryFromCall")
+# the memory a dart:_wasm memory intrinsic names: dart reads it from the call's first argument, the StaticGet of
+# the top-level external getter its `wasm:memory-type` pragma declares, and finds that getter's memory.
+# Reshaped: `expr` is that getter, TRANSLATOR_NO_COUNTERPART's ExternalMemoryGetter row, a type of no value
+# (Julia's memory is its objects, WasmGC, and Julia declares no pragma on a binding), so no call is written; the
+# code is dart's
+@parity "dart2wasm/lib/intrinsics.dart:3536 Intrinsifier._extractMemoryFromCall" _extract_memory_from_call(self::Intrinsifier, expr::ExternalMemoryGetter, builder::WasmBuilder.InstructionsBuilder)::WasmBuilder.IR.Memory =
+    find_memory(translator(self), expr, builder.module_builder)
 
-# the memory, offset and alignment of a dart:_wasm memory intrinsic, which no Julia call is
-@parity "dart2wasm/lib/intrinsics.dart:3549 Intrinsifier._extractMemoryOperands" _extract_memory_operands(self::Intrinsifier, call::NirInvoke, builder::WasmBuilder.InstructionsBuilder)::NamedTuple{(:memory, :offset, :align),Tuple{WasmBuilder.IR.Memory,Int,Int}} =
-    reject!(Internal("dart2wasm/lib/intrinsics.dart:3549 Intrinsifier._extractMemoryOperands: a dart:_wasm memory access, which no Julia call is"), "Intrinsifier._extractMemoryOperands")
+# the memory, offset and alignment of a dart:_wasm memory intrinsic. Reshaped: `call` is the memory's external
+# getter, as _extractMemoryFromCall's `expr`, the ExternalMemoryGetter row's type of no value, so no call is
+# written; dart reads the align and offset from the call's named arguments, and a Julia call has none (the Kernel
+# table's NamedExpression row: keywords pass positionally), so both keep dart's initial 0
+@parity "dart2wasm/lib/intrinsics.dart:3549 Intrinsifier._extractMemoryOperands" function _extract_memory_operands(self::Intrinsifier, call::ExternalMemoryGetter, builder::WasmBuilder.InstructionsBuilder)::NamedTuple{(:memory, :offset, :align),Tuple{WasmBuilder.IR.Memory,Int,Int}}
+    local memory = _extract_memory_from_call(self, call, builder)
+    local align = 0
+    local offset = 0
+    return (memory = memory, offset = offset, align = align)
+end
 
 """
 An operand's value when it is an integer literal (dart's `int`, Julia's `Int64`, the NIR's literal),

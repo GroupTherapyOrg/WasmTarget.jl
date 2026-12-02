@@ -426,13 +426,27 @@ end
 # the comparison and hash functions of a generic closure's instantiations, made once per module and type count:
 # the count is an Instantiation's type arguments', NoCounterpart (the Kernel table's Instantiation row), as their
 # makers' is, so no call reaches these
-@parity "dart2wasm/lib/closures.dart:401 ClosureLayouter._getInstantiationTypeComparisonFunction" _get_instantiation_type_comparison_function(self::ClosureLayouter, module_::WasmBuilder.ModuleBuilder, num_types::NoCounterpart)::WasmBuilder.IR.BaseFunction =
-    get!(() -> _create_instantiation_type_comparison_function(self, module_, num_types),
-         get!(IdDict{WasmBuilder.ModuleBuilder,WasmBuilder.IR.BaseFunction}, self._instantiation_type_comparison_functions, num_types), module_)
+@parity "dart2wasm/lib/closures.dart:401 ClosureLayouter._getInstantiationTypeComparisonFunction" function _get_instantiation_type_comparison_function(self::ClosureLayouter, module_::WasmBuilder.ModuleBuilder, num_types::NoCounterpart)::WasmBuilder.IR.BaseFunction
+    # dart's putIfAbsent twice, written without a closure so the definition's one method is this one, taking the
+    # count of no value
+    local per_module = get!(IdDict{WasmBuilder.ModuleBuilder,WasmBuilder.IR.BaseFunction}, self._instantiation_type_comparison_functions, num_types)
+    local existing = get(per_module, module_, nothing)
+    existing === nothing || return existing
+    local made = _create_instantiation_type_comparison_function(self, module_, num_types)
+    per_module[module_] = made
+    return made
+end
 
-@parity "dart2wasm/lib/closures.dart:414 ClosureLayouter._getInstantiationTypeHashFunction" _get_instantiation_type_hash_function(self::ClosureLayouter, module_::WasmBuilder.ModuleBuilder, num_types::NoCounterpart)::WasmBuilder.IR.BaseFunction =
-    get!(() -> _create_instantiation_type_hash_function(self, module_, num_types),
-         get!(IdDict{WasmBuilder.ModuleBuilder,WasmBuilder.IR.BaseFunction}, self._instantiation_type_hash_functions, num_types), module_)
+@parity "dart2wasm/lib/closures.dart:414 ClosureLayouter._getInstantiationTypeHashFunction" function _get_instantiation_type_hash_function(self::ClosureLayouter, module_::WasmBuilder.ModuleBuilder, num_types::NoCounterpart)::WasmBuilder.IR.BaseFunction
+    # dart's putIfAbsent twice, written without a closure so the definition's one method is this one, taking the
+    # count of no value
+    local per_module = get!(IdDict{WasmBuilder.ModuleBuilder,WasmBuilder.IR.BaseFunction}, self._instantiation_type_hash_functions, num_types)
+    local existing = get(per_module, module_, nothing)
+    existing === nothing || return existing
+    local made = _create_instantiation_type_hash_function(self, module_, num_types)
+    per_module[module_] = made
+    return made
+end
 
 """
 Defines a struct named `name`: the supertype's fields and their names first, then `named_fields`

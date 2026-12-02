@@ -95,7 +95,7 @@ import ..WasmBuilder
 # ---- end of LLVM's imports ----
 end
 
-@quarantine unpinned "Julia has no per-file namespace; dart's wasm_builder package is a module" Core.Module module WasmBuilder
+@quarantine pin"pkg/wasm_builder/lib/wasm_builder.dart:5 export" "Julia has no per-file namespace; dart's wasm_builder package is a module" Core.Module module WasmBuilder
 # ---- WasmBuilder's imports, written by dev/skeleton.jl write ----
 import ..@dart_export, ..@late_str, ..@parity, ..@quarantine, ..AbstractInstructionsBuilder,
        ..AbstractModule, ..AbstractModuleBuilder, ..Internal, ..InvalidModule, ..Late,
@@ -109,7 +109,7 @@ import ..@dart_export, ..@late_str, ..@parity, ..@quarantine, ..AbstractInstruct
        ..strongly_connected_components
 import Base: @nospecializeinfer
 # ---- end of WasmBuilder's imports ----
-@quarantine unpinned "dart's builder and serializer import ir under the prefix ir; a prefix is a module in Julia" Core.Module module IR
+@quarantine pin"pkg/wasm_builder/lib/src/builder/builder.dart:5 ir" "dart's builder and serializer import ir under the prefix ir; a prefix is a module in Julia" Core.Module module IR
 # ---- IR's imports, written by dev/skeleton.jl write ----
 import ...@closed, ...@dart_export, ...@late_str, ...@parity, ...AbstractInstructionsBuilder,
        ...AbstractModule, ...Internal, ...InvalidModule, ...Late, ...LinkedHashMap,
@@ -152,54 +152,56 @@ import ..@closed, ..@exhaustive, ..@late_str, ..@parity, ..@quarantine, ..Abstra
        ..WasmI16, ..WasmI32, ..WasmI64, ..WasmI8, .._holds_back, .._jl_symbol, .._jt_show,
        .._runtime_written_holder, .._unowned_memory, ..applicable_cache, ..applies_tuple,
        ..apply_type_cache, ..apply_type_operands, ..atomic_access_plain, ..bigint_constant_field,
-       ..boxed_record_class, ..build_nir, ..check_emitted_type, ..class_implemented_types,
-       ..class_instance_fields, ..class_is_abstract, ..class_is_set_field, ..class_superclass,
-       ..class_supertypes, ..classes_without_field, ..closed_world_classes,
-       ..code_generator_no_counterpart_rejection, ..concrete_class_ids, ..concrete_classes,
-       ..constant_unmade, ..datatype_hash, ..declared_type_unheld, ..divti3, ..egal_by_identity,
-       ..emit_phi_incoming!, ..field_may_be_null, ..field_receiver_classes, ..field_selector_calls,
-       ..generic_memory_elsize, ..holds_reference, ..identity_hash_field_holder, ..image_slot!,
-       ..is_interface_class_type, ..jl_current_exception, ..jl_egal, ..jl_egal_host_references,
-       ..jl_egal_unionall, ..jl_error, ..jl_excstack_bt_data, ..jl_excstack_state,
-       ..jl_genericmemory_owner_arm, ..jl_get_atomic_order, ..jl_object_id_identity_arm,
-       ..jl_push_excstack, ..jl_restore_excstack, ..jl_rethrow, ..jl_rethrow_other,
-       ..jl_subtype_typeof, ..jl_type_error, ..jl_undefined_var_error, ..julia_text,
-       ..kind_field_table, ..kind_table_fields, ..late_assigned, ..libjulia_func, ..libjulia_ports,
+       ..boxed_record_class, ..build_nir, ..cfunction_pointer, ..check_emitted_type,
+       ..class_implemented_types, ..class_instance_fields, ..class_is_abstract,
+       ..class_is_set_field, ..class_superclass, ..class_supertypes, ..classes_without_field,
+       ..closed_world_classes, ..code_generator_no_counterpart_rejection, ..concrete_class_ids,
+       ..concrete_classes, ..constant_unmade, ..datatype_hash, ..declared_type_unheld, ..divti3,
+       ..egal_by_identity, ..emit_phi_incoming!, ..field_may_be_null, ..field_receiver_classes,
+       ..field_selector_calls, ..generic_memory_elsize, ..holds_reference,
+       ..identity_hash_field_holder, ..image_slot!, ..is_interface_class_type,
+       ..jl_current_exception, ..jl_egal, ..jl_egal_host_references, ..jl_egal_unionall,
+       ..jl_error, ..jl_excstack_bt_data, ..jl_excstack_state, ..jl_genericmemory_owner_arm,
+       ..jl_get_atomic_order, ..jl_object_id_identity_arm, ..jl_push_excstack,
+       ..jl_restore_excstack, ..jl_rethrow, ..jl_rethrow_other, ..jl_subtype_typeof,
+       ..jl_type_error, ..jl_undefined_var_error, ..julia_text, ..kind_field_table,
+       ..kind_table_fields, ..late_assigned, ..libjulia_func, ..libjulia_ports,
        ..lowered_primitive, ..managed_pointer, ..memory_constant_object, ..memory_owner,
        ..memoryref_union_classes, ..modti3, ..module_binding_object_table, ..module_binding_table,
-       ..new_struct_classes, ..nir_argument_type, ..nir_binding, ..nir_binding_initializer,
-       ..nir_binding_is_constant, ..nir_binding_value, ..nir_body_of, ..nir_callee,
-       ..nir_carries_data, ..nir_const_type, ..nir_foreign_import, ..nir_foreign_operands,
-       ..nir_intrinsified, ..nir_invoke_target, ..nir_libjulia_func, ..nir_method_nargs,
-       ..nir_operands, ..nir_parameter_types, ..nir_reads_exception_stack, ..nir_return_type,
-       ..nir_runtime_member, ..nir_runtime_port_key, ..nir_tuple_type, ..nir_used_statements,
-       ..nir_value_type, ..nir_vararg_call_tuple, ..nir_vararg_packing, ..no_counterpart_rejection,
-       ..object_pointer_base, ..open_tuple_holds, ..open_type_value_kinds, ..primitive_register,
-       ..record_arities, ..record_member_tests, ..record_typeof, ..record_typeof_message,
-       ..record_typeof_unmade, ..reg_operands, ..register_constant_class, ..reject!,
-       ..run_time_type_gap, ..run_time_type_test!, ..run_time_type_value!, ..sd_get,
-       ..setfield_order, ..setfield_raise, ..throw_atomic_error, ..throw_bounds_error,
-       ..throw_divide_error, ..throw_field_error, ..throw_invalid_memory_size,
-       ..throw_method_error, ..throw_out_of_memory, ..throw_undef_ref_error, ..told_by_class,
-       ..top_held_classes, ..translator_no_counterpart_rejection, ..tuple_record_arity,
-       ..tuple_record_class, ..tuple_type_rows, ..type_expand_integer, ..type_operand_values,
-       ..type_promote_integer, ..type_value_entries, ..type_value_unmade, ..typename_cache_pruned,
-       ..types_equal_cache, ..types_equal_identity_premise, ..udivti3, ..uf_add!, ..uf_find!,
-       ..uf_union!, ..umodti3, ..unionall_class
+       ..module_global_pairs, ..new_struct_classes, ..nir_argument_type, ..nir_binding,
+       ..nir_binding_initializer, ..nir_binding_is_constant, ..nir_binding_value, ..nir_body_of,
+       ..nir_callee, ..nir_carries_data, ..nir_const_type, ..nir_foreign_import,
+       ..nir_foreign_operands, ..nir_intrinsified, ..nir_invoke_target, ..nir_libjulia_func,
+       ..nir_method_nargs, ..nir_operands, ..nir_parameter_types, ..nir_reads_exception_stack,
+       ..nir_return_type, ..nir_runtime_member, ..nir_runtime_port_key, ..nir_tuple_type,
+       ..nir_used_statements, ..nir_value_type, ..nir_vararg_call_tuple, ..nir_vararg_packing,
+       ..no_counterpart_rejection, ..object_pointer_base, ..open_tuple_holds,
+       ..open_type_value_kinds, ..primitive_register, ..record_arities, ..record_member_tests,
+       ..record_typeof, ..record_typeof_message, ..record_typeof_unmade, ..reg_operands,
+       ..register_constant_class, ..reject!, ..run_time_type_gap, ..run_time_type_test!,
+       ..run_time_type_value!, ..sd_get, ..setfield_order, ..setfield_raise, ..throw_atomic_error,
+       ..throw_bounds_error, ..throw_divide_error, ..throw_field_error,
+       ..throw_invalid_memory_size, ..throw_method_error, ..throw_out_of_memory,
+       ..throw_undef_ref_error, ..told_by_class, ..top_held_classes,
+       ..translator_no_counterpart_rejection, ..tuple_record_arity, ..tuple_record_class,
+       ..tuple_type_rows, ..type_expand_integer, ..type_operand_values, ..type_promote_integer,
+       ..type_value_entries, ..type_value_unmade, ..typename_cache_pruned, ..types_equal_cache,
+       ..types_equal_identity_premise, ..udivti3, ..uf_add!, ..uf_find!, ..uf_union!, ..umodti3,
+       ..unionall_class
 import Base: @nospecializeinfer
 import Core: MethodInstance
 import ..LLVM
 import ..Runtime
 import ..WasmBuilder
 # ---- end of Dart2Wasm's imports ----
-@quarantine unpinned "dart2wasm imports util.dart under the prefix util; a prefix is a module in Julia" Core.Module module Util
+@quarantine pin"pkg/dart2wasm/lib/translator.dart:44 util" "dart2wasm imports util.dart under the prefix util; a prefix is a module in Julia" Core.Module module Util
 # ---- Util's imports, written by dev/skeleton.jl write ----
 import ...@parity, ...ClassField, ...Internal, ...NirConst, ...NirWorld, ...NoCounterpart,
        ...nir_body_of, ...no_counterpart_rejection, ...program_export_name, ...reject!
 import ..Dart2Wasm
 # ---- end of Util's imports ----
 end
-@quarantine unpinned "dart2wasm's compile imports js/runtime_generator.dart under the prefix js; a prefix is a module in Julia" Core.Module module JS
+@quarantine pin"pkg/dart2wasm/lib/compile.dart:45 js" "dart2wasm's compile imports js/runtime_generator.dart under the prefix js; a prefix is a module in Julia" Core.Module module JS
 # ---- JS's imports, written by dev/skeleton.jl write ----
 import ...@parity, ...Internal, ...JS_STRING_BUILTINS_MODULE, ...nir_js_sites, ...reject!
 import ..Dart2Wasm

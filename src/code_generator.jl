@@ -115,7 +115,7 @@ storing), and dart's own `reference`, `call_shape`. No value of it exists: Julia
 rejects every call it cannot resolve statically, so no call is dynamic (CODE_GENERATOR_NO_COUNTERPART's
 DynamicForwarderCodeGenerator row): its `reference`, the dynamic call's target, is a field of type `Union{}`,
 and its one inner constructor takes it as a NoCounterpart; dart's constructor (:3808), its outer function,
-keeps getDynamicForwarder's types and rejects with the row.
+takes it as a NoCounterpart too, getDynamicForwarder's target, and rejects with the row.
 """
 @parity "dart2wasm/lib/code_generator.dart:3804 DynamicForwarderCodeGenerator" mutable struct DynamicForwarderCodeGenerator <: AstCodeGenerator
     const translator::Translator
@@ -975,7 +975,12 @@ end
             NirGCPreserveEnd => reject!(Internal("dart2wasm/lib/code_generator.dart:665 AstCodeGenerator.translateExpression: Julia's gc_preserve_end, a statement with no wasm effect (translateStatement), as a value"), "$(julia_text(self.enclosing_member))")
             NirTheException => reject!(Internal("dart2wasm/lib/code_generator.dart:665 AstCodeGenerator.translateExpression: Julia's Expr(:the_exception), a statement visit_block translates, as a value"), "$(julia_text(self.enclosing_member))")
             NirThrowUndefIfNot => reject!(Unquarantined("src/julia: Julia's Expr(:throw_undef_if_not)"), "$(julia_text(self.enclosing_member))")
-            NirCFunction => reject!(Unquarantined("src/julia: Julia's Expr(:cfunction), a quarantined host import (dev/MARCH.md 1.F)"), "$(julia_text(self.enclosing_member))")
+            # Julia's @cfunction, the address of a C-signature adapter of its target: its slot in the compile's
+            # funcref table, LLVM's wasm function address (src/julia/classes.jl cfunction_pointer), a pointer of no base
+            (c::NirCFunction) => let at = "$(julia_text(self.enclosing_member))", slot = cfunction_pointer(self.translator, c, self.translator.component.world, at)
+                generate_static_intrinsic(self.intrinsifier[], Val(:new_pointer), Ptr{Cvoid},
+                    () -> WasmBuilder.ref_null(self.b[], WasmBuilder.IR.HeapType_none), () -> WasmBuilder.i64_const(self.b[], slot), at)
+            end
             (m::NirInvokeModify) => visit_instance_set(self, m, expected_type)
             NirPhi => reject!(Internal("dart2wasm/lib/code_generator.dart:665 AstCodeGenerator.translateExpression: Julia's PhiNode as a value, which visit_block reads from its incoming register"), "$(julia_text(self.enclosing_member))")
             NirPhiC => reject!(Internal("dart2wasm/lib/code_generator.dart:665 AstCodeGenerator.translateExpression: Julia's PhiCNode, a statement visit_block translates, as a value"), "$(julia_text(self.enclosing_member))")
@@ -1055,7 +1060,7 @@ statement an `EmptyStatement`. A try region's entry and exit are the stackifier'
 (visit_block); the entry records the depth of Julia's exception stack and its pop_exception
 restores it, as Julia's codegen does. The other Julia-only forms (the flat IR's
 jumps and merges, exception-edge values, GC preservation, loop hints) reject, located, until the
-stackifier (dev/MARCH.md 1.D), and a foreign call or C function pointer until the host imports (1.F).
+stackifier (dev/MARCH.md 1.D); a C function pointer is its adapter's table slot (cfunction_pointer), a used one a local.
 dart's source-map offset is set from the node; the NIR's line table takes that place with the source
 map.
 """
@@ -1070,7 +1075,7 @@ map.
         (s::NirReturn) => visit_return_statement(self, s)
         (s::NirNothing) => visit_empty_statement(self, s)
         (s::NirForeignCall) => variable === nothing ? visit_expression_statement(self, s) : translate_variable_declaration(self, variable)
-        (s::NirCFunction) => reject!(Unquarantined("src/functions.jl getFunction: a C function pointer's host import, dart's wasm:import arm (dev/MARCH.md 1.F)"), at)
+        (s::NirCFunction) => variable === nothing ? visit_expression_statement(self, s) : translate_variable_declaration(self, variable)
         (s::NirBoundscheck) => variable === nothing ? visit_expression_statement(self, s) : translate_variable_declaration(self, variable)
         # Julia's GC preservation region: its codegen roots the values for its own collector
         # (julia/src/codegen.cpp's emit_expr, gc_preserve_begin and gc_preserve_end, the token its late
@@ -1214,10 +1219,10 @@ end
     local label_at(d::Int) = (d < length(labels) || reject!(Internal("src/code_generator.jl visit_block: depth $d past the open labels"), at); labels[end - d])
     local dart_tag() = get_dart_exception_tag(self.translator, b.module_builder)
     # the tag a catch catches: dart's visitTryCatch and visitTryFinally also catch the JS tag where a
-    # catch's guard can match a JS exception, boxing it (boxJsException); a Julia catch's guard is Any,
-    # so outside standalone mode a catch of the exception tag alone would let a JS exception pass
+    # catch's guard can match a JS exception, boxing it (boxJsException); no Julia guard does
+    # (guardCanMatchJSException: a Julia catch is entered by Julia's throw alone), so the exception tag alone
     local catch_tag() = (guard_can_match_js_exception(self.translator, Any) &&
-        reject!(Unported("sdk/lib/_internal/wasm/js_common/js_helper.dart:803 boxJsException"), "$at: a catch outside standalone mode, which catches a JS exception too");
+        reject!(Internal("$at: a Julia catch whose guard matches a JS exception, which Julia's throw alone enters (julia/src/task.c:756 throw_internal)"), at);
         dart_tag())
     local block_outputs(mi::MachineInstr) = imm(mi, 1) == BLOCK_TYPE_RESULTS ? outputs(self) :
         # the values a catch of the tag delivers (Catch.caughtValues)
@@ -2049,6 +2054,8 @@ end
     # a type as a value Julia types Type{X} (Core.Typeof); its class is X's kind, typeof(X), whose
     # layout holds the field, as Julia's codegen reads the value's own type (jl_typeof)
     Base.isType(cls) && !Base.has_free_typevars(cls.parameters[1]) && (cls = typeof(cls.parameters[1]))
+    # a Module's field is its global binding (jl_f_getglobal), a read of a pair a literal names being the NIR's binding read
+    cls === Module && return visit_instance_get(self, node, Module)
     local name = node.args[3]
     # a tuple of a type only run time knows (a varargs pack's Tuple{Int64, Vararg{Int64}}) read by a Symbol only
     # run time knows: a tuple's field names are its positions (jl_field_names of a tuple type), so the name is none
@@ -2241,15 +2248,73 @@ end
 # get_checked_fieldindex's, the switch below that jl_f_setfield shares. Each arm is the field's own read
 # (_directGet, which raises UndefRefError for a field that may be undefined), boxed into the union of
 # the fields' types where it is a number (Julia's boxed result of jl_f_getfield). A Module's getfield
-# is no field read but jl_f_getglobal of a binding (builtins.c:1041), and a memory order (the
-# 4-operand form's Symbol) is jl_f_getfield's atomic check: each rejects at the statement, located
+# is no field read but jl_f_getglobal of a binding (builtins.c:1041, its Module method), and a memory order (the
+# 4-operand form's Symbol) is jl_f_getfield's atomic check, which rejects at the statement, located
+"""
+    visit_instance_get(self, node, Module) -> ValueType
+
+Julia's getfield of a Module whose module or name only run time knows: jl_f_getglobal (julia/src/builtins.c:1331), the
+value of the binding the pair names at the task's world (jl_eval_global_var, julia/src/interpreter.c:165), or
+UndefVarError of the name in the module where the binding holds none (jl_undefined_var_error, julia/src/rtutils.c:142).
+The closed world has one world, so each pair the operands can hold (src/julia/classes.jl module_global_pairs, the one
+source, which the closed world meets) is a case: the module and the name compared by identity with the pair's
+constants, as Julia's runtime finds a binding by its module and interned name (julia/src/module.c:1524
+jl_get_module_binding), then the binding's value, its constant, or the error. A pair outside them ends at the fatal
+arm, located; operands whose values only run time knows reject at the statement, located (module_global_pairs). dart
+has no counterpart: a dart program reads no top-level binding by a name it computes.
+"""
+@parity "dart2wasm/lib/code_generator.dart:2258 AstCodeGenerator.visitInstanceGet" function visit_instance_get(self::AstCodeGenerator, node::NirCall, ::Type{Module})::WasmBuilder.IR.ValueType
+    local where_ = "$(julia_text(self.enclosing_member))"
+    local at = "src/code_generator.jl visitInstanceGet of a Module"
+    local t = self.translator
+    length(node.args) == 3 ||
+        reject!(Unquarantined("$at: a global read with a memory order, jl_f_getglobal's atomic check (julia/src/builtins.c:1331)"), where_)
+    local pairs = module_global_pairs(self.body, node, t.component.world, "$where_: $at")
+    pairs isa String && reject!(Unquarantined(pairs), where_)
+    local b = self.b[]
+    local mt, st = translate_type(t, Module), translate_type(t, Symbol)
+    local lm, ls = add_local(self, mt), add_local(self, st)
+    translate_expression(self, node.args[2], mt); WasmBuilder.local_set(b, lm)
+    translate_expression(self, node.args[3], st); WasmBuilder.local_set(b, ls)
+    local result = t.top_type[]
+    local raiser = nir_runtime_member(t.component, jl_undefined_var_error, where_)
+    local raiser_inputs = signature_for_direct_call(t, raiser).inputs
+    local done = WasmBuilder.block(b, WasmBuilder.IR.ValueType[], WasmBuilder.IR.ValueType[result])
+    for bd in pairs
+        local miss = WasmBuilder.block(b)
+        WasmBuilder.local_get(b, lm)
+        translate_expression(self, NirConst(Core.Const(bd.ref.mod)), mt)
+        WasmBuilder.ref_eq(b)
+        WasmBuilder.i32_eqz(b)
+        WasmBuilder.br_if(b, miss)
+        WasmBuilder.local_get(b, ls)
+        translate_expression(self, NirConst(Core.Const(bd.ref.name)), st)
+        WasmBuilder.ref_eq(b)
+        WasmBuilder.i32_eqz(b)
+        WasmBuilder.br_if(b, miss)
+        if bd.defined
+            instantiate_constant(self, nir_binding_value(bd, "$where_: $at"), result)
+            WasmBuilder.br(b, done)
+        else
+            translate_expression(self, NirConst(Core.Const(bd.ref.name)), raiser_inputs[1])
+            translate_expression(self, NirConst(Core.Const(bd.ref.mod)), raiser_inputs[2])
+            call(self, raiser)
+            WasmBuilder.unreachable(b)
+        end
+        WasmBuilder.var"end"(b)
+    end
+    generate_static_intrinsic(self.intrinsifier[], Val(:fatal),
+        Unquarantined("$at: a (module, name) pair outside the pairs the operands can hold (src/julia/classes.jl module_global_pairs)"), where_)
+    WasmBuilder.unreachable(b)
+    WasmBuilder.var"end"(b)
+    return result
+end
+
 @parity "dart2wasm/lib/code_generator.dart:2258 AstCodeGenerator.visitInstanceGet" function visit_instance_get(self::AstCodeGenerator, node::NirCall, @nospecialize(cls::Type))::WasmBuilder.IR.ValueType
     local where_ = "$(julia_text(self.enclosing_member))"
     local t = self.translator
     local receiver = node.args[2]
     local K = dart_type_of(self, node.args[3])
-    cls === Module &&
-        reject!(Unquarantined("src/code_generator.jl visitInstanceGet: a field of Module named at run time, which Julia reads as the module's global binding (julia/src/builtins.c:1041 jl_f_getglobal), not lowered"), where_)
     # a tuple's field names are its positions (jl_field_names of a tuple type), so a Symbol is none of
     # them and raises FieldError at every run; a tuple's Int read is the intrinsifier's (record classes)
     local tuple = cls isa DataType && cls <: Tuple
@@ -3426,10 +3491,10 @@ end
 @parity "dart2wasm/lib/code_generator.dart:3758 TearOffCodeGenerator.generateInternal" generate_internal(self::TearOffCodeGenerator)::Union{} =
     code_generator_no_counterpart_rejection(("dart2wasm/lib/code_generator.dart", "TearOffCodeGenerator"), "dart2wasm/lib/code_generator.dart:3758 TearOffCodeGenerator.generateInternal", "generate_internal")
 
-# Julia's answer (D3): the trim verifier admits no dynamic call, so no forwarder is asked for. Its target and
-# shape keep getDynamicForwarder's types: that caller is reached from a dynamic selector's use, whose root is
-# dart's CallShape (functions.dart:949); the struct it would make has no value
-@parity "dart2wasm/lib/code_generator.dart:3808 DynamicForwarderCodeGenerator" DynamicForwarderCodeGenerator(translator::Translator, function_type::WasmBuilder.IR.FunctionType, reference::Core.MethodInstance, call_shape::CallShape)::Union{} =
+# Julia's answer (D3): the trim verifier admits no dynamic call, so no forwarder is asked for. Its target is
+# getDynamicForwarder's, a dynamic selector's (DynamicSelector.targets), the member _lookupTarget answers for the
+# Kernel table's DynamicInvocation row, a NoCounterpart, so no call can be written; the struct it would make has no value
+@parity "dart2wasm/lib/code_generator.dart:3808 DynamicForwarderCodeGenerator" DynamicForwarderCodeGenerator(translator::Translator, function_type::WasmBuilder.IR.FunctionType, reference::NoCounterpart, call_shape::CallShape)::Union{} =
     code_generator_no_counterpart_rejection(("dart2wasm/lib/code_generator.dart", "DynamicForwarderCodeGenerator"), "dart2wasm/lib/code_generator.dart:3808 DynamicForwarderCodeGenerator", "DynamicForwarderCodeGenerator")
 
 @parity "dart2wasm/lib/code_generator.dart:3816 DynamicForwarderCodeGenerator.generateInternal" generate_internal(self::DynamicForwarderCodeGenerator)::Union{} =
@@ -4251,15 +4316,19 @@ end
 """
 Whether a `catch` guard has the right type to catch JS exceptions. Standalone mode runs in no
 JavaScript context and has no JS exceptions, so none (dart's own arm, the mode WasmTarget.compile
-takes). Otherwise dart asks whether JSValue is a subtype of the guard. No Julia type stands for a
-JS value, so the one guard every JS value passes is Julia's top type, `Any`, the guard of every
-Julia catch, which catches whatever is thrown; a type parameter's guard holds no JS value, as
-dart's subtype test answers for one.
+takes). Otherwise dart asks whether JSValue is a subtype of the guard, since a dart catch of Object
+catches what JS throws (boxJsException). Julia's answer is none: a Julia catch is entered only by
+the runtime's throw, which unwinds to the task's innermost handler (julia/src/task.c:756
+throw_internal, its jl_longjmp to the handler's context), the one way into a catch; a foreign
+exception (C++'s, the host's) never takes it and passes every Julia frame uncaught. So no Julia
+guard, `Any` among them, matches a JS exception, and a catch catches the program's exception tag
+alone.
 """
 @parity "dart2wasm/lib/code_generator.dart:6239 guardCanMatchJSException" function guard_can_match_js_exception(translator::Translator, guard::Union{Type,TypeVar})::Bool
     if translator.options.standalone
         # Standalone mode doesn't run in a JavaScript context and doesn't have JS exceptions.
         return false
     end
-    return guard === Any
+    # Julia's catch is entered by its own throw alone (julia/src/task.c:756 throw_internal)
+    return false
 end

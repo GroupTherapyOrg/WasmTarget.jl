@@ -22,7 +22,7 @@ a field's implicit getter or setter).
     _called_dynamic_selectors::Set{CallShape}
     _allocated_classes::Set{Int}
     _pending_allocation::Dict{Int,Vector{Reference}}
-    _pending_allocation_dynamic::Dict{Int,Vector{Tuple{CallShape,Core.MethodInstance}}}
+    _pending_allocation_dynamic::Dict{Int,Vector{Tuple{CallShape,NoCounterpart}}}
     # the struct's one constructor, tagged, with dart's field initializers; dart's constructor at :44
     # is its outer function
     FunctionCollector(::Val{:_}, translator::KernelNodes) =
@@ -30,7 +30,7 @@ a field's implicit getter or setter).
             LinkedHashMap{Core.MethodInstance,LinkedHashMap{CallShape,WasmBuilder.IR.BaseFunction}}(),
             LinkedHashMap{CallShape,WasmBuilder.IR.BaseFunction}(), LinkedHashMap{Lambda,WasmBuilder.IR.BaseFunction}(),
             Set{Int}(), Set{Int}(), Set{CallShape}(), Set{Int}(), Dict{Int,Vector{Reference}}(),
-            Dict{Int,Vector{Tuple{CallShape,Core.MethodInstance}}}())
+            Dict{Int,Vector{Tuple{CallShape,NoCounterpart}}}())
 end
 
 """
@@ -265,8 +265,12 @@ end
     return forwarders === nothing ? nothing : get(forwarders, shape, nothing)
 end
 
-"""The function forwarding a dynamic call of `shape` to `target`, made on first request and queued."""
-@parity "dart2wasm/lib/functions.dart:202 FunctionCollector.getDynamicForwarder" function get_dynamic_forwarder(self::FunctionCollector, target::Core.MethodInstance, @nospecialize(shape::CallShape))::WasmBuilder.IR.BaseFunction
+"""
+The function forwarding a dynamic call of `shape` to `target`, made on first request and queued.
+`target` is a dynamic selector's (DynamicSelector.targets), the member _lookupTarget answers for the
+Kernel table's DynamicInvocation row, a NoCounterpart (D32): no call is written; the code is dart's.
+"""
+@parity "dart2wasm/lib/functions.dart:202 FunctionCollector.getDynamicForwarder" function get_dynamic_forwarder(self::FunctionCollector, target::NoCounterpart, @nospecialize(shape::CallShape))::WasmBuilder.IR.BaseFunction
     local forwarders = get!(() -> LinkedHashMap{CallShape,WasmBuilder.IR.BaseFunction}(), self._dynamic_forwarder_functions, target)
     local existing = get(forwarders, shape, nothing)
     existing === nothing || return existing
@@ -459,11 +463,13 @@ end
     return nothing
 end
 
-@parity "dart2wasm/lib/functions.dart:431 FunctionCollector.recordClassDynamicTargetUse" function record_class_dynamic_target_use(self::FunctionCollector, class_id::Int64, shape::CallShape, target::Core.MethodInstance)::Nothing
+# `target` is a dynamic selector's, the member _lookupTarget answers for the Kernel table's DynamicInvocation row, a
+# NoCounterpart (D32): no call is written; the code is dart's
+@parity "dart2wasm/lib/functions.dart:431 FunctionCollector.recordClassDynamicTargetUse" function record_class_dynamic_target_use(self::FunctionCollector, class_id::Int64, shape::CallShape, target::NoCounterpart)::Nothing
     if class_id in self._allocated_classes
         get_dynamic_forwarder(self, target, shape)
     else
-        push!(get!(() -> Tuple{CallShape,Core.MethodInstance}[], self._pending_allocation_dynamic, class_id), (shape, target))
+        push!(get!(() -> Tuple{CallShape,NoCounterpart}[], self._pending_allocation_dynamic, class_id), (shape, target))
     end
     return nothing
 end
@@ -475,7 +481,7 @@ end
     for target in get(self._pending_allocation, class_id, Reference[])
         get_function(self, target)
     end
-    for (shape, target) in get(self._pending_allocation_dynamic, class_id, Tuple{CallShape,Core.MethodInstance}[])
+    for (shape, target) in get(self._pending_allocation_dynamic, class_id, Tuple{CallShape,NoCounterpart}[])
         get_dynamic_forwarder(self, target, shape)
     end
     return nothing

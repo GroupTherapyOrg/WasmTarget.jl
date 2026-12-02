@@ -15,7 +15,7 @@ The Julia type of a Kernel type Julia has no counterpart for (KERNEL_TYPES): a s
 type `Union{}`, the type of no value, so no value of it exists and a method taking one can never be
 called. Julia refuses `Union{}` itself as a parameter's type, so this type stands where it would.
 """
-@quarantine unpinned "Julia refuses Union{} as a parameter's type; an uninhabited struct is the type of no value there" Core.Union struct NoCounterpart
+@quarantine pin"julia/src/datatype.c:629 jl_compute_field_offsets" "Julia refuses Union{} as a parameter's type; an uninhabited struct is the type of no value there" Core.Union struct NoCounterpart
     _never::Union{}
     NoCounterpart(args...) = reject!(Internal("src/julia/kernel.jl: NoCounterpart has no value: the Kernel type it stands for has no Julia counterpart"), "NoCounterpart")
 end
@@ -27,7 +27,7 @@ Which reference of a field a `FieldReference` names, kernel/lib/ast.dart's Field
 getter (`getterReference`), its implicit setter (`setterReference`), or a static field's initializer
 (`staticFieldInitializer`).
 """
-@quarantine unpinned "Kernel names a field's getter, setter and initializer as three References of the field; an @enum closes the set of kinds (precedent(dart: enum, as Kernel's Field holds its getterReference, setterReference and fieldReference))" Base.var"@enum" @enum FieldReferenceKind FieldReferenceKind_getter FieldReferenceKind_setter FieldReferenceKind_initializer
+@quarantine pin"pkg/dart2wasm/lib/reference_extensions.dart:27 GetterSetterReference.isGetter" "Kernel names a field's getter, setter and initializer as three References of the field; an @enum closes the set of kinds (precedent(dart: enum, as Kernel's Field holds its getterReference, setterReference and fieldReference))" Base.var"@enum" @enum FieldReferenceKind FieldReferenceKind_getter FieldReferenceKind_setter FieldReferenceKind_initializer
 
 """
     FieldReference(field, kind)
@@ -43,7 +43,7 @@ precedent(dart: kernel/lib/ast.dart's Field.getterReference, setterReference and
 staticFieldInitializer, each a Reference of its own). Julia's differs: a field has no Reference of
 its own, so this names one by the field and its kind, compared by value.
 """
-@quarantine unpinned "Kernel gives a field's getter, setter and initializer a Reference each; Julia's field has none, so the field and the kind name it" Core.GlobalRef struct FieldReference
+@quarantine pin"pkg/kernel/lib/src/ast/members.dart:259 Field.getterReference" "Kernel gives a field's getter, setter and initializer a Reference each; Julia's field has none, so the field and the kind name it" Core.GlobalRef struct FieldReference
     field::Union{ClassField,GlobalRef}
     kind::FieldReferenceKind
     # an instance field has no initializer reference (Kernel's staticFieldInitializer is a static
@@ -388,4 +388,4 @@ end
 # file, so the table is the one place it is named.
 
 """Kernel's `InstanceConstant`: a `NirConst` of an object that is no other kind's value (KERNEL_TYPES' row)."""
-@quarantine unpinned "Kernel's InstanceConstant is the NIR's literal of an object; the Kernel table's row, by its Kernel name" WasmTarget.NirConst const InstanceConstant = NirConst
+@quarantine pin"pkg/kernel/lib/src/ast/constants.dart:675 InstanceConstant" "Kernel's InstanceConstant is the NIR's literal of an object; the Kernel table's row, by its Kernel name" WasmTarget.NirConst const InstanceConstant = NirConst

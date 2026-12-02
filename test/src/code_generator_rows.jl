@@ -62,12 +62,12 @@ end
     # a DataType's fields its type value's layout does not hold are read from their tables by class id
     # (src/julia/classes.jl kind_field_table): `hash` and `flags` answer as native (test/src/kind_field_table.jl reads the rest)
     for (f, xs) in ((R.by_name, Int64[3, 1, 0, -6]), (R.by_index, Int64[1, 2, 3, 4, 0, -1]), (R.undef_read, Int64[3, -3]), (R.no_fields, Int64[1]), (R.tuple_name, Int64[3]),
-                    (R.of_dt, Int64[3, 1]))
+                    (R.of_dt, Int64[3, 1]), (R.of_module, Int64[3, 1, -1]))
         queue_native!("$(nameof(f)) ", W.compile(f, (Int,); optimize = false), f, [(x,) for x in xs])
     end
-    # a Module's getfield is jl_f_getglobal, a binding: located
-    local m = rejection(() -> W.compile(R.of_module, (Int,)))
-    @test m !== nothing && m.rejection isa W.Unquarantined && occursin("a field of Module named at run time, which Julia reads as the module's global binding", m.rejection.row)
+    # a Module's getfield is jl_f_getglobal, the binding of each pair its operands can hold (module_global_pairs),
+    # run above as native; Base.pi is no nothing, Base.nothing and Core.nothing are
+    @test R.of_module(3) == 2 && R.of_module(1) == 1 && R.of_module(-1) == 1
 end
 module ThrowCases
 struct E; v::Int64; end

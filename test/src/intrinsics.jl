@@ -87,6 +87,15 @@ end
     @test DI.MemberIntrinsic_from_procedure(other_mi) === nothing
     local e = intr_rejection(() -> DI.MemberIntrinsic("dart:core", "Object", "=="))
     @test e.rejection isa WI.Internal
+    # the enhanced enums' constructors answer the value their lookup files under the dart member's triple
+    @test DI.MemberIntrinsic("dart:core", "Error", "_throw") === DI.MemberIntrinsic_errorThrow
+    @test DI.StaticIntrinsic("dart:_internal", "ClassID", "getID") === DI.StaticIntrinsic_getID
+    @test DI.StaticIntrinsic("dart:_internal", nothing, "unsafeCast") === DI.StaticIntrinsic_unsafeCast
+    @test intr_rejection(() -> DI.StaticIntrinsic("dart:_wasm", "WasmI32", "fromInt")).rejection isa WI.Internal
+    # a memory intrinsic's memory is its external getter's, the ExternalMemoryGetter row's type of no value
+    for f in (DI._extract_memory_from_call, DI._extract_memory_operands)
+        @test only(methods(f)).sig.parameters[3] === WI.ExternalMemoryGetter
+    end
     local g = intr_codegen_of(IntrinsicCases.eq64, (Int64,), [IRI.NumType_i64], [IRI.NumType_i64])
     local ii = g.intrinsifier[]
     # a lane index: a literal within the lanes; another, a located rejection

@@ -110,8 +110,11 @@ end
     local mi = body.ci.def
     local field = W.ClassField(Base.RefValue{Any}, 1, "x", Any, true)
     local lambda = D.Lambda__(body, :code_generator_sub, mi, D.Closures(t, mi; find_captures = false), 0)
-    # a dynamic forwarder keeps getDynamicForwarder's types, a dynamic selector's target, and rejects with its row
-    local e = rejection(() -> D.DynamicForwarderCodeGenerator(t, ft, mi, D.GetterCallShape(:x)))
+    # a dynamic forwarder takes getDynamicForwarder's target, a dynamic selector's, a NoCounterpart: a
+    # MethodInstance cannot be passed, and the row's rejection names the trim verifier
+    @test !hasmethod(D.DynamicForwarderCodeGenerator, Tuple{D.Translator, typeof(ft), typeof(mi), D.GetterCallShape})
+    @test hasmethod(D.DynamicForwarderCodeGenerator, Tuple{D.Translator, typeof(ft), D.NoCounterpart, D.GetterCallShape})
+    local e = rejection(() -> W.code_generator_no_counterpart_rejection(("dart2wasm/lib/code_generator.dart", "DynamicForwarderCodeGenerator"), "code_generator.dart:3808 DynamicForwarderCodeGenerator", "DynamicForwarderCodeGenerator"))
     @test e !== nothing && e.rejection isa W.Internal && occursin("trim verifier", e.rejection.site) &&
           occursin("DynamicForwarderCodeGenerator row", e.rejection.site)
     # Closures makes no Lambda: a lambda's code generator takes it as a NoCounterpart, so a Lambda cannot be passed

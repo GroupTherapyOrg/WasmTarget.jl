@@ -111,19 +111,21 @@ end
     @test isempty(W.make_dynamic_dispatcher_signature(t, W.MethodCallShape(:setindex!, 0, 2, Symbol[])).outputs)
     @test W.make_dynamic_dispatcher_signature(t, W.GetterCallShape(:y)) === g     # one type per signature
 
-    # a dynamic selector's targets wait for their classes; an allocated class makes the forwarder,
-    # whose code generator (code_generator.dart's, unported) is reached and rejects, located
+    # a dynamic selector's targets are the members _lookupTarget answers for the Kernel table's DynamicInvocation
+    # row, a NoCounterpart: the map holds no value, so a selector's use records nothing and an allocated class
+    # asks for no forwarder; a MethodInstance cannot be a target, and the forwarder's path takes none
     local dshape = W.GetterCallShape(:f)                   # a shape no call has used yet
     local ds = W.DynamicSelector(Val(:_), dshape, W.make_dynamic_forwarder_signature(t, dshape))
-    ds.targets[] = W.LinkedHashMap{Int,Core.MethodInstance}()
-    ds.targets[][7] = mi
+    ds.targets[] = W.LinkedHashMap{Int,WT.NoCounterpart}()
     W.record_dynamic_selector_use(fc, ds)
-    @test fc._pending_allocation_dynamic[7] == [(dshape, mi)] && W.get_existing_dynamic_forwarder(fc, mi, dshape) === nothing
-    W.record_dynamic_selector_use(fc, ds)                   # the shape already called: nothing again
-    @test length(fc._pending_allocation_dynamic[7]) == 1
-    local e = try; W.record_class_allocation(fc, 7); nothing; catch x; x; end
-    # a dynamic forwarder is unreachable by Julia's answer: the trim verifier admits no dynamic call
-    @test e isa WT.RejectionError && e.rejection isa WT.Internal && occursin("DynamicForwarderCodeGenerator", e.rejection.site)
+    @test dshape in fc._called_dynamic_selectors && !haskey(fc._pending_allocation_dynamic, 7)
+    @test W.record_class_allocation(fc, 7) === nothing && 7 in fc._allocated_classes
+    @test W.get_existing_dynamic_forwarder(fc, mi, dshape) === nothing
+    @test fieldtype(W.DynamicSelector, :targets) === WT.Late{WT.LinkedHashMap{Int,WT.NoCounterpart}}
+    for (f, i) in ((W.get_dynamic_forwarder, 3), (W.record_class_dynamic_target_use, 5))
+        @test only(methods(f)).sig.parameters[i] === WT.NoCounterpart
+    end
+    @test !applicable(W.get_dynamic_forwarder, fc, mi, dshape)
 
     # an Invocation is noSuchMethod's, which Julia lacks: the invocation creator's path takes a dynamic call's
     # shape, the Kernel table's DynamicInvocation row, a NoCounterpart, so no call is written
