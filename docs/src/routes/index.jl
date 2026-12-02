@@ -55,10 +55,23 @@ bytes = WasmTarget.compile(kinetic_energy, sig)""",
 
 (func (export "kinetic_energy")
       (param \$bodies (ref \$Vector_Body)) (result f64)
-  (local \$total f64)
-  ;; Structured block/loop generated from Julia control flow
-  ;; Direct struct.get + f64 math, optimized by wasm-opt
-  ...)"""
+  (local \$i i32) (local \$n i32) (local \$b (ref null \$Body))
+  (local \$vx f64) (local \$vy f64) (local \$total f64)
+  (local.set \$n (struct.get \$Vector_Body \$len (local.get \$bodies)))
+  (loop \$L
+    (if (i32.lt_s (local.get \$i) (local.get \$n))
+      (then
+        (local.set \$b (array.get \$BodyArr
+          (struct.get \$Vector_Body \$data (local.get \$bodies)) (local.get \$i)))
+        (local.set \$vx (struct.get \$Body \$vx (local.get \$b)))
+        (local.set \$vy (struct.get \$Body \$vy (local.get \$b)))
+        (local.set \$total (f64.add (local.get \$total)
+          (f64.mul (f64.mul (f64.const 0.5) (struct.get \$Body \$mass (local.get \$b)))
+            (f64.add (f64.mul (local.get \$vx) (local.get \$vx))
+                     (f64.mul (local.get \$vy) (local.get \$vy))))))
+        (local.set \$i (i32.add (local.get \$i) (i32.const 1)))
+        (br \$L))))
+  (local.get \$total))"""
 
     () -> begin
         Div(
