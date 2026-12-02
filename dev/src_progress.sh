@@ -8,10 +8,11 @@
 #                                                 landings (commits) since src/ last changed
 #   bash dev/src_progress.sh <anchored> <ported> <since> [<replaced> <gaps>]   the line for planted numbers (L208's negative)
 #   bash dev/src_progress.sh kinds                 each counted anchor and its kind, one line each (`<kind>\t<anchor>`,
-#                                                 a DartThrow's or DartAbstract's dart line after it), from
+#                                                 a DartThrow's or DartAbstract's dart line after it, a NoCounterpart's
+#                                                 table row and its reason), from
 #                                                 which the line's counts are read back (A74S2)
 #   bash dev/src_progress.sh key                   the kinds cache's file (its key), for a caller that reads the kinds
-#   bash dev/src_progress.sh line <7 counts> <file>  the line from counts read in a julia with WasmTarget loaded
+#   bash dev/src_progress.sh line <8 counts> <file>  the line from counts read in a julia with WasmTarget loaded
 #   bash dev/src_progress.sh code <base> <head>   exits 0 when the change from <base>'s merge base with
 #                                                 <head> changes a line of code under src/ (a line neither
 #                                                 blank nor a comment), 1 when it changes none, 2 when a
@@ -92,10 +93,11 @@ started=1
 if [ $# -eq 3 ] || [ $# -eq 5 ]; then
     anchored=$1; ported=$2; since=$3
     [ $# -eq 5 ] && { replaced=$4; gaps=$5; }
-elif [ "${1:-}" = line ] && [ $# -eq 10 ]; then
-    # `line <anchored> <ported> <replaced> <guards> <gaps> <abstract> <faithful> <kinds_read> <kinds key>`: the counts
-    # read in a julia that has WasmTarget loaded (the ratchet's L208, progress_counts), the rest read here as below
-    anchored=$2; ported=$3; replaced=$4; guards=$5; gaps=$6; abstract=$7; faithful=$8; kinds_read=$9; WT_KINDS_CACHE=${10}
+elif [ "${1:-}" = line ] && [ $# -eq 11 ]; then
+    # `line <anchored> <ported> <replaced> <guards> <gaps> <abstract> <faithful> <nocounterpart> <kinds_read> <kinds key>`:
+    # the counts read in a julia that has WasmTarget loaded (the ratchet's L208, progress_counts), the rest read here as below
+    anchored=$2; ported=$3; replaced=$4; guards=$5; gaps=$6; abstract=$7; faithful=$8; nocounterpart=$9; kinds_read=${10}
+    WT_KINDS_CACHE=${11}
     rt=$(grep -rh 'Unported(' src | grep -oE '"sdk/lib/_internal/wasm/[^"]+"' || true)
     rt_sites=$(printf '%s' "$rt" | grep -c . || true); rt_defs=$(printf '%s' "$rt" | sort -u | grep -c . || true)
     since=$(git rev-list --count --no-merges "$(git log -1 --format=%H -- src)"..HEAD)
@@ -116,7 +118,7 @@ else
             # finds (progress_counts, the one reading the ratchet'"'"'s L208 shares)
             println(join(progress_counts(Skeleton.read_scope(), ENV["WT_KINDS_CACHE"]), " "))') ||
             { echo "src: WasmTarget did not load, so its @parity registry gives no count"; exit 1; }
-        read -r anchored ported replaced guards gaps abstract faithful kinds_read <<< "$counts"
+        read -r anchored ported replaced guards gaps abstract faithful nocounterpart kinds_read <<< "$counts"
         # the runtime's gaps: the Unported rejections anchored in the wasm runtime library of the same dart-lang/sdk
         # pin (sdk/lib/_internal/wasm/, A52S1), each a call a module would make into a runtime src/runtime/ has not
         # ported yet; counted as the sites rejecting and the distinct runtime definitions they name (the measure
@@ -133,7 +135,7 @@ fi
 # A55S13, and Dale 2026-10-29, "DO NOT allow stubs to be clalled complete": a definition whose whole body is one
 # rejection is no port: an Internal one claims Julia never produces dart's construct, an Unported or Unquarantined
 # one is a gap. The headline counts only definitions with a body; the rejection-only ones stand beside it, never in it
-body=$(( ported - ${replaced:-0} - ${guards:-0} - ${gaps:-0} - ${abstract:-0} ))
+body=$(( ported - ${replaced:-0} - ${guards:-0} - ${gaps:-0} - ${abstract:-0} - ${nocounterpart:-0} ))
 line="src: $body of $anchored anchored dart definitions ported with a body (every definition of each dart file src loads, dev/skeleton.jl)"
 [ -n "${faithful:-}" ] && line="$line, $faithful of them a dart body that itself throws, ported as its throw"
 line="$line; $since landing(s) since src/ last changed"
@@ -141,7 +143,7 @@ line="$line; $since landing(s) since src/ last changed"
 stubs=$(( anchored - ported ))
 # a guard (A91S1): a method that returns nothing past a guard rejecting Internal, read by the guard rule, not
 # inference's Union{}, beside the ones that never return and never in the headline
-[ -n "${replaced:-}" ] && line="$line; not counted ported: $replaced that never return, Julia's inference finds, rejecting Internal (Julia's answer replacing dart's construct, each to triage), ${guards:-0} that only guard, returning nothing past a guard that rejects Internal (the guard rule's, each to triage), $(( gaps + stubs )) gap(s) still to fill ($gaps rejecting Unported or Unquarantined, $stubs an @unported stub) and ${abstract:-0} in place of a dart abstract declaration (no body to port); $body + ($replaced + ${guards:-0}) + $(( gaps + stubs )) + ${abstract:-0} = $(( body + replaced + ${guards:-0} + gaps + stubs + ${abstract:-0} )) of $anchored"
+[ -n "${replaced:-}" ] && line="$line; not counted ported: $replaced that never return, Julia's inference finds, rejecting Internal (Julia's answer replacing dart's construct, each to triage), ${guards:-0} that only guard, returning nothing past a guard that rejects Internal (the guard rule's, each to triage), $(( gaps + stubs )) gap(s) still to fill ($gaps rejecting Unported or Unquarantined, $stubs an @unported stub), ${abstract:-0} in place of a dart abstract declaration (no body to port) and ${nocounterpart:-0} unreachable by construction (NoCounterpart: a parameter typed by a type no value inhabits, a NoCounterpart table's row, \`kinds\` lists each one's reason); $body + ($replaced + ${guards:-0}) + $(( gaps + stubs )) + ${abstract:-0} + ${nocounterpart:-0} = $(( body + replaced + ${guards:-0} + gaps + stubs + ${abstract:-0} + ${nocounterpart:-0} )) of $anchored"
 [ -n "${kinds_read:-}" ] && line="$line; the kinds cache: $kinds_read ($(basename "$WT_KINDS_CACHE" .tsv | cut -c1-12))"
 [ -n "${rt_sites:-}" ] && line="$line; the runtime library: $rt_sites rejecting site(s) name $rt_defs definition(s) of sdk/lib/_internal/wasm/ still to port"
 [ $started -eq 1 ] || line="$line (the rebuild's src/ not started: WT1 holds src/ until 1.A2c)"

@@ -388,13 +388,39 @@ def pids(role, agents=True):
     return [int(f[0]) for f in (l.split(None, 2) for l in out.splitlines())
             if len(f) == 3 and f[1] == ROLES[role] and (agents or f[2] not in LAUNCHD_AGENTS)]
 
-def boot_time():
-    """This boot's start (kern.boottime's seconds): every pid the climb records carries it (O6-11)."""
-    out = subprocess.run(["/usr/sbin/sysctl", "-n", "kern.boottime"], capture_output=True, text=True).stdout
+def boot_of_sysctl(out):
+    """macOS's boot start from `sysctl -n kern.boottime`'s text (`{ sec = <s>, usec = <us> } <date>`): its seconds."""
     m = re.search(r"sec = (\d+)", out)
     if not m:
         raise DoorError(f"kern.boottime is unreadable: {out[:80]!r}")
     return int(m.group(1))
+
+def boot_of_proc_stat(text):
+    """Linux's boot start from /proc/stat's text: its `btime` line, seconds since the epoch (proc(5)), read as psutil's
+    _pslinux.boot_time reads it (the line that starts `btime`, its second field)."""
+    m = re.search(r"(?m)^btime\s+(\d+)\s*$", text)
+    if not m:
+        raise DoorError(f"/proc/stat has no btime line: {text[:80]!r}")
+    return int(m.group(1))
+
+def _sysctl_boottime():
+    return subprocess.run(["/usr/sbin/sysctl", "-n", "kern.boottime"], capture_output=True, text=True).stdout
+
+def _proc_stat():
+    with open("/proc/stat") as f:
+        return f.read()
+
+def boot_time(platform=sys.platform, sysctl=_sysctl_boottime, proc_stat=_proc_stat):
+    """This boot's start, seconds since the epoch: every pid the climb records carries it (O6-11). macOS reads
+    kern.boottime (the climb's host); Linux reads /proc/stat's btime (precedent(psutil: boot_time, sysctl kern.boottime
+    on macOS and /proc/stat btime on Linux), so the driver imports on hpc3's nodes, where L204 imports it); any other
+    platform is refused, never a plausible boot. `sysctl` and `proc_stat` read each platform's text (L204's plants
+    hand planted ones, so each branch runs on either host)."""
+    if platform == "darwin":
+        return boot_of_sysctl(sysctl())
+    if platform.startswith("linux"):
+        return boot_of_proc_stat(proc_stat())
+    raise DoorError(f"no boot time on platform {platform!r}: door.boot_time reads macOS's kern.boottime or Linux's /proc/stat")
 
 BOOT = boot_time()
 

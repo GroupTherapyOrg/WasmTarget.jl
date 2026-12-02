@@ -1991,6 +1991,35 @@ function climb_import_negatives_missed()::Vector{String}
     return out
 end
 
+# L204's negative test for the driver's boot (MAP X3: door.py read kern.boottime alone, so the driver failed to import on
+# hpc3's Linux nodes): the branch this host takes reads this boot, the other platform's text parses to its seconds, and an
+# unreadable text of either and an unknown platform are each refused; one line per miss, from dev/climb/door.py itself
+function boot_negatives_missed()::Vector{String}
+    local py = """
+import sys; sys.path.insert(0, sys.argv[1]); import door
+def refused(f, *a, **k):
+    try: f(*a, **k)
+    except door.DoorError: return True
+    return False
+SYSCTL = "{ sec = 1764100000, usec = 500579 } Wed Nov 26 00:00:00 2025\\n"
+STAT = "cpu  1 2 3 4\\nintr 7\\nctxt 9\\nbtime 1764100000\\nprocesses 5\\n"
+host = "darwin" if sys.platform == "darwin" else "linux" if sys.platform.startswith("linux") else None
+if host is None: print("the host's platform", sys.platform, "is neither branch")
+elif not (isinstance(door.BOOT, int) and door.BOOT > 0 and door.boot_time(host) == door.BOOT): print("the host's branch", host, "does not read this boot")
+if door.boot_time("darwin", sysctl=lambda: SYSCTL, proc_stat=lambda: "") != 1764100000: print("macOS's branch does not read kern.boottime's seconds")
+if door.boot_time("linux", sysctl=lambda: "", proc_stat=lambda: STAT) != 1764100000: print("Linux's branch does not read /proc/stat's btime")
+if not refused(door.boot_time, "darwin", sysctl=lambda: ""): print("an empty kern.boottime passes")
+if not refused(door.boot_time, "linux", proc_stat=lambda: "cpu  1 2 3 4\\nbtimes 5\\nprocesses 5\\n"): print("a /proc/stat without btime passes")
+if not refused(door.boot_time, "win32"): print("an unknown platform passes")
+"""
+    local out = IOBuffer()
+    local ok = success(pipeline(addenv(`python3 -I -c $py $(joinpath(ROOT, "dev", "climb"))`, "PYTHONDONTWRITEBYTECODE" => "1");
+                                stdout = out, stderr = out))
+    local lines = filter(!isempty, split(strip(String(take!(out))), '\n'))
+    ok || return ["negative missed: dev/climb/door.py's boot plants did not run: " * last(join(lines, " "), 300)]
+    return ["negative missed: " * l for l in lines]
+end
+
 # the climb's build users named once on each side of sudo: dev/climb/setup-users.sh's USERS (what root made) and
 # dev/climb/door.py's ROLES (what the driver runs as) hold the same users, or "" (D5: a user one side forgot is a door
 # that fails at run time, or a user with sudo rights no role uses)
@@ -2079,13 +2108,21 @@ src_progress(args::String...)::String = read(`bash $(joinpath(ROOT, "dev", "src_
 # cache's file, whose record L208 reads
 function src_progress_here()::Tuple{String,String}
     local cache = String(readchomp(`bash $(joinpath(ROOT, "dev", "src_progress.sh")) key --header $(julia_header())`))
+    local m = progress_kinds_module()
+    local c = Base.invokelatest(getglobal(m, :progress_counts), Base.invokelatest(getglobal(getglobal(m, :Skeleton), :read_scope)), cache)
+    return src_progress("line", string.(c)..., cache), cache
+end
+
+# dev/progress_kinds.jl loaded once, beside WasmTarget and the generator (its line's reading and L208's plants)
+const PROGRESS_KINDS_MODULE = Ref{Union{Nothing,Module}}(nothing)
+function progress_kinds_module()::Module
+    PROGRESS_KINDS_MODULE[] === nothing || return PROGRESS_KINDS_MODULE[]
     local wt = Base.require(Base.PkgId(Base.UUID("9f3a1415-1112-405b-ae89-c61daf9872bd"), "WasmTarget"))
     local sk = skeleton_module()
     local m = Module(:ProgressCounts)
     Core.eval(m, :(const Skeleton = $sk)); Core.eval(m, :(const WasmTarget = $wt))
     Base.include(m, joinpath(ROOT, "dev", "progress_kinds.jl"))
-    local c = Base.invokelatest(getglobal(m, :progress_counts), Base.invokelatest(getglobal(sk, :read_scope)), cache)
-    return src_progress("line", string.(c)..., cache), cache
+    return PROGRESS_KINDS_MODULE[] = m
 end
 
 # the line of dev/ship.sh that prints, after its push, the src progress line its check's ratchet printed
@@ -2156,6 +2193,63 @@ function src_progress_negatives_missed()::Vector{String}
     (try; Base.invokelatest(getfield(wt, :rejection_only_kinds), Any[(anchor = "a/noframe", ported = true, methods = collect(methods(getglobal(rp, :noframe))))]); false
      catch e; e isa V && occursin("no frame", sprint(showerror, e)); end) ||
         push!(out, "negative missed: a method inference gives no frame is read as a kind")
+    # NoCounterpart (the lead's ruling, 2026-11-26): a definition whose own signature holds a type a NoCounterpart table
+    # registers, a struct no value inhabits named by a table's row, is unreachable by construction, its line the row's
+    # reason (the one row registering the type, or the rows its dart declaration's parameters name where several do);
+    # a reject! with no such parameter, one taking a struct that only shares a registered type's name, one taking an
+    # uninhabited struct no table registers, one taking an inhabited row's type, and an anchor with one method lacking
+    # it, each still Internal; a body taking the type a body; and the real tables register every KERNEL_TYPES row
+    # naming NoCounterpart
+    local pk = progress_kinds_module()
+    local np = Module(:NoCounterpartPlant)
+    Core.eval(np, :(import WasmTarget: reject!, Internal))
+    Base.include_string(np, """
+        struct NoWay; _never::Union{}; NoWay(args...) = reject!(Internal("NoWay has no value"), "NoWay"); end
+        struct NoPath; _never::Union{}; NoPath(args...) = reject!(Internal("NoPath has no value"), "NoPath"); end
+        struct Shadow; _never::Union{}; Shadow(args...) = reject!(Internal("Shadow has no value"), "Shadow"); end
+        module Decoy
+            struct NoWay; _never::Union{}; NoWay(args...) = error("no value"); end
+        end
+        const PLANT_TABLE = (("plant/lib", "Way") => ("NoWay", "no counterpart: the planted way"),
+                             ("plant/lib", "Count") => ("Int64", "a count is an Int64"),
+                             ("plant/lib", "PathA") => ("NoPath", "no counterpart: path A"),
+                             ("plant/lib", "PathB") => ("NoPath", "no counterpart: path B"))
+        typed(self::Int, x::NoWay)::Union{} = reject!(Internal("typed"), "at")
+        plain(x::Int) = reject!(Internal("plain"), "at")
+        decoy(x::Decoy.NoWay) = reject!(Internal("decoy"), "at")
+        shadow(x::Shadow) = reject!(Internal("shadow"), "at")
+        mixed(x::NoWay) = reject!(Internal("mixed"), "at")
+        mixed(x::String) = reject!(Internal("mixed"), "at")
+        returns(x::NoWay) = 1
+        path(self::Int, p::NoPath) = reject!(Internal("path"), "at")
+        """, "/plant/src/np.jl")
+    local nms(f) = collect(methods(getglobal(np, f)))
+    local npe = Any[(anchor = "n/$f", ported = true, methods = nms(f)) for f in (:typed, :plain, :decoy, :shadow, :mixed, :returns, :path)]
+    local nk = Base.invokelatest(getfield(wt, :rejection_only_kinds), npe)
+    local ntab = Base.invokelatest(getglobal(pk, :no_counterpart_tables), np)
+    local Skm = getglobal(pk, :Skeleton)
+    local tok(t) = Base.invokelatest(getfield(Skm, :Tok), :ident, t, 2, 0)
+    local pdecl = Base.invokelatest(getfield(Skm, :Decl), :method, "P.path", 2, String[], "", [tok("PathB"), tok("p")], typeof(tok("p"))[])
+    local nkk, nkl = Base.invokelatest(getglobal(pk, :no_counterpart_kinds), nk, Dict{String,String}(), npe, Dict("n/path" => pdecl), ntab)
+    get(nkk, "n/typed", nothing) === :NoCounterpart || push!(out, "negative missed: a definition whose signature holds a type a NoCounterpart table registers does not count NoCounterpart")
+    occursin("PLANT_TABLE Way: no counterpart: the planted way", get(nkl, "n/typed", "")) || push!(out, "negative missed: a NoCounterpart definition's line does not name its table row's reason")
+    get(nkk, "n/plain", nothing) === :Internal || push!(out, "negative missed: a reject! with no uninhabited parameter does not count Internal")
+    get(nkk, "n/decoy", nothing) === :Internal || push!(out, "negative missed: a definition taking a struct that only shares a registered type's name, in no table, does not count Internal")
+    get(nkk, "n/shadow", nothing) === :Internal || push!(out, "negative missed: a definition taking an uninhabited struct no table registers does not count Internal")
+    get(nkk, "n/mixed", nothing) === :Internal || push!(out, "negative missed: an anchor one of whose methods takes no registered type counts NoCounterpart")
+    get(nkk, "n/returns", nothing) === :body || push!(out, "negative missed: a body taking a registered type does not count a body")
+    (get(nkk, "n/path", nothing) === :NoCounterpart && occursin("PathB: no counterpart: path B", get(nkl, "n/path", "")) &&
+     !occursin("path A", get(nkl, "n/path", ""))) || push!(out, "negative missed: a type several rows register is not read by the row its dart declaration names")
+    any(r -> r.name == "Count", ntab) && push!(out, "negative missed: a row naming an inhabited type registers it")
+    local kt = getfield(wt, :KERNEL_TYPES)
+    local real = Base.invokelatest(getglobal(pk, :no_counterpart_tables), wt)
+    count(r -> r.table == "WasmTarget.KERNEL_TYPES" && r.type === getfield(wt, :NoCounterpart), real) == count(r -> r.second[1] == "NoCounterpart", kt) > 0 ||
+        push!(out, "negative missed: the tables read do not register every KERNEL_TYPES row naming NoCounterpart")
+    # the line: a NoCounterpart definition beside DartAbstract, never in the headline, and in the sum
+    startswith(src_progress("line", "10", "9", "1", "0", "0", "1", "0", "2", "hit", joinpath(ROOT, "plant.tsv")), "src: 5 of 10 anchored dart definitions ported with a body") ||
+        push!(out, "negative missed: a NoCounterpart definition counted ported")
+    occursin("1 in place of a dart abstract declaration (no body to port) and 2 unreachable by construction", src_progress("line", "10", "9", "1", "0", "0", "1", "0", "2", "hit", joinpath(ROOT, "plant.tsv"))) ||
+        push!(out, "negative missed: the line does not report NoCounterpart's count beside DartAbstract's")
     # dart's members read by dev/skeleton.jl's reader, the one dart reader (A74S1): an Internal rejection porting a
     # throwing body is DartThrow at the throw's line, one in place of an abstract declaration DartAbstract at
     # its line; a dart body, a bodiless constructor and an enum (its values parts of it) are neither
@@ -5142,10 +5236,10 @@ const LOCKS = [
             foreach(x -> println("    ✗ ", x), v)
             length(v)
         end),
-    "L204_requirements_are_checks" => ("Dale's requirements are the rows of dev/LEDGER.md, each in his words with its date, its why and the checks that enforce it (Dale 2026-10-21: \"MAKE SURE you actually bake our reqs INTO programmatic checks — not just hoping that memory works\"): dev/CHARTER.md names dev/LEDGER.md; its IDs only increase, none reused or renumbered, and a requirement Dale replaces or drops is deleted with its row, never kept marked superseded (Dale 2026-11-04: \"do NOT keep stale bloated rules around -- delete and do not mark superseded\"); each cites a check of this file, a clause of dev/CHARTER.md (every check that clause cites) or an existing test, hook, script or workflow by path, or names the dev/MARCH.md row where its planned check is written (`planned: <row>`, the row existing); a row carries its rule for agents, a row stating a number its intent and band; and every check of this file serves a row, directly or through a clause the row cites: a check that serves no requirement is noise. And the climb's rules state its numbers as its driver holds them (D47; council round 4, A1: a HILL.md that differed stopped every loop, and nothing kept it from landing): dev/climb/HILL.md's paragraph between `<!-- defaults:begin -->` and `<!-- defaults:end -->` is exactly the one dev/climb/defaults.py generates from DEFAULTS, so a number changed in one place alone cannot land, and the driver's loops only note a difference. Behavior, run here: seventeen planted ledgers and an empty one answer as stated, and HILL.md as it is passes while a number changed by hand, the paragraph removed and a value DEFAULTS does not hold are each refused, and the climb's driver imports under a scratch state while a copy with a syntax error planted does not (O5-9: a driver that fails to import kills every loop silently), and the build users dev/climb/setup-users.sh makes are the ones dev/climb/door.py runs as, a user added on one side alone refused (D-E), and the judge's modules are named once, test/corpus_loader.jl's JUDGE_MODULES, exactly the modules the judge's files define and WasmTarget, a list missing the verdict's or naming a module no judge file defines refused (spec v17 Y6) (dev/CHARTER.md C0)",
+    "L204_requirements_are_checks" => ("Dale's requirements are the rows of dev/LEDGER.md, each in his words with its date, its why and the checks that enforce it (Dale 2026-10-21: \"MAKE SURE you actually bake our reqs INTO programmatic checks — not just hoping that memory works\"): dev/CHARTER.md names dev/LEDGER.md; its IDs only increase, none reused or renumbered, and a requirement Dale replaces or drops is deleted with its row, never kept marked superseded (Dale 2026-11-04: \"do NOT keep stale bloated rules around -- delete and do not mark superseded\"); each cites a check of this file, a clause of dev/CHARTER.md (every check that clause cites) or an existing test, hook, script or workflow by path, or names the dev/MARCH.md row where its planned check is written (`planned: <row>`, the row existing); a row carries its rule for agents, a row stating a number its intent and band; and every check of this file serves a row, directly or through a clause the row cites: a check that serves no requirement is noise. And the climb's rules state its numbers as its driver holds them (D47; council round 4, A1: a HILL.md that differed stopped every loop, and nothing kept it from landing): dev/climb/HILL.md's paragraph between `<!-- defaults:begin -->` and `<!-- defaults:end -->` is exactly the one dev/climb/defaults.py generates from DEFAULTS, so a number changed in one place alone cannot land, and the driver's loops only note a difference. Behavior, run here: seventeen planted ledgers and an empty one answer as stated, and HILL.md as it is passes while a number changed by hand, the paragraph removed and a value DEFAULTS does not hold are each refused, and the climb's driver imports under a scratch state while a copy with a syntax error planted does not (O5-9: a driver that fails to import kills every loop silently), on macOS and on Linux alike: dev/climb/door.py reads this boot on the branch its host takes, parses the other platform's text (kern.boottime's seconds, /proc/stat's btime) and refuses an unreadable text of either and an unknown platform, and the build users dev/climb/setup-users.sh makes are the ones dev/climb/door.py runs as, a user added on one side alone refused (D-E), and the judge's modules are named once, test/corpus_loader.jl's JUDGE_MODULES, exactly the modules the judge's files define and WasmTarget, a list missing the verdict's or naming a module no judge file defines refused (spec v17 Y6) (dev/CHARTER.md C0)",
         () -> begin
             local v = vcat(ledger_faults_here(), ledger_negatives_missed(), hill_negatives_missed(), climb_import_negatives_missed(),
-                           door_users_negatives_missed(), judge_modules_negatives_missed())
+                           boot_negatives_missed(), door_users_negatives_missed(), judge_modules_negatives_missed())
             local jm = judge_modules_fault(read(joinpath(ROOT, "dev", "climb", "core.py"), String), f -> read(joinpath(ROOT, f), String),
                                            _corpus_loader().JUDGE_MODULES)
             isempty(jm) || push!(v, jm)
@@ -5217,7 +5311,7 @@ const LOCKS = [
             foreach(x -> println("    ✗ ", x), v)
             length(v)
         end),
-    "L208_src_keeps_moving" => ("the rebuild always has a lane porting compiler src, and a status leads with src progress (Dale 2026-10-21: \"how are things going? still in setup or actually building the src code??\"): `dev/ship.sh` prints dev/src_progress.sh's line after every landing, the one the landing's check ran it for (this lock, in the ratchet dev/check.sh runs), which prints the dart definitions src/ anchors and ports, read from WasmTarget's @parity registry, an @unported stub anchored and not ported (A35S1; 1.A4's generator defines the in-scope total; until legacy/ exists src/ is WT1's, so the rebuild's counts none) and the landings since src/ last changed, and from the fifth consecutive landing that changes nothing under src/ a note; intent: setup never passes for building; band: a note from 5 src-less landings on, never a failure. A definition counts ported with a body unless Julia's inference finds it never returns (its method inferred over its own signature, unoptimized, by the compiler's typeinf_frame: A64E2), its kind a gap's (Unported, Unquarantined) where a reject! in its typed code takes one, else Internal; an Internal one whose dart member at the pin throws first is DartThrow, counted, naming its throw's line, and one that is abstract DartAbstract, reported beside the headline and never in it, naming its declaration, each read by dev/skeleton.jl's reader (dart_kinds over its declarations' body forms), the one dart reader (A74S1); a return type of Nothing whose typed code calls nothing but reject! for its effect or its returned value a guard and so a rejection (A72S1, output_target_table's form), its kind Guard, its own category beside Internal and never in the headline (A91S1: the guard rule's answer, not inference's), and a check's rejections alone (InvalidModule, OutsideSubset, ProgramError) a body; with plants (one rejection, a guard and then a rejection, a helper that only rejects, a guard returning nothing otherwise and one whose value a local no return reads holds, each a rejection; a call for its effect whose value goes to a local never read a body; a rejection whose kind the typed code does not fix refused, a method whose own signature matches no method of its own refused (a method deleted after its entry was taken, A75E3), and one Julia's inference gives no frame refused the same (a generator that throws, A78S1), each a located refusal, never a body (A74S2), the Rejection sum's kinds named in one table checked against the sum; a returning path, a check, a call for its effect and a call whose value is returned, each a body; a throwing dart body DartThrow at its throw's line past a comment, an abstract dart getter DartAbstract at its line, a dart body, a bodiless constructor and an enum neither). The kinds are kept in the common dir (wt-rejection-kinds/) as Base keeps an image (stale_cachefile): files named by dev/cache_key.sh's key over the julia build and flags, the pinned checkouts' heads, the manifest, the dart reader and the program, each by path and content, and each file recording the inputs the kinds read, every include of each image of the tree loaded (WasmTarget's, the interpreter's) read from its header and every file the reader read (Skeleton.INPUTS), the newest whose record is unchanged read (`cache_key.sh --fresh`, any_includes_stale) (A78S2), read and written by one block (dev/progress_kinds.jl), the line naming the key and a hit or a miss; this lock reads the file's record naming the pin's file, the scope, WasmTarget's files and the interpreter's; with plants (the same inputs one key; an edit only to the reader, only to the program, only to a pin, a text moved between files and a pinned checkout's head moved, each another; a key computed with a tracked input missing, or with the julia's header failing, refused, A78E1; a record fresh as written, stale past an edit or a removal of an input and past a file added to a recorded directory (read by its listing, as Base reads a directory include), and refused recording none). And dev/ship.sh ranks a stack early as port work only when it changes src/'s code, read by the same program (`code <base> <head>`): a changed or removed line neither blank nor a comment (A66E4). Here: land runs the program, this tree's line is printed, the program on planted numbers (4 landings print no note, 5 print it), and its port class on a scratch repository (comments, blank lines and a file outside src/ no port; a changed and a removed line of code a port, and a change past a pipe's buffer; a base naming no commit refused) (dev/CHARTER.md C0)",
+    "L208_src_keeps_moving" => ("the rebuild always has a lane porting compiler src, and a status leads with src progress (Dale 2026-10-21: \"how are things going? still in setup or actually building the src code??\"): `dev/ship.sh` prints dev/src_progress.sh's line after every landing, the one the landing's check ran it for (this lock, in the ratchet dev/check.sh runs), which prints the dart definitions src/ anchors and ports, read from WasmTarget's @parity registry, an @unported stub anchored and not ported (A35S1; 1.A4's generator defines the in-scope total; until legacy/ exists src/ is WT1's, so the rebuild's counts none) and the landings since src/ last changed, and from the fifth consecutive landing that changes nothing under src/ a note; intent: setup never passes for building; band: a note from 5 src-less landings on, never a failure. A definition counts ported with a body unless Julia's inference finds it never returns (its method inferred over its own signature, unoptimized, by the compiler's typeinf_frame: A64E2), its kind a gap's (Unported, Unquarantined) where a reject! in its typed code takes one, else Internal; an Internal one whose dart member at the pin throws first is DartThrow, counted, naming its throw's line, and one that is abstract DartAbstract, reported beside the headline and never in it, naming its declaration, each read by dev/skeleton.jl's reader (dart_kinds over its declarations' body forms), the one dart reader (A74S1); an Internal one whose every method's own signature holds a parameter of a type a NoCounterpart table registers (a const tuple of rows `key => (counterpart, why)` bound in WasmTarget or a module it declares, KERNEL_TYPES the first, a row registering its counterpart when that is a struct no value inhabits, one with a field of type Union{}), read from the signature and the tables and never from a name, is NoCounterpart, unreachable by construction, reported beside DartAbstract with its count and never in the headline, its row's reason listed by `kinds` (the lead's ruling of 2026-11-26, dev/progress_kinds.jl's no_counterpart_kinds), and every other Internal one stays Internal, to triage; a return type of Nothing whose typed code calls nothing but reject! for its effect or its returned value a guard and so a rejection (A72S1, output_target_table's form), its kind Guard, its own category beside Internal and never in the headline (A91S1: the guard rule's answer, not inference's), and a check's rejections alone (InvalidModule, OutsideSubset, ProgramError) a body; with plants (one rejection, a guard and then a rejection, a helper that only rejects, a guard returning nothing otherwise and one whose value a local no return reads holds, each a rejection; a call for its effect whose value goes to a local never read a body; a rejection whose kind the typed code does not fix refused, a method whose own signature matches no method of its own refused (a method deleted after its entry was taken, A75E3), and one Julia's inference gives no frame refused the same (a generator that throws, A78S1), each a located refusal, never a body (A74S2), the Rejection sum's kinds named in one table checked against the sum; a returning path, a check, a call for its effect and a call whose value is returned, each a body; a throwing dart body DartThrow at its throw's line past a comment, an abstract dart getter DartAbstract at its line, a dart body, a bodiless constructor and an enum neither; a definition taking a registered type NoCounterpart, naming its row's reason, and one taking a type several rows register read by the row its dart declaration names; a reject! with no uninhabited parameter, one taking a struct that only shares a registered type's name and is in no table, one taking an uninhabited struct no table registers, and an anchor one of whose methods lacks it, each Internal; a body taking a registered type a body; a row naming an inhabited type registering none; every KERNEL_TYPES row naming NoCounterpart registered; the line's NoCounterpart count beside DartAbstract's and never in the headline). The kinds are kept in the common dir (wt-rejection-kinds/) as Base keeps an image (stale_cachefile): files named by dev/cache_key.sh's key over the julia build and flags, the pinned checkouts' heads, the manifest, the dart reader and the program, each by path and content, and each file recording the inputs the kinds read, every include of each image of the tree loaded (WasmTarget's, the interpreter's) read from its header and every file the reader read (Skeleton.INPUTS), the newest whose record is unchanged read (`cache_key.sh --fresh`, any_includes_stale) (A78S2), read and written by one block (dev/progress_kinds.jl), the line naming the key and a hit or a miss; this lock reads the file's record naming the pin's file, the scope, WasmTarget's files and the interpreter's; with plants (the same inputs one key; an edit only to the reader, only to the program, only to a pin, a text moved between files and a pinned checkout's head moved, each another; a key computed with a tracked input missing, or with the julia's header failing, refused, A78E1; a record fresh as written, stale past an edit or a removal of an input and past a file added to a recorded directory (read by its listing, as Base reads a directory include), and refused recording none). And dev/ship.sh ranks a stack early as port work only when it changes src/'s code, read by the same program (`code <base> <head>`): a changed or removed line neither blank nor a comment (A66E4). Here: land runs the program, this tree's line is printed, the program on planted numbers (4 landings print no note, 5 print it), and its port class on a scratch repository (comments, blank lines and a file outside src/ no port; a changed and a removed line of code a port, and a change past a pipe's buffer; a base naming no commit refused) (dev/CHARTER.md C0)",
         () -> begin
             local v = src_progress_negatives_missed()
             local o, cache = src_progress_here()
