@@ -2,26 +2,26 @@
 
 # WasmTarget.jl
 
-### Strict Julia-to-WebAssembly (WasmGC) Compiler
+### Julia-to-WebAssembly (WasmGC) Compiler
 
-Compile trim-verified Julia functions to standalone WebAssembly (WasmGC) for browsers and Node.js. Pure Julia, no LLVM backend, and no custom GC runtime.
+Compile statically typed, trim-verified Julia functions directly to standalone WebAssembly (WasmGC) for browsers and Node.js. Pure Julia, no LLVM backend, and no custom GC runtime.
 
 [![CI](https://github.com/GroupTherapyOrg/WasmTarget.jl/actions/workflows/ci.yml/badge.svg)](https://github.com/GroupTherapyOrg/WasmTarget.jl/actions/workflows/ci.yml)
-[![Formal](https://github.com/GroupTherapyOrg/WasmTarget.jl/actions/workflows/formal.yml/badge.svg)](https://github.com/GroupTherapyOrg/WasmTarget.jl/actions/workflows/formal.yml)
 [![Docs](https://img.shields.io/badge/docs-stable-blue.svg)](https://grouptherapyorg.github.io/WasmTarget.jl/)
 [![License: Apache 2.0](https://img.shields.io/badge/License-Apache_2.0-blue.svg)](LICENSE.md)
 
 </div>
 
-## Overview
+## Installation
 
-WasmTarget.jl compiles Julia's strict static subset (the exact subset accepted by Julia's own `Core.Compiler.TrimVerifier`) directly from Julia's optimized typed IR into **WebAssembly GC (WasmGC)** bytecode.
+Requires **Julia 1.12 or 1.13** (`Binaryen_jll` is installed automatically for `wasm-opt` optimization).
 
-Instead of inventing a bespoke compiler architecture, WasmTarget.jl is a faithful, source-anchored port of three production systems (pinned in [`dev/PARITY_MASTER.md`](dev/PARITY_MASTER.md)):
+```julia
+using Pkg
+Pkg.add("WasmTarget")
+```
 
-1. **[dart2wasm & wasm_builder](https://dart.dev/web/wasm)** (`dart-lang/sdk`): compiler structure, type/closure/dispatch/exception lowering, validating WasmGC instruction builder, and serializer.
-2. **[LLVM's WebAssembly stackifier](https://llvm.org/)** (`llvm/llvm-project`): `WebAssemblyFixIrreducibleControlFlow`, `WebAssemblyCFGSort`, and `WebAssemblyCFGStackify`, ported directly over `Core.Compiler`'s CFG and dominator tree to structure Julia's flat basic-block IR.
-3. **[Julia's compiler & C runtime](https://github.com/JuliaLang/julia)** (plus its pinned `utf8proc` dependency): behavioral ground truth, type inference and trim verification, runtime helpers, and method overlays (`src/patch/` via `lib/WasmInterpreter`).
+To run compiled modules outside the browser, use **Node.js 26+** (required for WasmGC and `try_table` exception handling with reference results).
 
 ## Quick Start
 
@@ -36,7 +36,7 @@ wasm_bytes = WasmTarget.compile(add, (Int32, Int32))
 write("add.wasm", wasm_bytes)
 ```
 
-Run the compiled module in Node.js (26+) or any WasmGC-capable browser:
+Load and call the compiled `.wasm` module in JavaScript (Node.js 26+ or any modern WasmGC browser):
 
 ```javascript
 import fs from "node:fs";
@@ -49,78 +49,146 @@ console.log(instance.exports.add(5, 3)); // 8
 ### API and Multi-Function Exports
 
 ```julia
-WasmTarget.compile(f, argtypes::Tuple; optimize::Bool = true, world::UInt = Base.get_world_counter())::Vector{UInt8}
+WasmTarget.compile(
+    f,
+    argtypes::Tuple;
+    optimize::Bool = true,
+    world::UInt = Base.get_world_counter(),
+)::Vector{UInt8}
 ```
 
-- **Entry and `@ccallable` exports:** `f` is exported under its method name (`add`). Any reachable method marked with `Base.@ccallable` (or `Base.@ccallable "custom_name" g(...)`) is also exported under its declared symbol name, matching `juliac`. Duplicate export names are rejected with `ProgramError`.
-- **Optimization:** `optimize = true` (default) runs `wasm-opt` via `Binaryen_jll`. Pass `optimize = false` to emit unoptimized WasmGC bytes directly from the builder.
-- **Explicit world age:** `world` sets the single method world age read across inference, trim verification, and lowering.
-- **Standalone imports:** Pure numeric kernels instantiate with zero imports (`WebAssembly.instantiate(bytes)`). Modules that use strings or host services import the standardized `wasm:js-string` builtins and standalone embedder hooks (see [`test/runner.jl`](test/runner.jl)).
+- **Entry and `@ccallable` exports:** `f` is exported under its method name (`add`). Any reachable method marked with `Base.@ccallable` (or `Base.@ccallable "custom_name" g(...)`) is also exported under its declared symbol name, matching `juliac`. Duplicate export names raise an error at compile time.
+- **Optimization:** `optimize = true` (the default) runs `wasm-opt` via `Binaryen_jll`. Pass `optimize = false` to emit unoptimized WasmGC bytes directly from the builder.
+- **Zero-import numeric modules:** Pure numeric functions compile to standalone `.wasm` modules with zero imports (`WebAssembly.instantiate(bytes)`). Modules that use strings or host services import standard `wasm:js-string` builtins and standalone embedder hooks.
+
+## Writing Wasm-Compatible (Trimmable) Julia
+
+WasmTarget.jl compiles the exact static subset accepted by Julia's built-in trim verifier (`Core.Compiler.TrimVerifier`). Every call target and field layout must resolve to concrete types during type inference, with no runtime dynamic dispatch.
+
+If a function falls outside this subset, `WasmTarget.compile` rejects it loudly with a `WasmTarget.RejectionError` showing Julia's verifier message and inline call stack rather than silently miscompiling.
+
+Here is how normal dynamic Julia compares side by side with the concrete, trimmable Julia that compiles cleanly to WasmGC:
+
+<table>
+<tr>
+<th>Normal Julia (rejected: dynamic dispatch / abstract types)</th>
+<th>Trimmable Julia (compiles cleanly to WasmGC)</th>
+</tr>
+<tr>
+<td>
+
+```julia
+# Abstract field type forces runtime dispatch
+struct Body
+    mass::Real
+    vel::Vector
+end
+
+# Non-constant global has unknown type Any
+scale = 2.0
+
+function kinetic_energy(bodies::Vector{Any})
+    total = 0.0
+    for b in bodies
+        v2 = sum(x -> x^2, b.vel)
+        total += 0.5 * b.mass * v2 * scale
+    end
+    return total
+end
+```
+
+</td>
+<td>
+
+```julia
+# Parameterized struct with concrete fields
+struct Body{T<:AbstractFloat}
+    mass::T
+    vel::Vector{T}
+end
+
+# Typed constant (or pass as a function argument)
+const SCALE::Float64 = 2.0
+
+function kinetic_energy(bodies::Vector{Body{Float64}})::Float64
+    total = 0.0
+    for b in bodies
+        v2 = 0.0
+        for x in b.vel
+            v2 += x * x
+        end
+        total += 0.5 * b.mass * v2 * SCALE
+    end
+    return total
+end
+```
+
+</td>
+</tr>
+<tr>
+<td>
+
+```julia
+# Mixed container widens elements to Any
+function sum_items(flag::Bool)
+    xs = Any[1, 2.5]
+    return flag ? xs[1] : xs[2]
+end
+```
+
+</td>
+<td>
+
+```julia
+# Uniform element type or small concrete Union
+function sum_items(flag::Bool)::Float64
+    xs = Float64[1.0, 2.5]
+    return flag ? xs[1] : xs[2]
+end
+```
+
+</td>
+</tr>
+</table>
+
+### Helpful Authoring Tools
+
+Before compiling a larger function, standard Julia static-analysis tools help pinpoint type instability and dynamic dispatch early:
+
+- [JET.jl](https://github.com/aviatesk/JET.jl) (`@report_call`)
+- [AllocCheck.jl](https://github.com/JuliaLang/AllocCheck.jl) (`@check_allocs`)
+- [DispatchDoctor.jl](https://github.com/MilesCranmer/DispatchDoctor.jl) (`@stable`)
 
 ## How It Works
 
 ```text
 Julia source
-  -> Core.Compiler.typeinf_ext_toplevel + TrimVerifier (one world age, WasmInterpreter overlays)
-       -> ClosedWorld -> NirWorld (NIR + LLVM CFGStackify)
-            -> dart2wasm CodeGenerator + validating WasmBuilder
-                 -> Serializer (+ optional wasm-opt) -> ModuleBytes (.wasm)
+  -> Julia compiler (parse, lower, type inference, TrimVerifier)
+       -> Structured WebAssembly CFG (LLVM stackifier over Julia's CFG)
+            -> WasmGC codegen and validating builder (dart2wasm architecture)
+                 -> Binary serializer + optional wasm-opt -> .wasm
 ```
 
-1. **Single inference and strict-subset gate (`ClosedWorld`):** Every program is inferred once at `world` through `lib/WasmInterpreter` (which applies `src/patch/` method overlays where Julia's Base body reaches uncompilable C or SIMD internals) and checked by Julia's `TrimVerifier`. Anything outside the strict subset, such as dynamic dispatch or abstract containers, fails loudly with `WasmTarget.RejectionError` (`OutsideSubset`), reporting Julia's verifier message and an innermost-first inline call stack.
-2. **NIR and LLVM stackification (`NirWorld`):** Verified `CodeInfo` bodies lower into typed NIR (`NirStmt`, `NirValue`, `NirBinding`) and run through the ported LLVM WebAssembly CFG stackifier over Julia's own CFG and dominator tree.
-3. **Codegen and validating emission (`WasmBuilder`):** Structs, tuples, arrays, UTF-8 strings, closures, dispatch tables, `try`/`catch`/`finally` (`try_table`), and ported Julia runtime functions lower to WasmGC. The builder tracks Wasm's operand and control stacks and throws at the emitting line on any invalid instruction.
+1. **Julia's own frontend and inference:** WasmTarget.jl lets Julia handle parsing, macros, type inference, inlining, and trim verification, applying method overlays only where Base calls into uncompilable C or SIMD runtime internals.
+2. **Structured control flow:** Julia's flat basic-block IR is structured into WebAssembly `block`, `loop`, and `try_table` constructs using a port of LLVM's WebAssembly CFG stackifier over Julia's own CFG and dominator tree.
+3. **WasmGC lowering and validation:** Structs, tuples, arrays, UTF-8 strings, closures, small unions, dispatch tables, and `try`/`catch`/`finally` exceptions lower directly to WasmGC types and instructions. The builder validates operand and control stacks as every instruction is emitted, and `Binaryen_jll` runs `wasm-opt` when `optimize = true`.
 
-## Architecture and Guarantees
+## Ecosystem
 
-WasmTarget.jl follows [`dev/CHARTER.md`](dev/CHARTER.md) (`C0` through `C11`). Core invariants are enforced at macro-expansion time and when `using WasmTarget` loads (see the `construction_check` calls at the end of [`src/WasmTarget.jl`](src/WasmTarget.jl)):
-
-- **Ported, never invented (`C2`):** Every file outside `src/julia/` loads strictly through `include_dart` from the pinned file map, and every definition carries `@parity "<file>:<line> <Symbol>"` verified live against the pinned `dart-lang/sdk` and `llvm-project` checkouts. Every definition in `src/julia/` carries `@quarantine pin"<citation>"` resolving a real pinned source and Julia API (`dev/quarantine_unpinned.txt` is empty).
-- **One source of truth (`C1`):** Single verifying constructors and load-time checks enforce one inference path (`ClosedWorld` / `one_inference`), one class-ID and supertype numbering (`ClassIdNumbering`), one binding reader (`NirBinding`), one runtime-ports table (`RUNTIME_PORTS`), one source-location reader (`nir_statement_frames`), and dart2wasm's two type translators (`check_translators`).
-- **Strict typing and exhaustive sums (`C4`, `C5`):** Every `Union` in `src/` is declared `@closed` and dispatched with `@exhaustive` (checked at macro expansion and load by concrete type identity). Open abstract hierarchies are refused, method parameters, struct fields, and marked return types are checked at load, and untyped `Any` fields in `src/julia/` are permitted only in named `HETEROGENEOUS_SEAMS`.
-- **Correct or loud, and located (`C6`):** Rejections form the `@closed` sum `Rejection` (`OutsideSubset`, `ProgramError`, `InvalidModule`, `Internal`, and related kinds) and carry source frames read through `nir_statement_frames`. No silent fallback or fabricated value is emitted.
-- **Valid by construction (`C7`):** `Instructions` come exclusively from the validating `InstructionsBuilder` (`SPEC_VALIDATION`), and `ModuleBytes` come exclusively from the serializer or `wasm-opt`.
-- **Formal methods (`C8`):** Core algorithms (stackification, operand stack, definite initialization, closure/dispatch/subtyping, constant layout, and others) carry TLA+ models under [`dev/formal/`](dev/formal/README.md), each paired with `Broken` negative configurations that TLC must reject, and linked bidirectionally to `src/` at load time (`check_formal_anchors`, `check_formal_implements`).
-
-## Verification and Testing
-
-WasmTarget.jl is checked across four independent layers:
-
-| Layer | Command | What it verifies |
-| :--- | :--- | :--- |
-| **Charter ratchet** | `julia --project=. test/parity_ratchet.jl` | Every construction lock, planted negative test, provenance and charter invariant (`C0` to `C11`), and port completeness |
-| **Differential corpus** | `julia --project=. test/smoke.jl` | Full corpus (including ported `dart2wasm` tests) compiled unoptimized and `wasm-opt`-optimized and checked bit-exact against native Julia in Node.js, with outcomes tracked in [`test/ladder.tsv`](test/ladder.tsv) |
-| **Unit test suite** | `julia --project=. -e 'using Pkg; Pkg.test()'` | Component and regression tests under `test/src/` (pass `WT_VALIDATE=1` to cross-check emitted modules with `wasm-tools validate`) |
-| **TLA+ model checking** | `bash dev/formal/run_tlc.sh` | Runs TLC over all positive and `Broken` model-checking configs under `dev/formal/` |
-| **Full matrix** | `bash dev/lanes.sh` | Runs all verification lanes together (ratchet, formal, Julia 1.12 and 1.13 smokes, byte probes, and sharded `Pkg.test()`) |
-
-If a function is rejected with `OutsideSubset`, standard Julia static-analysis tools such as [JET.jl](https://github.com/aviatesk/JET.jl), [AllocCheck.jl](https://github.com/JuliaLang/AllocCheck.jl), or [DispatchDoctor.jl](https://github.com/MilesCranmer/DispatchDoctor.jl) are helpful for finding dynamic dispatch and type instability before compiling.
-
-## Ecosystem and Roadmap
-
-WasmTarget.jl is the compiler foundation for the GroupTherapyOrg WebAssembly ecosystem:
+WasmTarget.jl is the compiler backend powering the GroupTherapyOrg WebAssembly ecosystem:
 
 - **[Therapy.jl](https://github.com/GroupTherapyOrg/Therapy.jl):** Julia web framework compiling interactive `@island` components to WebAssembly.
 - **[WasmMakie.jl](https://github.com/GroupTherapyOrg/WasmMakie.jl):** Makie-compatible plotting compiled to WebAssembly for browser canvases.
 - **[Snapshot.jl](https://github.com/GroupTherapyOrg/Snapshot.jl):** Self-contained client-side Wasm exports of reactive Julia notebooks.
 
-Upcoming work is tracked in [`dev/MARCH.md`](dev/MARCH.md), in order:
+## Running Tests
 
-1. Native-vs-Wasm differential fuzzing and JS-host interop testing (`1.V`).
-2. Full drift re-audits across the finished port (`1.W`) and Lean formalization assessment (`1.X`).
-3. Julia 1.14 support (`1.J`), Julia-specific extensions including `juliac` and Wasm JLL integration (`1.Y`), downstream host-contract adoption (`1.P`), and compile-time optimization (`1.Z`).
+```bash
+# Core unit test suite
+julia --project=. -e 'using Pkg; Pkg.test()'
 
-## Requirements
-
-- **Julia 1.12 or 1.13** (`julia = "~1.12, ~1.13"`; typed IR is minor-version-specific, and `Binaryen_jll` is installed automatically).
-- **Node.js 26+** for executing compiled modules (requires V8 WasmGC and `try_table` exception handling with reference results; older Node majors trap on `try_table`).
-- **Optional (for full verification lanes):** `wasm-tools` (`WT_VALIDATE=1` cross-check), Java (for TLC model checking via `dev/formal/run_tlc.sh`), and an FMA-capable CPU for bit-exact differential math checks.
-
-## Installation
-
-```julia
-using Pkg
-Pkg.add("WasmTarget")
+# Native-vs-Wasm differential corpus (requires Node.js 26+)
+julia --project=. test/smoke.jl
 ```
 
 ## License
