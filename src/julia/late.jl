@@ -127,6 +127,10 @@ end
     return v
 end
 
+# whether the late field holds its value, read without reading it (a read before assignment rejects):
+# dart's test of a late cell against its sentinel
+@quarantine pin"sdk/lib/_internal/js_runtime/lib/internal_patch.dart:85 isSentinel" "whether a late field is assigned, asked without the read that rejects an unassigned one, as dart's runtime asks whether a late cell still holds its sentinel (sdk/lib/_internal/js_runtime/lib/internal_patch.dart:85 isSentinel)" Core.getfield late_assigned(@nospecialize(c::Late))::Bool = getfield(c, :state) === 0x02
+
 @quarantine pin"julia/base/refvalue.jl:60 setindex!" "the late field's one assignment is Julia's c[] = v, as RefValue's setindex! assigns its value; Julia differs: the value is converted to the field's type and assigned once by _late_set!, which rejects a second assignment where a RefValue is reassigned freely" Base.setindex! function Base.setindex!(c::Late{T}, v)::Nothing where {T}
     _late_set!(c, convert(T, v))
     return nothing

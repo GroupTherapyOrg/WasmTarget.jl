@@ -31,7 +31,6 @@ julia/runtime/rtutils.jl throw_bounds_error
 julia/runtime/rtutils.jl throw_divide_error
 julia/runtime/rtutils.jl throw_undef_ref_error
 julia/subset.jl TRIM_ERROR_KINDS
-julia/subset.jl _SubsetToken
 julia/subset.jl _check_export_names
 julia/subset.jl _entry_specialization
 julia/subset.jl _reached_ccallables

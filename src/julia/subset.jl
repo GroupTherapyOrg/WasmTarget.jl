@@ -10,12 +10,6 @@
 # stack frames (shown in Julia's text); a warning is a note, as juliac treats it ("errors are fatal, warnings are not",
 # verify_typeinf_trim). Nothing else in src infers or asks Julia for typed code.
 
-# The token only this file holds: ClosedWorld's sole constructor takes it, so no code outside this file
-# makes a ClosedWorld (construction_check(::Val{:ClosedWorld}), below).
-@quarantine unpinned "Julia has no private constructors; an unexported token held by this file alone stands in for one" Core.DataType struct _SubsetToken
-    _SubsetToken() = new()
-end
-
 """
     ClosedWorld
 
@@ -37,13 +31,17 @@ the compile's stages (compile_world sets the translator's from it), which decide
 (STANDALONE_ROOTS) were queued into it, as dart compiles the standalone target's patch libraries only for a standalone
 build (pkg/dart2wasm/lib/target.dart:156 WasmTarget.extraRequiredLibraries).
 
-A typestate by construction: its one constructor takes the token `_SubsetToken`, which only this
-file holds, and `check_subset` is its only caller, so every stage after the subset check takes a
-`ClosedWorld` and none can be reached by a program Julia's verifier did not accept.
+A typestate by construction, where constructing the world is verifying it (K6.1): its one
+constructor, `ClosedWorld(f, argtypes, at, world, standalone)`, is the subset check itself (Julia's
+trim inference over the entry and the runtime's roots, then Julia's trim verifier), so a
+`ClosedWorld` exists only for a program Julia's verifier accepted, and every stage after the subset
+check takes one. `check_subset` is its keyword-argument spelling.
 
-precedent(rust: typestate with a private constructor, the value made by one function of its module).
-Julia's differs: it has no private constructors, so the sole constructor and the token's are checked
-by reflection when the package loads (check_sole_constructor).
+precedent(rust: "parse, don't validate", a type with private fields whose one constructor
+validates, as `str::from_utf8` returns `&str`; haskell: smart constructors). Julia's differs: an
+inner constructor is a struct's only `new` site, so with no other constructor method (checked by
+reflection when the package loads, check_verifying_constructor) any value is a verified world; the
+road past it is `Expr(:new)` through `eval`, Julia's counterpart of rust's `transmute`.
 """
 @quarantine pin"precedent(dart: pkg/kernel/lib/src/ast/components.dart:12 Component)" "the front end's program, dart's CfeResult.component (src/compile.jl CfeResult); Julia differs: its trim inference returns the closed world as an untyped list of CodeInstance and CodeInfo pairs, inferred at the one world it is given (julia/Compiler/src/typeinfer.jl:1534 typeinf_ext_toplevel)" Core.Any struct ClosedWorld
     entry::Core.MethodInstance
@@ -53,10 +51,50 @@ by reflection when the package loads (check_sole_constructor).
     world::UInt
     ports::Vector{Function}
     standalone::Bool
-    ClosedWorld(::_SubsetToken, entry::Core.MethodInstance, codeinfos::Vector{Any}, notes::Vector{TrimError},
-                parents::IdDict{Core.CodeInstance,Tuple{Core.CodeInstance,Int}}, world::UInt, ports::Vector{Function},
-                standalone::Bool) =
-        new(entry, codeinfos, notes, parents, world, ports, standalone)
+    # the one constructor is the subset check (check_subset's text says what it does): Julia's trim inference
+    # of `f(argtypes...)` at `world`, judged by Julia's trim verifier, rejecting with OutsideSubset what it does
+    # not accept; no constructor takes the fields, so no ClosedWorld holds a world Julia did not verify.
+    # (a private-field type whose one constructor validates, as str::from_utf8 returns &str)
+    # precedent(rust: "parse, don't validate"; haskell: smart constructors)
+    function ClosedWorld(@nospecialize(f), argtypes::Tuple, at::String, world::UInt, standalone::Bool)
+        local sig = Base.signature_type(f, argtypes)
+        local mi = _entry_specialization(sig, world)
+        if mi === nothing
+            # Julia's own words when the call has no unique method; otherwise it has one Julia compiles none for
+            try
+                Base._which(sig; world = world)
+            catch e
+                e isa ErrorException || rethrow()
+                reject!(OutsideSubset([TrimError(no_unique_method, nothing, 0, Base.StackTraces.StackFrame[], TrimEntryText(sprint(showerror, e)))]), at)
+            end
+            reject!(OutsideSubset([TrimError(no_compileable_specialization, nothing, 0, Base.StackTraces.StackFrame[],
+                                             TrimEntryText("$sig: Julia gives the call no compileable specialization"))]), at)
+        end
+        local entry = mi
+        # the runtime's roots, every one queued beside the entry (RUNTIME_ROOTS), before it, so Julia's
+        # inference returns the program's bodies first and the closed world keeps program order (its classes
+        # met from the entry's callable on); a standalone build's own roots (STANDALONE_ROOTS: the standalone patch's
+        # printer the fatal arm calls, KernelNodes.printToConsole's port) after them, a JS-target program's none
+        local roots = _runtime_roots(world, standalone)
+        local codeinfos, notes, parents = _infer_verified(Any[roots; entry], world, at)
+        # the ccallables the entry reaches, queued beside it as juliac queues each, so the verifier judges
+        # each declared signature and return (CCallableMissing); the inference's cache answers the rest
+        local ccallables = _reached_ccallables(codeinfos)
+        isempty(ccallables) || ((codeinfos, notes, parents) = _infer_verified(Any[roots; entry; ccallables], world, at))
+        # the runtime ports the program's foreign calls reach (reached_runtime_ports), queued after the entry as its
+        # ccallables are, so the closed world holds a port where, and only where, the program reaches it
+        local reached = reached_runtime_ports(codeinfos, world)
+        local ports = Any[something(_entry_specialization(only(methods(f)).sig, world)) for f in reached]
+        isempty(ports) || ((codeinfos, notes, parents) = _infer_verified(Any[roots; entry; ccallables; ports], world, at))
+        _check_export_names(entry, codeinfos, at)
+        # each root queued is inferred into the closed world, Julia's answer for a queued item; one missing is
+        # WasmTarget's own defect
+        for r in roots
+            any(x -> x isa Core.CodeInstance && x.def === r, codeinfos) ||
+                reject!(Internal("src/julia/subset.jl check_subset: the runtime entry point $r is not in the closed world"), at)
+        end
+        return new(entry, codeinfos, notes, parents, world, reached, standalone)
+    end
 end
 
 # Julia's closed-world inference for trimming at `world`, of its queue: the entry's MethodInstance and
@@ -600,62 +638,28 @@ WasmTarget.extraRequiredLibraries). The default, `true`, is the product entry's 
 
 formal(dev/formal/NirHandoff.tla) CcallablesJudged, QueuedReached: every reached ccallable's record queued and judged, none the entry never reaches
 """
-@quarantine pin"julia/Compiler/src/verifytrim.jl:300 get_verify_typeinf_trim" "the strict subset is the one Julia's trim verifier accepts over unmodified Base, never re-guessed (julia/Compiler/src/verifytrim.jl:300 get_verify_typeinf_trim), its roots the entry and the runtime's, as juliac adds each entrypoint (julia/src/gf.c:3910 jl_add_entrypoint)" Base.signature_type function check_subset(@nospecialize(f), argtypes::Tuple, at::String, world::UInt; standalone::Bool = true)::ClosedWorld
-    local sig = Base.signature_type(f, argtypes)
-    local mi = _entry_specialization(sig, world)
-    if mi === nothing
-        # Julia's own words when the call has no unique method; otherwise it has one Julia compiles none for
-        try
-            Base._which(sig; world = world)
-        catch e
-            e isa ErrorException || rethrow()
-            reject!(OutsideSubset([TrimError(no_unique_method, nothing, 0, Base.StackTraces.StackFrame[], TrimEntryText(sprint(showerror, e)))]), at)
-        end
-        reject!(OutsideSubset([TrimError(no_compileable_specialization, nothing, 0, Base.StackTraces.StackFrame[],
-                                         TrimEntryText("$sig: Julia gives the call no compileable specialization"))]), at)
-    end
-    local entry = mi
-    # the runtime's roots, every one queued beside the entry (RUNTIME_ROOTS), before it, so Julia's
-    # inference returns the program's bodies first and the closed world keeps program order (its classes
-    # met from the entry's callable on); a standalone build's own roots (STANDALONE_ROOTS: the standalone patch's
-    # printer the fatal arm calls, KernelNodes.printToConsole's port) after them, a JS-target program's none
-    local roots = _runtime_roots(world, standalone)
-    local codeinfos, notes, parents = _infer_verified(Any[roots; entry], world, at)
-    # the ccallables the entry reaches, queued beside it as juliac queues each, so the verifier judges
-    # each declared signature and return (CCallableMissing); the inference's cache answers the rest
-    local ccallables = _reached_ccallables(codeinfos)
-    isempty(ccallables) || ((codeinfos, notes, parents) = _infer_verified(Any[roots; entry; ccallables], world, at))
-    # the runtime ports the program's foreign calls reach (reached_runtime_ports), queued after the entry as its
-    # ccallables are, so the closed world holds a port where, and only where, the program reaches it
-    local reached = reached_runtime_ports(codeinfos, world)
-    local ports = Any[something(_entry_specialization(only(methods(f)).sig, world)) for f in reached]
-    isempty(ports) || ((codeinfos, notes, parents) = _infer_verified(Any[roots; entry; ccallables; ports], world, at))
-    _check_export_names(entry, codeinfos, at)
-    # each root queued is inferred into the closed world, Julia's answer for a queued item; one missing is
-    # WasmTarget's own defect
-    for r in roots
-        any(x -> x isa Core.CodeInstance && x.def === r, codeinfos) ||
-            reject!(Internal("src/julia/subset.jl check_subset: the runtime entry point $r is not in the closed world"), at)
-    end
-    return ClosedWorld(_SubsetToken(), entry, codeinfos, notes, parents, world, reached, standalone)
+@quarantine pin"julia/Compiler/src/verifytrim.jl:300 get_verify_typeinf_trim" "the strict subset is the one Julia's trim verifier accepts over unmodified Base, never re-guessed (julia/Compiler/src/verifytrim.jl:300 get_verify_typeinf_trim), its roots the entry and the runtime's, as juliac adds each entrypoint (julia/src/gf.c:3910 jl_add_entrypoint)" WasmTarget.ClosedWorld function check_subset(@nospecialize(f), argtypes::Tuple, at::String, world::UInt; standalone::Bool = true)::ClosedWorld
+    return ClosedWorld(f, argtypes, at, world, standalone)
 end
 
-# the typestate's assertion, run when the package loads: ClosedWorld and its token each have one
-# constructor method, both in this file, ClosedWorld's taking the token (a construction, L220); and
-# its next state, src/julia/nir.jl's NirWorld, which build_nir makes from a ClosedWorld, the same
+# the typestate's assertion, run when the package loads: ClosedWorld has one constructor method, in this
+# file, the subset check, taking the program and never the fields (a construction, L220, K6.1); and its
+# next state, src/julia/nir.jl's NirWorld, which build_nir makes from a ClosedWorld, has one constructor
+# method taking its file's token
 @quarantine pin"julia/src/gf.c:3910 jl_add_entrypoint" "the typestate's assertion, run when the package loads, its runtime roots each resolved to one method as juliac resolves an entrypoint (julia/src/gf.c:3910 jl_add_entrypoint)" Base.Val construction_check(::Val{:ClosedWorld})::Int =
-    check_sole_constructor(ClosedWorld, _SubsetToken, @__FILE__) +
+    check_verifying_constructor(ClosedWorld, @__FILE__, Tuple{Any,Tuple,String,UInt,Bool}) +
     check_sole_constructor(NirWorld, _NirToken, joinpath(@__DIR__, "nir.jl")) +
     # a ClosedWorld holds every runtime root, a standalone build's its own roots too: each one names one method
     check_runtime_roots(@__MODULE__, RUNTIME_ROOTS) + check_runtime_roots(@__MODULE__, STANDALONE_ROOTS)
 
-# no method of WasmTarget but check_subset names the token or makes either: read in every method's
-# lowered code when the package loads. A stopgap, not a construction (L224): Julia has no module
-# privacy, so the wrong choice stays writable and this read finds it (A36S3, A37S1, A38). The maker is
+# no method of WasmTarget but check_subset calls ClosedWorld's constructor, and none makes one by `:new`,
+# `:splatnew` or jl_new_struct outside it: read in every method's lowered code when the package loads. A
+# stopgap, not a construction (L224), which K6.1 leaves with nothing to guard but the `Expr(:new)` road,
+# its constructor being the verification: it goes when the charter deletes L224. The maker is
 # check_subset's keyword body (it takes `standalone`), the method Julia's lowering puts a keyword method's
 # body in, found as Julia's reflection finds it (Base.bodyfunction), its one method
 @quarantine pin"precedent(julia: base/reflection.jl:1062 bodyfunction)" "Julia has no module privacy; WasmTarget's own lowered code is read when the package loads, the maker check_subset's keyword body, found as Julia's reflection finds a keyword method's body (precedent(julia: base/reflection.jl:1062 bodyfunction))" Base.bodyfunction check_closed_world_makers()::Int =
-    check_sole_maker(Base.moduleroot(@__MODULE__), ClosedWorld, _SubsetToken,
+    check_sole_maker(Base.moduleroot(@__MODULE__), ClosedWorld, nothing,
                      (only(methods(something(Base.bodyfunction(only(methods(check_subset)))))),),
                      (which(check_closed_world_makers, Tuple{}), which(construction_check, Tuple{Val{:ClosedWorld}})),
                      (joinpath(@__DIR__, "parity.jl"), joinpath(@__DIR__, "construction.jl")))

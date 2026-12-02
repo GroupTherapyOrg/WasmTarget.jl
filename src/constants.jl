@@ -398,7 +398,11 @@ end
 @parity "dart2wasm/lib/constants.dart:346 Constants.instantiateConstant" function instantiate_constant(self::Constants, b::WasmBuilder.InstructionsBuilder, constant::Union{NirConst,DummyValueConstant}, expected_type::WasmBuilder.IR.ValueType;
         deferred_module_guard::Union{WasmBuilder.ModuleBuilder,Nothing} = nothing)::Nothing
     expected_type == self.translator.void_marker[] && return nothing
+    local height, reachable = length(WasmBuilder.stack(b)), b._reachable
     instantiate(ConstantInstantiator(self, b, expected_type, deferred_module_guard), constant)
+    # a constant's static type is the type its emission pushes (C4, K4.4): the expected type it was given
+    check_emitted_type(b, height, reachable, expected_type, self.translator.void_marker[],
+                       "dart2wasm/lib/constants.dart:346 Constants.instantiateConstant", "Constants.instantiateConstant")
     return nothing
 end
 

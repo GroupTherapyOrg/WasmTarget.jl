@@ -56,6 +56,8 @@ include_dart(DART_FILES..., LLVM_FILES..., RUNTIME_FILES...)
 
 # the table of the functions the code generator lowers at their call, which names the runtime's ports
 include("julia/lowered.jl")
+# every emitted value typed at its emission: the one refusal translateExpression and instantiateConstant call
+include("julia/emitted.jl")
 
 # the overlays of Base methods in WasmInterpreter's method table, each file of the overlay table
 # (src/julia/parity.jl PATCH_FILES), after every other file, whose definitions they call
@@ -85,6 +87,7 @@ check_closed_world_makers()   # a stopgap read of lowered code (L224), run at lo
 construction_check(Val(:NirValue))
 construction_check(Val(:NirStmt))
 construction_check(Val(:LoweredPrimitives))
+construction_check(Val(:check_emitted_type))
 construction_check(Val(:RUNTIME_PORTS))
 construction_check(Val(:check_mirrors))
 # every model anchor names a model of dev/formal and a claim TLC checks of it (C8, K8.1)

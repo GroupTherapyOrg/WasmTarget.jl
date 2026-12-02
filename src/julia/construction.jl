@@ -54,24 +54,31 @@ against the sum's kinds where it is written and expands into a chain of isa test
     # the sum where it is declared: this module's own or one it imports (a port matching the NIR)
     isdefined(__module__, sum) && (Base.binding_module(__module__, sum), sum) in CLOSED_SUMS ||
         refuse("$sum is not a @closed sum defined above the match")
-    local kinds = Symbol[nameof(T) for T in Base.uniontypes(getglobal(__module__, sum))]
+    local S = getglobal(__module__, sum)
+    local types = Base.uniontypes(S)
+    local kinds = Symbol[nameof(T) for T in types]
     local as = _arms(arms, __source__)
     local named = Symbol[k for (k, _, _) in as]
+    # each arm's kind is the type object its name binds where the match is written, one of the sum's by
+    # identity (K5.1, A40S1): a kind of the same name from another module, or a name bound to no kind of the
+    # sum, is refused, and the expansion tests the object itself, so no local binding of the name redirects it
+    local kind_of(k) = isdefined(__module__, k) ? getglobal(__module__, k) : nothing
     for k in named
-        k in kinds || refuse("$k is no kind of $sum ($(join(kinds, ", ")))")
-        count(==(k), named) == 1 || refuse("the kind $k has two arms")
+        local t = kind_of(k)
+        any(T -> T === t, types) || refuse("$k is no kind of $sum ($(join(kinds, ", ")))")
+        count(j -> kind_of(j) === t, named) == 1 || refuse("the kind $k has two arms")
     end
-    for k in kinds
-        k in named || refuse("the kind $k of $sum has no arm")
+    for (T, n) in zip(types, kinds)
+        any(k -> kind_of(k) === T, named) || refuse("the kind $n of $sum has no arm")
     end
     push!(MATCHES, (__module__, sum, named, _at(__source__)))
     local v = gensym(:subject)
     local arm(k, b, body) = b === nothing ? body : Expr(:let, Expr(:(=), b, v), body)
     local chain = arm(as[end]...)
     for (k, b, body) in reverse(as[1:end-1])
-        chain = Expr(:if, Expr(:call, :isa, v, k), arm(k, b, body), chain)
+        chain = Expr(:if, Expr(:call, Core.isa, v, kind_of(k)), arm(k, b, body), chain)
     end
-    return esc(Expr(:let, Expr(:(=), v, Expr(:(::), subject.args[1], sum)), chain))
+    return esc(Expr(:let, Expr(:(=), v, Expr(:(::), subject.args[1], S)), chain))
 end
 
 """
@@ -94,8 +101,12 @@ kinds. Throws a `ConstructionViolation` listing the rest.
     end
     for (m, sum, named, at) in MATCHES
         _within(m, mod) || continue
-        local kinds = Symbol[nameof(T) for T in Base.uniontypes(getglobal(m, sum))]
-        sort(named) == sort(kinds) || push!(out, "the match at $at names $(join(named, ", ")), not $sum's kinds $(join(kinds, ", "))")
+        # the arms meet the kinds by identity (K5.1): each name resolved where the match is written, every kind
+        # of the sum the object of exactly one arm and no arm another object
+        local types = Base.uniontypes(getglobal(m, sum))
+        local objs = Any[isdefined(m, k) ? getglobal(m, k) : nothing for k in named]
+        (all(T -> count(o -> o === T, objs) == 1, types) && all(o -> any(T -> T === o, types), objs)) ||
+            push!(out, "the match at $at names $(join(named, ", ")), not $sum's kinds $(join(types, ", "))")
     end
     isempty(out) || throw(ConstructionViolation("closed", join(out, "; ")))
     return 0
@@ -174,6 +185,34 @@ by reflection over their method tables when the package loads.
     return 0
 end
 
+"""
+    check_verifying_constructor(T, file, argtypes) -> Int
+
+The check of a typestate whose one constructor is its verification (K6.1, "parse, don't validate"):
+`T` has exactly one constructor method, defined in `file`, and its signature is `argtypes`, the
+inputs the verification reads, never the fields it stores. Since an inner constructor is a struct's
+only `new` site and `T` has no other constructor, every value of `T` went through that verification.
+Throws a `ConstructionViolation` naming the first fault.
+
+precedent(rust: "parse, don't validate", a type with private fields whose one constructor
+validates, as `str::from_utf8` returns `&str`; haskell: smart constructors). Julia's differs: it has
+no private fields or constructors, so the one constructor method is checked by reflection over the
+method table when the package loads; the road past it is `Expr(:new)` through `eval`, Julia's
+counterpart of rust's `transmute` (the lead's default ruling: the language's `unsafe`).
+"""
+@quarantine pin"julia/base/runtime_internals.jl:1382 methods" "Julia has no private constructors; a typestate's one verifying constructor is checked by reflection over its method table (julia/base/runtime_internals.jl:1382 methods)" Base.methods function check_verifying_constructor(T::DataType, file::AbstractString, argtypes::Type{<:Tuple})::Int
+    local name = string(nameof(T))
+    local ms = collect(methods(T))
+    length(ms) == 1 || throw(ConstructionViolation(name, "$(length(ms)) constructor methods, where its one, the verification, is made in $(basename(file)) alone"))
+    local m = only(ms)
+    normpath(string(m.file)) == normpath(file) ||
+        throw(ConstructionViolation(name, "its constructor is defined at $(m.file):$(m.line), not in $(basename(file))"))
+    local sig = Base.unwrap_unionall(m.sig)
+    Tuple{sig.parameters[2:end]...} == argtypes ||
+        throw(ConstructionViolation(name, "its one constructor takes $(Tuple{sig.parameters[2:end]...}), not the verification's inputs $argtypes"))
+    return 0
+end
+
 # the binding a lowered operand refers to: a GlobalRef's value, an SSAValue's defining statement read the
 # same way, or `getproperty(M, :x)` / `getfield(M, :x)` of a module `M` read as `M.x`; `nothing` for
 # anything else (A38: lowering spells `M.x` as a getproperty call and puts each callee or type in its
@@ -196,12 +235,15 @@ end
 # whether lowered `code` makes a `T` or reaches `token`: a statement whose binding is `token` (by
 # GlobalRef, `M.x` or getfield), a call whose callee's binding is `T`, a `:new` or `:splatnew` whose
 # type's binding is `T` or `token`, or a foreigncall of Julia's runtime struct constructors
-# (jl_new_struct, jl_new_structv, jl_new_structt) (A36S3, A37S1, A38); naming `T` as a type makes nothing
-@quarantine pin"julia/Compiler/src/abstractinterpretation.jl:3083 abstract_eval_new" "the forms of a lowered body that make a value, as Julia's inference evaluates a new expression for the struct it makes; Julia differs: a call whose callee binds T, a new or splatnew of T or the token, and a foreigncall of the runtime's struct constructors each count, where inference reads new alone" Core.Expr function _code_makes(code::Vector{Any}, T::DataType, token::DataType)::Bool
+# (jl_new_struct, jl_new_structv, jl_new_structt) (A36S3, A37S1, A38); naming `T` as a type makes nothing.
+# A typestate whose one constructor verifies (K6.1: ClosedWorld's) has no token, `nothing`, which no
+# binding is compared to
+@quarantine pin"julia/Compiler/src/abstractinterpretation.jl:3083 abstract_eval_new" "the forms of a lowered body that make a value, as Julia's inference evaluates a new expression for the struct it makes; Julia differs: a call whose callee binds T, a new or splatnew of T or the token, and a foreigncall of the runtime's struct constructors each count, where inference reads new alone" Core.Expr function _code_makes(code::Vector{Any}, T::DataType, token::Union{DataType,Nothing})::Bool
+    local is_token(b) = token !== nothing && b === token
     local walk(x) = if x isa Expr
         if (x.head === :new || x.head === :splatnew) && !isempty(x.args)
             local t = _binding(code, x.args[1])
-            (t === T || t === token) && return true
+            (t === T || is_token(t)) && return true
         elseif x.head === :call && !isempty(x.args)
             _binding(code, x.args[1]) === T && return true
         elseif x.head === :foreigncall && !isempty(x.args)
@@ -212,7 +254,7 @@ end
         false
     end
     for st in code
-        _binding(code, st) === token && return true
+        is_token(_binding(code, st)) && return true
         walk(st) && return true
     end
     return false
@@ -251,6 +293,8 @@ end
 """
     check_sole_maker(root, T, token, makers, checks, reflection) -> Int
 
+`token` is `nothing` for a typestate whose one constructor verifies (K6.1), which takes no token.
+
 The other half of a typestate's check (dev/AUDIT.md A36S3): no code in `root`, WasmTarget, makes a
 `T` but the methods `makers` names. Every method a module of `root` defines is read in its lowered
 form, and one that names `token` (a call of its constructor) or constructs `T` or `token` with
@@ -267,9 +311,9 @@ precedent(rust: a private constructor, which no code outside its module can call
 has no module privacy, so the guarantee holds for WasmTarget's own code, read when the package
 loads; a caller outside the package can still reach the token, a limit of the language, not a choice.
 """
-@quarantine pin"julia/Compiler/src/verifytrim.jl:169 verify_codeinstance!" "every method's code read for the calls a construction forbids, as Julia's trim verifier reads each code instance for the calls it cannot resolve; Julia differs: Julia has no module privacy, so WasmTarget's own lowered code is read when the package loads and a method outside the makers that makes T or reaches its token refuses the load" Base.uncompressed_ast function check_sole_maker(root::Module, T::DataType, token::DataType, makers::Tuple, checks::Tuple, reflection::Tuple)::Int
+@quarantine pin"julia/Compiler/src/verifytrim.jl:169 verify_codeinstance!" "every method's code read for the calls a construction forbids, as Julia's trim verifier reads each code instance for the calls it cannot resolve; Julia differs: Julia has no module privacy, so WasmTarget's own lowered code is read when the package loads and a method outside the makers that makes T or reaches its token refuses the load" Base.uncompressed_ast function check_sole_maker(root::Module, T::DataType, token::Union{DataType,Nothing}, makers::Tuple, checks::Tuple, reflection::Tuple)::Int
     local name = string(nameof(T))
-    local allowed = Set{Method}(vcat(collect(methods(T)), collect(methods(token)), collect(Method, makers), collect(Method, checks)))
+    local allowed = Set{Method}(vcat(collect(methods(T)), token === nothing ? Method[] : collect(methods(token)), collect(Method, makers), collect(Method, checks)))
     local found = String[]
     local escapes = String[]
     Base.visit(Core.methodtable) do m

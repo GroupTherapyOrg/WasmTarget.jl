@@ -901,6 +901,10 @@ end
 @parity "dart2wasm/lib/code_generator.dart:665 AstCodeGenerator.translateExpression" @nospecializeinfer function translate_expression(self::AstCodeGenerator, @nospecialize(node::Union{NirValue,NirStmt}), @nospecialize(expected_type::WasmBuilder.IR.ValueType);
         value_type::Union{Type,Nothing} = nothing, statement::Union{Int,Nothing} = nothing)::WasmBuilder.IR.ValueType
     try
+        # the builder's stack before the visit, against which the visitor's returned type is checked (K4.3);
+        # a code generator given no builder emits nothing, its first read of `b` rejecting
+        local b0 = late_assigned(self.b) ? self.b[] : nothing
+        local height, reachable = b0 === nothing ? (0, false) : (length(WasmBuilder.stack(b0)), b0._reachable)
         # dart's `node.accept1(this, expectedType)`: the visitor of the node's kind
         local result_type = node isa NirValue ? (@exhaustive node::NirValue begin
             (s::NirSSA) => visit_variable_get(self, s, expected_type)
@@ -986,6 +990,11 @@ end
             NirUnreachable => reject!(Internal("dart2wasm/lib/code_generator.dart:665 AstCodeGenerator.translateExpression: Julia's unreachable ReturnNode as a value"), "$(julia_text(self.enclosing_member))")
             NirNothing => reject!(Internal("dart2wasm/lib/code_generator.dart:665 AstCodeGenerator.translateExpression: an emptied statement as a value"), "$(julia_text(self.enclosing_member))")
         end)
+        # every emitted value typed at its emission (C4, K4.3): the type the visitor returns is the type of
+        # the value it left on the builder's stack, refused here otherwise
+        b0 === nothing ||
+            check_emitted_type(b0, height, reachable && self.b[] === b0, result_type, void_marker(self),
+                               "dart2wasm/lib/code_generator.dart:665 AstCodeGenerator.translateExpression", self.enclosing_member)
         # a box is the value's own Julia class, which the NIR types (convertType's boxed_class): a
         # literal's its value's, read with no body (a static field's initializer has none); a
         # statement's the type its caller passes
