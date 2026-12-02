@@ -38,7 +38,16 @@ nir_body(f, at) = only(b for b in WT.build_nir(WT.check_subset(f, at, "functions
     @test sprint(show, W.MethodCallShape(:f, 0, 0, Symbol[])) == "MethodCallShape(f)"
     @test sprint(show, g) == "GetterCallShape(x)" && sprint(show, s) == "SetterCallShape(x)"
 
-    @test_throws WT.RejectionError W.CallShape(:f)                         # the sealed class itself
+    # the sealed class itself is constructed only through a kind's super initializer, a NoCounterpart: no call
+    # is written
+    @test hasmethod(W.CallShape, Tuple{WT.NoCounterpart,Symbol}) && !hasmethod(W.CallShape, Tuple{Symbol})
+    # a constructor's allocator, initializer and body function types: each takes the constructor's initializer
+    # list, a NoCounterpart (a Julia constructor is one method, typed by visitProcedure), and its row names itself
+    for f in (W.visit_constructor, W._get_constructor_allocator_type, W._get_initializer_type, W._get_constructor_body_type, W._get_constructor_input_types)
+        @test any(m -> length(m.sig.parameters) >= 3 && m.sig.parameters[3] === WT.NoCounterpart, methods(f))
+    end
+    local ie = try; WT.no_counterpart_rejection("Initializer", "functions.dart", "functions"); nothing; catch x; x; end
+    @test ie isa WT.RejectionError && ie.rejection isa WT.Internal && occursin("the no-counterpart table's Initializer row, no counterpart", ie.rejection.site)
 
     local two = nir_body(Targets.two, (Int, Int))
     @test W.matches_target(W.MethodCallShape(:two, 0, 2, Symbol[]), two)
@@ -116,18 +125,14 @@ end
     # a dynamic forwarder is unreachable by Julia's answer: the trim verifier admits no dynamic call
     @test e isa WT.RejectionError && e.rejection isa WT.Internal && occursin("DynamicForwarderCodeGenerator", e.rejection.site)
 
-    # an Invocation is noSuchMethod's, which Julia lacks: the invocation creator's path rejects
-    local e2 = try; W.get_invocation_creator_stub(fc, shape); nothing; catch x; x; end
-    @test e2 isa WT.RejectionError && e2.rejection isa WT.Internal && occursin("noSuchMethod", e2.rejection.site) && occursin("DynamicInvocation row", e2.rejection.site)
-
-    # a constructor is no member of a Julia program: its types reject, Internal, naming its Kernel row
-    local ftg = W._FunctionTypeGenerator(t, false, false)
-    for (f, row) in ((() -> W.visit_constructor(ftg, mi, mi), "Constructor row"), (() -> W._get_constructor_allocator_type(ftg, mi), "Constructor row"),
-                     (() -> W._get_initializer_type(ftg, mi, mi), "Constructor row"), (() -> W._get_constructor_body_type(ftg, mi), "Constructor row"))
-        local r = try; f(); nothing; catch x; x; end
-        @test r isa WT.RejectionError && r.rejection isa WT.Internal && occursin(row, r.rejection.site)
-    end
+    # an Invocation is noSuchMethod's, which Julia lacks: the invocation creator's path takes a dynamic call's
+    # shape, the Kernel table's DynamicInvocation row, a NoCounterpart, so no call is written
+    @test only(methods(W.get_invocation_creator_stub)).sig.parameters[3] === WT.NoCounterpart
+    @test only(methods(W.make_invocation_creator_signature)).sig.parameters[3] === WT.NoCounterpart
+    local e2 = try; WT.no_counterpart_rejection("DynamicInvocation", "functions.dart:875 makeInvocationCreatorSignature", "functions"); nothing; catch x; x; end
+    @test e2 isa WT.RejectionError && e2.rejection isa WT.Internal && occursin("the Kernel table's DynamicInvocation row", e2.rejection.site)
     # an instance field's getter takes its class's reference and returns the field's type
+    local ftg = W._FunctionTypeGenerator(t, false, false)
     local cf = WT.ClassField(Int, 1, "x", Int, false)
     local ft = W.visit_field(ftg, cf, WT.FieldReference(cf, WT.FieldReferenceKind_getter))
     @test length(ft.inputs) == 1 && length(ft.outputs) == 1

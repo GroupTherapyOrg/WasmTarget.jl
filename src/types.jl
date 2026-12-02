@@ -334,17 +334,20 @@ end
 """Wasm value type for non-nullable type values."""
 @parity "dart2wasm/lib/types.dart:111 Types.nonNullableTypeType" non_nullable_type_type(self::Types)::WasmBuilder.IR.RefType = self.type_class_info[].non_nullable_type
 
-# dart's `_NamedParameter` type, a part of its function types; a Julia function type is a method
-# signature, a Tuple type of positional parameters (src/julia/kernel.jl), with no named one
-@parity "dart2wasm/lib/types.dart:113 Types.namedParameterType" named_parameter_type(self::Types)::Type =
-    reject!(Internal("dart2wasm/lib/types.dart:113 Types.namedParameterType: a Julia function type is a method signature, a Tuple type of positional parameters; keyword arguments are Core.kwcall's own method, so no named parameter"), "Types.namedParameterType")
+# dart's `_NamedParameter` type, a part of its function types, read from the translator's
+# namedParameterClass (types.dart:114): that class, the runtime's _NamedParameter, is the no-counterpart
+# table's _NamedParameter row, a NoCounterpart, so the getter takes it and no call is written
+@parity "dart2wasm/lib/types.dart:113 Types.namedParameterType" named_parameter_type(self::Types, named_parameter_class::NoCounterpart)::Union{} =
+    no_counterpart_rejection("_NamedParameter", "dart2wasm/lib/types.dart:113 Types.namedParameterType", "Types.namedParameterType")
 
 """The type of a type value: dart's `_Type`, Julia's `Type`, which every type is an instance of."""
 @parity "dart2wasm/lib/types.dart:116 Types.typeType" type_type(self::Types)::Type = Type
 
-# Kernel's CoreTypes has no Julia counterpart (src/julia/kernel.jl): a port names Julia's types directly
-@parity "dart2wasm/lib/types.dart:119 Types.coreTypes" core_types(self::Types)::NoCounterpart =
-    reject!(Internal("dart2wasm/lib/types.dart:119 Types.coreTypes: Kernel's CoreTypes has no Julia counterpart; a port names Julia's types directly"), "Types.coreTypes")
+# dart's getter forwards the translator's field `coreTypes` (translator.dart:106), Kernel's CoreTypes, the
+# Kernel table's CoreTypes row, a NoCounterpart no Julia struct can hold: the getter takes it, so no call is
+# written; a port names Julia's types directly
+@parity "dart2wasm/lib/types.dart:119 Types.coreTypes" core_types(self::Types, core_types::NoCounterpart)::Union{} =
+    no_counterpart_rejection("CoreTypes", "dart2wasm/lib/types.dart:119 Types.coreTypes", "Types.coreTypes")
 
 """
 Whether a type value can be made as a constant: dart's test for a type with no type parameter in it,
@@ -409,10 +412,12 @@ class of the closed world has no id, and it rejects, located.
     return nothing
 end
 
-# dart's record types are Julia's Tuple and NamedTuple types, DataTypes that make_type makes as
-# _makeInterfaceType does; no Julia type reaches dart's record-type path
-@parity "dart2wasm/lib/types.dart:214 Types._makeRecordType" _make_record_type(self::Types, code_gen::AstCodeGenerator, type_::Type)::Nothing =
-    reject!(Internal("dart2wasm/lib/types.dart:214 Types._makeRecordType: Julia's records are Tuple types, made as DataTypes, never as dart's record type"), "Types._makeRecordType")
+# dart makes a record type's value at run time as its runtime's _RecordType; a Julia record's type is a
+# Tuple or NamedTuple type, a DataType that makeType makes as _makeInterfaceType does, so `type_`, a
+# record type of its own kind, is the no-counterpart table's _RecordType row, a NoCounterpart, and no
+# call is written
+@parity "dart2wasm/lib/types.dart:214 Types._makeRecordType" _make_record_type(self::Types, code_gen::AstCodeGenerator, type_::NoCounterpart)::Union{} =
+    no_counterpart_rejection("_RecordType", "dart2wasm/lib/types.dart:214 Types._makeRecordType", "Types._makeRecordType")
 
 """
 Normalizes a type. dart turns `Never?` into `Null` and normalizes `FutureOr` itself. Julia normalizes
@@ -425,10 +430,12 @@ flattened and ordered), and it has no `FutureOr`, so the type is already normal.
 @parity "dart2wasm/lib/types.dart:275 Types._makeFutureOrType" _make_future_or_type(self::Types, code_gen::AstCodeGenerator, type_::NoCounterpart)::Nothing =
     reject!(Internal("dart2wasm/lib/types.dart:275 Types._makeFutureOrType: Julia has no FutureOr; a task's result is a value of its own type, fetched"), "Types._makeFutureOrType")
 
-# dart's function types; a Julia function type is a method signature, a Tuple type (src/julia/kernel.jl),
-# a DataType value made as any other
-@parity "dart2wasm/lib/types.dart:282 Types._makeFunctionType" _make_function_type(self::Types, code_gen::AstCodeGenerator, type_::Type)::Nothing =
-    reject!(Internal("dart2wasm/lib/types.dart:282 Types._makeFunctionType: a Julia function type is a method signature, a Tuple type, made as any DataType value by _makeInterfaceType"), "Types._makeFunctionType")
+# dart makes a function type's value at run time as its runtime's _FunctionType; a Julia function type is
+# a method signature, a Tuple type, a DataType value made as any other by _makeInterfaceType, so `type_`, a
+# function type of its own kind, is the no-counterpart table's _FunctionType row, a NoCounterpart, and no
+# call is written
+@parity "dart2wasm/lib/types.dart:282 Types._makeFunctionType" _make_function_type(self::Types, code_gen::AstCodeGenerator, type_::NoCounterpart)::Union{} =
+    no_counterpart_rejection("_FunctionType", "dart2wasm/lib/types.dart:282 Types._makeFunctionType", "Types._makeFunctionType")
 
 """
 Makes a type value on the stack and returns its wasm type. A type with no free type variable is a
@@ -1022,9 +1029,11 @@ end
 
 @parity "dart2wasm/lib/types.dart:1195 RuntimeTypeInformation.noSubstitutionIndex" RuntimeTypeInformation_no_substitution_index()::Int = 0
 
-# Kernel's CoreTypes has no Julia counterpart (src/julia/kernel.jl): a port names Julia's types directly
-@parity "dart2wasm/lib/types.dart:1197 RuntimeTypeInformation.coreTypes" core_types(self::RuntimeTypeInformation)::NoCounterpart =
-    reject!(Internal("dart2wasm/lib/types.dart:1197 RuntimeTypeInformation.coreTypes: Kernel's CoreTypes has no Julia counterpart; a port names Julia's types directly"), "RuntimeTypeInformation.coreTypes")
+# dart's getter forwards the translator's field `coreTypes` (translator.dart:106), Kernel's CoreTypes, the
+# Kernel table's CoreTypes row, a NoCounterpart no Julia struct can hold: the getter takes it, so no call is
+# written; a port names Julia's types directly
+@parity "dart2wasm/lib/types.dart:1197 RuntimeTypeInformation.coreTypes" core_types(self::RuntimeTypeInformation, core_types::NoCounterpart)::Union{} =
+    no_counterpart_rejection("CoreTypes", "dart2wasm/lib/types.dart:1197 RuntimeTypeInformation.coreTypes", "RuntimeTypeInformation.coreTypes")
 
 @parity "dart2wasm/lib/types.dart:1198 RuntimeTypeInformation.types" types(self::RuntimeTypeInformation)::Types = self.translator.types[]
 

@@ -109,8 +109,9 @@ metadata is Julia's inference, which the NIR holds, and the NIR has no constant 
     const closure_base_struct::Late{WasmBuilder.IR.StructType}
     const function_type_type::Late{WasmBuilder.IR.RefType}
     const _instantiation_context_base_structs::Dict{Int,WasmBuilder.IR.StructType}
-    const _instantiation_type_comparison_functions::Dict{Int,IdDict{WasmBuilder.ModuleBuilder,WasmBuilder.IR.BaseFunction}}
-    const _instantiation_type_hash_functions::Dict{Int,IdDict{WasmBuilder.ModuleBuilder,WasmBuilder.IR.BaseFunction}}
+    # keyed by an Instantiation's type argument count, NoCounterpart (the Kernel table's Instantiation row): empty
+    const _instantiation_type_comparison_functions::Dict{NoCounterpart,IdDict{WasmBuilder.ModuleBuilder,WasmBuilder.IR.BaseFunction}}
+    const _instantiation_type_hash_functions::Dict{NoCounterpart,IdDict{WasmBuilder.ModuleBuilder,WasmBuilder.IR.BaseFunction}}
     # the struct's one constructor, tagged, with dart's field initializers; dart's constructor at :462
     # is its outer function, and each late field's initializer reads the layouter itself
     function ClosureLayouter(::Val{:_}, translator::KernelNodes)
@@ -194,8 +195,8 @@ metadata is Julia's inference, which the NIR holds, and the NIR has no constant 
                     return info.non_nullable_type
                 end),
             Dict{Int,WasmBuilder.IR.StructType}(),
-            Dict{Int,IdDict{WasmBuilder.ModuleBuilder,WasmBuilder.IR.BaseFunction}}(),
-            Dict{Int,IdDict{WasmBuilder.ModuleBuilder,WasmBuilder.IR.BaseFunction}}())
+            Dict{NoCounterpart,IdDict{WasmBuilder.ModuleBuilder,WasmBuilder.IR.BaseFunction}}(),
+            Dict{NoCounterpart,IdDict{WasmBuilder.ModuleBuilder,WasmBuilder.IR.BaseFunction}}())
         return self
     end
 end
@@ -312,22 +313,27 @@ that have one, the local functions used as values, the member itself, whether it
 and the nullable type of `this`.
 
 In Julia a member is a `MethodInstance`. A Julia method has no `this` (its function object is an
-argument like any other), so `_nullableThisType` is `nothing`. A local function used as a value is
-a closure object, so `closurizedFunctions` holds methods.
+argument like any other), so `_nullableThisType` is `nothing` and `_isThisCaptured` the constant
+`false`. A local function used as a value is a closure object, so `closurizedFunctions` holds methods.
+
+Julia lowering's closure conversion leaves a member no capture (see `_findCaptures`), so no variable is
+a capture and no scope has a context: `captures` and `contexts` are keyed by `Union{}`, the type of no
+value, so neither can hold an entry, by construction, where dart fills them from its capture finder and
+context collector.
 """
 @parity "dart2wasm/lib/closures.dart:1440 Closures" mutable struct Closures <: AbstractClosures
     const translator::KernelNodes
     const lambdas::IdDict{NirBody,Lambda}
-    const captures::Dict{Union{ClassField,TypeVar},Capture}
-    const contexts::IdDict{Core.MethodInstance,Context}
+    const captures::Dict{Union{},Capture}
+    const contexts::IdDict{Union{},Context}
     const closurized_functions::Set{Method}
     const _member::Core.MethodInstance
-    _is_this_captured::Bool
+    const _is_this_captured::Bool
     const _nullable_this_type::Union{WasmBuilder.IR.RefType,Nothing}
     # the struct's one constructor, tagged, with dart's field initializers; dart's constructor at
     # :1489, which finds the captures, is its outer function
     Closures(::Val{:_}, translator::KernelNodes, _member::Core.MethodInstance) =
-        new(translator, IdDict{NirBody,Lambda}(), Dict{Union{ClassField,TypeVar},Capture}(), IdDict{Core.MethodInstance,Context}(),
+        new(translator, IdDict{NirBody,Lambda}(), Dict{Union{},Capture}(), IdDict{Union{},Context}(),
             Set{Method}(), _member, false, nothing)
 end
 
@@ -417,11 +423,14 @@ end
     end
 end
 
-@parity "dart2wasm/lib/closures.dart:401 ClosureLayouter._getInstantiationTypeComparisonFunction" _get_instantiation_type_comparison_function(self::ClosureLayouter, module_::WasmBuilder.ModuleBuilder, num_types::Int64)::WasmBuilder.IR.BaseFunction =
+# the comparison and hash functions of a generic closure's instantiations, made once per module and type count:
+# the count is an Instantiation's type arguments', NoCounterpart (the Kernel table's Instantiation row), as their
+# makers' is, so no call reaches these
+@parity "dart2wasm/lib/closures.dart:401 ClosureLayouter._getInstantiationTypeComparisonFunction" _get_instantiation_type_comparison_function(self::ClosureLayouter, module_::WasmBuilder.ModuleBuilder, num_types::NoCounterpart)::WasmBuilder.IR.BaseFunction =
     get!(() -> _create_instantiation_type_comparison_function(self, module_, num_types),
          get!(IdDict{WasmBuilder.ModuleBuilder,WasmBuilder.IR.BaseFunction}, self._instantiation_type_comparison_functions, num_types), module_)
 
-@parity "dart2wasm/lib/closures.dart:414 ClosureLayouter._getInstantiationTypeHashFunction" _get_instantiation_type_hash_function(self::ClosureLayouter, module_::WasmBuilder.ModuleBuilder, num_types::Int64)::WasmBuilder.IR.BaseFunction =
+@parity "dart2wasm/lib/closures.dart:414 ClosureLayouter._getInstantiationTypeHashFunction" _get_instantiation_type_hash_function(self::ClosureLayouter, module_::WasmBuilder.ModuleBuilder, num_types::NoCounterpart)::WasmBuilder.IR.BaseFunction =
     get!(() -> _create_instantiation_type_hash_function(self, module_, num_types),
          get!(IdDict{WasmBuilder.ModuleBuilder,WasmBuilder.IR.BaseFunction}, self._instantiation_type_hash_functions, num_types), module_)
 
@@ -564,34 +573,34 @@ representation has a type count, and that branch rejects as `Internal`.
                                  index_of_combination, nothing)
 end
 
-# a generic closure's instantiation (dart's `f<int>`); a Julia function takes no type arguments, so
-# no representation has a type count and no closure is instantiated
-@parity "dart2wasm/lib/closures.dart:781 ClosureLayouter._createInstantiationTrampoline" _create_instantiation_trampoline(self::ClosureLayouter, module_::WasmBuilder.ModuleBuilder, name::String, type_count::Int64,
+# A generic closure's instantiation (dart's `f<int>`, Kernel's Instantiation): its trampolines, dynamic call
+# entry, instantiation function and the equality and hash of two instantiations' type arguments. A Julia
+# function takes no type arguments, a specialization being a MethodInstance, so no representation has a type
+# count (_createRepresentation makes none, src/closures.jl) and no closure is instantiated. Each takes the
+# count of the instantiation's type arguments as NoCounterpart, which no value inhabits, so no call reaches it;
+# its rejection reads the Kernel table's Instantiation row (no_counterpart_rejection, src/julia/kernel.jl),
+# the one source of why
+@parity "dart2wasm/lib/closures.dart:781 ClosureLayouter._createInstantiationTrampoline" _create_instantiation_trampoline(self::ClosureLayouter, module_::WasmBuilder.ModuleBuilder, name::String, type_count::NoCounterpart,
         generic_closure_struct::WasmBuilder.IR.StructType, instantiation_context_base_struct::WasmBuilder.IR.StructType,
         instantiated_vtable_struct::WasmBuilder.IR.StructType, instantiated_vtable_field_index::Int64,
-        generic_vtable_struct::WasmBuilder.IR.StructType, generic_vtable_field_index::Int64)::WasmBuilder.IR.BaseFunction =
-    reject!(Internal("dart2wasm/lib/closures.dart:781 ClosureLayouter._createInstantiationTrampoline: a Julia function takes no type arguments, so no closure is instantiated"), "ClosureLayouter._createInstantiationTrampoline")
+        generic_vtable_struct::WasmBuilder.IR.StructType, generic_vtable_field_index::Int64)::Union{} =
+    no_counterpart_rejection("Instantiation", "dart2wasm/lib/closures.dart:781 ClosureLayouter._createInstantiationTrampoline", "ClosureLayouter._createInstantiationTrampoline")
 
-# a generic closure's instantiation; a Julia function takes no type arguments
-@parity "dart2wasm/lib/closures.dart:853 ClosureLayouter._createInstantiationDynamicCallEntry" _create_instantiation_dynamic_call_entry(self::ClosureLayouter, module_::WasmBuilder.ModuleBuilder, type_count::Int64,
-        instantiation_context_struct::WasmBuilder.IR.StructType)::WasmBuilder.IR.BaseFunction =
-    reject!(Internal("dart2wasm/lib/closures.dart:853 ClosureLayouter._createInstantiationDynamicCallEntry: a Julia function takes no type arguments, so no closure is instantiated"), "ClosureLayouter._createInstantiationDynamicCallEntry")
+@parity "dart2wasm/lib/closures.dart:853 ClosureLayouter._createInstantiationDynamicCallEntry" _create_instantiation_dynamic_call_entry(self::ClosureLayouter, module_::WasmBuilder.ModuleBuilder, type_count::NoCounterpart,
+        instantiation_context_struct::WasmBuilder.IR.StructType)::Union{} =
+    no_counterpart_rejection("Instantiation", "dart2wasm/lib/closures.dart:853 ClosureLayouter._createInstantiationDynamicCallEntry", "ClosureLayouter._createInstantiationDynamicCallEntry")
 
-# the function that instantiates a generic closure (dart's `f<int>`); a Julia function takes no type
-# arguments, so no closure is instantiated
-@parity "dart2wasm/lib/closures.dart:919 ClosureLayouter._createInstantiationFunction" _create_instantiation_function(self::ClosureLayouter, module_::WasmBuilder.ModuleBuilder, type_count::Int64,
+@parity "dart2wasm/lib/closures.dart:919 ClosureLayouter._createInstantiationFunction" _create_instantiation_function(self::ClosureLayouter, module_::WasmBuilder.ModuleBuilder, type_count::NoCounterpart,
         instantiated_representation::ClosureRepresentation, instantiation_trampolines::Vector{WasmBuilder.IR.BaseFunction},
         function_type::WasmBuilder.IR.FunctionType, context_struct::WasmBuilder.IR.StructType,
-        generic_closure_struct::WasmBuilder.IR.StructType, name::String)::WasmBuilder.IR.BaseFunction =
-    reject!(Internal("dart2wasm/lib/closures.dart:919 ClosureLayouter._createInstantiationFunction: a Julia function takes no type arguments, so no closure is instantiated"), "ClosureLayouter._createInstantiationFunction")
+        generic_closure_struct::WasmBuilder.IR.StructType, name::String)::Union{} =
+    no_counterpart_rejection("Instantiation", "dart2wasm/lib/closures.dart:919 ClosureLayouter._createInstantiationFunction", "ClosureLayouter._createInstantiationFunction")
 
-# the equality of two instantiations of a generic closure; a Julia function takes no type arguments
-@parity "dart2wasm/lib/closures.dart:1010 ClosureLayouter._createInstantiationTypeComparisonFunction" _create_instantiation_type_comparison_function(self::ClosureLayouter, module_::WasmBuilder.ModuleBuilder, num_types::Int64)::WasmBuilder.IR.BaseFunction =
-    reject!(Internal("dart2wasm/lib/closures.dart:1010 ClosureLayouter._createInstantiationTypeComparisonFunction: a Julia function takes no type arguments, so no closure is instantiated"), "ClosureLayouter._createInstantiationTypeComparisonFunction")
+@parity "dart2wasm/lib/closures.dart:1010 ClosureLayouter._createInstantiationTypeComparisonFunction" _create_instantiation_type_comparison_function(self::ClosureLayouter, module_::WasmBuilder.ModuleBuilder, num_types::NoCounterpart)::Union{} =
+    no_counterpart_rejection("Instantiation", "dart2wasm/lib/closures.dart:1010 ClosureLayouter._createInstantiationTypeComparisonFunction", "ClosureLayouter._createInstantiationTypeComparisonFunction")
 
-# the hash of an instantiation of a generic closure; a Julia function takes no type arguments
-@parity "dart2wasm/lib/closures.dart:1063 ClosureLayouter._createInstantiationTypeHashFunction" _create_instantiation_type_hash_function(self::ClosureLayouter, module_::WasmBuilder.ModuleBuilder, num_types::Int64)::WasmBuilder.IR.BaseFunction =
-    reject!(Internal("dart2wasm/lib/closures.dart:1063 ClosureLayouter._createInstantiationTypeHashFunction: a Julia function takes no type arguments, so no closure is instantiated"), "ClosureLayouter._createInstantiationTypeHashFunction")
+@parity "dart2wasm/lib/closures.dart:1063 ClosureLayouter._createInstantiationTypeHashFunction" _create_instantiation_type_hash_function(self::ClosureLayouter, module_::WasmBuilder.ModuleBuilder, num_types::NoCounterpart)::Union{} =
+    no_counterpart_rejection("Instantiation", "dart2wasm/lib/closures.dart:1063 ClosureLayouter._createInstantiationTypeHashFunction", "ClosureLayouter._createInstantiationTypeHashFunction")
 
 @parity "dart2wasm/lib/closures.dart:1101 ClosureLayouter._representationsForCounts" function _representations_for_counts(self::ClosureLayouter, type_count::Int64, positional_count::Int64)::ClosureRepresentationsForParameterCount
     local representations = self.representations[]
@@ -751,15 +760,14 @@ holds no nested function and shares no variable with one, and there is no captur
 """
 @parity "dart2wasm/lib/closures.dart:1502 Closures._findCaptures" _find_captures(self::Closures)::Nothing = nothing
 
-# dart collects contexts when the member captures anything; Julia lowering's closure conversion leaves
-# a member no capture (see `_findCaptures`), so the context collector is out of scope
-# (dev/skeleton_scope.toml), and a capture here would be WasmTarget's own defect
-@parity "dart2wasm/lib/closures.dart:1524 Closures._collectContexts" function _collect_contexts(self::Closures)::Nothing
-    if !isempty(self.captures) || self._is_this_captured
-        reject!(Internal("dart2wasm/lib/closures.dart:1524 Closures._collectContexts: a capture in a member, which Julia's closure conversion leaves none of"), "Closures._collectContexts")
-    end
-    return nothing
-end
+"""
+Collects the member's contexts. dart runs its context collector when the member captures a variable
+or `this`. Julia lowering's closure conversion leaves a member no capture (see `_findCaptures`), so
+`captures`, keyed by `Union{}`, holds none and `_isThisCaptured` is the constant `false`: dart's
+condition is false by construction, and there is no context to collect (the collector is out of
+scope, dev/skeleton_scope.toml).
+"""
+@parity "dart2wasm/lib/closures.dart:1524 Closures._collectContexts" _collect_contexts(self::Closures)::Nothing = nothing
 
 """
 Defines a struct for each non-empty context, then lays it out: the parent context, `this`, each

@@ -24,9 +24,12 @@
 # one class per element type, so no one class answers; its methods are Base's (getindex, length,
 # copyto!), compiled as they are (D3). Its one reader, getListBaseArray, is called only from dart's
 # Function.apply intrinsic (intrinsics.dart:3381), which no Julia call is, and class_info.dart:126's
-# field checks are answered by Array's own fields: no compile reaches it, Internal (A55S14's rule)
-@parity "dart2wasm/lib/kernel_nodes.dart:57 KernelNodes.listBaseClass" list_base_class(self::KernelNodes)::Union{} =
-    reject!(Internal("dart2wasm/lib/kernel_nodes.dart:57 KernelNodes.listBaseClass: dart:_list's WasmListBase is Julia's Array{T,1}, a class per element type laid out by its own fields, and its one reader, getListBaseArray, is dart's Function.apply intrinsic, which no Julia call is"), "KernelNodes.listBaseClass")
+# field checks are answered by Array's own fields: its value is the no-counterpart table's WasmListBase
+# row's, a NoCounterpart, which no caller can hold. dart's late field reads `index` (Kernel's LibraryIndex,
+# the no-counterpart table's LibraryIndex row, a NoCounterpart no Julia struct can hold): the getter takes
+# it, so no call is written
+@parity "dart2wasm/lib/kernel_nodes.dart:57 KernelNodes.listBaseClass" list_base_class(self::KernelNodes, index::NoCounterpart)::Union{} =
+    no_counterpart_rejection("WasmListBase", "dart2wasm/lib/kernel_nodes.dart:57 KernelNodes.listBaseClass", "KernelNodes.listBaseClass")
 
 """
     immutable_list_class(self, element_type) -> DataType
@@ -107,9 +110,12 @@ end
 # only two of dart:_wasm's intrinsics call it, WasmAnyRef.toObject (intrinsics.dart:704) and
 # WasmFunction.fromFuncRef (:2013), and the intrinsifier ports neither (a host reference crosses as
 # WasmExternRef by its class, translator.jl's interop types, never through them), so no Julia program
-# reaches it; Internal, naming the unreached intrinsics
-@parity "dart2wasm/lib/kernel_nodes.dart:645 KernelNodes.throwWasmRefError" throw_wasm_ref_error(self::KernelNodes)::Union{} =
-    reject!(Internal("dart2wasm/lib/kernel_nodes.dart:645 KernelNodes.throwWasmRefError: only WasmAnyRef.toObject (intrinsics.dart:704) and WasmFunction.fromFuncRef (intrinsics.dart:2013) throw a wasm reference error, and the intrinsifier ports neither"), "KernelNodes.throwWasmRefError")
+# reaches it: its value is the no-counterpart table's _TypeError._throwWasmRefError row's, a NoCounterpart,
+# which no caller can hold. dart's late field reads `index` (Kernel's LibraryIndex, the no-counterpart
+# table's LibraryIndex row, a NoCounterpart no Julia struct can hold): the getter takes it, so no call is
+# written
+@parity "dart2wasm/lib/kernel_nodes.dart:645 KernelNodes.throwWasmRefError" throw_wasm_ref_error(self::KernelNodes, index::NoCounterpart)::Union{} =
+    no_counterpart_rejection("_TypeError._throwWasmRefError", "dart2wasm/lib/kernel_nodes.dart:645 KernelNodes.throwWasmRefError", "KernelNodes.throwWasmRefError")
 
 # dart:core's Error._throw, the runtime's thrower (src/runtime/common/errors_patch.jl), which the
 # intrinsifier lowers to wasm's throw: its method in the closed world, reached through
@@ -162,14 +168,17 @@ end
     return nir_runtime_member(self.component, Runtime.print_to_console, "KernelNodes.printToConsole")
 end
 
-# dart:_embedder's stringFromCharCodeArray, the standalone embedder's import, of dart's runtime library at the pin, not ported: Unported there
-@parity "dart2wasm/lib/kernel_nodes.dart:851 KernelNodes.embedderStringFromCharCodeArray" embedder_string_from_char_code_array(self::KernelNodes)::Union{} =
-    reject!(Unported("sdk/lib/_internal/wasm/standalone/embedder.dart:62 stringFromCharCodeArray"), "KernelNodes.embedderStringFromCharCodeArray: the standalone embedder import making a string of UTF-16 code units")
+# dart:_embedder's stringFromCharCodeArray and stringFromAsciiBytes, the standalone embedder's imports making a
+# string of UTF-16 code units and of ASCII bytes (src/runtime/standalone/embedder.jl): each its method in the closed
+# world, an entry point every closed world holds (RUNTIME_ROOTS), as dart's entry-point pragma keeps each
+@parity "dart2wasm/lib/kernel_nodes.dart:851 KernelNodes.embedderStringFromCharCodeArray" embedder_string_from_char_code_array(self::KernelNodes)::Core.MethodInstance =
+    nir_runtime_member(self.component, Runtime.string_from_char_code_array, "KernelNodes.embedderStringFromCharCodeArray")
 
-# dart:_embedder's stringFromAsciiBytes, the standalone embedder's import, of dart's runtime library at the pin, not ported: Unported there
-@parity "dart2wasm/lib/kernel_nodes.dart:853 KernelNodes.embedderStringFromAsciiBytes" embedder_string_from_ascii_bytes(self::KernelNodes)::Union{} =
-    reject!(Unported("sdk/lib/_internal/wasm/standalone/embedder.dart:71 stringFromAsciiBytes"), "KernelNodes.embedderStringFromAsciiBytes: the standalone embedder import making a string of ASCII bytes")
+@parity "dart2wasm/lib/kernel_nodes.dart:853 KernelNodes.embedderStringFromAsciiBytes" embedder_string_from_ascii_bytes(self::KernelNodes)::Core.MethodInstance =
+    nir_runtime_member(self.component, Runtime.string_from_ascii_bytes, "KernelNodes.embedderStringFromAsciiBytes")
 
-# dart's extension members; Julia has none, every method being its function's, outside any type
-@parity "dart2wasm/lib/kernel_nodes.dart:859 KernelNodes.extensionOfMember" extension_of_member(self::KernelNodes, member::Core.MethodInstance)::Union{} =
-    reject!(Internal("dart2wasm/lib/kernel_nodes.dart:859 KernelNodes.extensionOfMember: the extension of $member; Julia has no extension members, every method being its function's (the Kernel table's Procedure row)"), "KernelNodes.extensionOfMember")
+# dart's extension members; Julia has none, every method being its function's, outside any type: dart
+# asserts `member.isExtensionMember` (kernel_nodes.dart:861), so `member`, an extension's member, is the
+# no-counterpart table's Extension row, a NoCounterpart, and no call is written
+@parity "dart2wasm/lib/kernel_nodes.dart:859 KernelNodes.extensionOfMember" extension_of_member(self::KernelNodes, member::NoCounterpart)::Union{} =
+    no_counterpart_rejection("Extension", "dart2wasm/lib/kernel_nodes.dart:859 KernelNodes.extensionOfMember", "KernelNodes.extensionOfMember")

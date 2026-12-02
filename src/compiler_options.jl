@@ -113,9 +113,11 @@ end
 # dart's driver validates the command line's options before compiling a .dart, .dill or .wasm file;
 # WasmTarget takes a Julia function and its argument types (compile_world), with no input file whose
 # extension a phase checks and no command line, so no caller validates: reaching here is WasmTarget's
-# own defect
-@parity "dart2wasm/lib/compiler_options.dart:141 WasmCompilerOptions.validate" validate(self::WasmCompilerOptions)::Union{} =
-    reject!(Internal("dart2wasm/lib/compiler_options.dart:141 WasmCompilerOptions.validate: the command line's options; WasmTarget takes a Julia function and its argument types, no input file or command line"), "WasmCompilerOptions.validate")
+# own defect. Its one caller is dart's driver, generateWasm (generate_wasm.dart:21), whose command line
+# `driver` stands for: the no-counterpart table's generateWasm row, a NoCounterpart, so no call is written
+@parity "dart2wasm/lib/compiler_options.dart:141 WasmCompilerOptions.validate" validate(self::WasmCompilerOptions, driver::NoCounterpart)::Union{} =
+    no_counterpart_rejection("generateWasm", "dart2wasm/lib/compiler_options.dart:141 WasmCompilerOptions.validate", "WasmCompilerOptions.validate")
 
-@parity "dart2wasm/lib/compiler_options.dart:183 WasmCompilerOptions._validatePhases" _validate_phases(self::WasmCompilerOptions)::Union{} =
-    reject!(Internal("dart2wasm/lib/compiler_options.dart:183 WasmCompilerOptions._validatePhases: the phases' input and output files; WasmTarget takes a Julia function and its argument types and holds each phase's result, no file"), "WasmCompilerOptions._validatePhases")
+# called only from validate (compiler_options.dart:180), the driver's: `driver` as validate's
+@parity "dart2wasm/lib/compiler_options.dart:183 WasmCompilerOptions._validatePhases" _validate_phases(self::WasmCompilerOptions, driver::NoCounterpart)::Union{} =
+    no_counterpart_rejection("generateWasm", "dart2wasm/lib/compiler_options.dart:183 WasmCompilerOptions._validatePhases", "WasmCompilerOptions._validatePhases")

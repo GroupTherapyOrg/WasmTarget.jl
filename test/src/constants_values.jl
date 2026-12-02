@@ -191,10 +191,12 @@ rej(f) = try; f(); nothing; catch x; x isa WasmTarget.RejectionError ? x.rejecti
     @test rej(() -> D._make_top_type_constant(cs, Union{Int,String})) isa WasmTarget.Internal
     # Julia has no constant map or set: the hash index rejects, Internal, naming the MapConstant row; a
     # constant Vector's class is its own Array{T,1}, dart's immutable list class
-    local hi = rej(() -> D._uninitialized_hash_base_index_constant(cr))
-    @test hi isa WasmTarget.Internal && occursin("MapConstant row", hi.site)
+    # its getter takes the field it reads, a NoCounterpart: no call is written
+    @test only(methods(D._uninitialized_hash_base_index_constant)).sig.parameters[3] === WasmTarget.NoCounterpart
+    @test !hasmethod(D._uninitialized_hash_base_index_constant, Tuple{typeof(cr)})
     @test D.immutable_list_class(Nodes(D.TranslatorOptions()), String) === Vector{String}
-    @test rej(() -> D.core_types(cs)) isa WasmTarget.Internal
+    # coreTypes forwards the translator's CoreTypes, the Kernel table's CoreTypes row: the getter takes it
+    @test hasmethod(D.core_types, Tuple{typeof(cs),WasmTarget.NoCounterpart}) && !hasmethod(D.core_types, Tuple{typeof(cs)})
 end
 end
 

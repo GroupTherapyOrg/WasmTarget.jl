@@ -58,9 +58,12 @@ classes. The map is empty: no Kernel visit precedes that walk.
 
 @parity "dart2wasm/lib/record_class_generator.dart:238 _RecordClassGenerator" _RecordClassGenerator(classes::Dict{RecordShape,DataType})::_RecordClassGenerator = _RecordClassGenerator(Val(:_), classes)
 
-# a Julia record type is a class of its own, which Base declares with its methods; none is generated
-@parity "dart2wasm/lib/record_class_generator.dart:240 _RecordClassGenerator.generateClassForRecordType" generate_class_for_record_type(self::_RecordClassGenerator, record_type::DataType)::Nothing =
-    reject!(Internal("dart2wasm/lib/record_class_generator.dart:240 _RecordClassGenerator.generateClassForRecordType: the record type $record_type is a class of its own, which Base declares"), "_RecordClassGenerator.generateClassForRecordType")
+# the class generated for a record type's shape: a Julia record type is a class of its own, Base's, and an open
+# tuple's record class the closed world's walk meets (generateRecordClasses), so the class it would generate,
+# `generated`, is a NoCounterpart, which no value inhabits: no call is written; its rejection reads the
+# no-counterpart table's Record row
+@parity "dart2wasm/lib/record_class_generator.dart:240 _RecordClassGenerator.generateClassForRecordType" generate_class_for_record_type(self::_RecordClassGenerator, generated::NoCounterpart, record_type::DataType)::Union{} =
+    no_counterpart_rejection("Record", "dart2wasm/lib/record_class_generator.dart:240 _RecordClassGenerator.generateClassForRecordType", "_RecordClassGenerator.generateClassForRecordType")
 
 # a record shape's class: a tuple's positional shape is the record class of its arity (TupleRecord,
 # src/julia/classes.jl), its fields `_generateFields`'s; a named shape is a NamedTuple, a class of its
@@ -85,27 +88,27 @@ NamedTuple's, a class of its own, so `_generateClass` rejects it first.
     return fields
 end
 
-# a record class's constructor; a Julia tuple is made by Core.tuple or Expr(:new) of its type
-@parity "dart2wasm/lib/record_class_generator.dart:314 _RecordClassGenerator._generateConstructor" _generate_constructor(self::_RecordClassGenerator, shape::RecordShape, fields::Vector{ClassField})::Core.MethodInstance =
-    reject!(Internal("dart2wasm/lib/record_class_generator.dart:314 _RecordClassGenerator._generateConstructor: a Julia tuple is made by Core.tuple or by Expr(:new) of its type"), "_RecordClassGenerator._generateConstructor")
+# The members dart2wasm generates for a record class beside its runtime type: its constructor, hashCode, toString,
+# ==, _checkRecordType and _masqueradedRecordRuntimeType, each an override of dart's Record. A Julia tuple type is a
+# class of its own, made by the builtin tuple, with Base's ==, hash and show, and checked by isa: none is a member
+# a record class has. Each takes the member it would generate, `member`, as a NoCounterpart, which no value inhabits,
+# so no call is written; its rejection reads the no-counterpart table's row of the Record member
+# (no_counterpart_rejection), the one source of why, as the member code generator's match does
+# (src/code_generator.jl getInlinableMemberCodeGenerator)
+@parity "dart2wasm/lib/record_class_generator.dart:314 _RecordClassGenerator._generateConstructor" _generate_constructor(self::_RecordClassGenerator, member::NoCounterpart, shape::RecordShape, fields::Vector{ClassField})::Union{} =
+    no_counterpart_rejection("Record", "dart2wasm/lib/record_class_generator.dart:314 _RecordClassGenerator._generateConstructor", "_RecordClassGenerator._generateConstructor")
 
-# a record class's hashCode; a Julia tuple's is Base's hash(::Tuple)
-@parity "dart2wasm/lib/record_class_generator.dart:343 _RecordClassGenerator._generateHashCode" _generate_hash_code(self::_RecordClassGenerator, fields::Vector{ClassField}, shape_id::Int64)::Core.MethodInstance =
-    reject!(Internal("dart2wasm/lib/record_class_generator.dart:343 _RecordClassGenerator._generateHashCode: a Julia tuple's hash is Base's hash(::Tuple)"), "_RecordClassGenerator._generateHashCode")
+@parity "dart2wasm/lib/record_class_generator.dart:343 _RecordClassGenerator._generateHashCode" _generate_hash_code(self::_RecordClassGenerator, member::NoCounterpart, fields::Vector{ClassField}, shape_id::Int64)::Union{} =
+    no_counterpart_rejection("Record.hashCode", "dart2wasm/lib/record_class_generator.dart:343 _RecordClassGenerator._generateHashCode", "_RecordClassGenerator._generateHashCode")
 
-# a record class's toString; a Julia tuple's is Base's show(::IO, ::Tuple)
-@parity "dart2wasm/lib/record_class_generator.dart:389 _RecordClassGenerator._generateToString" _generate_to_string(self::_RecordClassGenerator, shape::RecordShape, fields::Vector{ClassField})::Core.MethodInstance =
-    reject!(Internal("dart2wasm/lib/record_class_generator.dart:389 _RecordClassGenerator._generateToString: a Julia tuple's text is Base's show(::IO, ::Tuple)"), "_RecordClassGenerator._generateToString")
+@parity "dart2wasm/lib/record_class_generator.dart:389 _RecordClassGenerator._generateToString" _generate_to_string(self::_RecordClassGenerator, member::NoCounterpart, shape::RecordShape, fields::Vector{ClassField})::Union{} =
+    no_counterpart_rejection("Record.toString", "dart2wasm/lib/record_class_generator.dart:389 _RecordClassGenerator._generateToString", "_RecordClassGenerator._generateToString")
 
-# a record class's ==; a Julia tuple's is Base's ==(::Tuple, ::Tuple)
-@parity "dart2wasm/lib/record_class_generator.dart:464 _RecordClassGenerator._generateEquals" _generate_equals(self::_RecordClassGenerator, shape::RecordShape, fields::Vector{ClassField}, cls::DataType, get_rti::RecordMemberReference)::Core.MethodInstance =
-    reject!(Internal("dart2wasm/lib/record_class_generator.dart:464 _RecordClassGenerator._generateEquals: a Julia tuple's equality is Base's ==(::Tuple, ::Tuple)"), "_RecordClassGenerator._generateEquals")
+@parity "dart2wasm/lib/record_class_generator.dart:464 _RecordClassGenerator._generateEquals" _generate_equals(self::_RecordClassGenerator, member::NoCounterpart, shape::RecordShape, fields::Vector{ClassField}, cls::DataType, get_rti::RecordMemberReference)::Union{} =
+    no_counterpart_rejection("Record.==", "dart2wasm/lib/record_class_generator.dart:464 _RecordClassGenerator._generateEquals", "_RecordClassGenerator._generateEquals")
 
-# a record class's check against a record type's field types; the tested types are Julia's constants,
-# so the check is written out in the is checker (src/types.jl IsCheckerCodeGenerator.generate, its
-# tuple members), never a method of the record
-@parity "dart2wasm/lib/record_class_generator.dart:547 _RecordClassGenerator._generateCheckRecordType" _generate_check_record_type(self::_RecordClassGenerator, shape::RecordShape, fields::Vector{ClassField})::Core.MethodInstance =
-    reject!(Internal("dart2wasm/lib/record_class_generator.dart:547 _RecordClassGenerator._generateCheckRecordType: a Julia tuple's class is its type, checked by isa"), "_RecordClassGenerator._generateCheckRecordType")
+@parity "dart2wasm/lib/record_class_generator.dart:547 _RecordClassGenerator._generateCheckRecordType" _generate_check_record_type(self::_RecordClassGenerator, member::NoCounterpart, shape::RecordShape, fields::Vector{ClassField})::Union{} =
+    no_counterpart_rejection("Record._checkRecordType", "dart2wasm/lib/record_class_generator.dart:547 _RecordClassGenerator._generateCheckRecordType", "_RecordClassGenerator._generateCheckRecordType")
 
 # a record's runtime type, built from its fields' runtime types: the member's reference, a RecordMemberReference
 # (dart's Procedure, added to the class by _generateClass), its code the record class generator's, written where the
@@ -113,9 +116,9 @@ end
 @parity "dart2wasm/lib/record_class_generator.dart:653 _RecordClassGenerator._generateRecordRuntimeType" _generate_record_runtime_type(self::_RecordClassGenerator, shape::RecordShape, fields::Vector{ClassField})::RecordMemberReference =
     RecordMemberReference(_generate_class(self, shape, Int64(0)), RecordRuntimeType())
 
-# a record's masqueraded runtime type; no Julia class masquerades (src/class_info.jl)
-@parity "dart2wasm/lib/record_class_generator.dart:663 _RecordClassGenerator._generateMasqueradedRecordRuntimeType" _generate_masqueraded_record_runtime_type(self::_RecordClassGenerator, shape::RecordShape, fields::Vector{ClassField})::Core.MethodInstance =
-    reject!(Internal("dart2wasm/lib/record_class_generator.dart:663 _RecordClassGenerator._generateMasqueradedRecordRuntimeType: no Julia class masquerades"), "_RecordClassGenerator._generateMasqueradedRecordRuntimeType")
+# a record's masqueraded runtime type, a member as the five above: `member` a NoCounterpart, its row the Record member's
+@parity "dart2wasm/lib/record_class_generator.dart:663 _RecordClassGenerator._generateMasqueradedRecordRuntimeType" _generate_masqueraded_record_runtime_type(self::_RecordClassGenerator, member::NoCounterpart, shape::RecordShape, fields::Vector{ClassField})::Union{} =
+    no_counterpart_rejection("Record._masqueradedRecordRuntimeType", "dart2wasm/lib/record_class_generator.dart:663 _RecordClassGenerator._generateMasqueradedRecordRuntimeType", "_RecordClassGenerator._generateMasqueradedRecordRuntimeType")
 
 """
 The code of `_recordRuntimeType`, the record on the stack's tuple type, written into `b` (dart's
@@ -276,11 +279,10 @@ strings.
 
 @parity "dart2wasm/lib/record_class_generator.dart:764 _RecordVisitor" _RecordVisitor(class_generator::_RecordClassGenerator)::_RecordVisitor = _RecordVisitor(Val(:_), class_generator)
 
-# dart then visits the record type's parts; generating its class rejects first in Julia
-@parity "dart2wasm/lib/record_class_generator.dart:767 _RecordVisitor.visitRecordType" function visit_record_type(self::_RecordVisitor, node::DataType)::Nothing
-    generate_class_for_record_type(self.class_generator, node)
-    return nothing
-end
+# dart generates the record type's class, then visits its parts: the class it generates, `generated`, is a
+# NoCounterpart, as generateClassForRecordType's, so no call is written; its rejection reads the Record row
+@parity "dart2wasm/lib/record_class_generator.dart:767 _RecordVisitor.visitRecordType" visit_record_type(self::_RecordVisitor, generated::NoCounterpart, node::DataType)::Union{} =
+    no_counterpart_rejection("Record", "dart2wasm/lib/record_class_generator.dart:767 _RecordVisitor.visitRecordType", "_RecordVisitor.visitRecordType")
 
 # dart walks a constant's parts for the record types in it; a NirConst is Julia's value, and the class
 # of a tuple in it is its own type, which the closed world holds like any class: nothing to generate

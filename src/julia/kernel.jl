@@ -120,7 +120,8 @@ no Kernel node to hold a synthesized Procedure, and a record class's generated m
 one would put a method, hence a function class, into every world), so the reference names the record class and the
 member, compared by value, and the member code generator (src/code_generator.jl getInlinableMemberCodeGenerator)
 matches its member @exhaustive: _recordRuntimeType's code is the record class generator's helper that builds its body
-(src/record_class_generator.jl _generateRecordRuntimeTypeHelper), every other member the generator's located rejection.
+(src/record_class_generator.jl _generateRecordRuntimeTypeHelper), every other member, which a Julia tuple has none of, its
+Record member's row of NO_COUNTERPART_CONSTRUCTS, the rejection the generator's definition of it reads.
 """
 @quarantine pin"pkg/dart2wasm/lib/record_class_generator.dart:653 _RecordClassGenerator._generateRecordRuntimeType" "dart compiles each member record_class_generator.dart generates for a record class by its Reference (pkg/dart2wasm/lib/record_class_generator.dart:653 _RecordClassGenerator._generateRecordRuntimeType); Julia's record class has no Kernel member, so the class and the member name it" Core.DataType struct RecordMemberReference
     cls::DataType
@@ -324,19 +325,63 @@ a NIR kind, or none.
 )
 
 """
+    NO_COUNTERPART_CONSTRUCTS
+
+`(library, name) => ("NoCounterpart", why)`: a construct dart2wasm's in-scope code reaches that no in-scope signature names
+as a type, so it has no KERNEL_TYPES row, and that Julia has no counterpart for: a phase of dart's
+driver and front end, or a member of dart's runtime library dart2wasm looks up by name, `library` the
+path declaring it (under the sdk's pkg/, as KERNEL_TYPES' keys, or the sdk's sdk/lib/) and `why` what
+Julia does instead, at its file and line. A definition
+only the construct reaches takes it as a parameter of type `NoCounterpart`, which no value inhabits, so
+no call of it can be written, and rejects through `no_counterpart_rejection` with the construct's name,
+which reads its row, the one source of that text, as it reads KERNEL_TYPES'.
+
+precedent(dart: pkg/dart2wasm/lib/compile.dart:216 compile, which reaches each construct). Julia's
+differs: Julia's front end, its trim verifier and its runtime answer what each construct answered
+for dart, so the construct names no Julia value.
+"""
+@quarantine pin"pkg/dart2wasm/lib/compile.dart:216 compile" "dart's compile (pkg/dart2wasm/lib/compile.dart:216 compile) reaches constructs no in-scope signature names as a type, its front end, dry run and driver and the runtime library's members it looks up by name; Julia's front end, trim verifier and runtime answer each, so each row names what Julia does instead" Base.Pair const NO_COUNTERPART_CONSTRUCTS = (
+    ("dart2wasm/lib/dry_run.dart", "DryRunSummarizer") => ("NoCounterpart", "no counterpart: dart's dry run lints a program for what will not compile to wasm (dart:html, its JS interop checks), Flutter's telemetry; WasmTarget's judge of a program is Julia's trim verifier, check_subset (src/julia/subset.jl:424), which runs before a compile and alone makes the ClosedWorld a compile takes"),
+    ("front_end/lib/src/api_unstable/vm.dart", "kernelForProgram") => ("NoCounterpart", "no counterpart: Julia's front end (lowering, inference) and its trim verifier run in check_subset (src/julia/subset.jl:424) before a compile, a program they refuse rejected there (OutsideSubset), so a compile's ClosedWorld is one they accepted, with no crash and no compile-time error to return"),
+    ("dart2wasm/lib/generate_wasm.dart", "generateWasm") => ("NoCounterpart", "no counterpart: dart's driver validates the command line's options and input file before a compile; WasmTarget is a library whose entry, compile (src/julia/entry.jl:25), takes a Julia function and its argument types, and compile_world (src/julia/entry.jl:37) sets the options itself"),
+    ("kernel/lib/library_index.dart", "LibraryIndex") => ("NoCounterpart", "no counterpart: Kernel's library index looks a library's class or member up by name; a port names Julia's types and functions directly, the runtime's members by their bindings (src/julia/packages.jl:21 RUNTIME_ROOTS)"),
+    ("kernel/lib/ast.dart", "Extension") => ("NoCounterpart", "no counterpart: Julia has no extension members, every method being its generic function's, inserted into that function's method table (julia/src/gf.c:3017 jl_method_table_insert)"),
+    ("sdk/lib/_wasm/memory.dart", "MemoryType") => ("NoCounterpart", "no counterpart: dart:_wasm's memory type is a pragma's constant; Julia declares no pragma on a binding, a method's declarations being its source's @inline and @noinline (julia/base/expr.jl:277), all getPragma reads (src/util.jl:35)"),
+    ("sdk/lib/_wasm/memory.dart", "Limits") => ("NoCounterpart", "no counterpart: dart:_wasm's memory limits are a memory type pragma's constant; Julia declares no pragma on a binding, a method's declarations being its source's @inline and @noinline (julia/base/expr.jl:277), all getPragma reads (src/util.jl:35)"),
+    ("sdk/lib/_internal/wasm/common/list.dart", "WasmListBase") => ("NoCounterpart", "no counterpart: dart:_list's WasmListBase is Julia's Array{T,1}, one class per element type, laid out by its own fields over its Memory (src/julia/classes.jl:1510 _memory_instance_fields), its methods Base's, compiled as they are"),
+    ("sdk/lib/_internal/wasm/common/errors_patch.dart", "_TypeError._throwWasmRefError") => ("NoCounterpart", "no counterpart: dart throws it only where two of dart:_wasm's intrinsics cast a wasm reference, WasmAnyRef.toObject (intrinsics.dart:704) and WasmFunction.fromFuncRef (intrinsics.dart:2013); a Julia program casts none, a host reference crossing as WasmExternRef by its class (src/translator.jl:323)"),
+    ("kernel/lib/ast.dart", "Initializer") => ("NoCounterpart", "no counterpart: a Julia constructor is one method with no initializer list, its allocation the `new` statement of its body (NirNew, Julia's Expr(:new), julia/src/cgutils.cpp:4151 emit_new_struct), so dart2wasm's split of a constructor by its initializer list into an allocator, the list's function and a body (dart2wasm/lib/reference_extensions.dart:74 initializerReference, :77 constructorBodyReference) is one function, typed as any member (src/functions.jl visitProcedure)"),
+    ("sdk/lib/core/record.dart", "Record") => ("NoCounterpart", "no counterpart: a record class dart2wasm generates for a record shape, a subclass of Record with a struct, a constructor and members of its own; a Julia record is a Tuple type, a class of its own made by the builtin tuple (julia/src/builtins.c:946 jl_f_tuple) or by Expr(:new) of its type, or, held where its type is open, the record class of its arity (TupleRecord, src/julia/classes.jl), laid out as any class (src/class_info.jl _createStructForClass, _generateFields), so generateRecordClasses generates none (src/record_class_generator.jl)"),
+    ("sdk/lib/core/record.dart", "Record.hashCode") => ("NoCounterpart", "no counterpart: a record class's generated hashCode; a Julia tuple's hash is Base's method (julia/base/tuple.jl:580 hash), compiled for its concrete type as any method"),
+    ("sdk/lib/core/record.dart", "Record.==") => ("NoCounterpart", "no counterpart: a record class's generated ==; a Julia tuple's equality is Base's method (julia/base/tuple.jl:544 ==), compiled for its concrete types as any method"),
+    ("sdk/lib/core/record.dart", "Record.toString") => ("NoCounterpart", "no counterpart: a record class's generated toString; a Julia tuple's text is Base's method (julia/base/show.jl:1472 show), compiled for its concrete type as any method"),
+    ("sdk/lib/_internal/wasm/common/record_patch.dart", "Record._checkRecordType") => ("NoCounterpart", "no counterpart: a record class's generated check of its fields against a record type's; Julia's isa of a tuple type (julia/src/subtype.c:2511 jl_isa) is written out by the is checker (src/types.jl IsCheckerCodeGenerator), no member of the record"),
+    ("sdk/lib/_internal/wasm/common/record_patch.dart", "Record._masqueradedRecordRuntimeType") => ("NoCounterpart", "no counterpart: a record class's generated masqueraded runtime type; no Julia class masquerades as another (src/class_info.jl), so a tuple's runtime type is its own, _recordRuntimeType's"),
+    ("sdk/lib/_internal/wasm/common/type.dart", "_NamedParameter") => ("NoCounterpart", "no counterpart: dart's runtime class of a function type's named parameter; a Julia function type is a method signature, a Tuple type of positional parameters (julia/src/jltypes.c:2462 jl_apply_tuple_type), and a keyword argument is a positional one of Core.kwcall's own method (julia/base/boot.jl:357 kwcall), so no named parameter"),
+    ("sdk/lib/_internal/wasm/common/type.dart", "_RecordType") => ("NoCounterpart", "no counterpart: dart's runtime record type, a kind of type of its own; a Julia record's type is a Tuple or NamedTuple type, a DataType made as any other (julia/src/jltypes.c:2462 jl_apply_tuple_type), so a type value of one is made by Types._makeInterfaceType (src/types.jl), never as a record type"),
+    ("sdk/lib/_internal/wasm/common/type.dart", "_FunctionType") => ("NoCounterpart", "no counterpart: dart's runtime function type, a kind of type of its own; a Julia function type is a method signature, a Tuple type (julia/src/jltypes.c:2462 jl_apply_tuple_type), a DataType made as any other, so a type value of one is made by Types._makeInterfaceType (src/types.jl), never as a function type"),
+    ("sdk/lib/core/object.dart", "Object.noSuchMethod") => ("NoCounterpart", "no counterpart: a call no method matches is Julia's MethodError, raised by jl_method_error (julia/src/gf.c:3057), whose port is the runtime's throw_method_error (src/julia/runtime/rtutils.jl); a call Julia cannot resolve statically is one its trim verifier refuses (D32), so no dynamic call, and no noSuchMethod path, reaches a compile"),
+    ("dart2wasm/lib/compile.dart", "CFECrashError") => ("Dart2Wasm.CFECrashError", "no counterpart: a crash of dart's front end; Julia's front end (lowering, inference) and its trim verifier run in check_subset (src/julia/subset.jl:424) before a compile, a program they refuse rejected there (OutsideSubset), so no compile is handed a crash: the struct holds a field of type Union{} beside dart's, as NoCounterpart does, so no value of it exists"),
+    ("dart2wasm/lib/dynamic_dispatchers.dart", "_DynamicDispatcherCodeGenerator") => ("Dart2Wasm._DynamicDispatcherCodeGenerator", "no counterpart: the code generator of a dynamic call's dispatcher; a call Julia cannot resolve statically is one its trim verifier refuses (D32; julia/Compiler/src/verifytrim.jl:361 verify_typeinf_trim), so no dynamic call reaches a compile and no dispatcher is generated: the struct holds a field of type Union{} beside dart's, as NoCounterpart does, so no value of it exists"),
+)
+
+"""
     no_counterpart_rejection(name, anchor, at)
 
-The rejection of a dart definition that takes Kernel's `name` node, whose row in KERNEL_TYPES is
-NoCounterpart: no NIR value reaches it (NoCounterpart is uninhabited), so reaching it is WasmTarget's
-own defect, an Internal at the definition's `anchor`, naming the row and its reason, the one source of
-that text.
+The rejection of a dart definition that only `name` reaches, a Kernel type whose row in KERNEL_TYPES is
+NoCounterpart or a construct of NO_COUNTERPART_CONSTRUCTS: no value reaches it (its parameter's type,
+NoCounterpart, is uninhabited), so reaching it is WasmTarget's own defect, an Internal at the
+definition's `anchor`, naming the row and its reason, the one source of that text. A name is one row's
+across both tables.
 """
-@quarantine unpinned "a definition only a node Julia has no counterpart for reaches names its Kernel row, the one source of why" Base.findfirst function no_counterpart_rejection(name::String, anchor::String, at::String)::Union{}
-    local i = findfirst(p -> p.first[1] == "kernel/lib/ast.dart" && p.first[2] == name, KERNEL_TYPES)
-    i === nothing && reject!(Internal("src/julia/kernel.jl no_counterpart_rejection: no Kernel row for $name"), at)
-    local (counterpart, why) = KERNEL_TYPES[i].second
-    counterpart == "NoCounterpart" || reject!(Internal("src/julia/kernel.jl no_counterpart_rejection: the Kernel row for $name is $counterpart"), at)
-    reject!(Internal("$anchor: the Kernel table's $name row, $why"), at)
+@quarantine pin"pkg/dart2wasm/lib/code_generator.dart:3370 AstCodeGenerator.visitPatternSwitchStatement" "a definition only a construct Julia has no counterpart for reaches rejects naming it, as dart's code generator throws at a Kernel node the front end removed (pkg/dart2wasm/lib/code_generator.dart:3370 AstCodeGenerator.visitPatternSwitchStatement); Julia differs: the construct's row holds why, the one source of that text" Base.findall function no_counterpart_rejection(name::String, anchor::String, at::String)::Union{}
+    local k = findall(p -> p.first[2] == name, KERNEL_TYPES)
+    local c = findall(p -> p.first[2] == name, NO_COUNTERPART_CONSTRUCTS)
+    length(k) + length(c) == 1 || reject!(Internal("src/julia/kernel.jl no_counterpart_rejection: $(length(k) + length(c)) rows for $name, where one is its"), at)
+    local (counterpart, why) = isempty(c) ? KERNEL_TYPES[only(k)].second : NO_COUNTERPART_CONSTRUCTS[only(c)].second
+    local table = isempty(c) ? "Kernel table" : "no-counterpart table"
+    counterpart == "NoCounterpart" || reject!(Internal("src/julia/kernel.jl no_counterpart_rejection: the $table's row for $name is $counterpart"), at)
+    reject!(Internal("$anchor: the $table's $name row, $why"), at)
 end
 
 # A row a port spells by its Kernel name (types.dart's substitution tables), bound here, the table's

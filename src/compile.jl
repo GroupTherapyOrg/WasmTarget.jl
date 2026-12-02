@@ -6,20 +6,22 @@
 @parity "dart2wasm/lib/compile.dart:57 CompilationDryRunResult" @closed const CompilationDryRunResult = Union{CompilationDryRunError, CompilationDryRunSuccess}
 
 """
-A dry run found the program does not compile to wasm; dart's class holds nothing. A dry run is dart's
-DryRunSummarizer over the front end's component; WasmTarget's is check_subset, Julia's trim verifier,
-which judges the program before a compile starts, so no compile makes a dry run's result: the
-constructor rejects, Internal.
+A dry run found the program does not compile to wasm: dart's class holds nothing, its one input the
+verdict of dart's DryRunSummarizer (compile.dart:352), here `summarizer`, the no-counterpart table's
+DryRunSummarizer row: a NoCounterpart, which no value inhabits, so no dry run's result can be made
+(a fieldless struct would be a singleton, its `instance` a value no constructor made).
 """
 @parity "dart2wasm/lib/compile.dart:59 CompilationDryRunError" struct CompilationDryRunError
-    # dart's implicit constructor, which no compile reaches
-    CompilationDryRunError() = reject!(Internal("dart2wasm/lib/compile.dart:59 CompilationDryRunError: a dry run's result; WasmTarget's dry run is check_subset, Julia's trim verifier, run before a compile"), "CompilationDryRunError")
+    summarizer::NoCounterpart
+    # dart's implicit constructor, after the summarizer's verdict
+    CompilationDryRunError(summarizer::NoCounterpart) = no_counterpart_rejection("DryRunSummarizer", "dart2wasm/lib/compile.dart:59 CompilationDryRunError", "CompilationDryRunError")
 end
 
-"""A dry run found the program compiles to wasm; dart's class holds nothing. As CompilationDryRunError, no compile makes one."""
+"""A dry run found the program compiles to wasm; as CompilationDryRunError, its one input the summarizer's verdict, a NoCounterpart."""
 @parity "dart2wasm/lib/compile.dart:61 CompilationDryRunSuccess" struct CompilationDryRunSuccess
-    # dart's implicit constructor, which no compile reaches
-    CompilationDryRunSuccess() = reject!(Internal("dart2wasm/lib/compile.dart:61 CompilationDryRunSuccess: a dry run's result; WasmTarget's dry run is check_subset, Julia's trim verifier, run before a compile"), "CompilationDryRunSuccess")
+    summarizer::NoCounterpart
+    # dart's implicit constructor, after the summarizer's verdict
+    CompilationDryRunSuccess(summarizer::NoCounterpart) = no_counterpart_rejection("DryRunSummarizer", "dart2wasm/lib/compile.dart:61 CompilationDryRunSuccess", "CompilationDryRunSuccess")
 end
 
 @parity "dart2wasm/lib/compile.dart:63 CompilationSuccess" @closed const CompilationSuccess = Union{CfeResult, TfaResult, CodegenResult, OptResult}
@@ -90,26 +92,33 @@ end
 @parity "dart2wasm/lib/compile.dart:108 CompilationError" @closed const CompilationError = Union{CFECrashError, CFECompileTimeErrors}
 
 """
-The front end crashed with an exception: its `error` and the stack trace it was thrown at, dart's
-Object narrowed to Julia's Exception. Julia's front end (lowering, inference, the trim verifier) runs
-in check_subset before a compile, so no compile returns one: the constructor rejects, Internal.
+The front end crashed with an exception: its `error`, what dart's kernelForProgram threw
+(compile.dart:343), and the stack trace it was thrown at. Julia's front end (lowering, inference, the
+trim verifier) runs in check_subset before a compile, so the error is the no-counterpart table's
+kernelForProgram row: a NoCounterpart, which no value inhabits, so no crash can be made.
 """
 @parity "dart2wasm/lib/compile.dart:113 CFECrashError" struct CFECrashError
-    error::Exception
+    error::NoCounterpart
     stack_trace::Vector{Base.StackTraces.StackFrame}
-    # the struct's one constructor, tagged; dart's constructor at :117 is its outer function
-    CFECrashError(::Val{:_}, error::Exception, stack_trace::Vector{Base.StackTraces.StackFrame}) = new(error, stack_trace)
+    # beside dart's fields, one of type Union{}, the type of no value, as NoCounterpart holds: the
+    # no-counterpart table's CFECrashError row, so a method taking a CFECrashError can never be called
+    _never::Union{}
+    # the struct's one constructor, tagged; dart's constructor at :117 is its outer function. No value
+    # fills `_never`, so it rejects, reading the row
+    CFECrashError(::Val{:_}, error::NoCounterpart, stack_trace::Vector{Base.StackTraces.StackFrame}) =
+        no_counterpart_rejection("kernelForProgram", "dart2wasm/lib/compile.dart:113 CFECrashError", "CFECrashError")
 end
 
 """
-The program has compile-time errors, already reported; `component` what the front end built, if
-anything. A Julia program's are Julia's own, which check_subset rejects (OutsideSubset) before a compile
-starts, so no compile returns one: the constructor rejects, Internal.
+The program has compile-time errors, already reported; `component` what dart's kernelForProgram built
+of it, if anything (compile.dart:360). A Julia program's are Julia's own, which check_subset rejects
+(OutsideSubset) before a compile starts, so the component is the no-counterpart table's
+kernelForProgram row: a NoCounterpart, which no value inhabits, so no such result can be made.
 """
 @parity "dart2wasm/lib/compile.dart:132 CFECompileTimeErrors" struct CFECompileTimeErrors
-    component::Union{NirWorld,Nothing}
+    component::NoCounterpart
     # the struct's one constructor, tagged; dart's constructor at :135 is its outer function
-    CFECompileTimeErrors(::Val{:_}, component::Union{NirWorld,Nothing}) = new(component)
+    CFECompileTimeErrors(::Val{:_}, component::NoCounterpart) = new(component)
 end
 
 """
@@ -138,19 +147,26 @@ end
 @parity "dart2wasm/lib/compile.dart:105 OptResult" OptResult(main_wasm_file::String, num_modules::Int, wasm_files::LinkedHashMap{String,Vector{UInt8}})::OptResult =
     OptResult(Val(:_), main_wasm_file, num_modules, wasm_files)
 
-@parity "dart2wasm/lib/compile.dart:117 CFECrashError" CFECrashError(error::Exception, stack_trace::Vector{Base.StackTraces.StackFrame})::Union{} =
-    reject!(Internal("dart2wasm/lib/compile.dart:117 CFECrashError: the front end's crash on $error; Julia's front end runs in check_subset, before a compile"), "CFECrashError")
+@parity "dart2wasm/lib/compile.dart:117 CFECrashError" CFECrashError(error::NoCounterpart, stack_trace::Vector{Base.StackTraces.StackFrame})::Union{} =
+    no_counterpart_rejection("kernelForProgram", "dart2wasm/lib/compile.dart:117 CFECrashError", "CFECrashError")
 
-@parity "dart2wasm/lib/compile.dart:120 CFECrashError.toString" Base.show(io::IO, self::CFECrashError)::Union{} =
-    reject!(Internal("dart2wasm/lib/compile.dart:120 CFECrashError.toString: a front end crash, which no compile returns"), "CFECrashError.toString")
+# dart's `'CFECrashError($error):\n$stackTrace'`, written as Julia shows a value: its error, then its stack
+# trace as Julia prints a backtrace (julia/base/errorshow.jl:815 show_backtrace). Its receiver is the
+# no-counterpart table's CFECrashError row, a struct no value inhabits, so no crash is made to show
+@parity "dart2wasm/lib/compile.dart:120 CFECrashError.toString" function Base.show(io::IO, self::CFECrashError)::Nothing
+    print(io, "CFECrashError(", self.error, "):\n")
+    Base.show_backtrace(io, self.stack_trace)
+    return nothing
+end
 
-@parity "dart2wasm/lib/compile.dart:135 CFECompileTimeErrors" CFECompileTimeErrors(component::Union{NirWorld,Nothing})::Union{} =
-    reject!(Internal("dart2wasm/lib/compile.dart:135 CFECompileTimeErrors: compile-time errors; Julia's are its trim verifier's, which check_subset rejects before a compile (OutsideSubset)"), "CFECompileTimeErrors")
+@parity "dart2wasm/lib/compile.dart:135 CFECompileTimeErrors" CFECompileTimeErrors(component::NoCounterpart)::Union{} =
+    no_counterpart_rejection("kernelForProgram", "dart2wasm/lib/compile.dart:135 CFECompileTimeErrors", "CFECompileTimeErrors")
 
-# the dart libraries Kernel's LibraryIndex covers; a port names Julia's types and functions directly
-# (the Kernel table's CoreTypes row), so no index is built
-@parity "dart2wasm/lib/compile.dart:138 librariesToIndex" libraries_to_index(mode::Mode)::Union{} =
-    reject!(Internal("dart2wasm/lib/compile.dart:138 librariesToIndex: the libraries of Kernel's library index for $mode; a port names Julia's types and functions directly (the Kernel table's CoreTypes row)"), "libraries_to_index")
+# the dart libraries Kernel's LibraryIndex covers, read by each phase that builds the index
+# (compile.dart:387, :425, :527): `index`, the index the list is built for, is the no-counterpart
+# table's LibraryIndex row, a NoCounterpart, so no call is written
+@parity "dart2wasm/lib/compile.dart:138 librariesToIndex" libraries_to_index(mode::Mode, index::NoCounterpart)::Union{} =
+    no_counterpart_rejection("LibraryIndex", "dart2wasm/lib/compile.dart:138 librariesToIndex", "libraries_to_index")
 
 """wasm-opt's flags for one module, dart's, verbatim (compile.dart:159-183)."""
 @parity "dart2wasm/lib/compile.dart:159 _binaryenFlags" _binaryen_flags()::Vector{String} = String[
@@ -245,7 +261,7 @@ end
 # a phase's input read from the file the previous phase wrote; a library compile writes none (the
 # Kernel table's CompilerPhaseInputOutputManager row), its program the ClosedWorld it is given
 @parity "dart2wasm/lib/compile.dart:289 _loadCfeResult" _load_cfe_result(options::WasmCompilerOptions, io_manager::NoCounterpart)::Union{} =
-    reject!(Internal("dart2wasm/lib/compile.dart:289 _loadCfeResult: a .dill read from a file; a library compile's program is the ClosedWorld it is given (the Kernel table's CompilerPhaseInputOutputManager row)"), "_load_cfe_result")
+    no_counterpart_rejection("CompilerPhaseInputOutputManager", "dart2wasm/lib/compile.dart:289 _loadCfeResult", "_load_cfe_result")
 
 """
 The front end over the program: Julia's lowering, inference and trim verifier, which check_subset ran
@@ -265,7 +281,7 @@ dart writes the component when cfe is the last phase, where a library compile re
 end
 
 @parity "dart2wasm/lib/compile.dart:375 _loadTfaResult" _load_tfa_result(options::WasmCompilerOptions, target::WasmTarget, io_manager::NoCounterpart)::Union{} =
-    reject!(Internal("dart2wasm/lib/compile.dart:375 _loadTfaResult: a .dill read from a file; a library compile's program is the ClosedWorld it is given (the Kernel table's CompilerPhaseInputOutputManager row)"), "_load_tfa_result")
+    no_counterpart_rejection("CompilerPhaseInputOutputManager", "dart2wasm/lib/compile.dart:375 _loadTfaResult", "_load_tfa_result")
 
 """
 dart's global transformations over Kernel: the class hierarchy and library index, the JS interop,
@@ -284,7 +300,7 @@ later phase takes, and makes the module strategy and the record classes over it,
 end
 
 @parity "dart2wasm/lib/compile.dart:564 _loadCodegenResult" _load_codegen_result(options::WasmCompilerOptions, io_manager::NoCounterpart)::Union{} =
-    reject!(Internal("dart2wasm/lib/compile.dart:564 _loadCodegenResult: modules read from files; a library compile holds the codegen phase's modules (the Kernel table's CompilerPhaseInputOutputManager row)"), "_load_codegen_result")
+    no_counterpart_rejection("CompilerPhaseInputOutputManager", "dart2wasm/lib/compile.dart:564 _loadCodegenResult", "_load_codegen_result")
 
 """
 Translate the program to its modules and serialize each, its bytes in the result where dart writes
@@ -374,17 +390,17 @@ end
 # dart patches dart:_internal's `_invokeMainInternal` to call main by its arity; a Julia program's
 # entry is the MethodInstance Julia inferred, exported and called as it is (functions.jl)
 @parity "dart2wasm/lib/compile.dart:776 _patchMainTearOffs" _patch_main_tear_offs(core_types::NoCounterpart, component::NirWorld)::Union{} =
-    reject!(Internal("dart2wasm/lib/compile.dart:776 _patchMainTearOffs: dart's main invoker; a Julia program's entry is called as Julia inferred it (the Kernel table's Procedure row)"), "_patch_main_tear_offs")
+    no_counterpart_rejection("CoreTypes", "dart2wasm/lib/compile.dart:776 _patchMainTearOffs", "_patch_main_tear_offs")
 
 @parity "dart2wasm/lib/compile.dart:826 _RecordClassesRepository._tag" _RecordClassesRepository__tag()::String = "dart2wasm.recordClasses"
 
 @parity "dart2wasm/lib/compile.dart:831 _RecordClassesRepository.readFromBinary" read_from_binary(self::_RecordClassesRepository, node::NirStmt, source::NoCounterpart)::Union{} =
-    reject!(Internal("dart2wasm/lib/compile.dart:831 _RecordClassesRepository.readFromBinary: a record shape read from a .dill; a library compile writes none (the Kernel table's MetadataRepository row)"), "_RecordClassesRepository.readFromBinary")
+    no_counterpart_rejection("BinarySource", "dart2wasm/lib/compile.dart:831 _RecordClassesRepository.readFromBinary", "_RecordClassesRepository.readFromBinary")
 
 @parity "dart2wasm/lib/compile.dart:842 _RecordClassesRepository.tag" tag(self::_RecordClassesRepository)::String = _RecordClassesRepository__tag()
 
 @parity "dart2wasm/lib/compile.dart:845 _RecordClassesRepository.writeToBinary" write_to_binary(self::_RecordClassesRepository, metadata::RecordShape, node::NirStmt, sink::NoCounterpart)::Union{} =
-    reject!(Internal("dart2wasm/lib/compile.dart:845 _RecordClassesRepository.writeToBinary: a record shape written to a .dill; a library compile writes none (the Kernel table's MetadataRepository row)"), "_RecordClassesRepository.writeToBinary")
+    no_counterpart_rejection("BinarySink", "dart2wasm/lib/compile.dart:845 _RecordClassesRepository.writeToBinary", "_RecordClassesRepository.writeToBinary")
 
 # the engine features the program needs, each tested by validating a module that uses it
 # (wasm-feature-detect's detectors, as dart copies them): WasmGC, full SIMD, and the js-string builtins

@@ -46,8 +46,9 @@ _rejection(f) = try; f(); nothing; catch x; x isa WasmTarget.RejectionError ? x.
     @test D._member_name(g, GlobalRef(GlobalsCases, :v)) == string(GlobalRef(GlobalsCases, :v))
     # no pragma answers false (dart's `getPragma(..., defaultValue: true) ?? false`)
     @test !D._initialize_at_startup(g, GlobalRef(GlobalsCases, :v))
-    # the sealed class is constructed only through a subclass
-    @test _rejection(() -> D.DartGlobalDefinition()) isa WasmTarget.Internal
+    # the sealed class is constructed only through a subclass's super initializer, a NoCounterpart: no
+    # call is written
+    @test hasmethod(D.DartGlobalDefinition, Tuple{WasmTarget.NoCounterpart}) && !hasmethod(D.DartGlobalDefinition, Tuple{})
 end
 
 module GlobalsProgram

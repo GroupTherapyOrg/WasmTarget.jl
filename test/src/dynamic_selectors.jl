@@ -38,17 +38,12 @@ rejected(f, kind) = (e = caught(f); e isa WasmTarget.RejectionError && e.rejecti
     @test rejected(() -> DD.build(ddt2, Set{DD.CallShape}([DD.GetterCallShape(:f)])), WasmTarget.Internal)
     @test isempty(ddt2.dynamic_selectors[])
 
-    # the dispatchers read the map: no selector for a shape, so neither table call is emitted
-    local m = DD.main_module(t)
-    local fb = W.define(m.functions[], W.define_function(m.types[], W.IR.ValueType[], W.IR.ValueType[]), "dispatcher")
-    local shape = DD.MethodCallShape(:f, 0, 1, Symbol[])
-    local g = DD._DynamicDispatcherCodeGenerator(t, shape, fb)
-    local b = W.body(fb)
-    local nsm = W.block(b)
-    local class_id = W.add_local(b, W.IR.NumType_i32)
-    local receiver = W.add_local(b, W.IR.NumType_i32)
-    @test DD._emit_dynamic_dispatch_table_call(g, b, shape, class_id, receiver, _ -> nothing, nsm) === nothing
-    @test DD._emit_dynamic_dispatch_table_call_via_field(g, b, shape, class_id, receiver, receiver, nsm) === nothing
+    # a dispatcher's code generator is made only for a dynamic call, which Julia's trim verifier admits none of
+    # (D32): it holds a field of type Union{} and its constructors take the caller's shape as a NoCounterpart, so no
+    # generator exists and none of its methods can be called
+    @test fieldtype(DD._DynamicDispatcherCodeGenerator, :_never) === Union{}
+    @test all(m -> WasmTarget.NoCounterpart in Base.unwrap_unionall(m.sig).parameters, methods(DD._DynamicDispatcherCodeGenerator))
+    @test !hasmethod(DD._DynamicDispatcherCodeGenerator, Tuple{typeof(t),DD.MethodCallShape,W.FunctionBuilder})
 end
 
 @testset "kernel_nodes.dart: functionTypeClass is DataType's class; the runtime members no Julia program reaches, Internal, each naming dart's readers (D32)" begin

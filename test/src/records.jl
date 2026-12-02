@@ -50,8 +50,9 @@ end
     local g = D._RecordClassGenerator(Dict{D.RecordShape,DataType}())
     @test D.nullable_object_type(g) === Any && D.non_nullable_string_type(g) === String
     @test D.bool_type(g) === Bool && D.int_type(g) === Int64
-    local e = try; D.visit_record_type(D._RecordVisitor(g), Tuple{Int,Int}); nothing; catch x; x; end
-    @test e isa W.RejectionError && e.rejection isa W.Internal
+    # visitRecordType generates a class for the record type, which a Julia record has none of: it takes the class it
+    # would generate, a NoCounterpart, so no call is written (test/src/record_class_generator_members.jl)
+    @test !hasmethod(D.visit_record_type, Tuple{D._RecordVisitor,Type})
     # a positional shape's class is the record of its arity, its fields \$1..\$N of dart's Object?, Any
     local rec = D._generate_class(g, D.RecordShape(2, String[]), Int64(0))
     @test rec === W.tuple_record_class(2) && W.tuple_record_arity(rec) == W.FixedArity(2) && W.tuple_record_arity(Tuple{Int,Int}) === nothing

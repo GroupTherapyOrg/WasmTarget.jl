@@ -85,11 +85,17 @@ isdefined(Main, :WTChild) || Base.include(Main, joinpath(@__DIR__, "..", "run_ch
         write(path, r.js_files["out/prog.mjs"])
         @test success(pipeline(`perl -e 'alarm 30; exec @ARGV' $node --check $path`; stderr = devnull))
     end
-    # the front end's results Julia's check_subset answers before a compile: no compile makes one
-    for f in (() -> DCm.CFECrashError(ErrorException("boom"), stacktrace()), () -> DCm.CFECompileTimeErrors(nothing),
-              () -> DCm.CompilationDryRunError(), () -> DCm.CompilationDryRunSuccess())
-        local e = try; f(); nothing; catch x; x; end
-        @test e isa WasmTarget.RejectionError && e.rejection isa WasmTarget.Internal
+    # the front end's results Julia's check_subset answers before a compile: each holds a NoCounterpart,
+    # which no value inhabits, so no compile makes one, and every method of its constructor takes one
+    for T in (DCm.CFECrashError, DCm.CFECompileTimeErrors, DCm.CompilationDryRunError, DCm.CompilationDryRunSuccess)
+        @test WasmTarget.NoCounterpart in fieldtypes(T) && all(m -> WasmTarget.NoCounterpart in m.sig.parameters, methods(T))
+    end
+    # the rows the driver's definitions read: the no-counterpart table's and the Kernel table's, of any library
+    for (row, text) in (("kernelForProgram", "the no-counterpart table's kernelForProgram row, no counterpart"),
+                        ("DryRunSummarizer", "the no-counterpart table's DryRunSummarizer row, no counterpart"),
+                        ("CompilerPhaseInputOutputManager", "the Kernel table's CompilerPhaseInputOutputManager row, no counterpart"))
+        local e = try; WasmTarget.no_counterpart_rejection(row, "compile.dart", "compile"); nothing; catch x; x; end
+        @test e isa WasmTarget.RejectionError && e.rejection isa WasmTarget.Internal && occursin(text, e.rejection.site)
     end
     @test DCm.tag(DCm._RecordClassesRepository()) == "dart2wasm.recordClasses"
 end

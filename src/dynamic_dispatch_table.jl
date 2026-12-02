@@ -101,14 +101,15 @@ unique offsets; define the targets and class ids tables. A Julia program has no 
 end
 
 """
-The member a class's instance answers a dynamic selector with, or `nothing`. dart's only caller is
-build, over the selectors it makes from the dynamic call shapes; a Julia program has none (Julia's
-trim verifier admits no dynamic call, D32), so build (dynamic_dispatch_table.dart:52, its first
-statement here) rejects any shape before it would make a DynamicSelector, and no DynamicSelector exists
-to look up: Internal.
+The member a class's instance answers a dynamic selector with, or `nothing`: dart looks the selector's name up
+in the class's members (ClassHierarchy.getDispatchTarget), for build, over the selectors it makes from the
+program's dynamic call shapes. A dynamic selector is a dynamic call's (Kernel's DynamicInvocation, DynamicGet and
+DynamicSet), which Julia's trim verifier admits none of (D32), so build rejects any shape before it would make one,
+and the selector this looks up is NoCounterpart, which no value inhabits: no call reaches it. Its rejection reads
+the Kernel table's DynamicInvocation row (no_counterpart_rejection, src/julia/kernel.jl), the one source of why.
 """
-@parity "dart2wasm/lib/dynamic_dispatch_table.dart:141 DynamicDispatchTable._lookupTarget" _lookup_target(self::DynamicDispatchTable, selector::DynamicSelector, class_id::Int64)::Union{} =
-    reject!(Internal("dart2wasm/lib/dynamic_dispatch_table.dart:141 DynamicDispatchTable._lookupTarget: a dynamic selector's target, where build makes no DynamicSelector: Julia's trim verifier admits no dynamic call (D32)"), "DynamicDispatchTable._lookupTarget")
+@parity "dart2wasm/lib/dynamic_dispatch_table.dart:141 DynamicDispatchTable._lookupTarget" _lookup_target(self::DynamicDispatchTable, selector::NoCounterpart, class_id::Int64)::Union{} =
+    no_counterpart_rejection("DynamicInvocation", "dart2wasm/lib/dynamic_dispatch_table.dart:141 DynamicDispatchTable._lookupTarget", "DynamicDispatchTable._lookupTarget")
 
 @parity "dart2wasm/lib/dynamic_dispatch_table.dart:194 DynamicDispatchTable.output" function output(self::DynamicDispatchTable)::Nothing
     output_target_table(self)
@@ -116,15 +117,106 @@ to look up: Internal.
     return nothing
 end
 
-# the table is empty in a Julia program (the type's docstring): build places no entry, so an entry is
-# the builder's error, Internal (A55S14's rule)
+"""
+Write the targets table: each run of slots from a slot whose shape has a compiled dynamic call (_findNextEntry),
+holding one target and shape at consecutive class ids (calculateStrideWith), is set to the target's dynamic
+forwarder for that shape where one was made, in the element section of the target's module, or, a run of
+strideElementTableLimit slots or more, by `table.fill` in that module's start function, the forwarder declared.
+A Julia program places no entry (the type's docstring: Julia's trim verifier admits no dynamic call, D32), so
+the first _findNextEntry ends the walk and nothing is written.
+"""
 @parity "dart2wasm/lib/dynamic_dispatch_table.dart:199 DynamicDispatchTable.outputTargetTable" function output_target_table(self::DynamicDispatchTable)::Nothing
-    any(!isnothing, self._table[]) && reject!(Internal("dart2wasm/lib/dynamic_dispatch_table.dart:199 DynamicDispatchTable.outputTargetTable: an entry in the targets table, where Julia's trim verifier admits no dynamic call (D32)"), "DynamicDispatchTable.outputTargetTable")
+    local at = "dart2wasm/lib/dynamic_dispatch_table.dart:199 DynamicDispatchTable.outputTargetTable"
+    local translator = self.translator::Translator
+    local table = self._table[]
+    local start = 0
+    while start < length(table)
+        local pos = _find_next_entry(self, start)
+        local entry = pos.entry
+        entry === nothing && break
+
+        start = pos.start
+
+        local stride_width = calculate_stride_with(start, entry, table,
+            (b::Union{TableEntry,Nothing}) -> b !== nothing && entry.target === b.target && entry.shape == b.shape)
+        # dart asserts the run holds one target at consecutive class ids; here a located rejection
+        for i in 0:stride_width - 1
+            local e = table[start + i + 1]
+            (e !== nothing && e.class_id == entry.class_id + i && e.target === entry.target) ||
+                reject!(Internal("$at: expected $stride_width entries of identical target and consecutive class ids from slot $start"), at)
+        end
+
+        local target_module_builder = module_for_reference(translator, entry.target)
+
+        # Only write out a dynamic forwarder function iff the target supports the shape.
+        local fun = get_existing_dynamic_forwarder(translator.functions[], entry.target, entry.shape)
+        if fun !== nothing
+            local wasm_table = get_targets_table(self, target_module_builder)
+            if stride_width < stride_element_table_limit()
+                for i in 0:stride_width - 1
+                    WasmBuilder.set_function_at(WasmBuilder.active_function_segment_builder_for(target_module_builder.elements[], wasm_table), start + i, fun)
+                end
+            else
+                WasmBuilder.declare(target_module_builder.elements[].declarative_segment_builder, fun)
+                local b = WasmBuilder.body(WasmBuilder.start_function(target_module_builder))
+                fill_table_range(b, wasm_table, start, stride_width, fun)
+            end
+        end
+
+        start += stride_width
+    end
     return nothing
 end
 
+"""
+Write the class ids table: each run of slots from a slot whose shape has a compiled dynamic call (_findNextEntry)
+whose class ids increase by one, and whose targets lie in one module unless the run's first is the main module's,
+holds those class ids, as i31 constants in the element section of the first target's module, or, a run of
+strideElementTableLimit slots or more, by a fill of increasing integers in that module's start function. A Julia
+program places no entry (the type's docstring), so the first _findNextEntry ends the walk and nothing is written.
+"""
 @parity "dart2wasm/lib/dynamic_dispatch_table.dart:257 DynamicDispatchTable.outputClassIdTable" function output_class_id_table(self::DynamicDispatchTable)::Nothing
-    any(!isnothing, self._table[]) && reject!(Internal("dart2wasm/lib/dynamic_dispatch_table.dart:257 DynamicDispatchTable.outputClassIdTable: an entry in the class ids table, where Julia's trim verifier admits no dynamic call (D32)"), "DynamicDispatchTable.outputClassIdTable")
+    local translator = self.translator::Translator
+    local table = self._table[]
+    local start = 0
+    while start < length(table)
+        local pos = _find_next_entry(self, start)
+        local entry = pos.entry
+        entry === nothing && break
+
+        start = pos.start
+        local end_ = start + 1
+        local target_module_builder = module_for_reference(translator, entry.target)
+        while end_ < length(table)
+            local new_entry = table[end_ + 1]
+            new_entry === nothing && break
+            local distance = end_ - start
+            entry.class_id + distance != new_entry.class_id && break
+            local new_target_module_builder = module_for_reference(translator, new_entry.target)
+            # If the next target is in a different module, then it must be set in a
+            # different stride.
+            if target_module_builder !== main_module(translator) && target_module_builder !== new_target_module_builder
+                break
+            end
+            end_ += 1
+        end
+        local stride_width = end_ - start
+
+        # The dynamic selector is invoked and the class has a target, we have to
+        # write the class id - to make it match at runtime.
+        local class_ids_table = get_class_ids_table(self, target_module_builder)
+        if stride_width < stride_element_table_limit()
+            for i in 0:stride_width - 1
+                WasmBuilder.set_expression_at(WasmBuilder.active_expression_segment_builder_for(target_module_builder.elements[], class_ids_table),
+                    start + i, build_integer_expression(target_module_builder, entry.class_id + i))
+            end
+        else
+            local b = WasmBuilder.body(WasmBuilder.start_function(target_module_builder))
+            fill_table_range_with_increasing_integers(b, class_ids_table, start, stride_width, entry.class_id)
+        end
+
+        start += stride_width
+    end
     return nothing
 end
 

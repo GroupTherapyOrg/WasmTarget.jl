@@ -297,10 +297,12 @@ initialized lazily.
 """
 @parity "dart2wasm/lib/globals.dart:292 DartGlobals._initializeAtStartup" _initialize_at_startup(self::DartGlobals, node::GlobalRef)::Bool = false
 
-# dart's sealed class is abstract: its constructor runs only as a subclass's super constructor, whose
-# struct holds its field; called on its own it is dart's compile error
-@parity "dart2wasm/lib/globals.dart:304 DartGlobalDefinition" function DartGlobalDefinition(; initialized_flag::Union{WasmBuilder.IR.Global,Nothing} = nothing)::Union{}
-    reject!(Internal("dart2wasm/lib/globals.dart:304 DartGlobalDefinition: the sealed class is constructed only through a subclass"), "DartGlobalDefinition")
+# dart's sealed class is abstract: its constructor runs only as a subclass's super constructor, the
+# super initializer each subclass's constructor passes `initializedFlag` through (globals.dart:317,
+# :343 `super.initializedFlag`), whose struct holds the field and stores it by its own new. `initializer`,
+# that super initializer, is the Kernel table's SuperInitializer row, a NoCounterpart, so no call is written
+@parity "dart2wasm/lib/globals.dart:304 DartGlobalDefinition" function DartGlobalDefinition(initializer::NoCounterpart; initialized_flag::Union{WasmBuilder.IR.Global,Nothing} = nothing)::Union{}
+    no_counterpart_rejection("SuperInitializer", "dart2wasm/lib/globals.dart:304 DartGlobalDefinition", "DartGlobalDefinition")
 end
 
 # dart's abstract members, which each final subclass overrides; a subclass without its own method would

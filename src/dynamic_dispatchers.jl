@@ -49,14 +49,23 @@ end
 # dart's `late final w.BaseFunction function` overrides CallTarget's getter: the field, defined on first read
 @parity "dart2wasm/lib/dynamic_dispatchers.dart:53 _DynamicDispatcherCallTarget.function" var"function"(self::_DynamicDispatcherCallTarget)::WasmBuilder.IR.BaseFunction = self.function_[]
 
-"""Generates dispatching code to call the right dynamic function."""
+"""
+Generates dispatching code to call the right dynamic function.
+
+A dispatcher is generated only for a dynamic call, which Julia's trim verifier admits none of (D32): the
+no-counterpart table's _DynamicDispatcherCodeGenerator row. Beside dart's fields the struct holds one of
+type `Union{}`, the type of no value, as NoCounterpart does, so no generator exists and none of its methods
+can be called; the code below is dart's, kept at its place in dart's structure.
+"""
 @parity "dart2wasm/lib/dynamic_dispatchers.dart:66 _DynamicDispatcherCodeGenerator" struct _DynamicDispatcherCodeGenerator <: CodeGenerator
     translator::KernelNodes
     caller_shape::CallShape
     function_::WasmBuilder.FunctionBuilder
-    # the struct's one constructor, tagged; dart's constructor at :71 is its outer function
-    _DynamicDispatcherCodeGenerator(::Val{:_}, translator::KernelNodes, caller_shape::CallShape, function_::WasmBuilder.FunctionBuilder) =
-        new(translator, caller_shape, function_)
+    _never::Union{}
+    # the struct's one constructor, tagged; dart's constructor at :71 is its outer function. No value fills
+    # `_never`, so it rejects, reading the row
+    _DynamicDispatcherCodeGenerator(::Val{:_}, translator::KernelNodes, caller_shape::NoCounterpart, function_::WasmBuilder.FunctionBuilder) =
+        no_counterpart_rejection("DynamicInvocation", "dart2wasm/lib/dynamic_dispatchers.dart:66 _DynamicDispatcherCodeGenerator", "_DynamicDispatcherCodeGenerator")
 end
 
 @parity "dart2wasm/lib/dynamic_dispatchers.dart:24 DynamicDispatchers" DynamicDispatchers(translator::KernelNodes, calling_module::WasmBuilder.ModuleBuilder)::DynamicDispatchers =
@@ -75,7 +84,9 @@ end
 
 @parity "dart2wasm/lib/dynamic_dispatchers.dart:50 _DynamicDispatcherCallTarget.supportsInlining" supports_inlining(self::_DynamicDispatcherCallTarget)::Bool = false
 
-@parity "dart2wasm/lib/dynamic_dispatchers.dart:71 _DynamicDispatcherCodeGenerator" _DynamicDispatcherCodeGenerator(translator::KernelNodes, caller_shape::CallShape, function_::WasmBuilder.FunctionBuilder)::_DynamicDispatcherCodeGenerator =
+# `caller_shape` is a dynamic call's (Kernel's DynamicInvocation, DynamicGet and DynamicSet rows, each a
+# NoCounterpart): no call is written
+@parity "dart2wasm/lib/dynamic_dispatchers.dart:71 _DynamicDispatcherCodeGenerator" _DynamicDispatcherCodeGenerator(translator::KernelNodes, caller_shape::NoCounterpart, function_::WasmBuilder.FunctionBuilder)::Union{} =
     _DynamicDispatcherCodeGenerator(Val(:_), translator, caller_shape, function_)
 
 @parity "dart2wasm/lib/dynamic_dispatchers.dart:78 _DynamicDispatcherCodeGenerator.generate" function generate(self::_DynamicDispatcherCodeGenerator, b::WasmBuilder.InstructionsBuilder, param_locals::Vector{WasmBuilder.IR.Local}, return_label::Union{Nothing,WasmBuilder.Label})::Nothing
@@ -463,9 +474,12 @@ Generate code that checks shape and type of the closure.
 `named_args_local` a `WasmArray<Object?>` of (symbol, value) pairs. Will update `type_args_local`
 with default type arguments (if needed). `no_such_method_block` is used as the `br` target when the
 shape check fails.
+`no_such_method_block` is the noSuchMethod path of a dynamic closure call, the no-counterpart table's
+Object.noSuchMethod row, a NoCounterpart: Julia's trim verifier admits no dynamic call (D32), so no call is
+written; the code is dart's, kept at its place.
 """
 @parity "dart2wasm/lib/dynamic_dispatchers.dart:596 generateDynamicClosureCallShapeAndTypeCheck" function generate_dynamic_closure_call_shape_and_type_check(translator::Translator, b::WasmBuilder.InstructionsBuilder, closure_local::WasmBuilder.IR.Local,
-        type_args_local::WasmBuilder.IR.Local, pos_args_local::WasmBuilder.IR.Local, named_args_local::WasmBuilder.IR.Local, no_such_method_block::WasmBuilder.Label)::Nothing
+        type_args_local::WasmBuilder.IR.Local, pos_args_local::WasmBuilder.IR.Local, named_args_local::WasmBuilder.IR.Local, no_such_method_block::NoCounterpart)::Nothing
     local W = WasmBuilder
     local at = "generateDynamicClosureCallShapeAndTypeCheck"
     type_args_local.type == translator.type_array_type_ref[] ||
@@ -596,14 +610,18 @@ end
     return nothing
 end
 
-@parity "dart2wasm/lib/dynamic_dispatchers.dart:766 createGetterInvocationObject" function create_getter_invocation_object(translator::Translator, b::WasmBuilder.InstructionsBuilder, member_name::Symbol)::Nothing
+# the Invocation noSuchMethod takes for a dynamic get's miss: `member_name` is the name of a dynamic get,
+# Kernel's DynamicGet, whose row is NoCounterpart (D32), so no call is written; the code is dart's
+@parity "dart2wasm/lib/dynamic_dispatchers.dart:766 createGetterInvocationObject" function create_getter_invocation_object(translator::Translator, b::WasmBuilder.InstructionsBuilder, member_name::NoCounterpart)::Nothing
     instantiate_constant(translator.constants[], b, NirConst(Core.Const(getter_symbol_from_name(translator.symbols, member_name))),
         translator.class_info[Symbol].non_nullable_type)
     call_reference(translator, invocation_getter_factory(translator), b)
     return nothing
 end
 
-@parity "dart2wasm/lib/dynamic_dispatchers.dart:780 createSetterInvocationObject" function create_setter_invocation_object(translator::Translator, b::WasmBuilder.InstructionsBuilder, member_name::Symbol, positional_arg_local::WasmBuilder.IR.Local)::Nothing
+# the Invocation noSuchMethod takes for a dynamic set's miss: `member_name` is the name of a dynamic set,
+# Kernel's DynamicSet, whose row is NoCounterpart (D32), so no call is written; the code is dart's
+@parity "dart2wasm/lib/dynamic_dispatchers.dart:780 createSetterInvocationObject" function create_setter_invocation_object(translator::Translator, b::WasmBuilder.InstructionsBuilder, member_name::NoCounterpart, positional_arg_local::WasmBuilder.IR.Local)::Nothing
     instantiate_constant(translator.constants[], b, NirConst(Core.Const(setter_symbol_from_name(translator.symbols, member_name))),
         translator.class_info[Symbol].non_nullable_type)
     local W = WasmBuilder

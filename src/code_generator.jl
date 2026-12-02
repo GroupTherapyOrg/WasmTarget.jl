@@ -3353,21 +3353,17 @@ end
         end
         # a member the record class generator generates, which dart compiles as any Procedure from the Kernel body the
         # generator builds; Julia holds none, so _recordRuntimeType's code is the helper's that builds it
-        # (src/record_class_generator.jl), and every other member the generator's located rejection
-        (r::RecordMemberReference) => let g = _RecordClassGenerator(Dict{RecordShape,DataType}()), at = "dart2wasm/lib/code_generator.dart:3528 getInlinableMemberCodeGenerator"
-            local positionals() = @exhaustive something(tuple_record_arity(r.cls))::RecordArity begin
-                (f::FixedArity) => f.n
-                RunTimeArity => reject!(Internal("$at: a generated member of the array class, which has no shape of a fixed arity"), at)
-            end
-            local shape() = RecordShape(positionals(), String[])
+        # (src/record_class_generator.jl), and every other member, which a Julia tuple has none of (Base's methods
+        # answer them), rejects reading its Record member's row, as the generator's definition of it does
+        (r::RecordMemberReference) => let at = "dart2wasm/lib/code_generator.dart:3528 getInlinableMemberCodeGenerator", gen = "dart2wasm/lib/record_class_generator.dart"
             @exhaustive r.member::RecordMember begin
                 RecordRuntimeType => _RecordClassGenerator__generate_record_runtime_type_helper(translator, r.cls)
-                RecordConstructor => _generate_constructor(g, shape(), _generate_fields(g, shape()))
-                RecordHashCode => _generate_hash_code(g, _generate_fields(g, shape()), Int64(0))
-                RecordToString => _generate_to_string(g, shape(), _generate_fields(g, shape()))
-                RecordEquals => _generate_equals(g, shape(), _generate_fields(g, shape()), r.cls, _generate_record_runtime_type(g, shape(), _generate_fields(g, shape())))
-                RecordCheckRecordType => _generate_check_record_type(g, shape(), _generate_fields(g, shape()))
-                RecordMasqueradedRuntimeType => _generate_masqueraded_record_runtime_type(g, shape(), _generate_fields(g, shape()))
+                RecordConstructor => no_counterpart_rejection("Record", "$gen:314 _RecordClassGenerator._generateConstructor, $(julia_text(r.cls))'s", at)
+                RecordHashCode => no_counterpart_rejection("Record.hashCode", "$gen:343 _RecordClassGenerator._generateHashCode, $(julia_text(r.cls))'s", at)
+                RecordToString => no_counterpart_rejection("Record.toString", "$gen:389 _RecordClassGenerator._generateToString, $(julia_text(r.cls))'s", at)
+                RecordEquals => no_counterpart_rejection("Record.==", "$gen:464 _RecordClassGenerator._generateEquals, $(julia_text(r.cls))'s", at)
+                RecordCheckRecordType => no_counterpart_rejection("Record._checkRecordType", "$gen:547 _RecordClassGenerator._generateCheckRecordType, $(julia_text(r.cls))'s", at)
+                RecordMasqueradedRuntimeType => no_counterpart_rejection("Record._masqueradedRecordRuntimeType", "$gen:663 _RecordClassGenerator._generateMasqueradedRecordRuntimeType, $(julia_text(r.cls))'s", at)
             end
         end
     end

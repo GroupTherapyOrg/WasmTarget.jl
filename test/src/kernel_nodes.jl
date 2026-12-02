@@ -21,17 +21,22 @@ g(x::Int) = x < 0 ? throw(DomainError(x)) : x
     local anchor(f, t) = (e = try; f(t); nothing; catch x; x; end; e isa W.RejectionError && e.rejection isa W.Unported ? e.rejection.anchor : e)
     # dart:_list's WasmListBase is Julia's Array{T,1}, a class per element type: no compile reaches the
     # one-class lookup, Internal naming why
-    local lb = try; D.list_base_class(js); nothing; catch x; x; end
+    # (its getter reads Kernel's LibraryIndex, a NoCounterpart, which it takes: no call is written)
+    @test hasmethod(D.list_base_class, Tuple{typeof(js),W.NoCounterpart}) && !hasmethod(D.list_base_class, Tuple{typeof(js)})
+    local lb = try; W.no_counterpart_rejection("WasmListBase", "kernel_nodes.dart:57", "kernel_nodes"); nothing; catch x; x; end
     @test lb isa W.RejectionError && lb.rejection isa W.Internal && occursin("Array{T,1}", lb.rejection.site)
     # dart:_list's ImmutableList, a constant list's class, is Julia's Array{T,1} of its element type
     @test D.immutable_list_class(js, Int) === Vector{Int}
     # _throwWasmRefError: only WasmAnyRef.toObject and WasmFunction.fromFuncRef reach it, which the
     # intrinsifier ports neither of: Internal, naming both
-    local wr = anchor(D.throw_wasm_ref_error, js)
+    @test hasmethod(D.throw_wasm_ref_error, Tuple{typeof(js),W.NoCounterpart}) && !hasmethod(D.throw_wasm_ref_error, Tuple{typeof(js)})
+    local wr = try; W.no_counterpart_rejection("_TypeError._throwWasmRefError", "kernel_nodes.dart:645", "kernel_nodes"); nothing; catch x; x; end
     @test wr isa W.RejectionError && wr.rejection isa W.Internal &&
           occursin("WasmAnyRef.toObject (intrinsics.dart:704)", wr.rejection.site) && occursin("WasmFunction.fromFuncRef (intrinsics.dart:2013)", wr.rejection.site)
-    @test anchor(D.embedder_string_from_char_code_array, standalone) == "sdk/lib/_internal/wasm/standalone/embedder.dart:62 stringFromCharCodeArray"
-    @test anchor(D.embedder_string_from_ascii_bytes, standalone) == "sdk/lib/_internal/wasm/standalone/embedder.dart:71 stringFromAsciiBytes"
+    # the standalone embedder's string imports are ported (src/runtime/standalone/embedder.jl), each its method in
+    # every closed world (a runtime root, dart's entry-point pragma)
+    @test D.embedder_string_from_char_code_array(standalone).def === only(methods(W.Runtime.string_from_char_code_array))
+    @test D.embedder_string_from_ascii_bytes(standalone).def === only(methods(W.Runtime.string_from_ascii_bytes))
     # the target's patch: standalone or JS; the standalone StackTrace.current is ported, its method in
     # every closed world (a runtime root)
     @test anchor(D.stack_trace_current, js) == "sdk/lib/_internal/wasm/js_common/stack_trace_patch.dart:13 StackTrace.current"
@@ -50,8 +55,7 @@ g(x::Int) = x < 0 ? throw(DomainError(x)) : x
     # each anchor names a line of the pinned sdk that declares it
     local sdk = W._pin_sdk()
     if sdk !== nothing
-        for (fn, t) in ((D.embedder_string_from_char_code_array, standalone),
-                        (D.embedder_string_from_ascii_bytes, standalone), (D.stack_trace_current, js))
+        for (fn, t) in ((D.stack_trace_current, js),)
             local a = anchor(fn, t)
             local (path, rest) = split(a, ':'; limit = 2)
             local (line, name) = split(rest, ' '; limit = 2)

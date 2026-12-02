@@ -38,10 +38,13 @@ end
 
 @parity "wasm_builder/lib/src/ir/element.dart:186 _ElemKind" abstract type _ElemKind end
 
-# dart's sealed class is abstract: its constructor runs only as a subclass's super constructor, whose
-# struct holds its fields; called on its own it is dart's compile error
-@parity "wasm_builder/lib/src/ir/element.dart:14 ActiveElementSegment" function ActiveElementSegment(table::AbstractTable, start_index::Int)::Union{}
-    reject!(Internal("wasm_builder/lib/src/ir/element.dart:14 ActiveElementSegment: the sealed class is constructed only through a subclass"), "ActiveElementSegment")
+# dart's sealed class is abstract: its constructor runs only as a subclass's super constructor, the super
+# initializer each subclass's constructor passes `table` and `startIndex` through (element.dart:20, :84
+# `super.table, super.startIndex`), whose struct holds the fields and stores them by its own new.
+# `initializer`, that super initializer, is the Kernel table's SuperInitializer row, a NoCounterpart, so no
+# call is written
+@parity "wasm_builder/lib/src/ir/element.dart:14 ActiveElementSegment" function ActiveElementSegment(initializer::NoCounterpart, table::AbstractTable, start_index::Int)::Union{}
+    no_counterpart_rejection("SuperInitializer", "wasm_builder/lib/src/ir/element.dart:14 ActiveElementSegment", "ActiveElementSegment")
 end
 
 # dart's constructor is the struct's one inner constructor, which its definition makes;

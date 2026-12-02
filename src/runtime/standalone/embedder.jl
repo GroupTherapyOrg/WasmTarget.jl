@@ -14,6 +14,18 @@ stays the import's call, as dart's `external` member's does.
     ccall((:stackTraceGetCurrent, "dart"), WasmExternRef, ())
 
 """
+A host string of the UTF-16 code units `char_codes[start:start+length]` (dart's `@pragma("wasm:import",
+"dart.stringFromCharCodeArray") @pragma("wasm:entry-point") external WasmExternRef
+stringFromCharCodeArray(WasmArray<WasmI16> charCodes, WasmI32 start, WasmI32 length)`), the string the
+embedder made of them. A foreign call of the embedder's function, never inlined, as stack_trace_get_current;
+the array crosses as a reference. dart's entry-point pragma roots it in every closed world (RUNTIME_ROOTS),
+where the code generator emits it only where its code calls it (translator.dart:2534
+pushStandaloneStringConstant, a constant of a non-ASCII string), as string_from_ascii_bytes.
+"""
+@parity "sdk/lib/_internal/wasm/standalone/embedder.dart:62 stringFromCharCodeArray" @noinline string_from_char_code_array(char_codes::WasmArray{WasmI16}, start::Int32, length::Int32)::WasmExternRef =
+    ccall((:stringFromCharCodeArray, "dart"), WasmExternRef, (Any, Int32, Int32), char_codes, start, length)
+
+"""
 A host string of the ASCII bytes `char_codes[start:start+length]` (dart's `@pragma("wasm:import",
 "dart.stringFromAsciiBytes") external WasmExternRef stringFromAsciiBytes(WasmArray<WasmI8> charCodes,
 WasmI32 start, WasmI32 length)`), the string the embedder made of them. A foreign call of the embedder's

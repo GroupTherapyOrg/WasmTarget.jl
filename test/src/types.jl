@@ -48,7 +48,7 @@ end
     @test !D.is_type_constant(types, Vector{tv}) && !D.is_type_constant(types, Base.unwrap_unionall(Vector))
     # the parts of dart's function and record types reject, Julia having neither
     for read in (() -> types.named_parameter_class_info[], () -> types.named_parameters_expected_type[],
-                 () -> types.record_type_names_field_expected_type[], () -> D.named_parameter_type(types))
+                 () -> types.record_type_names_field_expected_type[])
         local e2 = try; read(); nothing; catch x; x; end
         @test e2 isa W.RejectionError && e2.rejection isa W.Internal
     end

@@ -95,7 +95,9 @@ end
     local entry = DD.TableEntry(first(b.ci.def for b in t.component), 0, DD.GetterCallShape(:f))
     local ddt2 = DD.DynamicDispatchTable(t)
     ddt2._table[] = Union{DD.TableEntry,Nothing}[entry]
-    @test internal(() -> DD.output_target_table(ddt2)) && internal(() -> DD.output_class_id_table(ddt2))
+    # a placed entry whose shape no dynamic call compiled: the output walk skips it (_findNextEntry) and writes
+    # nothing (the walk itself: test/src/dynamic_dispatch_table_output.jl)
+    @test DD.output_target_table(ddt2) === nothing && DD.output_class_id_table(ddt2) === nothing
     # a member asks for no selector: a located rejection
     local e = try; DD.selector_for_target(dt, first(b.ci.def for b in t.component)); nothing; catch x; x; end
     @test e isa W.RejectionError && e.rejection isa W.Internal
@@ -141,12 +143,15 @@ end
     # an entry of the class ids table: the constant i31 reference of the class id
     local ce = DD.build_integer_expression(DD.main_module(t), 7)
     @test ce isa W.WasmBuilder.InstructionsBuilder
-    # _lookupTarget: build makes no DynamicSelector (it rejects any dynamic call shape, none of which a
-    # Julia program has), so a lookup is WasmTarget's own defect, Internal
+    # _lookupTarget: a dynamic selector is a dynamic call's, which Julia's subset has none of (D32), so the
+    # selector it takes is the Kernel table's NoCounterpart, which no value inhabits: a DynamicSelector cannot
+    # be passed, and NoCounterpart has no value to pass
     local ddt = DD.DynamicDispatchTable(t)
     local ds = DD.DynamicSelector(Val(:_), DD.GetterCallShape(:x), W.WasmBuilder.define_function(DD.main_module(t).types[], IR.ValueType[], IR.ValueType[]))
-    local el = try; DD._lookup_target(ddt, ds, 0); nothing; catch x; x; end
-    @test el isa W.RejectionError && el.rejection isa W.Internal && occursin("no DynamicSelector", el.rejection.site)
+    @test only(methods(DD._lookup_target)).sig.parameters[3] === W.NoCounterpart
+    @test !applicable(DD._lookup_target, ddt, ds, 0)
+    local el = try; W.NoCounterpart(); nothing; catch x; x; end
+    @test el isa W.RejectionError && el.rejection isa W.Internal
 end
 
 # a numbered translator of `f`'s world (modules, closures and classes collected), whose admitted classes

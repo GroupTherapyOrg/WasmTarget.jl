@@ -97,14 +97,15 @@ end
 @parity "dart2wasm/lib/util.dart:143 hasWasmPureFunctionPragma" has_wasm_pure_function_pragma(member::Core.MethodInstance; component::NirWorld)::Bool =
     get_pragma(member, "wasm:pure-function"; default_value = true, component = component) == true
 
-# dart adds an annotation to a Kernel node in its transforms; a Julia method's declarations are fixed
-# by its source, and a runtime root is kept by RUNTIME_ROOTS (src/julia/packages.jl), so no
-# transform adds one. coreTypes is dropped (the CoreTypes row)
-@parity "dart2wasm/lib/util.dart:154 addWasmEntryPointPragma" add_wasm_entry_point_pragma(node::Union{Core.MethodInstance,ClassField,GlobalRef,DataType,Module})::Union{} =
-    reject!(Internal("dart2wasm/lib/util.dart:154 addWasmEntryPointPragma: an entry-point pragma added to $node; a Julia method's declarations are its source's, a runtime root kept by RUNTIME_ROOTS"), "add_wasm_entry_point_pragma")
+# dart adds an annotation to a Kernel node in its transforms, a constant of dart:core's pragma class, which
+# it reads from Kernel's CoreTypes (`coreTypes.pragmaClass`); a Julia method's declarations are fixed by
+# its source, and a runtime root is kept by RUNTIME_ROOTS (src/julia/packages.jl), so no transform adds
+# one. `core_types` is the Kernel table's CoreTypes row, a NoCounterpart, so no call is written
+@parity "dart2wasm/lib/util.dart:154 addWasmEntryPointPragma" add_wasm_entry_point_pragma(node::Union{Core.MethodInstance,ClassField,GlobalRef,DataType,Module}, core_types::NoCounterpart)::Union{} =
+    no_counterpart_rejection("CoreTypes", "dart2wasm/lib/util.dart:154 addWasmEntryPointPragma", "add_wasm_entry_point_pragma")
 
-@parity "dart2wasm/lib/util.dart:157 addPragma" add_pragma(node::Union{Core.MethodInstance,ClassField,GlobalRef,DataType,Module}, pragma_name::String; value::Union{Nothing,Union{NirConst,Dart2Wasm.DummyValueConstant}} = nothing)::Union{} =
-    reject!(Internal("dart2wasm/lib/util.dart:157 addPragma: the pragma $pragma_name added to $node; a Julia method's declarations are its source's, which no transform adds to"), "add_pragma")
+@parity "dart2wasm/lib/util.dart:157 addPragma" add_pragma(node::Union{Core.MethodInstance,ClassField,GlobalRef,DataType,Module}, pragma_name::String, core_types::NoCounterpart; value::Union{Nothing,Union{NirConst,Dart2Wasm.DummyValueConstant}} = nothing)::Union{} =
+    no_counterpart_rejection("CoreTypes", "dart2wasm/lib/util.dart:157 addPragma", "add_pragma")
 
 # dart's `>>>=` is the unsigned shift, Julia's `>>>`
 @parity "dart2wasm/lib/util.dart:172 _intToLittleEndianBytes" function _int_to_little_endian_bytes(i::Int64)::Vector{UInt8}
@@ -182,8 +183,9 @@ end
     return String(code_units)
 end
 
-# dart's empty Kernel component with TFA's metadata repositories, which a codegen phase reads a .dill into;
-# Julia's program is the closed world build_nir alone makes, its inference results the metadata (the
-# Kernel table's Component and MetadataRepository rows)
-@parity "dart2wasm/lib/util.dart:250 createEmptyComponent" create_empty_component()::Union{} =
-    reject!(Internal("dart2wasm/lib/util.dart:250 createEmptyComponent: a Kernel component read from a .dill; Julia's program is the closed world build_nir makes, its inference results the metadata (the Kernel table's Component row)"), "create_empty_component")
+# dart's empty Kernel component with TFA's metadata repositories, which a codegen phase reads a .dill into
+# (compile.dart:380, _loadTfaResult's); Julia's program is the closed world build_nir alone makes, its
+# inference results the metadata: `repository`, the repositories it adds, is the Kernel table's
+# MetadataRepository row, a NoCounterpart, so no call is written
+@parity "dart2wasm/lib/util.dart:250 createEmptyComponent" create_empty_component(repository::NoCounterpart)::Union{} =
+    no_counterpart_rejection("MetadataRepository", "dart2wasm/lib/util.dart:250 createEmptyComponent", "create_empty_component")

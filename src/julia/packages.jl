@@ -36,6 +36,7 @@ end
     ((:Runtime,), :_type_row_displacement_table),
     ((:Runtime,), :_verify_optimized_type_check),
     ((:Runtime,), :string_from_ascii_bytes),
+    ((:Runtime,), :string_from_char_code_array),
     ((), :_jl_symbol),
     ((), :divti3),
     ((), :jl_copy_excstack),
@@ -104,7 +105,8 @@ import Base: @nospecializeinfer
 @quarantine unpinned "dart's builder and serializer import ir under the prefix ir; a prefix is a module in Julia" Core.Module module IR
 # ---- IR's imports, written by dev/skeleton.jl write ----
 import ...@closed, ...@dart_export, ...@late_str, ...@parity, ...AbstractModule, ...Internal,
-       ...InvalidModule, ...Late, ...LinkedHashMap, ...Unported, ...reject!
+       ...InvalidModule, ...Late, ...LinkedHashMap, ...NoCounterpart, ...Unported,
+       ...no_counterpart_rejection, ...reject!
 import ..WasmBuilder
 # ---- end of IR's imports ----
 end
@@ -182,8 +184,8 @@ import ..WasmBuilder
 # ---- end of Dart2Wasm's imports ----
 @quarantine unpinned "dart2wasm imports util.dart under the prefix util; a prefix is a module in Julia" Core.Module module Util
 # ---- Util's imports, written by dev/skeleton.jl write ----
-import ...@parity, ...ClassField, ...Internal, ...NirConst, ...NirWorld, ...nir_body_of,
-       ...program_export_name, ...reject!
+import ...@parity, ...ClassField, ...Internal, ...NirConst, ...NirWorld, ...NoCounterpart,
+       ...nir_body_of, ...no_counterpart_rejection, ...program_export_name, ...reject!
 import ..Dart2Wasm
 # ---- end of Util's imports ----
 end

@@ -1881,11 +1881,15 @@ end
             push!(ks, REJECTION_KINDS[k].second)
         end
         # a gap where a rejection is one; Internal where one is, or where none shows and no path returns (a
-        # helper's rejection); a check's rejections alone (InvalidModule, OutsideSubset, ProgramError) a body
+        # helper's rejection); a check's rejections alone (InvalidModule, OutsideSubset, ProgramError) a body.
+        # A port of dart's runtime (the module Runtime, compiled into the program's module as dart compiles its
+        # patch libraries) never rejects: one that never returns throws the program's value, as dart's member
+        # of return type Never does (errors_patch.dart's Error._throw), Julia's throw (julia/src/task.c:785
+        # jl_throw), so its body is a port, never a helper's rejection
         :Unported in ks && return :Unported
         :Unquarantined in ks && return :Unquarantined
         :Internal in ks && return rt === Union{} ? :Internal : :Guard
-        return isempty(ks) && rt === Union{} ? :Internal : :body
+        return isempty(ks) && rt === Union{} && !_within(m.module, Runtime) ? :Internal : :body
     end
     local kinds = Dict{String,Symbol}()
     # of several kinds, a body wins (an anchor several definitions name is a port when any has a body),

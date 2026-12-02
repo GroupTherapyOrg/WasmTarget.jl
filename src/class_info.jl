@@ -453,10 +453,13 @@ counterpart: Julia's classes are instances, their parameters bound, and implemen
     return nothing
 end
 
-# a record class is one dart generates per record shape; a Julia record's class is its own Tuple or
-# NamedTuple type, laid out as any class (generateRecordClasses maps no shape, src/record_class_generator.jl)
-@parity "dart2wasm/lib/class_info.dart:510 ClassInfoCollector._createStructForRecordClass" _create_struct_for_record_class(self::ClassInfoCollector, class_ids::Dict{DataType,Int64}, cls::DataType)::Union{} =
-    reject!(Internal("dart2wasm/lib/class_info.dart:510 ClassInfoCollector._createStructForRecordClass: $cls as a generated record class; a Julia record's class is its own Tuple or NamedTuple type (the Kernel table's RecordType row)"), "ClassInfoCollector._createStructForRecordClass")
+# a record class is one dart generates per record shape (record_class_generator.dart), laid out on Record's struct;
+# a Julia record's class is its own Tuple or NamedTuple type, or an open tuple's record class of its arity, laid out
+# as any class (_createStructForClass, _generateFields), and generateRecordClasses generates none. `cls`, a generated
+# record class, is a NoCounterpart, which no value inhabits, so no call is written; its rejection reads the
+# no-counterpart table's Record row
+@parity "dart2wasm/lib/class_info.dart:510 ClassInfoCollector._createStructForRecordClass" _create_struct_for_record_class(self::ClassInfoCollector, class_ids::Dict{DataType,Int64}, cls::NoCounterpart)::Union{} =
+    no_counterpart_rejection("Record", "dart2wasm/lib/class_info.dart:510 ClassInfoCollector._createStructForRecordClass", "ClassInfoCollector._createStructForRecordClass")
 
 @parity "dart2wasm/lib/class_info.dart:539 ClassInfoCollector._generateFields" function _generate_fields(self::ClassInfoCollector, info::ClassInfo)::Nothing
     local at = "dart2wasm/lib/class_info.dart:539 ClassInfoCollector._generateFields"
@@ -507,10 +510,10 @@ end
     return !isempty(class_instance_fields(cls, at))
 end
 
-# a generated record class's fields; a Julia record's class is its own Tuple or NamedTuple type, whose
-# fields are laid out as any class's (_createStructForRecordClass)
-@parity "dart2wasm/lib/class_info.dart:633 ClassInfoCollector._generateRecordFields" _generate_record_fields(self::ClassInfoCollector, info::ClassInfo)::Union{} =
-    reject!(Internal("dart2wasm/lib/class_info.dart:633 ClassInfoCollector._generateRecordFields: the fields of $(info.cls) as a generated record class; a Julia record's class is its own Tuple or NamedTuple type (the Kernel table's RecordType row)"), "ClassInfoCollector._generateRecordFields")
+# a generated record class's fields (its info's): as _createStructForRecordClass's, the generated record class,
+# `record_class`, is a NoCounterpart, so no call is written; its rejection reads the Record row
+@parity "dart2wasm/lib/class_info.dart:633 ClassInfoCollector._generateRecordFields" _generate_record_fields(self::ClassInfoCollector, record_class::NoCounterpart, info::ClassInfo)::Union{} =
+    no_counterpart_rejection("Record", "dart2wasm/lib/class_info.dart:633 ClassInfoCollector._generateRecordFields", "ClassInfoCollector._generateRecordFields")
 
 """
 Create the class info and Wasm struct of every class of the closed world.

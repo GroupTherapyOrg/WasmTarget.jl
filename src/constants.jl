@@ -271,9 +271,11 @@ end
 # All constant constructs should go in the main module.
 @parity "dart2wasm/lib/constants.dart:204 Constants.types" types(self::Constants)::Types = self.translator.types[]
 
-# Kernel's CoreTypes has no Julia counterpart (src/julia/kernel.jl): a port names Julia's types directly
-@parity "dart2wasm/lib/constants.dart:205 Constants.coreTypes" core_types(self::Constants)::NoCounterpart =
-    reject!(Internal("dart2wasm/lib/constants.dart:205 Constants.coreTypes: Kernel's CoreTypes has no Julia counterpart; a port names Julia's types directly"), "Constants.coreTypes")
+# dart's getter forwards the translator's field `coreTypes` (translator.dart:106), Kernel's CoreTypes, the
+# Kernel table's CoreTypes row, a NoCounterpart no Julia struct can hold: the getter takes it, so no call is
+# written; a port names Julia's types directly
+@parity "dart2wasm/lib/constants.dart:205 Constants.coreTypes" core_types(self::Constants, core_types::NoCounterpart)::Union{} =
+    no_counterpart_rejection("CoreTypes", "dart2wasm/lib/constants.dart:205 Constants.coreTypes", "Constants.coreTypes")
 
 @parity "dart2wasm/lib/constants.dart:207 Constants.byteSegment" function byte_segment(self::Constants, module_::WasmBuilder.ModuleBuilder)::WasmBuilder.DataSegmentBuilder
     local s = get(self._byte_segments, module_, nothing)
@@ -445,7 +447,7 @@ type arguments, its parameters bound.
 end
 
 @parity "dart2wasm/lib/constants.dart:441 Constants._makeFutureOrTypeConstant" _make_future_or_type_constant(self::Constants, type_::NoCounterpart)::NirConst =
-    reject!(Internal("dart2wasm/lib/constants.dart:441 Constants._makeFutureOrTypeConstant: dart's FutureOr has no Julia counterpart"), "Constants._makeFutureOrTypeConstant")
+    no_counterpart_rejection("FutureOrType", "dart2wasm/lib/constants.dart:441 Constants._makeFutureOrTypeConstant", "Constants._makeFutureOrTypeConstant")
 
 """dart's RecordType type constant: a Julia tuple type is a DataType (Tuple{...}), its type object an interface type's."""
 @parity "dart2wasm/lib/constants.dart:448 Constants._makeRecordTypeConstant" function _make_record_type_constant(self::Constants, type_::Type)::NirConst
@@ -478,7 +480,7 @@ end
 end
 
 @parity "dart2wasm/lib/constants.dart:539 Constants._makeTypeConstant" _make_type_constant(self::Constants, class_node::DataType, nullability::NoCounterpart, field_values::Dict{Core.MethodInstance,NirConst})::NirConst =
-    reject!(Internal("dart2wasm/lib/constants.dart:539 Constants._makeTypeConstant: Kernel's Nullability has no Julia counterpart; a type value's fields are read from the value (visitInstanceConstant)"), "Constants._makeTypeConstant")
+    no_counterpart_rejection("Nullability", "dart2wasm/lib/constants.dart:539 Constants._makeTypeConstant", "Constants._makeTypeConstant")
 
 @parity "dart2wasm/lib/constants.dart:559 ConstantInstantiator" ConstantInstantiator(constants::Constants, b::WasmBuilder.InstructionsBuilder, expected_type::WasmBuilder.IR.ValueType,
         deferred_module_guard::Union{WasmBuilder.ModuleBuilder,Nothing})::ConstantInstantiator =
@@ -546,7 +548,7 @@ end
     load_constant(self.constants._constant_accessor[], self.b, constant, self.deferred_module_guard)
 
 @parity "dart2wasm/lib/constants.dart:596 ConstantInstantiator.visitUnevaluatedConstant" visit_unevaluated_constant(self::ConstantInstantiator, constant::NoCounterpart)::WasmBuilder.IR.ValueType =
-    reject!(Internal("dart2wasm/lib/constants.dart:596 ConstantInstantiator.visitUnevaluatedConstant: Kernel's unevaluated constant has no Julia counterpart"), "ConstantInstantiator.visitUnevaluatedConstant")
+    no_counterpart_rejection("UnevaluatedConstant", "dart2wasm/lib/constants.dart:596 ConstantInstantiator.visitUnevaluatedConstant", "ConstantInstantiator.visitUnevaluatedConstant")
 
 @parity "dart2wasm/lib/constants.dart:605 ConstantInstantiator.visitNullConstant" function visit_null_constant(self::ConstantInstantiator, node::Nothing)::WasmBuilder.IR.ValueType
     local expected_type = self.expected_type
@@ -705,11 +707,15 @@ end
 
 @parity "dart2wasm/lib/constants.dart:787 ConstantCreator.types" types(self::ConstantCreator)::Types = self.constants.translator.types[]
 
-# dart's compact hash maps and sets keep this index constant for their const literals; Julia has no
-# constant map or set (a Dict or Set is a mutable object its lowering builds by calls), so only
-# visitMapConstant and visitSetConstant, which no constant reaches, would read it
-@parity "dart2wasm/lib/constants.dart:789 ConstantCreator._uninitializedHashBaseIndexConstant" _uninitialized_hash_base_index_constant(self::ConstantCreator)::Union{} =
-    reject!(Internal("dart2wasm/lib/constants.dart:789 ConstantCreator._uninitializedHashBaseIndexConstant: the index of a constant map or set; Julia has no constant Dict or Set, one is built by calls (the Kernel table's MapConstant row)"), "ConstantCreator._uninitializedHashBaseIndexConstant")
+# dart's compact hash maps and sets keep this index constant for their const literals, dart:_compact_hash's
+# _uninitializedHashBaseIndex; Julia has no constant map or set (a Dict or Set is a mutable object its
+# lowering builds by calls), so only visitMapConstant and visitSetConstant, which no constant reaches
+# (each takes a NoCounterpart), would read it. dart's getter reads the translator's
+# uninitializedHashBaseIndex, a field of dart:_compact_hash (kernel_nodes.dart), the initializer of a
+# constant map's index: the Kernel table's MapConstant row's, a NoCounterpart no Julia struct can hold, so
+# the getter takes it and no call is written
+@parity "dart2wasm/lib/constants.dart:789 ConstantCreator._uninitializedHashBaseIndexConstant" _uninitialized_hash_base_index_constant(self::ConstantCreator, uninitialized_hash_base_index::NoCounterpart)::Union{} =
+    no_counterpart_rejection("MapConstant", "dart2wasm/lib/constants.dart:789 ConstantCreator._uninitializedHashBaseIndexConstant", "ConstantCreator._uninitializedHashBaseIndexConstant")
 
 # `constant.accept(this)`, one arm per kind as Kernel's visitor dispatches, and the type of the
 # created constant checked against TypeOfConstantVisitor's (dart's assert)
@@ -1251,10 +1257,10 @@ end
 end
 
 @parity "dart2wasm/lib/constants.dart:1152 ConstantCreator.visitMapConstant" visit_map_constant(self::ConstantCreator, constant::NoCounterpart)::Union{ConstantInfo,Nothing} =
-    reject!(Internal("dart2wasm/lib/constants.dart:1152 ConstantCreator.visitMapConstant: Julia has no constant map"), "ConstantCreator.visitMapConstant")
+    no_counterpart_rejection("MapConstant", "dart2wasm/lib/constants.dart:1152 ConstantCreator.visitMapConstant", "ConstantCreator.visitMapConstant")
 
 @parity "dart2wasm/lib/constants.dart:1195 ConstantCreator.visitSetConstant" visit_set_constant(self::ConstantCreator, constant::NoCounterpart)::Union{ConstantInfo,Nothing} =
-    reject!(Internal("dart2wasm/lib/constants.dart:1195 ConstantCreator.visitSetConstant: Julia has no constant set"), "ConstantCreator.visitSetConstant")
+    no_counterpart_rejection("SetConstant", "dart2wasm/lib/constants.dart:1195 ConstantCreator.visitSetConstant", "ConstantCreator.visitSetConstant")
 
 @parity "dart2wasm/lib/constants.dart:1233 ConstantCreator.visitStaticTearOffConstant" visit_static_tear_off_constant(self::ConstantCreator, constant::Function)::Union{ConstantInfo,Nothing} = handle_tear_off_constant(self, constant)
 
@@ -1271,7 +1277,7 @@ dart makes a closure of the torn-off member and its vtable.
     visit_instance_constant(self, NirConst(Core.Const(constant)))
 
 @parity "dart2wasm/lib/constants.dart:1319 ConstantCreator.visitInstantiationConstant" visit_instantiation_constant(self::ConstantCreator, constant::NoCounterpart)::Union{ConstantInfo,Nothing} =
-    reject!(Internal("dart2wasm/lib/constants.dart:1319 ConstantCreator.visitInstantiationConstant: Julia's inference specializes a generic call, so no partial instantiation is a constant"), "ConstantCreator.visitInstantiationConstant")
+    no_counterpart_rejection("InstantiationConstant", "dart2wasm/lib/constants.dart:1319 ConstantCreator.visitInstantiationConstant", "ConstantCreator.visitInstantiationConstant")
 
 @parity "dart2wasm/lib/constants.dart:1551 ConstantCreator.visitTypeLiteralConstant" visit_type_literal_constant(self::ConstantCreator, constant::Type)::Union{ConstantInfo,Nothing} =
     reject!(Internal("dart2wasm/lib/constants.dart:1552 ConstantCreator.visitTypeLiteralConstant: Unreachable - should have been lowered"), "ConstantCreator.visitTypeLiteralConstant")
@@ -1377,7 +1383,7 @@ end
 end
 
 @parity "dart2wasm/lib/constants.dart:1677 DummyValueConstant.visitChildren" visit_children(self::DummyValueConstant, v::NoCounterpart)::Nothing =
-    reject!(Internal("dart2wasm/lib/constants.dart:1677 DummyValueConstant.visitChildren: Kernel's visitor has no Julia counterpart"), "DummyValueConstant.visitChildren")
+    no_counterpart_rejection("Visitor", "dart2wasm/lib/constants.dart:1677 DummyValueConstant.visitChildren", "DummyValueConstant.visitChildren")
 
 @parity "dart2wasm/lib/constants.dart:1680 DummyValueConstant.hashCode" Base.hash(self::DummyValueConstant, h::UInt)::UInt = hash(self.type, h)
 
@@ -1403,10 +1409,10 @@ end
     _type_of_class(self, immutable_list_class(self.translator, eltype(constant.c.val)))
 
 @parity "dart2wasm/lib/constants.dart:1724 TypeOfConstantVisitor.visitMapConstant" visit_map_constant(self::TypeOfConstantVisitor, constant::NoCounterpart)::WasmBuilder.IR.RefType =
-    reject!(Internal("dart2wasm/lib/constants.dart:1724 TypeOfConstantVisitor.visitMapConstant: Julia has no constant map"), "TypeOfConstantVisitor.visitMapConstant")
+    no_counterpart_rejection("MapConstant", "dart2wasm/lib/constants.dart:1724 TypeOfConstantVisitor.visitMapConstant", "TypeOfConstantVisitor.visitMapConstant")
 
 @parity "dart2wasm/lib/constants.dart:1729 TypeOfConstantVisitor.visitSetConstant" visit_set_constant(self::TypeOfConstantVisitor, constant::NoCounterpart)::WasmBuilder.IR.RefType =
-    reject!(Internal("dart2wasm/lib/constants.dart:1729 TypeOfConstantVisitor.visitSetConstant: Julia has no constant set"), "TypeOfConstantVisitor.visitSetConstant")
+    no_counterpart_rejection("SetConstant", "dart2wasm/lib/constants.dart:1729 TypeOfConstantVisitor.visitSetConstant", "TypeOfConstantVisitor.visitSetConstant")
 
 @parity "dart2wasm/lib/constants.dart:1734 TypeOfConstantVisitor.visitTypeLiteralConstant" visit_type_literal_constant(self::TypeOfConstantVisitor, constant::Type)::Union{} =
     reject!(Internal("dart2wasm/lib/constants.dart:1735 TypeOfConstantVisitor.visitTypeLiteralConstant: Type literal constants should've been lowered already."), "TypeOfConstantVisitor.visitTypeLiteralConstant")
@@ -1442,7 +1448,7 @@ end
 @parity "dart2wasm/lib/constants.dart:1793 TypeOfConstantVisitor.handleTearOffConstant" handle_tear_off_constant(self::TypeOfConstantVisitor, constant::Function)::WasmBuilder.IR.RefType = _type_of_class(self, typeof(constant))
 
 @parity "dart2wasm/lib/constants.dart:1807 TypeOfConstantVisitor.visitInstantiationConstant" visit_instantiation_constant(self::TypeOfConstantVisitor, constant::NoCounterpart)::WasmBuilder.IR.RefType =
-    reject!(Internal("dart2wasm/lib/constants.dart:1807 TypeOfConstantVisitor.visitInstantiationConstant: Julia's inference specializes a generic call, so no partial instantiation is a constant"), "TypeOfConstantVisitor.visitInstantiationConstant")
+    no_counterpart_rejection("InstantiationConstant", "dart2wasm/lib/constants.dart:1807 TypeOfConstantVisitor.visitInstantiationConstant", "TypeOfConstantVisitor.visitInstantiationConstant")
 
 @parity "dart2wasm/lib/constants.dart:1818 TypeOfConstantVisitor._typeOfClass" function _type_of_class(self::TypeOfConstantVisitor, klass::DataType)::WasmBuilder.IR.RefType
     local info = get(self.translator.class_info, klass, nothing)

@@ -281,8 +281,12 @@ end
     return function_
 end
 
-"""The function creating an Invocation for a call of `shape`, made on first request in the main module."""
-@parity "dart2wasm/lib/functions.dart:221 FunctionCollector.getInvocationCreatorStub" function get_invocation_creator_stub(self::FunctionCollector, shape::MethodCallShape)::WasmBuilder.IR.BaseFunction
+"""
+The function creating an Invocation for a call of `shape`, made on first request in the main module.
+`shape` is a dynamic call's, Kernel's DynamicInvocation, whose row is NoCounterpart (D32): no call is
+written; the code is dart's.
+"""
+@parity "dart2wasm/lib/functions.dart:221 FunctionCollector.getInvocationCreatorStub" function get_invocation_creator_stub(self::FunctionCollector, shape::NoCounterpart)::WasmBuilder.IR.BaseFunction
     local existing = get(self._invocation_creator_stubs, shape, nothing)
     existing === nothing || return existing
     local translator = self.translator
@@ -510,43 +514,46 @@ end
 # a member the record class generator generates, a Procedure dart types from the FunctionNode the generator builds:
 # _recordRuntimeType (record_class_generator.dart:653) takes the record, dart's `this`, held at the top type where a
 # typeof site or another record's member reads it, and answers its tuple type's canonical constant, or null where the
-# world holds none (Julia would make that type: the caller's fatal gap); every other member is the generator's
-# located rejection (src/record_class_generator.jl), reached when its code is generated
+# world holds none (Julia would make that type: the caller's fatal gap); every other member a Julia tuple has none
+# of, its Record member's row in the no-counterpart table (src/julia/kernel.jl), as the generator's definitions read it
 @parity "dart2wasm/lib/functions.dart:511 _FunctionTypeGenerator.visitProcedure" function visit_procedure(self::_FunctionTypeGenerator, node::RecordMemberReference, target::RecordMemberReference)::WasmBuilder.IR.FunctionType
     local t = self.translator
     local at = "dart2wasm/lib/functions.dart:511 _FunctionTypeGenerator.visitProcedure"
-    local unported() = reject!(Internal("$at: the type of $(julia_text(target.cls))'s generated member $(target.member), which the record class generator does not generate (src/record_class_generator.jl)"), at)
+    # every other member a Julia tuple has none of (Base's methods answer them): its Record member's row
+    local none(name::String) = no_counterpart_rejection(name, "$at: the type of $(julia_text(target.cls))'s generated member $(target.member)", at)
     return @exhaustive target.member::RecordMember begin
         RecordRuntimeType => WasmBuilder.define_function(types_builder(t), WasmBuilder.IR.ValueType[t.top_type_non_nullable[]],
             WasmBuilder.IR.ValueType[WasmBuilder.with_nullability(translate_type(t, DataType), true)])
-        RecordConstructor => unported()
-        RecordHashCode => unported()
-        RecordToString => unported()
-        RecordEquals => unported()
-        RecordCheckRecordType => unported()
-        RecordMasqueradedRuntimeType => unported()
+        RecordConstructor => none("Record")
+        RecordHashCode => none("Record.hashCode")
+        RecordToString => none("Record.toString")
+        RecordEquals => none("Record.==")
+        RecordCheckRecordType => none("Record._checkRecordType")
+        RecordMasqueradedRuntimeType => none("Record._masqueradedRecordRuntimeType")
     end
 end
 
-# a Julia constructor is typed as any method (visitProcedure)
-@parity "dart2wasm/lib/functions.dart:550 _FunctionTypeGenerator.visitConstructor" visit_constructor(self::_FunctionTypeGenerator, node::Core.MethodInstance, target::Core.MethodInstance)::Union{} =
-    reject!(Internal("dart2wasm/lib/functions.dart:550 _FunctionTypeGenerator.visitConstructor: a constructor's function types; Julia's constructor is an ordinary method, typed as any member (visitProcedure), its allocation the %new statement, with no allocator, initializer list or separate body (the Kernel table's Constructor row)"), "_FunctionTypeGenerator.visitConstructor")
+# dart2wasm compiles a constructor as three functions, split by its initializer list: an allocator, the
+# initializer list's function and the body (reference_extensions.dart:74 initializerReference, :77
+# constructorBodyReference), each typed here. A Julia constructor is one method with no initializer list, its
+# allocation the `new` statement of its body (NirNew), typed as any member (visitProcedure). Each takes the
+# constructor's initializer list, `initializers`, as a NoCounterpart, which no value inhabits, so no call is
+# written; its rejection reads the no-counterpart table's Initializer row (no_counterpart_rejection), the one
+# source of why
+@parity "dart2wasm/lib/functions.dart:550 _FunctionTypeGenerator.visitConstructor" visit_constructor(self::_FunctionTypeGenerator, initializers::NoCounterpart, node::Core.MethodInstance, target::Core.MethodInstance)::Union{} =
+    no_counterpart_rejection("Initializer", "dart2wasm/lib/functions.dart:550 _FunctionTypeGenerator.visitConstructor", "_FunctionTypeGenerator.visitConstructor")
 
-# a Julia constructor is typed as any method (visitProcedure)
-@parity "dart2wasm/lib/functions.dart:570 _FunctionTypeGenerator._getConstructorAllocatorType" _get_constructor_allocator_type(self::_FunctionTypeGenerator, node::Core.MethodInstance)::Union{} =
-    reject!(Internal("dart2wasm/lib/functions.dart:570 _FunctionTypeGenerator._getConstructorAllocatorType: a constructor allocator's type; Julia's constructor is an ordinary method, typed as any member (visitProcedure), its allocation the %new statement, with no allocator, initializer list or separate body (the Kernel table's Constructor row)"), "_FunctionTypeGenerator._getConstructorAllocatorType")
+@parity "dart2wasm/lib/functions.dart:570 _FunctionTypeGenerator._getConstructorAllocatorType" _get_constructor_allocator_type(self::_FunctionTypeGenerator, initializers::NoCounterpart, node::Core.MethodInstance)::Union{} =
+    no_counterpart_rejection("Initializer", "dart2wasm/lib/functions.dart:570 _FunctionTypeGenerator._getConstructorAllocatorType", "_FunctionTypeGenerator._getConstructorAllocatorType")
 
-# a Julia constructor is typed as any method (visitProcedure)
-@parity "dart2wasm/lib/functions.dart:584 _FunctionTypeGenerator._getInitializerType" _get_initializer_type(self::_FunctionTypeGenerator, node::Core.MethodInstance, target::Core.MethodInstance)::Union{} =
-    reject!(Internal("dart2wasm/lib/functions.dart:584 _FunctionTypeGenerator._getInitializerType: an initializer list's type; Julia's constructor is an ordinary method, typed as any member (visitProcedure), its allocation the %new statement, with no allocator, initializer list or separate body (the Kernel table's Constructor row)"), "_FunctionTypeGenerator._getInitializerType")
+@parity "dart2wasm/lib/functions.dart:584 _FunctionTypeGenerator._getInitializerType" _get_initializer_type(self::_FunctionTypeGenerator, initializers::NoCounterpart, node::Core.MethodInstance, target::Core.MethodInstance)::Union{} =
+    no_counterpart_rejection("Initializer", "dart2wasm/lib/functions.dart:584 _FunctionTypeGenerator._getInitializerType", "_FunctionTypeGenerator._getInitializerType")
 
-# a Julia constructor is typed as any method (visitProcedure)
-@parity "dart2wasm/lib/functions.dart:646 _FunctionTypeGenerator._getConstructorBodyType" _get_constructor_body_type(self::_FunctionTypeGenerator, node::Core.MethodInstance)::Union{} =
-    reject!(Internal("dart2wasm/lib/functions.dart:646 _FunctionTypeGenerator._getConstructorBodyType: a constructor body's type; Julia's constructor is an ordinary method, typed as any member (visitProcedure), its allocation the %new statement, with no allocator, initializer list or separate body (the Kernel table's Constructor row)"), "_FunctionTypeGenerator._getConstructorBodyType")
+@parity "dart2wasm/lib/functions.dart:646 _FunctionTypeGenerator._getConstructorBodyType" _get_constructor_body_type(self::_FunctionTypeGenerator, initializers::NoCounterpart, node::Core.MethodInstance)::Union{} =
+    no_counterpart_rejection("Initializer", "dart2wasm/lib/functions.dart:646 _FunctionTypeGenerator._getConstructorBodyType", "_FunctionTypeGenerator._getConstructorBodyType")
 
-# a Julia constructor's inputs are any method's (_getInputTypes)
-@parity "dart2wasm/lib/functions.dart:697 _getConstructorInputTypes" _get_constructor_input_types(translator::Translator, member::Core.MethodInstance, type_parameters::Vector{TypeVar}, parameters::Vector{NirArgument}, translate_type::Function; is_body_parameter::Bool = false)::Union{} =
-    reject!(Internal("dart2wasm/lib/functions.dart:697 _getConstructorInputTypes: a constructor's input types; Julia's constructor is an ordinary method, typed as any member (visitProcedure), its allocation the %new statement, with no allocator, initializer list or separate body (the Kernel table's Constructor row)"), "_getConstructorInputTypes")
+@parity "dart2wasm/lib/functions.dart:697 _getConstructorInputTypes" _get_constructor_input_types(translator::Translator, initializers::NoCounterpart, member::Core.MethodInstance, type_parameters::Vector{TypeVar}, parameters::Vector{NirArgument}, translate_type::Function; is_body_parameter::Bool = false)::Union{} =
+    no_counterpart_rejection("Initializer", "dart2wasm/lib/functions.dart:697 _getConstructorInputTypes", "_getConstructorInputTypes")
 
 # a Julia member has no type parameters (its MethodInstance binds them) and no named parameters; its
 # parameters are the arguments after the callee, each of the type it is specialized on
@@ -625,12 +632,11 @@ end
 end
 
 # dart's signature returns an Invocation, noSuchMethod's argument record (translator.dart:309's
-# invocationType). A Julia program has no noSuchMethod: a call with no method is a MethodError,
-# which Julia's trim verifier refuses, so no program WasmTarget compiles reaches this; it rejects,
-# naming what Julia lacks, as wt3-translator ruled
-@parity "dart2wasm/lib/functions.dart:875 makeInvocationCreatorSignature" function make_invocation_creator_signature(translator::Translator, shape::MethodCallShape)::Union{}
-    reject!(Internal("dart2wasm/lib/functions.dart:875 makeInvocationCreatorSignature: an Invocation for $(sprint(show, shape)); Julia has no noSuchMethod, a call with no method being a MethodError the trim verifier refuses (the Kernel table's DynamicInvocation row)"), "make_invocation_creator_signature")
-end
+# invocationType). A Julia program has no noSuchMethod: a call with no method is a MethodError, and a
+# dynamic call one Julia's trim verifier refuses (D32), so `shape`, a dynamic call's, is the Kernel
+# table's DynamicInvocation row, a NoCounterpart, and no call is written
+@parity "dart2wasm/lib/functions.dart:875 makeInvocationCreatorSignature" make_invocation_creator_signature(translator::Translator, shape::NoCounterpart)::Union{} =
+    no_counterpart_rejection("DynamicInvocation", "dart2wasm/lib/functions.dart:875 makeInvocationCreatorSignature", "make_invocation_creator_signature")
 
 # dart's one function for every kind of target: a static field's accessors first (a Julia global
 # binding: its implicit getter returning the field's type, nothing where its null is synthesized, its
@@ -671,10 +677,13 @@ end
     return WasmBuilder.define_function(types_builder(translator), inputs, outputs)
 end
 
-# dart's sealed class is abstract: its constructor runs only as a kind's super constructor, whose
-# struct holds its field; called on its own it is dart's compile error
-@parity "dart2wasm/lib/functions.dart:951 CallShape" function CallShape(name::Symbol)::Union{}
-    reject!(Internal("dart2wasm/lib/functions.dart:951 CallShape: the sealed class is constructed only through a kind"), "CallShape")
+# dart's sealed class is abstract: its constructor runs only as a kind's super constructor, the super
+# initializer each kind's constructor passes `name` through (functions.dart:963 MethodCallShape, :1036
+# GetterCallShape, :1062 SetterCallShape, each `super.name`), whose struct holds the field and stores it by its
+# own new. `initializer`, that super initializer, is the Kernel table's SuperInitializer row, a NoCounterpart,
+# so no call is written
+@parity "dart2wasm/lib/functions.dart:951 CallShape" function CallShape(initializer::NoCounterpart, name::Symbol)::Union{}
+    no_counterpart_rejection("SuperInitializer", "dart2wasm/lib/functions.dart:951 CallShape", "CallShape")
 end
 
 # dart's abstract member: each kind of the sealed sum defines its own; reaching this is a kind lacking it

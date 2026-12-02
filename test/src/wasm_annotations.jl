@@ -24,10 +24,13 @@ f(x::Int) = x + 1
     # dart's constructor keeps its limits
     local m = D.MemoryLimits(; min_size = 1, max_size = 4)
     @test m.min_size == 1 && m.max_size == 4 && D.MemoryLimits(; min_size = 2).max_size === nothing
-    # the readers of a MemoryType or Limits constant, which no Julia value is, reject Internal at their rows
-    local why(fn) = (e = try; fn(t, W.NirConst(Core.Const(1))); nothing; catch x; x; end; e isa W.RejectionError && e.rejection isa W.Internal ? e.rejection.site : e)
-    @test occursin("wasm_annotations.dart:35 MemoryLimits._readMemoryType", why(D.MemoryLimits__read_memory_type))
-    @test occursin("wasm_annotations.dart:43 MemoryLimits._readLimits", why(D.MemoryLimits__read_limits))
+    # the readers of a MemoryType or Limits constant, which no Julia value is, take a NoCounterpart, so no
+    # call is written; their rows say why
+    local why(row) = (e = try; W.no_counterpart_rejection(row, "wasm_annotations.dart", "at"); nothing; catch x; x; end; e isa W.RejectionError && e.rejection isa W.Internal ? e.rejection.site : e)
+    for (fn, row) in ((D.MemoryLimits__read_memory_type, "MemoryType"), (D.MemoryLimits__read_limits, "Limits"))
+        @test all(m -> W.NoCounterpart in m.sig.parameters, methods(fn))
+        @test occursin("the no-counterpart table's $row row, no counterpart", why(row))
+    end
 end
 
 end

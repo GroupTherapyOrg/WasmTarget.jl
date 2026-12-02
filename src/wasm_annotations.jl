@@ -26,10 +26,10 @@ end
 
 # dart reads the limits out of a constant of dart:_wasm's MemoryType and Limits, classes of dart's
 # runtime library; no Julia value is one, and readAnnotation answers before either reader is reached
-# (Julia declares no memory-type pragma), so each rejects Internal, located (the Kernel table's
-# InstanceConstant row: the constant would be a NirConst, of a class Julia never produces)
-@parity "dart2wasm/lib/wasm_annotations.dart:35 MemoryLimits._readMemoryType" MemoryLimits__read_memory_type(nodes::KernelNodes, constant::NirConst)::Union{} =
-    reject!(Internal("dart2wasm/lib/wasm_annotations.dart:35 MemoryLimits._readMemoryType: $(typeof(constant.c.val)) is no constant of dart:_wasm's MemoryType, which no Julia value is"), "MemoryLimits._readMemoryType")
+# (Julia declares no memory-type pragma): each `constant`, Kernel's InstanceConstant of that class, is the
+# no-counterpart table's MemoryType or Limits row, a NoCounterpart, so no call is written
+@parity "dart2wasm/lib/wasm_annotations.dart:35 MemoryLimits._readMemoryType" MemoryLimits__read_memory_type(nodes::KernelNodes, constant::NoCounterpart)::Union{} =
+    no_counterpart_rejection("MemoryType", "dart2wasm/lib/wasm_annotations.dart:35 MemoryLimits._readMemoryType", "MemoryLimits._readMemoryType")
 
-@parity "dart2wasm/lib/wasm_annotations.dart:43 MemoryLimits._readLimits" MemoryLimits__read_limits(nodes::KernelNodes, constant::NirConst)::Union{} =
-    reject!(Internal("dart2wasm/lib/wasm_annotations.dart:43 MemoryLimits._readLimits: $(typeof(constant.c.val)) is no constant of dart:_wasm's Limits, which no Julia value is"), "MemoryLimits._readLimits")
+@parity "dart2wasm/lib/wasm_annotations.dart:43 MemoryLimits._readLimits" MemoryLimits__read_limits(nodes::KernelNodes, constant::NoCounterpart)::Union{} =
+    no_counterpart_rejection("Limits", "dart2wasm/lib/wasm_annotations.dart:43 MemoryLimits._readLimits", "MemoryLimits._readLimits")

@@ -104,24 +104,15 @@ end
 
 """
 The variables a constructor's initializer list uses: the variables its root context holds, captured
-by closures; then each initializer, of which a Julia constructor has none, by construction: its body
-ends in `new`, Julia's struct allocation, and no initializer list precedes it (julia/src/codegen.cpp's
-emit_new_struct takes the fields `new` passes). A constructor has no root context, by Julia's answer:
-Julia lowering's closure conversion makes each nested function a closure type of its own whose fields
-are the variables it captures, so a member keeps no capture (Closures._findCaptures), and
-Closures._collectContexts (closures.dart:1524, src/closures.jl) refuses any capture, Internal, and
-makes no context: nothing writes `closures.contexts`. dart's arm (constructor_info.dart:120-126, the
-context's variables added to variablesCaptured) has no input in a Julia program; a root context here is
-WasmTarget's own defect, Internal.
+by closures; then each initializer. A Julia constructor has neither, by construction: Julia lowering's
+closure conversion makes each nested function a closure type of its own whose fields are the variables
+it captures, so a member keeps no capture and no context (Closures._findCaptures), and `contexts` is
+keyed by `Union{}`, so no constructor has a root context (dart's arm, constructor_info.dart:120-126, has
+no input); and its body ends in `new`, Julia's struct allocation, with no initializer list before it
+(julia/src/codegen.cpp's emit_new_struct takes the fields `new` passes), so there is no initializer to
+visit.
 """
-@parity "dart2wasm/lib/constructor_info.dart:119 _UsageCollector.collectInitializerUsages" function collect_initializer_usages(self::_UsageCollector, constructor::Core.MethodInstance)::Nothing
-    local root_context = get(self.closures.contexts, constructor, nothing)
-    # Julia's closure conversion leaves a member no capture, so _collectContexts makes no context
-    root_context === nothing ||
-        reject!(Internal("dart2wasm/lib/constructor_info.dart:120 _UsageCollector.collectInitializerUsages: a root context of $constructor, where Julia lowering's closure conversion leaves a member no capture and Closures._collectContexts (closures.dart:1524) makes no context"), "_UsageCollector.collectInitializerUsages")
-    # a Julia constructor has no initializer list: no initializer to visit
-    return nothing
-end
+@parity "dart2wasm/lib/constructor_info.dart:119 _UsageCollector.collectInitializerUsages" collect_initializer_usages(self::_UsageCollector, constructor::Core.MethodInstance)::Nothing = nothing
 
 """The variables a constructor's body uses: every argument and statement value its NIR reads."""
 @parity "dart2wasm/lib/constructor_info.dart:133 _UsageCollector.collectBodyUsages" function collect_body_usages(self::_UsageCollector, constructor::Core.MethodInstance)::Nothing
@@ -132,16 +123,18 @@ end
     return nothing
 end
 
-# Kernel's initializers have no Julia counterpart (src/julia/kernel.jl): a Julia constructor has no
-# initializer list, its `new` is a statement of its body; no value reaches these
-@parity "dart2wasm/lib/constructor_info.dart:138 _UsageCollector.visitFieldInitializer" visit_field_initializer(self::_UsageCollector, node::NoCounterpart)::Nothing =
-    reject!(Internal("dart2wasm/lib/constructor_info.dart:138 _UsageCollector.visitFieldInitializer: a Julia constructor has no initializer list"), "_UsageCollector.visitFieldInitializer")
+# Kernel's initializers have no Julia counterpart: a Julia constructor has no initializer list, its
+# `new` is a statement of its body (NirNew). Each takes the node as NoCounterpart, which no value
+# inhabits, so no call reaches it; its rejection reads the node's Kernel row (no_counterpart_rejection,
+# src/julia/kernel.jl), the one source of why
+@parity "dart2wasm/lib/constructor_info.dart:138 _UsageCollector.visitFieldInitializer" visit_field_initializer(self::_UsageCollector, node::NoCounterpart)::Union{} =
+    no_counterpart_rejection("FieldInitializer", "dart2wasm/lib/constructor_info.dart:138 _UsageCollector.visitFieldInitializer", "_UsageCollector.visitFieldInitializer")
 
-@parity "dart2wasm/lib/constructor_info.dart:147 _UsageCollector.visitSuperInitializer" visit_super_initializer(self::_UsageCollector, node::NoCounterpart)::Nothing =
-    reject!(Internal("dart2wasm/lib/constructor_info.dart:147 _UsageCollector.visitSuperInitializer: a Julia constructor has no initializer list"), "_UsageCollector.visitSuperInitializer")
+@parity "dart2wasm/lib/constructor_info.dart:147 _UsageCollector.visitSuperInitializer" visit_super_initializer(self::_UsageCollector, node::NoCounterpart)::Union{} =
+    no_counterpart_rejection("SuperInitializer", "dart2wasm/lib/constructor_info.dart:147 _UsageCollector.visitSuperInitializer", "_UsageCollector.visitSuperInitializer")
 
-@parity "dart2wasm/lib/constructor_info.dart:153 _UsageCollector.visitRedirectingInitializer" visit_redirecting_initializer(self::_UsageCollector, node::NoCounterpart)::Nothing =
-    reject!(Internal("dart2wasm/lib/constructor_info.dart:153 _UsageCollector.visitRedirectingInitializer: a Julia constructor has no initializer list"), "_UsageCollector.visitRedirectingInitializer")
+@parity "dart2wasm/lib/constructor_info.dart:153 _UsageCollector.visitRedirectingInitializer" visit_redirecting_initializer(self::_UsageCollector, node::NoCounterpart)::Union{} =
+    no_counterpart_rejection("RedirectingInitializer", "dart2wasm/lib/constructor_info.dart:153 _UsageCollector.visitRedirectingInitializer", "_UsageCollector.visitRedirectingInitializer")
 
 """
 The variables a super or redirecting initializer passes to the target constructor's parameters that
@@ -165,9 +158,10 @@ end
     return nothing
 end
 
-# Julia's optimized IR is SSA (src/julia/kernel.jl): no variable is assigned, so no value reaches this
-@parity "dart2wasm/lib/constructor_info.dart:191 _UsageCollector.visitVariableSet" visit_variable_set(self::_UsageCollector, node::NoCounterpart)::Nothing =
-    reject!(Internal("dart2wasm/lib/constructor_info.dart:191 _UsageCollector.visitVariableSet: Julia's optimized IR assigns no variable"), "_UsageCollector.visitVariableSet")
+# Julia's optimized IR is SSA: no variable is assigned, so the node is NoCounterpart and no value
+# reaches this; the rejection reads the Kernel table's VariableSet row
+@parity "dart2wasm/lib/constructor_info.dart:191 _UsageCollector.visitVariableSet" visit_variable_set(self::_UsageCollector, node::NoCounterpart)::Union{} =
+    no_counterpart_rejection("VariableSet", "dart2wasm/lib/constructor_info.dart:191 _UsageCollector.visitVariableSet", "_UsageCollector.visitVariableSet")
 
 @parity "dart2wasm/lib/constructor_info.dart:197 _UsageCollector.visitTypeParameterType" function visit_type_parameter_type(self::_UsageCollector, node::TypeVar)::Nothing
     push!(self.used_type_parameters, node)
