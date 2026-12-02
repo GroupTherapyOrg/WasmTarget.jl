@@ -189,45 +189,93 @@ program reaches but by that call (or by jl_types_equal's port, its caller). A mo
 `jl_bpart_get_restriction_value` (julia/src/module.c, julia/src/julia.h), to their ports there, each reading the
 table's Binding entries.
 """
-@quarantine pin"julia/src/ccall.cpp:1419 emit_ccall" "Julia's emit_ccall keys a libjulia function's lowering by its name (its is_libjulia_func, :1464); a WasmTarget module's port for one is the runtime function its code generator calls for it" Core.Symbol function libjulia_ports(name::Core.Symbol)::Tuple{Vararg{Function}}
-    name === :jl_type_unionall && return (jl_type_unionall, jl_egal_unionall)
-    name === :jl_types_equal && return (jl_types_equal,)
-    name === :jl_type_hash && return (jl_type_hash,)
-    name === :jl_is_const && return (jl_is_const,)
-    name === :jl_is_binding_deprecated && return (jl_is_binding_deprecated,)
-    # Julia's runtime exports of half_to_float and float_to_half (julia/src/runtime_intrinsics.c:286 julia__gnu_h2f_ieee,
-    # :292 julia__gnu_f2h_ieee), the libcalls a soft-promoted half's conversions make (half_ports)
-    name === :julia__gnu_h2f_ieee && return (julia_half_to_float,)
-    name === :julia__gnu_f2h_ieee && return (julia_float_to_half,)
-    # compiler-rt's own __extendhfsf2 (compiler-rt/lib/builtins/extendhfsf2.c), an arithmetic operand's extension, which
-    # keeps a signalling NaN signalling
-    name === :__extendhfsf2 && return (extendhfsf2,)
-    name === :jl_symbol_n && return (jl_symbol_n,)
-    name === :jl_get_module_binding && return (jl_get_module_binding,)
-    name === :jl_module_globalref && return (jl_module_globalref,)
-    name === :jl_get_binding_partition && return (jl_get_binding_partition,)
-    name === :jl_bpart_get_kind && return (jl_bpart_get_kind,)
-    name === :jl_bpart_get_restriction_value && return (jl_bpart_get_restriction_value,)
+@quarantine pin"julia/src/ccall.cpp:1419 emit_ccall" "Julia's emit_ccall keys a libjulia function's lowering by its name (its is_libjulia_func, :1464); a WasmTarget module's port for one is the runtime function its code generator calls for it" Core.Symbol function libjulia_ports(name::Union{Core.Symbol,Tuple{Core.Symbol,String}})::Tuple{Vararg{Function}}
+    local entry = libjulia_func(name)
+    return entry === nothing ? () : entry[2]
+end
+
+"""
+    runtime_port_rows() -> Tuple{Vararg{Pair}}
+
+The one table of runtime ports (C1, K1.4): a row per libjulia function a WasmTarget module lowers, keyed by its C
+name, per function of a library Julia's process links that Base calls, keyed by the `(name, library)` Base writes
+(libgmp's mpz functions), and per builtin whose runtime function it calls, keyed by the builtin itself; each row's value is its intrinsic
+arm (the `Val` tag of src/intrinsics.jl's generateStaticIntrinsic arm that lowers the foreign call, nothing where no
+foreign-call arm lowers it) and its runtime ports (the functions of src/julia/runtime the arm calls, the first the one
+it calls, the rest what that port reaches at run time). Julia's codegen keys libjulia's special functions by name in
+one chain of `is_libjulia_func` tests (julia/src/ccall.cpp:1419 emit_ccall, :1464) and a builtin by its identity;
+here both are rows of one table, which the intrinsic arm dispatches through and the closed world queues its ports
+from (libjulia_func, libjulia_ports), so a name lowered is a name queued. `jl_genericmemory_owner`,
+`jl_no_exc_handler`, `jl_alloc_genericmemory`, `jl_string_ptr`, `jl_value_ptr`, `jl_ptr_to_genericmemory`,
+`jl_ptr_to_array_1d` and `jl_get_tls_world_age` are lowered inline, with no port; the libcalls the half intrinsics
+make (`julia__gnu_h2f_ieee`, `julia__gnu_f2h_ieee`, `__extendhfsf2`) and the builtins' rows have ports and no
+foreign-call arm. A function, not a const: the ports are defined after this file (src/julia/runtime). Checked when the
+package loads (construction_check(::Val{:RUNTIME_PORTS}), check_runtime_ports).
+"""
+@quarantine pin"julia/src/ccall.cpp:1419 emit_ccall" "Julia's emit_ccall lowers each of libjulia's special functions by its name in one chain of is_libjulia_func tests (julia/src/ccall.cpp:1419 emit_ccall) and its codegen calls a builtin's runtime function by the builtin's identity; a WasmTarget module's lowering of one is an intrinsic arm, its ports the runtime functions that arm calls, one row each of one table" Core.Pair runtime_port_rows()::Tuple{Vararg{Pair{<:Union{Core.Symbol,Core.Builtin,Tuple{Core.Symbol,String}},<:Tuple{Union{Nothing,Core.Symbol},Tuple{Vararg{Function}}}}}} = (
+    :jl_genericmemory_owner => (:genericmemory_owner, ()),
+    :jl_no_exc_handler => (:no_exc_handler, ()),
+    :jl_types_equal => (:types_equal, (jl_types_equal,)),
+    :jl_type_unionall => (:type_unionall, (jl_type_unionall, jl_egal_unionall)),
+    :jl_type_hash => (:type_hash, (jl_type_hash,)),
+    :jl_is_const => (:module_binding_query, (jl_is_const,)),
+    :jl_is_binding_deprecated => (:module_binding_query, (jl_is_binding_deprecated,)),
+    :jl_symbol_n => (:symbol_n, (jl_symbol_n,)),
+    :jl_alloc_genericmemory => (:alloc_genericmemory, ()),
+    :jl_string_ptr => (:string_ptr, ()),
+    :jl_value_ptr => (:value_ptr, ()),
+    :jl_ptr_to_genericmemory => (:ptr_to_genericmemory, ()),
+    :jl_ptr_to_array_1d => (:ptr_to_array_1d, ()),
+    # a module's bindings (julia/src/module.c, julia/src/julia.h), each its port reading the table's Binding entries
+    :jl_get_module_binding => (:binding_port, (jl_get_module_binding,)),
+    :jl_module_globalref => (:binding_port, (jl_module_globalref,)),
+    :jl_get_binding_partition => (:binding_port, (jl_get_binding_partition,)),
+    :jl_bpart_get_kind => (:binding_port, (jl_bpart_get_kind,)),
+    :jl_bpart_get_restriction_value => (:binding_port, (jl_bpart_get_restriction_value,)),
     # Core.getptls's foreign call (julia/base/boot.jl:486) and a C finalizer's registration (julia/base/gcutils.jl:90
     # finalizer of a Ptr{Cvoid}), each its port in src/julia/runtime/rtutils.jl
-    name === :jl_get_ptls_states && return (jl_get_ptls_states,)
-    name === :jl_gc_add_ptr_finalizer && return (jl_gc_add_ptr_finalizer,)
-    return ()
+    :jl_get_ptls_states => (:library_port, (jl_get_ptls_states,)),
+    :jl_gc_add_ptr_finalizer => (:library_port, (jl_gc_add_ptr_finalizer,)),
+    # a function of a library Julia's process links, which Base calls by `(name, library)`: libgmp's mpz functions Base.GMP
+    # calls (julia/base/gmp.jl's MPZ, each `(:__gmpz_<op>, libgmp)`), each its port in src/julia/runtime/gmp.jl, keyed by the
+    # name and the library Base names (GMP.libgmp, the one string Julia's codegen loads it by, julia/src/ccall.cpp:571
+    # interpret_symbol_arg); a name of another library has no row. BigInt's finalizer, `cglobal((:__gmpz_clear, libgmp))`
+    # (julia/base/gmp.jl:71), is the address its port is
+    (:__gmpz_init2, Base.GMP.libgmp) => (:library_port, (__gmpz_init2,)),
+    (:__gmpz_mul_si, Base.GMP.libgmp) => (:library_port, (__gmpz_mul_si,)),
+    (:__gmpz_cmp_si, Base.GMP.libgmp) => (:library_port, (__gmpz_cmp_si,)),
+    (:__gmpz_scan1, Base.GMP.libgmp) => (:library_port, (__gmpz_scan1,)),
+    (:__gmpz_clear, Base.GMP.libgmp) => (:library_port, (__gmpz_clear,)),
+    :jl_get_tls_world_age => (:tls_world_age, ()),
+    # Julia's runtime exports of half_to_float and float_to_half (julia/src/runtime_intrinsics.c:286 julia__gnu_h2f_ieee,
+    # :292 julia__gnu_f2h_ieee), the libcalls a soft-promoted half's conversions make (half_ports)
+    :julia__gnu_h2f_ieee => (nothing, (julia_half_to_float,)),
+    :julia__gnu_f2h_ieee => (nothing, (julia_float_to_half,)),
+    # compiler-rt's own __extendhfsf2 (compiler-rt/lib/builtins/extendhfsf2.c), an arithmetic operand's extension, which
+    # keeps a signalling NaN signalling
+    :__extendhfsf2 => (nothing, (extendhfsf2,)),
+    # a builtin, keyed by itself: Julia's codegen calls Core.finalizer's runtime function jl_f_finalizer
+    # (julia/src/builtins.c:2078) and Core.isdefinedglobal's jl_f_isdefinedglobal (julia/src/builtins.c:1353)
+    Core.finalizer => (nothing, (jl_gc_add_finalizer_,)),
+    Core.isdefinedglobal => (nothing, (jl_f_isdefinedglobal,)),
+    Core.:(<:) => (nothing, (jl_subtype,)),
+)
+
+"""
+    libjulia_func(key) -> Union{Nothing,Tuple{Union{Nothing,Symbol},Tuple{Vararg{Function}}}}
+
+The row of the one table of runtime ports (runtime_port_rows) keyed by `key`, a libjulia function's C name or a
+builtin: its intrinsic arm and its ports; nothing for a key the table does not hold.
+"""
+@quarantine pin"julia/src/ccall.cpp:1419 emit_ccall" "Julia's codegen reads a libjulia function's lowering from its name (julia/src/ccall.cpp:1464 is_libjulia_func); a WasmTarget module reads the row of the one table of runtime ports" Core.Symbol function libjulia_func(key::Union{Core.Symbol,Core.Builtin,Tuple{Core.Symbol,String}})::Union{Nothing,Tuple{Union{Nothing,Core.Symbol},Tuple{Vararg{Function}}}}
+    for (k, row) in runtime_port_rows()
+        k === key && return row
+    end
+    return nothing
 end
-# the table's entries for a function of a library Julia's process links and Base calls by `(name, library)`: libgmp's
-# mpz functions Base.GMP calls (julia/base/gmp.jl's MPZ, each `(:__gmpz_<op>, libgmp)`), each its port in
-# src/julia/runtime/gmp.jl, keyed by the name and the library Base names (GMP.libgmp, the one string Julia's codegen
-# loads it by, julia/src/ccall.cpp:571 interpret_symbol_arg); a name of another library has none
-@quarantine pin"julia/base/gmp.jl:157 init2!" "Base.GMP calls libgmp's mpz functions by `(name, libgmp)`, which Julia's codegen loads from the library its process links (julia/src/ccall.cpp:571 interpret_symbol_arg); a WasmTarget module's port for one is the runtime function its code generator calls for it" Base.GMP.libgmp function libjulia_ports(name::Tuple{Symbol,String})::Tuple{Vararg{Function}}
-    name[2] == Base.GMP.libgmp || return ()
-    local f = name[1]
-    f === :__gmpz_init2 && return (__gmpz_init2,)
-    f === :__gmpz_mul_si && return (__gmpz_mul_si,)
-    f === :__gmpz_cmp_si && return (__gmpz_cmp_si,)
-    f === :__gmpz_scan1 && return (__gmpz_scan1,)
-    # BigInt's finalizer, `cglobal((:__gmpz_clear, libgmp))` (julia/base/gmp.jl:71), the address its port is
-    f === :__gmpz_clear && return (__gmpz_clear,)
-    return ()
+@quarantine pin"julia/src/builtins.c:2078 jl_f_finalizer" "a builtin's ports are its row of the one table of runtime ports (runtime_port_rows)" Core.Builtin function libjulia_ports(f::Core.Builtin)::Tuple{Vararg{Function}}
+    local entry = libjulia_func(f)
+    return entry === nothing ? () : entry[2]
 end
 # a foreign call's or a cglobal's `(name, library)` as Julia's codegen reads it (julia/src/ccall.cpp:571
 # interpret_symbol_arg), each element by static_eval (_nir_static_eval, the one reading of a known value): Julia
@@ -243,16 +291,54 @@ end
     end
     return v isa Tuple{Symbol,String} ? v : nothing
 end
-# the table's entries for builtins, each keyed by the builtin itself (libjulia_ports' docstring); a call naming one by
-# a GlobalRef of any module is keyed by the builtin its binding holds at the program's world (reached_runtime_ports)
-@quarantine pin"julia/src/builtins.c:2078 jl_f_finalizer" "Julia's codegen calls a builtin's runtime function (builtins.c's JL_CALLABLEs); a WasmTarget module's port for one is the runtime function its code generator calls for it" Core.Builtin builtin_ports()::Tuple{Vararg{Pair{<:Core.Builtin,<:Tuple{Vararg{Function}}}}} =
-    (Core.finalizer => (jl_gc_add_finalizer_,), Core.isdefinedglobal => (jl_f_isdefinedglobal,), Core.:(<:) => (jl_subtype,))
-@quarantine pin"julia/src/builtins.c:2078 jl_f_finalizer" "a builtin's ports are its entry of the table, builtin_ports" Core.Builtin function libjulia_ports(f::Core.Builtin)::Tuple{Vararg{Function}}
-    for (b, ports) in builtin_ports()
-        b === f && return ports
+
+"""
+    check_runtime_ports(rows, lower, self_type, node_type) -> Int
+
+The one table of runtime ports' check (K1.4), run when the package loads: each key is one row; each port is the
+value of exactly one row, a function every method of which src/julia/runtime defines; each row's arm is a method of
+`lower` (src/intrinsics.jl's generate_static_intrinsic) taking a `node_type`; and each such method's arm is some
+row's, so no arm lowers a name the table lacks and no name is lowered by an arm that does not exist. Throws a
+`ConstructionViolation` naming every row, port and arm that fails.
+
+precedent(julia: julia/src/ccall.cpp:1464 is_libjulia_func, Julia's own one table of libjulia's special functions).
+Julia's differs: the rows are data whose ports and arms are functions of this package, so the load checks them
+against the runtime's files and the intrinsifier's methods.
+"""
+@quarantine pin"julia/src/ccall.cpp:1419 emit_ccall" "Julia keys its libjulia special functions in one table of names (julia/src/ccall.cpp:1464 is_libjulia_func); the table's rows are data, so the load checks each against the runtime's files and the intrinsifier's arms" Base.hasmethod function check_runtime_ports(rows::Tuple, @nospecialize(lower::Function), self_type::Type, node_type::Type)::Int
+    local out = String[]
+    local runtime_dir = joinpath(@__DIR__, "runtime")
+    local arms = Set{Core.Symbol}()
+    for (k, (arm, ports)) in rows
+        count(r -> r.first === k, rows) == 1 || push!(out, "$k is two rows")
+        for p in ports
+            count(r -> any(q -> q === p, r.second[2]), rows) == 1 || push!(out, "the port $p is the value of more than one row")
+            local ms = methods(p)
+            isempty(ms) && push!(out, "the port $p of $k has no method")
+            for m in ms
+                startswith(abspath(string(m.file)), runtime_dir) ||
+                    push!(out, "the port $p of $k is defined at $(m.file):$(m.line), not in src/julia/runtime")
+            end
+        end
+        arm === nothing && continue
+        push!(arms, arm)
+        Base.hasmethod(lower, Tuple{self_type, Val{arm}, node_type}) || push!(out, "$k's arm $arm is no method of $lower taking a $node_type")
     end
-    return ()
+    for m in methods(lower)
+        local sig = Base.unwrap_unionall(m.sig)
+        length(sig.parameters) == 4 && sig.parameters[4] === node_type || continue
+        for v in Base.uniontypes(sig.parameters[3])
+            v isa DataType && v <: Val && v.parameters[1] isa Core.Symbol || continue
+            v.parameters[1] in arms || push!(out, "the arm $(v.parameters[1]) ($(m.file):$(m.line)) lowers no row of the table")
+        end
+    end
+    isempty(out) || throw(ConstructionViolation("RUNTIME_PORTS", join(out, "; ")))
+    return 0
 end
+
+# the one table of runtime ports' assertion (K1.4), run when the package loads, over the intrinsifier's arms
+@quarantine pin"julia/src/ccall.cpp:1419 emit_ccall" "the one table of runtime ports is checked when the package loads, against the runtime's files and the intrinsifier's arms, as Julia's build fails on a libjulia name its codegen keys and does not define (julia/src/ccall.cpp:1419 emit_ccall)" Base.Val construction_check(::Val{:RUNTIME_PORTS})::Int =
+    check_runtime_ports(runtime_port_rows(), Dart2Wasm.generate_static_intrinsic, Dart2Wasm.Intrinsifier, NirForeignCall)
 
 # The runtime ports a closed world's foreign calls reach: each foreign call's libjulia_ports, in the order the closed
 # world first meets them, each queued as a runtime root is (_runtime_roots), its one method's specialization
@@ -277,11 +363,12 @@ end
                 # emit_cglobal): keyed by the name, as the foreign call of it is
                 key === Core.Intrinsics.cglobal && length(st.args) >= 2 && (key = _library_name(st.args[2], bindings))
             elseif Meta.isexpr(st, :foreigncall)
-                local name = st.args[1]
-                name isa QuoteNode && (name = name.value)
-                name isa Symbol && (key = name)
-                # a `(name, library)` of a library Julia's process links (libjulia_ports' Tuple table)
-                key === nothing && (key = _library_name(name, bindings))
+                # its name as the NIR reads it (static_eval, _nir_static_eval): quoted, literal or a constant
+                # binding's, a Symbol or a String, libjulia's own function as nir_libjulia_func keys it
+                local name = _nir_static_eval(st.args[1], bindings)
+                name !== nothing && something(name) isa Union{Symbol,String} && (key = Symbol(something(name)))
+                # a `(name, library)` of a library Julia's process links (runtime_port_rows' Tuple keys)
+                key === nothing && (key = _library_name(st.args[1], bindings))
             end
             key === nothing && continue
             for p in libjulia_ports(key)

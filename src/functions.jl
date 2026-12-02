@@ -336,7 +336,7 @@ closure has no type parameters and no named ones.
     for p in params[2:end]
         push!(inputs, translate_type(translator, p))
     end
-    return WasmBuilder.define_function(types_builder(translator), inputs, WasmBuilder.IR.ValueType[translate_type(translator, ci.rettype)])
+    return WasmBuilder.define_function(types_builder(translator), inputs, WasmBuilder.IR.ValueType[translate_type(translator, nir_return_type(lambda.function_node))])
 end
 
 """
@@ -664,15 +664,17 @@ end
         return WasmBuilder.define_function(types_builder(translator), WasmBuilder.IR.ValueType[field_type], none)
     end
     # Translate types differently for imports and exports.
-    local tt(t::Type) = is_import_or_export ? translate_external_type(translator, t) : translate_type(translator, t)
-    local trt(t::Type) = is_import_or_export ? translate_external_type(translator, t) : translate_return_type(translator, t)
-    local inputs = _get_input_types(translator, target, receiver_type, is_import_or_export, tt)
+    # dart's local functions translateType and translateReturnType (functions.dart:916, :919), each the
+    # translator's method of that name, named from the module since the local's name is the method's
+    local translate_type(t::Type) = is_import_or_export ? translate_external_type(translator, t) : Dart2Wasm.translate_type(translator, t)
+    local translate_return_type(t::Type) = is_import_or_export ? translate_external_type(translator, t) : Dart2Wasm.translate_return_type(translator, t)
+    local inputs = _get_input_types(translator, target, receiver_type, is_import_or_export, translate_type)
     local is_void_type(t::Type) = is_import_or_export && t === Nothing
     local has_no_return_value = synthesize_null_return_value || synthesize_no_return
     local outputs = WasmBuilder.IR.ValueType[]
     if !has_no_return_value
         local return_type = type_of_return_value(translator, target)
-        is_void_type(return_type) || push!(outputs, trt(return_type))
+        is_void_type(return_type) || push!(outputs, translate_return_type(return_type))
     end
     return WasmBuilder.define_function(types_builder(translator), inputs, outputs)
 end

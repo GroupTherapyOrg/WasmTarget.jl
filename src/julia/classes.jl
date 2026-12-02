@@ -584,7 +584,7 @@ formal(dev/formal/TypeParamClasses.tla) ParamsClosed, NothingExtra, Terminates: 
                 vt !== nothing && (isconcretetype(vt) ? _meet_value!(out, seen, vt, at) : _meet_tuple_record!(out, seen, vt, at))
             end
         end
-        _meet_value!(out, seen, b.ci.rettype, at)
+        _meet_value!(out, seen, nir_return_type(b), at)
     end
     # one pass over the list as it grows (formal(dev/formal/TypeParamClasses.tla) ParamsClosed, RecordsClosed, Terminates).
     # Every tuple can reach a slot whose
@@ -762,8 +762,8 @@ end
 # admits, a tuple of a concrete type boxed into its arity's record where it flows into an open slot
 # (TupleRecord), never a concrete tuple class itself; and the array class (TupleRecordArray) where `T`
 # admits an arity no record covers, a Vararg member always (formal(dev/formal/TupleRecordSplat.tla) IsaAgrees, its
-# Broken variant HoldsOmitsArray); the one rule the class-id ranges (getConcreteClassIdRange) and the type
-# rules (_buildTypeRules) read
+# Broken variant HoldsOmitsArray); the class-id ranges' rule (getConcreteClassIdRange) of the classes an open
+# tuple type's values are held in, which is no subtype relation: the type rules read Julia's <: (class_supertypes)
 @quarantine pin"pkg/dart2wasm/lib/record_class_generator.dart:84 generateRecordClasses" "pkg/dart2wasm/lib/record_class_generator.dart:84 generateRecordClasses: a value of a record type is an instance of the record class of its shape, a tuple's arity here" Base.typeintersect function open_tuple_holds(@nospecialize(T), @nospecialize(c), arities::Set{Int})::Bool
     local r = tuple_record_arity(c)
     r === nothing && return false
@@ -996,17 +996,35 @@ or a covariant Tuple such as `Tuple{Any}`).
 @quarantine unpinned "a class is abstract when no value has it exactly: Julia's isconcretetype" Base.isconcretetype class_is_abstract(c::DataType)::Bool = !isconcretetype(c)
 
 """
-    class_implemented_types(c, classes) -> Vector{DataType}
+    class_supertypes(c, classes) -> Base.IdSet{DataType}
 
-dart's `cls.implementedTypes`, the classes `c` is a subtype of off its superclass chain, among
-`classes` (the closed world's), Julia's `<:` answering each: for a concrete class, every class of
-`classes` it is a subtype of that is not on its supertype chain (`Tuple{Int64}` implements
-`Tuple{Any}`; `Core.TypeofBottom` implements the open `Type{T}` that `DataType`'s chain holds). A
-class that is not concrete implements none: each concrete subtype of a class off the tree is that
-class's implementor itself, so a class's ranges (getConcreteClassIdRange) hold every concrete class
-Julia's `<:` says is its subtype.
+Whether the class `c` is a subtype of each other class of `classes` (the closed world's) is Julia's question, and
+this is Julia's answer, `c <: t` (julia/src/subtype.c:2348 jl_subtype), computed once per class where the class-id
+numbering is made and kept there (ClassIdNumbering.supertypes): the one subtype relation of the closed world, which
+its implementors (class_implemented_types), the class-id ranges and the runtime type rules (_buildTypeRules, dart's
+translator.subtypes.getSubtypesOf) read (formal(dev/formal/SubtypeRelation.tla) RulesAreJulias, ReadersAgree). A Type{X} is under X's kind and under the
+open Type{T} (subtype.c:1550); a concrete tuple under each open tuple type it admits (subtype_tuple); a tuple record,
+WasmTarget's struct for a tuple in an open slot, under Any alone, a record's value tested at run time.
 """
-@quarantine unpinned "a class's subtypes off its supertype chain are Julia's <:, its covariant Tuples" Base.supertype function class_implemented_types(c::DataType, classes::Vector{DataType})::Vector{DataType}
+@quarantine pin"julia/src/subtype.c:2348 jl_subtype" "whether a class is a subtype of another is Julia's <:, jl_subtype (julia/src/subtype.c:2348 jl_subtype), answered once over the closed world's classes" Base.IdSet function class_supertypes(c::DataType, classes::Vector{DataType})::Base.IdSet{DataType}
+    local out = Base.IdSet{DataType}()
+    for t in classes
+        t !== c && c <: t && push!(out, t)
+    end
+    return out
+end
+
+"""
+    class_implemented_types(supertypes, c, order) -> Vector{DataType}
+
+dart's `cls.implementedTypes`, the classes `c` is a subtype of off its superclass chain, read from the one subtype
+relation (`supertypes`, class_supertypes' answer for `c`), in `order`: for a concrete class, every class it is a
+subtype of that is not on its supertype chain (`Tuple{Int64}` implements `Tuple{Any}`; `Core.TypeofBottom` implements
+the open `Type{T}` that `DataType`'s chain holds). A class that is not concrete implements none: each concrete
+subtype of a class off the tree is that class's implementor itself, so a class's ranges (getConcreteClassIdRange)
+hold every concrete class Julia's `<:` says is its subtype.
+"""
+@quarantine pin"julia/src/subtype.c:2348 jl_subtype" "a class's subtypes off its supertype chain are read from Julia's <: relation (julia/src/subtype.c:2348 jl_subtype), its covariant Tuples" Base.supertype function class_implemented_types(supertypes::Base.IdSet{DataType}, c::DataType, order::Vector{DataType})::Vector{DataType}
     isconcretetype(c) || return DataType[]
     local chain = Base.IdSet{DataType}()
     local s = c
@@ -1014,7 +1032,7 @@ Julia's `<:` says is its subtype.
         s = supertype(s)
         push!(chain, s)
     end
-    return DataType[t for t in classes if t !== c && !(t in chain) && c <: t]
+    return DataType[t for t in order if t in supertypes && !(t in chain)]
 end
 
 """

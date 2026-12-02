@@ -1,4 +1,4 @@
-# The runtime ports a closed world holds (src/julia/subset.jl libjulia_ports, reached_runtime_ports): one table from a
+# The runtime ports a closed world holds (src/julia/subset.jl runtime_port_rows, libjulia_ports, reached_runtime_ports): one table from a
 # libjulia foreign call to the ports it lowers to, which check_subset queues for each foreign call the closed world
 # holds and carries in the ClosedWorld and its NirWorld (`ports`), and which the code generator reads for the port it
 # calls and the egal arm for whether the world holds jl_egal_unionall.
@@ -25,6 +25,9 @@ end
     @test WasmTarget.libjulia_ports(:julia__gnu_f2h_ieee) === (WasmTarget.julia_float_to_half,)
     @test WasmTarget.libjulia_ports(:__extendhfsf2) === (WasmTarget.extendhfsf2,)
     @test WasmTarget.libjulia_ports(:jl_get_tls_world_age) === ()
+    @test WasmTarget.libjulia_ports((:__gmpz_init2, Base.GMP.libgmp)) === (WasmTarget.__gmpz_init2,)
+    @test WasmTarget.libjulia_ports((:__gmpz_init2, "libother")) === ()
+    @test WasmTarget.libjulia_ports(Core.:(<:)) === (WasmTarget.jl_subtype,)
     local w = Base.get_world_counter()
     local cw = WasmTarget.check_subset(PortCases.with_unionall, (Int64,), "runtime_ports", w)
     @test cw.ports == Function[WasmTarget.jl_type_unionall, WasmTarget.jl_egal_unionall]
@@ -33,6 +36,38 @@ end
     @test WasmTarget.build_nir(cw, "runtime_ports").ports === cw.ports
     @test isempty(WasmTarget.check_subset(PortCases.without, (Int64,), "runtime_ports", w).ports)
     @test WasmTarget.check_subset(PortCases.with_symbol, (Int64,), "runtime_ports", w).ports == Function[WasmTarget.jl_symbol_n]
+end
+
+# the plants of the one table's check (check_runtime_ports, K1.4): a port that is no runtime function, the arms a
+# function of their own
+module PortPlant
+not_runtime() = 0
+lower(self::Int, ::Val{:a}, node::Vector{Int}) = 1
+lower_extra(self::Int, ::Val{:a}, node::Vector{Int}) = 1
+lower_extra(self::Int, ::Union{Val{:c},Val{:d}}, node::Vector{Int}) = 3
+end
+port_refusal(f) = try; f(); nothing; catch e; e isa WasmTarget.ConstructionViolation ? e : rethrow(); end
+
+@testset "the one table of runtime ports: a name lowered is a name queued, each port one row's" begin
+    local W = WasmTarget
+    # the package's own table passes; each libjulia name's row is its arm and its ports, a builtin's its ports alone
+    @test W.construction_check(Val(:RUNTIME_PORTS)) == 0
+    @test W.libjulia_func(:jl_type_unionall) === (:type_unionall, (W.jl_type_unionall, W.jl_egal_unionall))
+    @test W.libjulia_func(:jl_ptr_to_array_1d) === (:ptr_to_array_1d, ())
+    @test W.libjulia_func(Core.isdefinedglobal) === (nothing, (W.jl_f_isdefinedglobal,))
+    @test W.libjulia_func(:jl_no_such_function) === nothing
+    local row(k, arm, ports...) = k => (arm, ports)
+    @test W.check_runtime_ports((row(:x, :a, W.jl_type_hash),), PortPlant.lower, Int, Vector{Int}) == 0
+    local r = port_refusal(() -> W.check_runtime_ports((row(:x, :a), row(:x, :a)), PortPlant.lower, Int, Vector{Int}))
+    @test r !== nothing && occursin("x is two rows", r.what)
+    r = port_refusal(() -> W.check_runtime_ports((row(:x, :a, W.jl_type_hash), row(:y, nothing, W.jl_type_hash)), PortPlant.lower, Int, Vector{Int}))
+    @test r !== nothing && occursin("more than one row", r.what)
+    r = port_refusal(() -> W.check_runtime_ports((row(:x, :a, PortPlant.not_runtime),), PortPlant.lower, Int, Vector{Int}))
+    @test r !== nothing && occursin("not in src/julia/runtime", r.what)
+    r = port_refusal(() -> W.check_runtime_ports((row(:x, :b),), PortPlant.lower, Int, Vector{Int}))
+    @test r !== nothing && occursin("arm b is no method", r.what)
+    r = port_refusal(() -> W.check_runtime_ports((row(:x, :a),), PortPlant.lower_extra, Int, Vector{Int}))
+    @test r !== nothing && occursin("the arm c", r.what) && occursin("the arm d", r.what) && occursin("lowers no row", r.what)
 end
 
 # the standalone build's own roots (STANDALONE_ROOTS: the fatal arm's printer, the standalone patch's printToConsole)

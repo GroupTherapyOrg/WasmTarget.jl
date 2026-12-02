@@ -1644,7 +1644,7 @@ end
 # TFA's inferred return type; Julia's is its CodeInstance's rettype in the closed world, always given, so
 # dart's fallback to the declared return type (typeOfReturnValue's `??`) is never taken
 @parity "dart2wasm/lib/translator.dart:2119 Translator._inferredTypeOfReturnValue" _inferred_type_of_return_value(self::Translator, node::Core.MethodInstance)::Type =
-    nir_body_of(self.component, node).ci.rettype
+    nir_return_type(nir_body_of(self.component, node))
 
 @parity "dart2wasm/lib/translator.dart:2126 Translator._inferredTypeOfField" _inferred_type_of_field(self::Translator, node::ClassField, metadata::TypeFlowMetadata)::Union{} =
     translator_no_counterpart_rejection("TypeFlowMetadata", "dart2wasm/lib/translator.dart:2126 Translator._inferredTypeOfField", "Translator._inferredTypeOfField")

@@ -1073,34 +1073,25 @@ see, being an instance with its parameters bound, so the list is empty.
     table[no_substitution] = RuntimeTypeInformation_no_substitution_index()
     push!(table_by_index, no_substitution)
     local classes = translator.classes[]
-    local arities = translator.class_id_numbering[].covered_arities
+    local numbering = translator.class_id_numbering[]
     for class_info in classes
         local superclass = class_info.cls
         # We don't need type rules for any class without a superclass, or for classes whose
         # supertype is [Object]. The latter case will be handled directly in the subtype checking
         # algorithm.
         (superclass === nothing || superclass === Any) && continue
-        # dart's translator.subtypes.getSubtypesOf(superclass), less the class itself: the classes
-        # whose supertype chain reaches it; a Type{X} class (X no type variable) is below exactly X's
-        # kind, as Julia's subtype decides it (julia/src/subtype.c:1550 subtype's `jl_is_type_type(x)`
-        # arm, :1558 `jl_typeof(tp0) == yd`), never along its own chain
+        # dart's translator.subtypes.getSubtypesOf(superclass) (pkg/kernel/lib/class_hierarchy.dart:713), less
+        # the class itself: the classes Julia's <: puts under it, read from the closed world's one subtype
+        # relation (ClassIdNumbering.supertypes, src/julia/classes.jl class_supertypes;
+        # formal(dev/formal/SubtypeRelation.tla) RulesAreJulias, RecordsAtRunTime). A Type{X} is under X's kind and the open Type{T} (julia/src/subtype.c:1550),
+        # a concrete tuple under each open tuple type it admits; a tuple record is under no open tuple type, its
+        # value's test the runtime's (subtype.c:1348 subtype_tuple)
         for sub_info in classes
             local subtype = sub_info.cls
             (subtype === nothing || subtype === superclass) && continue
-            if superclass <: Tuple && !isconcretetype(superclass)
-                # an open tuple type's values are the records of the arities it admits, a concrete
-                # tuple boxed into its record in an open slot (src/julia/classes.jl open_tuple_holds),
-                # as getConcreteClassIdRange holds them
-                open_tuple_holds(superclass, subtype, arities) || continue
-            elseif Base.isType(subtype) && !(subtype.parameters[1] isa TypeVar)
-                typeof(subtype.parameters[1]) === superclass || continue
-            else
-                local c = class_superclass(subtype)
-                while c !== nothing && c !== superclass
-                    c = class_superclass(c)
-                end
-                c === nothing && continue
-            end
+            local sups = get(numbering.supertypes, subtype, nothing)
+            sups === nothing && reject!(Internal("dart2wasm/lib/types.dart:1236 RuntimeTypeInformation._buildTypeRules: the class $subtype has no entry in the closed world's subtype relation"), "RuntimeTypeInformation._buildTypeRules")
+            superclass in sups || continue
             _add(types(self).interface_type_environment, subtype)
             # the superclass's type arguments as the subclass sees them: none, a Julia class's
             # parameters being bound

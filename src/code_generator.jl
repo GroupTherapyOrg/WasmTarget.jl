@@ -1517,7 +1517,7 @@ end
 # (a field read the optimizer forwarded as the stored Union, setfield!'s TypeError having proved it the
 # field's type on this path) is narrowed to it here as a PiNode narrows it, visitAsExpression's
 @parity "dart2wasm/lib/code_generator.dart:1372 AstCodeGenerator.visitReturnStatement" function visit_return_statement(self::AstCodeGenerator, node::NirReturn)::Nothing
-    local rettype = self.body.ci.rettype
+    local rettype = nir_return_type(self.body)
     local val = node.val
     rettype isa Type && rettype !== Union{} && !(dart_type_of(self, val) <: rettype) && (val = NirPi(val, rettype))
     translate_expression(self, val, return_type(self))

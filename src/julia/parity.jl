@@ -2551,6 +2551,171 @@ end
     return nothing
 end
 
+# ---- the two translators (L216) ----------------------------------------------------------------------
+
+"""
+    check_translators(mod, sdk) -> Int
+
+The translators' check (L216). dart decides a type's wasm representation in Translator.translateType and
+Translator.translateStorageType (dart2wasm/lib/translator.dart:1044, :1067); every other dart method that
+answers a wasm type from a dart type is dart's own, a Translator method or one taking a DartType or Class,
+or a code generator's, which answers the type of the value it pushed. A method of `mod` from a Julia type
+to a wasm type (one taking a Julia type as a value, `Type`, `DataType`, `Union`, `UnionAll` or `Type{X}`, and
+answering a wasm storage or heap type: the return type it declares, read from its lowered code, where
+Julia's lowering stores each return through `Core.typeassert(Base.convert(R, v), R)`, else the one Julia's
+inference gives its signature) is one of:
+- `translate_type` or `translate_storage_type`, anchored at Translator.translateType or
+  Translator.translateStorageType, the two that decide;
+- a port of dart's own method of that kind: its anchor's pinned declaration answers a wasm type (`w.…`) as a
+  method of dart's Translator or of a DartType, InterfaceType or Class parameter (read from `sdk`, the pinned
+  checkout, when there is one); a closure, a local function of that declaration of its own name, declared so;
+- a code generator: a method taking an AstCodeGenerator, Intrinsifier or InstructionsBuilder, or a closure
+  defined in one.
+A quarantined definition is never of the kind: Julia-only code maps no Julia type to a wasm type. A method
+taking a Julia type whose answer cannot be read refuses (D9). Both translators must exist. Throws a
+`ConstructionViolation` listing the rest. The wasm builder's own definitions see no Julia type and are not
+read.
+
+precedent(rust: the orphan rule, E0117, an impl of a foreign trait for a foreign type refused where it is
+written, so one crate owns each conversion). Julia's differs: no trait owns the mapping and a method may be
+written anywhere, so the load reads each method's signature and answer, and the anchor's pinned
+declaration licenses a port of dart's own.
+"""
+@quarantine pin"dart2wasm/lib/translator.dart:1044 Translator.translateType" "dart decides a type's wasm representation in Translator.translateType and translateStorageType alone (dart2wasm/lib/translator.dart:1044 Translator.translateType); Julia lets any method answer a wasm type from a Julia type, so the load reads every recorded method's signature and answer" Base.code_typed_by_type function check_translators(mod::Module, sdk::Union{String,Nothing})::Int
+    local out = String[]
+    local seen = Set{Symbol}()
+    # a parameter holding a Julia type as its value; a code generator's parameter; a wasm type answered
+    local type_of_types(@nospecialize(p)) = p isa Type && p !== Union{} && p <: Type
+    local emitter(@nospecialize(p)) = p isa Type && p !== Union{} &&
+        p <: Union{Dart2Wasm.AstCodeGenerator, Dart2Wasm.Intrinsifier, WasmBuilder.InstructionsBuilder}
+    local answers_wasm(@nospecialize(R)) = R isa Type && R !== Union{} &&
+        any(T -> T !== Union{} && T !== Nothing && (T <: WasmBuilder.IR.StorageType || T <: WasmBuilder.IR.HeapType), Base.uniontypes(R))
+    # the return type a method declares, from its lowered code: each return reads a local stored through
+    # Core.typeassert(_, R); nothing where it declares none or leaves R unevaluated (a static parameter)
+    local declared(m::Method) = begin
+        local ci = try; Base.uncompressed_ast(m); catch; nothing; end
+        ci === nothing && return nothing
+        local resolve(x) = x isa Core.SSAValue ? resolve(ci.code[x.id]) :
+            x isa GlobalRef ? (isdefined(x.mod, x.name) ? getglobal(x.mod, x.name) : nothing) :
+            x isa QuoteNode ? x.value :
+            Meta.isexpr(x, :call) ? (local f = resolve(x.args[1]); local a = Any[resolve(y) for y in x.args[2:end]];
+                any(y -> y === nothing, a) ? nothing : f === Base.getproperty ? getproperty(a...) :
+                f === Core.apply_type ? Core.apply_type(a...) : nothing) :
+            x isa Expr ? nothing : x
+        local found = Set{Any}()
+        for st in ci.code
+            st isa Core.ReturnNode && isdefined(st, :val) || continue
+            local v = st.val isa Core.SSAValue ? ci.code[st.val.id] : st.val
+            v isa Core.SlotNumber || return nothing
+            local stored = false
+            for a in ci.code
+                Meta.isexpr(a, :(=)) && a.args[1] == v || continue
+                local r = a.args[2] isa Core.SSAValue ? ci.code[a.args[2].id] : a.args[2]
+                Meta.isexpr(r, :call) && resolve(r.args[1]) === Core.typeassert || continue
+                local t = try; resolve(r.args[3]); catch; nothing; end
+                t isa Type || return nothing
+                push!(found, t); stored = true
+            end
+            stored || return nothing
+        end
+        length(found) == 1 ? only(found) : nothing
+    end
+    local answer(m::Method) = something(declared(m), try
+        local r = only(Base.code_typed_by_type(m.sig; optimize = false))[2]
+        r isa Type ? r : nothing
+    catch
+        nothing
+    end, Some(nothing))
+    # the dart declaration at an anchor: its return type and its parameters' types, read at the pin
+    local dart_signature(anchor::String) = begin
+        local a = parse_anchor(anchor)
+        (a === nothing || a.pin !== :dart) && return nothing
+        local path = joinpath(sdk, a.file)
+        isfile(path) || return nothing
+        local lines = get!(() -> readlines(path), _PIN_LINES, path)
+        1 <= a.line <= length(lines) || return nothing
+        local name = last(split(a.symbol, '.'))
+        local k = match(Regex("^\\s*(?:@\\w+\\s+)*(?:static\\s+|external\\s+)*(\\S.*?)\\s+(?:get\\s+)?\\Q$(name)\\E\\s*(?:<[^()]*>)?\\("), lines[a.line])
+        k === nothing && return nothing
+        (String(k[1]), collect(String, values(something(_dart_params(sdk, anchor), Dict{String,String}()))))
+    end
+    # a local function of the dart declaration at an anchor, by its Julia name: the declaration `w.X name(...)`
+    # in its body (to the brace closing it at the declaration's indentation), its return type and parameters' text
+    local dart_local(anchor::String, name::Symbol) = begin
+        local a = parse_anchor(anchor)
+        (a === nothing || a.pin !== :dart) && return nothing
+        local path = joinpath(sdk, a.file)
+        isfile(path) || return nothing
+        local lines = get!(() -> readlines(path), _PIN_LINES, path)
+        1 <= a.line <= length(lines) || return nothing
+        local close = " "^(length(lines[a.line]) - length(lstrip(lines[a.line]))) * "}"
+        for i in a.line+1:length(lines)
+            rstrip(lines[i]) == close && break
+            local k = match(r"^\s+(w\.[\w.?<>]+)\s+(\w+)\(([^)]*)\)", lines[i])
+            k !== nothing && snake(k[2]) == string(name) && return (String(k[1]), [String(k[3])])
+        end
+        nothing
+    end
+    _attribute!(mod)
+    for e in REGISTRY
+        (e isa ParityEntry || e isa QuarantineEntry) && _within(e.mod, mod) && !_within(e.mod, WasmBuilder) || continue
+        e isa ParityEntry && !e.ported && continue
+        # a method is the definition's own (its function's, or a keyword method's body `#f#N`) or a closure in it
+        local own(m) = (local c = Base.unwrap_unionall(m.sig).parameters[1];
+            isdefined(m.module, m.name) && typeof(getfield(m.module, m.name)) === c)
+        # its parameters past the callee, a keyword body's callee (its function or type) dropped
+        local params(m) = begin
+            local ps = Any[Base.unwrap_unionall(m.sig).parameters[2:end]...]
+            local kw = match(r"^#([^#]+)#\d+$", string(m.name))
+            if kw !== nothing && isdefined(m.module, Symbol(kw[1]))
+                local F = getfield(m.module, Symbol(kw[1]))
+                local k = findfirst(p -> p === typeof(F) || p === Type{F}, ps)
+                k === nothing || deleteat!(ps, k)
+            end
+            ps
+        end
+        local entry_emits = any(m -> own(m) && any(emitter, params(m)), e.methods)
+        for m in e.methods
+            # a keyword call's sorter answers its body's answer, the `#f#N` method read here
+            (m.name === :kwcall || Base.unwrap_unionall(m.sig).parameters[1] === typeof(Core.kwcall)) && continue
+            local ps = params(m)
+            any(type_of_types, ps) || continue
+            (own(m) ? any(emitter, ps) : entry_emits) && continue
+            local R = answer(m)
+            local at = "$(basename(string(m.file))):$(m.line) $(m.name)"
+            if R === nothing
+                push!(out, "$at takes a Julia type and its answer cannot be read (no declared return type, no inferred one)")
+                continue
+            end
+            answers_wasm(R) || continue
+            if e isa QuarantineEntry
+                push!(out, "$at answers $R from a Julia type in Julia-only code: a Julia type's wasm type is translate_type's or translate_storage_type's")
+                continue
+            end
+            local name = Symbol(match(r"^#?([^#]+)", string(m.name))[1])
+            local core = name === :translate_type ? "Translator.translateType" : name === :translate_storage_type ? "Translator.translateStorageType" : nothing
+            if core !== nothing && own(m)
+                endswith(e.anchor, " " * core) || push!(out, "$at is a translator not anchored at dart's $core ($(e.anchor))")
+                push!(seen, name)
+                continue
+            end
+            sdk === nothing && continue
+            # a closure ports a local function of its definition's dart declaration, the one of its name
+            local sig = own(m) ? dart_signature(e.anchor) : dart_local(e.anchor, m.name)
+            local licensed = sig !== nothing && startswith(sig[1], "w.") &&
+                (startswith(last(split(e.anchor, ' ')), "Translator.") || any(t -> occursin(r"\b(DartType|InterfaceType|Class)\b", t), sig[2]))
+            licensed || push!(out, "$at answers $R from a Julia type, and its anchor's dart declaration ($(e.anchor)$(own(m) ? "" : ", its local function $(m.name)"), $(sig === nothing ? "none read" : "answering " * sig[1])) is no dart method answering a wasm type from a dart type")
+        end
+    end
+    for name in (:translate_type, :translate_storage_type)
+        name in seen || push!(out, "no $name: a Julia type's wasm type is translate_type's and translate_storage_type's")
+    end
+    empty!(_PIN_LINES)
+    isempty(out) || throw(ConstructionViolation("check_translators", join(out, "; ")))
+    return 0
+end
+@quarantine pin"pkg/analyzer/lib/src/dart/analysis/library_analyzer.dart:400 LibraryAnalyzer._computeLints" "the translators' assertion, run when the package loads, as dart's analyzer runs each registered lint rule and collects its diagnostics (pkg/analyzer/lib/src/dart/analysis/library_analyzer.dart:400 LibraryAnalyzer._computeLints); Julia differs: one method of construction_check per check, dispatched on its Val tag when the package loads, runs it over WasmTarget's records and the pinned checkout, and the load stops at the first check that fails, its ConstructionViolation listing that check's faults, where dart loops over the enabled rules on each file's AST and its reporter collects every rule's diagnostics and goes on" Base.Val construction_check(::Val{:check_translators})::Int = check_translators(@__MODULE__, _pin_sdk())
+
 # why the dart class at `anchor` does not declare `field` (a Julia field name) nullable, or nothing
 # when it does: a member at column 2 of the class's body, or of a class it extends or mixes in (a
 # struct holds its dart superclasses' fields), declaring the field whose snake name it is, its type

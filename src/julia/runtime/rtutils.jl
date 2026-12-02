@@ -956,6 +956,20 @@ nir_foreign_import and rejects, located.
 end
 
 """
+    nir_runtime_port_key(node) -> Union{Symbol,Tuple{Symbol,String},Nothing}
+
+The key of the one table of runtime ports (src/julia/subset.jl runtime_port_rows) a foreign call names: the libjulia
+function it calls (nir_libjulia_func), or the `(name, library)` of a library Julia's process links as Base writes it
+(julia/src/ccall.cpp:571 interpret_symbol_arg); nothing for a name of neither.
+"""
+@quarantine pin"julia/src/ccall.cpp:1419 emit_ccall" "Julia's ccall lowering reads a name with no library as libjulia's own function and a `(name, library)` as that library's (julia/src/ccall.cpp:571 interpret_symbol_arg), and keys its special functions by the name (julia/src/ccall.cpp:1419 emit_ccall)" Core.Symbol function nir_runtime_port_key(node::NirForeignCall)::Union{Symbol,Tuple{Symbol,String},Nothing}
+    local libjulia = nir_libjulia_func(node)
+    libjulia === nothing || return libjulia
+    local name = node.args[1]
+    return name isa NirConst && name.c.val isa Tuple{Symbol,String} ? name.c.val : nothing
+end
+
+"""
     nir_foreign_param_type(T) -> Type
 
 The type a foreign call's argument declared `Any` crosses as, given its operand's inferred type `T`,

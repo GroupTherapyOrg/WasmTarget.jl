@@ -46,6 +46,8 @@ program's world; a Kernel StaticGet names its Field, whose declaration the compi
     const deprecated::Bool
     const value::Any
     const type::Any
+    # the partition the facts were read in (src/julia.h:775 jl_binding_partition_t), the range of worlds they hold at
+    const partition::Core.BindingPartition
 end
 
 """
@@ -584,6 +586,16 @@ mirror_samples!(_nir_stmt_sample, :NirStmt,
     return Type[ci.rettype]
 end
 
+"""
+    nir_return_type(body) -> Type
+
+The return type Julia inferred for a function of the closed world, its CodeInstance's rettype: the one reader of
+it, as Julia's compiler reads a cached result's return type in one place (cached_return_type). The translator's
+typeOfReturnValue, the return statement's narrowing, a closure's function type and the closed world's classes each
+read it here.
+"""
+@quarantine pin"julia/Compiler/src/typeinfer.jl:1016 cached_return_type" "Julia's compiler reads an inferred function's return type from its CodeInstance in one place (julia/Compiler/src/typeinfer.jl:1016 cached_return_type); a closed world's function is that CodeInstance" Core.CodeInstance nir_return_type(body::NirBody)::Type = (body.ci::Core.CodeInstance).rettype
+
 # The token only this file holds: NirWorld's sole constructor takes it, so no code outside this file
 # makes a NirWorld (construction_check(::Val{:ClosedWorld}), src/julia/subset.jl).
 @quarantine pin"pkg/analyzer/lib/src/dart/element/element.dart:2307 ElementImpl.isAccessibleIn" "a constructor reached only where it is accessible, as dart's analyzer admits a private constructor only in its own library; Julia differs: Julia has no private constructors, so an unexported token held by this file alone is NirWorld's sole constructor's argument" Core.DataType struct _NirToken
@@ -870,13 +882,15 @@ treats as a constant (`Core.Compiler.isconstType`). The one source every receive
     !(Base.issingletontype(T) || Core.Compiler.isconstType(T))
 
 # a binding's facts at `world`, Julia's answers there by its builtins, jl_is_const and jl_is_binding_deprecated alone
-# (isdefinedglobal, getglobal, get_binding_type), run in that world: the one reader of a binding's facts (NirBinding)
+# (isdefinedglobal, getglobal, get_binding_type), run in that world, and the partition they hold in
+# (lookup_binding_partition): the one reader of a binding's facts (NirBinding)
 @quarantine pin"precedent(julia: base/essentials.jl:1257 _resolve_in_world)" "a binding read at the program's world, as Base.@world reads one, by Julia's builtins and jl_is_const (base/runtime_internals.jl:421 isconst)" Base.invoke_in_world function _binding_at(world::UInt, ref::GlobalRef)::NirBinding
     local defined = Base.invoke_in_world(world, isdefinedglobal, ref.mod, ref.name)::Bool
     return NirBinding(ref, world, defined, Base.invoke_in_world(world, _binding_is_const, ref.mod, ref.name)::Bool,
                       Base.invoke_in_world(world, _binding_is_deprecated, ref.mod, ref.name)::Bool,
                       defined ? Base.invoke_in_world(world, getglobal, ref.mod, ref.name) : nothing,
-                      Base.invoke_in_world(world, Core.get_binding_type, ref.mod, ref.name))
+                      Base.invoke_in_world(world, Core.get_binding_type, ref.mod, ref.name),
+                      Base.lookup_binding_partition(world, ref))
 end
 @quarantine pin"precedent(julia: base/runtime_internals.jl:421 isconst)" "Base.isconst(::Module, ::Symbol) is this ccall (base/runtime_internals.jl:421), called here so no generic dispatch runs in the program's world" Base.Cint _binding_is_const(m::Module, s::Symbol)::Bool =
     ccall(:jl_is_const, Cint, (Any, Any), m, s) != 0
@@ -1076,8 +1090,8 @@ end
     # a binding's value at `world`, the world the initializers are inferred at (_binding_at), or nothing; its partition
     # there kept, which the analysis then rests on
     local value_at(r::GlobalRef) = begin
-        haskey(read, r) || (read[r] = Base.lookup_binding_partition(world, r))
         local b = _binding_at(world, r)
+        haskey(read, r) || (read[r] = b.partition)
         b.defined ? b.value : nothing
     end
     local collect_refs!(x, init::Function) = begin

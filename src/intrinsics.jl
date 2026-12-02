@@ -628,30 +628,15 @@ end
 # emit_abi_call), the closed world's (NirWorld's world), an i64 constant; emit_ccall's asserts (a UInt
 # result, C's convention, no argument) reject, located. Any other foreign call is no intrinsic, nothing
 @parity "dart2wasm/lib/intrinsics.dart:1194 Intrinsifier.generateStaticIntrinsic" function generate_static_intrinsic(self::Intrinsifier, node::NirForeignCall)::Union{WasmBuilder.IR.ValueType,Nothing}
-    local libjulia = nir_libjulia_func(node)
-    libjulia === :jl_genericmemory_owner && return generate_static_intrinsic(self, Val(:genericmemory_owner), node)
-    libjulia === :jl_no_exc_handler && return generate_static_intrinsic(self, Val(:no_exc_handler), node)
-    libjulia === :jl_types_equal && return generate_static_intrinsic(self, Val(:types_equal), node)
-    libjulia === :jl_type_unionall && return generate_static_intrinsic(self, Val(:type_unionall), node)
-    libjulia === :jl_type_hash && return generate_static_intrinsic(self, Val(:type_hash), node)
-    libjulia === :jl_is_const && return generate_static_intrinsic(self, Val(:module_binding_query), node, first(libjulia_ports(:jl_is_const)))
-    libjulia === :jl_is_binding_deprecated && return generate_static_intrinsic(self, Val(:module_binding_query), node, first(libjulia_ports(:jl_is_binding_deprecated)))
-    libjulia === :jl_symbol_n && return generate_static_intrinsic(self, Val(:symbol_n), node)
-    libjulia in (:jl_get_module_binding, :jl_module_globalref, :jl_get_binding_partition, :jl_bpart_get_kind, :jl_bpart_get_restriction_value) &&
-        return generate_static_intrinsic(self, Val(:binding_port), node, libjulia)
-    libjulia === :jl_alloc_genericmemory && return generate_static_intrinsic(self, Val(:alloc_genericmemory), node)
-    libjulia === :jl_string_ptr && return generate_static_intrinsic(self, Val(:string_ptr), node)
-    libjulia === :jl_value_ptr && return generate_static_intrinsic(self, Val(:value_ptr), node)
-    libjulia === :jl_ptr_to_genericmemory && return generate_static_intrinsic(self, Val(:ptr_to_genericmemory), node, false)
-    libjulia === :jl_ptr_to_array_1d && return generate_static_intrinsic(self, Val(:ptr_to_genericmemory), node, true)
-    (libjulia === :jl_get_ptls_states || libjulia === :jl_gc_add_ptr_finalizer) &&
-        return generate_static_intrinsic(self, Val(:library_port), node, libjulia)
-    # a `(name, library)` of a library Julia's process links whose function is ported (src/julia/subset.jl
-    # libjulia_ports' Tuple table: libgmp's mpz functions)
-    local name = node.args[1]
-    name isa NirConst && name.c.val isa Tuple{Symbol,String} && !isempty(libjulia_ports(name.c.val)) &&
-        return generate_static_intrinsic(self, Val(:library_port), node, name.c.val)
-    libjulia === :jl_get_tls_world_age || return nothing
+    # the one table of runtime ports (src/julia/subset.jl runtime_port_rows) names the arm, keyed by the foreign call's name
+    local key = nir_runtime_port_key(node)
+    local entry = key === nothing ? nothing : libjulia_func(key)
+    (entry === nothing || entry[1] === nothing) && return nothing
+    return generate_static_intrinsic(self, Val(entry[1]), node)
+end
+
+# jl_get_tls_world_age (ccall.cpp:1717): the task's world age, in a compiled image the world its code was inferred in
+@parity "dart2wasm/lib/intrinsics.dart:1194 Intrinsifier.generateStaticIntrinsic" function generate_static_intrinsic(self::Intrinsifier, ::Val{:tls_world_age}, node::NirForeignCall)::WasmBuilder.IR.ValueType
     local at = "$(julia_text(self.code_gen.enclosing_member))"
     local rt, cc = node.args[2], node.args[5]
     rt isa NirConst && rt.c.val === UInt ||
@@ -673,8 +658,9 @@ end
 # (reached_runtime_ports), its operands the declaration's, as dart calls a static target. An mpz_t, Base's
 # Ref{BigInt}, arrives as the Ptr{BigInt} Base converts it to (jl_value_ptr's), the port's parameter. A declaration
 # other than Base's, a convention other than C's, or an operand outside the port's parameter type rejects, located
-@parity "dart2wasm/lib/intrinsics.dart:1194 Intrinsifier.generateStaticIntrinsic" function generate_static_intrinsic(self::Intrinsifier, ::Val{:library_port}, node::NirForeignCall, key::Union{Symbol,Tuple{Symbol,String}})::WasmBuilder.IR.ValueType
+@parity "dart2wasm/lib/intrinsics.dart:1194 Intrinsifier.generateStaticIntrinsic" function generate_static_intrinsic(self::Intrinsifier, ::Val{:library_port}, node::NirForeignCall)::WasmBuilder.IR.ValueType
     local t = translator(self)
+    local key = something(nir_runtime_port_key(node))
     local at = "$(julia_text(self.code_gen.enclosing_member))"
     local f = key isa Symbol ? key : key[1]
     local port = first(libjulia_ports(key))
@@ -796,8 +782,9 @@ end
 # port (src/julia/runtime/bindings.jl, in the closed world where a statement reaches it, src/julia/subset.jl
 # reached_runtime_ports), its operands the declaration's two, as dart calls a static target. A declaration other than
 # Base's (a Cint of two Any arguments, base/runtime_internals.jl:181, :421; C's convention) rejects, located
-@parity "dart2wasm/lib/intrinsics.dart:1194 Intrinsifier.generateStaticIntrinsic" function generate_static_intrinsic(self::Intrinsifier, ::Val{:module_binding_query}, node::NirForeignCall, port::Function)::WasmBuilder.IR.ValueType
+@parity "dart2wasm/lib/intrinsics.dart:1194 Intrinsifier.generateStaticIntrinsic" function generate_static_intrinsic(self::Intrinsifier, ::Val{:module_binding_query}, node::NirForeignCall)::WasmBuilder.IR.ValueType
     local t = translator(self)
+    local port = first(libjulia_ports(something(nir_libjulia_func(node))))
     local at = "$(julia_text(self.code_gen.enclosing_member))"
     local rt, argtypes, cc = node.args[2], node.args[3], node.args[5]
     rt isa NirConst && rt.c.val === Cint && argtypes isa NirConst && argtypes.c.val == Core.svec(Any, Any) ||
@@ -876,8 +863,9 @@ end
 # Julia's codegen emits as calls of its runtime's function (julia/src/ccall.cpp:1419 emit_ccall): here the call of the
 # port, in the closed world where a statement reaches it (src/julia/subset.jl reached_runtime_ports). A declaration other
 # than Base's (julia/base/show.jl:1054, julia/base/runtime_internals.jl's) or a convention other than C's rejects, located
-@parity "dart2wasm/lib/intrinsics.dart:1194 Intrinsifier.generateStaticIntrinsic" function generate_static_intrinsic(self::Intrinsifier, ::Val{:binding_port}, node::NirForeignCall, name::Symbol)::WasmBuilder.IR.ValueType
+@parity "dart2wasm/lib/intrinsics.dart:1194 Intrinsifier.generateStaticIntrinsic" function generate_static_intrinsic(self::Intrinsifier, ::Val{:binding_port}, node::NirForeignCall)::WasmBuilder.IR.ValueType
     local t = translator(self)
+    local name = something(nir_libjulia_func(node))
     local at = "$(julia_text(self.code_gen.enclosing_member))"
     # the port, the table's (src/julia/subset.jl libjulia_ports); the declaration Base writes for each
     local port = first(libjulia_ports(name))
@@ -1089,7 +1077,8 @@ end
 # union's elements (the C's ArgumentError, "unspecified layout for union element type"). The C's signature
 # (Any, Ptr{Cvoid}, Csize_t, Cint) by C's convention, a type compile time knows and a result declared the type,
 # a Ref of it or Any are asserted, located
-@parity "dart2wasm/lib/intrinsics.dart:1194 Intrinsifier.generateStaticIntrinsic" function generate_static_intrinsic(self::Intrinsifier, ::Val{:ptr_to_genericmemory}, node::NirForeignCall, array::Bool)::WasmBuilder.IR.ValueType
+@parity "dart2wasm/lib/intrinsics.dart:1194 Intrinsifier.generateStaticIntrinsic" function generate_static_intrinsic(self::Intrinsifier, tag::Union{Val{:ptr_to_genericmemory},Val{:ptr_to_array_1d}}, node::NirForeignCall)::WasmBuilder.IR.ValueType
+    local array = tag isa Val{:ptr_to_array_1d}
     local t = translator(self)
     local code_gen = self.code_gen
     local b = code_gen.b[]

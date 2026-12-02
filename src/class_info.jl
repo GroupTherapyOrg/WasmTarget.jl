@@ -78,6 +78,11 @@ precedent(dart: `class Translator with KernelNodes`, the mixin a field may be ty
 trait object breaking a cycle of struct types). Julia's differs: two structs cannot name each
 other, so the collaborator names the abstract type only Translator subtypes.
 
+Reshaped: `supertypes` — the closed world's one subtype relation, each class's Julia `<:` over the other classes
+(src/julia/classes.jl class_supertypes), computed once with `class_ids`; dart's counterpart is Kernel's
+ClassHierarchy (translator.subtypes, pkg/kernel/lib/class_hierarchy.dart:713 getSubtypesOf), its implementors and
+the runtime type rules (types.dart:1236 _buildTypeRules) read it (dev/formal/SubtypeRelation.tla).
+
 Reshaped: `covered_arities` — the arities whose record class is among the closed world's classes
 (src/julia/classes.jl record_arities), set once with `class_ids`; dart's counterpart is the keys of
 `translator.recordClasses` (dart2wasm/lib/translator.dart:228), the record shapes fixed when the
@@ -99,12 +104,13 @@ an is check pick one class for one tuple.
     _concrete_class_id_ranges::IdDict{Type,Vector{Range}}
     first_non_masqueraded_interface_class_cid::Late{Int}
     covered_arities::Set{Int}
+    supertypes::IdDict{DataType,Base.IdSet{DataType}}
     # dart's constructor `ClassIdNumbering._` with its field initializers, the struct's one
     # constructor tagged by the dart name; the late field's initializer reads the numbering itself
     function ClassIdNumbering(::Val{:_}, translator::KernelNodes, _subclasses::IdDict{DataType,Vector{DataType}},
             _implementors::IdDict{DataType,Vector{DataType}}, _concrete_subclass_id_range::IdDict{DataType,Vector{Range}},
             _masqueraded::Base.IdSet{DataType}, dfs_order::Vector{DataType}, class_ids::IdDict{DataType,Int},
-            max_concrete_class_id::Int, max_class_id::Int)
+            max_concrete_class_id::Int, max_class_id::Int, supertypes::IdDict{DataType,Base.IdSet{DataType}})
         local self
         local cid = Late{Int}(late"dart2wasm/lib/class_info.dart:853 ClassIdNumbering.firstNonMasqueradedInterfaceClassCid", function ()
             local last_masqueraded_class_id = 0
@@ -116,7 +122,7 @@ an is check pick one class for one tuple.
         end)
         self = new(translator, _subclasses, _implementors, _concrete_subclass_id_range, _masqueraded, dfs_order,
                          class_ids, max_concrete_class_id, max_class_id, IdDict{DataType,Base.IdSet{DataType}}(),
-                         IdDict{Type,Vector{Range}}(), cid, record_arities(keys(class_ids)))
+                         IdDict{Type,Vector{Range}}(), cid, record_arities(keys(class_ids)), supertypes)
         return self
     end
 end
@@ -431,7 +437,8 @@ counterpart: Julia's classes are instances, their parameters bound, and implemen
     else
         # Recursively initialize all supertypes before initializing this class.
         _create_struct_for_class(self, class_ids, superclass)
-        for interface in class_implemented_types(cls, translator.class_id_numbering[].dfs_order)
+        local numbering = translator.class_id_numbering[]
+        for interface in class_implemented_types(numbering.supertypes[cls], cls, numbering.dfs_order)
             _create_struct_for_class(self, class_ids, interface)
         end
 
@@ -593,9 +600,9 @@ end
 @parity "dart2wasm/lib/class_info.dart:792 ClassIdNumbering._" ClassIdNumbering__(translator::KernelNodes, _subclasses::IdDict{DataType,Vector{DataType}},
         _implementors::IdDict{DataType,Vector{DataType}}, _concrete_subclass_id_range::IdDict{DataType,Vector{Range}},
         _masqueraded::Base.IdSet{DataType}, dfs_order::Vector{DataType}, class_ids::IdDict{DataType,Int},
-        max_concrete_class_id::Int, max_class_id::Int)::ClassIdNumbering =
+        max_concrete_class_id::Int, max_class_id::Int, supertypes::IdDict{DataType,Base.IdSet{DataType}})::ClassIdNumbering =
     ClassIdNumbering(Val(:_), translator, _subclasses, _implementors, _concrete_subclass_id_range, _masqueraded, dfs_order,
-                     class_ids, max_concrete_class_id, max_class_id)
+                     class_ids, max_concrete_class_id, max_class_id, supertypes)
 
 # formal(dev/formal/ClassIdNumbering.tla) RangeIsa: a class's implementors, transitively, whose ids its ranges hold
 @parity "dart2wasm/lib/class_info.dart:805 ClassIdNumbering._getTransitiveImplementors" function _get_transitive_implementors(self::ClassIdNumbering, klass::DataType)::Base.IdSet{DataType}
@@ -675,8 +682,8 @@ the order its walk first meets them, where dart walks its component's libraries'
 
 Julia's differs: a class's superclass is Julia's `supertype` and `Any` the root; a class's
 implemented types are its supertypes off that chain, Julia's covariant Tuples
-(`class_implemented_types`); no class is an anonymous mixin; and the root's children keep program
-order (dart's sort, below, is dropped).
+(`class_implemented_types`, read from the one subtype relation, Julia's `<:`, `class_supertypes`); no class is an
+anonymous mixin; and the root's children keep program order (dart's sort, below, is dropped).
 
 formal(dev/formal/ClassIdNumbering.tla) ConcreteDense, AbstractAfter, RangeIsa: the concrete ids dense, the abstract after, a class's ranges exactly its concrete subtypes
 """
@@ -687,6 +694,8 @@ formal(dev/formal/ClassIdNumbering.tla) ConcreteDense, AbstractAfter, RangeIsa: 
     local subclasses = IdDict{DataType,Vector{DataType}}()
     local implementors = IdDict{DataType,Vector{DataType}}()
     local class_ids = IdDict{DataType,Int}()
+    # the closed world's one subtype relation, Julia's <: (class_supertypes), computed once here
+    local supertypes = IdDict{DataType,Base.IdSet{DataType}}()
 
     local concrete_class_count = 0
     local abstract_class_count = 0
@@ -708,7 +717,8 @@ formal(dev/formal/ClassIdNumbering.tla) ConcreteDense, AbstractAfter, RangeIsa: 
         else
             push!(get!(() -> DataType[], subclasses, super_class), cls)
         end
-        for interface in class_implemented_types(cls, world)
+        local sups = get!(() -> class_supertypes(cls, world), supertypes, cls)
+        for interface in class_implemented_types(sups, cls, world)
             push!(get!(() -> DataType[], implementors, interface), cls)
         end
     end
@@ -771,7 +781,7 @@ formal(dev/formal/ClassIdNumbering.tla) ConcreteDense, AbstractAfter, RangeIsa: 
         reject!(Internal("$at: the walk met $(length(dfs_order)) classes of the closed world's $(concrete_class_count + abstract_class_count + already_assigned_count)"), at)
 
     return ClassIdNumbering__(translator, subclasses, implementors, concrete_subclass_ranges, masqueraded, dfs_order,
-                              class_ids, next_concrete_class_id - 1, next_abstract_class_id - 1)
+                              class_ids, next_concrete_class_id - 1, next_abstract_class_id - 1, supertypes)
 end
 
 @parity "dart2wasm/lib/class_info.dart:1054 ClassIdNumbering.getConcreteSubclassRanges" get_concrete_subclass_ranges(self::ClassIdNumbering, klass::DataType)::Vector{Range} =
