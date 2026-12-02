@@ -203,7 +203,7 @@ end
 # this line declares it and adds no method
 @parity "wasm_builder/lib/src/builder/instructions.dart:24 ValidationError" function ValidationError end
 
-@parity "wasm_builder/lib/src/builder/instructions.dart:27 ValidationError.toString" Base.show(io::IO, self::ValidationError) = print(io, self.trace, "\n", self.error)
+@parity "wasm_builder/lib/src/builder/instructions.dart:27 ValidationError.toString" Base.show(io::IO, self::ValidationError)::Nothing = print(io, self.trace, "\n", self.error)
 
 # dart's constructor of the abstract class, whose fields each subclass's struct holds and whose
 # subclasses' constructors do its work; this line declares the name and adds no method
@@ -214,7 +214,7 @@ end
 
 @parity "wasm_builder/lib/src/builder/instructions.dart:45 Label.hasOrdinal" has_ordinal(l::Label)::Bool = l.ordinal[] !== nothing
 
-@parity "wasm_builder/lib/src/builder/instructions.dart:48 Label.toString" Base.show(io::IO, l::Label) = print(io, "L", something(l.ordinal[], "null"))
+@parity "wasm_builder/lib/src/builder/instructions.dart:48 Label.toString" Base.show(io::IO, l::Label)::Nothing = print(io, "L", something(l.ordinal[], "null"))
 
 # dart's constructor is the struct's one inner constructor, which its definition makes;
 # this line declares it and adds no method
@@ -613,7 +613,7 @@ end
 Push `name` to the inlining stack, emit the stack as a comment, and run `fun`. dart does this only
 with asserts enabled; the port's checks always are.
 """
-@parity "wasm_builder/lib/src/builder/instructions.dart:656 InstructionsBuilder.withInlinedFrame" function with_inlined_frame(fun::F, b::InstructionsBuilder, name::String) where {F<:Base.Callable}
+@parity "wasm_builder/lib/src/builder/instructions.dart:656 InstructionsBuilder.withInlinedFrame" function with_inlined_frame(fun::F, b::InstructionsBuilder, name::String)::Any where {F<:Base.Callable}
     push!(b._inlined_frames, name)
     try
         inlining_stack = join(("[$p]" for p in b._inlined_frames), " ")

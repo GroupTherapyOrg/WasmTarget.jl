@@ -45,7 +45,7 @@ end
 # constructors do it, and this line declares the name and adds no method
 @parity "wasm_builder/lib/src/ir/global.dart:20 Global" function Global end
 
-@parity "wasm_builder/lib/src/ir/global.dart:28 Global.toString" Base.show(io::IO, g::Global) = g.global_name === nothing ? print(io, g.finalizable_index) : print(io, g.global_name)
+@parity "wasm_builder/lib/src/ir/global.dart:28 Global.toString" Base.show(io::IO, g::Global)::Nothing = g.global_name === nothing ? print(io, g.finalizable_index) : print(io, g.global_name)
 
 @parity "wasm_builder/lib/src/ir/global.dart:31 Global.buildExport" WasmBuilder.build_export(g::Global, name::String)::Export = GlobalExport(name, g)
 

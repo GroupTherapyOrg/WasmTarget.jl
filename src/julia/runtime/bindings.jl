@@ -52,7 +52,7 @@ The module binding table's one function, `(Module, Symbol) -> i32`: defined at i
 action once every body is compiled (_make_module_binding_table), as dart2wasm outputs its whole-program tables after code
 generation and its linking actions (translator.dart:544-553).
 """
-@quarantine pin"dart2wasm/lib/translator.dart:524 Translator.translate" "dart2wasm outputs its whole-program tables after code generation (dispatchTable.output(), translator.dart:550); the module binding table's body is made in a linking action once every body is compiled, its pairs the final constants" Base.push! function module_binding_table(t, at::String)
+@quarantine pin"dart2wasm/lib/translator.dart:524 Translator.translate" "dart2wasm outputs its whole-program tables after code generation (dispatchTable.output(), translator.dart:550); the module binding table's body is made in a linking action once every body is compiled, its pairs the final constants" Base.push! function module_binding_table(t, at::String)::WasmBuilder.FunctionBuilder
     local statics = t.constants[]._constant_accessor[].statics
     local made = statics.binding_table[]
     made === nothing || return made
@@ -155,7 +155,7 @@ The table's second function, `(Module, Symbol) -> (ref Core.Binding)`, the pair'
 it with its GlobalRef, allocate-then-set) for each entry (BINDING_ENTRY): defined at its first call, before the table's
 body, which makes both (_make_module_binding_table).
 """
-@quarantine pin"dart2wasm/lib/translator.dart:524 Translator.translate" "dart2wasm outputs its whole-program tables after code generation (translator.dart:550); the table's Binding entries are made with its answers once every body is compiled" Core.Binding function module_binding_object_table(t, at::String)
+@quarantine pin"dart2wasm/lib/translator.dart:524 Translator.translate" "dart2wasm outputs its whole-program tables after code generation (translator.dart:550); the table's Binding entries are made with its answers once every body is compiled" Core.Binding function module_binding_object_table(t, at::String)::WasmBuilder.FunctionBuilder
     local statics = t.constants[]._constant_accessor[].statics
     local made = statics.binding_object_table[]
     made === nothing || return made

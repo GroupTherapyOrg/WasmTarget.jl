@@ -8,4 +8,4 @@ as dart lets the context convert it. The runtime's type code narrows by it after
 class, as dart's type.dart does, holding no type test of its own (`isa`), which verifyTypeChecks would
 check again. Natively the value itself, asserted.
 """
-@parity "sdk/lib/_internal/wasm/common/internal_patch.dart:49 unsafeCast" @noinline unsafe_cast(::Type{T}, @nospecialize(v::Any)) where {T} = v::T
+@parity "sdk/lib/_internal/wasm/common/internal_patch.dart:49 unsafeCast" @noinline (unsafe_cast(::Type{T}, @nospecialize(v::Any))::T) where {T} = v::T

@@ -154,7 +154,7 @@ end
 # ccallable's svec by Julia's check of its declared return against inference (CCallableMissing), as
 # 1.12 and 1.13 write it. Julia's reads the world counter again (verifytrim.jl:301); this one judges
 # `this_world`, check_subset's, the world the closed world was inferred at (ClosedWorld.world).
-@quarantine pin"precedent(julia: Compiler/src/verifytrim.jl:300 get_verify_typeinf_trim)" "Julia's trim verifier resolves a callee among native CodeInstances alone; the closed world's are WasmTarget's" Core.Compiler.TrimVerifier.verify_codeinstance! function _verify_trim(codeinfos::Vector{Any}, this_world::UInt, at::String)
+@quarantine pin"precedent(julia: Compiler/src/verifytrim.jl:300 get_verify_typeinf_trim)" "Julia's trim verifier resolves a callee among native CodeInstances alone; the closed world's are WasmTarget's" Core.Compiler.TrimVerifier.verify_codeinstance! function _verify_trim(codeinfos::Vector{Any}, this_world::UInt, at::String)::Tuple{Core.Compiler.TrimVerifier.ErrorList,Core.Compiler.TrimVerifier.ParentMap}
     local interp = Core.Compiler.NativeInterpreter(this_world)
     local inspected = Base.IdSet{Core.CodeInstance}()
     local caches = IdDict{Core.MethodInstance,Core.CodeInstance}()
@@ -581,7 +581,7 @@ end
 
 # The closed world Julia infers for `queue` and its verifier's verdict: the inferred items, the
 # warnings and the parents; an error rejects as OutsideSubset, located at `at`
-@quarantine pin"precedent(julia: Compiler/src/verifytrim.jl:361 verify_typeinf_trim)" "the verifier judges what Julia's trim inference returned, errors fatal and warnings notes, as juliac" Base.push! function _infer_verified(queue::Vector{Any}, world::UInt, at::String)
+@quarantine pin"precedent(julia: Compiler/src/verifytrim.jl:361 verify_typeinf_trim)" "the verifier judges what Julia's trim inference returned, errors fatal and warnings notes, as juliac" Base.push! function _infer_verified(queue::Vector{Any}, world::UInt, at::String)::Tuple{Vector{Any},Vector{TrimError},Core.Compiler.TrimVerifier.ParentMap}
     local codeinfos = _trim_infer(queue, world)
     local errors, parents = _verify_trim(codeinfos, world, at)
     local fatal = TrimError[]; local notes = TrimError[]

@@ -35,7 +35,7 @@
 # their buffers' data arrays). Julia's differs: Julia compares integer addresses; a pointer of no object is
 # an integer here too, compared as Base compares it.
 
-@quarantine pin"julia/base/boot.jl:968 UInt" "Base compares two pointers' integer addresses, UInt of each (julia/base/pointer.jl:310); a managed pointer into a data array has none, so two of one base compare their offsets, as dart's view reads at its offsetInBytes within one buffer, two of distinct data arrays are unequal, as dart's two buffers are equal only when their data arrays are identical and Julia gives each memory its own storage, the one well-defined answer (a pointer past one array's end equals another object's address natively only by the allocator's layout, which Julia's semantics, julia/base/pointer.jl:310 and :314's integer == and +, do not define, so the differential oracle cannot decide it either), and one into a data array is unequal to C_NULL, as no object's address is 0; any other pair reads the integer addresses, a located gap at run time where one has a base" Base.:(==) @consistent_overlay METHOD_TABLE function Base.:(==)(x::Ptr, y::Ptr)
+@quarantine pin"julia/base/boot.jl:968 UInt" "Base compares two pointers' integer addresses, UInt of each (julia/base/pointer.jl:310); a managed pointer into a data array has none, so two of one base compare their offsets, as dart's view reads at its offsetInBytes within one buffer, two of distinct data arrays are unequal, as dart's two buffers are equal only when their data arrays are identical and Julia gives each memory its own storage, the one well-defined answer (a pointer past one array's end equals another object's address natively only by the allocator's layout, which Julia's semantics, julia/base/pointer.jl:310 and :314's integer == and +, do not define, so the differential oracle cannot decide it either), and one into a data array is unequal to C_NULL, as no object's address is 0; any other pair reads the integer addresses, a located gap at run time where one has a base" Base.:(==) @consistent_overlay METHOD_TABLE function Base.:(==)(x::Ptr, y::Ptr)::Bool
     wasm_pointer_same_base(x, y) && return wasm_pointer_offset(x) == wasm_pointer_offset(y)
     # distinct bases: two owners of data, or one and an integer address
     wasm_pointer_based(x) && wasm_pointer_based(y) && return false
@@ -43,14 +43,14 @@
     return UInt(x) == UInt(y)
 end
 
-@quarantine pin"julia/base/boot.jl:968 UInt" "Base orders two pointers by their integer addresses, UInt of each (julia/base/pointer.jl:311); a managed pointer into a data array has none, so two of one base order by their offsets, as dart's view's offsetInBytes within one buffer, C_NULL's 0 is below every object's address, none of which is 0, and no unsigned address is below 0; two of distinct objects have no order WasmTarget holds and read the integer addresses, a located gap at run time" Base.:(<) @consistent_overlay METHOD_TABLE function Base.:(<)(x::Ptr, y::Ptr)
+@quarantine pin"julia/base/boot.jl:968 UInt" "Base orders two pointers by their integer addresses, UInt of each (julia/base/pointer.jl:311); a managed pointer into a data array has none, so two of one base order by their offsets, as dart's view's offsetInBytes within one buffer, C_NULL's 0 is below every object's address, none of which is 0, and no unsigned address is below 0; two of distinct objects have no order WasmTarget holds and read the integer addresses, a located gap at run time" Base.:(<) @consistent_overlay METHOD_TABLE function Base.:(<)(x::Ptr, y::Ptr)::Bool
     wasm_pointer_same_base(x, y) && return wasm_pointer_offset(x) < wasm_pointer_offset(y)
     !wasm_pointer_based(x) && wasm_pointer_offset(x) == 0 && return true
     !wasm_pointer_based(y) && wasm_pointer_offset(y) == 0 && return false
     return UInt(x) < UInt(y)
 end
 
-@quarantine pin"julia/base/boot.jl:968 UInt" "Base's distance of two pointers is the difference of their integer addresses, UInt of each (julia/base/pointer.jl:312); two managed pointers of one base differ by their offsets, as dart's view's offsetInBytes within one buffer; two of distinct objects have no distance WasmTarget holds and read the integer addresses, a located gap at run time" Base.:(-) @consistent_overlay METHOD_TABLE function Base.:(-)(x::Ptr, y::Ptr)
+@quarantine pin"julia/base/boot.jl:968 UInt" "Base's distance of two pointers is the difference of their integer addresses, UInt of each (julia/base/pointer.jl:312); two managed pointers of one base differ by their offsets, as dart's view's offsetInBytes within one buffer; two of distinct objects have no distance WasmTarget holds and read the integer addresses, a located gap at run time" Base.:(-) @consistent_overlay METHOD_TABLE function Base.:(-)(x::Ptr, y::Ptr)::UInt
     wasm_pointer_same_base(x, y) && return wasm_pointer_offset(x) - wasm_pointer_offset(y)
     return UInt(x) - UInt(y)
 end
@@ -60,13 +60,13 @@ end
 # replaced by the copy between those arrays (src/julia/wasm_array.jl wasm_pointer_copy!), returning `dst` as C's
 # do. The overlays are consistent: natively the copy is C's memmove, which memcpy's answer is wherever memcpy's is
 # defined (the ranges apart).
-@quarantine pin"julia/base/cmem.jl:12 memcpy" "Base's memcpy is the C library's through a ccall no host supplies; over managed pointers it copies the data arrays their bases own" Base.memcpy @consistent_overlay METHOD_TABLE function Base.memcpy(dst::Ptr, src::Ptr, n::Integer)
+@quarantine pin"julia/base/cmem.jl:12 memcpy" "Base's memcpy is the C library's through a ccall no host supplies; over managed pointers it copies the data arrays their bases own" Base.memcpy @consistent_overlay METHOD_TABLE function Base.memcpy(dst::Ptr, src::Ptr, n::Integer)::Ptr{Cvoid}
     Base.@_terminates_globally_meta
     wasm_pointer_copy!(Ptr{Cvoid}(dst), Ptr{Cvoid}(src), n % Csize_t)
     return Ptr{Cvoid}(dst)
 end
 
-@quarantine pin"julia/base/cmem.jl:26 memmove" "Base's memmove is the C library's through a ccall no host supplies; over managed pointers it copies the data arrays their bases own" Base.memmove @consistent_overlay METHOD_TABLE function Base.memmove(dst::Ptr, src::Ptr, n::Integer)
+@quarantine pin"julia/base/cmem.jl:26 memmove" "Base's memmove is the C library's through a ccall no host supplies; over managed pointers it copies the data arrays their bases own" Base.memmove @consistent_overlay METHOD_TABLE function Base.memmove(dst::Ptr, src::Ptr, n::Integer)::Ptr{Cvoid}
     Base.@_terminates_globally_meta
     wasm_pointer_copy!(Ptr{Cvoid}(dst), Ptr{Cvoid}(src), n % Csize_t)
     return Ptr{Cvoid}(dst)

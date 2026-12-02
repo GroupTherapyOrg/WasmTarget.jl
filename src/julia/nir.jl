@@ -684,9 +684,9 @@ counterpart of rust's `transmute`.
 end
 
 # the bodies read as a list: iterated, indexed and counted in Julia's order
-@quarantine pin"julia/base/array.jl:901 iterate" "a NirWorld's bodies read as a list, as Julia's iterate reads an Array from its first element; Julia differs: the iteration is the bodies vector's, forwarded from the world that holds it" Base.iterate Base.iterate(w::NirWorld, i::Int = 1) = iterate(w.bodies, i)
+@quarantine pin"julia/base/array.jl:901 iterate" "a NirWorld's bodies read as a list, as Julia's iterate reads an Array from its first element; Julia differs: the iteration is the bodies vector's, forwarded from the world that holds it" Base.iterate Base.iterate(w::NirWorld, i::Int = 1)::Union{Nothing,Tuple{NirBody,Int}} = iterate(w.bodies, i)
 @quarantine pin"julia/base/essentials.jl:11 length" "a NirWorld's bodies counted, as Julia's length counts a vector's elements; Julia differs: the count is the bodies vector's, forwarded from the world that holds it" Base.length Base.length(w::NirWorld)::Int = length(w.bodies)
-@quarantine pin"julia/base/abstractarray.jl:239 eltype" "a NirWorld's element type named, NirBody, as Julia's eltype names a collection's; Julia differs: the method replaces the fallback's Any for the world's type" Base.eltype Base.eltype(::Type{NirWorld}) = NirBody
+@quarantine pin"julia/base/abstractarray.jl:239 eltype" "a NirWorld's element type named, NirBody, as Julia's eltype names a collection's; Julia differs: the method replaces the fallback's Any for the world's type" Base.eltype Base.eltype(::Type{NirWorld})::Type{NirBody} = NirBody
 @quarantine pin"julia/base/essentials.jl:917 getindex" "a NirWorld's bodies read by position, as Julia's getindex reads an Array's element; Julia differs: the read is the bodies vector's, forwarded from the world that holds it" Base.getindex Base.getindex(w::NirWorld, i::Int)::NirBody = w.bodies[i]
 
 """
@@ -1322,7 +1322,7 @@ end
 The value a call's callee operand names: a binding's value, or a literal; a callee Julia computes at
 run time rejects, located.
 """
-@quarantine pin"precedent(julia: Compiler/src/abstractinterpretation.jl:3736 abstract_eval_globalref)" "a call's callee is Julia's value of its operand, a constant binding's at the program's world (NirBinding) or a literal of any type" Core.isa function nir_callee(node::NirCall)
+@quarantine pin"precedent(julia: Compiler/src/abstractinterpretation.jl:3736 abstract_eval_globalref)" "a call's callee is Julia's value of its operand, a constant binding's at the program's world (NirBinding) or a literal of any type" Core.isa function nir_callee(node::NirCall)::Any
     local f = node.args[1]
     f isa NirConst && return f.c.val
     f isa NirGlobal && nir_binding_is_constant(f.binding) && return f.binding.value

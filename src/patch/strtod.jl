@@ -1303,35 +1303,35 @@ end
 # Base's own bodies (julia/base/parse.jl:262-300), each foreigncall the port above, over the String the C reads
 # through its pointer (a SubString's parent String and offset)
 
-@quarantine pin"julia/base/parse.jl:262 tryparse" "Base's tryparse of a Float64 from a String is a jl_try_substrtod foreigncall into libjulia; a wasm module has no libjulia, so its port" Base.tryparse @consistent_overlay METHOD_TABLE function Base.tryparse(::Type{Float64}, s::String)
+@quarantine pin"julia/base/parse.jl:262 tryparse" "Base's tryparse of a Float64 from a String is a jl_try_substrtod foreigncall into libjulia; a wasm module has no libjulia, so its port" Base.tryparse @consistent_overlay METHOD_TABLE function Base.tryparse(::Type{Float64}, s::String)::Union{Nothing,Float64}
     hasvalue, val = jl_try_substrtod(s, 0, sizeof(s))
     hasvalue ? val : nothing
 end
-@quarantine pin"julia/base/parse.jl:267 tryparse" "Base's tryparse of a Float64 from a SubString is a jl_try_substrtod foreigncall into libjulia; a wasm module has no libjulia, so its port" Base.tryparse @consistent_overlay METHOD_TABLE function Base.tryparse(::Type{Float64}, s::SubString{String})
+@quarantine pin"julia/base/parse.jl:267 tryparse" "Base's tryparse of a Float64 from a SubString is a jl_try_substrtod foreigncall into libjulia; a wasm module has no libjulia, so its port" Base.tryparse @consistent_overlay METHOD_TABLE function Base.tryparse(::Type{Float64}, s::SubString{String})::Union{Nothing,Float64}
     hasvalue, val = jl_try_substrtod(s.string, s.offset, s.ncodeunits)
     hasvalue ? val : nothing
 end
-@quarantine pin"julia/base/parse.jl:272 tryparse_internal" "Base's tryparse_internal of a Float64 from a String is a jl_try_substrtod foreigncall into libjulia; a wasm module has no libjulia, so its port" Base.tryparse_internal @consistent_overlay METHOD_TABLE function Base.tryparse_internal(::Type{Float64}, s::String, startpos::Int, endpos::Int)
+@quarantine pin"julia/base/parse.jl:272 tryparse_internal" "Base's tryparse_internal of a Float64 from a String is a jl_try_substrtod foreigncall into libjulia; a wasm module has no libjulia, so its port" Base.tryparse_internal @consistent_overlay METHOD_TABLE function Base.tryparse_internal(::Type{Float64}, s::String, startpos::Int, endpos::Int)::Union{Nothing,Float64}
     hasvalue, val = jl_try_substrtod(s, startpos-1, endpos-startpos+1)
     hasvalue ? val : nothing
 end
-@quarantine pin"julia/base/parse.jl:277 tryparse_internal" "Base's tryparse_internal of a Float64 from a SubString is a jl_try_substrtod foreigncall into libjulia; a wasm module has no libjulia, so its port" Base.tryparse_internal @consistent_overlay METHOD_TABLE function Base.tryparse_internal(::Type{Float64}, s::SubString{String}, startpos::Int, endpos::Int)
+@quarantine pin"julia/base/parse.jl:277 tryparse_internal" "Base's tryparse_internal of a Float64 from a SubString is a jl_try_substrtod foreigncall into libjulia; a wasm module has no libjulia, so its port" Base.tryparse_internal @consistent_overlay METHOD_TABLE function Base.tryparse_internal(::Type{Float64}, s::SubString{String}, startpos::Int, endpos::Int)::Union{Nothing,Float64}
     hasvalue, val = jl_try_substrtod(s.string, s.offset+startpos-1, endpos-startpos+1)
     hasvalue ? val : nothing
 end
-@quarantine pin"julia/base/parse.jl:282 tryparse" "Base's tryparse of a Float32 from a String is a jl_try_substrtof foreigncall into libjulia; a wasm module has no libjulia, so its port" Base.tryparse @consistent_overlay METHOD_TABLE function Base.tryparse(::Type{Float32}, s::String)
+@quarantine pin"julia/base/parse.jl:282 tryparse" "Base's tryparse of a Float32 from a String is a jl_try_substrtof foreigncall into libjulia; a wasm module has no libjulia, so its port" Base.tryparse @consistent_overlay METHOD_TABLE function Base.tryparse(::Type{Float32}, s::String)::Union{Nothing,Float32}
     hasvalue, val = jl_try_substrtof(s, 0, sizeof(s))
     hasvalue ? val : nothing
 end
-@quarantine pin"julia/base/parse.jl:287 tryparse" "Base's tryparse of a Float32 from a SubString is a jl_try_substrtof foreigncall into libjulia; a wasm module has no libjulia, so its port" Base.tryparse @consistent_overlay METHOD_TABLE function Base.tryparse(::Type{Float32}, s::SubString{String})
+@quarantine pin"julia/base/parse.jl:287 tryparse" "Base's tryparse of a Float32 from a SubString is a jl_try_substrtof foreigncall into libjulia; a wasm module has no libjulia, so its port" Base.tryparse @consistent_overlay METHOD_TABLE function Base.tryparse(::Type{Float32}, s::SubString{String})::Union{Nothing,Float32}
     hasvalue, val = jl_try_substrtof(s.string, s.offset, s.ncodeunits)
     hasvalue ? val : nothing
 end
-@quarantine pin"julia/base/parse.jl:292 tryparse_internal" "Base's tryparse_internal of a Float32 from a String is a jl_try_substrtof foreigncall into libjulia; a wasm module has no libjulia, so its port" Base.tryparse_internal @consistent_overlay METHOD_TABLE function Base.tryparse_internal(::Type{Float32}, s::String, startpos::Int, endpos::Int)
+@quarantine pin"julia/base/parse.jl:292 tryparse_internal" "Base's tryparse_internal of a Float32 from a String is a jl_try_substrtof foreigncall into libjulia; a wasm module has no libjulia, so its port" Base.tryparse_internal @consistent_overlay METHOD_TABLE function Base.tryparse_internal(::Type{Float32}, s::String, startpos::Int, endpos::Int)::Union{Nothing,Float32}
     hasvalue, val = jl_try_substrtof(s, startpos-1, endpos-startpos+1)
     hasvalue ? val : nothing
 end
-@quarantine pin"julia/base/parse.jl:297 tryparse_internal" "Base's tryparse_internal of a Float32 from a SubString is a jl_try_substrtof foreigncall into libjulia; a wasm module has no libjulia, so its port" Base.tryparse_internal @consistent_overlay METHOD_TABLE function Base.tryparse_internal(::Type{Float32}, s::SubString{String}, startpos::Int, endpos::Int)
+@quarantine pin"julia/base/parse.jl:297 tryparse_internal" "Base's tryparse_internal of a Float32 from a SubString is a jl_try_substrtof foreigncall into libjulia; a wasm module has no libjulia, so its port" Base.tryparse_internal @consistent_overlay METHOD_TABLE function Base.tryparse_internal(::Type{Float32}, s::SubString{String}, startpos::Int, endpos::Int)::Union{Nothing,Float32}
     hasvalue, val = jl_try_substrtof(s.string, s.offset+startpos-1, endpos-startpos+1)
     hasvalue ? val : nothing
 end

@@ -63,7 +63,7 @@ end
 # this line declares it and adds no method
 @parity "wasm_builder/lib/src/ir/function.dart:14 Local" function Local end
 
-@parity "wasm_builder/lib/src/ir/function.dart:29 Local.toString" Base.show(io::IO, l::Local) = print(io, l.index)
+@parity "wasm_builder/lib/src/ir/function.dart:29 Local.toString" Base.show(io::IO, l::Local)::Nothing = print(io, l.index)
 
 # dart's constructor of the abstract class assigns its fields, which each subclass's struct holds; their
 # constructors do it, and this line declares the name and adds no method
@@ -124,7 +124,7 @@ end
     WasmBuilder.write_data(s, local_s)
 end
 
-@parity "wasm_builder/lib/src/ir/function.dart:179 DefinedFunction.toString" Base.show(io::IO, f::DefinedFunction) = f.function_name === nothing ? print(io, "#", f.finalizable_index) : print(io, f.function_name)
+@parity "wasm_builder/lib/src/ir/function.dart:179 DefinedFunction.toString" Base.show(io::IO, f::DefinedFunction)::Nothing = f.function_name === nothing ? print(io, "#", f.finalizable_index) : print(io, f.function_name)
 
 # An imported function's name is its import field name (function.dart:187 `final String name`).
 @parity "wasm_builder/lib/src/ir/function.dart:187 ImportedFunction.name" WasmBuilder.name(f::ImportedFunction)::String = f.name
@@ -140,7 +140,7 @@ end
     WasmBuilder.write_unsigned(s, WasmBuilder.index(f.type))
 end
 
-@parity "wasm_builder/lib/src/ir/function.dart:222 ImportedFunction.toString" Base.show(io::IO, f::ImportedFunction) = print(io, f.module_, ".", f.name)
+@parity "wasm_builder/lib/src/ir/function.dart:222 ImportedFunction.toString" Base.show(io::IO, f::ImportedFunction)::Nothing = print(io, f.module_, ".", f.name)
 
 # dart's constructor is the struct's one inner constructor, which its definition makes;
 # this line declares it and adds no method

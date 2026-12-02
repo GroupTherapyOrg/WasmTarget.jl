@@ -32,7 +32,7 @@ end
 # Base's own body (julia/base/strings/unicode.jl:366), its foreigncall of utf8proc_category the port
 # above: Base passes UInt32(x) where C takes a utf8proc_int32_t, so the same bits as Int32; Base's
 # @assume_effects :foldable is not carried over, so no call of it folds
-@quarantine pin"julia/base/strings/unicode.jl:366 category_code" "Base's category_code of an Integer is a utf8proc_category foreigncall into libjulia's utf8proc; a wasm module has no libjulia, so utf8proc's lookup over its pinned tables" Base.Unicode.category_code @consistent_overlay METHOD_TABLE function Base.Unicode.category_code(x::Integer)
+@quarantine pin"julia/base/strings/unicode.jl:366 category_code" "Base's category_code of an Integer is a utf8proc_category foreigncall into libjulia's utf8proc; a wasm module has no libjulia, so utf8proc's lookup over its pinned tables" Base.Unicode.category_code @consistent_overlay METHOD_TABLE function Base.Unicode.category_code(x::Integer)::Int32
     return x ≤ 0x10ffff ? utf8proc_category(reinterpret(Int32, UInt32(x))) : Cint(30)
 end
 
@@ -113,7 +113,7 @@ end
 # foreigncall the port above: ccall converts the character to the UInt32 C takes by
 # Base.cconvert (its code point; a malformed Char throws Base's error there, as natively), whose bits C reads
 # as a utf8proc_int32_t, and reads C's utf8proc_int32_t result as a UInt32, the same bits
-@quarantine pin"julia/base/strings/unicode.jl:267 textwidth" "Base's textwidth of a Char is a utf8proc_charwidth foreigncall into libjulia's utf8proc; a wasm module has no libjulia, so utf8proc's lookup over its pinned tables" Base.Unicode.textwidth @consistent_overlay METHOD_TABLE function Base.Unicode.textwidth(c::Char)
+@quarantine pin"julia/base/strings/unicode.jl:267 textwidth" "Base's textwidth of a Char is a utf8proc_charwidth foreigncall into libjulia's utf8proc; a wasm module has no libjulia, so utf8proc's lookup over its pinned tables" Base.Unicode.textwidth @consistent_overlay METHOD_TABLE function Base.Unicode.textwidth(c::Char)::Int
     u = reinterpret(UInt32, c)
     b = bswap(u) # from isascii(c)
     b < 0x7f && return Int(b >= 0x20) # ASCII fast path
@@ -128,22 +128,22 @@ end
 # cover the more specific methods of an AnnotatedChar (Base's, unicode.jl:311, :332, :357) and of LinearAlgebra's
 # WrapperChar (an unpinned stdlib), which stay theirs and call these with a Char; another AbstractChar keeps
 # Base's foreigncall, a located rejection (precedent: src/patch/string.jl's repeat of a Char)
-@quarantine pin"julia/base/strings/unicode.jl:308 lowercase" "Base's lowercase of a non-ASCII character is a utf8proc_tolower foreigncall into libjulia's utf8proc; a wasm module has no libjulia, so utf8proc's lookup over its pinned tables; Julia differs: overlaid for a Char, so Base's more specific methods of other characters stay theirs" Base.Unicode.lowercase @consistent_overlay METHOD_TABLE Base.Unicode.lowercase(c::Char) = isascii(c) ? ('A' <= c <= 'Z' ? c + 0x20 : c) :
+@quarantine pin"julia/base/strings/unicode.jl:308 lowercase" "Base's lowercase of a non-ASCII character is a utf8proc_tolower foreigncall into libjulia's utf8proc; a wasm module has no libjulia, so utf8proc's lookup over its pinned tables; Julia differs: overlaid for a Char, so Base's more specific methods of other characters stay theirs" Base.Unicode.lowercase @consistent_overlay METHOD_TABLE Base.Unicode.lowercase(c::Char)::Char = isascii(c) ? ('A' <= c <= 'Z' ? c + 0x20 : c) :
     Char(reinterpret(UInt32, utf8proc_tolower(reinterpret(Int32, Base.cconvert(UInt32, c)))))
 
-@quarantine pin"julia/base/strings/unicode.jl:329 uppercase" "Base's uppercase of a non-ASCII character is a utf8proc_toupper foreigncall into libjulia's utf8proc; a wasm module has no libjulia, so utf8proc's lookup over its pinned tables; Julia differs: overlaid for a Char, so Base's more specific methods of other characters stay theirs" Base.Unicode.uppercase @consistent_overlay METHOD_TABLE Base.Unicode.uppercase(c::Char) = isascii(c) ? ('a' <= c <= 'z' ? c - 0x20 : c) :
+@quarantine pin"julia/base/strings/unicode.jl:329 uppercase" "Base's uppercase of a non-ASCII character is a utf8proc_toupper foreigncall into libjulia's utf8proc; a wasm module has no libjulia, so utf8proc's lookup over its pinned tables; Julia differs: overlaid for a Char, so Base's more specific methods of other characters stay theirs" Base.Unicode.uppercase @consistent_overlay METHOD_TABLE Base.Unicode.uppercase(c::Char)::Char = isascii(c) ? ('a' <= c <= 'z' ? c - 0x20 : c) :
     Char(reinterpret(UInt32, utf8proc_toupper(reinterpret(Int32, Base.cconvert(UInt32, c)))))
 
-@quarantine pin"julia/base/strings/unicode.jl:354 titlecase" "Base's titlecase of a non-ASCII character is a utf8proc_totitle foreigncall into libjulia's utf8proc; a wasm module has no libjulia, so utf8proc's lookup over its pinned tables; Julia differs: overlaid for a Char, so Base's more specific methods of other characters stay theirs" Base.Unicode.titlecase @consistent_overlay METHOD_TABLE Base.Unicode.titlecase(c::Char) = isascii(c) ? ('a' <= c <= 'z' ? c - 0x20 : c) :
+@quarantine pin"julia/base/strings/unicode.jl:354 titlecase" "Base's titlecase of a non-ASCII character is a utf8proc_totitle foreigncall into libjulia's utf8proc; a wasm module has no libjulia, so utf8proc's lookup over its pinned tables; Julia differs: overlaid for a Char, so Base's more specific methods of other characters stay theirs" Base.Unicode.titlecase @consistent_overlay METHOD_TABLE Base.Unicode.titlecase(c::Char)::Char = isascii(c) ? ('a' <= c <= 'z' ? c - 0x20 : c) :
     Char(reinterpret(UInt32, utf8proc_totitle(reinterpret(Int32, Base.cconvert(UInt32, c)))))
 
 # Base's own bodies (julia/base/strings/unicode.jl:403 islowercase, :428 isuppercase), each @ccall the port
 # above: Base passes UInt32(c), whose bits C reads as a utf8proc_int32_t; Base's @assume_effects :foldable on
 # the call is not carried over (a call-site claim no overlay writes), so no call of it folds
-@quarantine pin"julia/base/strings/unicode.jl:403 islowercase" "Base's islowercase is a utf8proc_islower foreigncall into libjulia's utf8proc; a wasm module has no libjulia, so utf8proc's predicate over its pinned tables" Base.Unicode.islowercase @consistent_overlay METHOD_TABLE Base.Unicode.islowercase(c::AbstractChar) = Base.ismalformed(c) ? false :
+@quarantine pin"julia/base/strings/unicode.jl:403 islowercase" "Base's islowercase is a utf8proc_islower foreigncall into libjulia's utf8proc; a wasm module has no libjulia, so utf8proc's predicate over its pinned tables" Base.Unicode.islowercase @consistent_overlay METHOD_TABLE Base.Unicode.islowercase(c::AbstractChar)::Bool = Base.ismalformed(c) ? false :
     Bool(utf8proc_islower(reinterpret(Int32, UInt32(c))))
 
-@quarantine pin"julia/base/strings/unicode.jl:428 isuppercase" "Base's isuppercase is a utf8proc_isupper foreigncall into libjulia's utf8proc; a wasm module has no libjulia, so utf8proc's predicate over its pinned tables" Base.Unicode.isuppercase @consistent_overlay METHOD_TABLE Base.Unicode.isuppercase(c::AbstractChar) = Base.ismalformed(c) ? false :
+@quarantine pin"julia/base/strings/unicode.jl:428 isuppercase" "Base's isuppercase is a utf8proc_isupper foreigncall into libjulia's utf8proc; a wasm module has no libjulia, so utf8proc's predicate over its pinned tables" Base.Unicode.isuppercase @consistent_overlay METHOD_TABLE Base.Unicode.isuppercase(c::AbstractChar)::Bool = Base.ismalformed(c) ? false :
     Bool(utf8proc_isupper(reinterpret(Int32, UInt32(c))))
 
 # Base's grapheme breaks by overlay (julia/base/strings/unicode.jl:794 isgraphemebreak, :801 isgraphemebreak!): Base
@@ -298,11 +298,11 @@ end
 # Base's own bodies (julia/base/strings/unicode.jl:794, :801), each foreigncall the port above: the foreigncall
 # converts each AbstractChar argument by cconvert(UInt32, c), convert, to the bits C takes as a utf8proc_int32_t,
 # and passes the Ref{Int32} as the pointer to its value, which the port reads and writes as state[]
-@quarantine pin"julia/base/strings/unicode.jl:794 isgraphemebreak" "Base's isgraphemebreak is a utf8proc_grapheme_break foreigncall into libjulia's utf8proc; a wasm module has no libjulia, so utf8proc's C over its pinned tables" Base.Unicode.isgraphemebreak @consistent_overlay METHOD_TABLE Base.Unicode.isgraphemebreak(c1::AbstractChar, c2::AbstractChar) =
+@quarantine pin"julia/base/strings/unicode.jl:794 isgraphemebreak" "Base's isgraphemebreak is a utf8proc_grapheme_break foreigncall into libjulia's utf8proc; a wasm module has no libjulia, so utf8proc's C over its pinned tables" Base.Unicode.isgraphemebreak @consistent_overlay METHOD_TABLE Base.Unicode.isgraphemebreak(c1::AbstractChar, c2::AbstractChar)::Bool =
     Base.ismalformed(c1) || Base.ismalformed(c2) ||
     utf8proc_grapheme_break(reinterpret(Int32, convert(UInt32, c1)), reinterpret(Int32, convert(UInt32, c2)))
 
-@quarantine pin"julia/base/strings/unicode.jl:801 isgraphemebreak!" "Base's isgraphemebreak! is a utf8proc_grapheme_break_stateful foreigncall into libjulia's utf8proc, its Ref{Int32} passed as a pointer (pointer_from_objref's jl_value_ptr); a wasm module has no libjulia, so utf8proc's C over its pinned tables, the Ref read and written as C reads and writes the pointer" Base.Unicode.isgraphemebreak! @consistent_overlay METHOD_TABLE @inline function Base.Unicode.isgraphemebreak!(state::Ref{Int32}, c1::AbstractChar, c2::AbstractChar)
+@quarantine pin"julia/base/strings/unicode.jl:801 isgraphemebreak!" "Base's isgraphemebreak! is a utf8proc_grapheme_break_stateful foreigncall into libjulia's utf8proc, its Ref{Int32} passed as a pointer (pointer_from_objref's jl_value_ptr); a wasm module has no libjulia, so utf8proc's C over its pinned tables, the Ref read and written as C reads and writes the pointer" Base.Unicode.isgraphemebreak! @consistent_overlay METHOD_TABLE @inline function Base.Unicode.isgraphemebreak!(state::Ref{Int32}, c1::AbstractChar, c2::AbstractChar)::Bool
     if Base.ismalformed(c1) || Base.ismalformed(c2)
         state[] = 0
         return true
@@ -658,7 +658,7 @@ end
 # String (cstring.jl:83) throws Base's ArgumentError where memchr finds a NUL in its bytes (containsnul,
 # cstring.jl:78; Base._search, the memchr port of src/patch/string.jl), a Symbol's name holding none (its
 # unsafe_convert, cstring.jl:106, checks nothing); the name is the String or the Symbol's (wasm_symbol_name)
-@quarantine pin"julia/base/show.jl:1577 _isoperator" "Base's _isoperator is a jl_is_operator foreigncall into libjulia's flisp parser through a Cstring; a wasm module has no libjulia, so the port of jl_is_operator, after the Cstring conversion's NUL check" Base._isoperator @consistent_overlay METHOD_TABLE function Base._isoperator(s::Union{String,Symbol})
+@quarantine pin"julia/base/show.jl:1577 _isoperator" "Base's _isoperator is a jl_is_operator foreigncall into libjulia's flisp parser through a Cstring; a wasm module has no libjulia, so the port of jl_is_operator, after the Cstring conversion's NUL check" Base._isoperator @consistent_overlay METHOD_TABLE function Base._isoperator(s::Union{String,Symbol})::Bool
     s isa String && Base._search(s, 0x00) !== nothing &&
         throw(ArgumentError("embedded NULs are not allowed in C strings: $(repr(s))"))
     return jl_is_operator(s isa Symbol ? wasm_symbol_name(s) : s) != 0
@@ -678,7 +678,7 @@ end
 # Base's conversion passes: cconvert to a Cstring is the Symbol itself (julia/base/strings/cstring.jl:105) and its
 # unsafe_convert (:106) the pointer jl_symbol_name returns, with no NUL check (a Symbol's name holds no NUL: jl_symbol_n
 # refuses one); the name is the Symbol's (wasm_symbol_name, dart's Symbol.getName)
-@quarantine pin"julia/base/show.jl:1605 is_syntactic_operator" "Base's is_syntactic_operator is a jl_is_syntactic_operator foreigncall into libjulia's flisp parser through a Cstring; a wasm module has no libjulia, so the port over the Symbol's name" Base.is_syntactic_operator @consistent_overlay METHOD_TABLE Base.is_syntactic_operator(s::Symbol) =
+@quarantine pin"julia/base/show.jl:1605 is_syntactic_operator" "Base's is_syntactic_operator is a jl_is_syntactic_operator foreigncall into libjulia's flisp parser through a Cstring; a wasm module has no libjulia, so the port over the Symbol's name" Base.is_syntactic_operator @consistent_overlay METHOD_TABLE Base.is_syntactic_operator(s::Symbol)::Bool =
     jl_is_syntactic_operator(wasm_symbol_name(s)) != 0
 
 # Base's identifier-character predicates by overlay (julia/base/show.jl:1542 is_id_start_char, :1543
@@ -795,8 +795,8 @@ end
 
 # Base's own bodies (julia/base/show.jl:1542, :1543), each ccall the port above: ccall converts the character
 # to the UInt32 C takes by Base.cconvert (its code point; a malformed Char throws Base's error there, as natively)
-@quarantine pin"julia/base/show.jl:1542 is_id_start_char" "Base's is_id_start_char is a jl_id_start_char foreigncall into libjulia's flisp extensions; a wasm module has no libjulia, so the port of jl_id_start_char" Base.is_id_start_char @consistent_overlay METHOD_TABLE Base.is_id_start_char(c::AbstractChar) =
+@quarantine pin"julia/base/show.jl:1542 is_id_start_char" "Base's is_id_start_char is a jl_id_start_char foreigncall into libjulia's flisp extensions; a wasm module has no libjulia, so the port of jl_id_start_char" Base.is_id_start_char @consistent_overlay METHOD_TABLE Base.is_id_start_char(c::AbstractChar)::Bool =
     jl_id_start_char(Base.cconvert(UInt32, c)) != 0
 
-@quarantine pin"julia/base/show.jl:1543 is_id_char" "Base's is_id_char is a jl_id_char foreigncall into libjulia's flisp extensions; a wasm module has no libjulia, so the port of jl_id_char" Base.is_id_char @consistent_overlay METHOD_TABLE Base.is_id_char(c::AbstractChar) =
+@quarantine pin"julia/base/show.jl:1543 is_id_char" "Base's is_id_char is a jl_id_char foreigncall into libjulia's flisp extensions; a wasm module has no libjulia, so the port of jl_id_char" Base.is_id_char @consistent_overlay METHOD_TABLE Base.is_id_char(c::AbstractChar)::Bool =
     jl_id_char(Base.cconvert(UInt32, c)) != 0

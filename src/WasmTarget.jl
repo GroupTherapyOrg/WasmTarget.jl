@@ -68,7 +68,7 @@ include_patch(PATCH_FILES...)
 # the file map, the anchors and the quarantine (src/julia/parity.jl), no abstract type that is
 # neither a registered construction nor a dart abstract class's mirror (A33S1), every Union a
 # @closed sum matched exhaustively, the strict subset's typestate (src/julia/subset.jl), the typed
-# signatures and fields, and the anchors resolved at the pin.
+# signatures, fields and returns, and the anchors resolved at the pin.
 construction_check(Val(:include_dart))
 construction_check(Val(:parity))
 construction_check(Val(:quarantine))
@@ -85,6 +85,7 @@ construction_check(Val(:closed))
 construction_check(Val(:precedent))
 construction_check(Val(:check_typed_signatures))
 construction_check(Val(:check_typed_fields))
+construction_check(Val(:check_typed_returns))
 construction_check(Val(:check_translators))
 construction_check(Val(:ClosedWorld))
 construction_check(Val(:NirWorld))

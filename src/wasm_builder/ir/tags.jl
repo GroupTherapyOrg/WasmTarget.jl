@@ -64,7 +64,7 @@ end
 # constructors do it, and this line declares the name and adds no method
 @parity "wasm_builder/lib/src/ir/tags.dart:31 Tag" function Tag end
 
-@parity "wasm_builder/lib/src/ir/tags.dart:34 Tag.toString" Base.show(io::IO, t::Tag) = print(io, "#", WasmBuilder.name(t))
+@parity "wasm_builder/lib/src/ir/tags.dart:34 Tag.toString" Base.show(io::IO, t::Tag)::Nothing = print(io, "#", WasmBuilder.name(t))
 
 @parity "wasm_builder/lib/src/ir/tags.dart:37 Tag.buildExport" WasmBuilder.build_export(t::Tag, name::String)::Export = TagExport(name, t)
 

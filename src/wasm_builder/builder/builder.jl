@@ -42,23 +42,23 @@
 # or IndexableBuilder (the function, global and table builders, which extend their ir class) cannot
 # also subtype it in Julia, so the mixins' members take their Unions; each class holds `_built`.
 """The value this builder builds, built once: dart's `_built ??= forceBuild()`."""
-@parity "wasm_builder/lib/src/builder/builder.dart:35 Builder.build" function build(b::Union{InstructionsBuilder,DataSegmentBuilder,DataSegmentsBuilder,DeclarativeSegmentBuilder,ActiveFunctionSegmentBuilder,ActiveExpressionSegmentBuilder,ElementsBuilder,ExportsBuilder,FunctionsBuilder,GlobalsBuilder,MemoriesBuilder,TablesBuilder,TagsBuilder,TypesBuilder,ModuleBuilder})
+@parity "wasm_builder/lib/src/builder/builder.dart:35 Builder.build" function build(b::Union{InstructionsBuilder,DataSegmentBuilder,DataSegmentsBuilder,DeclarativeSegmentBuilder,ActiveFunctionSegmentBuilder,ActiveExpressionSegmentBuilder,ElementsBuilder,ExportsBuilder,FunctionsBuilder,GlobalsBuilder,MemoriesBuilder,TablesBuilder,TagsBuilder,TypesBuilder,ModuleBuilder})::Base.nonnothingtype(fieldtype(typeof(b), :_built))
     local built = b._built
     built === nothing || return built
     return b._built = force_build(b)
 end
 
 # dart's abstract member: each implementing class defines its own; reaching this is a class lacking it
-@parity "wasm_builder/lib/src/builder/builder.dart:37 Builder.forceBuild" force_build(self::Union{InstructionsBuilder,DataSegmentBuilder,DataSegmentsBuilder,DeclarativeSegmentBuilder,ActiveFunctionSegmentBuilder,ActiveExpressionSegmentBuilder,ElementsBuilder,ExportsBuilder,FunctionsBuilder,GlobalsBuilder,MemoriesBuilder,TablesBuilder,TagsBuilder,TypesBuilder,ModuleBuilder}) =
+@parity "wasm_builder/lib/src/builder/builder.dart:37 Builder.forceBuild" force_build(self::Union{InstructionsBuilder,DataSegmentBuilder,DataSegmentsBuilder,DeclarativeSegmentBuilder,ActiveFunctionSegmentBuilder,ActiveExpressionSegmentBuilder,ElementsBuilder,ExportsBuilder,FunctionsBuilder,GlobalsBuilder,MemoriesBuilder,TablesBuilder,TagsBuilder,TypesBuilder,ModuleBuilder})::Union{} =
     reject!(Internal("wasm_builder/lib/src/builder/builder.dart:37 Builder.forceBuild: abstract in $(typeof(self))"), "force_build")
 
 """The value this builder builds, built once: dart's `_built ??= forceBuild()`."""
-@parity "wasm_builder/lib/src/builder/builder.dart:46 IndexableBuilder.build" function build(b::Union{FunctionBuilder,GlobalBuilder,TableBuilder})
+@parity "wasm_builder/lib/src/builder/builder.dart:46 IndexableBuilder.build" function build(b::Union{FunctionBuilder,GlobalBuilder,TableBuilder})::Base.nonnothingtype(fieldtype(typeof(b), :_built))
     local built = b._built
     built === nothing || return built
     return b._built = force_build(b)
 end
 
 # dart's abstract member: each implementing class defines its own; reaching this is a class lacking it
-@parity "wasm_builder/lib/src/builder/builder.dart:49 IndexableBuilder.forceBuild" force_build(self::Union{FunctionBuilder,GlobalBuilder,TableBuilder}) =
+@parity "wasm_builder/lib/src/builder/builder.dart:49 IndexableBuilder.forceBuild" force_build(self::Union{FunctionBuilder,GlobalBuilder,TableBuilder})::Union{} =
     reject!(Internal("wasm_builder/lib/src/builder/builder.dart:49 IndexableBuilder.forceBuild: abstract in $(typeof(self))"), "force_build")

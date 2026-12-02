@@ -48,4 +48,4 @@ end
     built
 end
 
-@parity "wasm_builder/lib/src/builder/function.dart:48 FunctionBuilder.toString" Base.show(io::IO, f::FunctionBuilder) = f.function_name === nothing ? print(io, "#", f.finalizable_index) : print(io, f.function_name)
+@parity "wasm_builder/lib/src/builder/function.dart:48 FunctionBuilder.toString" Base.show(io::IO, f::FunctionBuilder)::Nothing = f.function_name === nothing ? print(io, "#", f.finalizable_index) : print(io, f.function_name)

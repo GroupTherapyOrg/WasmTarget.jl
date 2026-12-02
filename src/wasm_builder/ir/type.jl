@@ -308,7 +308,7 @@ end
 end
 
 # dart's Enum.name, the value's own name: a Julia @enum value prints with its type's prefix
-@parity "wasm_builder/lib/src/ir/type.dart:160 NumType.toString" Base.show(io::IO, t::NumType) = print(io, chopprefix(string(t.kind), "NumTypeKind_"))
+@parity "wasm_builder/lib/src/ir/type.dart:160 NumType.toString" Base.show(io::IO, t::NumType)::Nothing = print(io, chopprefix(string(t.kind), "NumTypeKind_"))
 
 @parity "wasm_builder/lib/src/ir/type.dart:170 RefType.nullable" WasmBuilder.nullable(t::RefType)::Bool = t.nullable
 
@@ -383,7 +383,7 @@ end
     write(s, t.heap_type)
 end
 
-@parity "wasm_builder/lib/src/ir/type.dart:281 RefType.toString" function Base.show(io::IO, t::RefType)
+@parity "wasm_builder/lib/src/ir/type.dart:281 RefType.toString" function Base.show(io::IO, t::RefType)::Nothing
     if t.nullable === WasmBuilder.nullable_by_default(t.heap_type)
         print(io, WasmBuilder.shorthand_name(t.heap_type), "ref")
     else
@@ -469,7 +469,7 @@ end
 
 @parity "wasm_builder/lib/src/ir/type.dart:422 CommonHeapType.serialize" WasmBuilder.serialize(::WasmBuilder.Serializer, ::CommonHeapType)::Nothing = reject!(Internal("wasm_builder/lib/src/ir/type.dart:422 CommonHeapType.serialize: attempt to serialize internal common supertype"), "serialize")
 
-@parity "wasm_builder/lib/src/ir/type.dart:426 CommonHeapType.toString" Base.show(io::IO, ::CommonHeapType) = print(io, "#common")
+@parity "wasm_builder/lib/src/ir/type.dart:426 CommonHeapType.toString" Base.show(io::IO, ::CommonHeapType)::Nothing = print(io, "#common")
 
 @parity "wasm_builder/lib/src/ir/type.dart:431 ExternHeapType._" ExternHeapType__()::ExternHeapType = ExternHeapType(Val(:_))
 
@@ -485,7 +485,7 @@ end
 
 @parity "wasm_builder/lib/src/ir/type.dart:449 ExternHeapType.serialize" WasmBuilder.serialize(s::WasmBuilder.Serializer, ::ExternHeapType)::Nothing = WasmBuilder.write_byte(s, 0x6F) # -0x11
 
-@parity "wasm_builder/lib/src/ir/type.dart:452 ExternHeapType.toString" Base.show(io::IO, ::ExternHeapType) = print(io, "extern")
+@parity "wasm_builder/lib/src/ir/type.dart:452 ExternHeapType.toString" Base.show(io::IO, ::ExternHeapType)::Nothing = print(io, "extern")
 
 @parity "wasm_builder/lib/src/ir/type.dart:457 AnyHeapType._" AnyHeapType__()::AnyHeapType = AnyHeapType(Val(:_))
 
@@ -501,7 +501,7 @@ end
 
 @parity "wasm_builder/lib/src/ir/type.dart:475 AnyHeapType.serialize" WasmBuilder.serialize(s::WasmBuilder.Serializer, ::AnyHeapType)::Nothing = WasmBuilder.write_byte(s, 0x6E) # -0x12
 
-@parity "wasm_builder/lib/src/ir/type.dart:478 AnyHeapType.toString" Base.show(io::IO, ::AnyHeapType) = print(io, "any")
+@parity "wasm_builder/lib/src/ir/type.dart:478 AnyHeapType.toString" Base.show(io::IO, ::AnyHeapType)::Nothing = print(io, "any")
 
 @parity "wasm_builder/lib/src/ir/type.dart:483 EqHeapType._" EqHeapType__()::EqHeapType = EqHeapType(Val(:_))
 
@@ -517,7 +517,7 @@ end
 
 @parity "wasm_builder/lib/src/ir/type.dart:501 EqHeapType.serialize" WasmBuilder.serialize(s::WasmBuilder.Serializer, ::EqHeapType)::Nothing = WasmBuilder.write_byte(s, 0x6D) # -0x13
 
-@parity "wasm_builder/lib/src/ir/type.dart:504 EqHeapType.toString" Base.show(io::IO, ::EqHeapType) = print(io, "eq")
+@parity "wasm_builder/lib/src/ir/type.dart:504 EqHeapType.toString" Base.show(io::IO, ::EqHeapType)::Nothing = print(io, "eq")
 
 @parity "wasm_builder/lib/src/ir/type.dart:509 FuncHeapType._" FuncHeapType__()::FuncHeapType = FuncHeapType(Val(:_))
 
@@ -533,7 +533,7 @@ end
 
 @parity "wasm_builder/lib/src/ir/type.dart:527 FuncHeapType.serialize" WasmBuilder.serialize(s::WasmBuilder.Serializer, ::FuncHeapType)::Nothing = WasmBuilder.write_byte(s, 0x70) # -0x10
 
-@parity "wasm_builder/lib/src/ir/type.dart:530 FuncHeapType.toString" Base.show(io::IO, ::FuncHeapType) = print(io, "func")
+@parity "wasm_builder/lib/src/ir/type.dart:530 FuncHeapType.toString" Base.show(io::IO, ::FuncHeapType)::Nothing = print(io, "func")
 
 @parity "wasm_builder/lib/src/ir/type.dart:535 StructHeapType._" StructHeapType__()::StructHeapType = StructHeapType(Val(:_))
 
@@ -549,7 +549,7 @@ end
 
 @parity "wasm_builder/lib/src/ir/type.dart:556 StructHeapType.serialize" WasmBuilder.serialize(s::WasmBuilder.Serializer, ::StructHeapType)::Nothing = WasmBuilder.write_byte(s, 0x6B) # -0x15
 
-@parity "wasm_builder/lib/src/ir/type.dart:559 StructHeapType.toString" Base.show(io::IO, ::StructHeapType) = print(io, "struct")
+@parity "wasm_builder/lib/src/ir/type.dart:559 StructHeapType.toString" Base.show(io::IO, ::StructHeapType)::Nothing = print(io, "struct")
 
 @parity "wasm_builder/lib/src/ir/type.dart:564 ArrayHeapType._" ArrayHeapType__()::ArrayHeapType = ArrayHeapType(Val(:_))
 
@@ -565,7 +565,7 @@ end
 
 @parity "wasm_builder/lib/src/ir/type.dart:585 ArrayHeapType.serialize" WasmBuilder.serialize(s::WasmBuilder.Serializer, ::ArrayHeapType)::Nothing = WasmBuilder.write_byte(s, 0x6A) # -0x16
 
-@parity "wasm_builder/lib/src/ir/type.dart:588 ArrayHeapType.toString" Base.show(io::IO, ::ArrayHeapType) = print(io, "array")
+@parity "wasm_builder/lib/src/ir/type.dart:588 ArrayHeapType.toString" Base.show(io::IO, ::ArrayHeapType)::Nothing = print(io, "array")
 
 @parity "wasm_builder/lib/src/ir/type.dart:593 I31HeapType._" I31HeapType__()::I31HeapType = I31HeapType(Val(:_))
 
@@ -581,7 +581,7 @@ end
 
 @parity "wasm_builder/lib/src/ir/type.dart:614 I31HeapType.serialize" WasmBuilder.serialize(s::WasmBuilder.Serializer, ::I31HeapType)::Nothing = WasmBuilder.write_byte(s, 0x6C) # -0x14
 
-@parity "wasm_builder/lib/src/ir/type.dart:617 I31HeapType.toString" Base.show(io::IO, ::I31HeapType) = print(io, "i31")
+@parity "wasm_builder/lib/src/ir/type.dart:617 I31HeapType.toString" Base.show(io::IO, ::I31HeapType)::Nothing = print(io, "i31")
 
 @parity "wasm_builder/lib/src/ir/type.dart:622 NoneHeapType._" NoneHeapType__()::NoneHeapType = NoneHeapType(Val(:_))
 
@@ -597,7 +597,7 @@ end
 
 @parity "wasm_builder/lib/src/ir/type.dart:640 NoneHeapType.serialize" WasmBuilder.serialize(s::WasmBuilder.Serializer, ::NoneHeapType)::Nothing = WasmBuilder.write_byte(s, 0x71) # -0x0f
 
-@parity "wasm_builder/lib/src/ir/type.dart:643 NoneHeapType.toString" Base.show(io::IO, ::NoneHeapType) = print(io, "none")
+@parity "wasm_builder/lib/src/ir/type.dart:643 NoneHeapType.toString" Base.show(io::IO, ::NoneHeapType)::Nothing = print(io, "none")
 
 @parity "wasm_builder/lib/src/ir/type.dart:646 NoneHeapType.shorthandName" WasmBuilder.shorthand_name(::NoneHeapType)::String = "null"
 
@@ -615,7 +615,7 @@ end
 
 @parity "wasm_builder/lib/src/ir/type.dart:669 NoExternHeapType.serialize" WasmBuilder.serialize(s::WasmBuilder.Serializer, ::NoExternHeapType)::Nothing = WasmBuilder.write_byte(s, 0x72) # -0x0e
 
-@parity "wasm_builder/lib/src/ir/type.dart:672 NoExternHeapType.toString" Base.show(io::IO, ::NoExternHeapType) = print(io, "noextern")
+@parity "wasm_builder/lib/src/ir/type.dart:672 NoExternHeapType.toString" Base.show(io::IO, ::NoExternHeapType)::Nothing = print(io, "noextern")
 
 @parity "wasm_builder/lib/src/ir/type.dart:675 NoExternHeapType.shorthandName" WasmBuilder.shorthand_name(::NoExternHeapType)::String = "nullextern"
 
@@ -633,7 +633,7 @@ end
 
 @parity "wasm_builder/lib/src/ir/type.dart:698 NoFuncHeapType.serialize" WasmBuilder.serialize(s::WasmBuilder.Serializer, ::NoFuncHeapType)::Nothing = WasmBuilder.write_byte(s, 0x73) # -0x0d
 
-@parity "wasm_builder/lib/src/ir/type.dart:701 NoFuncHeapType.toString" Base.show(io::IO, ::NoFuncHeapType) = print(io, "nofunc")
+@parity "wasm_builder/lib/src/ir/type.dart:701 NoFuncHeapType.toString" Base.show(io::IO, ::NoFuncHeapType)::Nothing = print(io, "nofunc")
 
 @parity "wasm_builder/lib/src/ir/type.dart:704 NoFuncHeapType.shorthandName" WasmBuilder.shorthand_name(::NoFuncHeapType)::String = "nullfunc"
 
@@ -718,7 +718,7 @@ end
 
 @parity "wasm_builder/lib/src/ir/type.dart:939 ExnHeapType.serialize" WasmBuilder.serialize(s::WasmBuilder.Serializer, ::ExnHeapType)::Nothing = WasmBuilder.write_byte(s, 0x69) # -0x17
 
-@parity "wasm_builder/lib/src/ir/type.dart:942 ExnHeapType.toString" Base.show(io::IO, ::ExnHeapType) = print(io, "exn")
+@parity "wasm_builder/lib/src/ir/type.dart:942 ExnHeapType.toString" Base.show(io::IO, ::ExnHeapType)::Nothing = print(io, "exn")
 
 @parity "wasm_builder/lib/src/ir/type.dart:947 NoExnHeapType._" NoExnHeapType__()::NoExnHeapType = NoExnHeapType(Val(:_))
 
@@ -734,7 +734,7 @@ end
 
 @parity "wasm_builder/lib/src/ir/type.dart:967 NoExnHeapType.serialize" WasmBuilder.serialize(s::WasmBuilder.Serializer, ::NoExnHeapType)::Nothing = WasmBuilder.write_byte(s, 0x74) # -0x0c
 
-@parity "wasm_builder/lib/src/ir/type.dart:970 NoExnHeapType.toString" Base.show(io::IO, ::NoExnHeapType) = print(io, "noexn")
+@parity "wasm_builder/lib/src/ir/type.dart:970 NoExnHeapType.toString" Base.show(io::IO, ::NoExnHeapType)::Nothing = print(io, "noexn")
 
 # dart's constructor is the struct's one inner constructor, which its definition makes;
 # this line declares it and adds no method
@@ -774,7 +774,7 @@ end
     WasmBuilder.write_list(s, t.outputs)
 end
 
-@parity "wasm_builder/lib/src/ir/type.dart:1099 FunctionType.toString" function Base.show(io::IO, t::FunctionType)
+@parity "wasm_builder/lib/src/ir/type.dart:1099 FunctionType.toString" function Base.show(io::IO, t::FunctionType)::Nothing
     print(io, "(", join(t.inputs, ", "), ") -> (", join(t.outputs, ", "), ")")
 end
 
@@ -786,7 +786,7 @@ end
 
 @parity "wasm_builder/lib/src/ir/type.dart:1112 DataType.bottomType" WasmBuilder.bottom_type(::DataType)::HeapType = HeapType_none
 
-@parity "wasm_builder/lib/src/ir/type.dart:1115 DataType.toString" Base.show(io::IO, t::DataType) = print(io, something(t.name, "<unnamed>"))
+@parity "wasm_builder/lib/src/ir/type.dart:1115 DataType.toString" Base.show(io::IO, t::DataType)::Nothing = print(io, something(t.name, "<unnamed>"))
 
 # dart's constructor is the struct's one inner constructor, which its definition makes;
 # this line declares it and adds no method
@@ -858,7 +858,7 @@ end
     WasmBuilder.write_byte(s, t.mutable ? 0x01 : 0x00)
 end
 
-@parity "wasm_builder/lib/src/ir/type.dart:1311 _WithMutability.toString" Base.show(io::IO, t::Abstract_WithMutability) = print(io, t.mutable ? "var " : "const ", t.type)
+@parity "wasm_builder/lib/src/ir/type.dart:1311 _WithMutability.toString" Base.show(io::IO, t::Abstract_WithMutability)::Nothing = print(io, t.mutable ? "var " : "const ", t.type)
 
 # dart's constructor is the struct's one inner constructor, which its definition makes;
 # this line declares it and adds no method
@@ -914,4 +914,4 @@ end
 end
 
 # dart's Enum.name, the value's own name: a Julia @enum value prints with its type's prefix
-@parity "wasm_builder/lib/src/ir/type.dart:1423 PackedType.toString" Base.show(io::IO, t::PackedType) = print(io, chopprefix(string(t.kind), "PackedTypeKind_"))
+@parity "wasm_builder/lib/src/ir/type.dart:1423 PackedType.toString" Base.show(io::IO, t::PackedType)::Nothing = print(io, chopprefix(string(t.kind), "PackedTypeKind_"))

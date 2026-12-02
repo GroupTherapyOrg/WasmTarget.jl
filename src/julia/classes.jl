@@ -216,7 +216,7 @@ end
 # (nir_compile_time_operand, `Some`); for Julia's typeof of a value, the types the value's values can have
 # (typeof_keys); for Julia's apply_type, the types its cache folds (apply_type_folds), each `Type{T}` of one value;
 # else the type Julia inferred for it
-@quarantine pin"julia/src/builtins.c:1547 jl_f_apply_type" "Julia reads a type operand's value at run time; WasmTarget keys its caches by every value the operand can hold, a literal's, a typeof's split of its value's type (typeof_keys), an apply_type's folds, else the inferred type's" Core.typeof function type_operand_values(b::NirBody, a::NirValue, at::String)
+@quarantine pin"julia/src/builtins.c:1547 jl_f_apply_type" "Julia reads a type operand's value at run time; WasmTarget keys its caches by every value the operand can hold, a literal's, a typeof's split of its value's type (typeof_keys), an apply_type's folds, else the inferred type's" Core.typeof function type_operand_values(b::NirBody, a::NirValue, at::String)::Union{Some{Any},Type}
     local c = nir_compile_time_operand(a, at)
     c === nothing || return c
     if a isa NirSSA
@@ -1124,7 +1124,7 @@ const-field ErrorException.
 end
 
 # a field no runtime of Julia's writes past its mutability, every field but a byte memory's `length`
-@quarantine pin"julia/src/genericmemory.c:189 jl_genericmemory_to_string" "dart's Kernel Field carries its finality alone; a field Julia's runtime writes past a const is Julia's own (julia/src/genericmemory.c:200 `m->length = 0`)" Core.Type ClassField(cls::DataType, index::Int, name::String, @nospecialize(type::Type), mutable::Bool) =
+@quarantine pin"julia/src/genericmemory.c:189 jl_genericmemory_to_string" "dart's Kernel Field carries its finality alone; a field Julia's runtime writes past a const is Julia's own (julia/src/genericmemory.c:200 `m->length = 0`)" Core.Type ClassField(cls::DataType, index::Int, name::String, @nospecialize(type::Type), mutable::Bool)::ClassField =
     ClassField(cls, index, name, type, mutable, false)
 
 """    type_expand_integer(T) -> Bool
@@ -2318,7 +2318,7 @@ CompileStatics), every element its owner's (statics.live_memories, MEMORY_OWNERS
 into it. A BigInt whose `d` is C_NULL (GMP.ZERO before GMP.__init__ sets it, alloc 0) holds no limbs to copy, where
 Julia's writer reads nw of them: refused, located.
 """
-@quarantine pin"julia/src/staticdata.c:1485 jl_write_values" "Julia's image writer writes a BigInt as its nw = max(1, |size|) limbs copied into constant data, alloc written as nw, size as it is, and d relocated to the copy" Base.unsafe_load function bigint_constant_field(statics::CompileStatics, x::BigInt, i::Int, at::String)
+@quarantine pin"julia/src/staticdata.c:1485 jl_write_values" "Julia's image writer writes a BigInt as its nw = max(1, |size|) limbs copied into constant data, alloc written as nw, size as it is, and d relocated to the copy" Base.unsafe_load function bigint_constant_field(statics::CompileStatics, x::BigInt, i::Int, at::String)::Union{Cint,ConstDataPointer{Base.GMP.Limb}}
     local sz = x.size
     local nw = sz == 0 ? 1 : (sz < 0 ? -Int(sz) : Int(sz))
     i == 1 && return Cint(nw)
@@ -2397,7 +2397,7 @@ end
 # the adapter of a cfunction (cfunction_pointer): the C signature's parameters, each converted to the specialization's
 # parameter, the specialization called, its result converted to the C return, none for Cvoid, as Julia's
 # gen_cfun_wrapper (julia/src/codegen.cpp:7268) converts each C argument to the callee's and its result back
-@quarantine pin"julia/src/codegen.cpp:7268 gen_cfun_wrapper" "Julia's cfunction wrapper converts each C argument to the callee's calling convention and the callee's result to the C return; WasmTarget's adapter is a wasm function of the C signature doing the same" Core.MethodInstance function _cfunction_adapter(t, mi::Core.MethodInstance, @nospecialize(rt::Type), argt::Core.SimpleVector, at::String)
+@quarantine pin"julia/src/codegen.cpp:7268 gen_cfun_wrapper" "Julia's cfunction wrapper converts each C argument to the callee's calling convention and the callee's result to the C return; WasmTarget's adapter is a wasm function of the C signature doing the same" Core.MethodInstance function _cfunction_adapter(t, mi::Core.MethodInstance, @nospecialize(rt::Type), argt::Core.SimpleVector, at::String)::WasmBuilder.FunctionBuilder
     local here = "src/julia/classes.jl _cfunction_adapter"
     local cin = WasmBuilder.IR.ValueType[Dart2Wasm.translate_type(t, T) for T in argt]
     local cout = rt === Nothing ? WasmBuilder.IR.ValueType[] : WasmBuilder.IR.ValueType[Dart2Wasm.translate_type(t, rt)]
@@ -2484,7 +2484,7 @@ An Array constant's memory as Julia defines it (spec v16 X5): its `size`'s eleme
 offset (memoryrefoffset) on, hold theirs; the rest of the memory holds none (_live_memory): a capacity tail `sizehint!`
 reserved, or the bytes `pop!`/`_deleteend!` (array.jl:1226) leave as they were for an isbits element.
 """
-@quarantine pin"precedent(julia: base/array.jl:1226 _deleteend!)" "an Array's value is its size's elements from its ref's offset; _deleteend! leaves the elements past them undefined (an isbits element's bytes as they were)" Base.memoryrefoffset function _array_live_memory(a::Array, at::String)
+@quarantine pin"precedent(julia: base/array.jl:1226 _deleteend!)" "an Array's value is its size's elements from its ref's offset; _deleteend! leaves the elements past them undefined (an isbits element's bytes as they were)" Base.memoryrefoffset function _array_live_memory(a::Array, at::String)::Tuple{Memory,UnitRange{Int}}
     local ref = getfield(a, :ref)
     local live = Base.memoryrefoffset(ref):(Base.memoryrefoffset(ref) + length(a) - 1)
     return (_live_memory(ref.mem, in(live), "an Array constant", at), live)
@@ -2497,7 +2497,7 @@ memory; else a ref, at the same offset, into its memory's live copy (_array_live
 (statics.live_memories, CompileStatics), so two Arrays sharing a Memory share its copy. A Memory two Arrays define differently, or one
 held both whole and by an Array that defines part of it, is refused, located: one constant cannot hold both.
 """
-@quarantine pin"precedent(julia: base/array.jl:1226 _deleteend!)" "an Array's value is its size's elements from its ref's offset, the module's ref points into a memory holding exactly those" Base.memoryrefoffset function _array_live_ref(statics::CompileStatics, a::Array, at::String)
+@quarantine pin"precedent(julia: base/array.jl:1226 _deleteend!)" "an Array's value is its size's elements from its ref's offset, the module's ref points into a memory holding exactly those" Base.memoryrefoffset function _array_live_ref(statics::CompileStatics, a::Array, at::String)::MemoryRef
     local ref = getfield(a, :ref)
     local m, off = ref.mem, Base.memoryrefoffset(ref)
     local live = off:(off + length(a) - 1)
@@ -2513,12 +2513,12 @@ end
 # under the ORIGINAL Memory as defined by its owner (statics.live_memories, the memory itself its own live copy when its
 # owner leaves nothing out), so one Julia Memory is one module object by every path to it
 # (formal(dev/formal/ObjectIdentity.tla) WriteSeenSameConstant)
-@quarantine pin"precedent(julia: base/array.jl:194 size)" "an Array's whole memory is its size's elements when its size covers it, its owner's definition of each element" Base.eachindex function _array_owned(statics::CompileStatics, a::Array, at::String)
+@quarantine pin"precedent(julia: base/array.jl:194 size)" "an Array's whole memory is its size's elements when its size covers it, its owner's definition of each element" Base.eachindex function _array_owned(statics::CompileStatics, a::Array, at::String)::MemoryRef
     local ref = _array_live_ref(statics, a, at)
     ref.mem === getfield(a, :ref).mem && get!(statics.live_memories, ref.mem, (ref.mem, eachindex(ref.mem)))
     return ref
 end
-@quarantine pin"precedent(julia: base/dict.jl:682 skip_deleted)" "a Dict's keys and vals are its filled slots' elements, its owner's definition of each" Base.eachindex function _dict_owned(statics::CompileStatics, d::Dict, name::String, at::String)
+@quarantine pin"precedent(julia: base/dict.jl:682 skip_deleted)" "a Dict's keys and vals are its filled slots' elements, its owner's definition of each" Base.eachindex function _dict_owned(statics::CompileStatics, d::Dict, name::String, at::String)::GenericMemory
     local m = getfield(d, Symbol(name))
     local seen = get(statics.live_memories, m, nothing)
     seen === nothing || return seen[1]   # the Memory met before, by another path: its one module object
@@ -2560,7 +2560,7 @@ never copies of an object.
 end
 # a Dict's `slots`: every byte is the Dict's (its constructor, rehash! and empty! fill the memory with 0x0, then each
 # slot's byte marks it empty, filled or deleted), so the memory is held whole, its owner defining each element
-@quarantine pin"precedent(julia: base/dict.jl:220 empty!)" "a Dict's slots are each a byte its Dict wrote: empty! and the constructor fill them with 0x0, a set slot's byte marks it" Base.eachindex function _dict_slots_owned(statics::CompileStatics, d::Dict, name::String, at::String)
+@quarantine pin"precedent(julia: base/dict.jl:220 empty!)" "a Dict's slots are each a byte its Dict wrote: empty! and the constructor fill them with 0x0, a set slot's byte marks it" Base.eachindex function _dict_slots_owned(statics::CompileStatics, d::Dict, name::String, at::String)::Memory{UInt8}
     local m = getfield(d, :slots)
     get!(statics.live_memories, m, (m, eachindex(m)))
     return m
@@ -2581,7 +2581,7 @@ writer (src/staticdata.c jl_write_values) copies such bytes as they are.
     ((Array, "ref", (s, v, f, at) -> _array_owned(s, v, at)), (Dict, "keys", _dict_owned), (Dict, "vals", _dict_owned),
      (Dict, "slots", _dict_slots_owned))
 """    memory_owner(v, name) -> the owner's function, or nothing (MEMORY_OWNERS)"""
-@quarantine pin"precedent(julia: base/array.jl:194 size)" "MEMORY_OWNERS read: the owner of a constant's field, the one dispatch" Core.isa function memory_owner(v, name::String)
+@quarantine pin"precedent(julia: base/array.jl:194 size)" "MEMORY_OWNERS read: the owner of a constant's field, the one dispatch" Core.isa function memory_owner(v, name::String)::Union{Function,Nothing}
     for (T, f, g) in MEMORY_OWNERS
         v isa T && name == f && return g
     end
@@ -2591,7 +2591,7 @@ end
 
 A memory a constant holds whole, refused when its elements are isbits bytes no owner defines (MEMORY_OWNERS), located;
 an empty one, or one of a singleton or boxed element type (#undef the null), is held whole."""
-@quarantine pin"precedent(julia: base/genericmemory.jl:78 _unsetindex!)" "an isbits memory's undefined elements are bytes no write defined, which Julia records nowhere outside an owner" Base.isbitsunion function _unowned_memory(m::GenericMemory{K,T}, at::String) where {K,T}
+@quarantine pin"precedent(julia: base/genericmemory.jl:78 _unsetindex!)" "an isbits memory's undefined elements are bytes no write defined, which Julia records nowhere outside an owner" Base.isbitsunion function _unowned_memory(m::GenericMemory{K,T}, at::String)::Nothing where {K,T}
     isempty(m) && return nothing
     (isbitstype(T) && !Base.issingletontype(T) || Base.isbitsunion(T)) &&
         reject!(ProgramError("$at: an isbits Memory{$T} constant reached through no owner MEMORY_OWNERS lists (a bare Memory, a MemoryRef, IOBuffer's data, another struct's field): Julia records nowhere which of its elements a write defined, so its bytes are no value to emit; build it in the function, or hold it in an Array"), at)

@@ -23,7 +23,7 @@ end
 
 # a question about Julia's own module (a binding the program cannot write), asked of Julia's builtins where every
 # module Julia loaded is defined, as Base's invokelatest_gr reads a binding there
-@quarantine pin"precedent(julia: base/reflection.jl:1289 invokelatest_gr)" "Julia's own modules (a stdlib the snapshot loads after the judge's world among them) are read where they are defined" Base.invokelatest _jt_julia(f, args...) =
+@quarantine pin"precedent(julia: base/reflection.jl:1289 invokelatest_gr)" "Julia's own modules (a stdlib the snapshot loads after the judge's world among them) are read where they are defined" Base.invokelatest _jt_julia(f, args...)::Any =
     Base.invokelatest(f, args...)
 
 # a generic function's type: jl_new_generic_function_with_supertype names it `#name` and sets its singleton's name to

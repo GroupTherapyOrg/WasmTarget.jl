@@ -65,9 +65,9 @@ identity, so the Dict always asks `==`, the object's address.
 @quarantine pin"julia/src/staticdata.c:2987 jl_as_global_root" "Julia's literal Strings are objects, rooted once by contents in compressed IR, and a const binding's String is its own object; dart keys its constants by value, so a String constant is keyed by the object the IR holds" Core.String mutable struct StringObject
     const s::String
 end
-@quarantine pin"julia/src/staticdata.c:2987 jl_as_global_root" "two String constants are one exactly when the IR holds one object, told by its address" Base.pointer_from_objref Base.:(==)(a::StringObject, b::StringObject) =
+@quarantine pin"julia/src/staticdata.c:2987 jl_as_global_root" "two String constants are one exactly when the IR holds one object, told by its address" Base.pointer_from_objref Base.:(==)(a::StringObject, b::StringObject)::Bool =
     pointer_from_objref(a.s) == pointer_from_objref(b.s)
-@quarantine pin"julia/src/staticdata.c:2987 jl_as_global_root" "a String constant's hash is its object's address, as its equality" Base.pointer_from_objref Base.hash(k::StringObject, h::UInt) =
+@quarantine pin"julia/src/staticdata.c:2987 jl_as_global_root" "a String constant's hash is its object's address, as its equality" Base.pointer_from_objref Base.hash(k::StringObject, h::UInt)::UInt =
     hash(UInt(pointer_from_objref(k.s)), h)
 
 """
@@ -93,9 +93,9 @@ struct, as StringObject is: its `===` is its identity, so Julia's Dict, which tr
     HeldStrings(constant::NirConst) = ismutable(constant.c.val) || constant.c.val isa String ?
         reject!(Internal("src/julia/wasm_array.jl HeldStrings: a $(typeof(constant.c.val)) is keyed by its identity or its object, never through its fields"), "HeldStrings") : new(constant)
 end
-@quarantine pin"julia/src/builtins.c:243 jl_egal__bitstag" "two immutable constants are one exactly when they are egal and each String they hold, at each position, is one object" Core.:(===) Base.:(==)(a::HeldStrings, b::HeldStrings) =
+@quarantine pin"julia/src/builtins.c:243 jl_egal__bitstag" "two immutable constants are one exactly when they are egal and each String they hold, at each position, is one object" Core.:(===) Base.:(==)(a::HeldStrings, b::HeldStrings)::Bool =
     a.constant.c.val === b.constant.c.val && _same_objects(a.constant.c.val, b.constant.c.val)
-@quarantine pin"julia/src/builtins.c:243 jl_egal__bitstag" "the key's hash is the literal's, which agrees with === (a String hashed by its contents), so values of one key hash alike" Base.hash Base.hash(k::HeldStrings, h::UInt) =
+@quarantine pin"julia/src/builtins.c:243 jl_egal__bitstag" "the key's hash is the literal's, which agrees with === (a String hashed by its contents), so values of one key hash alike" Base.hash Base.hash(k::HeldStrings, h::UInt)::UInt =
     hash(k.constant, h)
 # jl_egal's recursion (compare_fields, compare_svec) with a String compared by its object: one box is itself (jl_egal's
 # `a == b`, which keeps a shared value linear), a mutable value and a Symbol or type by `===`, an immutable by its type
@@ -294,7 +294,7 @@ A new mutable wasm array of `n` elements of `T`, each the default: dart's `WasmA
 constructor (sdk/lib/_wasm/wasm_types.dart), `array.new_default`. Never inlined, so the code
 generator meets the call and lowers it (src/intrinsics.jl).
 """
-@quarantine pin"sdk/lib/_wasm/wasm_types.dart:737 WasmArray" "dart:_wasm's WasmArray constructor (sdk/lib/_wasm/wasm_types.dart:737 WasmArray) is one wasm instruction; no wasm array exists natively" Core.Int @noinline wasm_array_new(::Type{WasmArray{T}}, n::Int) where {T} =
+@quarantine pin"sdk/lib/_wasm/wasm_types.dart:737 WasmArray" "dart:_wasm's WasmArray constructor (sdk/lib/_wasm/wasm_types.dart:737 WasmArray) is one wasm instruction; no wasm array exists natively" Core.Int @noinline (wasm_array_new(::Type{WasmArray{T}}, n::Int)::WasmArray{T}) where {T} =
     _wasm_only(WasmArray{T})
 
 """
@@ -303,7 +303,7 @@ generator meets the call and lowers it (src/intrinsics.jl).
 Writes `v` at offset `i` (from 0) of `a`, unchecked: dart's `WasmArray<T>.write`, `array.set`, a packed
 element truncated as wasm's array.set truncates.
 """
-@quarantine pin"sdk/lib/_wasm/wasm_types.dart:748 WasmArrayExt.[]=" "dart:_wasm's WasmArray write (sdk/lib/_wasm/wasm_types.dart:748 WasmArrayExt.[]=) is one wasm instruction; no wasm array exists natively" Core.Int @noinline wasm_array_write!(a::WasmArray{T}, i::Int, v::Union{UInt16,Int32,Int64,Float64}) where {T} =
+@quarantine pin"sdk/lib/_wasm/wasm_types.dart:748 WasmArrayExt.[]=" "dart:_wasm's WasmArray write (sdk/lib/_wasm/wasm_types.dart:748 WasmArrayExt.[]=) is one wasm instruction; no wasm array exists natively" Core.Int @noinline (wasm_array_write!(a::WasmArray{T}, i::Int, v::Union{UInt16,Int32,Int64,Float64})::Nothing) where {T} =
     (_wasm_only(Int); nothing)
 
 """
@@ -311,7 +311,7 @@ element truncated as wasm's array.set truncates.
 
 The number of elements of `a`: dart's `WasmArrayRef.length`, `array.len`.
 """
-@quarantine pin"sdk/lib/_wasm/wasm_types.dart:142 WasmArrayRef.length" "dart:_wasm's WasmArray length (sdk/lib/_wasm/wasm_types.dart:142 WasmArrayRef.length) is one wasm instruction; no wasm array exists natively" Core.Int @noinline wasm_array_length(a::WasmArray) =
+@quarantine pin"sdk/lib/_wasm/wasm_types.dart:142 WasmArrayRef.length" "dart:_wasm's WasmArray length (sdk/lib/_wasm/wasm_types.dart:142 WasmArrayRef.length) is one wasm instruction; no wasm array exists natively" Core.Int @noinline wasm_array_length(a::WasmArray)::Int =
     _wasm_only(Int)
 
 """
@@ -320,7 +320,7 @@ The number of elements of `a`: dart's `WasmArrayRef.length`, `array.len`.
 The element at offset `i` (from 0) of an i32 array, unchecked by Julia (wasm's bounds trap): dart's
 `WasmArrayExt<WasmI32>.[]`, `array.get`, a WasmI32, whose Julia value is an Int32.
 """
-@quarantine pin"sdk/lib/_wasm/wasm_types.dart:746 WasmArrayExt.[]" "dart:_wasm's WasmArray read (sdk/lib/_wasm/wasm_types.dart:746 WasmArrayExt.[]) is one wasm instruction; no wasm array exists natively" Core.Int32 @noinline wasm_array_read(a::WasmArray{WasmI32}, i::Int) =
+@quarantine pin"sdk/lib/_wasm/wasm_types.dart:746 WasmArrayExt.[]" "dart:_wasm's WasmArray read (sdk/lib/_wasm/wasm_types.dart:746 WasmArrayExt.[]) is one wasm instruction; no wasm array exists natively" Core.Int32 @noinline wasm_array_read(a::WasmArray{WasmI32}, i::Int)::Int32 =
     _wasm_only(Core.Int32)
 
 """
@@ -329,7 +329,7 @@ The element at offset `i` (from 0) of an i32 array, unchecked by Julia (wasm's b
 The element at offset `i` (from 0) of a packed i16 array, zero-extended: dart's
 `I16ArrayExt.readUnsigned`, `array.get_u`, an int.
 """
-@quarantine pin"sdk/lib/_wasm/wasm_types.dart:775 I16ArrayExt.readUnsigned" "dart:_wasm's packed read (sdk/lib/_wasm/wasm_types.dart:775 I16ArrayExt.readUnsigned) is one wasm instruction; no wasm array exists natively" Core.Int @noinline wasm_array_read_unsigned(a::WasmArray{WasmI16}, i::Int) =
+@quarantine pin"sdk/lib/_wasm/wasm_types.dart:775 I16ArrayExt.readUnsigned" "dart:_wasm's packed read (sdk/lib/_wasm/wasm_types.dart:775 I16ArrayExt.readUnsigned) is one wasm instruction; no wasm array exists natively" Core.Int @noinline wasm_array_read_unsigned(a::WasmArray{WasmI16}, i::Int)::Int =
     _wasm_only(Int)
 
 """

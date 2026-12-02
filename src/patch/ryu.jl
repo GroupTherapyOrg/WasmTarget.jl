@@ -14,7 +14,7 @@
 @quarantine pin"julia/base/ryu/shortest.jl:228 writeshortest" "Base's writeshortest shifts its digits for the decimal point by memmove through pointer(buf); WasmGC has no raw memory, so a byte Vector's digits are shifted by its copyto!, an array.copy" Base.Ryu.writeshortest @consistent_overlay METHOD_TABLE function Base.Ryu.writeshortest(buf::Vector{UInt8}, pos, x::T,
                        plus=false, space=false, hash=true,
                        precision=-1, expchar=UInt8('e'), padexp=false, decchar=UInt8('.'),
-                       typed=false, compact=false) where {T}
+                       typed=false, compact=false)::Int where {T}
     @assert 0 < pos <= length(buf) "invalid pos"
     # special cases
     if x == 0

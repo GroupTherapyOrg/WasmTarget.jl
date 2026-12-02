@@ -124,10 +124,10 @@ end
 @quarantine pin"precedent(julia: base/docs/utils.jl:87 Text)" "a text that prints as itself, Julia's Docs.Text, where Base's statement printer prints a value" Core.String struct _TrimText
     text::String
 end
-@quarantine pin"precedent(julia: base/docs/utils.jl:93 show)" "a text prints as itself, as Julia's Docs.Text shows" Base.show Base.show(io::IO, t::_TrimText) = print(io, t.text)
+@quarantine pin"precedent(julia: base/docs/utils.jl:93 show)" "a text prints as itself, as Julia's Docs.Text shows" Base.show Base.show(io::IO, t::_TrimText)::Nothing = print(io, t.text)
 # the statement verify_print_stmt prints (its Expr of the SSA values' types, Julia's mapssavaluetypes), each value not
 # itself syntax replaced by its text
-@quarantine pin"precedent(julia: Compiler/src/verifytrim.jl:72 mapssavalues)" "a statement's values print by their text, its syntax as Julia's" Core.Expr function _trim_stmt(@nospecialize(x))
+@quarantine pin"precedent(julia: Compiler/src/verifytrim.jl:72 mapssavalues)" "a statement's values print by their text, its syntax as Julia's" Core.Expr function _trim_stmt(@nospecialize(x))::Any
     x isa Expr && return Expr(x.head, Any[_trim_stmt(a) for a in x.args]...)
     x isa QuoteNode && return QuoteNode(_trim_stmt(x.value))
     x isa Union{Symbol,Core.SSAValue,Core.SlotNumber,Core.Argument,LineNumberNode,Core.PhiNode} && return x
@@ -245,7 +245,7 @@ end
     end
 end
 
-@quarantine pin"julia/base/errorshow.jl:164 showerror" "the rejection's text, Julia's error display, as showerror prints an ErrorException's message; Julia differs: the text names the compile it stopped and the rejection's reason" Base.showerror Base.showerror(io::IO, e::RejectionError) = print(io, "WasmTarget rejects ", e.at, ": ", _reason(e.rejection))
+@quarantine pin"julia/base/errorshow.jl:164 showerror" "the rejection's text, Julia's error display, as showerror prints an ErrorException's message; Julia differs: the text names the compile it stopped and the rejection's reason" Base.showerror Base.showerror(io::IO, e::RejectionError)::Nothing = print(io, "WasmTarget rejects ", e.at, ": ", _reason(e.rejection))
 
 """
     reject!(rejection, at) -> Union{}

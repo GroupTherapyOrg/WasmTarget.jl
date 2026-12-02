@@ -147,7 +147,7 @@ one of the two vectors' 32 bytes.
 The spec's `throw_ref` (Validation › Instructions › Control Instructions): its operand is an exnref, the
 operand type its builder member verifies with the stack's (dart pops nothing and checks nothing, A45S1).
 """
-@quarantine pin"pkg/wasm_builder/lib/src/builder/instructions.dart:836 InstructionsBuilder.throw_ref" "the spec's throw_ref takes an exnref, verified at the throw_ref (pkg/wasm_builder/lib/src/builder/instructions.dart:836 InstructionsBuilder.throw_ref); Julia differs: dart's builder pops nothing and checks nothing" Base.getproperty spec_throw_ref_operand() = getproperty(WasmBuilder.IR, :RefType_exn)(nullable = true)
+@quarantine pin"pkg/wasm_builder/lib/src/builder/instructions.dart:836 InstructionsBuilder.throw_ref" "the spec's throw_ref takes an exnref, verified at the throw_ref (pkg/wasm_builder/lib/src/builder/instructions.dart:836 InstructionsBuilder.throw_ref); Julia differs: dart's builder pops nothing and checks nothing" Base.getproperty spec_throw_ref_operand()::WasmBuilder.IR.RefType = getproperty(WasmBuilder.IR, :RefType_exn)(nullable = true)
 
 """
     spec_ref_func_declared(refs, f) -> Bool

@@ -1408,7 +1408,7 @@ its keywords positionally, so it has no named ones. A Julia member is no forward
 
 Reshaped: the positional types are the specialization's, which _typesFromPositionalParameters reads beside the member: a NIR argument carries no type.
 """
-@parity "dart2wasm/lib/translator.dart:1773 Translator.getParametersToCheck" function get_parameters_to_check(self::Translator, member::Core.MethodInstance)
+@parity "dart2wasm/lib/translator.dart:1773 Translator.getParametersToCheck" function get_parameters_to_check(self::Translator, member::Core.MethodInstance)::@NamedTuple{type_parameters::Vector{TypeVar}, type_parameters_to_type_check::Vector{Type}, positional::Vector{NirArgument}, positional_to_type_check::Vector{Type}, named::Vector{NirArgument}, named_to_type_check::Vector{Type}}
     local positional = NirArgument[NirArgument(i) for i in 2:nir_method_nargs(member)]
     return (type_parameters = TypeVar[], type_parameters_to_type_check = _types_from_type_parameter_bounds(self, TypeVar[]),
             positional = positional, positional_to_type_check = _types_from_positional_parameters(self, member, positional),
@@ -2204,7 +2204,7 @@ end
 name the export namer makes from the prefix, and imported once into `module_`.
 """
 @parity "dart2wasm/lib/translator.dart:3941 _WasmImporter.get" function Base.get(self::_WasmImporter, key::Union{WasmBuilder.IR.BaseFunction,WasmBuilder.IR.Global,WasmBuilder.IR.Memory,WasmBuilder.IR.AbstractTable,WasmBuilder.IR.Tag},
-        module_::WasmBuilder.ModuleBuilder)
+        module_::WasmBuilder.ModuleBuilder)::Union{WasmBuilder.IR.BaseFunction,WasmBuilder.IR.Global,WasmBuilder.IR.Memory,WasmBuilder.IR.AbstractTable,WasmBuilder.IR.Tag}
     local translator = self._translator
     local key_module_builder = translator.module_to_builder[WasmBuilder.enclosing_module(key)]
     key_module_builder === module_ && return key

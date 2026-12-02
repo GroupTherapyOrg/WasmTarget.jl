@@ -23,13 +23,13 @@ end
 
 @quarantine pin"sdk/lib/_internal/vm_shared/lib/compact_hash.dart:452 _LinkedHashMapMixin.length" "the map's length, dart's _LinkedHashMapMixin.length; Julia differs: Base.length of the key vector" Base.length Base.length(m::LinkedHashMap)::Int = length(m._keys)
 
-@quarantine pin"sdk/lib/_internal/vm_shared/lib/compact_hash.dart:695 _LinkedHashMapMixin.containsKey" "the map's containsKey; Julia differs: Base.haskey of the positions' Dict" Base.haskey Base.haskey(m::LinkedHashMap{K}, k) where {K} = haskey(m._slots, k)
+@quarantine pin"sdk/lib/_internal/vm_shared/lib/compact_hash.dart:695 _LinkedHashMapMixin.containsKey" "the map's containsKey; Julia differs: Base.haskey of the positions' Dict" Base.haskey (Base.haskey(m::LinkedHashMap{K}, k)::Bool) where {K} = haskey(m._slots, k)
 
 @quarantine pin"sdk/lib/_internal/vm_shared/lib/compact_hash.dart:697 _LinkedHashMapMixin.[]" "the map's operator []; Julia differs: Base.getindex, a missing key a KeyError where dart gives null" Base.getindex function Base.getindex(m::LinkedHashMap{K,V}, k)::V where {K,V}
     m._values[m._slots[k]]
 end
 
-@quarantine pin"precedent(julia: base/dict.jl:502 get)" "the map's lookup with a default, Julia's get of a Dict; Julia differs: the default is returned where the positions' Dict has no key" Base.get function Base.get(m::LinkedHashMap{K,V}, k, default) where {K,V}
+@quarantine pin"precedent(julia: base/dict.jl:502 get)" "the map's lookup with a default, Julia's get of a Dict; Julia differs: the default is returned where the positions' Dict has no key" Base.get function Base.get(m::LinkedHashMap{K,V}, k, default)::Union{V,typeof(default)} where {K,V}
     slot = get(m._slots, k, 0)
     slot == 0 ? default : m._values[slot]
 end
@@ -59,7 +59,7 @@ end
     m
 end
 
-@quarantine pin"sdk/lib/_internal/vm_shared/lib/compact_hash.dart:752 _LinkedHashMapMixin.entries" "the map's entries in insertion order; Julia differs: Base.iterate over the vectors, each a Pair" Base.iterate function Base.iterate(m::LinkedHashMap{K,V}, i::Int=1) where {K,V}
+@quarantine pin"sdk/lib/_internal/vm_shared/lib/compact_hash.dart:752 _LinkedHashMapMixin.entries" "the map's entries in insertion order; Julia differs: Base.iterate over the vectors, each a Pair" Base.iterate function Base.iterate(m::LinkedHashMap{K,V}, i::Int=1)::Union{Nothing,Tuple{Pair{K,V},Int}} where {K,V}
     i > length(m._keys) && return nothing
     (m._keys[i] => m._values[i], i + 1)
 end
@@ -89,7 +89,7 @@ end
     s
 end
 
-@quarantine pin"sdk/lib/_internal/vm_shared/lib/compact_hash.dart:1128 _LinkedHashSetMixin.iterator" "the set's elements in insertion order; Julia differs: Base.iterate over its map's keys" Base.iterate function Base.iterate(s::LinkedHashSet{T}, i::Int=1) where {T}
+@quarantine pin"sdk/lib/_internal/vm_shared/lib/compact_hash.dart:1128 _LinkedHashSetMixin.iterator" "the set's elements in insertion order; Julia differs: Base.iterate over its map's keys" Base.iterate function Base.iterate(s::LinkedHashSet{T}, i::Int=1)::Union{Nothing,Tuple{T,Int}} where {T}
     i > length(s._map._keys) && return nothing
     (s._map._keys[i], i + 1)
 end

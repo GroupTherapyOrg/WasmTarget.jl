@@ -10,12 +10,12 @@
 # overlays of Base in its method table).
 # formal(dev/formal/IdTable.tla): LookupAgrees, CountAgrees
 
-@quarantine pin"julia/base/iddict.jl:61 rehash!" "Base's rehash! of an IdDict calls the runtime's jl_idtable_rehash through a ccall; WasmGC calls its port" Base.rehash! @consistent_overlay METHOD_TABLE function Base.rehash!(d::IdDict, newsz = length(d.ht)%UInt)
+@quarantine pin"julia/base/iddict.jl:61 rehash!" "Base's rehash! of an IdDict calls the runtime's jl_idtable_rehash through a ccall; WasmGC calls its port" Base.rehash! @consistent_overlay METHOD_TABLE function Base.rehash!(d::IdDict, newsz = length(d.ht)%UInt)::IdDict
     d.ht = jl_idtable_rehash(d.ht, Base.cconvert(Csize_t, newsz), keytype(d))
     d
 end
 
-@quarantine pin"julia/base/iddict.jl:76 setindex!" "Base's setindex! of an IdDict calls the runtime's jl_eqtable_put through a ccall, `inserted` written through a pointer; WasmGC calls its port, which writes the RefValue" Base.setindex! @consistent_overlay METHOD_TABLE function Base.setindex!(d::IdDict{K,V}, @nospecialize(val), @nospecialize(key)) where {K, V}
+@quarantine pin"julia/base/iddict.jl:76 setindex!" "Base's setindex! of an IdDict calls the runtime's jl_eqtable_put through a ccall, `inserted` written through a pointer; WasmGC calls its port, which writes the RefValue" Base.setindex! @consistent_overlay METHOD_TABLE function Base.setindex!(d::IdDict{K,V}, @nospecialize(val), @nospecialize(key))::IdDict{K,V} where {K, V}
     !isa(key, K) && throw(Base.KeyTypeError(K, key))
     if !(val isa V) # avoid a dynamic call
         val = convert(V, val)::V
@@ -30,18 +30,18 @@ end
     return d
 end
 
-@quarantine pin"julia/base/iddict.jl:91 get" "Base's get of an IdDict calls the runtime's jl_eqtable_get through a ccall; WasmGC calls its port" Base.get @consistent_overlay METHOD_TABLE function Base.get(d::IdDict{K,V}, @nospecialize(key), @nospecialize(default)) where {K, V}
+@quarantine pin"julia/base/iddict.jl:91 get" "Base's get of an IdDict calls the runtime's jl_eqtable_get through a ccall; WasmGC calls its port" Base.get @consistent_overlay METHOD_TABLE function Base.get(d::IdDict{K,V}, @nospecialize(key), @nospecialize(default))::Any where {K, V}
     val = jl_eqtable_get(d.ht, key, default)
     val === default ? default : val::V
 end
 
-@quarantine pin"julia/base/iddict.jl:96 getindex" "Base's getindex of an IdDict calls the runtime's jl_eqtable_get through a ccall; WasmGC calls its port" Base.getindex @consistent_overlay METHOD_TABLE function Base.getindex(d::IdDict{K,V}, @nospecialize(key)) where {K, V}
+@quarantine pin"julia/base/iddict.jl:96 getindex" "Base's getindex of an IdDict calls the runtime's jl_eqtable_get through a ccall; WasmGC calls its port" Base.getindex @consistent_overlay METHOD_TABLE function Base.getindex(d::IdDict{K,V}, @nospecialize(key))::V where {K, V}
     val = jl_eqtable_get(d.ht, key, Base.secret_table_token)
     val === Base.secret_table_token && throw(KeyError(key))
     return val::V
 end
 
-@quarantine pin"julia/base/iddict.jl:102 pop!" "Base's pop! of an IdDict calls the runtime's jl_eqtable_pop through a ccall, `found` written through a pointer; WasmGC calls its port, which writes the RefValue" Base.pop! @consistent_overlay METHOD_TABLE function Base.pop!(d::IdDict{K,V}, @nospecialize(key), @nospecialize(default)) where {K, V}
+@quarantine pin"julia/base/iddict.jl:102 pop!" "Base's pop! of an IdDict calls the runtime's jl_eqtable_pop through a ccall, `found` written through a pointer; WasmGC calls its port, which writes the RefValue" Base.pop! @consistent_overlay METHOD_TABLE function Base.pop!(d::IdDict{K,V}, @nospecialize(key), @nospecialize(default))::Any where {K, V}
     found = Base.RefValue{Cint}(0)
     val = jl_eqtable_pop(d.ht, key, default, found)
     if found[] === Cint(0)
@@ -53,9 +53,9 @@ end
     end
 end
 
-@quarantine pin"julia/base/iddict.jl:136 _oidd_nextind" "Base's _oidd_nextind calls the runtime's jl_eqtable_nextind through a ccall; WasmGC calls its port" Base._oidd_nextind @consistent_overlay METHOD_TABLE Base._oidd_nextind(a, i) = reinterpret(Int, jl_eqtable_nextind(a, Base.cconvert(Csize_t, i)))
+@quarantine pin"julia/base/iddict.jl:136 _oidd_nextind" "Base's _oidd_nextind calls the runtime's jl_eqtable_nextind through a ccall; WasmGC calls its port" Base._oidd_nextind @consistent_overlay METHOD_TABLE Base._oidd_nextind(a, i)::Int = reinterpret(Int, jl_eqtable_nextind(a, Base.cconvert(Csize_t, i)))
 
-@quarantine pin"julia/base/iddict.jl:148 get!" "Base's get! of an IdDict calls the runtime's jl_eqtable_get through a ccall; WasmGC calls its port" Base.get! @consistent_overlay METHOD_TABLE function Base.get!(d::IdDict{K,V}, @nospecialize(key), @nospecialize(default)) where {K, V}
+@quarantine pin"julia/base/iddict.jl:148 get!" "Base's get! of an IdDict calls the runtime's jl_eqtable_get through a ccall; WasmGC calls its port" Base.get! @consistent_overlay METHOD_TABLE function Base.get!(d::IdDict{K,V}, @nospecialize(key), @nospecialize(default))::V where {K, V}
     val = jl_eqtable_get(d.ht, key, Base.secret_table_token)
     if val === Base.secret_table_token
         val = isa(default, V) ? default : convert(V, default)::V
@@ -66,7 +66,7 @@ end
     end
 end
 
-@quarantine pin"julia/base/iddict.jl:159 get" "Base's get of an IdDict with a default function calls the runtime's jl_eqtable_get through a ccall; WasmGC calls its port" Base.get @consistent_overlay METHOD_TABLE function Base.get(default::Base.Callable, d::IdDict{K,V}, @nospecialize(key)) where {K, V}
+@quarantine pin"julia/base/iddict.jl:159 get" "Base's get of an IdDict with a default function calls the runtime's jl_eqtable_get through a ccall; WasmGC calls its port" Base.get @consistent_overlay METHOD_TABLE function Base.get(default::Base.Callable, d::IdDict{K,V}, @nospecialize(key))::Any where {K, V}
     val = jl_eqtable_get(d.ht, key, Base.secret_table_token)
     if val === Base.secret_table_token
         return default()
@@ -75,7 +75,7 @@ end
     end
 end
 
-@quarantine pin"julia/base/iddict.jl:168 get!" "Base's get! of an IdDict with a default function calls the runtime's jl_eqtable_get through a ccall; WasmGC calls its port" Base.get! @consistent_overlay METHOD_TABLE function Base.get!(default::Base.Callable, d::IdDict{K,V}, @nospecialize(key)) where {K, V}
+@quarantine pin"julia/base/iddict.jl:168 get!" "Base's get! of an IdDict with a default function calls the runtime's jl_eqtable_get through a ccall; WasmGC calls its port" Base.get! @consistent_overlay METHOD_TABLE function Base.get!(default::Base.Callable, d::IdDict{K,V}, @nospecialize(key))::V where {K, V}
     val = jl_eqtable_get(d.ht, key, Base.secret_table_token)
     if val === Base.secret_table_token
         val = default()

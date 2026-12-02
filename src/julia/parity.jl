@@ -21,7 +21,7 @@ let defs = quote
         definition::String
         what::String
     end
-    @quarantine pin"julia/base/errorshow.jl:120 showerror" "the refusal's text, Julia's error display, as showerror prints a LoadError; Julia differs: the text names the construction and its faults" Base.showerror Base.showerror(io::IO, e::ConstructionViolation) = print(io, "WasmTarget: construction ", e.definition, " broken: ", e.what)
+    @quarantine pin"julia/base/errorshow.jl:120 showerror" "the refusal's text, Julia's error display, as showerror prints a LoadError; Julia differs: the text names the construction and its faults" Base.showerror Base.showerror(io::IO, e::ConstructionViolation)::Nothing = print(io, "WasmTarget: construction ", e.definition, " broken: ", e.what)
 
     """
         ParityEntry(mod, anchor, ported, declares, names, file, first, last, worlds, pid, methods)
@@ -245,11 +245,36 @@ let defs = quote
     end
 
     # a function definition's call, under its `where` and return annotation; nothing for no call
-    @quarantine pin"julia/base/docs/Docs.jl:395 callargs" "a method signature's call, under its where clauses and return annotation, as Julia's Docs reads a signature's call; Julia differs: the call is returned for the names and the arguments a check reads" Base.Meta.isexpr function _call(sig)
+    @quarantine pin"julia/base/docs/Docs.jl:395 callargs" "a method signature's call, under its where clauses and return annotation, as Julia's Docs reads a signature's call; Julia differs: the call is returned for the names and the arguments a check reads" Base.Meta.isexpr function _call(sig)::Union{Expr,Nothing}
         while Meta.isexpr(sig, :where) || Meta.isexpr(sig, :(::), 2)
             sig = sig.args[1]
         end
         return Meta.isexpr(sig, :call) ? sig : nothing
+    end
+
+    # why a marked function form declares no return type, or nothing (C4, K4.1): a method definition, long
+    # or short, under the annotation macros that leave it the definition it is, whose signature under its
+    # where clauses is no `call::R`; a form that is no method definition (`function f end`, a struct, a
+    # constant, a macro) declares none. precedent(rust: an item's signature states its return type, never
+    # inferred from its body)
+    @quarantine pin"julia/src/julia-syntax.scm:1175 expand-function-def-" "a method's declared return type read from its signature, under its where clauses, as Julia's lowering reads a function definition's `::` declaration for the return type it converts each return to (julia/src/julia-syntax.scm:1175 expand-function-def-, its rett); Julia differs: Julia defaults a missing declaration to Any, inferred from the body, where the port refuses the form with none, as rust requires an item's signature to state its return type" Base.Meta.isexpr function _return_fault(def)::Union{String,Nothing}
+        local d = def
+        while Meta.isexpr(d, :macrocall)
+            local head = d.args[1]
+            local mname = head isa Symbol ? head :
+                          head isa GlobalRef ? head.name :
+                          Meta.isexpr(head, :., 2) && head.args[2] isa QuoteNode ? head.args[2].value : nothing
+            (mname in _TRANSPARENT_MACROS || mname === Symbol("@unported")) || break
+            d = d.args[end]
+        end
+        (Meta.isexpr(d, :function, 2) || Meta.isexpr(d, :(=), 2)) || return nothing
+        local sig = d.args[1]
+        while Meta.isexpr(sig, :where)
+            sig = sig.args[1]
+        end
+        Meta.isexpr(sig, :(::), 2) && Meta.isexpr(sig.args[1], :call) && return nothing
+        Meta.isexpr(sig, :call) || return nothing
+        return "the method $(sig.args[1]) declares no return type: its signature is written `$(sig)::R` (K4.1), never left for Julia's inference to read from its body"
     end
 
     # the bindings a definition creates in its module and the Julia name the anchor's rule judges, or
@@ -313,7 +338,7 @@ let defs = quote
     end
 
     # the value a dotted name resolves to in `mod`, every prefix a module, or nothing
-    @quarantine pin"julia/base/docs/bindings.jl:22 splitexpr" "a qualified name resolved through its modules, as Julia's Docs splits a dotted name into its module and the name; Julia differs: the name is resolved to the value it binds by getglobal, and one that does not resolve gives nothing" Core.getglobal function _resolve_name(mod::Module, ex)
+    @quarantine pin"julia/base/docs/bindings.jl:22 splitexpr" "a qualified name resolved through its modules, as Julia's Docs splits a dotted name into its module and the name; Julia differs: the name is resolved to the value it binds by getglobal, and one that does not resolve gives nothing" Core.getglobal function _resolve_name(mod::Module, ex)::Union{Some,Nothing}
         ex isa Symbol && return isdefined(mod, ex) ? Some(getglobal(mod, ex)) : nothing
         ex isa GlobalRef && return isdefined(ex.mod, ex.name) ? Some(getglobal(ex.mod, ex.name)) : nothing
         Meta.isexpr(ex, :., 2) && ex.args[2] isa QuoteNode || return nothing
@@ -393,6 +418,10 @@ let defs = quote
         local julia = joinpath(SRC, "julia")
         (_inside(file, SRC) || _within(mod, @__MODULE__)) && !_inside(file, julia) && !_inside(file, joinpath(SRC, "patch")) &&
             refuse("a definition outside src/julia and src/patch carries @parity, the dart definition it copies")
+        if _inside(file, SRC) || _within(mod, @__MODULE__)
+            local untyped = _return_fault(def)
+            untyped === nothing || refuse(untyped)
+        end
         local names, _ = _defines(def, source)
         local e = QuarantineEntry(mod, necessity, string(api), names, Symbol(file), source.line, _last_line(def, source),
                                   _identity(mod, def, source), pintext, UInt(0):UInt(0), Int32(0), Method[])
@@ -869,7 +898,7 @@ Julia's differs: it has no per-file namespace, so a prefix is a module, and a fi
 end
 
 # the definition a top-level statement of a port carries, its docstring and @parity peeled, or nothing
-@quarantine pin"julia/base/docs/Docs.jl:538 finddoc" "the definition a top-level statement marks, found inside its wrappers, as Julia's Docs finds the definitions inside a documented expression; Julia differs: a port's statement is a @parity or @quarantine definition, read by its parsed form" Base.Meta.isexpr function _marked_definition(st)
+@quarantine pin"julia/base/docs/Docs.jl:538 finddoc" "the definition a top-level statement marks, found inside its wrappers, as Julia's Docs finds the definitions inside a documented expression; Julia differs: a port's statement is a @parity or @quarantine definition, read by its parsed form" Base.Meta.isexpr function _marked_definition(st)::Union{Expr,Nothing}
     Meta.isexpr(st, :macrocall) && length(st.args) == 4 && st.args[1] == GlobalRef(Core, Symbol("@doc")) && (st = st.args[4])
     Meta.isexpr(st, :macrocall) && length(st.args) == 4 && _is_macro(st, Symbol("@parity")) || return nothing
     local def = st.args[4]
@@ -1127,7 +1156,7 @@ end
 # with no fields (its dart fields come with its port) whose only constructor does. The struct holds one
 # field of type Union{}, which no value has, so no value of it exists: a fieldless struct would be a
 # singleton, its `instance` a value no constructor made
-@quarantine pin"sdk/lib/core/errors.dart:595 UnimplementedError" "an unported definition stops the compile at itself, as dart throws UnimplementedError at a member not yet implemented; Julia differs: the stub's body rejects with its anchor, and a struct stub holds a field of type Union{}, so no value of it exists" Base.Meta.isexpr function _unported(anchor::String, def, source::LineNumberNode)
+@quarantine pin"sdk/lib/core/errors.dart:595 UnimplementedError" "an unported definition stops the compile at itself, as dart throws UnimplementedError at a member not yet implemented; Julia differs: the stub's body rejects with its anchor, and a struct stub holds a field of type Union{}, so no value of it exists" Base.Meta.isexpr function _unported(anchor::String, def, source::LineNumberNode)::Expr
     local reject = GlobalRef(@__MODULE__, :reject!)
     local unported = GlobalRef(@__MODULE__, :Unported)
     local refuse(why) = throw(ConstructionViolation("@unported", "$(_at(source)): $why"))
@@ -2183,6 +2212,10 @@ end
     _inside(file, joinpath(SRC, "julia")) && refuse("a definition in src/julia carries @quarantine, the Julia necessity that forces it")
     (_inside(file, SRC) || own) && !any(d -> _jl_path(d) == normpath(file), INCLUDED) &&
         refuse("$file is not a file include_dart loaded")
+    if _inside(file, SRC) || own
+        local untyped = _return_fault(def)
+        untyped === nothing || refuse(untyped)
+    end
     local ported = !_is_macro(def, Symbol("@unported"))
     ported || (def = _unported(anchor, def.args[end], source))
     local names, name = _defines(def, source)
@@ -2610,6 +2643,47 @@ untyped parameter is `Any`, which Julia accepts, so the load reads each method's
     return 0
 end
 @quarantine pin"pkg/analyzer/lib/src/dart/analysis/library_analyzer.dart:400 LibraryAnalyzer._computeLints" "the typed signatures' assertion, run when the package loads, as dart's analyzer runs each registered lint rule and collects its diagnostics (pkg/analyzer/lib/src/dart/analysis/library_analyzer.dart:400 LibraryAnalyzer._computeLints); Julia differs: one method of construction_check per check, dispatched on its Val tag when the package loads, runs it over WasmTarget's records and whatever pinned checkout or Julia form that check reads, and the load stops at the first check that fails, its ConstructionViolation listing that check's faults, where dart loops over the enabled rules on each file's AST and its reporter collects every rule's diagnostics and goes on" Base.Val construction_check(::Val{:check_typed_signatures})::Int = check_typed_signatures(@__MODULE__, _pin_sdk())
+
+"""
+    check_typed_returns(mod, registry = REGISTRY) -> Int
+
+The typed returns' check (C4, K4.1): every method definition `@parity` or `@quarantine` marks in `mod`
+or a submodule declares its return type, `call::R`, read again by Julia's parser from the statement
+at the definition's recorded line, the one its macro expanded (`_return_fault`, which the macros
+refuse a definition by where it is written); throws a `ConstructionViolation` naming each one that
+does not, at its file and line, and one whose recorded line no longer holds its marked definition.
+A definition evaluated from an expression alone, with no file, was refused by its macro and is not
+read again.
+
+precedent(rust: an item's signature states its return type, never inferred from its body). Julia's
+differs: a missing declaration is Any, inferred from the body, so the macros refuse it where it is
+written and the load reads each marked definition's signature again.
+"""
+@quarantine pin"julia/src/julia-syntax.scm:1175 expand-function-def-" "every marked method declares its return type, read from its signature as Julia's lowering reads a definition's `::` declaration for the type each return converts to (julia/src/julia-syntax.scm:1175 expand-function-def-); Julia differs: a missing declaration is Any, so the load parses each marked definition's statement at its recorded line again and refuses one with none" Base.Meta.parse function check_typed_returns(mod::Module, registry::Vector{RegistryEntry} = REGISTRY)::Int
+    local out = String[]
+    for e in registry
+        _within(e.mod, mod) || continue
+        local file = string(e.file)
+        isfile(file) || continue
+        local text, starts = _source_text(file)
+        local at = "$(basename(file)):$(e.first)"
+        if !(1 <= e.first <= length(starts))
+            push!(out, "$at: the file has no line $(e.first), where its definition was recorded")
+            continue
+        end
+        local st, _ = Meta.parse(text, starts[e.first]; raise = false)
+        if !(Meta.isexpr(st, :macrocall) && (_is_macro(st, Symbol("@parity")) || _is_macro(st, Symbol("@quarantine"))))
+            push!(out, "$at: the line holds no @parity or @quarantine definition, where one was recorded")
+            continue
+        end
+        local why = _return_fault(st.args[end])
+        why === nothing || push!(out, "$at: $why")
+    end
+    _SOURCE[] = ("", "", Int[])
+    isempty(out) || throw(ConstructionViolation("check_typed_returns", join(out, "; ")))
+    return 0
+end
+@quarantine pin"pkg/analyzer/lib/src/dart/analysis/library_analyzer.dart:400 LibraryAnalyzer._computeLints" "the typed returns' assertion, run when the package loads, as dart's analyzer runs each registered lint rule and collects its diagnostics (pkg/analyzer/lib/src/dart/analysis/library_analyzer.dart:400 LibraryAnalyzer._computeLints); Julia differs: one method of construction_check per check, dispatched on its Val tag when the package loads, runs it over WasmTarget's records and whatever pinned checkout or Julia form that check reads, and the load stops at the first check that fails, its ConstructionViolation listing that check's faults, where dart loops over the enabled rules on each file's AST and its reporter collects every rule's diagnostics and goes on" Base.Val construction_check(::Val{:check_typed_returns})::Int = check_typed_returns(@__MODULE__)
 
 # the parameters of the dart declaration at `anchor`, each Julia's snake name => dart's type as
 # written, read from the pinned source: the list that opens after the member's name on the anchor's

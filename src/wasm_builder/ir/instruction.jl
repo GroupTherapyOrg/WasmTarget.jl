@@ -4200,7 +4200,7 @@ end
 
 @parity "wasm_builder/lib/src/ir/instruction.dart:4567 I8x16Shuffle.name" WasmBuilder.name(::I8x16Shuffle)::String = "i8x16.shuffle"
 
-@parity "wasm_builder/lib/src/ir/instruction.dart:4570 I8x16Shuffle.toString" Base.show(io::IO, i::I8x16Shuffle) = print(io, WasmBuilder.name(i), " ", join(i.lanes, " "))
+@parity "wasm_builder/lib/src/ir/instruction.dart:4570 I8x16Shuffle.toString" Base.show(io::IO, i::I8x16Shuffle)::Nothing = print(io, WasmBuilder.name(i), " ", join(i.lanes, " "))
 
 # dart's constructor is the struct's one inner constructor, which its definition makes;
 # this line declares it and adds no method

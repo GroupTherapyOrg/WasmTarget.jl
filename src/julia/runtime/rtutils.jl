@@ -109,7 +109,7 @@ Natively Julia's `===`.
 # class, its type read from the table of each class's type value, translator.classes by id; the code
 # generator lowers the call to that read
 # (src/intrinsics.jl), and natively no tag exists, so the body raises
-@quarantine pin"julia/src/julia.h:971 jl_to_typeof" "julia/src/julia.h:971 jl_to_typeof reads a type tag's type from the table of tags' types (jl_small_typeof)" Core.DataType @noinline jl_to_typeof(tag::Int32) =
+@quarantine pin"julia/src/julia.h:971 jl_to_typeof" "julia/src/julia.h:971 jl_to_typeof reads a type tag's type from the table of tags' types (jl_small_typeof)" Core.DataType @noinline jl_to_typeof(tag::Int32)::DataType =
     _wasm_only(Core.DataType)
 
 # JL_TYPECHK (julia.h), the check Julia's isa and typeassert builtins make of their type argument
@@ -528,20 +528,20 @@ program makes it. Natively Julia's own list holds the entries, so this one is ne
 # a kind's one class, or every kind for Type), the intrinsifier's class-id range check. The runtime's
 # type code tests a type value's kind by it, holding no type test of its own (`isa`), as dart's type.dart
 # tests by ClassID.getID. Natively no tag exists, so the body raises
-@quarantine pin"julia/src/julia.h:136 jl_typetagis" "julia/src/julia.h:136 jl_typetagis tests a value's type tag" Core.Bool @noinline jl_typetagis(@nospecialize(x::Any), ::Type{K}) where {K} =
+@quarantine pin"julia/src/julia.h:136 jl_typetagis" "julia/src/julia.h:136 jl_typetagis tests a value's type tag" Core.Bool @noinline (jl_typetagis(@nospecialize(x::Any), ::Type{K})::Bool) where {K} =
     _wasm_only(Bool)
 
 # Julia's test of whether a DataType is a tuple type (julia.h:1837 jl_is_tuple_type, its name the tuple's
 # type name): the class the type value denotes, its classId, against the tuple classes of the closed
 # world (each class that is a Tuple type), the intrinsifier's class-id range check; dart's
 # `isRecord`, its _RecordType's class id. Natively no class id exists, so the body raises
-@quarantine pin"julia/src/julia.h:1837 jl_is_tuple_type" "julia/src/julia.h:1837 jl_is_tuple_type tests whether a type is a tuple type" Core.Bool @noinline jl_is_tuple_type(t::DataType) =
+@quarantine pin"julia/src/julia.h:1837 jl_is_tuple_type" "julia/src/julia.h:1837 jl_is_tuple_type tests whether a type is a tuple type" Core.Bool @noinline jl_is_tuple_type(t::DataType)::Bool =
     _wasm_only(Bool)
 
 # Julia's test of whether a DataType is a Type{X} (julia.h:1855 jl_is_type_type, its name Type's): the
 # class the type value denotes, its classId, against the closed world's Type{X} classes, the
 # intrinsifier's class-id range check. Natively no class id exists, so the body raises
-@quarantine pin"julia/src/julia.h:1855 jl_is_type_type" "julia/src/julia.h:1855 jl_is_type_type tests whether a type is a Type{X}" Core.Bool @noinline jl_is_type_type(t::DataType) =
+@quarantine pin"julia/src/julia.h:1855 jl_is_type_type" "julia/src/julia.h:1855 jl_is_type_type tests whether a type is a Type{X}" Core.Bool @noinline jl_is_type_type(t::DataType)::Bool =
     _wasm_only(Bool)
 
 """

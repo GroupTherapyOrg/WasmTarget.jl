@@ -243,7 +243,7 @@ end
 
 @parity "dart2wasm/lib/dynamic_dispatch_table.dart:337 DynamicSelector" DynamicSelector(shape::CallShape, signature::WasmBuilder.IR.FunctionType)::DynamicSelector = DynamicSelector(Val(:_), shape, signature)
 
-@parity "dart2wasm/lib/dynamic_dispatch_table.dart:339 DynamicSelector.name" name(self::DynamicSelector) = self.shape.name
+@parity "dart2wasm/lib/dynamic_dispatch_table.dart:339 DynamicSelector.name" name(self::DynamicSelector)::Symbol = self.shape.name
 
 @parity "dart2wasm/lib/dynamic_dispatch_table.dart:340 DynamicSelector.isSetter" is_setter(self::DynamicSelector)::Bool = self.shape isa SetterCallShape
 
