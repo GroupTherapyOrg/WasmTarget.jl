@@ -25,8 +25,8 @@
     # initializers (lines 31 to 37) allocate builders and nothing else, read lazily; the constructor
     # assigns them here, then the types builder as dart's constructor body does (line 54)
     function ModuleBuilder(module_name::String, source_map_url::Union{String,Nothing}; parent::Union{ModuleBuilder,Nothing} = nothing, watch_points::Vector{Int} = Int[])
-        # beyond dart's checks (D10): a name the name section writes is valid UTF-8, refused where it is recorded
-        isvalid(module_name) || reject!(InvalidModule("wasm_builder/lib/src/builder/module.dart:48 ModuleBuilder: the module name $(repr(module_name)) is not valid UTF-8"), "ModuleBuilder")
+        # the spec's names (SPEC_VALIDATION.names, src/julia/spec_validation.jl), refused where the name is recorded
+        spec_name_valid(module_name) || reject!(InvalidModule("wasm_builder/lib/src/builder/module.dart:48 ModuleBuilder: the module name $(repr(module_name)) is not valid UTF-8"), "ModuleBuilder")
         local m = IR.Module_uninitialized()
         local b = new(m, module_name, source_map_url, watch_points,
             Late{TypesBuilder}(late"wasm_builder/lib/src/builder/module.dart:30 ModuleBuilder.types"), Late{FunctionsBuilder}(late"wasm_builder/lib/src/builder/module.dart:31 ModuleBuilder.functions"),
@@ -85,10 +85,9 @@ end
     imports = IR.Imports(final_functions.imported, final_tags.imported, final_globals.imported, final_tables.imported, final_memories.imported)
     final_exports = build(b.exports)
     final_data_segments = build(b.data_segments)
-    # beyond dart's checks (D10): the spec's module validation, whose context C.refs holds the
-    # functions the module references outside function bodies (its exports, element segments and
-    # global initializers): a function body's ref.func names one of them; and an array.new_data's
-    # segment is one of this module's data segments
+    # the spec's module validation (SPEC_VALIDATION.ref_func_declared and .data_segment_own,
+    # src/julia/spec_validation.jl), whose context C.refs holds the functions the module references
+    # outside function bodies (its exports, element segments and global initializers)
     local refs = Base.IdSet{IR.BaseFunction}()
     for e in final_exports.exported
         e isa IR.FunctionExport && push!(refs, e.function_)
@@ -107,9 +106,9 @@ end
     end
     local own_segments = Base.IdSet{IR.BaseDataSegment}(b.data_segments._data_segment_builders)
     for f in final_functions.defined, i in f.body[].instructions
-        i isa IR.RefFunc && !(i.function_ in refs) &&
+        i isa IR.RefFunc && !spec_ref_func_declared(refs, i.function_) &&
             reject!(InvalidModule("wasm_builder/lib/src/builder/module.dart:85 ModuleBuilder.forceBuild: 'ref.func' of $(i.function_) in $f, which no export, element segment or global initializer declares"), "force_build")
-        i isa IR.ArrayNewData && !(i.data in own_segments) &&
+        i isa IR.ArrayNewData && !spec_data_segment_own(own_segments, i.data) &&
             reject!(InvalidModule("wasm_builder/lib/src/builder/module.dart:85 ModuleBuilder.forceBuild: 'array.new_data' in $f of a data segment of another module"), "force_build")
     end
     initialize(b.module_, b.module_name, final_functions, start, final_tables, final_elements, final_tags, final_memories, final_exports, final_globals, build(b.types[]), final_data_segments, imports, b.watch_points, b.source_map_url, b._extra_custom_sections)

@@ -141,8 +141,8 @@ end
 @parity "wasm_builder/lib/src/builder/elements.dart:136 ActiveExpressionSegmentBuilder" function ActiveExpressionSegmentBuilder end
 
 @parity "wasm_builder/lib/src/builder/elements.dart:138 ActiveExpressionSegmentBuilder.setExpressionAt" function set_expression_at(b::ActiveExpressionSegmentBuilder, index::Int, init::InstructionsBuilder)::Nothing
-    # beyond dart's checks (D10): the spec's element segments: an element's expression is a constant expression
-    init.constant_expression || reject!(InvalidModule("wasm_builder/lib/src/builder/elements.dart:138 ActiveExpressionSegmentBuilder.setExpressionAt: the expression is not a constant expression"), "set_expression_at")
+    # the spec's element segments (SPEC_VALIDATION.element_constant, src/julia/spec_validation.jl)
+    spec_element_expression_constant(init.constant_expression) || reject!(InvalidModule("wasm_builder/lib/src/builder/elements.dart:138 ActiveExpressionSegmentBuilder.setExpressionAt: the expression is not a constant expression"), "set_expression_at")
     # the spec's element segments: an element's expression yields one value of a subtype of the
     # table's element type: its result, the outputs of the expression's own block while it is open,
     # what its final end left on the stack once complete

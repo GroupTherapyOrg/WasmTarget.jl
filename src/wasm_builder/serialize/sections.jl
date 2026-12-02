@@ -419,7 +419,7 @@ end
 @parity "wasm_builder/lib/src/serialize/sections.dart:852 NameSection" function NameSection end
 
 @parity "wasm_builder/lib/src/serialize/sections.dart:861 NameSection.serializeContents" function serialize_contents(s::Serializer, n::NameSection)::Nothing
-    # beyond dart's checks (D10): the spec's names are valid UTF-8. Each site that records a name of this
+    # the spec's names (SPEC_VALIDATION.names, src/julia/spec_validation.jl). Each site that records a name of this
     # section refuses an invalid one as it records it (StructType, ArrayType, FunctionBuilder,
     # FunctionsBuilder.import, GlobalBuilder, ModuleBuilder, InstructionsBuilder.addLocal, and Dart2Wasm's
     # writes of field and local names), so a name reaching here invalid is a recording site without its
@@ -429,7 +429,7 @@ end
     # sequence"; the name section's names are such names (WebAssembly 3.0 (2026-10-28), Appendix, Custom
     # Sections, Name Section, https://webassembly.github.io/spec/core/appendix/custom.html#name-section,
     # whose appendix sections carry no number)
-    checked(name::String, what::String)::String = isvalid(name) ? name :
+    checked(name::String, what::String)::String = spec_name_valid(name) ? name :
         reject!(Internal("wasm_builder/lib/src/serialize/sections.dart:861 NameSection.serializeContents: the name $(repr(name)) of $what is not valid UTF-8, and the site that recorded it did not refuse it"), "NameSection")
     module_name_subsection = Serializer()
     if n.module_name !== nothing

@@ -12,8 +12,44 @@
     _trace_lines::Vector{String}
     # Mappings for the instructions to their source code, sorted by instruction offset.
     _source_mappings::Union{Vector{WasmBuilder.SourceMapping},Nothing}
-    # dart's constructor (line 37), the struct's one inner constructor
-    Instructions(locals::Vector{Local}, local_names::LinkedHashMap{Int,String}, instructions::Vector{Instruction}, _stack_traces::Union{IdDict{Instruction,Base.StackTraces.StackTrace},Nothing}, _trace_lines::Vector{String}, _source_mappings::Union{Vector{WasmBuilder.SourceMapping},Nothing}) = new(locals, local_names, instructions, _stack_traces, _trace_lines, _source_mappings)
+    # dart's constructor (line 37), the struct's one inner constructor. Beyond dart's (D10, C7 K7.1): it takes
+    # the builder whose emission the list is, and refuses a list that is not that emission, so no Instructions
+    # holds an instruction its builder's `_add` did not record after verifying it (dart: InstructionsBuilder.forceBuild,
+    # instructions.dart:276, is the one caller of this constructor; precedent(rust: "parse, don't validate", a type
+    # whose one constructor validates, as str::from_utf8 makes a &str)). Julia differs: it has no private
+    # constructor, so the constructor itself checks the list by identity against the builder's records: its own
+    # instructions in order, each patch region's after the instruction it starts at (forceBuild's splice). The
+    # locals, their names and the traces are the builder's own
+    function Instructions(b::AbstractInstructionsBuilder, instructions::Vector{Instruction}, _source_mappings::Union{Vector{WasmBuilder.SourceMapping},Nothing})
+        local recorded = b._instructions
+        local ok = true
+        if isempty(b._patch_points)
+            ok = instructions === recorded
+        else
+            # 1-based positions in `instructions` (k) and in the builder's own list (ini)
+            local k = 0
+            local ini = 0
+            for patch in b._patch_points
+                while ini < patch.start
+                    k += 1
+                    ini += 1
+                    ok &= k <= length(instructions) && instructions[k] === recorded[ini]
+                end
+                for x in patch.patch_builder._instructions
+                    k += 1
+                    ok &= k <= length(instructions) && instructions[k] === x
+                end
+            end
+            while ini < length(recorded)
+                k += 1
+                ini += 1
+                ok &= k <= length(instructions) && instructions[k] === recorded[ini]
+            end
+            ok &= k == length(instructions)
+        end
+        ok || reject!(Internal("wasm_builder/lib/src/ir/instructions.dart:37 Instructions: the instruction list is not the emission its builder recorded and verified"), "Instructions")
+        return new(b.locals, b.local_names, instructions, b._stack_traces, b._trace_lines, _source_mappings)
+    end
 end
 
 """A string trace of the instructions, as the builder recorded them."""

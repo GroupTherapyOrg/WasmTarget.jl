@@ -18,7 +18,7 @@ end
     @test o.phases == [DCm.CompilerPhase_cfe, DCm.CompilerPhase_tfa, DCm.CompilerPhase_codegen]
     local r = DCm.compile(o, world)
     @test r isa DCm.CodegenResult && r.main_wasm_file == "out/prog.wasm" && r.module_ids == Set([0])
-    local bytes = r.wasm_files["prog.wasm"]
+    local bytes = r.wasm_files["prog.wasm"].bytes
     @test bytes[1:8] == UInt8[0x00, 0x61, 0x73, 0x6d, 0x01, 0x00, 0x00, 0x00]
     # the earlier phases alone: the world as given, then the module strategy
     local o1 = opts(); o1.phases = [DCm.CompilerPhase_cfe]
@@ -44,7 +44,7 @@ end
     local oo = opts(); push!(oo.phases, DCm.CompilerPhase_opt)
     local opt = DCm.compile(oo, world)
     @test opt isa DCm.OptResult && opt.num_modules == 1 && opt.main_wasm_file == "out/prog.wasm"
-    local ob = opt.wasm_files["prog.wasm"]
+    local ob = opt.wasm_files["prog.wasm"].bytes
     @test ob[1:8] == bytes[1:8] && length(ob) < length(bytes)
     # opt without codegen before it has no module to read: a located rejection
     local o3 = opts(); o3.phases = [DCm.CompilerPhase_opt]

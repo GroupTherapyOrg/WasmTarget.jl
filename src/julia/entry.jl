@@ -44,5 +44,5 @@ end
     local result = Dart2Wasm.compile(options, world)
     result isa Union{Dart2Wasm.CodegenResult,Dart2Wasm.OptResult} ||
         reject!(Internal("src/julia/entry.jl: the compile ended at $(typeof(result)), not its code"), at)
-    return result.wasm_files[basename(result.main_wasm_file)]
+    return result.wasm_files[basename(result.main_wasm_file)].bytes
 end

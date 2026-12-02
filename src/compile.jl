@@ -61,17 +61,17 @@ The code generator's result: the main wasm module and the ids of every module em
 WasmTarget is a library, with no driver or file manager (the Kernel table's NoCounterpart for
 CompilerPhaseInputOutputManager), so where dart writes each module to a file, the result holds the
 bytes: `main_wasm_file` keeps dart's name as the main module's file name, `wasm_files` maps each
-emitted module's file name to its bytes, and `js_files` the JS runtime's and the support JS's file
-names (io_util.dart:118 and :124, the output file with `.mjs` and `.support.js`) to their text, empty
-for a standalone compile. That is the one departure from dart's compile.
+emitted module's file name to its bytes, a ModuleBytes the serializer alone makes, and `js_files` the
+JS runtime's and the support JS's file names (io_util.dart:118 and :124, the output file with `.mjs`
+and `.support.js`) to their text, empty for a standalone compile. That is the one departure from dart's compile.
 """
 @parity "dart2wasm/lib/compile.dart:88 CodegenResult" struct CodegenResult
     main_wasm_file::String
     module_ids::Set{Int}
-    wasm_files::LinkedHashMap{String,Vector{UInt8}}
+    wasm_files::LinkedHashMap{String,ModuleBytes}
     js_files::LinkedHashMap{String,String}
     # the struct's one constructor, tagged; dart's constructor at :96 is its outer function
-    CodegenResult(::Val{:_}, main_wasm_file::String, module_ids::Set{Int}, wasm_files::LinkedHashMap{String,Vector{UInt8}}, js_files::LinkedHashMap{String,String}) =
+    CodegenResult(::Val{:_}, main_wasm_file::String, module_ids::Set{Int}, wasm_files::LinkedHashMap{String,ModuleBytes}, js_files::LinkedHashMap{String,String}) =
         new(main_wasm_file, module_ids, wasm_files, js_files)
 end
 
@@ -83,9 +83,9 @@ overwrites each module's file: the one departure.
 @parity "dart2wasm/lib/compile.dart:101 OptResult" struct OptResult
     main_wasm_file::String
     num_modules::Int
-    wasm_files::LinkedHashMap{String,Vector{UInt8}}
+    wasm_files::LinkedHashMap{String,ModuleBytes}
     # the struct's one constructor, tagged; dart's constructor at :105 is its outer function
-    OptResult(::Val{:_}, main_wasm_file::String, num_modules::Int, wasm_files::LinkedHashMap{String,Vector{UInt8}}) =
+    OptResult(::Val{:_}, main_wasm_file::String, num_modules::Int, wasm_files::LinkedHashMap{String,ModuleBytes}) =
         new(main_wasm_file, num_modules, wasm_files)
 end
 
@@ -138,13 +138,13 @@ end
     TfaResult(Val(:_), component, module_strategy, record_classes)
 
 # dart asserts the main module's id is among the emitted ones: a located rejection
-@parity "dart2wasm/lib/compile.dart:96 CodegenResult" function CodegenResult(main_wasm_file::String, module_ids::Set{Int}, wasm_files::LinkedHashMap{String,Vector{UInt8}}, js_files::LinkedHashMap{String,String})::CodegenResult
+@parity "dart2wasm/lib/compile.dart:96 CodegenResult" function CodegenResult(main_wasm_file::String, module_ids::Set{Int}, wasm_files::LinkedHashMap{String,ModuleBytes}, js_files::LinkedHashMap{String,String})::CodegenResult
     WasmCompilerOptions_main_module_id() in module_ids ||
         reject!(Internal("dart2wasm/lib/compile.dart:96 CodegenResult: the main module is not emitted"), "CodegenResult")
     return CodegenResult(Val(:_), main_wasm_file, module_ids, wasm_files, js_files)
 end
 
-@parity "dart2wasm/lib/compile.dart:105 OptResult" OptResult(main_wasm_file::String, num_modules::Int, wasm_files::LinkedHashMap{String,Vector{UInt8}})::OptResult =
+@parity "dart2wasm/lib/compile.dart:105 OptResult" OptResult(main_wasm_file::String, num_modules::Int, wasm_files::LinkedHashMap{String,ModuleBytes})::OptResult =
     OptResult(Val(:_), main_wasm_file, num_modules, wasm_files)
 
 @parity "dart2wasm/lib/compile.dart:117 CFECrashError" CFECrashError(error::NoCounterpart, stack_trace::Vector{Base.StackTraces.StackFrame})::Union{} =
@@ -317,12 +317,11 @@ held by the file name dart writes it to (io_util.dart's writeJsRuntime and write
     local module_output_data = build_module_output_data(tfa_success.module_strategy)
     local translator = Translator(tfa_success.component, module_output_data, options.translator_options)
     local modules = translate(translator, nothing)
-    local wasm_files = LinkedHashMap{String,Vector{UInt8}}()
+    local wasm_files = LinkedHashMap{String,ModuleBytes}()
     for (module_metadata, module_) in modules
         module_metadata.skip_emit && continue
-        local serializer = WasmBuilder.Serializer()
-        WasmBuilder.serialize(serializer, module_)
-        wasm_files[module_metadata.module_name] = WasmBuilder.data(serializer)
+        # dart's serializer.data after module.serialize: a ModuleBytes, the serializer's alone (src/julia/module_bytes.jl)
+        wasm_files[module_metadata.module_name] = ModuleBytes(module_)
     end
     local js_files = LinkedHashMap{String,String}()
     if !options.translator_options.standalone
@@ -367,13 +366,14 @@ holds is that module's bytes. A failure of wasm-opt rejects, located (src/julia/
     # Binaryen_jll's newest and the one pinned (dev/PARITY_MASTER.md), predates it, dart's binaryen
     # rev being newer: the one gap, the name section alone, the code untouched
     options.strip_wasm || push!(wasm_opt_flags, "-g")
-    local wasm_files = LinkedHashMap{String,Vector{UInt8}}()
+    local wasm_files = LinkedHashMap{String,ModuleBytes}()
     for module_id in sort!(collect(module_ids_to_optimize))
         local name = WasmCompilerOptions_module_name_for_id(codegen_result.main_wasm_file, module_id)
         local bytes = get(codegen_result.wasm_files, name, nothing)
         bytes === nothing && reject!(Internal("$at: no module $name was emitted"), at)
         options.translator_options.verbose && println("Running wasm-opt $wasm_opt_flags on $name")
-        wasm_files[name] = run_wasm_opt(bytes, wasm_opt_flags, at)
+        # wasm-opt's rewrite: a ModuleBytes, wasm-opt's alone (src/julia/module_bytes.jl)
+        wasm_files[name] = ModuleBytes(bytes, wasm_opt_flags, at)
     end
     return OptResult(options.output_file, num_modules, wasm_files)
 end

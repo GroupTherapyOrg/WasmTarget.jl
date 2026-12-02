@@ -15,7 +15,17 @@ const I = W.IR
 
 bytes_of(x) = (s = W.Serializer(); W.serialize(s, x); W.data(s))
 fidx(i::Int) = (f = I.Finalizable{Int}(); W.set_value!(f, i); f)
-code(locals, instructions) = I.Instructions(locals, WasmTarget.LinkedHashMap{Int,String}(), I.Instruction[instructions...], nothing, String[], nothing)
+# a body its builder builds, as every Instructions is made (C7 K7.1): `emit` adds the instructions to the
+# builder of a function of `inputs` to `outputs` in the module builder `mb`
+function code(emit, mb::W.ModuleBuilder, inputs::Vector{I.ValueType}, outputs::Vector{I.ValueType}; constant_expression::Bool = false)
+    local b = W.InstructionsBuilder(mb, inputs, outputs; constant_expression)
+    emit(b)
+    W.var"end"(b)
+    return W.build(b)
+end
+# a global's constant initializer, `i32.const 0` or `i64.const 0`, which the instructions' immediates only index
+initializer(t::I.NumType) = code(b -> t === I.NumType_i32 ? W.i32_const(b, 0) : W.i64_const(b, 0), W.ModuleBuilder("g", nothing),
+                                 I.ValueType[], I.ValueType[t]; constant_expression = true)
 
 # A module assembled from IR parts, the way ModuleBuilder.forceBuild initializes one.
 function ir_module(; types, imported_functions = I.ImportedFunction[], defined_functions = I.DefinedFunction[],
@@ -44,8 +54,8 @@ const T0 = I.DefinedTable(M, fidx(0), I.RefType_func(nullable = true), 2, nothin
 const T1 = I.DefinedTable(M, fidx(1), I.RefType_extern(nullable = true), 1, nothing)
 const M0 = I.DefinedMemory(M, fidx(0), false, 1, nothing)
 const M1 = I.DefinedMemory(M, fidx(1), false, 1, nothing)
-const G0 = I.DefinedGlobal(M, code(I.Local[], []), fidx(0), I.GlobalType(I.NumType_i32))
-const G1 = I.DefinedGlobal(M, code(I.Local[], []), fidx(1), I.GlobalType(I.NumType_i64))
+const G0 = I.DefinedGlobal(M, initializer(I.NumType_i32), fidx(0), I.GlobalType(I.NumType_i32))
+const G1 = I.DefinedGlobal(M, initializer(I.NumType_i64), fidx(1), I.GlobalType(I.NumType_i64))
 const TG0 = I.DefinedTag(M, fidx(0), FT0)
 const TG1 = I.DefinedTag(M, fidx(1), FT4)
 const D1 = I.DataSegment(1, UInt8[0x63, 0x64], nothing, nothing)
@@ -428,21 +438,26 @@ const IMMEDIATE = [
         @test bytes2hex(bytes_of(ir_module(types = I.Types(Vector{I.DefType}[])))) == "0061736d010000000009046e616d650002016d"
     end
     @testset "types, an import, a function, a memory, a table, a global, exports" begin
-        local m = I.Module_uninitialized()
+        # the module the parts belong to is the module builder's, whose instruction builder checks each part
+        # an instruction names is of its module
+        local mb = W.ModuleBuilder("m", nothing)
+        local m = mb.module_
         local add = I.FunctionType(I.ValueType[I.NumType_i32, I.NumType_i32], I.ValueType[I.NumType_i32])
         local log = I.FunctionType(I.ValueType[I.NumType_i64], I.ValueType[])
         local point = I.StructType("Point"; fields = [I.FieldType(I.NumType_i32), I.FieldType(I.NumType_f64; mutable = false)])
         local imp = I.ImportedFunction(m, "env", "log", fidx(0), log)
         local mem = I.DefinedMemory(m, fidx(0), false, 1, 2)
         local tab = I.DefinedTable(m, fidx(0), I.RefType_func(nullable = true), 4, nothing)
-        local g = I.DefinedGlobal(m, code(I.Local[], [I.I32Const(42), I.End()]), fidx(0), I.GlobalType(I.NumType_i32))
-        local p0, p1, t = I.Local(0, I.NumType_i32), I.Local(1, I.NumType_i32), I.Local(2, I.NumType_i64)
-        local f = I.DefinedFunction(m, code(I.Local[p0, p1, t], [
-                I.LocalGet(p0), I.LocalGet(p1), I.I32Add(),
-                I.I64Const(-7), I.LocalTee(t), I.Call(imp),
-                I.GlobalGet(g), I.I32Add(),
-                I.I32Const(8), I.I32Load(moa(mem, 4, 2)), I.I32Add(),
-                I.End()]), fidx(1), add)
+        local g = I.DefinedGlobal(m, code(b -> W.i32_const(b, 42), mb, I.ValueType[], I.ValueType[I.NumType_i32]; constant_expression = true),
+                                  fidx(0), I.GlobalType(I.NumType_i32))
+        local f = I.DefinedFunction(m, code(mb, add.inputs, add.outputs) do b
+                local p0, p1 = b.locals
+                local t = W.add_local(b, I.NumType_i64)
+                W.local_get(b, p0); W.local_get(b, p1); W.i32_add(b)
+                W.i64_const(b, -7); W.local_tee(b, t); W.call(b, imp)
+                W.global_get(b, g); W.i32_add(b)
+                W.i32_const(b, 8); W.i32_load(b, mem, 4, 2); W.i32_add(b)
+            end, fidx(1), add)
         ir_module(; types = I.Types([I.DefType[add], I.DefType[log], I.DefType[point]]), imported_functions = [imp],
                   defined_functions = [f], tables = [tab], memories = [mem], globals = [g],
                   exports = I.Export[I.FunctionExport("add", f), I.MemoryExport("mem", mem)], m)

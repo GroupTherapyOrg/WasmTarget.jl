@@ -18,7 +18,8 @@ end
 
 _rejection(f) = try; f(); nothing; catch x; x isa WasmTarget.RejectionError ? x.rejection : rethrow(); end
 fidx(i::Int) = (f = I.Finalizable{Int}(); W.set_value!(f, i); f)
-code() = I.Instructions(I.Local[], WasmTarget.LinkedHashMap{Int,String}(), I.Instruction[], nothing, String[], nothing)
+# an empty body, as its builder builds it: Instructions are made by an InstructionsBuilder alone (C7 K7.1)
+code() = (b = W.InstructionsBuilder(W.ModuleBuilder("c", nothing), I.ValueType[], I.ValueType[]); W.var"end"(b); W.build(b))
 kind(x) = WasmTarget.NirConst(Core.Const(x))
 
 mutable struct Cell

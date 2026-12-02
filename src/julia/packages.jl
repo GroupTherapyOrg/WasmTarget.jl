@@ -99,14 +99,21 @@ end
 # ---- WasmBuilder's imports, written by dev/skeleton.jl write ----
 import ..@dart_export, ..@late_str, ..@parity, ..@quarantine, ..AbstractInstructionsBuilder,
        ..AbstractModule, ..AbstractModuleBuilder, ..Internal, ..InvalidModule, ..Late,
-       ..LinkedHashMap, ..LinkedHashSet, ..Unported, ..reject!, ..strongly_connected_components
+       ..LinkedHashMap, ..LinkedHashSet, ..Unported, ..reject!, ..spec_aggregate_write_valid,
+       ..spec_array_copy_storage_valid, ..spec_br_table_arities_valid,
+       ..spec_call_indirect_table_valid, ..spec_constant_global_get_valid, ..spec_data_segment_own,
+       ..spec_element_expression_constant, ..spec_expression_ended, ..spec_lane_valid,
+       ..spec_memarg_offset_valid, ..spec_memory_limits_valid, ..spec_name_valid,
+       ..spec_ref_func_declared, ..spec_shuffle_lanes_valid, ..spec_table_element_defaultable,
+       ..spec_table_limits_valid, ..spec_tag_results_valid, ..spec_throw_ref_operand,
+       ..strongly_connected_components
 import Base: @nospecializeinfer
 # ---- end of WasmBuilder's imports ----
 @quarantine unpinned "dart's builder and serializer import ir under the prefix ir; a prefix is a module in Julia" Core.Module module IR
 # ---- IR's imports, written by dev/skeleton.jl write ----
-import ...@closed, ...@dart_export, ...@late_str, ...@parity, ...AbstractModule, ...Internal,
-       ...InvalidModule, ...Late, ...LinkedHashMap, ...NoCounterpart, ...Unported,
-       ...no_counterpart_rejection, ...reject!
+import ...@closed, ...@dart_export, ...@late_str, ...@parity, ...AbstractInstructionsBuilder,
+       ...AbstractModule, ...Internal, ...InvalidModule, ...Late, ...LinkedHashMap,
+       ...NoCounterpart, ...Unported, ...no_counterpart_rejection, ...reject!, ...spec_name_valid
 import ..WasmBuilder
 # ---- end of IR's imports ----
 end
@@ -126,12 +133,12 @@ import ..@closed, ..@exhaustive, ..@late_str, ..@parity, ..@quarantine, ..Abstra
        ..FunctionTarget, ..HeldStrings, ..IMPLICIT_DEF, ..ImmutableWasmArray, ..InstanceConstant,
        ..Internal, ..InternalizedJSString, ..InvalidModule, ..JS_INTEROP_LIBRARY, ..KIND_ENTRY_GAP,
        ..KIND_ENTRY_UNDEF, ..KindFieldTable, ..LOOP, ..Late, ..LinkedHashMap, ..LinkedHashSet,
-       ..LoweredPrimitive, ..MOImm, ..MachineInstr, ..NirArgument, ..NirBinding, ..NirBody,
-       ..NirBoundscheck, ..NirCFunction, ..NirCall, ..NirConst, ..NirEnter, ..NirForeignCall,
-       ..NirForeignImport, ..NirGCPreserveBegin, ..NirGCPreserveEnd, ..NirGlobal, ..NirGlobalRead,
-       ..NirGoto, ..NirGotoIfNot, ..NirInvoke, ..NirInvokeModify, ..NirLeave, ..NirLoopInfo,
-       ..NirNew, ..NirNothing, ..NirPhi, ..NirPhiC, ..NirPi, ..NirPopException, ..NirReturn,
-       ..NirSSA, ..NirStmt, ..NirTheException, ..NirThrowUndefIfNot, ..NirUnreachable,
+       ..LoweredPrimitive, ..MOImm, ..MachineInstr, ..ModuleBytes, ..NirArgument, ..NirBinding,
+       ..NirBody, ..NirBoundscheck, ..NirCFunction, ..NirCall, ..NirConst, ..NirEnter,
+       ..NirForeignCall, ..NirForeignImport, ..NirGCPreserveBegin, ..NirGCPreserveEnd, ..NirGlobal,
+       ..NirGlobalRead, ..NirGoto, ..NirGotoIfNot, ..NirInvoke, ..NirInvokeModify, ..NirLeave,
+       ..NirLoopInfo, ..NirNew, ..NirNothing, ..NirPhi, ..NirPhiC, ..NirPi, ..NirPopException,
+       ..NirReturn, ..NirSSA, ..NirStmt, ..NirTheException, ..NirThrowUndefIfNot, ..NirUnreachable,
        ..NirUpsilon, ..NirValue, ..NirWorld, ..NoCounterpart, ..ProgramError, ..REGISTER_VALUE,
        ..RecordArity, ..RecordCheckRecordType, ..RecordConstructor, ..RecordEquals,
        ..RecordHashCode, ..RecordMasqueradedRuntimeType, ..RecordMember, ..RecordMemberReference,
@@ -169,8 +176,8 @@ import ..@closed, ..@exhaustive, ..@late_str, ..@parity, ..@quarantine, ..Abstra
        ..object_pointer_base, ..open_tuple_holds, ..open_type_value_kinds, ..primitive_register,
        ..record_arities, ..record_member_tests, ..record_typeof, ..record_typeof_message,
        ..record_typeof_unmade, ..reg_operands, ..register_constant_class, ..reject!,
-       ..run_time_type_gap, ..run_time_type_test!, ..run_time_type_value!, ..run_wasm_opt,
-       ..sd_get, ..setfield_order, ..setfield_raise, ..throw_atomic_error, ..throw_bounds_error,
+       ..run_time_type_gap, ..run_time_type_test!, ..run_time_type_value!, ..sd_get,
+       ..setfield_order, ..setfield_raise, ..throw_atomic_error, ..throw_bounds_error,
        ..throw_divide_error, ..throw_field_error, ..throw_invalid_memory_size,
        ..throw_method_error, ..throw_out_of_memory, ..throw_undef_ref_error, ..told_by_class,
        ..top_held_classes, ..translator_no_counterpart_rejection, ..tuple_record_arity,

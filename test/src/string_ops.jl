@@ -205,7 +205,7 @@ end
         options.translator_options.minify_override = true
         optimize && push!(options.phases, DI.CompilerPhase_opt)
         local result = DI.compile(options, WasmTarget.check_subset(f, argtypes, "string_ops", Base.get_world_counter()))
-        result.wasm_files[basename(result.main_wasm_file)]
+        result.wasm_files[basename(result.main_wasm_file)].bytes
     end
     local runs = Main.WTChild.RunCase[]
     for (name, f, args) in (("symn", StringOpCases.symn, (Int64(1),)), ("symn", StringOpCases.symn, (Int64(0),)),

@@ -321,7 +321,7 @@ vis(k::Int64) = (pick(k) isa Shape ? 10 : 0) + (pick(k) isa Circle ? 1 : 0)
     opts.translator_options.generate_source_maps = false
     opts.translator_options.verify_type_checks = true
     local r = D.compile(opts, W.check_subset(vis, (Int64,), "runtime", Base.get_world_counter()))
-    local bytes = r.wasm_files[basename(r.main_wasm_file)]
+    local bytes = r.wasm_files[basename(r.main_wasm_file)].bytes
     for res in Main.WTChild.run_cases([Main.WTChild.RunCase("vis($k)", bytes, (k,), Main.WTChild.native_answer(vis, (k,))) for k in 1:3])
         @test res.ok || (@info res.label res.why; false)
     end

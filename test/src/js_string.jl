@@ -58,7 +58,7 @@ units(bytes) = join(Int.(transcode(UInt16, collect(bytes))), ",")
         @test occursin(": (l, r) => l === r,", r.js_files["out/$name.mjs"])
         mktempdir() do dir
             write(joinpath(dir, "$name.mjs"), r.js_files["out/$name.mjs"])
-            write(joinpath(dir, "$name.wasm"), only(values(r.wasm_files)))
+            write(joinpath(dir, "$name.wasm"), only(values(r.wasm_files)).bytes)
             local script = "import {compile} from '$(dir)/$name.mjs'; import {readFileSync} from 'fs'; " *
                 "const app = await compile(readFileSync('$(dir)/$name.wasm')); const i = await app.instantiate({}); " *
                 "console.log(String(i.instantiatedModule.exports.$name()));"
@@ -126,14 +126,14 @@ forged(x::Int64) = (ccall(("s => (", "dart2wasm"), Nothing, ()); x)
     isdefined(Main, :WTChild) || Base.include(Main, joinpath(@__DIR__, "..", "run_child.jl"))
     local node = Main.WTChild.node_binary()
     local imports = mktempdir() do dir
-        local path = joinpath(dir, "m.wasm"); write(path, only(values(r.wasm_files)))
+        local path = joinpath(dir, "m.wasm"); write(path, only(values(r.wasm_files)).bytes)
         split(readchomp(`$node -e "const m = new WebAssembly.Module(require('fs').readFileSync(process.argv[1])); console.log(WebAssembly.Module.imports(m).filter(i => i.module === 'dart2wasm').map(i => i.name).join(','))" $path`), ',')
     end
     local item = only(imports)
     @test occursin("      $(item): s => printToConsole(s),\n", r.js_files["out/said.mjs"])
     mktempdir() do dir
         write(joinpath(dir, "said.mjs"), r.js_files["out/said.mjs"])
-        write(joinpath(dir, "said.wasm"), only(values(r.wasm_files)))
+        write(joinpath(dir, "said.wasm"), only(values(r.wasm_files)).bytes)
         local script = "import {compile} from '$(dir)/said.mjs'; import {readFileSync} from 'fs'; " *
             "const app = await compile(readFileSync('$(dir)/said.wasm')); const i = await app.instantiate({}); " *
             "console.log(String(i.instantiatedModule.exports.said(7n)));"
