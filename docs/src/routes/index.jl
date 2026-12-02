@@ -43,9 +43,8 @@ function kinetic_energy(bodies::Vector{Body{Float64}})::Float64
 end
 
 # Zero-import standalone WasmGC module
-bytes = WasmTarget.compile(
-    kinetic_energy, (Vector{Body{Float64}},)
-)""",
+sig = (Vector{Body{Float64}},)
+bytes = WasmTarget.compile(kinetic_energy, sig)""",
     WAT_SNIPPET = """;; Typed WasmGC structs & arrays, no custom GC runtime
 (type \$Body (struct
   (field \$mass f64)

@@ -97,8 +97,7 @@
                         """using WasmTarget
 
 @noinline function log_value(tag::WasmTarget.WasmExternRef, x::Float64)::Nothing
-    ccall((:log_value, "env_log"), Cvoid,
-          (WasmTarget.WasmExternRef, Float64), tag, x)
+    ccall((:log_value, "env_log"), Cvoid, (WasmTarget.WasmExternRef, Float64), tag, x)
 end
 
 function report(x::Float64)::Float64
@@ -107,10 +106,7 @@ function report(x::Float64)::Float64
     return y
 end
 
-bytes = WasmTarget.compile(
-    report, (Float64,);
-    host_modules = ["env_log"],
-)""";
+bytes = WasmTarget.compile(report, (Float64,); host_modules = ["env_log"])""";
                         lang = "julia",
                     ),
                     CodePanel(
@@ -164,13 +160,19 @@ end
 
 # Consulted exclusively by WasmInterpreter during WasmTarget.compile
 Base.Experimental.@overlay WasmTarget.METHOD_TABLE @noinline function draw_line(
-    x1::Float64, y1::Float64, x2::Float64, y2::Float64,
+    x1::Float64,
+    y1::Float64,
+    x2::Float64,
+    y2::Float64,
 )::Int64
     return ccall(
         (:draw_line, "canvas2d"),
         Int64,
         (Float64, Float64, Float64, Float64),
-        x1, y1, x2, y2,
+        x1,
+        y1,
+        x2,
+        y2,
     )
 end""";
                     lang = "julia",
@@ -249,11 +251,21 @@ jl_input = WasmTarget.from_js_string(raw_js_str)""";
                 ),
                 CodeBlock(
                     """# From Therapy.jl src/Compiler/DOMBridge.jl
-@noinline _wasm_dom_set_text_i64(hk::Int32, v::Int64)::Nothing =
-    ccall((:set_text_i64, "dom"), Cvoid, (Int32, Int64), hk, v)
+@noinline _wasm_dom_set_text_i64(hk::Int32, v::Int64)::Nothing = ccall(
+    (:set_text_i64, "dom"),
+    Cvoid,
+    (Int32, Int64),
+    hk,
+    v,
+)
 
-@noinline _wasm_dom_set_text_str(hk::Int32, s::WasmTarget.WasmExternRef)::Nothing =
-    ccall((:set_text_str, "dom"), Cvoid, (Int32, WasmTarget.WasmExternRef), hk, s)
+@noinline _wasm_dom_set_text_str(hk::Int32, s::WasmTarget.WasmExternRef)::Nothing = ccall(
+    (:set_text_str, "dom"),
+    Cvoid,
+    (Int32, WasmTarget.WasmExternRef),
+    hk,
+    s,
+)
 
 # Reactive string update inside a compiled @island effect
 _wasm_dom_set_text_str(Int32(hk), WasmTarget.to_js_string(new_val))""";

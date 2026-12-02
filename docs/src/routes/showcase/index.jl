@@ -2,35 +2,39 @@
 
 let LORENZ_SRC = """@island function LorenzExplorer()
     sigma, set_sigma = create_signal(Int64(10))
-    rho,   set_rho   = create_signal(Int64(28))
+    rho, set_rho = create_signal(Int64(28))
     steps, set_steps = create_signal(Int64(1800))
 
-    create_effect(() -> begin
-        fig = _build_lorenz_figure(sigma(), rho(), steps())
-        WM.render!(fig, WM.WasmCtx())
-    end)
-    ...
+    create_effect(
+        () -> begin
+            fig = _build_lorenz_figure(sigma(), rho(), steps())
+            WM.render!(fig, WM.WasmCtx())
+        end,
+    )
+    # Canvas and control bar layout
 end""",
     WAVE_SRC = """@island function WaveSpectrumLab()
-    freq,      set_freq      = create_signal(Int64(2))
+    freq, set_freq = create_signal(Int64(2))
     harmonics, set_harmonics = create_signal(Int64(4))
-    damping,   set_damping   = create_signal(Int64(2))
+    damping, set_damping = create_signal(Int64(2))
 
-    create_effect(() -> begin
-        fig = _build_wave_figure(freq(), harmonics(), damping())
-        WM.render!(fig, WM.WasmCtx())
-    end)
-    ...
+    create_effect(
+        () -> begin
+            fig = _build_wave_figure(freq(), harmonics(), damping())
+            WM.render!(fig, WM.WasmCtx())
+        end,
+    )
+    # Canvas and control bar layout
 end""",
     NUMERIC_SRC = """@island function NumericKernelBench()
     prime_limit, set_prime_limit = create_signal(Int64(500))
-    fib_n,       set_fib_n       = create_signal(Int64(32))
-    quad_n,      set_quad_n      = create_signal(Int64(40))
+    fib_n, set_fib_n = create_signal(Int64(32))
+    quad_n, set_quad_n = create_signal(Int64(40))
 
     prime_count = create_memo(() -> _wt_count_primes(prime_limit()))
-    fib_val     = create_memo(() -> _wt_fib_iter(fib_n()))
-    quad_val    = create_memo(() -> _wt_simpson_damped(quad_n()))
-    ...
+    fib_val = create_memo(() -> _wt_fib_iter(fib_n()))
+    quad_val = create_memo(() -> _wt_simpson_damped(quad_n()))
+    # Reactive three-kernel layout
 end"""
 
     () -> begin

@@ -241,7 +241,9 @@ end""",
                             c("Base.Experimental.@overlay WasmTarget.METHOD_TABLE"),
                             " without affecting native Julia execution.",
                         ],
-                        """Base.Experimental.@overlay WasmTarget.METHOD_TABLE @noinline function my_op(x::Float64)::Int64
+                        """Base.Experimental.@overlay WasmTarget.METHOD_TABLE @noinline function my_op(
+    x::Float64,
+)::Int64
     return ccall((:my_op, "my_host"), Int64, (Float64,), x)
 end""",
                     ),

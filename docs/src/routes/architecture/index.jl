@@ -81,9 +81,9 @@
                 ),
                 CodeBlock(
                     """# Pipeline dataflow inside WasmTarget.compile
-world_age  = Base.get_world_counter()
-cw         = check_subset(f, argtypes, at, world_age; standalone = true, host_modules)
-nir_world  = NirWorld(cw)             # Closed-sum NIR, bindings frozen at world_age
+world_age = Base.get_world_counter()
+cw = check_subset(f, argtypes, at, world_age; standalone = true, host_modules)
+nir_world = NirWorld(cw) # Closed-sum NIR, bindings frozen at world_age
 wasm_bytes = compile_world(cw, at; optimize = true)""";
                     lang = "julia",
                 ),
