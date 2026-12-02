@@ -48,10 +48,9 @@ include(joinpath(@__DIR__, "..", "codegen_helpers.jl"))
     # nothing is emitted before `generate` gives the builder: the late builder rejects, located
     @test occursin("AstCodeGenerator.b", rejection(() -> D.add_local(g, IR.NumType_i32)).rejection.anchor)
     # a Julia method has one entry: the multiple-entry paths are WasmTarget's own defect if reached
-    @test rejection(() -> D._make_multiple_entry_point(g, true)).rejection isa W.Internal
-    @test rejection(() -> D._make_multiple_entry_point_shared_body(g)).rejection isa W.Internal
-    @test rejection(() -> D.setup_parameters_for_checked_entry(g, g.member)).rejection isa W.Internal
-    @test rejection(() -> D.setup_parameters_for_unchecked_entry(g, g.member)).rejection isa W.Internal
+    # the other entries take dart's EntryPoint kind as a NoCounterpart: no call can be written
+    @test !hasmethod(D._make_multiple_entry_point, Tuple{typeof(g), Bool}) && hasmethod(D._make_multiple_entry_point, Tuple{typeof(g), D.NoCounterpart})
+    @test !hasmethod(D._make_multiple_entry_point_shared_body, Tuple{typeof(g)}) && hasmethod(D._make_multiple_entry_point_shared_body, Tuple{typeof(g), D.NoCounterpart})
     # a function's callee is a singleton: no `this` (dart's static member)
     @test g.this_local === nothing && rejection(() -> D.visit_this(g, IR.NumType_i32)).rejection isa W.Internal
     # the multi-function body: f_add inlined into f_twice, its statements read by SSA
@@ -213,22 +212,8 @@ end
     local bytes = W.compile(InstanceCases.mkc, (Int64,); optimize = false)
     @test bytes[1:4] == UInt8[0x00, 0x61, 0x73, 0x6d]
     queue_native!("mkc", bytes, InstanceCases.mkc, [(x,) for x in Int64[0, 5, -7, typemax(Int64)]])
-    # Julia has no super call (Core.invoke, which the trim verifier rejects): reaching a super visitor
-    # is WasmTarget's own defect, naming why
-    local g = codegen_of(InstanceCases.mkc, (Int64,), [IR.NumType_i64], [IR.NumType_i64])
-    local inv = first(st for st in g.body.stmts if st isa W.NirInvoke)
-    for v in (D.visit_super_method_invocation, D.visit_super_property_get, D.visit_super_property_set)
-        local e = rejection(() -> v(g, inv, IR.NumType_i32))
-        @test e.rejection isa W.Internal && occursin("unimplemented_invoke", e.rejection.site)
-    end
-    # a call of a function value is an invoke of its method: dart's closure calls name Julia's visitors
-    for v in (D.visit_function_invocation, D.visit_local_function_invocation)
-        local e = rejection(() -> v(g, inv, IR.NumType_i64))
-        @test e.rejection isa W.Internal && occursin("visitInstanceInvocation", e.rejection.site)
-    end
-    # a closure is a struct of its captures: its allocation is visitConstructorInvocation's
-    local f = rejection(() -> D._push_context(g, g.body))
-    @test f.rejection isa W.Internal && occursin("visitConstructorInvocation", f.rejection.site)
+    # a super call, a call of a function value and a closure's allocation take the Kernel table's
+    # NoCounterpart, so no call of their visitors can be written (test/src/code_generator_no_counterpart.jl)
 end
 
 module EqualsCases
@@ -298,11 +283,17 @@ end
     @test D.set_source_map_source(g, :file) === nothing && D.set_source_map_source(g, nothing) === :file
     @test D.set_source_map_source_and_file_offset(g, :file, D.TreeNode_no_offset) == (nothing, D.TreeNode_no_offset)
     # a Julia method is never external, checks no covariant parameter and has no type argument at run
-    # time; an abstract code generator has no instance: each an Internal, located
-    @test rejection(() -> D.emit_unimplemented_external_error(g, g.member)).rejection isa W.Internal
-    @test rejection(() -> D.AstCodeGenerator(g.translator, g.function_type, g.member)).rejection isa W.Internal
+    # time (each NoCounterpart, test/src/code_generator_no_counterpart.jl). An abstract code generator's constructor gives
+    # the initial values of the fields every concrete one declares first, in dart's order, its late
+    # intrinsifier reading the object they are set on
+    local base = D.AstCodeGenerator(g.translator, g.function_type, g.member, () -> g)
+    for T in (D.SynchronousProcedureCodeGenerator, D.StaticFieldInitializerCodeGenerator,
+              D.StaticFieldImplicitAccessorCodeGenerator, D.ImplicitFieldAccessorCodeGenerator)
+        @test fieldnames(T)[1:length(base)] == fieldnames(D.SynchronousProcedureCodeGenerator)[1:length(base)]
+    end
+    @test all(i -> base[i] isa fieldtype(typeof(g), i), eachindex(base)) && base[1] === g.translator && base[3] === g.member
+    @test base[7][].code_gen === g
     local call = g.body.stmts[1]::W.NirCall
-    @test occursin("visitAsExpression", rejection(() -> D.visit_null_check(g, call, IR.NumType_i32)).rejection.site)
     # no context: nothing to initialize, nothing emitted
     @test emitted_by(() -> D._initialize_context_locals(g, call), g) == String[]
     # a variable declared by its statement is visitVariable's, its local holding the value; a parameter

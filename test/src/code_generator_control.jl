@@ -258,10 +258,7 @@ end
     # takes (type.dart:1484), called (test/src/runtime.jl runs it by node)
     @test W.compile(TypeTestCases.dyn, (R, DataType); optimize = false)[1:4] == UInt8[0x00, 0x61, 0x73, 0x6d]
     # Julia's type parameter is a static parameter of the MethodInstance, never a type local, a
-    # capture or a field: no NIR reaches instantiateTypeParameter, an Internal naming nir.jl's rejection
-    local g = codegen_of(CodegenCases.f_add, (Int32,), [IR.NumType_i32], [IR.NumType_i32])
-    local p = rejection(() -> D.instantiate_type_parameter(g, TypeVar(:T)))
-    @test p.rejection isa W.Internal && occursin("Expr(:static_parameter)", p.rejection.site)
+    # capture or a field: instantiateTypeParameter takes NoCounterpart (test/src/code_generator_no_counterpart.jl)
 end
 
 # a value defined in a try region and read after it (the stackifier's block holding the set ends

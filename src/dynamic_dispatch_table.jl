@@ -170,20 +170,20 @@ end
 """
 The call shapes of `component`'s dynamic call sites. dart visits Kernel's dynamic invocations,
 gets and sets and its calls of a Function value; Julia's trim verifier (D32) leaves no unresolved
-call in the NIR, and a call of a function value is an invoke of its MethodInstance
-(visitFunctionInvocation), so no statement adds a shape.
+call in the NIR, and a call of a function value is an invoke of its MethodInstance, so no Julia
+statement is any of them (the Kernel table's DynamicInvocation, DynamicGet, DynamicSet and
+FunctionInvocation rows, NoCounterpart): no statement is visited and none adds a shape.
 """
 @parity "dart2wasm/lib/dynamic_dispatch_table.dart:360 DynamicCallSiteCollector.collect" function DynamicCallSiteCollector_collect(component::NirWorld)::Set{CallShape}
     local collector = DynamicCallSiteCollector__()
-    for body in component, st in body.stmts
-        st isa NirInvoke && visit_function_invocation(collector, st)
-    end
     return collector._caller_shapes
 end
 
 # dart adds a getter shape for a call of a Function value, a closure called through its field; a
-# Julia invoke names the MethodInstance it calls, a closure's among them, so no shape
-@parity "dart2wasm/lib/dynamic_dispatch_table.dart:367 DynamicCallSiteCollector.visitFunctionInvocation" visit_function_invocation(self::DynamicCallSiteCollector, node::NirInvoke)::Nothing = nothing
+# Julia invoke names the MethodInstance it calls, a closure's among them, so its node is the Kernel
+# table's NoCounterpart and no call of it can be written
+@parity "dart2wasm/lib/dynamic_dispatch_table.dart:367 DynamicCallSiteCollector.visitFunctionInvocation" visit_function_invocation(self::DynamicCallSiteCollector, node::NoCounterpart)::Union{} =
+    no_counterpart_rejection("FunctionInvocation", "dart2wasm/lib/dynamic_dispatch_table.dart:367 DynamicCallSiteCollector.visitFunctionInvocation", "DynamicCallSiteCollector.visitFunctionInvocation")
 
 """A constant expression of the i31 reference holding `value`: an entry of the class ids table."""
 @parity "dart2wasm/lib/dynamic_dispatch_table.dart:408 buildIntegerExpression" function build_integer_expression(module_::WasmBuilder.ModuleBuilder, value::Int64)::WasmBuilder.InstructionsBuilder

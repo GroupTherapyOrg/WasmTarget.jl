@@ -66,21 +66,11 @@ SSAValue, so a used statement is a variable declaration and an unused one an exp
     const reference::Core.MethodInstance
     const body::NirBody
     const used::BitSet
-    # dart's field initializers in its order and the constructor's initializer list
-    # (code_generator.dart:67 to :160, :3610); `intrinsifier` reads the code generator itself, as
-    # dart's late initializer does
+    # AstCodeGenerator's fields from its constructor (code_generator.dart:112, its field initializers
+    # :67 to :160), then the constructor's own initializer list (:3610)
     function SynchronousProcedureCodeGenerator(::Val{:_}, translator::Translator, function_type::WasmBuilder.IR.FunctionType, member::Core.MethodInstance, body::NirBody)
         local self
-        self = new(translator, function_type, member,
-            Late{WasmBuilder.InstructionsBuilder}(late"dart2wasm/lib/code_generator.dart:72 AstCodeGenerator.b"),
-            Late{Vector{WasmBuilder.IR.Local}}(late"dart2wasm/lib/code_generator.dart:73 AstCodeGenerator.paramLocals"),
-            Late{Union{Nothing,WasmBuilder.Label}}(late"dart2wasm/lib/code_generator.dart:74 AstCodeGenerator.returnLabel"),
-            Late{Intrinsifier}(late"dart2wasm/lib/code_generator.dart:76 AstCodeGenerator.intrinsifier", () -> Intrinsifier(self)),
-            Late{Closures}(late"dart2wasm/lib/code_generator.dart:82 AstCodeGenerator.closures"),
-            false, Dict{Union{NirSSA,NirArgument},WasmBuilder.IR.Local}(), nothing, nothing, nothing,
-            Dict{TypeVar,WasmBuilder.IR.Local}(), TryBlockFinalizer[],
-            NamedTuple{(:exception_local, :stack_trace_local),Tuple{WasmBuilder.IR.Local,WasmBuilder.IR.Local}}[],
-            nothing, TreeNode_no_offset, member, member, body, nir_used_statements(body.stmts))
+        self = new(AstCodeGenerator(translator, function_type, member, () -> self)..., member, member, body, nir_used_statements(body.stmts))
         return self
     end
 end
@@ -89,8 +79,9 @@ end
 The code generator dart makes for a tear-off's closure. It holds AstCodeGenerator's fields as
 SynchronousProcedureCodeGenerator does (whose docstring names the ones Julia answers instead of
 storing), and dart's own `member`. No value of it exists: a Julia function is already a value, the
-singleton instance of its type, so no closure is made for it; dart's constructor (:3751), its outer
-function, rejects Internal, and so does its one inner constructor.
+singleton instance of its type, so no closure is made for it (CODE_GENERATOR_NO_COUNTERPART's
+TearOffCodeGenerator row): its `member` is a field of type `Union{}`, the type of no value, and dart's
+constructor (:3751), its outer function, and its one inner constructor take it as a NoCounterpart.
 """
 @parity "dart2wasm/lib/code_generator.dart:3748 TearOffCodeGenerator" mutable struct TearOffCodeGenerator <: AstCodeGenerator
     const translator::Translator
@@ -111,17 +102,20 @@ function, rejects Internal, and so does its one inner constructor.
     const try_block_locals::Vector{NamedTuple{(:exception_local, :stack_trace_local),Tuple{WasmBuilder.IR.Local,WasmBuilder.IR.Local}}}
     _source_map_source::Union{Nothing,Symbol}
     _source_map_file_offset::Int
-    const member::Core.MethodInstance
-    # the struct's one constructor, tagged: the type of no value, as the Kernel table's NoCounterpart is
-    TearOffCodeGenerator(::Val{:_}) = reject!(Internal("dart2wasm/lib/code_generator.dart:3748 TearOffCodeGenerator: no value; a Julia function is already a value, the singleton instance of its type, so no closure is made for it"), "TearOffCodeGenerator")
+    const member::Union{}
+    # the struct's one constructor, tagged: it takes the `member` of no value, so it cannot be called
+    TearOffCodeGenerator(::Val{:_}, member::NoCounterpart) =
+        code_generator_no_counterpart_rejection(("dart2wasm/lib/code_generator.dart", "TearOffCodeGenerator"), "dart2wasm/lib/code_generator.dart:3748 TearOffCodeGenerator", "TearOffCodeGenerator")
 end
 
 """
 The code generator dart makes for a dynamic call's forwarder. It holds AstCodeGenerator's fields as
 SynchronousProcedureCodeGenerator does (whose docstring names the ones Julia answers instead of
 storing), and dart's own `reference`, `call_shape`. No value of it exists: Julia's trim verifier
-rejects every call it cannot resolve statically, so no call is dynamic; dart's constructor (:3808),
-its outer function, rejects Internal, and so does its one inner constructor.
+rejects every call it cannot resolve statically, so no call is dynamic (CODE_GENERATOR_NO_COUNTERPART's
+DynamicForwarderCodeGenerator row): its `reference`, the dynamic call's target, is a field of type `Union{}`,
+and its one inner constructor takes it as a NoCounterpart; dart's constructor (:3808), its outer function,
+keeps getDynamicForwarder's types and rejects with the row.
 """
 @parity "dart2wasm/lib/code_generator.dart:3804 DynamicForwarderCodeGenerator" mutable struct DynamicForwarderCodeGenerator <: AstCodeGenerator
     const translator::Translator
@@ -142,10 +136,11 @@ its outer function, rejects Internal, and so does its one inner constructor.
     const try_block_locals::Vector{NamedTuple{(:exception_local, :stack_trace_local),Tuple{WasmBuilder.IR.Local,WasmBuilder.IR.Local}}}
     _source_map_source::Union{Nothing,Symbol}
     _source_map_file_offset::Int
-    const reference::Core.MethodInstance
+    const reference::Union{}
     const call_shape::CallShape
-    # the struct's one constructor, tagged: the type of no value, as the Kernel table's NoCounterpart is
-    DynamicForwarderCodeGenerator(::Val{:_}) = reject!(Internal("dart2wasm/lib/code_generator.dart:3804 DynamicForwarderCodeGenerator: no value; Julia's trim verifier rejects every call it cannot resolve statically, so no call is dynamic"), "DynamicForwarderCodeGenerator")
+    # the struct's one constructor, tagged: it takes the dynamic call's target of no value, so it cannot be called
+    DynamicForwarderCodeGenerator(::Val{:_}, reference::NoCounterpart) =
+        code_generator_no_counterpart_rejection(("dart2wasm/lib/code_generator.dart", "DynamicForwarderCodeGenerator"), "dart2wasm/lib/code_generator.dart:3804 DynamicForwarderCodeGenerator", "DynamicForwarderCodeGenerator")
 end
 
 """
@@ -154,20 +149,26 @@ arguments, positional arguments and named arguments in that order.
 """
 @parity "dart2wasm/lib/code_generator.dart:4099 InvocationCreationStubGenerator" struct InvocationCreationStubGenerator <: CodeGenerator
     translator::Translator
-    call_shape::MethodCallShape
-    # the struct's one constructor, tagged; dart's constructor at :4103 is its outer function
-    InvocationCreationStubGenerator(::Val{:_}, translator::Translator, call_shape::MethodCallShape) = new(translator, call_shape)
+    call_shape::Union{}
+    # the struct's one constructor, tagged; dart's constructor at :4103 is its outer function. The call shape is
+    # one that reaches noSuchMethod, which Julia has none of: a field of type `Union{}`, so the struct has no value
+    # (CODE_GENERATOR_NO_COUNTERPART's InvocationCreationStubGenerator row), and the constructor takes it as a
+    # NoCounterpart, so it cannot be called
+    InvocationCreationStubGenerator(::Val{:_}, translator::Translator, call_shape::NoCounterpart) =
+        code_generator_no_counterpart_rejection(("dart2wasm/lib/code_generator.dart", "InvocationCreationStubGenerator"), "dart2wasm/lib/code_generator.dart:4099 InvocationCreationStubGenerator", "InvocationCreationStubGenerator")
 end
 
+# its subtypes, the three generators below, each hold dart's Constructor member as a field of type `Union{}`, so
+# none has a value (CODE_GENERATOR_NO_COUNTERPART's ConstructorCodeGeneratorBase row and each subtype's own)
 @parity "dart2wasm/lib/code_generator.dart:4193 ConstructorCodeGeneratorBase" abstract type ConstructorCodeGeneratorBase <: AstCodeGenerator end
 
 """
 The code generator dart makes for a constructor's initializer list. It holds AstCodeGenerator's
 fields as SynchronousProcedureCodeGenerator does (whose docstring names the ones Julia answers
-instead of storing), and dart's own `member`, `field_locals`. No value of it exists: Julia's
-constructor is an ordinary method, compiled as a member, its allocation the %new statement, with no
-initializer list; dart's constructor (:4252), its outer function, rejects Internal, and so does its
-one inner constructor.
+instead of storing), and dart's own `member`, `field_locals`. No value of it exists (its own row of
+CODE_GENERATOR_NO_COUNTERPART): `member`, dart's Constructor, is a field of type `Union{}`, since Julia's
+constructor is an ordinary method, compiled as a member, its allocation the %new statement, with no initializer
+list; dart's constructor (:4252), its outer function, and the one inner constructor take it as a NoCounterpart.
 """
 @parity "dart2wasm/lib/code_generator.dart:4247 ConstructorInitializerCodeGenerator" mutable struct ConstructorInitializerCodeGenerator <: ConstructorCodeGeneratorBase
     const translator::Translator
@@ -188,18 +189,20 @@ one inner constructor.
     const try_block_locals::Vector{NamedTuple{(:exception_local, :stack_trace_local),Tuple{WasmBuilder.IR.Local,WasmBuilder.IR.Local}}}
     _source_map_source::Union{Nothing,Symbol}
     _source_map_file_offset::Int
-    const member::Core.MethodInstance
+    const member::Union{}
     const field_locals::Dict{ClassField,WasmBuilder.IR.Local}
-    # the struct's one constructor, tagged: the type of no value, as the Kernel table's NoCounterpart is
-    ConstructorInitializerCodeGenerator(::Val{:_}) = reject!(Internal("dart2wasm/lib/code_generator.dart:4247 ConstructorInitializerCodeGenerator: no value; Julia's constructor is an ordinary method, compiled as a member, its allocation the %new statement, with no initializer list"), "ConstructorInitializerCodeGenerator")
+    # the struct's one constructor, tagged: it takes dart's Constructor member of no value, so it cannot be called
+    ConstructorInitializerCodeGenerator(::Val{:_}, member::NoCounterpart) =
+        code_generator_no_counterpart_rejection(("dart2wasm/lib/code_generator.dart", "ConstructorInitializerCodeGenerator"), "dart2wasm/lib/code_generator.dart:4247 ConstructorInitializerCodeGenerator", "ConstructorInitializerCodeGenerator")
 end
 
 """
 The code generator dart makes for a constructor's allocator. It holds AstCodeGenerator's fields as
 SynchronousProcedureCodeGenerator does (whose docstring names the ones Julia answers instead of
-storing), and dart's own `member`. No value of it exists: Julia's constructor is an ordinary method,
-compiled as a member, its allocation the %new statement, with no initializer list; dart's
-constructor (:4617), its outer function, rejects Internal, and so does its one inner constructor.
+storing), and dart's own `member`. No value of it exists (its own row of
+CODE_GENERATOR_NO_COUNTERPART): `member`, dart's Constructor, is a field of type `Union{}`, since Julia's
+constructor is an ordinary method, compiled as a member, its allocation the %new statement, with no initializer
+list; dart's constructor (:4617), its outer function, and the one inner constructor take it as a NoCounterpart.
 """
 @parity "dart2wasm/lib/code_generator.dart:4616 ConstructorAllocatorCodeGenerator" mutable struct ConstructorAllocatorCodeGenerator <: ConstructorCodeGeneratorBase
     const translator::Translator
@@ -220,17 +223,19 @@ constructor (:4617), its outer function, rejects Internal, and so does its one i
     const try_block_locals::Vector{NamedTuple{(:exception_local, :stack_trace_local),Tuple{WasmBuilder.IR.Local,WasmBuilder.IR.Local}}}
     _source_map_source::Union{Nothing,Symbol}
     _source_map_file_offset::Int
-    const member::Core.MethodInstance
-    # the struct's one constructor, tagged: the type of no value, as the Kernel table's NoCounterpart is
-    ConstructorAllocatorCodeGenerator(::Val{:_}) = reject!(Internal("dart2wasm/lib/code_generator.dart:4616 ConstructorAllocatorCodeGenerator: no value; Julia's constructor is an ordinary method, compiled as a member, its allocation the %new statement, with no initializer list"), "ConstructorAllocatorCodeGenerator")
+    const member::Union{}
+    # the struct's one constructor, tagged: it takes dart's Constructor member of no value, so it cannot be called
+    ConstructorAllocatorCodeGenerator(::Val{:_}, member::NoCounterpart) =
+        code_generator_no_counterpart_rejection(("dart2wasm/lib/code_generator.dart", "ConstructorAllocatorCodeGenerator"), "dart2wasm/lib/code_generator.dart:4616 ConstructorAllocatorCodeGenerator", "ConstructorAllocatorCodeGenerator")
 end
 
 """
 The code generator dart makes for a constructor's body. It holds AstCodeGenerator's fields as
 SynchronousProcedureCodeGenerator does (whose docstring names the ones Julia answers instead of
-storing), and dart's own `member`. No value of it exists: Julia's constructor is an ordinary method,
-compiled as a member, its allocation the %new statement, with no initializer list; dart's
-constructor (:4729), its outer function, rejects Internal, and so does its one inner constructor.
+storing), and dart's own `member`. No value of it exists (its own row of
+CODE_GENERATOR_NO_COUNTERPART): `member`, dart's Constructor, is a field of type `Union{}`, since Julia's
+constructor is an ordinary method, compiled as a member, its allocation the %new statement, with no initializer
+list; dart's constructor (:4729), its outer function, and the one inner constructor take it as a NoCounterpart.
 """
 @parity "dart2wasm/lib/code_generator.dart:4728 ConstructorBodyCodeGenerator" mutable struct ConstructorBodyCodeGenerator <: ConstructorCodeGeneratorBase
     const translator::Translator
@@ -251,9 +256,10 @@ constructor (:4729), its outer function, rejects Internal, and so does its one i
     const try_block_locals::Vector{NamedTuple{(:exception_local, :stack_trace_local),Tuple{WasmBuilder.IR.Local,WasmBuilder.IR.Local}}}
     _source_map_source::Union{Nothing,Symbol}
     _source_map_file_offset::Int
-    const member::Core.MethodInstance
-    # the struct's one constructor, tagged: the type of no value, as the Kernel table's NoCounterpart is
-    ConstructorBodyCodeGenerator(::Val{:_}) = reject!(Internal("dart2wasm/lib/code_generator.dart:4728 ConstructorBodyCodeGenerator: no value; Julia's constructor is an ordinary method, compiled as a member, its allocation the %new statement, with no initializer list"), "ConstructorBodyCodeGenerator")
+    const member::Union{}
+    # the struct's one constructor, tagged: it takes dart's Constructor member of no value, so it cannot be called
+    ConstructorBodyCodeGenerator(::Val{:_}, member::NoCounterpart) =
+        code_generator_no_counterpart_rejection(("dart2wasm/lib/code_generator.dart", "ConstructorBodyCodeGenerator"), "dart2wasm/lib/code_generator.dart:4728 ConstructorBodyCodeGenerator", "ConstructorBodyCodeGenerator")
 end
 
 """
@@ -283,20 +289,11 @@ FieldReference (A62S1).
     _source_map_source::Union{Nothing,Symbol}
     _source_map_file_offset::Int
     const field::GlobalRef
-    # the struct's one constructor, tagged, with AstCodeGenerator's field initializers
-    # (code_generator.dart:67 to :160); dart's constructor is its outer function
+    # the struct's one constructor, tagged, AstCodeGenerator's fields from its
+    # constructor (code_generator.dart:112); dart's constructor is its outer function
     function StaticFieldInitializerCodeGenerator(::Val{:_}, translator::Translator, function_type::WasmBuilder.IR.FunctionType, field::GlobalRef)
         local self
-        self = new(translator, function_type, FieldReference(field, FieldReferenceKind_initializer),
-            Late{WasmBuilder.InstructionsBuilder}(late"dart2wasm/lib/code_generator.dart:72 AstCodeGenerator.b"),
-            Late{Vector{WasmBuilder.IR.Local}}(late"dart2wasm/lib/code_generator.dart:73 AstCodeGenerator.paramLocals"),
-            Late{Union{Nothing,WasmBuilder.Label}}(late"dart2wasm/lib/code_generator.dart:74 AstCodeGenerator.returnLabel"),
-            Late{Intrinsifier}(late"dart2wasm/lib/code_generator.dart:76 AstCodeGenerator.intrinsifier", () -> Intrinsifier(self)),
-            Late{Closures}(late"dart2wasm/lib/code_generator.dart:82 AstCodeGenerator.closures"),
-            false, Dict{Union{NirSSA,NirArgument},WasmBuilder.IR.Local}(), nothing, nothing, nothing,
-            Dict{TypeVar,WasmBuilder.IR.Local}(), TryBlockFinalizer[],
-            NamedTuple{(:exception_local, :stack_trace_local),Tuple{WasmBuilder.IR.Local,WasmBuilder.IR.Local}}[],
-            nothing, TreeNode_no_offset, field)
+        self = new(AstCodeGenerator(translator, function_type, FieldReference(field, FieldReferenceKind_initializer), () -> self)..., field)
         return self
     end
 end
@@ -307,7 +304,8 @@ The code generator that initializes a static field eagerly in the module's start
 AstCodeGenerator's fields as SynchronousProcedureCodeGenerator does, the enclosing member the
 field's initializer reference (A62S1). No value of it exists: dart makes it only for a field the startup
 pragma marks (DartGlobals._initializeAtStartup), which no Julia binding carries; its constructor
-(:4894), its outer function, rejects Internal, and so does its one inner constructor.
+(:4894), its outer function, and its one inner constructor take its `field`, a field of type `Union{}`, as a
+NoCounterpart (CODE_GENERATOR_NO_COUNTERPART's EagerStaticFieldInitializerCodeGenerator row).
 """
 @parity "dart2wasm/lib/code_generator.dart:4890 EagerStaticFieldInitializerCodeGenerator" mutable struct EagerStaticFieldInitializerCodeGenerator <: AstCodeGenerator
     const translator::Translator
@@ -328,10 +326,11 @@ pragma marks (DartGlobals._initializeAtStartup), which no Julia binding carries;
     const try_block_locals::Vector{NamedTuple{(:exception_local, :stack_trace_local),Tuple{WasmBuilder.IR.Local,WasmBuilder.IR.Local}}}
     _source_map_source::Union{Nothing,Symbol}
     _source_map_file_offset::Int
-    const field::GlobalRef
+    const field::Union{}
     const global_::WasmBuilder.IR.Global
-    # the struct's one constructor, tagged: the type of no value, as the Kernel table's NoCounterpart is
-    EagerStaticFieldInitializerCodeGenerator(::Val{:_}) = reject!(Internal("dart2wasm/lib/code_generator.dart:4890 EagerStaticFieldInitializerCodeGenerator: no value; no Julia binding carries the startup pragma"), "EagerStaticFieldInitializerCodeGenerator")
+    # the struct's one constructor, tagged: it takes the `field` of no value, so it cannot be called
+    EagerStaticFieldInitializerCodeGenerator(::Val{:_}, field::NoCounterpart) =
+        code_generator_no_counterpart_rejection(("dart2wasm/lib/code_generator.dart", "EagerStaticFieldInitializerCodeGenerator"), "dart2wasm/lib/code_generator.dart:4890 EagerStaticFieldInitializerCodeGenerator", "EagerStaticFieldInitializerCodeGenerator")
 end
 
 """
@@ -360,20 +359,11 @@ SynchronousProcedureCodeGenerator does, the enclosing member the accessor's Fiel
     _source_map_file_offset::Int
     const field::GlobalRef
     const is_implicit_getter::Bool
-    # the struct's one constructor, tagged, with AstCodeGenerator's field initializers
-    # (code_generator.dart:67 to :160); dart's constructor is its outer function
+    # the struct's one constructor, tagged, AstCodeGenerator's fields from its
+    # constructor (code_generator.dart:112); dart's constructor is its outer function
     function StaticFieldImplicitAccessorCodeGenerator(::Val{:_}, translator::Translator, function_type::WasmBuilder.IR.FunctionType, field::GlobalRef, is_implicit_getter::Bool)
         local self
-        self = new(translator, function_type, FieldReference(field, is_implicit_getter ? FieldReferenceKind_getter : FieldReferenceKind_setter),
-            Late{WasmBuilder.InstructionsBuilder}(late"dart2wasm/lib/code_generator.dart:72 AstCodeGenerator.b"),
-            Late{Vector{WasmBuilder.IR.Local}}(late"dart2wasm/lib/code_generator.dart:73 AstCodeGenerator.paramLocals"),
-            Late{Union{Nothing,WasmBuilder.Label}}(late"dart2wasm/lib/code_generator.dart:74 AstCodeGenerator.returnLabel"),
-            Late{Intrinsifier}(late"dart2wasm/lib/code_generator.dart:76 AstCodeGenerator.intrinsifier", () -> Intrinsifier(self)),
-            Late{Closures}(late"dart2wasm/lib/code_generator.dart:82 AstCodeGenerator.closures"),
-            false, Dict{Union{NirSSA,NirArgument},WasmBuilder.IR.Local}(), nothing, nothing, nothing,
-            Dict{TypeVar,WasmBuilder.IR.Local}(), TryBlockFinalizer[],
-            NamedTuple{(:exception_local, :stack_trace_local),Tuple{WasmBuilder.IR.Local,WasmBuilder.IR.Local}}[],
-            nothing, TreeNode_no_offset, field, is_implicit_getter)
+        self = new(AstCodeGenerator(translator, function_type, FieldReference(field, is_implicit_getter ? FieldReferenceKind_getter : FieldReferenceKind_setter), () -> self)..., field, is_implicit_getter)
         return self
     end
 end
@@ -410,20 +400,11 @@ a field access on a receiver Julia left abstract is dispatched (_virtualCall).
     const field::ClassField
     const is_implicit_getter::Bool
     const use_unchecked_entry::Bool
-    # the struct's one constructor, tagged, with AstCodeGenerator's field initializers
-    # (code_generator.dart:67 to :160); dart's constructor at :4986 is its outer function
+    # the struct's one constructor, tagged, AstCodeGenerator's fields from its
+    # constructor (code_generator.dart:112); dart's constructor at :4986 is its outer function
     function ImplicitFieldAccessorCodeGenerator(::Val{:_}, translator::Translator, function_type::WasmBuilder.IR.FunctionType, field::ClassField, is_implicit_getter::Bool, use_unchecked_entry::Bool)
         local self
-        self = new(translator, function_type, FieldReference(field, is_implicit_getter ? FieldReferenceKind_getter : FieldReferenceKind_setter),
-            Late{WasmBuilder.InstructionsBuilder}(late"dart2wasm/lib/code_generator.dart:72 AstCodeGenerator.b"),
-            Late{Vector{WasmBuilder.IR.Local}}(late"dart2wasm/lib/code_generator.dart:73 AstCodeGenerator.paramLocals"),
-            Late{Union{Nothing,WasmBuilder.Label}}(late"dart2wasm/lib/code_generator.dart:74 AstCodeGenerator.returnLabel"),
-            Late{Intrinsifier}(late"dart2wasm/lib/code_generator.dart:76 AstCodeGenerator.intrinsifier", () -> Intrinsifier(self)),
-            Late{Closures}(late"dart2wasm/lib/code_generator.dart:82 AstCodeGenerator.closures"),
-            false, Dict{Union{NirSSA,NirArgument},WasmBuilder.IR.Local}(), nothing, nothing, nothing,
-            Dict{TypeVar,WasmBuilder.IR.Local}(), TryBlockFinalizer[],
-            NamedTuple{(:exception_local, :stack_trace_local),Tuple{WasmBuilder.IR.Local,WasmBuilder.IR.Local}}[],
-            nothing, TreeNode_no_offset, field, is_implicit_getter, use_unchecked_entry)
+        self = new(AstCodeGenerator(translator, function_type, FieldReference(field, is_implicit_getter ? FieldReferenceKind_getter : FieldReferenceKind_setter), () -> self)..., field, is_implicit_getter, use_unchecked_entry)
         return self
     end
 end
@@ -432,8 +413,10 @@ end
 The code generator dart makes for a lambda's body. It holds AstCodeGenerator's fields as
 SynchronousProcedureCodeGenerator does (whose docstring names the ones Julia answers instead of
 storing), and dart's own `lambda`. No value of it exists: a Julia closure's call is a method of its
-own, on its closure type, compiled as a member, so Closures makes no Lambda; dart's constructor
-(:5065), its outer function, rejects Internal, and so does its one inner constructor.
+own, on its closure type, compiled as a member, so Closures makes no Lambda (CODE_GENERATOR_NO_COUNTERPART's
+SynchronousLambdaCodeGenerator row). Its `lambda` is a field of type `Union{}`, and dart's constructor (:5065),
+its outer function, and its one inner constructor take it as a NoCounterpart, the Kernel table's
+FunctionExpression row (a closure's, setupLambdaParametersAndContexts's).
 """
 @parity "dart2wasm/lib/code_generator.dart:5062 SynchronousLambdaCodeGenerator" mutable struct SynchronousLambdaCodeGenerator <: AstCodeGenerator
     const translator::Translator
@@ -454,9 +437,10 @@ own, on its closure type, compiled as a member, so Closures makes no Lambda; dar
     const try_block_locals::Vector{NamedTuple{(:exception_local, :stack_trace_local),Tuple{WasmBuilder.IR.Local,WasmBuilder.IR.Local}}}
     _source_map_source::Union{Nothing,Symbol}
     _source_map_file_offset::Int
-    const lambda::Lambda
-    # the struct's one constructor, tagged: the type of no value, as the Kernel table's NoCounterpart is
-    SynchronousLambdaCodeGenerator(::Val{:_}) = reject!(Internal("dart2wasm/lib/code_generator.dart:5062 SynchronousLambdaCodeGenerator: no value; a Julia closure's call is a method of its own, on its closure type, compiled as a member, so Closures makes no Lambda"), "SynchronousLambdaCodeGenerator")
+    const lambda::Union{}
+    # the struct's one constructor, tagged: it takes the `lambda` of no value, so it cannot be called
+    SynchronousLambdaCodeGenerator(::Val{:_}, lambda::NoCounterpart) =
+        code_generator_no_counterpart_rejection(("dart2wasm/lib/code_generator.dart", "SynchronousLambdaCodeGenerator"), "dart2wasm/lib/code_generator.dart:5062 SynchronousLambdaCodeGenerator", "SynchronousLambdaCodeGenerator")
 end
 
 """
@@ -465,13 +449,14 @@ itself through non-nullable references (class_info.dart:242 isCyclic), so never 
 holds AstCodeGenerator's fields as SynchronousProcedureCodeGenerator does (whose docstring names the
 ones Julia answers instead of storing). No value of it exists: a Julia method is a method of its
 generic function, enclosed by no class, so dart's test of the member's enclosing class (:3479, :3504,
-:3534) never holds; dart's constructor (:5085), its outer function, rejects Internal, and so does its
-one inner constructor.
+:3534) never holds (CODE_GENERATOR_NO_COUNTERPART's UnreachableCodeGenerator row): its `enclosing_member`
+is a field of type `Union{}`, and dart's constructor (:5085), its outer function, and its one inner
+constructor take it as a NoCounterpart.
 """
 @parity "dart2wasm/lib/code_generator.dart:5084 UnreachableCodeGenerator" mutable struct UnreachableCodeGenerator <: AstCodeGenerator
     const translator::Translator
     const function_type::WasmBuilder.IR.FunctionType
-    const enclosing_member::Core.MethodInstance
+    const enclosing_member::Union{}
     const b::Late{WasmBuilder.InstructionsBuilder}
     const param_locals::Late{Vector{WasmBuilder.IR.Local}}
     const return_label::Late{Union{Nothing,WasmBuilder.Label}}
@@ -487,8 +472,9 @@ one inner constructor.
     const try_block_locals::Vector{NamedTuple{(:exception_local, :stack_trace_local),Tuple{WasmBuilder.IR.Local,WasmBuilder.IR.Local}}}
     _source_map_source::Union{Nothing,Symbol}
     _source_map_file_offset::Int
-    # the struct's one constructor, tagged: the type of no value, as the Kernel table's NoCounterpart is
-    UnreachableCodeGenerator(::Val{:_}) = reject!(Internal("dart2wasm/lib/code_generator.dart:5084 UnreachableCodeGenerator: no value; a Julia method is a method of its generic function, enclosed by no class, so dart's test of the member's enclosing class never holds"), "UnreachableCodeGenerator")
+    # the struct's one constructor, tagged: it takes the `member` of no value, so it cannot be called
+    UnreachableCodeGenerator(::Val{:_}, member::NoCounterpart) =
+        code_generator_no_counterpart_rejection(("dart2wasm/lib/code_generator.dart", "UnreachableCodeGenerator"), "dart2wasm/lib/code_generator.dart:5084 UnreachableCodeGenerator", "UnreachableCodeGenerator")
 end
 
 """
@@ -508,8 +494,9 @@ end
 A switch statement's backward jump target: `switch_value_local`, the local of the switched value a
 jump updates, `loop_label`, the `loop` it branches to, and `default_loop_label`, the `loop` of the
 default case's body while it is compiled. Julia's IR has no switch statement (the Kernel table's
-SwitchStatement row): a backward case jump is a back edge of its CFG, so dart's constructor (:5130),
-the one that makes this, rejects Internal.
+SwitchStatement row): a backward case jump is a back edge of its CFG. dart's constructor (:5130) is its
+initializer list over two wasm values, ported as it is; its one caller, visitSwitchStatement, takes the
+Kernel table's SwitchStatement NoCounterpart.
 """
 @parity "dart2wasm/lib/code_generator.dart:5108 SwitchBackwardJumpInfo" mutable struct SwitchBackwardJumpInfo
     const switch_value_local::WasmBuilder.IR.Local
@@ -524,17 +511,20 @@ end
 """
 A switch statement's `br_table`: the case values' range `min_value` to `max_value`, `_br_table_expr`
 pushing the switched value, and `case_map`, each value's case. Julia's IR has no switch statement (the
-Kernel table's SwitchStatement and SwitchCase rows), so dart's constructors (:5157, :5162), the ones
-that make this, reject Internal; the one `br_table` WasmTarget emits is the stackifier's.
+Kernel table's SwitchStatement and SwitchCase rows): `case_map` is a field of type `Union{}`, so no value of
+it exists (CODE_GENERATOR_NO_COUNTERPART's BrTableInfo row, which names the br_tables WasmTarget does emit), and
+dart's constructors (:5157, :5162), the ones that make this, take it as a NoCounterpart, the SwitchCase row's.
 """
 @parity "dart2wasm/lib/code_generator.dart:5143 BrTableInfo" struct BrTableInfo
     min_value::Int64
     max_value::Int64
     _br_table_expr::Function
-    case_map::Dict{Int64,NoCounterpart}
-    # the struct's one constructor, tagged; dart's private constructor at :5157 is its outer function
-    BrTableInfo(::Val{:_}, min_value::Int64, max_value::Int64, case_map::Dict{Int64,NoCounterpart}, _br_table_expr::Function) =
-        new(min_value, max_value, _br_table_expr, case_map)
+    case_map::Union{}
+    # the struct's one constructor, tagged; dart's private constructor at :5157 is its outer function. dart's
+    # `Map<int, SwitchCase> caseMap` holds a switch statement's cases, which Julia has none of, so it takes them
+    # as a NoCounterpart and cannot be called
+    BrTableInfo(::Val{:_}, min_value::Int64, max_value::Int64, case_map::NoCounterpart, _br_table_expr::Function) =
+        code_generator_no_counterpart_rejection(("dart2wasm/lib/code_generator.dart", "BrTableInfo"), "dart2wasm/lib/code_generator.dart:5143 BrTableInfo", "BrTableInfo")
 end
 
 """
@@ -610,10 +600,23 @@ end
 @parity "dart2wasm/lib/code_generator.dart:38 CodeGenerator.generate" generate(self::CodeGenerator, b::WasmBuilder.InstructionsBuilder, param_locals::Vector{WasmBuilder.IR.Local}, return_label::Union{Nothing,WasmBuilder.Label})::Union{} =
     reject!(Internal("dart2wasm/lib/code_generator.dart:38 CodeGenerator.generate: abstract in $(typeof(self))"), "generate")
 
-# an abstract class's constructor: a Julia abstract type has no instance, and each concrete code
-# generator's tagged constructor initializes AstCodeGenerator's fields (SynchronousProcedureCodeGenerator)
-@parity "dart2wasm/lib/code_generator.dart:112 AstCodeGenerator" AstCodeGenerator(translator::Translator, function_type::WasmBuilder.IR.FunctionType, enclosing_member::Core.MethodInstance)::Union{} =
-    reject!(Internal("dart2wasm/lib/code_generator.dart:112 AstCodeGenerator: an abstract type has no instance; a concrete code generator's constructor initializes its fields"), "$(julia_text(enclosing_member))")
+# an abstract class's constructor: dart's sets its initializing formals and runs the initializers of
+# every field its subclasses inherit (code_generator.dart:67 to :160), on `this`, the subclass's object.
+# A Julia abstract type declares no field, so each concrete code generator declares AstCodeGenerator's
+# fields first, in dart's order, and its tagged constructor's `new` takes their initial values from here,
+# the one statement of them; `this` returns the object they are set on, which the late intrinsifier reads
+# (dart's `Intrinsifier(this)`)
+@parity "dart2wasm/lib/code_generator.dart:112 AstCodeGenerator" AstCodeGenerator(translator::Translator, function_type::WasmBuilder.IR.FunctionType, enclosing_member::Union{Core.MethodInstance,FieldReference}, this::Function)::Tuple =
+    (translator, function_type, enclosing_member,
+     Late{WasmBuilder.InstructionsBuilder}(late"dart2wasm/lib/code_generator.dart:72 AstCodeGenerator.b"),
+     Late{Vector{WasmBuilder.IR.Local}}(late"dart2wasm/lib/code_generator.dart:73 AstCodeGenerator.paramLocals"),
+     Late{Union{Nothing,WasmBuilder.Label}}(late"dart2wasm/lib/code_generator.dart:74 AstCodeGenerator.returnLabel"),
+     Late{Intrinsifier}(late"dart2wasm/lib/code_generator.dart:76 AstCodeGenerator.intrinsifier", () -> Intrinsifier(this())),
+     Late{Closures}(late"dart2wasm/lib/code_generator.dart:82 AstCodeGenerator.closures"),
+     false, Dict{Union{NirSSA,NirArgument},WasmBuilder.IR.Local}(), nothing, nothing, nothing,
+     Dict{TypeVar,WasmBuilder.IR.Local}(), TryBlockFinalizer[],
+     NamedTuple{(:exception_local, :stack_trace_local),Tuple{WasmBuilder.IR.Local,WasmBuilder.IR.Local}}[],
+     nothing, TreeNode_no_offset)
 
 @parity "dart2wasm/lib/code_generator.dart:114 AstCodeGenerator.outputs" outputs(self::AstCodeGenerator)::Vector{WasmBuilder.IR.ValueType} = self.function_type.outputs
 
@@ -638,17 +641,17 @@ end
 @parity "dart2wasm/lib/code_generator.dart:129 AstCodeGenerator.dartTypeOf" dart_type_of(self::AstCodeGenerator, exp::NirValue)::Type = nir_value_type(self.body, exp)
 
 # dart prints the gap and emits a trap in its place for a node no visitor handles: an expression kind
-# with no visit override (defaultExpression), a yield, a call or get on a nullable receiver. Julia has
-# none of them: translate_expression and the statement visitor match the closed NIR sums (NirValue,
-# NirStmt) @exhaustive, so every form reaches its own visitor and defaultExpression, this one's only
-# caller here, is never reached; a yield and a null receiver have no Julia counterpart, rejected at
-# their own visitors. Reaching it is WasmTarget's defect, never code past a gap (ledger D9)
-@parity "dart2wasm/lib/code_generator.dart:138 AstCodeGenerator.unimplemented" function unimplemented(self::AstCodeGenerator, node::Union{NirValue,NirStmt}, message::String, expected_types::Vector{WasmBuilder.IR.ValueType})::Union{}
-    reject!(Internal("dart2wasm/lib/code_generator.dart:138 AstCodeGenerator.unimplemented: $message at $node, a NIR form with no visitor, where the NIR sums are matched @exhaustive"),
-        "$(julia_text(self.enclosing_member))")
+# with no visit override (defaultExpression, Kernel's VisitorDefault arm), a yield, a call or get on a
+# nullable receiver. Julia has none of them: translate_expression and the statement visitor match the
+# closed NIR sums (NirValue, NirStmt) @exhaustive, so every form reaches its own visitor and no node
+# reaches a default arm (the Kernel table's VisitorDefault row); a yield and a null receiver have no
+# Julia counterpart, their own rows. Its node is the table's NoCounterpart, so no call of it can be
+# written, and reaching it is WasmTarget's defect, never code past a gap (ledger D9)
+@parity "dart2wasm/lib/code_generator.dart:138 AstCodeGenerator.unimplemented" function unimplemented(self::AstCodeGenerator, node::NoCounterpart, message::String, expected_types::Vector{WasmBuilder.IR.ValueType})::Union{}
+    code_generator_no_counterpart_rejection(("kernel/lib/visitor.dart", "VisitorDefault"), "dart2wasm/lib/code_generator.dart:138 AstCodeGenerator.unimplemented", "$(julia_text(self.enclosing_member))")
 end
 
-@parity "dart2wasm/lib/code_generator.dart:152 AstCodeGenerator.defaultExpression" function default_expression(self::AstCodeGenerator, node::Union{NirValue,NirStmt}, expected_type::WasmBuilder.IR.ValueType)::Union{}
+@parity "dart2wasm/lib/code_generator.dart:152 AstCodeGenerator.defaultExpression" function default_expression(self::AstCodeGenerator, node::NoCounterpart, expected_type::WasmBuilder.IR.ValueType)::Union{}
     unimplemented(self, node, string(typeof(node)), expected_type == void_marker(self) ? WasmBuilder.IR.ValueType[] : WasmBuilder.IR.ValueType[expected_type])
 end
 
@@ -794,13 +797,14 @@ end
     setup_parameters(self, member; can_safely_omit_implicit_checks = !need_to_check_types_for(self.translator, member))
 end
 
-# a Julia method has one entry, the normal one (the struct's `kind`): reaching a checked or unchecked
-# entry is WasmTarget's own defect
-@parity "dart2wasm/lib/code_generator.dart:443 AstCodeGenerator.setupParametersForCheckedEntry" setup_parameters_for_checked_entry(self::AstCodeGenerator, member::Core.MethodInstance)::Union{} =
-    reject!(Internal("dart2wasm/lib/code_generator.dart:443 AstCodeGenerator.setupParametersForCheckedEntry: a Julia method has one entry, the normal one"), "$(member)")
+# a Julia method has one entry, the normal one (the struct's `kind`): a member that needs a checked or
+# unchecked entry is NoCounterpart (CODE_GENERATOR_NO_COUNTERPART's needToCheckTypesFor row), and so is the
+# type a covariant parameter is checked against (_generateArgumentTypeCheck)
+@parity "dart2wasm/lib/code_generator.dart:443 AstCodeGenerator.setupParametersForCheckedEntry" setup_parameters_for_checked_entry(self::AstCodeGenerator, member::NoCounterpart)::Union{} =
+    code_generator_no_counterpart_rejection(("dart2wasm/lib/translator.dart", "Translator.needToCheckTypesFor"), "dart2wasm/lib/code_generator.dart:443 AstCodeGenerator.setupParametersForCheckedEntry", "$(julia_text(self.enclosing_member))")
 
-@parity "dart2wasm/lib/code_generator.dart:452 AstCodeGenerator.setupParametersForUncheckedEntry" setup_parameters_for_unchecked_entry(self::AstCodeGenerator, member::Core.MethodInstance)::Union{} =
-    reject!(Internal("dart2wasm/lib/code_generator.dart:452 AstCodeGenerator.setupParametersForUncheckedEntry: a Julia method has one entry, the normal one"), "$(member)")
+@parity "dart2wasm/lib/code_generator.dart:452 AstCodeGenerator.setupParametersForUncheckedEntry" setup_parameters_for_unchecked_entry(self::AstCodeGenerator, member::NoCounterpart)::Union{} =
+    code_generator_no_counterpart_rejection(("dart2wasm/lib/translator.dart", "Translator.needToCheckTypesFor"), "dart2wasm/lib/code_generator.dart:452 AstCodeGenerator.setupParametersForUncheckedEntry", "$(julia_text(self.enclosing_member))")
 
 @parity "dart2wasm/lib/code_generator.dart:461 AstCodeGenerator.setupContexts" function setup_contexts(self::AstCodeGenerator, member::Core.MethodInstance)::Nothing
     allocate_context(self, self.body)
@@ -810,8 +814,8 @@ end
 
 # Julia's lowering makes a closure a struct and its call method, a method like any other, so Closures
 # creates no Lambda (closures.jl, Closures._findCaptures): no lambda's parameters are set up here
-@parity "dart2wasm/lib/code_generator.dart:466 AstCodeGenerator.setupLambdaParametersAndContexts" setup_lambda_parameters_and_contexts(self::AstCodeGenerator, lambda::Lambda)::Union{} =
-    reject!(Internal("dart2wasm/lib/code_generator.dart:466 AstCodeGenerator.setupLambdaParametersAndContexts: Closures creates no Lambda; a Julia closure's call method is a method like any other"), "$(julia_text(self.enclosing_member))")
+@parity "dart2wasm/lib/code_generator.dart:466 AstCodeGenerator.setupLambdaParametersAndContexts" setup_lambda_parameters_and_contexts(self::AstCodeGenerator, lambda::NoCounterpart)::Union{} =
+    no_counterpart_rejection("FunctionExpression", "dart2wasm/lib/code_generator.dart:466 AstCodeGenerator.setupLambdaParametersAndContexts", "$(julia_text(self.enclosing_member))")
 
 # Julia's optimized IR never assigns an argument (it is in SSA form), so every parameter is dart's
 # final variable, whose local is never written: the local the callers' values arrive in is the one
@@ -876,9 +880,10 @@ end
 # dart throws a wasm reference error in exactly two intrinsics, where a cast of a dart:_wasm reference
 # fails: WasmAnyRef.toObject (intrinsics.dart:704) and WasmFunction.fromFuncRef (:2013). WasmTarget
 # has neither class (intrinsics.jl's list of dart:_wasm classes it does not have), so no Julia call is
-# either intrinsic and nothing reaches this: Internal, naming them (KernelNodes.throwWasmRefError)
-@parity "dart2wasm/lib/code_generator.dart:655 AstCodeGenerator.throwWasmRefError" throw_wasm_ref_error(self::AstCodeGenerator, expected::String)::Union{} =
-    reject!(Internal("dart2wasm/lib/code_generator.dart:655 AstCodeGenerator.throwWasmRefError: its only callers are the intrinsics WasmAnyRef.toObject (intrinsics.dart:704) and WasmFunction.fromFuncRef (intrinsics.dart:2013), and no Julia call is either ($expected expected)"), "$(julia_text(self.enclosing_member))")
+# either intrinsic: its one parameter is NoCounterpart (CODE_GENERATOR_NO_COUNTERPART's WasmAnyRef row), so no
+# call of it can be written (KernelNodes.throwWasmRefError)
+@parity "dart2wasm/lib/code_generator.dart:655 AstCodeGenerator.throwWasmRefError" throw_wasm_ref_error(self::AstCodeGenerator, expected::NoCounterpart)::Union{} =
+    code_generator_no_counterpart_rejection(("sdk/lib/_wasm/wasm_types.dart", "WasmAnyRef"), "dart2wasm/lib/code_generator.dart:655 AstCodeGenerator.throwWasmRefError", "$(julia_text(self.enclosing_member))")
 
 # dart sets the source map's file offset from the node; a NIR node has none, Julia's line table taking
 # that place with the source map (translateStatement)
@@ -1416,12 +1421,12 @@ end
 end
 
 # dart's _hasLogicalOperator (code_generator.dart:1201) asks whether a condition is Kernel's LogicalExpression under
-# Nots, for its one caller, _conditional (:1248), which the port answers as its Kernel row's rejection (Julia lowers
-# `if`, `&&`, `||` and `?:` to GotoIfNot): Julia lowers `!`, `&&` and `||` to calls and jumps before its IR, so no NIR
-# condition has a logical operator to fold, and no port reaches it. A call is WasmTarget's own defect, an Internal at
-# the pin, never a plausible `false` (D9)
-@parity "dart2wasm/lib/code_generator.dart:1201 AstCodeGenerator._hasLogicalOperator" _has_logical_operator(self::AstCodeGenerator, condition::NirValue)::Union{} =
-    reject!(Internal("dart2wasm/lib/code_generator.dart:1201 AstCodeGenerator._hasLogicalOperator: Julia lowers `!`, `&&` and `||` to calls and jumps before its IR, so no NIR condition is Kernel's Not or LogicalExpression; its one dart caller, _conditional (:1248), is its Kernel row's rejection, so no port asks"), "$(julia_text(self.enclosing_member))")
+# Nots, for its one caller, _conditional (:1248), whose condition is the Kernel table's NoCounterpart (Julia lowers
+# `if`, `&&`, `||` and `?:` to GotoIfNot): Julia lowers `!`, `&&` and `||` to calls and jumps before its IR, so the
+# condition it inspects is the LogicalExpression row's NoCounterpart and no call of it can be written, never a
+# plausible `false` (D9)
+@parity "dart2wasm/lib/code_generator.dart:1201 AstCodeGenerator._hasLogicalOperator" _has_logical_operator(self::AstCodeGenerator, condition::NoCounterpart)::Union{} =
+    no_counterpart_rejection("LogicalExpression", "dart2wasm/lib/code_generator.dart:1201 AstCodeGenerator._hasLogicalOperator", "$(julia_text(self.enclosing_member))")
 
 # a NIR condition is an operand (_hasLogicalOperator): no Not to fold, no LogicalExpression to split,
 # so the branch is the condition, negated where asked, and br_if.
@@ -1475,7 +1480,7 @@ end
 # take Kernel nodes Julia has no counterpart for (their KERNEL_TYPES rows): Julia lowers `if`, `&&`, `||` and `?:` to
 # GotoIfNot before its IR, which visit_block emits through branch_if, the one condition path (emit_condition's). No
 # caller reaches it, so it is the row's rejection, as theirs are, never a second condition path
-@parity "dart2wasm/lib/code_generator.dart:1242 AstCodeGenerator._conditional" _conditional(self::AstCodeGenerator, condition::NirValue, then::Function, otherwise::Union{Nothing,Function}, result::Vector{WasmBuilder.IR.ValueType})::Union{} =
+@parity "dart2wasm/lib/code_generator.dart:1242 AstCodeGenerator._conditional" _conditional(self::AstCodeGenerator, condition::NoCounterpart, then::Function, otherwise::Union{Nothing,Function}, result::Vector{WasmBuilder.IR.ValueType})::Union{} =
     no_counterpart_rejection("IfStatement", "dart2wasm/lib/code_generator.dart:1242 AstCodeGenerator._conditional", "$(julia_text(self.enclosing_member))")
 
 @parity "dart2wasm/lib/code_generator.dart:1277 AstCodeGenerator.visitIfStatement" visit_if_statement(self::AstCodeGenerator, node::NoCounterpart)::Union{} =
@@ -1782,11 +1787,15 @@ end
     return output_or_void(self.translator, call_function(self.translator, function_, b))
 end
 
-@parity "dart2wasm/lib/code_generator.dart:1688 AstCodeGenerator._lookupSuperTarget" _lookup_super_target(self::AstCodeGenerator, interface_target::Core.MethodInstance; setter::Bool)::Union{} =
-    reject!(Internal("dart2wasm/lib/code_generator.dart:1688 AstCodeGenerator._lookupSuperTarget: Julia has no super call: its counterpart, Core.invoke of a supertype's method, is a builtin Julia's trim verifier rejects (unimplemented_invoke), so no NIR reaches it"), "$(julia_text(self.enclosing_member))")
+# dart's super calls (visitSuperMethodInvocation, visitSuperPropertyGet, visitSuperPropertySet) and the
+# target they look up: Julia's super call, Core.invoke, is resolved to the supertype's method's invoke,
+# visitStaticInvocation's (the Kernel table's SuperMethodInvocation row), so each takes the table's
+# NoCounterpart, the super target among them, and no call of one can be written
+@parity "dart2wasm/lib/code_generator.dart:1688 AstCodeGenerator._lookupSuperTarget" _lookup_super_target(self::AstCodeGenerator, interface_target::NoCounterpart; setter::Bool)::Union{} =
+    no_counterpart_rejection("SuperMethodInvocation", "dart2wasm/lib/code_generator.dart:1688 AstCodeGenerator._lookupSuperTarget", "$(julia_text(self.enclosing_member))")
 
-@parity "dart2wasm/lib/code_generator.dart:1697 AstCodeGenerator.visitSuperMethodInvocation" visit_super_method_invocation(self::AstCodeGenerator, node::NirInvoke, expected_type::WasmBuilder.IR.ValueType)::Union{} =
-    reject!(Internal("dart2wasm/lib/code_generator.dart:1697 AstCodeGenerator.visitSuperMethodInvocation: Julia has no super call: its counterpart, Core.invoke of a supertype's method, is a builtin Julia's trim verifier rejects (unimplemented_invoke), so no NIR reaches it"), "$(julia_text(self.enclosing_member))")
+@parity "dart2wasm/lib/code_generator.dart:1697 AstCodeGenerator.visitSuperMethodInvocation" visit_super_method_invocation(self::AstCodeGenerator, node::NoCounterpart, expected_type::WasmBuilder.IR.ValueType)::Union{} =
+    no_counterpart_rejection("SuperMethodInvocation", "dart2wasm/lib/code_generator.dart:1697 AstCodeGenerator.visitSuperMethodInvocation", "$(julia_text(self.enclosing_member))")
 
 # a call whose callee carries fields (a closure, a callable struct), Kernel's InstanceInvocation
 # (translateExpression routes it here): the callee is the receiver, the method's `this`
@@ -1816,8 +1825,12 @@ end
 @parity "dart2wasm/lib/code_generator.dart:1861 AstCodeGenerator.visitDynamicInvocation" visit_dynamic_invocation(self::AstCodeGenerator, node::NoCounterpart, expected_type::WasmBuilder.IR.ValueType)::Union{} =
     no_counterpart_rejection("DynamicInvocation", "dart2wasm/lib/code_generator.dart:1861 AstCodeGenerator.visitDynamicInvocation", "$(julia_text(self.enclosing_member))")
 
-@parity "dart2wasm/lib/code_generator.dart:1868 AstCodeGenerator._handleDynamicInvocation" _handle_dynamic_invocation(self::AstCodeGenerator, receiver::NirValue, arguments::Vector{NirValue}, member_name::Symbol)::Union{} =
-    reject!(Internal("dart2wasm/lib/code_generator.dart:1868 AstCodeGenerator._handleDynamicInvocation: Julia's trim verifier rejects a call it cannot resolve (D32), except one whose result is Union{}, a call Julia proved throws, Julia's MethodError where no method matches, else the matched method's own exception (visitStaticInvocation)"), "$(julia_text(self.enclosing_member))")
+# its callers, visitDynamicInvocation and visitFunctionInvocation, take Kernel nodes Julia has no counterpart for
+# (their rows), so its receiver is the table's NoCounterpart; a call the verifier leaves unresolved because Julia
+# proved it throws (its result Union{}) is visitStaticInvocation's, which raises Julia's MethodError where no method
+# matches, else the matched method's own exception
+@parity "dart2wasm/lib/code_generator.dart:1868 AstCodeGenerator._handleDynamicInvocation" _handle_dynamic_invocation(self::AstCodeGenerator, receiver::NoCounterpart, arguments::Vector{NirValue}, member_name::Symbol)::Union{} =
+    no_counterpart_rejection("DynamicInvocation", "dart2wasm/lib/code_generator.dart:1868 AstCodeGenerator._handleDynamicInvocation", "$(julia_text(self.enclosing_member))")
 
 # a call of Base's ==, Kernel's EqualsCall (translateExpression routes an invoke of `==` with two
 # operands here): the equality intrinsic first; then Base's fallback `==(x, y) = x === y`, dart's
@@ -2005,11 +2018,11 @@ end
     return temp.type
 end
 
-@parity "dart2wasm/lib/code_generator.dart:2225 AstCodeGenerator.visitSuperPropertyGet" visit_super_property_get(self::AstCodeGenerator, node::NirInvoke, expected_type::WasmBuilder.IR.ValueType)::Union{} =
-    reject!(Internal("dart2wasm/lib/code_generator.dart:2225 AstCodeGenerator.visitSuperPropertyGet: Julia has no super call: its counterpart, Core.invoke of a supertype's method, is a builtin Julia's trim verifier rejects (unimplemented_invoke), so no NIR reaches it"), "$(julia_text(self.enclosing_member))")
+@parity "dart2wasm/lib/code_generator.dart:2225 AstCodeGenerator.visitSuperPropertyGet" visit_super_property_get(self::AstCodeGenerator, node::NoCounterpart, expected_type::WasmBuilder.IR.ValueType)::Union{} =
+    no_counterpart_rejection("SuperPropertyGet", "dart2wasm/lib/code_generator.dart:2225 AstCodeGenerator.visitSuperPropertyGet", "$(julia_text(self.enclosing_member))")
 
-@parity "dart2wasm/lib/code_generator.dart:2243 AstCodeGenerator.visitSuperPropertySet" visit_super_property_set(self::AstCodeGenerator, node::NirInvoke, expected_type::WasmBuilder.IR.ValueType)::Union{} =
-    reject!(Internal("dart2wasm/lib/code_generator.dart:2243 AstCodeGenerator.visitSuperPropertySet: Julia has no super call: its counterpart, Core.invoke of a supertype's method, is a builtin Julia's trim verifier rejects (unimplemented_invoke), so no NIR reaches it"), "$(julia_text(self.enclosing_member))")
+@parity "dart2wasm/lib/code_generator.dart:2243 AstCodeGenerator.visitSuperPropertySet" visit_super_property_set(self::AstCodeGenerator, node::NoCounterpart, expected_type::WasmBuilder.IR.ValueType)::Union{} =
+    no_counterpart_rejection("SuperPropertySet", "dart2wasm/lib/code_generator.dart:2243 AstCodeGenerator.visitSuperPropertySet", "$(julia_text(self.enclosing_member))")
 
 # Julia's getfield(x, f[, boundscheck]) is Kernel's InstanceGet: a receiver whose class Julia inferred
 # concrete has the field as its single target (dart's _directGet); one Julia leaves abstract is a
@@ -2856,32 +2869,38 @@ end
     return void_marker(self)
 end
 
-@parity "dart2wasm/lib/code_generator.dart:2512 AstCodeGenerator.visitFunctionDeclaration" visit_function_declaration(self::AstCodeGenerator, node::NirNew)::Union{} =
-    reject!(Internal("dart2wasm/lib/code_generator.dart:2512 AstCodeGenerator.visitFunctionDeclaration: Julia's lowering makes a closure a struct of its captures and its call method: its allocation is NirNew, visitConstructorInvocation's, and it has no context or vtable"), "$(julia_text(self.enclosing_member))")
+# dart's closures: a local function or function expression, its context and its closure struct. Julia's
+# lowering makes a closure a struct of its captures and a call method of its own, allocated by Expr(:new),
+# visitConstructorInvocation's (the Kernel table's FunctionExpression and FunctionDeclaration rows), so each
+# takes the table's NoCounterpart, the closure's FunctionNode, its implementation and its Lambda among them
+# (setupLambdaParametersAndContexts), and dart's closure calls the FunctionInvocation and
+# LocalFunctionInvocation rows: a call of a Julia function value is an invoke of its call method
+@parity "dart2wasm/lib/code_generator.dart:2512 AstCodeGenerator.visitFunctionDeclaration" visit_function_declaration(self::AstCodeGenerator, node::NoCounterpart)::Union{} =
+    no_counterpart_rejection("FunctionDeclaration", "dart2wasm/lib/code_generator.dart:2512 AstCodeGenerator.visitFunctionDeclaration", "$(julia_text(self.enclosing_member))")
 
-@parity "dart2wasm/lib/code_generator.dart:2536 AstCodeGenerator.visitFunctionExpression" visit_function_expression(self::AstCodeGenerator, node::NirNew, expected_type::WasmBuilder.IR.ValueType)::Union{} =
-    reject!(Internal("dart2wasm/lib/code_generator.dart:2536 AstCodeGenerator.visitFunctionExpression: Julia's lowering makes a closure a struct of its captures and its call method: its allocation is NirNew, visitConstructorInvocation's, and it has no context or vtable"), "$(julia_text(self.enclosing_member))")
+@parity "dart2wasm/lib/code_generator.dart:2536 AstCodeGenerator.visitFunctionExpression" visit_function_expression(self::AstCodeGenerator, node::NoCounterpart, expected_type::WasmBuilder.IR.ValueType)::Union{} =
+    no_counterpart_rejection("FunctionExpression", "dart2wasm/lib/code_generator.dart:2536 AstCodeGenerator.visitFunctionExpression", "$(julia_text(self.enclosing_member))")
 
-@parity "dart2wasm/lib/code_generator.dart:2544 AstCodeGenerator._instantiateClosure" _instantiate_closure(self::AstCodeGenerator, function_node::NirBody)::Union{} =
-    reject!(Internal("dart2wasm/lib/code_generator.dart:2544 AstCodeGenerator._instantiateClosure: Julia's lowering makes a closure a struct of its captures and its call method: its allocation is NirNew, visitConstructorInvocation's, and it has no context or vtable"), "$(julia_text(self.enclosing_member))")
+@parity "dart2wasm/lib/code_generator.dart:2544 AstCodeGenerator._instantiateClosure" _instantiate_closure(self::AstCodeGenerator, function_node::NoCounterpart)::Union{} =
+    no_counterpart_rejection("FunctionExpression", "dart2wasm/lib/code_generator.dart:2544 AstCodeGenerator._instantiateClosure", "$(julia_text(self.enclosing_member))")
 
-@parity "dart2wasm/lib/code_generator.dart:2560 AstCodeGenerator._pushClosure" _push_closure(self::AstCodeGenerator, closure::ClosureImplementation, function_type::Type, push_context::Function)::Union{} =
-    reject!(Internal("dart2wasm/lib/code_generator.dart:2560 AstCodeGenerator._pushClosure: Julia's lowering makes a closure a struct of its captures and its call method: its allocation is NirNew, visitConstructorInvocation's, and it has no context or vtable"), "$(julia_text(self.enclosing_member))")
+@parity "dart2wasm/lib/code_generator.dart:2560 AstCodeGenerator._pushClosure" _push_closure(self::AstCodeGenerator, closure::NoCounterpart, function_type::Type, push_context::Function)::Union{} =
+    no_counterpart_rejection("FunctionExpression", "dart2wasm/lib/code_generator.dart:2560 AstCodeGenerator._pushClosure", "$(julia_text(self.enclosing_member))")
 
-@parity "dart2wasm/lib/code_generator.dart:2579 AstCodeGenerator._pushContext" _push_context(self::AstCodeGenerator, function_node::NirBody)::Union{} =
-    reject!(Internal("dart2wasm/lib/code_generator.dart:2579 AstCodeGenerator._pushContext: Julia's lowering makes a closure a struct of its captures and its call method: its allocation is NirNew, visitConstructorInvocation's, and it has no context or vtable"), "$(julia_text(self.enclosing_member))")
+@parity "dart2wasm/lib/code_generator.dart:2579 AstCodeGenerator._pushContext" _push_context(self::AstCodeGenerator, function_node::NoCounterpart)::Union{} =
+    no_counterpart_rejection("FunctionExpression", "dart2wasm/lib/code_generator.dart:2579 AstCodeGenerator._pushContext", "$(julia_text(self.enclosing_member))")
 
-@parity "dart2wasm/lib/code_generator.dart:2598 AstCodeGenerator.visitFunctionInvocation" visit_function_invocation(self::AstCodeGenerator, node::NirInvoke, expected_type::WasmBuilder.IR.ValueType)::Union{} =
-    reject!(Internal("dart2wasm/lib/code_generator.dart:2598 AstCodeGenerator.visitFunctionInvocation: a call of a Julia function value is an invoke of its method, which Julia resolved: visitStaticInvocation for a function, visitInstanceInvocation for a closure, whose captures are its struct's fields"), "$(julia_text(self.enclosing_member))")
+@parity "dart2wasm/lib/code_generator.dart:2598 AstCodeGenerator.visitFunctionInvocation" visit_function_invocation(self::AstCodeGenerator, node::NoCounterpart, expected_type::WasmBuilder.IR.ValueType)::Union{} =
+    no_counterpart_rejection("FunctionInvocation", "dart2wasm/lib/code_generator.dart:2598 AstCodeGenerator.visitFunctionInvocation", "$(julia_text(self.enclosing_member))")
 
-@parity "dart2wasm/lib/code_generator.dart:2641 AstCodeGenerator._generateDirectClosureCall" _generate_direct_closure_call(self::AstCodeGenerator, node::NirInvoke, representation::ClosureRepresentation, closure_target::SingleClosureTarget)::Union{} =
-    reject!(Internal("dart2wasm/lib/code_generator.dart:2641 AstCodeGenerator._generateDirectClosureCall: a call of a Julia function value is an invoke of its method, which Julia resolved: visitStaticInvocation for a function, visitInstanceInvocation for a closure, whose captures are its struct's fields"), "$(julia_text(self.enclosing_member))")
+@parity "dart2wasm/lib/code_generator.dart:2641 AstCodeGenerator._generateDirectClosureCall" _generate_direct_closure_call(self::AstCodeGenerator, node::NoCounterpart, representation::ClosureRepresentation, closure_target::SingleClosureTarget)::Union{} =
+    no_counterpart_rejection("FunctionInvocation", "dart2wasm/lib/code_generator.dart:2641 AstCodeGenerator._generateDirectClosureCall", "$(julia_text(self.enclosing_member))")
 
-@parity "dart2wasm/lib/code_generator.dart:2673 AstCodeGenerator._generateClosureInvocation" _generate_closure_invocation(self::AstCodeGenerator, node::NirInvoke, representation::ClosureRepresentation)::Union{} =
-    reject!(Internal("dart2wasm/lib/code_generator.dart:2673 AstCodeGenerator._generateClosureInvocation: a call of a Julia function value is an invoke of its method, which Julia resolved: visitStaticInvocation for a function, visitInstanceInvocation for a closure, whose captures are its struct's fields"), "$(julia_text(self.enclosing_member))")
+@parity "dart2wasm/lib/code_generator.dart:2673 AstCodeGenerator._generateClosureInvocation" _generate_closure_invocation(self::AstCodeGenerator, node::NoCounterpart, representation::ClosureRepresentation)::Union{} =
+    no_counterpart_rejection("FunctionInvocation", "dart2wasm/lib/code_generator.dart:2673 AstCodeGenerator._generateClosureInvocation", "$(julia_text(self.enclosing_member))")
 
-@parity "dart2wasm/lib/code_generator.dart:2728 AstCodeGenerator.visitLocalFunctionInvocation" visit_local_function_invocation(self::AstCodeGenerator, node::NirInvoke, expected_type::WasmBuilder.IR.ValueType)::Union{} =
-    reject!(Internal("dart2wasm/lib/code_generator.dart:2728 AstCodeGenerator.visitLocalFunctionInvocation: a call of a Julia function value is an invoke of its method, which Julia resolved: visitStaticInvocation for a function, visitInstanceInvocation for a closure, whose captures are its struct's fields"), "$(julia_text(self.enclosing_member))")
+@parity "dart2wasm/lib/code_generator.dart:2728 AstCodeGenerator.visitLocalFunctionInvocation" visit_local_function_invocation(self::AstCodeGenerator, node::NoCounterpart, expected_type::WasmBuilder.IR.ValueType)::Union{} =
+    no_counterpart_rejection("LocalFunctionInvocation", "dart2wasm/lib/code_generator.dart:2728 AstCodeGenerator.visitLocalFunctionInvocation", "$(julia_text(self.enclosing_member))")
 
 @parity "dart2wasm/lib/code_generator.dart:2747 AstCodeGenerator.visitInstantiation" visit_instantiation(self::AstCodeGenerator, node::NoCounterpart, expected_type::WasmBuilder.IR.ValueType)::Union{} =
     no_counterpart_rejection("Instantiation", "dart2wasm/lib/code_generator.dart:2747 AstCodeGenerator.visitInstantiation", "$(julia_text(self.enclosing_member))")
@@ -2901,8 +2920,8 @@ end
 @parity "dart2wasm/lib/code_generator.dart:2810 AstCodeGenerator.visitConditionalExpression" visit_conditional_expression(self::AstCodeGenerator, node::NoCounterpart, expected_type::WasmBuilder.IR.ValueType)::Union{} =
     no_counterpart_rejection("ConditionalExpression", "dart2wasm/lib/code_generator.dart:2810 AstCodeGenerator.visitConditionalExpression", "$(julia_text(self.enclosing_member))")
 
-@parity "dart2wasm/lib/code_generator.dart:2824 AstCodeGenerator.visitNullCheck" visit_null_check(self::AstCodeGenerator, node::NirCall, expected_type::WasmBuilder.IR.ValueType)::Union{} =
-    reject!(Internal("dart2wasm/lib/code_generator.dart:2824 AstCodeGenerator.visitNullCheck: Julia has no null-check operator: a narrowing of Union{Nothing,T} is a typeassert or a PiNode, visitAsExpression's"), "$(julia_text(self.enclosing_member))")
+@parity "dart2wasm/lib/code_generator.dart:2824 AstCodeGenerator.visitNullCheck" visit_null_check(self::AstCodeGenerator, node::NoCounterpart, expected_type::WasmBuilder.IR.ValueType)::Union{} =
+    no_counterpart_rejection("NullCheck", "dart2wasm/lib/code_generator.dart:2824 AstCodeGenerator.visitNullCheck", "$(julia_text(self.enclosing_member))")
 
 # a Julia call's arguments are its operands after the callee (`args[1]`), all positional: Julia has
 # no type arguments at run time, lowering passes keywords positionally, and an optional argument
@@ -2955,8 +2974,8 @@ end
     return nothing
 end
 
-@parity "dart2wasm/lib/code_generator.dart:2900 AstCodeGenerator.visitStringConcatenation" visit_string_concatenation(self::AstCodeGenerator, node::NirInvoke, expected_type::WasmBuilder.IR.ValueType)::Union{} =
-    reject!(Internal("dart2wasm/lib/code_generator.dart:2900 AstCodeGenerator.visitStringConcatenation: Julia builds a string by calls of Base's methods, each an invoke, visitStaticInvocation's"), "$(julia_text(self.enclosing_member))")
+@parity "dart2wasm/lib/code_generator.dart:2900 AstCodeGenerator.visitStringConcatenation" visit_string_concatenation(self::AstCodeGenerator, node::NoCounterpart, expected_type::WasmBuilder.IR.ValueType)::Union{} =
+    no_counterpart_rejection("StringConcatenation", "dart2wasm/lib/code_generator.dart:2900 AstCodeGenerator.visitStringConcatenation", "$(julia_text(self.enclosing_member))")
 
 # Julia's throw(x), Kernel's Throw: the exception as the top type without null, then the runtime's
 # Error._throwWithCurrentStackTrace (KernelNodes.errorThrowWithCurrentStackTrace, its port taking
@@ -3030,8 +3049,8 @@ end
     return expected_type
 end
 
-@parity "dart2wasm/lib/code_generator.dart:3014 AstCodeGenerator.visitListLiteral" visit_list_literal(self::AstCodeGenerator, node::NirInvoke, expected_type::WasmBuilder.IR.ValueType)::Union{} =
-    reject!(Internal("dart2wasm/lib/code_generator.dart:3014 AstCodeGenerator.visitListLiteral: Julia builds an array by calls of Base's methods (vect and its kin), each an invoke, visitStaticInvocation's"), "$(julia_text(self.enclosing_member))")
+@parity "dart2wasm/lib/code_generator.dart:3014 AstCodeGenerator.visitListLiteral" visit_list_literal(self::AstCodeGenerator, node::NoCounterpart, expected_type::WasmBuilder.IR.ValueType)::Union{} =
+    no_counterpart_rejection("ListLiteral", "dart2wasm/lib/code_generator.dart:3014 AstCodeGenerator.visitListLiteral", "$(julia_text(self.enclosing_member))")
 
 # dart's item index counts from 0, as Translator.makeArray passes it
 @parity "dart2wasm/lib/code_generator.dart:3049 AstCodeGenerator.makeArrayFromExpressions" function make_array_from_expressions(self::AstCodeGenerator, expressions::Vector{NirValue}, element_type::Type)::WasmBuilder.IR.ValueType
@@ -3042,11 +3061,11 @@ end
 @parity "dart2wasm/lib/code_generator.dart:3062 AstCodeGenerator.makeArray" make_array(self::AstCodeGenerator, array_type::WasmBuilder.IR.ArrayType, length::Int64, generate_item::Function)::WasmBuilder.IR.ValueType =
     make_array(self.translator, self.b[], array_type, length, generate_item)
 
-@parity "dart2wasm/lib/code_generator.dart:3071 AstCodeGenerator.visitMapLiteral" visit_map_literal(self::AstCodeGenerator, node::NirInvoke, expected_type::WasmBuilder.IR.ValueType)::Union{} =
-    reject!(Internal("dart2wasm/lib/code_generator.dart:3071 AstCodeGenerator.visitMapLiteral: Julia builds a Dict by calls of Base's methods, each an invoke, visitStaticInvocation's"), "$(julia_text(self.enclosing_member))")
+@parity "dart2wasm/lib/code_generator.dart:3071 AstCodeGenerator.visitMapLiteral" visit_map_literal(self::AstCodeGenerator, node::NoCounterpart, expected_type::WasmBuilder.IR.ValueType)::Union{} =
+    no_counterpart_rejection("MapLiteral", "dart2wasm/lib/code_generator.dart:3071 AstCodeGenerator.visitMapLiteral", "$(julia_text(self.enclosing_member))")
 
-@parity "dart2wasm/lib/code_generator.dart:3119 AstCodeGenerator.visitSetLiteral" visit_set_literal(self::AstCodeGenerator, node::NirInvoke, expected_type::WasmBuilder.IR.ValueType)::Union{} =
-    reject!(Internal("dart2wasm/lib/code_generator.dart:3119 AstCodeGenerator.visitSetLiteral: Julia builds a Set by calls of Base's methods, each an invoke, visitStaticInvocation's"), "$(julia_text(self.enclosing_member))")
+@parity "dart2wasm/lib/code_generator.dart:3119 AstCodeGenerator.visitSetLiteral" visit_set_literal(self::AstCodeGenerator, node::NoCounterpart, expected_type::WasmBuilder.IR.ValueType)::Union{} =
+    no_counterpart_rejection("SetLiteral", "dart2wasm/lib/code_generator.dart:3119 AstCodeGenerator.visitSetLiteral", "$(julia_text(self.enclosing_member))")
 
 # a type as a value, Kernel's TypeLiteral: Julia's literal of the type (a NirConst whose value is a
 # Type, the Kernel table's row), made by types.dart's makeType as dart's is
@@ -3146,9 +3165,10 @@ end
 # generic arms alone, Unquarantined: as an operand at :355 (an Expr outside NirValue), as a statement
 # at :403 (a statement form outside NirStmt); nothing there names static_parameter. Julia's
 # lowering captures no type parameter (Closures makes no context), and a struct's parameters are its
-# type, not its fields. So no type parameter reaches here.
-@parity "dart2wasm/lib/code_generator.dart:3212 AstCodeGenerator.instantiateTypeParameter" instantiate_type_parameter(self::AstCodeGenerator, parameter::TypeVar)::Union{} =
-    reject!(Internal("dart2wasm/lib/code_generator.dart:3212 AstCodeGenerator.instantiateTypeParameter: the type parameter $parameter; Julia's is a static parameter of the MethodInstance, a constant in a specialized method, and one left free is Expr(:static_parameter), which src/julia/nir.jl rejects before code only through its generic arms, Unquarantined: an operand at src/julia/nir.jl:355 (an Expr outside NirValue), a statement at src/julia/nir.jl:403 (a statement form outside NirStmt)"), "$(julia_text(self.enclosing_member))")
+# type, not its fields. So no type parameter reaches here: its parameter is NoCounterpart
+# (CODE_GENERATOR_NO_COUNTERPART's typeLocals row), and so is a type argument's local in its bound check.
+@parity "dart2wasm/lib/code_generator.dart:3212 AstCodeGenerator.instantiateTypeParameter" instantiate_type_parameter(self::AstCodeGenerator, parameter::NoCounterpart)::Union{} =
+    code_generator_no_counterpart_rejection(("dart2wasm/lib/code_generator.dart", "AstCodeGenerator.typeLocals"), "dart2wasm/lib/code_generator.dart:3212 AstCodeGenerator.instantiateTypeParameter", "$(julia_text(self.enclosing_member))")
 
 """
 Julia's `tuple(x...)`, Kernel's RecordLiteral: a tuple allocated with its fields. dart allocates its
@@ -3241,11 +3261,11 @@ end
 @parity "dart2wasm/lib/code_generator.dart:3292 AstCodeGenerator.visitFileUriExpression" visit_file_uri_expression(self::AstCodeGenerator, node::NoCounterpart, expected_type::WasmBuilder.IR.ValueType)::Union{} =
     no_counterpart_rejection("FileUriExpression", "dart2wasm/lib/code_generator.dart:3292 AstCodeGenerator.visitFileUriExpression", "$(julia_text(self.enclosing_member))")
 
-@parity "dart2wasm/lib/code_generator.dart:3306 AstCodeGenerator._generateArgumentTypeCheck" _generate_argument_type_check(self::AstCodeGenerator, arg_name::String, argument_type::WasmBuilder.IR.RefType, tested_against_type::Type)::Union{} =
-    reject!(Internal("dart2wasm/lib/code_generator.dart:3306 AstCodeGenerator._generateArgumentTypeCheck: Julia checks no covariant parameter: its dispatch proved every argument's type (needToCheckTypesFor)"), "$(julia_text(self.enclosing_member))")
+@parity "dart2wasm/lib/code_generator.dart:3306 AstCodeGenerator._generateArgumentTypeCheck" _generate_argument_type_check(self::AstCodeGenerator, arg_name::String, argument_type::WasmBuilder.IR.RefType, tested_against_type::NoCounterpart)::Union{} =
+    code_generator_no_counterpart_rejection(("dart2wasm/lib/translator.dart", "Translator.needToCheckTypesFor"), "dart2wasm/lib/code_generator.dart:3306 AstCodeGenerator._generateArgumentTypeCheck", "$(julia_text(self.enclosing_member))")
 
-@parity "dart2wasm/lib/code_generator.dart:3341 AstCodeGenerator._generateTypeArgumentBoundCheck" _generate_type_argument_bound_check(self::AstCodeGenerator, arg_name::String, type_local::WasmBuilder.IR.Local, bound::Type)::Union{} =
-    reject!(Internal("dart2wasm/lib/code_generator.dart:3341 AstCodeGenerator._generateTypeArgumentBoundCheck: a Julia method has no type argument at run time: its static parameters are part of the MethodInstance"), "$(julia_text(self.enclosing_member))")
+@parity "dart2wasm/lib/code_generator.dart:3341 AstCodeGenerator._generateTypeArgumentBoundCheck" _generate_type_argument_bound_check(self::AstCodeGenerator, arg_name::String, type_local::NoCounterpart, bound::Type)::Union{} =
+    code_generator_no_counterpart_rejection(("dart2wasm/lib/code_generator.dart", "AstCodeGenerator.typeLocals"), "dart2wasm/lib/code_generator.dart:3341 AstCodeGenerator._generateTypeArgumentBoundCheck", "$(julia_text(self.enclosing_member))")
 
 # dart's non-nullable String is Julia's String
 @parity "dart2wasm/lib/code_generator.dart:3364 AstCodeGenerator._emitString" function _emit_string(self::AstCodeGenerator, str::String)::Nothing
@@ -3277,8 +3297,8 @@ end
 @parity "dart2wasm/lib/code_generator.dart:3409 AstCodeGenerator.visitAuxiliaryInitializer" visit_auxiliary_initializer(self::AstCodeGenerator, node::NoCounterpart)::Union{} =
     no_counterpart_rejection("AuxiliaryInitializer", "dart2wasm/lib/code_generator.dart:3409 AstCodeGenerator.visitAuxiliaryInitializer", "$(julia_text(self.enclosing_member))")
 
-@parity "dart2wasm/lib/code_generator.dart:3415 AstCodeGenerator.emitUnimplementedExternalError" emit_unimplemented_external_error(self::AstCodeGenerator, member::Core.MethodInstance)::Union{} =
-    reject!(Internal("dart2wasm/lib/code_generator.dart:3415 AstCodeGenerator.emitUnimplementedExternalError: a Julia method is never external: the trim verifier accepted its body"), "$(member)")
+@parity "dart2wasm/lib/code_generator.dart:3415 AstCodeGenerator.emitUnimplementedExternalError" emit_unimplemented_external_error(self::AstCodeGenerator, member::NoCounterpart)::Union{} =
+    code_generator_no_counterpart_rejection(("kernel/lib/ast.dart", "Member.isExternal"), "dart2wasm/lib/code_generator.dart:3415 AstCodeGenerator.emitUnimplementedExternalError", "$(julia_text(self.enclosing_member))")
 
 # deferred loading is out of scope (dev/skeleton_scope.toml), so no constant has a deferred module to
 # guard
@@ -3306,7 +3326,10 @@ end
 # a lambda's enclosing member is a Julia method, which no class encloses, so dart's cyclic-class test
 # never holds (getInlinableMemberCodeGenerator), and a Julia function has no async or sync* marker (the Kernel
 # table's AsyncMarker row; a Task is a foreign call WasmTarget refuses, nir_foreign_import), so every lambda is synchronous
-@parity "dart2wasm/lib/code_generator.dart:3502 getLambdaCodeGenerator" get_lambda_code_generator(translator::Translator, lambda::Lambda)::CodeGenerator =
+# Closures makes no Lambda (CODE_GENERATOR_NO_COUNTERPART's SynchronousLambdaCodeGenerator row): a Julia closure's
+# call is a method of its own, so dart's Lambda is the Kernel table's FunctionExpression NoCounterpart here, as
+# setupLambdaParametersAndContexts's is, and no call can be written
+@parity "dart2wasm/lib/code_generator.dart:3502 getLambdaCodeGenerator" get_lambda_code_generator(translator::Translator, lambda::NoCounterpart)::CodeGenerator =
     SynchronousLambdaCodeGenerator(translator, lambda)
 
 # a Julia method is dart's synchronous Procedure: no constructor or tear-off reference reaches here
@@ -3367,11 +3390,15 @@ end
     return nothing
 end
 
-@parity "dart2wasm/lib/code_generator.dart:3662 SynchronousProcedureCodeGenerator._makeMultipleEntryPoint" _make_multiple_entry_point(self::SynchronousProcedureCodeGenerator, checked::Bool)::Union{} =
-    reject!(Internal("dart2wasm/lib/code_generator.dart:3662 SynchronousProcedureCodeGenerator._makeMultipleEntryPoint: a Julia method has one entry, the normal one"), "$(self.member)")
+# dart's EntryPoint `kind` (the struct's docstring) is normal for every Julia method: dart makes the entries
+# below only for a member needToCheckTypesFor holds, none in Julia (CODE_GENERATOR_NO_COUNTERPART's
+# needToCheckTypesFor row), so each takes that member's entry kind as a NoCounterpart: dart's `checked` flag
+# chooses between two entries Julia has neither of
+@parity "dart2wasm/lib/code_generator.dart:3662 SynchronousProcedureCodeGenerator._makeMultipleEntryPoint" _make_multiple_entry_point(self::SynchronousProcedureCodeGenerator, checked::NoCounterpart)::Union{} =
+    code_generator_no_counterpart_rejection(("dart2wasm/lib/translator.dart", "Translator.needToCheckTypesFor"), "dart2wasm/lib/code_generator.dart:3662 SynchronousProcedureCodeGenerator._makeMultipleEntryPoint", "$(self.member)")
 
-@parity "dart2wasm/lib/code_generator.dart:3696 SynchronousProcedureCodeGenerator._makeMultipleEntryPointSharedBody" _make_multiple_entry_point_shared_body(self::SynchronousProcedureCodeGenerator)::Union{} =
-    reject!(Internal("dart2wasm/lib/code_generator.dart:3696 SynchronousProcedureCodeGenerator._makeMultipleEntryPointSharedBody: a Julia method has one entry, the normal one"), "$(self.member)")
+@parity "dart2wasm/lib/code_generator.dart:3696 SynchronousProcedureCodeGenerator._makeMultipleEntryPointSharedBody" _make_multiple_entry_point_shared_body(self::SynchronousProcedureCodeGenerator, kind::NoCounterpart)::Union{} =
+    code_generator_no_counterpart_rejection(("dart2wasm/lib/translator.dart", "Translator.needToCheckTypesFor"), "dart2wasm/lib/code_generator.dart:3696 SynchronousProcedureCodeGenerator._makeMultipleEntryPointSharedBody", "$(self.member)")
 
 @parity "dart2wasm/lib/code_generator.dart:3735 SynchronousProcedureCodeGenerator._makeNonMultiEntryPointFunction" function _make_non_multi_entry_point_function(self::SynchronousProcedureCodeGenerator)::Nothing
     setup_parameters_for_normal_entry(self, self.member)
@@ -3384,78 +3411,88 @@ end
     return nothing
 end
 
-# Julia's answer (D3): a function value is its type's instance, so getMemberCodeGenerator never asks for a tear-off
-@parity "dart2wasm/lib/code_generator.dart:3751 TearOffCodeGenerator" TearOffCodeGenerator(translator::Translator, function_type::WasmBuilder.IR.FunctionType, member::Core.MethodInstance)::Union{} =
-    reject!(Internal("dart2wasm/lib/code_generator.dart:3751 TearOffCodeGenerator: a tear-off of $member; a Julia function is already a value, the singleton instance of its type, and calling it calls its method, so no closure is made for it"), "TearOffCodeGenerator")
+# Julia's answer (D3): a function value is its type's instance, so the torn-off `member` is a NoCounterpart (the
+# CODE_GENERATOR_NO_COUNTERPART's TearOffCodeGenerator row) and no call can be written
+@parity "dart2wasm/lib/code_generator.dart:3751 TearOffCodeGenerator" TearOffCodeGenerator(translator::Translator, function_type::WasmBuilder.IR.FunctionType, member::NoCounterpart)::Union{} =
+    code_generator_no_counterpart_rejection(("dart2wasm/lib/code_generator.dart", "TearOffCodeGenerator"), "dart2wasm/lib/code_generator.dart:3751 TearOffCodeGenerator", "TearOffCodeGenerator")
 
 @parity "dart2wasm/lib/code_generator.dart:3758 TearOffCodeGenerator.generateInternal" generate_internal(self::TearOffCodeGenerator)::Union{} =
-    reject!(Internal("dart2wasm/lib/code_generator.dart:3758 TearOffCodeGenerator.generateInternal: a tear-off's code; a Julia function is already a value, the singleton instance of its type, so TearOffCodeGenerator is never made"), "generate_internal")
+    code_generator_no_counterpart_rejection(("dart2wasm/lib/code_generator.dart", "TearOffCodeGenerator"), "dart2wasm/lib/code_generator.dart:3758 TearOffCodeGenerator.generateInternal", "generate_internal")
 
-# Julia's answer (D3): the trim verifier admits no dynamic call, so no forwarder is asked for
+# Julia's answer (D3): the trim verifier admits no dynamic call, so no forwarder is asked for. Its target and
+# shape keep getDynamicForwarder's types: that caller is reached from a dynamic selector's use, whose root is
+# dart's CallShape (functions.dart:949); the struct it would make has no value
 @parity "dart2wasm/lib/code_generator.dart:3808 DynamicForwarderCodeGenerator" DynamicForwarderCodeGenerator(translator::Translator, function_type::WasmBuilder.IR.FunctionType, reference::Core.MethodInstance, call_shape::CallShape)::Union{} =
-    reject!(Internal("dart2wasm/lib/code_generator.dart:3808 DynamicForwarderCodeGenerator: a dynamic forwarder of $reference for $(sprint(show, call_shape)); Julia's trim verifier rejects every call it cannot resolve statically, so no call is dynamic"), "DynamicForwarderCodeGenerator")
+    code_generator_no_counterpart_rejection(("dart2wasm/lib/code_generator.dart", "DynamicForwarderCodeGenerator"), "dart2wasm/lib/code_generator.dart:3808 DynamicForwarderCodeGenerator", "DynamicForwarderCodeGenerator")
 
 @parity "dart2wasm/lib/code_generator.dart:3816 DynamicForwarderCodeGenerator.generateInternal" generate_internal(self::DynamicForwarderCodeGenerator)::Union{} =
-    reject!(Internal("dart2wasm/lib/code_generator.dart:3816 DynamicForwarderCodeGenerator.generateInternal: a dynamic forwarder's code; Julia's trim verifier rejects every call it cannot resolve statically, so DynamicForwarderCodeGenerator is never made"), "generate_internal")
+    code_generator_no_counterpart_rejection(("dart2wasm/lib/code_generator.dart", "DynamicForwarderCodeGenerator"), "dart2wasm/lib/code_generator.dart:3816 DynamicForwarderCodeGenerator.generateInternal", "generate_internal")
 
 @parity "dart2wasm/lib/code_generator.dart:3835 DynamicForwarderCodeGenerator._generateDynamicTearOffForwarder" _generate_dynamic_tear_off_forwarder(self::DynamicForwarderCodeGenerator)::Union{} =
-    reject!(Internal("dart2wasm/lib/code_generator.dart:3835 DynamicForwarderCodeGenerator._generateDynamicTearOffForwarder: a dynamic forwarder's code; Julia's trim verifier rejects every call it cannot resolve statically, so DynamicForwarderCodeGenerator is never made"), "_generate_dynamic_tear_off_forwarder")
+    code_generator_no_counterpart_rejection(("dart2wasm/lib/code_generator.dart", "DynamicForwarderCodeGenerator"), "dart2wasm/lib/code_generator.dart:3835 DynamicForwarderCodeGenerator._generateDynamicTearOffForwarder", "_generate_dynamic_tear_off_forwarder")
 
 @parity "dart2wasm/lib/code_generator.dart:3856 DynamicForwarderCodeGenerator._generateDynamicMethodForwarder" _generate_dynamic_method_forwarder(self::DynamicForwarderCodeGenerator)::Union{} =
-    reject!(Internal("dart2wasm/lib/code_generator.dart:3856 DynamicForwarderCodeGenerator._generateDynamicMethodForwarder: a dynamic forwarder's code; Julia's trim verifier rejects every call it cannot resolve statically, so DynamicForwarderCodeGenerator is never made"), "_generate_dynamic_method_forwarder")
+    code_generator_no_counterpart_rejection(("dart2wasm/lib/code_generator.dart", "DynamicForwarderCodeGenerator"), "dart2wasm/lib/code_generator.dart:3856 DynamicForwarderCodeGenerator._generateDynamicMethodForwarder", "_generate_dynamic_method_forwarder")
 
 @parity "dart2wasm/lib/code_generator.dart:4010 DynamicForwarderCodeGenerator._generateDynamicGetterForwarder" _generate_dynamic_getter_forwarder(self::DynamicForwarderCodeGenerator)::Union{} =
-    reject!(Internal("dart2wasm/lib/code_generator.dart:4010 DynamicForwarderCodeGenerator._generateDynamicGetterForwarder: a dynamic forwarder's code; Julia's trim verifier rejects every call it cannot resolve statically, so DynamicForwarderCodeGenerator is never made"), "_generate_dynamic_getter_forwarder")
+    code_generator_no_counterpart_rejection(("dart2wasm/lib/code_generator.dart", "DynamicForwarderCodeGenerator"), "dart2wasm/lib/code_generator.dart:4010 DynamicForwarderCodeGenerator._generateDynamicGetterForwarder", "_generate_dynamic_getter_forwarder")
 
 @parity "dart2wasm/lib/code_generator.dart:4043 DynamicForwarderCodeGenerator._generateDynamicSetterForwarder" _generate_dynamic_setter_forwarder(self::DynamicForwarderCodeGenerator)::Union{} =
-    reject!(Internal("dart2wasm/lib/code_generator.dart:4043 DynamicForwarderCodeGenerator._generateDynamicSetterForwarder: a dynamic forwarder's code; Julia's trim verifier rejects every call it cannot resolve statically, so DynamicForwarderCodeGenerator is never made"), "_generate_dynamic_setter_forwarder")
+    code_generator_no_counterpart_rejection(("dart2wasm/lib/code_generator.dart", "DynamicForwarderCodeGenerator"), "dart2wasm/lib/code_generator.dart:4043 DynamicForwarderCodeGenerator._generateDynamicSetterForwarder", "_generate_dynamic_setter_forwarder")
 
-@parity "dart2wasm/lib/code_generator.dart:4103 InvocationCreationStubGenerator" InvocationCreationStubGenerator(translator::Translator, call_shape::MethodCallShape)::InvocationCreationStubGenerator =
-    InvocationCreationStubGenerator(Val(:_), translator, call_shape)
+# its one caller, FunctionCollector.getInvocationCreatorStub, reaches it only past makeInvocationCreatorSignature,
+# which rejects: the call shape is one noSuchMethod receives, a NoCounterpart, so no call can be written
+@parity "dart2wasm/lib/code_generator.dart:4103 InvocationCreationStubGenerator" InvocationCreationStubGenerator(translator::Translator, call_shape::NoCounterpart)::Union{} =
+    code_generator_no_counterpart_rejection(("dart2wasm/lib/code_generator.dart", "InvocationCreationStubGenerator"), "dart2wasm/lib/code_generator.dart:4103 InvocationCreationStubGenerator", "InvocationCreationStubGenerator")
 
 # reached only past makeInvocationCreatorSignature, which rejects: an Invocation is noSuchMethod's
 # argument, and a Julia call with no method is a MethodError the trim verifier refuses (the Kernel
 # table's DynamicInvocation row)
 @parity "dart2wasm/lib/code_generator.dart:4106 InvocationCreationStubGenerator.generate" generate(self::InvocationCreationStubGenerator, b::WasmBuilder.InstructionsBuilder, param_locals::Vector{WasmBuilder.IR.Local}, return_label::Union{Nothing,WasmBuilder.Label})::Union{} =
-    reject!(Internal("dart2wasm/lib/code_generator.dart:4106 InvocationCreationStubGenerator.generate: the Invocation of a call of $(sprint(show, self.call_shape)); Julia has no noSuchMethod, a call with no method being a MethodError the trim verifier refuses (the Kernel table's DynamicInvocation row)"), "InvocationCreationStubGenerator.generate")
+    code_generator_no_counterpart_rejection(("dart2wasm/lib/code_generator.dart", "InvocationCreationStubGenerator"), "dart2wasm/lib/code_generator.dart:4106 InvocationCreationStubGenerator.generate", "InvocationCreationStubGenerator.generate")
 
 # an Invocation is noSuchMethod's argument, and a Julia program has no noSuchMethod: a call with no
 # method is a MethodError, which Julia's trim verifier refuses (makeInvocationCreatorSignature's
-# ruling), so no program WasmTarget compiles reaches this; it rejects, naming what Julia lacks
-@parity "dart2wasm/lib/code_generator.dart:4167 createInvocationObject" create_invocation_object(translator::Translator, b::WasmBuilder.InstructionsBuilder, member_name::Symbol, type_args_local::WasmBuilder.IR.Local, positional_args_local::WasmBuilder.IR.Local, named_args_local::WasmBuilder.IR.Local)::Union{} =
-    reject!(Internal("dart2wasm/lib/code_generator.dart:4167 createInvocationObject: an Invocation of $member_name; Julia has no noSuchMethod, a call with no method being a MethodError the trim verifier refuses"), "create_invocation_object")
+# ruling): the member noSuchMethod is invoked for is a NoCounterpart, so no call can be written
+@parity "dart2wasm/lib/code_generator.dart:4167 createInvocationObject" create_invocation_object(translator::Translator, b::WasmBuilder.InstructionsBuilder, member_name::NoCounterpart, type_args_local::WasmBuilder.IR.Local, positional_args_local::WasmBuilder.IR.Local, named_args_local::WasmBuilder.IR.Local)::Union{} =
+    code_generator_no_counterpart_rejection(("dart2wasm/lib/code_generator.dart", "InvocationCreationStubGenerator"), "dart2wasm/lib/code_generator.dart:4167 createInvocationObject", "create_invocation_object")
 
-# Julia's answer (D3): a constructor is a method, its allocation a %new statement the body's generator visits
-@parity "dart2wasm/lib/code_generator.dart:4196 ConstructorCodeGeneratorBase" ConstructorCodeGeneratorBase(translator::Translator, function_type::WasmBuilder.IR.FunctionType, member::Core.MethodInstance)::Union{} =
-    reject!(Internal("dart2wasm/lib/code_generator.dart:4196 ConstructorCodeGeneratorBase: $member is a constructor in dart's sense; Julia's constructor is an ordinary method, compiled as a member, its allocation the %new statement, with no initializer list"), "ConstructorCodeGeneratorBase")
+# Julia's answer (D3): a constructor is a method, so dart's Constructor `member` is NoCounterpart
+# (CODE_GENERATOR_NO_COUNTERPART's ConstructorCodeGeneratorBase row) and no call can be written
+@parity "dart2wasm/lib/code_generator.dart:4196 ConstructorCodeGeneratorBase" ConstructorCodeGeneratorBase(translator::Translator, function_type::WasmBuilder.IR.FunctionType, member::NoCounterpart)::Union{} =
+    code_generator_no_counterpart_rejection(("dart2wasm/lib/code_generator.dart", "ConstructorCodeGeneratorBase"), "dart2wasm/lib/code_generator.dart:4196 ConstructorCodeGeneratorBase", "ConstructorCodeGeneratorBase")
 
-@parity "dart2wasm/lib/code_generator.dart:4202 ConstructorCodeGeneratorBase._getConstructorArgumentLocals" _get_constructor_argument_locals(self::ConstructorCodeGeneratorBase, type_parameters::Vector{TypeVar}, parameters::Vector{Union{NirSSA,NirArgument}})::Union{} =
-    reject!(Internal("dart2wasm/lib/code_generator.dart:4202 ConstructorCodeGeneratorBase._getConstructorArgumentLocals: a constructor's code in dart's sense; Julia's constructor is an ordinary method, compiled as a member, its allocation the %new statement, with no initializer list"), "_get_constructor_argument_locals")
+# dart's two members of the base read and write a constructor's type parameters as typeLocals, the type
+# arguments a constructor takes at run time, which a Julia constructor, an ordinary method, has none of
+# (CODE_GENERATOR_NO_COUNTERPART's ConstructorCodeGeneratorBase row): its List<TypeParameter> is a NoCounterpart
+@parity "dart2wasm/lib/code_generator.dart:4202 ConstructorCodeGeneratorBase._getConstructorArgumentLocals" _get_constructor_argument_locals(self::ConstructorCodeGeneratorBase, type_parameters::NoCounterpart, parameters::Vector{Union{NirSSA,NirArgument}})::Union{} =
+    code_generator_no_counterpart_rejection(("dart2wasm/lib/code_generator.dart", "ConstructorCodeGeneratorBase"), "dart2wasm/lib/code_generator.dart:4202 ConstructorCodeGeneratorBase._getConstructorArgumentLocals", "_get_constructor_argument_locals")
 
-@parity "dart2wasm/lib/code_generator.dart:4219 ConstructorCodeGeneratorBase._setupConstructorParameters" _setup_constructor_parameters(self::ConstructorCodeGeneratorBase, type_parameters::Vector{TypeVar}, parameters::Vector{Union{NirSSA,NirArgument}}, parameter_offset::Int64; is_forwarder::Bool = false)::Union{} =
-    reject!(Internal("dart2wasm/lib/code_generator.dart:4219 ConstructorCodeGeneratorBase._setupConstructorParameters: a constructor's code in dart's sense; Julia's constructor is an ordinary method, compiled as a member, its allocation the %new statement, with no initializer list"), "_setup_constructor_parameters")
+@parity "dart2wasm/lib/code_generator.dart:4219 ConstructorCodeGeneratorBase._setupConstructorParameters" _setup_constructor_parameters(self::ConstructorCodeGeneratorBase, type_parameters::NoCounterpart, parameters::Vector{Union{NirSSA,NirArgument}}, parameter_offset::Int64; is_forwarder::Bool = false)::Union{} =
+    code_generator_no_counterpart_rejection(("dart2wasm/lib/code_generator.dart", "ConstructorCodeGeneratorBase"), "dart2wasm/lib/code_generator.dart:4219 ConstructorCodeGeneratorBase._setupConstructorParameters", "_setup_constructor_parameters")
 
-# Julia's answer (D3): a constructor is a method, its allocation a %new statement the body's generator visits
-@parity "dart2wasm/lib/code_generator.dart:4252 ConstructorInitializerCodeGenerator" ConstructorInitializerCodeGenerator(translator::Translator, function_type::WasmBuilder.IR.FunctionType, member::Core.MethodInstance)::Union{} =
-    reject!(Internal("dart2wasm/lib/code_generator.dart:4252 ConstructorInitializerCodeGenerator: $member is a constructor in dart's sense; Julia's constructor is an ordinary method, compiled as a member, its allocation the %new statement, with no initializer list"), "ConstructorInitializerCodeGenerator")
+# Julia's answer (D3): a constructor is a method, so dart's Constructor `member` is NoCounterpart
+# (CODE_GENERATOR_NO_COUNTERPART's ConstructorCodeGeneratorBase row) and no call can be written
+@parity "dart2wasm/lib/code_generator.dart:4252 ConstructorInitializerCodeGenerator" ConstructorInitializerCodeGenerator(translator::Translator, function_type::WasmBuilder.IR.FunctionType, member::NoCounterpart)::Union{} =
+    code_generator_no_counterpart_rejection(("dart2wasm/lib/code_generator.dart", "ConstructorCodeGeneratorBase"), "dart2wasm/lib/code_generator.dart:4252 ConstructorInitializerCodeGenerator", "ConstructorInitializerCodeGenerator")
 
 @parity "dart2wasm/lib/code_generator.dart:4259 ConstructorInitializerCodeGenerator.generateInternal" generate_internal(self::ConstructorInitializerCodeGenerator)::Union{} =
-    reject!(Internal("dart2wasm/lib/code_generator.dart:4259 ConstructorInitializerCodeGenerator.generateInternal: a constructor's initializer list; Julia's constructor is an ordinary method, compiled as a member, its allocation the %new statement, with no initializer list"), "generate_internal")
+    code_generator_no_counterpart_rejection(("dart2wasm/lib/code_generator.dart", "ConstructorInitializerCodeGenerator"), "dart2wasm/lib/code_generator.dart:4259 ConstructorInitializerCodeGenerator.generateInternal", "generate_internal")
 
 @parity "dart2wasm/lib/code_generator.dart:4279 ConstructorInitializerCodeGenerator.generateRedirectingInitializerList" generate_redirecting_initializer_list(self::ConstructorInitializerCodeGenerator)::Union{} =
-    reject!(Internal("dart2wasm/lib/code_generator.dart:4279 ConstructorInitializerCodeGenerator.generateRedirectingInitializerList: a constructor's initializer list; Julia's constructor is an ordinary method, compiled as a member, its allocation the %new statement, with no initializer list"), "generate_redirecting_initializer_list")
+    code_generator_no_counterpart_rejection(("dart2wasm/lib/code_generator.dart", "ConstructorInitializerCodeGenerator"), "dart2wasm/lib/code_generator.dart:4279 ConstructorInitializerCodeGenerator.generateRedirectingInitializerList", "generate_redirecting_initializer_list")
 
 @parity "dart2wasm/lib/code_generator.dart:4321 ConstructorInitializerCodeGenerator.generateInitializerList" generate_initializer_list(self::ConstructorInitializerCodeGenerator)::Union{} =
-    reject!(Internal("dart2wasm/lib/code_generator.dart:4321 ConstructorInitializerCodeGenerator.generateInitializerList: a constructor's initializer list; Julia's constructor is an ordinary method, compiled as a member, its allocation the %new statement, with no initializer list"), "generate_initializer_list")
+    code_generator_no_counterpart_rejection(("dart2wasm/lib/code_generator.dart", "ConstructorInitializerCodeGenerator"), "dart2wasm/lib/code_generator.dart:4321 ConstructorInitializerCodeGenerator.generateInitializerList", "generate_initializer_list")
 
 @parity "dart2wasm/lib/code_generator.dart:4434 ConstructorInitializerCodeGenerator._setupInitializerListParametersAndContexts" _setup_initializer_list_parameters_and_contexts(self::ConstructorInitializerCodeGenerator)::Union{} =
-    reject!(Internal("dart2wasm/lib/code_generator.dart:4434 ConstructorInitializerCodeGenerator._setupInitializerListParametersAndContexts: a constructor's initializer list; Julia's constructor is an ordinary method, compiled as a member, its allocation the %new statement, with no initializer list"), "_setup_initializer_list_parameters_and_contexts")
+    code_generator_no_counterpart_rejection(("dart2wasm/lib/code_generator.dart", "ConstructorInitializerCodeGenerator"), "dart2wasm/lib/code_generator.dart:4434 ConstructorInitializerCodeGenerator._setupInitializerListParametersAndContexts", "_setup_initializer_list_parameters_and_contexts")
 
 @parity "dart2wasm/lib/code_generator.dart:4448 ConstructorInitializerCodeGenerator.getTypeFields" get_type_fields(self::ConstructorInitializerCodeGenerator, cls::DataType, info::ClassInfo)::Union{} =
-    reject!(Internal("dart2wasm/lib/code_generator.dart:4448 ConstructorInitializerCodeGenerator.getTypeFields: a constructor's initializer list; Julia's constructor is an ordinary method, compiled as a member, its allocation the %new statement, with no initializer list"), "get_type_fields")
+    code_generator_no_counterpart_rejection(("dart2wasm/lib/code_generator.dart", "ConstructorInitializerCodeGenerator"), "dart2wasm/lib/code_generator.dart:4448 ConstructorInitializerCodeGenerator.getTypeFields", "get_type_fields")
 
 @parity "dart2wasm/lib/code_generator.dart:4460 ConstructorInitializerCodeGenerator._setupDefaultFieldValues" _setup_default_field_values(self::ConstructorInitializerCodeGenerator, info::ClassInfo)::Union{} =
-    reject!(Internal("dart2wasm/lib/code_generator.dart:4460 ConstructorInitializerCodeGenerator._setupDefaultFieldValues: a constructor's initializer list; Julia's constructor is an ordinary method, compiled as a member, its allocation the %new statement, with no initializer list"), "_setup_default_field_values")
+    code_generator_no_counterpart_rejection(("dart2wasm/lib/code_generator.dart", "ConstructorInitializerCodeGenerator"), "dart2wasm/lib/code_generator.dart:4460 ConstructorInitializerCodeGenerator._setupDefaultFieldValues", "_setup_default_field_values")
 
 @parity "dart2wasm/lib/code_generator.dart:4487 ConstructorInitializerCodeGenerator.visitInvalidInitializer" visit_invalid_initializer(self::ConstructorInitializerCodeGenerator, node::NoCounterpart)::Union{} =
     no_counterpart_rejection("InvalidInitializer", "dart2wasm/lib/code_generator.dart:4487 ConstructorInitializerCodeGenerator.visitInvalidInitializer", "visit_invalid_initializer")
@@ -3476,33 +3513,35 @@ end
     no_counterpart_rejection("SuperInitializer", "dart2wasm/lib/code_generator.dart:4540 ConstructorInitializerCodeGenerator.visitSuperInitializer", "visit_super_initializer")
 
 @parity "dart2wasm/lib/code_generator.dart:4566 ConstructorInitializerCodeGenerator.visitVariableGet" visit_variable_get(self::ConstructorInitializerCodeGenerator, node::Union{NirSSA,NirArgument}, expected_type::WasmBuilder.IR.ValueType)::Union{} =
-    reject!(Internal("dart2wasm/lib/code_generator.dart:4566 ConstructorInitializerCodeGenerator.visitVariableGet: a constructor's initializer list; Julia's constructor is an ordinary method, compiled as a member, its allocation the %new statement, with no initializer list"), "visit_variable_get")
+    code_generator_no_counterpart_rejection(("dart2wasm/lib/code_generator.dart", "ConstructorInitializerCodeGenerator"), "dart2wasm/lib/code_generator.dart:4566 ConstructorInitializerCodeGenerator.visitVariableGet", "visit_variable_get")
 
 @parity "dart2wasm/lib/code_generator.dart:4589 ConstructorInitializerCodeGenerator.visitVariableSet" visit_variable_set(self::ConstructorInitializerCodeGenerator, node::NoCounterpart, expected_type::WasmBuilder.IR.ValueType)::Union{} =
     no_counterpart_rejection("VariableSet", "dart2wasm/lib/code_generator.dart:4589 ConstructorInitializerCodeGenerator.visitVariableSet", "visit_variable_set")
 
-# Julia's answer (D3): a constructor is a method, its allocation a %new statement the body's generator visits
-@parity "dart2wasm/lib/code_generator.dart:4617 ConstructorAllocatorCodeGenerator" ConstructorAllocatorCodeGenerator(translator::Translator, function_type::WasmBuilder.IR.FunctionType, member::Core.MethodInstance)::Union{} =
-    reject!(Internal("dart2wasm/lib/code_generator.dart:4617 ConstructorAllocatorCodeGenerator: $member is a constructor in dart's sense; Julia's constructor is an ordinary method, compiled as a member, its allocation the %new statement, with no initializer list"), "ConstructorAllocatorCodeGenerator")
+# Julia's answer (D3): a constructor is a method, so dart's Constructor `member` is NoCounterpart
+# (CODE_GENERATOR_NO_COUNTERPART's ConstructorCodeGeneratorBase row) and no call can be written
+@parity "dart2wasm/lib/code_generator.dart:4617 ConstructorAllocatorCodeGenerator" ConstructorAllocatorCodeGenerator(translator::Translator, function_type::WasmBuilder.IR.FunctionType, member::NoCounterpart)::Union{} =
+    code_generator_no_counterpart_rejection(("dart2wasm/lib/code_generator.dart", "ConstructorCodeGeneratorBase"), "dart2wasm/lib/code_generator.dart:4617 ConstructorAllocatorCodeGenerator", "ConstructorAllocatorCodeGenerator")
 
 @parity "dart2wasm/lib/code_generator.dart:4624 ConstructorAllocatorCodeGenerator.generateInternal" generate_internal(self::ConstructorAllocatorCodeGenerator)::Union{} =
-    reject!(Internal("dart2wasm/lib/code_generator.dart:4624 ConstructorAllocatorCodeGenerator.generateInternal: a constructor's allocator; Julia's constructor is an ordinary method, compiled as a member, its allocation the %new statement"), "generate_internal")
+    code_generator_no_counterpart_rejection(("dart2wasm/lib/code_generator.dart", "ConstructorAllocatorCodeGenerator"), "dart2wasm/lib/code_generator.dart:4624 ConstructorAllocatorCodeGenerator.generateInternal", "generate_internal")
 
 @parity "dart2wasm/lib/code_generator.dart:4637 ConstructorAllocatorCodeGenerator.generateConstructorAllocator" generate_constructor_allocator(self::ConstructorAllocatorCodeGenerator)::Union{} =
-    reject!(Internal("dart2wasm/lib/code_generator.dart:4637 ConstructorAllocatorCodeGenerator.generateConstructorAllocator: a constructor's allocator; Julia's constructor is an ordinary method, compiled as a member, its allocation the %new statement"), "generate_constructor_allocator")
+    code_generator_no_counterpart_rejection(("dart2wasm/lib/code_generator.dart", "ConstructorAllocatorCodeGenerator"), "dart2wasm/lib/code_generator.dart:4637 ConstructorAllocatorCodeGenerator.generateConstructorAllocator", "generate_constructor_allocator")
 
-# Julia's answer (D3): a constructor is a method, its allocation a %new statement the body's generator visits
-@parity "dart2wasm/lib/code_generator.dart:4729 ConstructorBodyCodeGenerator" ConstructorBodyCodeGenerator(translator::Translator, function_type::WasmBuilder.IR.FunctionType, member::Core.MethodInstance)::Union{} =
-    reject!(Internal("dart2wasm/lib/code_generator.dart:4729 ConstructorBodyCodeGenerator: $member is a constructor in dart's sense; Julia's constructor is an ordinary method, compiled as a member, its allocation the %new statement, with no initializer list"), "ConstructorBodyCodeGenerator")
+# Julia's answer (D3): a constructor is a method, so dart's Constructor `member` is NoCounterpart
+# (CODE_GENERATOR_NO_COUNTERPART's ConstructorCodeGeneratorBase row) and no call can be written
+@parity "dart2wasm/lib/code_generator.dart:4729 ConstructorBodyCodeGenerator" ConstructorBodyCodeGenerator(translator::Translator, function_type::WasmBuilder.IR.FunctionType, member::NoCounterpart)::Union{} =
+    code_generator_no_counterpart_rejection(("dart2wasm/lib/code_generator.dart", "ConstructorCodeGeneratorBase"), "dart2wasm/lib/code_generator.dart:4729 ConstructorBodyCodeGenerator", "ConstructorBodyCodeGenerator")
 
 @parity "dart2wasm/lib/code_generator.dart:4736 ConstructorBodyCodeGenerator.generateInternal" generate_internal(self::ConstructorBodyCodeGenerator)::Union{} =
-    reject!(Internal("dart2wasm/lib/code_generator.dart:4736 ConstructorBodyCodeGenerator.generateInternal: a constructor's body in dart's sense; Julia's constructor is an ordinary method, compiled as a member, its allocation the %new statement"), "generate_internal")
+    code_generator_no_counterpart_rejection(("dart2wasm/lib/code_generator.dart", "ConstructorBodyCodeGenerator"), "dart2wasm/lib/code_generator.dart:4736 ConstructorBodyCodeGenerator.generateInternal", "generate_internal")
 
 @parity "dart2wasm/lib/code_generator.dart:4757 ConstructorBodyCodeGenerator.generateConstructorBody" generate_constructor_body(self::ConstructorBodyCodeGenerator)::Union{} =
-    reject!(Internal("dart2wasm/lib/code_generator.dart:4757 ConstructorBodyCodeGenerator.generateConstructorBody: a constructor's body in dart's sense; Julia's constructor is an ordinary method, compiled as a member, its allocation the %new statement"), "generate_constructor_body")
+    code_generator_no_counterpart_rejection(("dart2wasm/lib/code_generator.dart", "ConstructorBodyCodeGenerator"), "dart2wasm/lib/code_generator.dart:4757 ConstructorBodyCodeGenerator.generateConstructorBody", "generate_constructor_body")
 
 @parity "dart2wasm/lib/code_generator.dart:4787 ConstructorBodyCodeGenerator._setupConstructorBodyParametersAndContexts" _setup_constructor_body_parameters_and_contexts(self::ConstructorBodyCodeGenerator)::Union{} =
-    reject!(Internal("dart2wasm/lib/code_generator.dart:4787 ConstructorBodyCodeGenerator._setupConstructorBodyParametersAndContexts: a constructor's body in dart's sense; Julia's constructor is an ordinary method, compiled as a member, its allocation the %new statement"), "_setup_constructor_body_parameters_and_contexts")
+    code_generator_no_counterpart_rejection(("dart2wasm/lib/code_generator.dart", "ConstructorBodyCodeGenerator"), "dart2wasm/lib/code_generator.dart:4787 ConstructorBodyCodeGenerator._setupConstructorBodyParametersAndContexts", "_setup_constructor_body_parameters_and_contexts")
 
 @parity "dart2wasm/lib/code_generator.dart:4854 StaticFieldInitializerCodeGenerator" StaticFieldInitializerCodeGenerator(translator::Translator, function_type::WasmBuilder.IR.FunctionType, field::GlobalRef)::StaticFieldInitializerCodeGenerator =
     StaticFieldInitializerCodeGenerator(Val(:_), translator, function_type, field)
@@ -3563,11 +3602,11 @@ writes nothing.
 end
 
 # dart's eager arm: no Julia binding reaches it (audit A61S2, an unreached port by A55S14's rule)
-@parity "dart2wasm/lib/code_generator.dart:4894 EagerStaticFieldInitializerCodeGenerator" EagerStaticFieldInitializerCodeGenerator(translator::Translator, field::GlobalRef, global_::WasmBuilder.IR.Global)::Union{} =
-    reject!(Internal("dart2wasm/lib/code_generator.dart:4894 EagerStaticFieldInitializerCodeGenerator: the eager initializer of $field; DartGlobals.getDefinitionForStaticField makes it only for a field the startup pragma marks (DartGlobals._initializeAtStartup), and no Julia binding carries a pragma; a binding's starting value is its session value, read by its lazy initializer (nir_binding_value)"), "EagerStaticFieldInitializerCodeGenerator")
+@parity "dart2wasm/lib/code_generator.dart:4894 EagerStaticFieldInitializerCodeGenerator" EagerStaticFieldInitializerCodeGenerator(translator::Translator, field::NoCounterpart, global_::WasmBuilder.IR.Global)::Union{} =
+    code_generator_no_counterpart_rejection(("dart2wasm/lib/code_generator.dart", "EagerStaticFieldInitializerCodeGenerator"), "dart2wasm/lib/code_generator.dart:4894 EagerStaticFieldInitializerCodeGenerator", "EagerStaticFieldInitializerCodeGenerator")
 
 @parity "dart2wasm/lib/code_generator.dart:4901 EagerStaticFieldInitializerCodeGenerator.generateInternal" generate_internal(self::EagerStaticFieldInitializerCodeGenerator)::Union{} =
-    reject!(Internal("dart2wasm/lib/code_generator.dart:4901 EagerStaticFieldInitializerCodeGenerator.generateInternal: a field's eager initializer; DartGlobals.getDefinitionForStaticField makes it only for a field the startup pragma marks (DartGlobals._initializeAtStartup), and no Julia binding carries a pragma; a binding's starting value is its session value, read by its lazy initializer (nir_binding_value)"), "generate_internal")
+    code_generator_no_counterpart_rejection(("dart2wasm/lib/code_generator.dart", "EagerStaticFieldInitializerCodeGenerator"), "dart2wasm/lib/code_generator.dart:4901 EagerStaticFieldInitializerCodeGenerator.generateInternal", "generate_internal")
 
 @parity "dart2wasm/lib/code_generator.dart:4914 StaticFieldImplicitAccessorCodeGenerator" StaticFieldImplicitAccessorCodeGenerator(translator::Translator, function_type::WasmBuilder.IR.FunctionType, field::GlobalRef, is_implicit_getter::Bool)::StaticFieldImplicitAccessorCodeGenerator =
     StaticFieldImplicitAccessorCodeGenerator(Val(:_), translator, function_type, field, is_implicit_getter)
@@ -3701,49 +3740,49 @@ Julia checks no covariant value, so no setter type-checks its argument (needToCh
 end
 
 # Julia's answer (D3): a closure is a method compiled as any member (Closures._findCaptures)
-@parity "dart2wasm/lib/code_generator.dart:5065 SynchronousLambdaCodeGenerator" SynchronousLambdaCodeGenerator(translator::Translator, lambda::Lambda)::Union{} =
-    reject!(Internal("dart2wasm/lib/code_generator.dart:5065 SynchronousLambdaCodeGenerator: a lambda in $(julia_text(lambda.enclosing_member)); a Julia closure's call is a method of its own, on its closure type, compiled as a member, so Closures makes no Lambda"), "SynchronousLambdaCodeGenerator")
+@parity "dart2wasm/lib/code_generator.dart:5065 SynchronousLambdaCodeGenerator" SynchronousLambdaCodeGenerator(translator::Translator, lambda::NoCounterpart)::Union{} =
+    code_generator_no_counterpart_rejection(("dart2wasm/lib/code_generator.dart", "SynchronousLambdaCodeGenerator"), "dart2wasm/lib/code_generator.dart:5065 SynchronousLambdaCodeGenerator", "SynchronousLambdaCodeGenerator")
 
 @parity "dart2wasm/lib/code_generator.dart:5069 SynchronousLambdaCodeGenerator.generateInternal" generate_internal(self::SynchronousLambdaCodeGenerator)::Union{} =
-    reject!(Internal("dart2wasm/lib/code_generator.dart:5069 SynchronousLambdaCodeGenerator.generateInternal: a lambda's code; a Julia closure's call is a method of its own, compiled as a member, so Closures makes no Lambda"), "generate_internal")
+    code_generator_no_counterpart_rejection(("dart2wasm/lib/code_generator.dart", "SynchronousLambdaCodeGenerator"), "dart2wasm/lib/code_generator.dart:5069 SynchronousLambdaCodeGenerator.generateInternal", "generate_internal")
 
-# Julia's answer (D3): no class encloses a Julia method (getInlinableMemberCodeGenerator), so none is a cyclic class's member
-@parity "dart2wasm/lib/code_generator.dart:5085 UnreachableCodeGenerator" UnreachableCodeGenerator(translator::Translator, function_type::WasmBuilder.IR.FunctionType, member::Core.MethodInstance)::Union{} =
-    reject!(Internal("dart2wasm/lib/code_generator.dart:5085 UnreachableCodeGenerator: a member of a cyclic class, $member; a Julia method is a method of its generic function, enclosed by no class, so dart's test of the member's enclosing class never holds"), "UnreachableCodeGenerator")
+# Julia's answer (D3): no class encloses a Julia method (getInlinableMemberCodeGenerator), so a cyclic class's
+# `member` is a NoCounterpart (CODE_GENERATOR_NO_COUNTERPART's UnreachableCodeGenerator row) and no call can be written
+@parity "dart2wasm/lib/code_generator.dart:5085 UnreachableCodeGenerator" UnreachableCodeGenerator(translator::Translator, function_type::WasmBuilder.IR.FunctionType, member::NoCounterpart)::Union{} =
+    code_generator_no_counterpart_rejection(("dart2wasm/lib/code_generator.dart", "UnreachableCodeGenerator"), "dart2wasm/lib/code_generator.dart:5085 UnreachableCodeGenerator", "UnreachableCodeGenerator")
 
 @parity "dart2wasm/lib/code_generator.dart:5088 UnreachableCodeGenerator.generateInternal" generate_internal(self::UnreachableCodeGenerator)::Union{} =
-    reject!(Internal("dart2wasm/lib/code_generator.dart:5088 UnreachableCodeGenerator.generateInternal: a cyclic class's member; a Julia method is enclosed by no class, so UnreachableCodeGenerator is never made"), "generate_internal")
+    code_generator_no_counterpart_rejection(("dart2wasm/lib/code_generator.dart", "UnreachableCodeGenerator"), "dart2wasm/lib/code_generator.dart:5088 UnreachableCodeGenerator.generateInternal", "generate_internal")
 
 @parity "dart2wasm/lib/code_generator.dart:5103 TryBlockFinalizer" TryBlockFinalizer(label::WasmBuilder.Label)::TryBlockFinalizer = TryBlockFinalizer(Val(:_), label)
 
-# Julia's answer (D3): the switch family is the stackifier's, so no switch statement reaches it
-@parity "dart2wasm/lib/code_generator.dart:5130 SwitchBackwardJumpInfo" SwitchBackwardJumpInfo(switch_value_local::WasmBuilder.IR.Local, loop_label::WasmBuilder.Label)::Union{} =
-    reject!(Internal("dart2wasm/lib/code_generator.dart:5130 SwitchBackwardJumpInfo: a switch statement's backward jump; Julia's IR has no switch statement, its case tests GotoIfNots and a backward case jump a back edge, and the one br_table WasmTarget emits is the stackifier's (FixIrreducibleControlFlow's dispatch in visit_block)"), "SwitchBackwardJumpInfo")
+# dart's constructor is its initializer list over two wasm values, the struct's one inner constructor; only
+# visitSwitchStatement, which takes the Kernel table's SwitchStatement NoCounterpart, makes one
+@parity "dart2wasm/lib/code_generator.dart:5130 SwitchBackwardJumpInfo" SwitchBackwardJumpInfo(switch_value_local::WasmBuilder.IR.Local, loop_label::WasmBuilder.Label)::SwitchBackwardJumpInfo =
+    SwitchBackwardJumpInfo(Val(:_), switch_value_local, loop_label)
 
-# Julia's answer (D3): the switch family is the stackifier's, so no switch statement reaches it
-@parity "dart2wasm/lib/code_generator.dart:5145 BrTableInfo._minimumTableOccupancy" BrTableInfo__minimum_table_occupancy()::Union{} =
-    reject!(Internal("dart2wasm/lib/code_generator.dart:5145 BrTableInfo._minimumTableOccupancy: a switch statement's jump table; Julia's IR has no switch statement, its case tests GotoIfNots and a backward case jump a back edge, and the one br_table WasmTarget emits is the stackifier's (FixIrreducibleControlFlow's dispatch in visit_block)"), "BrTableInfo__minimum_table_occupancy")
+# dart's static constants and _rangeSize are values and arithmetic, which Julia has: their real values, no
+# switch statement needed to read them (the class's other members take its NoCounterpart)
+@parity "dart2wasm/lib/code_generator.dart:5145 BrTableInfo._minimumTableOccupancy" const BrTableInfo__minimum_table_occupancy = Float64(0.5)
 
-@parity "dart2wasm/lib/code_generator.dart:5149 BrTableInfo._maxSparseSize" BrTableInfo__max_sparse_size()::Union{} =
-    reject!(Internal("dart2wasm/lib/code_generator.dart:5149 BrTableInfo._maxSparseSize: a switch statement's jump table; Julia's IR has no switch statement, its case tests GotoIfNots and a backward case jump a back edge, and the one br_table WasmTarget emits is the stackifier's (FixIrreducibleControlFlow's dispatch in visit_block)"), "BrTableInfo__max_sparse_size")
+@parity "dart2wasm/lib/code_generator.dart:5149 BrTableInfo._maxSparseSize" const BrTableInfo__max_sparse_size = Int64(50)
 
 @parity "dart2wasm/lib/code_generator.dart:5151 BrTableInfo.rangeSize" range_size(self::BrTableInfo)::Union{} =
-    reject!(Internal("dart2wasm/lib/code_generator.dart:5151 BrTableInfo.rangeSize: a switch statement's jump table; Julia's IR has no switch statement, its case tests GotoIfNots and a backward case jump a back edge, and the one br_table WasmTarget emits is the stackifier's (FixIrreducibleControlFlow's dispatch in visit_block)"), "range_size")
+    code_generator_no_counterpart_rejection(("dart2wasm/lib/code_generator.dart", "BrTableInfo"), "dart2wasm/lib/code_generator.dart:5151 BrTableInfo.rangeSize", "range_size")
 
-@parity "dart2wasm/lib/code_generator.dart:5157 BrTableInfo._" BrTableInfo__(min_value::Int64, max_value::Int64, case_map::Dict{Int64,NoCounterpart}, _br_table_expr::Function)::Union{} =
-    reject!(Internal("dart2wasm/lib/code_generator.dart:5157 BrTableInfo._: a switch statement's jump table; Julia's IR has no switch statement, its case tests GotoIfNots and a backward case jump a back edge, and the one br_table WasmTarget emits is the stackifier's (FixIrreducibleControlFlow's dispatch in visit_block)"), "BrTableInfo__")
+@parity "dart2wasm/lib/code_generator.dart:5157 BrTableInfo._" BrTableInfo__(min_value::Int64, max_value::Int64, case_map::NoCounterpart, _br_table_expr::Function)::Union{} =
+    code_generator_no_counterpart_rejection(("dart2wasm/lib/code_generator.dart", "BrTableInfo"), "dart2wasm/lib/code_generator.dart:5157 BrTableInfo._", "BrTableInfo__")
 
-@parity "dart2wasm/lib/code_generator.dart:5162 BrTableInfo.build" BrTableInfo_build(case_map::Dict{Int64,NoCounterpart}, br_table_expr::Function; min_value::Int64, max_value::Int64)::Union{} =
-    reject!(Internal("dart2wasm/lib/code_generator.dart:5162 BrTableInfo.build: a switch statement's jump table; Julia's IR has no switch statement, its case tests GotoIfNots and a backward case jump a back edge, and the one br_table WasmTarget emits is the stackifier's (FixIrreducibleControlFlow's dispatch in visit_block)"), "BrTableInfo_build")
+@parity "dart2wasm/lib/code_generator.dart:5162 BrTableInfo.build" BrTableInfo_build(case_map::NoCounterpart, br_table_expr::Function; min_value::Int64, max_value::Int64)::Union{} =
+    code_generator_no_counterpart_rejection(("dart2wasm/lib/code_generator.dart", "BrTableInfo"), "dart2wasm/lib/code_generator.dart:5162 BrTableInfo.build", "BrTableInfo_build")
 
-@parity "dart2wasm/lib/code_generator.dart:5174 BrTableInfo._isTooSparse" BrTableInfo__is_too_sparse(min::Int64, max::Int64, case_map::Dict{Int64,NoCounterpart})::Union{} =
-    reject!(Internal("dart2wasm/lib/code_generator.dart:5174 BrTableInfo._isTooSparse: a switch statement's jump table; Julia's IR has no switch statement, its case tests GotoIfNots and a backward case jump a back edge, and the one br_table WasmTarget emits is the stackifier's (FixIrreducibleControlFlow's dispatch in visit_block)"), "BrTableInfo__is_too_sparse")
+@parity "dart2wasm/lib/code_generator.dart:5174 BrTableInfo._isTooSparse" BrTableInfo__is_too_sparse(min::Int64, max::Int64, case_map::NoCounterpart)::Union{} =
+    code_generator_no_counterpart_rejection(("dart2wasm/lib/code_generator.dart", "BrTableInfo"), "dart2wasm/lib/code_generator.dart:5174 BrTableInfo._isTooSparse", "BrTableInfo__is_too_sparse")
 
-@parity "dart2wasm/lib/code_generator.dart:5180 BrTableInfo._rangeSize" BrTableInfo__range_size(min::Int64, max::Int64)::Union{} =
-    reject!(Internal("dart2wasm/lib/code_generator.dart:5180 BrTableInfo._rangeSize: a switch statement's jump table; Julia's IR has no switch statement, its case tests GotoIfNots and a backward case jump a back edge, and the one br_table WasmTarget emits is the stackifier's (FixIrreducibleControlFlow's dispatch in visit_block)"), "BrTableInfo__range_size")
+@parity "dart2wasm/lib/code_generator.dart:5180 BrTableInfo._rangeSize" BrTableInfo__range_size(min::Int64, max::Int64)::Int64 = max - min + 1
 
 @parity "dart2wasm/lib/code_generator.dart:5182 BrTableInfo.emitBrTableExpr" emit_br_table_expr(self::BrTableInfo, b::WasmBuilder.InstructionsBuilder, switch_expr_local::WasmBuilder.IR.Local)::Union{} =
-    reject!(Internal("dart2wasm/lib/code_generator.dart:5182 BrTableInfo.emitBrTableExpr: a switch statement's jump table; Julia's IR has no switch statement, its case tests GotoIfNots and a backward case jump a back edge, and the one br_table WasmTarget emits is the stackifier's (FixIrreducibleControlFlow's dispatch in visit_block)"), "emit_br_table_expr")
+    code_generator_no_counterpart_rejection(("dart2wasm/lib/code_generator.dart", "BrTableInfo"), "dart2wasm/lib/code_generator.dart:5182 BrTableInfo.emitBrTableExpr", "emit_br_table_expr")
 
 @parity "dart2wasm/lib/code_generator.dart:5229 SwitchInfo" SwitchInfo(code_gen::AstCodeGenerator, node::NoCounterpart)::Union{} =
     no_counterpart_rejection("SwitchStatement", "dart2wasm/lib/code_generator.dart:5229 SwitchInfo", "$(julia_text(code_gen.enclosing_member))")
@@ -4041,18 +4080,21 @@ end
 # Julia function is (the Kernel table's AsyncMarker row): a Julia Task is a foreign call,
 # ccall(:jl_new_task) (julia/base/boot.jl:578), which WasmTarget refuses at its foreign-call gap
 # (nir_foreign_import), not Julia's verifier, whose ccall denylist is :jl_apply alone
-# (Compiler/src/verifytrim.jl:44)
-@parity "dart2wasm/lib/code_generator.dart:5933 MacroAssembler.restoreSuspendStateContext" restore_suspend_state_context(self::WasmBuilder.InstructionsBuilder, suspend_state_local::WasmBuilder.IR.Local, suspend_state_struct::WasmBuilder.IR.StructType, suspend_state_context_field::Int64, closures::Closures, context::Union{Nothing,Context}, this_local::Union{Nothing,WasmBuilder.IR.Local}; clone_context_for::Union{Nothing,NirBody} = nothing)::Union{} =
-    reject!(Internal("dart2wasm/lib/code_generator.dart:5933 MacroAssembler.restoreSuspendStateContext: a suspend state's context, which no Julia function has: a Julia Task is a foreign call, ccall(:jl_new_task) (julia/base/boot.jl:578), which WasmTarget refuses at its foreign-call gap (nir_foreign_import), not Julia's verifier, whose ccall denylist is :jl_apply alone (Compiler/src/verifytrim.jl:44)"), "restore_suspend_state_context")
+# (Compiler/src/verifytrim.jl:44); so its struct is a NoCounterpart and no call can be written
+@parity "dart2wasm/lib/code_generator.dart:5933 MacroAssembler.restoreSuspendStateContext" restore_suspend_state_context(self::WasmBuilder.InstructionsBuilder, suspend_state_local::WasmBuilder.IR.Local, suspend_state_struct::NoCounterpart, suspend_state_context_field::Int64, closures::Closures, context::Union{Nothing,Context}, this_local::Union{Nothing,WasmBuilder.IR.Local}; clone_context_for::Union{Nothing,NirBody} = nothing)::Union{} =
+    no_counterpart_rejection("AsyncMarker", "dart2wasm/lib/code_generator.dart:5933 MacroAssembler.restoreSuspendStateContext", "restore_suspend_state_context")
 
 # its one caller, restoreSuspendStateContext, restores an async or sync* function's suspend state,
-# which no Julia function has (the Kernel table's AsyncMarker row): no src caller
-@parity "dart2wasm/lib/code_generator.dart:5962 MacroAssembler.restoreThisAndContextChain" restore_this_and_context_chain(self::WasmBuilder.InstructionsBuilder, innermost_context::Context, this_local::Union{Nothing,WasmBuilder.IR.Local})::Union{} =
-    reject!(Internal("dart2wasm/lib/code_generator.dart:5962 MacroAssembler.restoreThisAndContextChain: a context chain restored for a suspend state, which no Julia function has (the Kernel table's AsyncMarker row): a Julia Task is a foreign call, ccall(:jl_new_task) (julia/base/boot.jl:578), which WasmTarget refuses at its foreign-call gap (nir_foreign_import), not Julia's verifier, whose ccall denylist is :jl_apply alone (Compiler/src/verifytrim.jl:44)"), "restore_this_and_context_chain")
+# which no Julia function has (the Kernel table's AsyncMarker row): the context it restores is a suspend
+# state's, a NoCounterpart, so no call can be written
+@parity "dart2wasm/lib/code_generator.dart:5962 MacroAssembler.restoreThisAndContextChain" restore_this_and_context_chain(self::WasmBuilder.InstructionsBuilder, innermost_context::NoCounterpart, this_local::Union{Nothing,WasmBuilder.IR.Local})::Union{} =
+    no_counterpart_rejection("AsyncMarker", "dart2wasm/lib/code_generator.dart:5962 MacroAssembler.restoreThisAndContextChain", "restore_this_and_context_chain")
 
-# called only while restoring a suspend state (restoreSuspendStateContext), which no Julia function has
-@parity "dart2wasm/lib/code_generator.dart:5994 MacroAssembler.cloneFunctionLevelContext" clone_function_level_context(self::WasmBuilder.InstructionsBuilder, closures::Closures, context::Context, function_node::NirBody)::Union{} =
-    reject!(Internal("dart2wasm/lib/code_generator.dart:5994 MacroAssembler.cloneFunctionLevelContext: a context cloned for a suspend state, which no Julia function has: a Julia Task is a foreign call, ccall(:jl_new_task) (julia/base/boot.jl:578), which WasmTarget refuses at its foreign-call gap (nir_foreign_import), not Julia's verifier, whose ccall denylist is :jl_apply alone (Compiler/src/verifytrim.jl:44)"), "clone_function_level_context")
+# called only while restoring a suspend state (restoreSuspendStateContext), which no Julia function has (the
+# Kernel table's AsyncMarker row): the function whose context it clones is an async or sync* one, a
+# NoCounterpart, so no call can be written
+@parity "dart2wasm/lib/code_generator.dart:5994 MacroAssembler.cloneFunctionLevelContext" clone_function_level_context(self::WasmBuilder.InstructionsBuilder, closures::Closures, context::Context, function_node::NoCounterpart)::Union{} =
+    no_counterpart_rejection("AsyncMarker", "dart2wasm/lib/code_generator.dart:5994 MacroAssembler.cloneFunctionLevelContext", "clone_function_level_context")
 
 @parity "dart2wasm/lib/code_generator.dart:6035 MacroAssembler.invoke" function MacroAssembler_invoke(self::WasmBuilder.InstructionsBuilder, target::CallTarget; force_inline::Bool = false)::Vector{WasmBuilder.IR.ValueType}
     if supports_inlining(target)

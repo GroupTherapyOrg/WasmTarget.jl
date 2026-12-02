@@ -106,16 +106,17 @@ end
 end
 
 @testset "code_generator.dart: the code generators of members Julia never has are types of no value" begin
-    # each holds AstCodeGenerator's fields and dart's own, and its one inner constructor rejects Internal,
-    # as dart's constructor, its outer function, does
-    for (G, own) in ((D.TearOffCodeGenerator, (:member,)), (D.DynamicForwarderCodeGenerator, (:reference, :call_shape)),
-                     (D.ConstructorInitializerCodeGenerator, (:member, :field_locals)), (D.ConstructorAllocatorCodeGenerator, (:member,)),
-                     (D.ConstructorBodyCodeGenerator, (:member,)),
-                     (D.SynchronousLambdaCodeGenerator, (:lambda,)), (D.UnreachableCodeGenerator, ()))
+    # each holds AstCodeGenerator's fields and dart's own, the one dart's construct Julia lacks (`none`) a field
+    # of type Union{}, so the struct has no value by Julia's own answer, has_concrete_subtype clear; its one inner
+    # constructor takes that field as a NoCounterpart, so it cannot be called
+    for (G, own, none) in ((D.TearOffCodeGenerator, (:member,), :member), (D.DynamicForwarderCodeGenerator, (:reference, :call_shape), :reference),
+                           (D.ConstructorInitializerCodeGenerator, (:member, :field_locals), :member), (D.ConstructorAllocatorCodeGenerator, (:member,), :member),
+                           (D.ConstructorBodyCodeGenerator, (:member,), :member),
+                           (D.SynchronousLambdaCodeGenerator, (:lambda,), :lambda), (D.UnreachableCodeGenerator, (), :enclosing_member))
         @test G <: D.AstCodeGenerator
         @test fieldnames(G) == (fieldnames(D.SynchronousProcedureCodeGenerator)[1:18]..., own...)
-        local e = rejection(() -> G(Val(:_)))
-        @test e.rejection isa W.Internal && occursin("$(nameof(G)): no value", e.rejection.site)
+        @test fieldtype(G, none) === Union{} && (Base.datatype_fieldtypes(G); !Core.Compiler.has_concrete_subtype(G))
+        @test only(m for m in methods(G) if m.sig.parameters[2] === Val{:_}).sig.parameters[3] === W.NoCounterpart
     end
 end
 
@@ -163,14 +164,10 @@ function static_field_codegen(G, t, ftype, extra...)
 end
 
 @testset "code_generator.dart: unimplemented is never reached, every NIR form has its visitor" begin
-    local t = static_field_translator()
-    local counter = GlobalRef(StaticFieldCases, :counter)
-    local g = static_field_codegen(D.StaticFieldInitializerCodeGenerator, t, D.get_function_type(t.functions[], D.FieldReference(counter, D.FieldReferenceKind_initializer)))
     # the closed NIR sums are matched @exhaustive by the code generator, so no form falls to a default
     @test any(m -> m[1] === D && m[2] === :NirValue, WasmTarget.MATCHES) && any(m -> m[1] === D && m[2] === :NirStmt, WasmTarget.MATCHES)
-    # reaching dart's default is WasmTarget's defect, Internal and located, never a trap in the module
-    local e = rejection(() -> D.default_expression(g, WasmTarget.NirConst(Core.Const(1)), W.WasmBuilder.IR.NumType_i64))
-    @test e.rejection isa W.Internal && occursin("AstCodeGenerator.unimplemented", e.rejection.site) && occursin("@exhaustive", e.rejection.site)
+    # dart's default arm takes the Kernel table's NoCounterpart (its VisitorDefault row), so no call of it can
+    # be written (test/src/code_generator_no_counterpart.jl), never a trap in the module
 end
 
 @testset "code_generator.dart: a static field's initializer function" begin
@@ -192,14 +189,14 @@ end
 
 @testset "code_generator.dart: a static field's eager initializer, a type of no value" begin
     # dart makes it only for a field the startup pragma marks, which no Julia binding carries
-    # (DartGlobals._initializeAtStartup answers no): the constructor and the struct reject Internal
+    # (DartGlobals._initializeAtStartup answers no): its constructor and struct take a NoCounterpart
     local t = static_field_translator()
     local counter = GlobalRef(StaticFieldCases, :counter)
     local gl = W.WasmBuilder.define(D.main_module(t).globals[], IR.GlobalType(D.translate_type_of_field(t, counter); mutable = true), "counter")
     @test !D._initialize_at_startup(t.dart_globals[], counter)
-    local e = rejection(() -> D.EagerStaticFieldInitializerCodeGenerator(t, counter, gl))
-    @test e.rejection isa W.Internal && occursin("startup pragma", e.rejection.site)
-    @test rejection(() -> D.EagerStaticFieldInitializerCodeGenerator(Val(:_))).rejection isa W.Internal
+    # the binding it would take is a NoCounterpart (CODE_GENERATOR_NO_COUNTERPART's row): a GlobalRef cannot be passed
+    @test !hasmethod(D.EagerStaticFieldInitializerCodeGenerator, Tuple{D.Translator, GlobalRef, typeof(gl)})
+    @test hasmethod(D.EagerStaticFieldInitializerCodeGenerator, Tuple{D.Translator, D.NoCounterpart, typeof(gl)})
 end
 
 @testset "code_generator.dart: a static field's implicit getter and setter" begin

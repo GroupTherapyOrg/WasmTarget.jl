@@ -26,21 +26,22 @@ function answers_native(cases::Vector{WTChild.RunCase})
     return all(r -> r.ok, results)
 end
 
-@testset "code_generator.dart: the switch family rejects: Julia's IR has no switch statement" begin
-    # the one br_table WasmTarget emits is the stackifier's; each definition rejects, naming it
-    local none = Dict{Int64,D.NoCounterpart}()
+@testset "code_generator.dart: the switch family: Julia's IR has no switch statement" begin
+    # a switch statement's cases are a NoCounterpart (BrTableInfo's caseMap), so no jump table can be built:
+    # every member reading it takes it, or the struct of no value
+    @test fieldtype(D.BrTableInfo, :case_map) === Union{} && (Base.datatype_fieldtypes(D.BrTableInfo); !Core.Compiler.has_concrete_subtype(D.BrTableInfo))
+    @test !hasmethod(D.BrTableInfo_build, Tuple{Dict{Int64,D.NoCounterpart}, Function})
+    @test !hasmethod(D.BrTableInfo__is_too_sparse, Tuple{Int64, Int64, Dict{Int64,D.NoCounterpart}})
+    @test hasmethod(D.BrTableInfo__, Tuple{Int64, Int64, D.NoCounterpart, Function})
+    # dart's static constants and _rangeSize are values and arithmetic, dart's own
+    @test D.BrTableInfo__minimum_table_occupancy === 0.5 && D.BrTableInfo__max_sparse_size === 50
+    @test D.BrTableInfo__range_size(0, 4) == 5 && D.BrTableInfo__range_size(-3, 3) == 7
+    # a backward jump's target is its initializer list over two wasm values, as dart's
     local mb = B.ModuleBuilder("m", nothing)
     local fb = B.define(mb.functions[], B.define_function(mb.types[], IR.ValueType[IR.NumType_i64], IR.ValueType[]), "f")
-    for f in (() -> D.BrTableInfo_build(none, _ -> nothing; min_value = 0, max_value = 4),
-              () -> D.BrTableInfo__(0, 4, none, _ -> nothing),
-              () -> D.BrTableInfo__is_too_sparse(0, 4, none),
-              () -> D.BrTableInfo__range_size(0, 4),
-              () -> D.BrTableInfo__minimum_table_occupancy(),
-              () -> D.BrTableInfo__max_sparse_size(),
-              () -> D.SwitchBackwardJumpInfo(B.locals(fb)[1], B.block(B.body(fb))))
-        local e = rejection(f)
-        @test e !== nothing && e.rejection isa W.Internal && occursin("stackifier", e.rejection.site)
-    end
+    local l = B.block(B.body(fb))
+    local j = D.SwitchBackwardJumpInfo(B.locals(fb)[1], l)
+    @test j.switch_value_local === B.locals(fb)[1] && j.loop_label === l && j.default_loop_label === nothing
 end
 
 
@@ -86,15 +87,18 @@ end
     end
 end
 
-@testset "code_generator.dart: an invocation stub rejects, Internal: Julia has no noSuchMethod" begin
+@testset "code_generator.dart: an invocation stub has no value: Julia has no noSuchMethod" begin
     local t = TRANSLATOR[]
     local mb = D.main_module(t)
     local shape = D.MethodCallShape(:f, 0, 1, Symbol[])
     local fb = B.define(mb.functions[], B.define_function(mb.types[], IR.ValueType[t.top_type[]], IR.ValueType[t.top_type[]]), "stub")
-    local e = rejection(() -> D.generate(D.InvocationCreationStubGenerator(t, shape), B.body(fb), B.locals(fb), nothing))
-    @test e.rejection isa W.Internal && occursin("noSuchMethod", e.rejection.site) && occursin("DynamicInvocation row", e.rejection.site)
-    local e2 = rejection(() -> D.create_invocation_object(t, B.body(fb), :f, B.locals(fb)[1], B.locals(fb)[1], B.locals(fb)[1]))
-    @test e2.rejection isa W.Internal && occursin("createInvocationObject", e2.rejection.site)
+    # the stub's call shape is one that reaches noSuchMethod, a NoCounterpart: no stub can be made for a real shape
+    @test !hasmethod(D.InvocationCreationStubGenerator, Tuple{D.Translator, D.MethodCallShape})
+    @test fieldtype(D.InvocationCreationStubGenerator, :call_shape) === Union{}
+    # the member noSuchMethod is invoked for is a NoCounterpart too: no Invocation can be made for a real name
+    local L = typeof(B.locals(fb)[1])
+    @test !hasmethod(D.create_invocation_object, Tuple{D.Translator, typeof(B.body(fb)), Symbol, L, L, L})
+    @test hasmethod(D.create_invocation_object, Tuple{D.Translator, typeof(B.body(fb)), D.NoCounterpart, L, L, L})
 end
 
 
@@ -106,39 +110,29 @@ end
     local mi = body.ci.def
     local field = W.ClassField(Base.RefValue{Any}, 1, "x", Any, true)
     local lambda = D.Lambda__(body, :code_generator_sub, mi, D.Closures(t, mi; find_captures = false), 0)
-    for (ctor, why) in ((() -> D.TearOffCodeGenerator(t, ft, mi), "singleton instance"),
-                        (() -> D.DynamicForwarderCodeGenerator(t, ft, mi, D.GetterCallShape(:x)), "trim verifier"),
-                        (() -> D.ConstructorCodeGeneratorBase(t, ft, mi), "%new"),
-                        (() -> D.ConstructorInitializerCodeGenerator(t, ft, mi), "%new"),
-                        (() -> D.ConstructorAllocatorCodeGenerator(t, ft, mi), "%new"),
-                        (() -> D.ConstructorBodyCodeGenerator(t, ft, mi), "%new"),
-                        (() -> D.SynchronousLambdaCodeGenerator(t, lambda), "Closures makes no Lambda"),
-                        (() -> D.get_lambda_code_generator(t, lambda), "Closures makes no Lambda"),
-                        (() -> D.UnreachableCodeGenerator(t, ft, mi), "cyclic"))
-        local e = rejection(ctor)
-        @test e !== nothing && e.rejection isa W.Internal && occursin(why, e.rejection.site)
+    # a dynamic forwarder keeps getDynamicForwarder's types, a dynamic selector's target, and rejects with its row
+    local e = rejection(() -> D.DynamicForwarderCodeGenerator(t, ft, mi, D.GetterCallShape(:x)))
+    @test e !== nothing && e.rejection isa W.Internal && occursin("trim verifier", e.rejection.site) &&
+          occursin("DynamicForwarderCodeGenerator row", e.rejection.site)
+    # Closures makes no Lambda: a lambda's code generator takes it as a NoCounterpart, so a Lambda cannot be passed
+    for f in (D.SynchronousLambdaCodeGenerator, D.get_lambda_code_generator)
+        @test !hasmethod(f, Tuple{D.Translator, typeof(lambda)}) && hasmethod(f, Tuple{D.Translator, D.NoCounterpart})
     end
     # an instance field's accessor is a field selector's target (_virtualCall), a generator of its own
     @test D.ImplicitFieldAccessorCodeGenerator(t, ft, field, true, false) isa D.ImplicitFieldAccessorCodeGenerator
 end
 
 
-@testset "code_generator.dart: the suspend-state helpers reject, Internal: tasks are out of scope" begin
+@testset "code_generator.dart: the suspend-state helpers take a NoCounterpart: tasks are out of scope" begin
     local mi = only(nb for nb in TRANSLATOR[].component if nb.ci.def.def.name === :is_int).ci.def
     local mb = B.ModuleBuilder("m", nothing)
     local fb = B.define(mb.functions[], B.define_function(mb.types[], IR.ValueType[], IR.ValueType[]), "f")
-    local e = rejection(() -> D.restore_this_and_context_chain(B.body(fb), D.Context(mi, nothing, true), nothing))
-    @test e.rejection isa W.Internal && occursin("AsyncMarker row", e.rejection.site)
-end
-
-
-@testset "code_generator.dart: throwWasmRefError rejects Internal, naming its two unreached callers (A80S5)" begin
-    local t = TRANSLATOR[]
-    local mi = only(nb for nb in t.component if nb.ci.def.def.name === :is_int).ci.def
-    local mb = D.main_module(t)
-    local g = D.get_inlinable_member_code_generator(t, B.define_function(mb.types[], IR.ValueType[], IR.ValueType[]), mi)
-    local e = rejection(() -> D.throw_wasm_ref_error(g, "a Dart object"))
-    @test e.rejection isa W.Internal && occursin("WasmAnyRef.toObject", e.rejection.site) && occursin("WasmFunction.fromFuncRef", e.rejection.site)
+    # the context it restores, and the function whose context the clone is of, are a suspend state's: the Kernel
+    # table's AsyncMarker NoCounterpart, so a real Context or body cannot be passed
+    @test !hasmethod(D.restore_this_and_context_chain, Tuple{typeof(B.body(fb)), D.Context, Nothing})
+    @test hasmethod(D.restore_this_and_context_chain, Tuple{typeof(B.body(fb)), D.NoCounterpart, Nothing})
+    @test !hasmethod(D.clone_function_level_context, Tuple{typeof(B.body(fb)), D.Closures, D.Context, W.NirBody})
+    @test hasmethod(D.clone_function_level_context, Tuple{typeof(B.body(fb)), D.Closures, D.Context, D.NoCounterpart})
 end
 
 module UndefBitsCases

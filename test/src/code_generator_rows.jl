@@ -107,10 +107,8 @@ end
     local iv_bytes = W.compile(ThrowCases.to_u8, (Int64,); optimize = false)
     push!(NATIVE_RUNS, WTChild.RunCase("to_u8(300) throws ", iv_bytes, (300,), WTChild.Throws(InexactError)))
     queue_native!("to_u8 ", iv_bytes, ThrowCases.to_u8, [(7,)])
-    # dart's dynamic invocation has no Julia input: the verifier resolves every call it admits but a
-    # must-throw one, so reaching it is WasmTarget's own defect, naming Julia's replacement
-    local d = rejection(() -> D._handle_dynamic_invocation(g, W.NirArgument(2), W.NirValue[], :f))
-    @test d.rejection isa W.Internal && occursin("trim verifier", d.rejection.site) && occursin("visitStaticInvocation", d.rejection.site)
+    # dart's dynamic invocation has no Julia input: its receiver takes the Kernel table's NoCounterpart
+    # (test/src/code_generator_no_counterpart.jl)
     # Julia's IR is a CFG, which visit_block structures by LLVM's CFGStackify port: each structured
     # statement's visitor takes the Kernel table's NoCounterpart, which no value inhabits, so no NIR
     # reaches one; a try region too, Julia's EnterNode, which visit_block structures as a try_table
