@@ -1,4 +1,6 @@
 ------------------------- MODULE MCClassIdDispatchTotal -------------------------
+\* implements: legacy/src/codegen/types.jl assign_type_ids!
+\* implements: legacy/src/codegen/dispatch.jl build_dispatch_tables
 (* MissingMethodTraps (same constants as MCClassIdDispatchCascade): a receiver   *)
 (* tuple Julia rejects with MethodError traps -- never runs another row.  Holds  *)
 (* by the three Julia-only guards (whole-span reservation with null holes, the   *)

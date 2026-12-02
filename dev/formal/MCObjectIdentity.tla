@@ -1,4 +1,8 @@
 ------------------------- MODULE MCObjectIdentity -----------------------------
+\* implements: src/runtime/common/object_patch.jl Object__object_hash_code
+\* implements: src/julia/runtime/hashing.jl jl_object_id_identity
+\* implements: src/julia/wasm_array.jl ConstantOwner
+\* implements: src/julia/classes.jl _array_owned
 (* A mutable value's identity (src/julia/runtime/hashing.jl object_serial and  *)
 (* jl_object_id's identity arm, over dart's identity-hash slot) over two cells *)
 (* made at run time, a String, two Memories each made by memorynew or by      *)

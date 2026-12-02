@@ -1,4 +1,5 @@
 ---------------------------- MODULE MCClassIdSwitch ----------------------------
+\* implements: legacy/src/codegen/calls.jl _try_inline_typeid_dispatch
 (* S1, S2 and S3 are classed structs made by %new, S3 with S1's deduplicated     *)
 (* layout; MR a MemoryRef (a classed struct made by memoryrefnew); M1 a          *)
 (* Memory{Int64}, M2 a Memory{Any} and SV a SimpleVector, bare arrays made by    *)

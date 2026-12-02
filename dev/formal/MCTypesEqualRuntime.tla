@@ -1,4 +1,5 @@
 ------------------------ MODULE MCTypesEqualRuntime -------------------------
+\* implements: src/julia/runtime/jltypes.jl jl_types_equal
 (* The runtime's jl_types_equal over fourteen type values a program can     *)
 (* hold: Int64 (concrete, of the premise), Real and Any (no parameter, of   *)
 (* the premise), DataType, AbstractVector{Int64} (of no premise),           *)

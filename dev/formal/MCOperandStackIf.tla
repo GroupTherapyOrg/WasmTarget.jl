@@ -1,4 +1,6 @@
 ---------------------------- MODULE MCOperandStackIf ----------------------------
+\* implements: legacy/src/builder/validator.jl validate_push!
+\* implements: legacy/src/builder/validator.jl validate_block_end!
 (* if/else over the subtype pair "sub" <: "super", one instruction deeper   *)
 (* than MCOperandStack: every program of at most MaxLen = 6 instructions    *)
 (* over IfInstrs (a sub constant, else, if with five block types) and an    *)

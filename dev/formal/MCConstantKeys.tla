@@ -1,4 +1,6 @@
 ----------------------------- MODULE MCConstantKeys -----------------------------
+\* implements: src/constants.jl ensure_constant
+\* implements: src/julia/wasm_array.jl HeldStrings
 (* The key the program's constants are interned by (src/constants.jl           *)
 (* ensureConstant: StringObject, HeldStrings) over a universe of a value, two  *)
 (* Strings of equal contents that are two objects, tuples and structs holding  *)

@@ -1,4 +1,5 @@
 ---------------------------- MODULE MCClassIdSwitchShared ----------------------------
+\* implements: legacy/src/codegen/calls.jl _try_inline_typeid_dispatch
 (* M1 a Memory{Int64} and M3 a Memory{UInt64}, one wasm array type; S1 a classed    *)
 (* struct. Every class has a method, so the call's candidates include a class no     *)
 (* test tells apart and the positive instance rejects it at compile time. The        *)

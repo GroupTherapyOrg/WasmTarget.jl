@@ -1,4 +1,6 @@
 ---------------------------- MODULE MCCaptureType ----------------------------
+\* implements: legacy/src/codegen/box_capture.jl record_capture_contents
+\* implements: legacy/src/codegen/box_capture.jl capture_read_types
 (* Every creator type and every nonempty set of closure writes. The        *)
 (* positive instance types reads by the creator's join; the Broken one by  *)
 (* the body-local guess, which covers only the body's own writes:          *)

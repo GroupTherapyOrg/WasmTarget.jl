@@ -1,4 +1,5 @@
 ---------------------------- MODULE MCEnrollment ----------------------------
+\* implements: legacy/src/codegen/trimcollect.jl _dynamic_dispatch_candidate_mis
 (* Classes I (Int64), J (Int32), S (String), F (Float64); a value is a pair.     *)
 (* h: hA admits every pair (`h(x, y)`), hP only (I, I) with static parameters  *)
 (* both positions fix (`h(x::T, y::S) where {T<:Integer, S<:Integer}`).        *)

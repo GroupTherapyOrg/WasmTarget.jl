@@ -1,4 +1,5 @@
 ---------------------------- MODULE MCDiagnostics ----------------------------
+\* implements: legacy/src/codegen/diagnostics.jl record_unsupported!
 (* Model-checking instance for Diagnostics.tla: five statements exercising     *)
 (* the funnel's fatal-formula.                                                *)
 (*   s1  Kind=normal                              -- never enters the funnel  *)

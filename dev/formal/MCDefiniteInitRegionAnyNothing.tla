@@ -1,4 +1,5 @@
 ---------------------------- MODULE MCDefiniteInitRegionAnyNothing ----------------------------
+\* implements: legacy/src/codegen/statements.jl _definitely_initializes_in_nir
 (* Every `nothing` in no block, not the trailing ones alone (TrailingOnly = FALSE). *)
 EXTENDS DefiniteInit
 MCN == 4

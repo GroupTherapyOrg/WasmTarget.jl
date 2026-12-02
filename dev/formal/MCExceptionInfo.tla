@@ -1,4 +1,7 @@
 ---------------------------- MODULE MCExceptionInfo ----------------------------
+\* implements: src/llvm/exception_info.jl recalculate
+\* implements: src/llvm/exception_info.jl discover_and_map_exception
+\* implements: src/llvm/exception_info.jl get_outermost_exception
 (* Every CFG of N blocks (forward edges, at most two from a block, at most  *)
 (* one back edge), reachable from an entry with no predecessors, with every *)
 (* set of EH pads among the other blocks, its exception tree computed as    *)

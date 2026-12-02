@@ -1,4 +1,6 @@
 ------------------------ MODULE MCClassIdDispatchCascade ------------------------
+\* implements: legacy/src/codegen/types.jl assign_type_ids!
+\* implements: legacy/src/codegen/dispatch.jl build_dispatch_tables
 (* Dispatch instance: every tree over 4 classes (closed world = all concrete), *)
 (* an arity-2 selector f and an arity-1 selector h, every Julia method table  *)
 (* of up to 2 signatures each (abstract signatures included) -- 5,616 method  *)

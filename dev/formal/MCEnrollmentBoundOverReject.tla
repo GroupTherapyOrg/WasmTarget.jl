@@ -1,4 +1,5 @@
 ---------------------------- MODULE MCEnrollmentBoundOverReject ----------------------------
+\* implements: legacy/src/codegen/trimcollect.jl _dynamic_dispatch_candidate_mis
 (* Today's code past the bound: the open over-rejection A8C8 on dev/MARCH.md      *)
 (* 13.17. MCEnrollmentBound's constants (Bound below 6, BoundAccepts FALSE),      *)
 (* checked against every claim: the code rejects q over `{I} x X`, whose q1/q2    *)

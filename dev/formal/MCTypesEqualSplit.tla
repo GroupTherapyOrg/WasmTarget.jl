@@ -1,4 +1,5 @@
 ------------------------- MODULE MCTypesEqualSplit ---------------------------
+\* implements: src/julia/classes.jl types_equal_cache
 (* The run-time lookup of jl_types_equal's cache (src/intrinsics.jl, the     *)
 (* types_equal arm) with the second operand typed DataType (wide), the       *)
 (* shape of a Dict keyed by types: two left values of the identity premise   *)

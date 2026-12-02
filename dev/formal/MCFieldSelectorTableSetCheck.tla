@@ -1,4 +1,7 @@
 ------------------- MODULE MCFieldSelectorTableSetCheck --------------------
+\* implements: src/dispatch_table.jl build
+\* implements: src/julia/classes.jl setfield_raise
+\* implements: src/code_generator.jl visit_instance_set
 (***************************************************************************)
 (* THE SITE CHECK OF A WRITE: setfield! on a receiver Julia left abstract,   *)
 (* the read's site check (MCFieldSelectorTableSiteCheck.tla) in Julia's      *)

@@ -1,4 +1,6 @@
 ---------------------------- MODULE MCClosureLayout ----------------------------
+\* implements: legacy/src/codegen/structs.jl register_closure_type!
+\* implements: legacy/src/codegen/closures.jl build_closure_vtable!
 (* Instance shape: two closure types with DIFFERENT declared shapes on both  *)
 (* axes -- t1 captures TWO distinct-class fields at arity 1, t2 captures ONE *)
 (* field at a DIFFERENT arity (2) -- so struct/global/vtable-struct sharing  *)

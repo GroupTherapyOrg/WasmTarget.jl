@@ -1,4 +1,5 @@
 -------------------------- MODULE MCSidecar --------------------------------
+\* implements: test/sidecar/sidecar_test.jl sidecar_daxpy
 (* Model-checking instance for Sidecar.tla. Three sequential calls, kept     *)
 (* deliberately tiny for a fast TLC run while covering everything the task   *)
 (* asked for:                                                               *)

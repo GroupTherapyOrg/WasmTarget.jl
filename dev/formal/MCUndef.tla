@@ -1,4 +1,5 @@
 ------------------------------- MODULE MCUndef -------------------------------
+\* implements: legacy/src/codegen/undef.jl undef_slot
 (* Six slots, one of each type kind the code tells apart, every sequence   *)
 (* of five operations: an allocation or a constant's slot, then stores of  *)
 (* `nothing` (where the type admits it) and of an object, unsets,          *)

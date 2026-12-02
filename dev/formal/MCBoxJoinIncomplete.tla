@@ -1,4 +1,5 @@
 ------------------------ MODULE MCBoxJoinIncomplete ------------------------
+\* implements: legacy/src/codegen/box_capture.jl box_contents_type
 (* THE BROKEN VARIANT (item (2) of BoxJoin.tla's header -- the PRE-FIX      *)
 (* box_capture.jl, kept as MCBoxJoinIncompleteBroken.cfg's regression       *)
 (* baseline): same 3-scope chain as MCBoxJoin, but TransitiveDiscovery      *)

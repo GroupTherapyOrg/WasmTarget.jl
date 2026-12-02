@@ -1,4 +1,8 @@
 -------------------------- MODULE MCIdTable -----------------------------------
+\* implements: src/julia/runtime/iddict.jl jl_idtable_rehash
+\* implements: src/julia/runtime/iddict.jl jl_table_assign_bp
+\* implements: src/julia/runtime/iddict.jl jl_table_peek_bp
+\* implements: src/julia/runtime/iddict.jl jl_eqtable_pop
 (* Julia's identity table (julia/src/iddict.c; src/julia/runtime/iddict.jl)  *)
 (* over three keys, `nothing` among them, two values and tables of 2, 4 and  *)
 (* 8 slots, a probe bound of 1 (so a walk wraps and a full window grows the  *)

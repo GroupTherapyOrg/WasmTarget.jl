@@ -1,4 +1,5 @@
 ---------------------------- MODULE MCEnrollmentUnseen ----------------------------
+\* implements: legacy/src/codegen/trimcollect.jl _dynamic_dispatch_candidate_mis
 (* A class no statement makes. P is a vararg method's packed tuple            *)
 (* (`pack(xs...)` at (Int8, Int64): Tuple{Int8, Int64}), which WT rebuilds    *)
 (* from the flattened parameters; I is Int64. The callable h has p1, a method *)

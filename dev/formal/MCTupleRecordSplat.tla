@@ -1,4 +1,7 @@
 -------------------------- MODULE MCTupleRecordSplat --------------------------
+\* implements: src/julia/classes.jl open_tuple_holds
+\* implements: src/julia/classes.jl record_typeof
+\* implements: src/intrinsics.jl generate_static_intrinsic
 (* The tuple record model with the splat of a run-time arity and typeof of a *)
 (* record (TupleRecordSplat.tla) over three slots of every static typing     *)
 (* (concrete, nullable concrete, top, pinned top), every producer (the splat *)

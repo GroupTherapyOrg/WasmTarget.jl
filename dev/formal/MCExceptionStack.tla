@@ -1,4 +1,5 @@
 ---------------------------- MODULE MCExceptionStack ----------------------------
+\* implements: legacy/src/codegen/statements.jl compile_statement!
 (* Every run of host calls, top-level and re-entrant through a host-declared import,  *)
 (* nested at most MaxCalls deep, each a program nesting at most MaxFrames try, catch  *)
 (* and import frames, over MaxSteps steps and two exception values; escapes of every  *)

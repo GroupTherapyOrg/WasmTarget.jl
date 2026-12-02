@@ -1,4 +1,5 @@
 -------------------------- MODULE MCBoxJoinOrder ---------------------------
+\* implements: legacy/src/codegen/box_capture.jl box_contents_type
 (* THE BROKEN VARIANT (a hypothetical regression of BoxJoin.tla's item (3)  *)
 (* -- NOT in today's box_capture.jl, but exactly the shape a naive "fix"    *)
 (* for the one-hop gap could introduce: replacing the flat-list-then-Union  *)

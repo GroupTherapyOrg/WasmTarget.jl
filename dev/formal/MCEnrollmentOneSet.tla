@@ -1,4 +1,5 @@
 ---------------------------- MODULE MCEnrollmentOneSet ----------------------------
+\* implements: legacy/src/codegen/trimcollect.jl _dynamic_dispatch_candidate_mis
 (* One class set and one match rule. Classes I (Int64), Q1 and Q2 (the two       *)
 (* subclasses of an abstract QAB), K (the kind DataType); T is the type object    *)
 (* Int64, held as a literal.                                                      *)

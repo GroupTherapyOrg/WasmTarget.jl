@@ -1,4 +1,5 @@
 ---------------------------- MODULE MCEnrollmentBound ----------------------------
+\* implements: legacy/src/codegen/trimcollect.jl _dynamic_dispatch_candidate_mis
 (* MCEnrollment's instance with a bound small enough that overlaps exceed it    *)
 (* (the code's is 4096; Bound is set in the cfg). Every pair is a value; the    *)
 (* static types add `{I} x X` (`h(x::Int64, y)`): over it q's pair q1/q2 is      *)

@@ -1,4 +1,8 @@
 -------------------------- MODULE MCValueClasses -------------------------------
+\* implements: src/julia/classes.jl closed_world_classes
+\* implements: src/julia/classes.jl _meet_value!
+\* implements: src/julia/classes.jl _meet_class!
+\* implements: src/julia/classes.jl _meet_constant!
 (* The closed world's classes (src/julia/classes.jl closed_world_classes,     *)
 (* _meet_value!, _meet_class!) over a universe of abstract and concrete       *)
 (* classes, a recursive struct (Node), a struct of two fields (Pair) and two  *)

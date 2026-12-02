@@ -1,4 +1,6 @@
 ------------------------- MODULE MCTupleRecordTypeof -------------------------
+\* implements: src/julia/classes.jl record_typeof
+\* implements: src/intrinsics.jl generate_static_intrinsic
 (* typeof of a tuple record (TupleRecordTypeof.tla) over three slots of     *)
 (* every static typing (concrete, nullable concrete, top, pinned top, mixed  *)
 (* top), every producer (the splat and a value of no tuple type among them)  *)

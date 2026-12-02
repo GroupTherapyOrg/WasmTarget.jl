@@ -1,4 +1,5 @@
 ---------------------------- MODULE MCEnrollmentProduct ----------------------------
+\* implements: legacy/src/codegen/trimcollect.jl _dynamic_dispatch_candidate_mis
 (* The enrollment's candidate product past the bound (the code's is 4096; Bound   *)
 (* is set in the cfg). Classes I, J, S; z: zP admits every pair, with static       *)
 (* parameters both positions mention (`h(x::T, y::S) where {T, S}`), so a call at  *)

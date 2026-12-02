@@ -1,4 +1,7 @@
 ------------------ MODULE MCFieldSelectorTableSiteCheck --------------------
+\* implements: src/dispatch_table.jl build
+\* implements: src/julia/classes.jl classes_without_field
+\* implements: src/code_generator.jl visit_instance_get
 (***************************************************************************)
 (* THE SITE CHECK, which SUPERSEDES FieldSelectorTable.tla's row plan for a  *)
 (* class without the field (its MissingFieldTraps: Julia's FieldError as a   *)

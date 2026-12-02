@@ -1,4 +1,5 @@
 ---------------------------- MODULE MCBoxJoin ------------------------------
+\* implements: legacy/src/codegen/box_capture.jl box_contents_type
 (* The real algorithm's shape, as fixed: TransitiveDiscovery = TRUE         *)
 (* (discovery sees every depth -- what box_contents_type now does; §(2) of  *)
 (* BoxJoin.tla's header covers the pre-fix gap, closed via the recursive    *)

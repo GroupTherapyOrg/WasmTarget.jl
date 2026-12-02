@@ -1,4 +1,7 @@
 --------------------------- MODULE MCMeasureLocks ---------------------------
+\* implements: dev/climb/measure.py julia_slot
+\* implements: dev/climb/measure.py yield_slot
+\* implements: dev/climb/lander.py land
 (* The climb's measurement locks (dev/climb/measure.py julia_slot, yield_slot, *)
 (* pause_in_place; dev/climb/lander.py land(), the rebased check, the layer):  *)
 (* the lander's two rounds of LAND, REB or LAYER, two slots' measurements,    *)

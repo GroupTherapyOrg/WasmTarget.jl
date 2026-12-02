@@ -1,4 +1,6 @@
 ---------------------------- MODULE MCLocalInit ----------------------------
+\* implements: legacy/src/builder/instr_builder.jl append_builder!
+\* implements: legacy/src/builder/instr_builder.jl local_get!
 (* Every well-nested program of at most MaxLen = 7 instructions over get   *)
 (* and set of the defaultable local d and the non-defaultable local n,     *)
 (* block, if, else, try, catch and end, built by every interleaving of at  *)

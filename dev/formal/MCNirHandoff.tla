@@ -1,4 +1,7 @@
 --------------------------- MODULE MCNirHandoff --------------------------------
+\* implements: src/julia/nir.jl build_nir
+\* implements: src/julia/nir.jl nir_code
+\* implements: src/julia/subset.jl check_subset
 (* The handoff from Julia's trim inference to the NIR (src/julia/subset.jl     *)
 (* check_subset, src/julia/nir.jl build_nir) over a universe of an entry, two *)
 (* ccallables it reaches, a plain callee and a ccallable only an abstract     *)

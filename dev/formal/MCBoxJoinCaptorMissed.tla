@@ -1,4 +1,5 @@
 ----------------------- MODULE MCBoxJoinCaptorMissed -----------------------
+\* implements: legacy/src/codegen/box_capture.jl box_contents_type
 (* THE BROKEN VARIANT (BoxJoin.tla's header, "A captor called elsewhere"):  *)
 (* Root creates Level1, a closure capturing the box, and does not call it   *)
 (* (it returns it; another function calls it). EveryCaptorBody = FALSE is  *)

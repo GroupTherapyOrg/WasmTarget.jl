@@ -1,4 +1,6 @@
 ---- MODULE MCStripWalk ----
+\* implements: src/patch/unicode.jl fl_julia_strip_op_suffix
+\* implements: src/patch/unicode.jl u8_nextchar
 EXTENDS StripWalk
 \* bytes 1 (ASCII), 2 (a two-byte lead), 3 (a three-byte lead); the NUL's length is 1
 MCSeqLen(b) == IF b = 2 THEN 2 ELSE IF b = 3 THEN 3 ELSE 1

@@ -1,4 +1,12 @@
 ------------------------- MODULE MCCFGStackifyPadWitness -------------------------
+\* implements: src/llvm/cfg_sort.jl sort_blocks
+\* implements: src/llvm/sort_region.jl get_region_for
+\* implements: src/llvm/cfg_stackify.jl place_markers
+\* implements: src/llvm/cfg_stackify.jl place_block_marker
+\* implements: src/llvm/cfg_stackify.jl place_loop_marker
+\* implements: src/llvm/cfg_stackify.jl place_try_table_marker
+\* implements: src/llvm/cfg_stackify.jl fix_call_unwind_mismatches
+\* implements: src/llvm/cfg_stackify.jl rewrite_depth_immediates
 (* Two CFGs of five blocks, with every unwind choice Julia's shapes allow,  *)
 (* each a witness the exhaustive N=4 instance (MCCFGStackifyPad) has none of *)
 (* or checks slowly. In the first, the entry falls to 2, which jumps to 4   *)
