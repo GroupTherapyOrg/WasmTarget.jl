@@ -109,7 +109,7 @@
                     H2(:id => "stdlibs", :class => h2_cls, "Standard Libraries"),
                 ),
                 p(
-                    "Standard libraries written in pure Julia compile cleanly once any foreign C calls or dynamic error-formatting paths are handled. Our v0.7.0 release unlocks pure-Julia dense linear algebra, statistics, bulk random vectors, and formatted strings without external C libraries.",
+                    "Standard libraries written in pure Julia compile cleanly once any foreign C calls or dynamic error-formatting paths are handled. Pure-Julia dense linear algebra, statistics, and bulk random vectors all compile directly to WebAssembly with zero external C libraries.",
                 ),
                 Div(
                     :class => "wt-table-wrap",
@@ -130,17 +130,17 @@
                             Tr(
                                 Td(c("Random")),
                                 Td(ok()),
-                                Td(c("Xoshiro"), " scalar ", c("rand"), ", ", c("randn"), ", ", c("shuffle!"), ", and bulk vector ", c("rand(rng, Float64, n)"), " verified bit-exact (4/4)."),
+                                Td(c("Xoshiro"), " scalar ", c("rand"), ", ", c("randn"), ", ", c("shuffle!"), ", and bulk vector ", c("rand(rng, Float64, n)"), " verified bit-exact against native Julia."),
                             ),
                             Tr(
                                 Td(c("Unicode")),
                                 Td(ok()),
-                                Td(c("graphemes"), " passes today; ", c("Unicode.normalize"), " currently relies on C ", c("utf8proc"), " and is slated for an overlay."),
+                                Td(c("graphemes"), " is verified bit-exact; ", c("Unicode.normalize"), " currently calls C ", c("utf8proc"), " and is planned for a pure-Julia overlay."),
                             ),
                             Tr(
                                 Td(c("LinearAlgebra")),
                                 Td(ok()),
-                                Td("Pure-Julia overlays for ", c("dot"), ", ", c("norm"), ", ", c("A * B"), ", ", c("lu"), ", ", c("qr"), ", ", c("cholesky"), ", ", c("det"), ", ", c("eigvals"), ", and ", c("svd"), " (zero native BLAS/LAPACK C dependencies) verified bit-exact (10/10)."),
+                                Td("Pure-Julia overlays for ", c("dot"), ", ", c("norm"), ", ", c("A * B"), ", ", c("lu"), ", ", c("qr"), ", ", c("cholesky"), ", ", c("det"), ", ", c("eigvals"), ", and ", c("svd"), " (zero native BLAS/LAPACK C dependencies) verified bit-exact against native Julia."),
                             ),
                             Tr(
                                 Td(c("Statistics")),
@@ -150,12 +150,12 @@
                             Tr(
                                 Td(c("Printf")),
                                 Td(wip()),
-                                Td(c("@sprintf"), " unlocks in v0.7.0 via the same mapreduce specialization fix."),
+                                Td(c("@sprintf"), " is in progress while remaining format-string edge cases that reach dynamic error formatting are specialized."),
                             ),
                             Tr(
                                 Td(c("SparseArrays")),
                                 Td(wip()),
-                                Td(c("SparseMatrixCSC * x"), " unlocks in v0.7.0; sparse direct ", c("\\"), " needs a pure-Julia factorization in place of SuiteSparse C libraries."),
+                                Td(c("SparseMatrixCSC * x"), " is in progress (remaining dynamic dimension-check formatting); sparse direct ", c("\\"), " requires a pure-Julia factorization in place of SuiteSparse C libraries."),
                             ),
                         ),
                     ),
@@ -196,12 +196,12 @@
                             Tr(
                                 Td(c("Interpolations")),
                                 Td(ok()),
-                                Td(c("linear_interpolation"), " passes bit-exact today; ", c("cubic_spline_interpolation"), " is in progress for v0.7.0."),
+                                Td(c("linear_interpolation"), " is verified bit-exact; ", c("cubic_spline_interpolation"), " is in progress."),
                             ),
                             Tr(
                                 Td(c("StatsBase")),
                                 Td(ok()),
-                                Td(c("sample"), ", ", c("fit(Histogram, ...)"), ", ", c("mean_and_std"), ", ", c("zscore"), ", ", c("autocor"), ", and ", c("countmap"), " verified bit-exact (6/6)."),
+                                Td(c("sample"), ", ", c("fit(Histogram, ...)"), ", ", c("mean_and_std"), ", ", c("zscore"), ", ", c("autocor"), ", and ", c("countmap"), " verified bit-exact against native Julia."),
                             ),
                             Tr(
                                 Td(c("OrdinaryDiffEq")),

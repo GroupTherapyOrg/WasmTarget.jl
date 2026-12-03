@@ -21,30 +21,19 @@ jobs:
       - name: Checkout WasmTarget.jl
         uses: actions/checkout@v4
 
-      - name: Setup Julia
-        uses: julia-actions/setup-julia@v2
+      - name: Setup Julia & cached depot
+        uses: GroupTherapyOrg/actions/setup@v1
         with:
-          version: '1.12'
+          julia-version: '1.12'
+          project: docs
 
-      - uses: julia-actions/cache@v2
-
-      - name: Install dependencies
-        env:
-          # Bypass the pkg-server snapshot cache and clone General's git state
-          # so freshly registered deps (Therapy, WasmMakie) resolve immediately.
-          JULIA_PKG_SERVER: ""
-        run: |
-          julia --project=docs -e '
-            using Pkg
-            try; Pkg.Registry.rm("General"); catch; end
-            Pkg.Registry.add("General")
-            Pkg.resolve()
-            Pkg.instantiate()
-          '
-
-      - name: Build docs
-        run: |
-          julia --project=docs --optimize=3 docs/app.jl build
+      - name: Build docs (incremental Therapy.jl cache)
+        uses: GroupTherapyOrg/actions/build-site@v1
+        with:
+          project: docs
+          app: docs/app.jl
+          output-dir: docs/dist
+          optimize: '3'
 
       - name: Verify interactive docs islands compiled
         run: |
@@ -57,11 +46,8 @@ jobs:
           grep -F 'window.TherapyHydrate["numerickernelbench"]' docs/dist/showcase/index.html
           grep -F 'rel="icon" type="image/svg+xml"' docs/dist/index.html
 
-      - name: Setup Pages
-        uses: actions/configure-pages@v4
-
-      - name: Upload artifact
-        uses: actions/upload-pages-artifact@v3
+      - name: Upload GitHub Pages artifact
+        uses: GroupTherapyOrg/actions/deploy-pages@v1
         with:
           path: docs/dist
 
