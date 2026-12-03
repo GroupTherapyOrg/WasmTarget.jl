@@ -50,6 +50,8 @@ include("julia/module_bytes.jl")
 # forward-declare check_emitted_type (defined in src/julia/emitted.jl after WasmBuilder loads)
 # so Dart2Wasm's import in src/julia/packages.jl binds an already-declared generic function
 function check_emitted_type end
+function ensure_cyclic_scc_constant end
+function define_cyclic_scc_in_module end
 include("julia/packages.jl")
 include("julia/serializable.jl")
 include("julia/validation.jl")
@@ -62,6 +64,8 @@ include_dart(DART_FILES..., LLVM_FILES..., RUNTIME_FILES...)
 include("julia/lowered.jl")
 # every emitted value typed at its emission: the one refusal translateExpression and instantiateConstant call
 include("julia/emitted.jl")
+# general Tarjan-SCC cyclic heap constant serialization (dev/MARCH.md 2.2, formal(dev/formal/TarjanCyclicConstant.tla) Complete, NoEarlyRead, Valid, Ends)
+include("julia/cyclic_constants.jl")
 
 # the overlays of Base methods in WasmInterpreter's method table, each file of the overlay table
 # (src/julia/parity.jl PATCH_FILES), after every other file, whose definitions they call

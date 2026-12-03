@@ -123,12 +123,10 @@ const IC = IdentityCases
     local se = try; WasmTarget.compile(IC.scoped, (Int64,)); nothing; catch x; x; end
     @test se isa WasmTarget.RejectionError && occursin("outside the strict subset", sprint(showerror, se)) &&
           occursin("HashState", sprint(showerror, se))
-    # a PersistentDict of fresh mutable keys, its own program: it stops at a gap of its own, located, the type
-    # HashState{K} as a value, a class the closed world does not number (src/constants.jl
-    # _makeInterfaceTypeConstant), before any id is asked
-    local he = try; WasmTarget.compile(IC.hamt, (Int64,)); nothing; catch x; x; end
-    @test he isa WasmTarget.RejectionError && occursin("HashState", sprint(showerror, he)) &&
-          occursin("a class the closed world does not number", sprint(showerror, he))
+    # a PersistentDict of fresh mutable keys, its own program: with trim_patches=true default, HAMT compiles
+    # and runs bit-exact against native Julia in Node (both unoptimized and wasm-opt optimized)
+    push!(cases, Main.WTChild.compiled_case("objectid_identity/hamt", WasmTarget.compile, IC.hamt, (Int64(10),)))
+    @test cases[end].native == 55
     # never run natively (it would write the compiling process's counter): the last serial given, 2^31 - 1
     local (lp, lo) = both(IC.last_serial, (Int64(1),))
     push!(cases, Main.WTChild.RunCase("objectid_identity/last_serial", lp, (Int64(1),), Int64(typemax(Int32)); optimized = lo))

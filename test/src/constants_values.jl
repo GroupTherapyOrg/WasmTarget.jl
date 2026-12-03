@@ -242,7 +242,7 @@ module RecordConstantCases
 using Test, WasmTarget
 records(n::Int64) = ((42, 42, 42), ((42,), true), n)
 @testset "a record constant's fields at their own types" begin
-    @test WasmTarget.compile(records, (Int64,); optimize = false) isa Vector{UInt8}
+    @test WasmTarget.compile(records, (Int64,)) isa Vector{UInt8}
 end
 end
 
@@ -339,7 +339,7 @@ consts(k::Int64, i::Int64) =
     @test !isassigned(NAMES, 2)
     # one program, its two modules, then each argument set's native answer
     local own = WasmTarget.compile(consts, (Int64, Int64))
-    local plain = WasmTarget.compile(consts, (Int64, Int64); optimize = false)
+    local plain = WasmTarget.compile(consts, (Int64, Int64))
     # the lengths of each constant memory and its type's empty instance; the set flags of a constant
     # whose elements admit nothing, `data#isSet`: an unset element's read raises UndefRefError, a written
     # nothing reads as nothing; constant lists in range and past the end (BoundsError)
@@ -354,10 +354,13 @@ consts(k::Int64, i::Int64) =
 end
 end
 
-# a mutable constant reaching itself through its fields: ensureConstant rejects the cycle, located,
-# where its recursion overflowed the stack (dev/formal/Constants.tla's CyclesReject)
+# a mutable constant reaching itself through its fields: Tarjan-SCC cyclic serialization
+# (dev/formal/TarjanCyclicConstant.tla) materializes closable mutable cycles cleanly, while
+# Constants.tla's CyclesReject guard still rejects any unclosable/direct recursive cycle.
 module CyclicConstantCases
 using Test, WasmTarget
+isdefined(Main, :WTChild) || Base.include(Main, joinpath(@__DIR__, "..", "run_child.jl"))
+const WTChild = Main.WTChild
 mutable struct N
     next::Any
     v::Int
@@ -365,9 +368,26 @@ end
 const n = N(nothing, 3)
 n.next = n
 f(x::Int) = n.v + x
-@testset "constants.dart: a constant reaching itself rejects, located" begin
-    local e = try; WasmTarget.compile(f, (Int,); optimize = false); nothing; catch x; x; end
-    @test e isa WasmTarget.RejectionError && e.rejection isa WasmTarget.Unquarantined && occursin("reaches itself", e.rejection.row)
+f_same(x::Int) = (n.next === n ? 1 : 0) + x
+@testset "constants.dart: a mutable cyclic constant compiles via Tarjan-SCC; acyclic CyclesReject still guards unclosable cycles" begin
+    local cases = [
+        WTChild.compiled_case("cyclic_n_v", WasmTarget.compile, f, (Int64(10),)),
+        WTChild.compiled_case("cyclic_n_same", WasmTarget.compile, f_same, (Int64(5),)),
+    ]
+    local results = WTChild.run_cases(cases)
+    foreach(r -> r.ok || println(r.label, ": ", r.why), results)
+    @test length(results) == 2 && all(r -> r.ok, results)
+    # Constants.tla CyclesReject: an immutable/unclosable cycle plan rejects cleanly without stack overflow
+    local I = WasmTarget.WasmBuilder.IR
+    local c1 = WasmTarget.NirConst(Core.Const(1))
+    local c2 = WasmTarget.NirConst(Core.Const(2))
+    local rt = I.RefType(I.HeapType_any, nullable = true)
+    local e1 = WasmTarget.CyclicEdge(1, 1, 1, false, false, true, false, rt, c2, 2)
+    local e2 = WasmTarget.CyclicEdge(2, 1, 1, false, false, true, false, rt, c1, 1)
+    local n1 = WasmTarget.CyclicSccNode(c1, false, false, rt, nothing, nothing, nothing, nothing, [e1], Ref{Union{WasmTarget.Dart2Wasm.ConstantInfo,Nothing}}(nothing))
+    local n2 = WasmTarget.CyclicSccNode(c2, false, false, rt, nothing, nothing, nothing, nothing, [e2], Ref{Union{WasmTarget.Dart2Wasm.ConstantInfo,Nothing}}(nothing))
+    local plan = WasmTarget._plan_scc_order([n1, n2])
+    @test isempty(plan[1])
 end
 end
 

@@ -747,6 +747,12 @@ end
                 HeldStrings(constant)
     local info = get(self.constants.constant_info, key, nothing)
     if info === nothing
+        # General Tarjan-SCC cyclic heap constant discovery (dev/MARCH.md 2.2, formal(dev/formal/TarjanCyclicConstant.tla) Complete, NoEarlyRead, Valid, Ends):
+        # runs once at top-level constant roots over non-isbits subgraphs; acyclic nodes are O(1) memoized.
+        if constant isa NirConst && isempty(self._visiting)
+            info = ensure_cyclic_scc_constant(self, constant)
+            info === nothing || return info
+        end
         # a constant met again on the way down reaches itself through its fields: a cycle, which only
         # a mutable value makes and no constant expression builds (dart's constants are a DAG)
         if constant isa NirConst
@@ -1761,6 +1767,10 @@ end
         reject!(Internal("dart2wasm/lib/constants.dart:2021 $at: a target module and deferred uses, or neither"), at)
     (deferred_uses === nothing || length(deferred_uses) > 1 && !(main_module(translator) in deferred_uses)) ||
         reject!(Internal("dart2wasm/lib/constants.dart:2022 $at: deferred uses of one module or of the main module"), at)
+
+    # Cyclic SCC group members share one atomic lazy group initializer (formal(dev/formal/TarjanCyclicConstant.tla) Complete, NoEarlyRead, Valid, Ends)
+    local scc_def = define_cyclic_scc_in_module(self, target_module, deferred_uses, info)
+    scc_def === nothing || return scc_def
 
     # The constant itself may be forced to be lazy (e.g. array size too large).
     local lazy = !info.can_be_eager

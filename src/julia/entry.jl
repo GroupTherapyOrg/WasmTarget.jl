@@ -19,15 +19,16 @@ Typed compile configuration for `compile(entries; config)`:
     host_modules::Vector{String}
     world::UInt
     trim_patches::Bool
-    function Config(host::Symbol, optimize::Bool, opt_level::Symbol, host_modules::Vector{String}, world::UInt, trim_patches::Bool)
+    pre_image_hooks::Vector{Function}
+    function Config(host::Symbol, optimize::Bool, opt_level::Symbol, host_modules::Vector{String}, world::UInt, trim_patches::Bool, pre_image_hooks::Vector{Function})
         (host === :standalone || host === :js) ||
             reject!(ProgramError("Config.host must be :standalone or :js, got :$host"), "Config")
         wasm_opt_level_flag(opt_level)
-        return new(host, optimize, opt_level, host_modules, world, trim_patches)
+        return new(host, optimize, opt_level, host_modules, world, trim_patches, pre_image_hooks)
     end
 end
-@quarantine pin"dart2wasm/lib/compiler_options.dart:70 WasmCompilerOptions.defaultOptions" "keyword constructor for Config with live v0.8.0 defaults, as dart provides WasmCompilerOptions.defaultOptions (dart2wasm/lib/compiler_options.dart:70 WasmCompilerOptions.defaultOptions)" WasmTarget.Config function Config(; host::Symbol = :standalone, optimize::Bool = true, opt_level::Symbol = :Os, host_modules::AbstractVector{<:AbstractString} = String[], world::UInt = Base.get_world_counter(), trim_patches::Bool = true)::Config
-    return Config(host, optimize, opt_level, String[String(m) for m in host_modules], world, trim_patches)
+@quarantine pin"dart2wasm/lib/compiler_options.dart:70 WasmCompilerOptions.defaultOptions" "keyword constructor for Config with live v0.8.0 defaults, as dart provides WasmCompilerOptions.defaultOptions (dart2wasm/lib/compiler_options.dart:70 WasmCompilerOptions.defaultOptions)" WasmTarget.Config function Config(; host::Symbol = :standalone, optimize::Bool = true, opt_level::Symbol = :Os, host_modules::AbstractVector{<:AbstractString} = String[], world::UInt = Base.get_world_counter(), trim_patches::Bool = true, pre_image_hooks::AbstractVector{<:Function} = Function[])::Config
+    return Config(host, optimize, opt_level, String[String(m) for m in host_modules], world, trim_patches, Function[h for h in pre_image_hooks])
 end
 
 """
@@ -41,9 +42,13 @@ one outside the strict subset rejects with `OutsideSubset`, Julia's text; one Ju
 be built as written (two exports of one name) rejects with `ProgramError`, the user's to fix.
 """
 @quarantine pin"precedent(dart: pkg/dart2wasm/lib/compile.dart:216 compile)" "a multi-entry Julia program is a vector of Entry descriptors and a typed Config, inferred in one ClosedWorld and compiled to one wasm module" WasmTarget.Entry function compile(entries::AbstractVector{Entry}; config::Config = Config())::Vector{UInt8}
+    for hook in config.pre_image_hooks
+        hook()
+    end
+    local world = isempty(config.pre_image_hooks) ? config.world : max(config.world, Base.get_world_counter())
     local at = isempty(entries) ? "compile(Entry[])" : join([e.label for e in entries], ", ")
     local standalone = config.host === :standalone
-    return compile_world(check_subset(entries, at, config.world; standalone = standalone, host_modules = config.host_modules, trim_patches = config.trim_patches), at;
+    return compile_world(check_subset(entries, at, world; standalone = standalone, host_modules = config.host_modules, trim_patches = config.trim_patches), at;
                          optimize = config.optimize, opt_level = config.opt_level)
 end
 @quarantine pin"precedent(dart: pkg/dart2wasm/lib/compile.dart:216 compile)" "single-Entry shorthand delegating to compile(::AbstractVector{Entry}; config)" WasmTarget.Entry function compile(entry::Entry; config::Config = Config())::Vector{UInt8}

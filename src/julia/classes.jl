@@ -2299,9 +2299,12 @@ are declared after this file: the struct names them by parameters, as a forward 
     bigint_limbs::IdDict{BigInt,Memory{Base.GMP.Limb}}
     cfunction_table::Base.RefValue{Union{Nothing,T}}
     cfunction_slots::Dict{Tuple{Core.MethodInstance,Type,Core.SimpleVector},Int}
+    cyclic_checked::Set{NirConst}
+    cyclic_scc_definers::Dict{NirConst,Function}
     CompileStatics{F,T}() where {F,T} = new{F,T}(Ref(0), IdDict{GenericMemory,Tuple{GenericMemory,UnitRange{Int}}}(), Base.IdSet{GenericMemory}(),
                            Ref{Union{Nothing,Bool}}(nothing), Int64[], Ref(false), Ref{Union{Nothing,F}}(nothing), Ref(false), Ref{Union{Nothing,F}}(nothing),
-                           IdDict{BigInt,Memory{Base.GMP.Limb}}(), Ref{Union{Nothing,T}}(nothing), Dict{Tuple{Core.MethodInstance,Type,Core.SimpleVector},Int}())
+                           IdDict{BigInt,Memory{Base.GMP.Limb}}(), Ref{Union{Nothing,T}}(nothing), Dict{Tuple{Core.MethodInstance,Type,Core.SimpleVector},Int}(),
+                           Set{NirConst}(), Dict{NirConst,Function}())
 end
 
 """
