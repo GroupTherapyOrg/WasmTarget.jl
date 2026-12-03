@@ -78,9 +78,11 @@ differential runner checks the optimized module against native Julia beside the 
 A reachable construct outside the supported surface rejects loudly and located
 (`reject!`, src/julia/reject.jl); an exclusion never permits a stub that returns a value.
 
-- **One frozen, closed-world module.** Reflection, `eval`, world-age mutation and runtime
-  method definition are not part of it; neither are async, tasks, threads, atomics or
-  deferred loading. No method call is dispatched at run time: a call inference splits over
+- **One frozen, closed-world module (single or multi-entry).** Reflection, `eval`, world-age
+  mutation and runtime method definition are not part of it; neither are async, tasks, threads,
+  atomics or deferred loading. Build-time cyclic constant graphs are lowered via formal-first
+  Tarjan-SCC lazy initializers (`dev/formal/CyclicConstant.tla`), and opt-in trim overlays layer
+  over `WasmInterpreter` without mutating `Base`. No method call is dispatched at run time: a call inference splits over
   its matching methods compiles as the `isa` tests Julia emitted, and one it leaves unresolved
   is outside the strict subset, rejected by Julia's trim verifier (OutsideSubset,
   `unresolved_call`; D32). A field access on a receiver Julia left abstract (`getfield`, a
@@ -90,7 +92,7 @@ A reachable construct outside the supported surface rejects loudly and located
   BLAS/LAPACK/SuiteSparse binaries, the filesystem, sockets, host entropy and time do not
   become browser-safe because their Julia call sites are visible. Each needs an explicit host
   import, a pure-Julia overlay, or a separately built linear-memory sidecar module
-  (its ownership protocol modeled in `dev/formal/Sidecar.tla`). Existing
+  (its ownership protocol modeled spec-first in `dev/formal/` before landing). Existing
   host JLL artifacts cannot be loaded by a browser.
 - **Evidence.** The differential corpus proves the signatures and compositions it tests, not
   all of Julia; package support is established by end-to-end differential cases through

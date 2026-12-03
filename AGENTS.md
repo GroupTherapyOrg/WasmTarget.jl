@@ -36,7 +36,6 @@ L206 generates this list from the ledger: every requirement an agent must honour
 - **D24** No transcript links, tool footers or agent-directed text in commits or PR bodies.
 - **D25** AGENTS.md is the only instructions file: timeless rules and pointers, no status.
 - **D26** Map the dart code and Julia's IR before writing; name the dart counterpart first.
-- **D27** Spend no effort on downstream packages until the rebuild merges.
 - **D29** Redraw the project map after every landing, audit and red closure matrix.
 - **D30** Work in the plan's order: one source of truth and strict by construction come first.
 - **D31** Run one Julia at a time; in the climb, a check with the climb's other Julia stopped.
@@ -46,8 +45,6 @@ L206 generates this list from the ledger: every requirement an agent must honour
 - **D40** The rebuild always has a lane porting compiler src; a status leads with src progress.
 - **D41** Port dart's tests, Julia's answer the expected value; every dart test file has one entry.
 - **D42** Without a dart port, port Julia's compiler and LLVM's (pinned); invent no algorithm.
-- **D43** 100% port, then Julia and JS fuzzing, then drift re-audits; nothing bespoke before them.
-- **D44** After the re-audits: assess Lean formalization; then bespoke work; then a fast WT package.
 - **D45** Build nothing bespoke: port a near 1:1 match (dart, LLVM, Julia's C), pinned and anchored.
 - **D46** A stub or rejection-only body is never complete; progress counts bodies only.
 - **D47** Climb the hill (dev/climb/HILL.md): one fresh agent, one move, a score the judge keeps.
@@ -60,6 +57,10 @@ L206 generates this list from the ledger: every requirement an agent must honour
 - **D54** Climb agents use a setup-token in a file only Dale reads; a diff holding it is refused.
 - **D55** After v6: councils to no blocker, a 12-hour burn-in of 8 landings, then the final verdict.
 - **D56** While the climb runs, macOS installs nothing itself; a login notifies Dale to launch.
+- **D57** Put ecosystem overlays in General-safe weakdeps/extensions via EXT_METHOD_TABLE.
+- **D58** Default trim_patches = true via layered TRIM_METHOD_TABLE, never mutating Base.
+- **D59** Port v0.8.0+ features from pinned precedents, formal-first, with zero Base mutation.
+- **D60** Ship full SciML and full Images.jl pure-WasmGC suites in v0.8.0 without C JLLs or JSPI.
 <!-- ledger:end -->
 
 ## How to work

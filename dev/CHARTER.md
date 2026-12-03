@@ -51,8 +51,10 @@ written and resolved when the package loads:
    has none: the stackifier, soft-promoted half precision, the atomics a single-threaded wasm
    target strips, the folds that delete a raise.
 4. **A named production precedent** in another ecosystem, for a construction none of the
-   above has: Rust, C#, GraalVM or another, each pinned before it is cited. A construction with no
-   precedent anywhere is an invention, and an invention waits for Dale.
+   above has: Rust, C#, GraalVM, `juliac --trim` (under the Julia pin), `JuliaWASM/WasmCodegen.jl`,
+   WASI Preview 1, Wasm SIMD128, or another, each pinned in `dev/PARITY_MASTER.md` and resolved by
+   `src/julia/parity.jl` before it is cited. A construction with no precedent anywhere is an
+   invention, and an invention waits for Dale.
 
 Two exact, reviewable lists hold the rest, and each only shrinks: `dev/quarantine_unpinned.txt`,
 definitions still owing their pin (`@quarantine unpinned`), and
@@ -129,8 +131,10 @@ with the per-clause status. A clause is never closed by argument.
   forward declaration of a cyclic owner, an abstract type standing for IR.Module, ModuleBuilder,
   InstructionsBuilder, Closures, Lambda or DispatchTable, has that one subtype and no other,
   checked at load over every loaded module).
-- **C6 · Correct or loud, and located.** WasmTarget compiles the strict subset Julia's own trim
-  verifier defines. Inside it, every program's answer is native Julia's; outside it, a rejection
+- **C6 · Correct or loud, and located.** WasmTarget compiles the trim-verified subset Julia's own
+  verifier defines (with optional layered `TRIM_METHOD_TABLE` overlays enabled by default in v0.8.0
+  and `EXT_METHOD_TABLE` package extensions, never mutating Base). Inside it, every program's
+  answer is native Julia's; outside it, a rejection
   located at its statement with the inline chain innermost-first. No silent value, default,
   substitution or fabricated result; a path the program cannot take at compile time ends at a
   located run-time fatal, never a plausible value.
