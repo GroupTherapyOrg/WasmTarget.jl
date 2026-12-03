@@ -40,7 +40,7 @@ end
     # juliac verifies after patching Base (depwarn a no-op); WT verifies Base as it is, so the call
     # juliac accepts is outside WT's subset, located
     local r = try
-        WasmTarget.check_subset(SubsetCases.dw, (Int,), "subset", Base.get_world_counter()); nothing
+        WasmTarget.check_subset(SubsetCases.dw, (Int,), "subset", Base.get_world_counter(); trim_patches = false); nothing
     catch e
         e isa WasmTarget.RejectionError ? e.rejection : rethrow()
     end
@@ -60,8 +60,8 @@ end
 
 @testset "check_subset: OutsideSubset keeps the verifier's records" begin
     local W = WasmTarget
-    local rejection(f, at) = try
-        W.check_subset(f, at, "subset", Base.get_world_counter()); nothing
+    local rejection(f, at; trim_patches::Bool = true) = try
+        W.check_subset(f, at, "subset", Base.get_world_counter(); trim_patches = trim_patches); nothing
     catch e
         e isa W.RejectionError ? e : rethrow()
     end
@@ -77,7 +77,7 @@ end
     # shown in Julia's own words, numbered as juliac numbers them
     @test occursin("Verifier error #1: unresolved call from statement", sprint(showerror, e))
     # an unimplemented builtin and an entry with no method each have their kind
-    @test only(rejection(SubsetCases.dw, (Int,)).rejection.errors).kind == W.unimplemented_invoke_in_world
+    @test only(rejection(SubsetCases.dw, (Int,); trim_patches = false).rejection.errors).kind == W.unimplemented_invoke_in_world
     local nm = only(rejection(SubsetCases.g, (String,)).rejection.errors)
     @test nm.kind == W.no_unique_method && nm.codeinst === nothing && isempty(nm.frames)
     # its text is Julia's `which` text alone, no verifier number

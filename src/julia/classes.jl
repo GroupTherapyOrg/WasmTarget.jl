@@ -1899,7 +1899,7 @@ by its own hash (cache_insert_type_set!); a table one insert cannot fit doubles 
         local all_in = true
         for val in a
             val === nothing && continue
-            if !cache_insert_type_set!(newa, val::DataType, UInt64(val.hash))
+            if !cache_insert_type_set!(newa, val::DataType, UInt64(val.hash % UInt32))
                 all_in = false
                 break
             end

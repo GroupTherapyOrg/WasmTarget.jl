@@ -750,8 +750,10 @@ end
         # a constant met again on the way down reaches itself through its fields: a cycle, which only
         # a mutable value makes and no constant expression builds (dart's constants are a DAG)
         if constant isa NirConst
-            any(v -> v.c.val === constant.c.val, self._visiting) &&
-                reject!(Unquarantined("src/constants.jl ensureConstant: the constant of $(typeof(constant.c.val)) reaches itself through its fields, a cycle no constant expression builds"), "dart2wasm/lib/constants.dart:793 ConstantCreator.ensureConstant")
+            if any(v -> v.c.val === constant.c.val, self._visiting)
+                local prov = constant_provenance(self._visiting, julia_text(typeof(constant.c.val)) * " (cycle)")
+                reject!(Unquarantined("src/constants.jl ensureConstant: the constant of $(typeof(constant.c.val)) reaches itself through its fields, a cycle no constant expression builds ($(prov))"), "dart2wasm/lib/constants.dart:793 ConstantCreator.ensureConstant")
+            end
             push!(self._visiting, constant)
         end
         info = if constant isa DummyValueConstant
@@ -1025,8 +1027,10 @@ A field Julia holds no value in (`#undef`) holds the null, its set flag false wh
             # a Ptr's bits are the compiling process's host address (visit_instance_constant's note): only C_NULL
             # and all ones are values a module can hold
             local raw = reinterpret(UInt64, v)
-            raw != 0 && raw != typemax(UInt64) &&
-                reject!(Unquarantined("src/constants.jl visitInstanceConstant: a $cls constant holding the host address 0x$(string(raw, base = 16)), which is wrong in any other process (julia/src/staticdata.c resets a mutable's Ptr fields and a memory's Ptr elements to C_NULL, what the program does not read in its own)"), at)
+            if raw != 0 && raw != typemax(UInt64)
+                local prov = constant_provenance(self._visiting, ".$(field.name)=0x$(string(raw, base = 16))")
+                reject!(Unquarantined("src/constants.jl visitInstanceConstant: a $cls constant holding the host address 0x$(string(raw, base = 16)), which is wrong in any other process (julia/src/staticdata.c resets a mutable's Ptr fields and a memory's Ptr elements to C_NULL, what the program does not read in its own) [$(prov)]"), at)
+            end
             field.name == "base" ? nothing : field.name == "offset" ? raw :
                 reject!(Internal("$at: the field $(field.name) of the pointer $cls, neither its base nor its offset"), at)
         elseif field.index == 0 && cls === Module

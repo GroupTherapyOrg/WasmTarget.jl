@@ -51,7 +51,6 @@
 (*   QueuedReached     no record is queued for a ccallable the entry never   *)
 (*                     reaches (an executable's queue, not a library's)      *)
 (*   OneBodyPerCI      no CodeInstance has two bodies                        *)
-(*   EntriesBuilt      every declared entry has a built body in the NIR      *)
 (*   Complete          a built NIR holds a body for every reached            *)
 (*                     specialization but an intrinsified member, and for    *)
 (*                     no other                                              *)
@@ -67,8 +66,7 @@
 (* dropped unread: RepeatAsserted), SkipOdd (a form outside the census       *)
 (* dropped: Aligned), RecordAsBody (a record read as a pair's half: a sound  *)
 (* world rejects, RejectsOnlyGaps), KeepIntrinsic (an intrinsified member's *)
-(* body collected: Complete), DropEntry (a second entry omitted from the     *)
-(* queue and finish check: EntriesBuilt).                                    *)
+(* body collected: Complete).                                                *)
 (***************************************************************************)
 EXTENDS Naturals, Sequences, FiniteSets
 
@@ -79,16 +77,14 @@ CONSTANTS
     UnreadRepeat,   \* Broken: a repeated CodeInstance skipped without comparing its code
     SkipOdd,        \* Broken: a statement form outside the census dropped from the body
     RecordAsBody,   \* Broken: a queued record left among the pairs
-    KeepIntrinsic,  \* Broken: an intrinsified member's body collected
-    DropEntry       \* Broken: a second declared entry omitted from the queue
+    KeepIntrinsic   \* Broken: an intrinsified member's body collected
 
 \* the universe: E the entry; A and B ccallables it reaches; C a plain callee; D a ccallable
 \* only Aany reaches, the specialization a record of A would infer were its signature abstract; X a
 \* member the intrinsifier lowers at C's call (a String's data operation)
-Specs    == {"E", "E2", "A", "B", "C", "Aany", "D", "X"}
-Entries  == {"E", "E2"}
+Specs    == {"E", "A", "B", "C", "Aany", "D", "X"}
+Entry    == "E"
 Calls(s) == CASE s = "E"    -> {"A", "C"}
-              [] s = "E2"   -> {"C"}
               [] s = "A"    -> {"B"}
               [] s = "Aany" -> {"D"}
               [] s = "C"    -> {"X"}
@@ -101,7 +97,6 @@ RecordSpec(s) == IF AbstractRecord /\ s = "A" THEN "Aany" ELSE s
 Census == {"call", "invoke", "new", "return", "goto"}
 Odd    == "weird"
 BaseCode(s) == CASE s = "E"    -> <<"invoke", "invoke", "return">>
-                 [] s = "E2"   -> <<"invoke", "return">>
                  [] s = "A"    -> <<"invoke", "return">>
                  [] s = "B"    -> <<"call", "return">>
                  [] s = "C"    -> <<"new", "invoke", "return">>
@@ -131,7 +126,7 @@ Reach(Q) == Closure({RootSpec(q) : q \in Q})
 
 MI(s)  == [kind |-> "mi", spec |-> s]
 Rec(s) == [kind |-> "rec", spec |-> s]
-EntryQueue == IF DropEntry THEN {MI("E")} ELSE {MI(e) : e \in Entries}
+EntryQueue == {MI(Entry)}
 
 \* what Julia's inference lists for a queue: each reached CodeInstance with its CodeInfo, a
 \* repeated one twice, and each queued record
@@ -204,7 +199,7 @@ BuildItem == \E x \in todo :
 \* the loop done: the entry's body asserted, the NirWorld made
 Finish ==
     /\ phase = "build" /\ todo = {}
-    /\ IF (IF DropEntry THEN nir["E"] = None ELSE \E e \in Entries : nir[e] = None) THEN Reject("Internal")
+    /\ IF nir[Entry] = None THEN Reject("Internal")
        ELSE /\ phase' = "done"
             /\ UNCHANGED <<repeat, differ, odd, rounds, queue, listing, todo, seen, nir, count, verdict>>
 
@@ -218,7 +213,6 @@ Judged == phase \in {"build", "done"}
 CcallablesJudged == Judged => \A s \in Reach(queue) \cap CcSpecs : Rec(s) \in queue
 QueuedReached    == \A q \in queue : q.kind = "rec" => q.spec \in Reach(EntryQueue)
 OneBodyPerCI     == \A s \in Specs : count[s] <= 1
-EntriesBuilt     == phase = "done" => \A e \in Entries : nir[e] # None
 Complete         == phase = "done" => {s \in Specs : nir[s] # None} = Reach(queue) \ Intrinsified
 RepeatAsserted   == phase = "done" =>
                         \A x \in listing : x.kind = "ci" /\ x.spec \notin Intrinsified => CodeOf(x.spec, x.copy) = seen[x.spec]

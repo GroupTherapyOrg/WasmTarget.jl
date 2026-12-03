@@ -255,3 +255,10 @@ end
     write(io, SubString(str, i))
     return io
 end
+
+@quarantine pin"julia/base/strings/cstring.jl:80 containsnul" "Base.containsnul(::String) calls C memchr through unsafe_convert(Ptr{Cchar}, s); WasmGC scans codeunits for 0x00 directly" Base.containsnul @consistent_overlay METHOD_TABLE function Base.containsnul(s::String)::Bool
+    for i in 1:ncodeunits(s)
+        @inbounds codeunit(s, i) == 0x00 && return true
+    end
+    return false
+end

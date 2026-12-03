@@ -183,3 +183,83 @@ end
 # nothing: the function is the address the finalizer list holds, which no finalizer of a module runs (src/julia/runtime/
 # rtutils.jl ptls_finalizers)
 @quarantine pin"julia/src/gc-stock.c:3793 jl_gc_counted_free_with_size" "GMP's mpz_clear (mpz/clear.c) frees an mpz_t's limbs by the free function Julia sets (julia/base/gmp.jl:117), jl_gc_counted_free_with_size; a wasm module's limbs are a Memory{Limb} its collector frees, so the port frees nothing" Core.Nothing @noinline __gmpz_clear(x::Ptr{BigInt})::Nothing = nothing
+
+# mpz/set_str.c mpz_set_str: parse a NUL-terminated ASCII integer string in base 0 or 2..62 into an mpz_t
+@quarantine pin"julia/base/gmp.jl:253 set_str!" "Base.GMP.MPZ.set_str! calls libgmp __gmpz_set_str (GMP 6.3.0 mpz/set_str.c); a wasm module has no libgmp, so its body is ported" Base.unsafe_load @noinline function __gmpz_set_str(x::Ptr{BigInt}, str::Ptr{UInt8}, base::Cint)::Cint
+    local i = 0
+    local c = unsafe_load(str, 1)
+    while c == 0x20 || (c >= 0x09 && c <= 0x0d)
+        i += 1
+        c = unsafe_load(str, i + 1)
+    end
+    local neg = false
+    if c == 0x2d # minus
+        neg = true
+        i += 1
+        c = unsafe_load(str, i + 1)
+    end
+    local b = Int(base)
+    if b == 0
+        if c == 0x30
+            local c2 = unsafe_load(str, i + 2)
+            if c2 == 0x78 || c2 == 0x58
+                b = 16
+                i += 2
+                c = unsafe_load(str, i + 1)
+            elseif c2 == 0x62 || c2 == 0x42
+                b = 2
+                i += 2
+                c = unsafe_load(str, i + 1)
+            else
+                b = 8
+            end
+        else
+            b = 10
+        end
+    end
+    (b < 2 || b > 62) && return Cint(-1)
+    local sz = 0
+    local alloc = Int(gmp_alloc(x))
+    local mp = alloc == 0 ? gmp_mpz_realloc(x, 1) : gmp_ptr(x)
+    alloc = Int(gmp_alloc(x))
+    local saw_digit = false
+    while c != 0x00
+        if c == 0x20 || (c >= 0x09 && c <= 0x0d)
+            i += 1
+            c = unsafe_load(str, i + 1)
+            continue
+        end
+        local d::Int = if c >= 0x30 && c <= 0x39
+            Int(c - 0x30)
+        elseif c >= 0x41 && c <= 0x5a
+            Int(c - 0x41) + 10
+        elseif c >= 0x61 && c <= 0x7a
+            b <= 36 ? Int(c - 0x61) + 10 : Int(c - 0x61) + 36
+        else
+            return Cint(-1)
+        end
+        d >= b && return Cint(-1)
+        saw_digit = true
+        local carry = UInt128(d)
+        local ub = UInt128(b)
+        for k in 1:sz
+            local limb = UInt128(unsafe_load(mp, k))
+            local prod = limb * ub + carry
+            unsafe_store!(mp, Base.GMP.Limb(prod & UInt128(typemax(UInt64))), k)
+            carry = prod >> 64
+        end
+        if carry != UInt128(0)
+            if sz >= alloc
+                mp = gmp_mpz_realloc(x, max(alloc * 2, sz + 1))
+                alloc = Int(gmp_alloc(x))
+            end
+            sz += 1
+            unsafe_store!(mp, Base.GMP.Limb(carry), sz)
+        end
+        i += 1
+        c = unsafe_load(str, i + 1)
+    end
+    saw_digit || return Cint(-1)
+    gmp_set_siz!(x, neg ? Cint(-sz) : Cint(sz))
+    return Cint(0)
+end

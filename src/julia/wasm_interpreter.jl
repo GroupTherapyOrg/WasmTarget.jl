@@ -27,57 +27,92 @@ compiling, where Julia keeps the overlay in a table of its own, which only an in
 for it consults.
 """
 @quarantine pin"julia/src/datatype.c:54 jl_new_method_table" "Julia replaces a Base method for one compiler by an overlay method table, its own @MethodTable" Base.Experimental.var"@MethodTable" Base.Experimental.@MethodTable METHOD_TABLE
+@quarantine pin"julia/src/datatype.c:54 jl_new_method_table" "layered trim overlay method table (src/julia/trim/), active when Config.trim_patches == true so zero Base methods are mutated (D58)" Base.Experimental.var"@MethodTable" Base.Experimental.@MethodTable TRIM_METHOD_TABLE
+@quarantine pin"julia/src/datatype.c:54 jl_new_method_table" "layered extension and user @wasm_overlay method table (ext/ and user packages), keeping METHOD_TABLE strictly src/patch/ (D57)" Base.Experimental.var"@MethodTable" Base.Experimental.@MethodTable EXT_METHOD_TABLE
 
 """
-    WasmCacheOwner
+    WasmCacheOwner(trim::Bool = true)
 
-The owner of every `CodeInstance` WasmTarget's inference makes: Julia's integrated cache keeps the
-code inferred over `METHOD_TABLE` apart from the native code inferred over Base's alone (owner
-`nothing`), so neither is ever taken for the other.
+The cache owner `WasmInterpreter` caches its inferred `CodeInstance`s under: parameterized by `trim`
+so compiles with `trim_patches = true` and `trim_patches = false` never collide in Julia's integrated
+code cache, and neither ever collides with the native cache (owner `nothing`).
 
 precedent(julia: GPUCompiler.jl's GPUCompilerCacheToken, the cache_owner of its interpreter).
 """
-@quarantine pin"julia/Compiler/src/types.jl:380 NativeInterpreter" "Julia's integrated code cache is partitioned by an interpreter's cache owner (NativeInterpreter uses owner nothing; WasmInterpreter uses WasmCacheOwner)" Core.DataType struct WasmCacheOwner end
-
-"""
-    WasmMethodTable(world)
-
-The method table inference reads: `METHOD_TABLE` overlaid on Base's at `world`, Julia's
-`OverlayMethodTable`, each query answered by it. It answers `isoverlayed` false, which Julia's
-interface asks of a view so that it may evaluate a call natively at compile time (concrete and
-semi-concrete evaluation run the native method): every overlay is a consistent one, its answers and
-its errors the native method's (`Base.Experimental.@consistent_overlay`, each checked against native
-Julia), so a call evaluated natively folds to the value the overlay computes, and the closed world of
-a program no overlay reaches is the native one.
-
-precedent(julia: Core.Compiler's MethodTableView interface, its `isoverlayed`, and
-`:consistent_overlay`, under which Julia folds an overlaid call by the native method). Julia's
-differs: it reads the consistency of one overlay where the call resolves to it, and treats a call it
-cannot resolve as possibly reaching an overlay that is not consistent, so an OverlayMethodTable folds
-less than the native table even when empty; here every overlay is consistent by construction.
-"""
-@quarantine pin"julia/Compiler/src/methodtable.jl:37 OverlayMethodTable" "Julia folds a call natively only through a method table view that answers isoverlayed false" Core.Compiler.MethodTableView struct WasmMethodTable <: Core.Compiler.MethodTableView
-    overlay::Core.Compiler.OverlayMethodTable
-    WasmMethodTable(world::UInt) = new(Core.Compiler.OverlayMethodTable(world, METHOD_TABLE))
+@quarantine pin"julia/Compiler/src/types.jl:380 NativeInterpreter" "Julia's integrated code cache is partitioned by an interpreter's cache owner (NativeInterpreter uses owner nothing; WasmInterpreter uses WasmCacheOwner(trim) to keep trim_patches=true and trim_patches=false caches strictly isolated)" Core.DataType struct WasmCacheOwner
+    trim::Bool
+    WasmCacheOwner(trim::Bool = true) = new(trim)
 end
 
-@quarantine pin"julia/Compiler/src/methodtable.jl:73 findall" "a method table view answers its matches, here the overlay's" Core.Compiler.findall Core.Compiler.findall(@nospecialize(sig::Type), table::WasmMethodTable; limit::Int = -1)::Union{Nothing,Core.Compiler.MethodLookupResult} = Core.Compiler.findall(sig, table.overlay; limit)
+"""
+    WasmMethodTable(world, trim_patches = true)
 
-@quarantine pin"julia/Compiler/src/methodtable.jl:144 findsup" "a method table view answers its unique match, here the overlay's" Core.Compiler.findsup Core.Compiler.findsup(@nospecialize(sig::Type), table::WasmMethodTable)::Tuple{Union{Nothing,Core.MethodMatch},Core.Compiler.WorldRange} = Core.Compiler.findsup(sig, table.overlay)
+The layered method table inference reads at `world`:
+`EXT_METHOD_TABLE` -> (`TRIM_METHOD_TABLE` when `trim_patches`) -> `METHOD_TABLE` -> Base's internal
+method table, wrapped so `Core.Compiler.isoverlayed` answers `false` for concrete evaluation of
+non-overlaid Base calls (PR #125).
+
+precedent(julia: Core.Compiler's MethodTableView interface, Compiler/src/methodtable.jl:37 OverlayMethodTable).
+"""
+@quarantine pin"julia/Compiler/src/methodtable.jl:37 OverlayMethodTable" "Julia folds a call natively only through a method table view that answers isoverlayed false; WasmMethodTable layers EXT_METHOD_TABLE, optional TRIM_METHOD_TABLE, and METHOD_TABLE over Base's internal table" Core.Compiler.MethodTableView struct WasmMethodTable <: Core.Compiler.MethodTableView
+    world::UInt
+    trim_patches::Bool
+    WasmMethodTable(world::UInt, trim_patches::Bool = true) = new(world, trim_patches)
+end
+
+@quarantine pin"julia/Compiler/src/methodtable.jl:73 findall" "a method table view answers its matches across layered overlay tables (EXT_METHOD_TABLE -> optional TRIM_METHOD_TABLE -> METHOD_TABLE -> Base) with domination filtering" Core.Compiler.findall function Core.Compiler.findall(@nospecialize(sig::Type), table::WasmMethodTable; limit::Int = -1)::Union{Nothing,Core.Compiler.MethodLookupResult}
+    local mts = table.trim_patches ? (EXT_METHOD_TABLE, TRIM_METHOD_TABLE, METHOD_TABLE, nothing) : (EXT_METHOD_TABLE, METHOD_TABLE, nothing)
+    local acc = Any[]
+    local min_w = typemin(UInt)
+    local max_w = typemax(UInt)
+    local ambig = false
+    for mt in mts
+        local res = Core.Compiler._findall(sig, mt, table.world, limit)
+        res === nothing && return nothing
+        min_w = max(min_w, res.valid_worlds.min_world)
+        max_w = min(max_w, res.valid_worlds.max_world)
+        ambig |= res.ambig
+        if isempty(acc)
+            append!(acc, res.matches)
+        else
+            for bm in res.matches
+                local base_match = bm::Core.MethodMatch
+                local dominated = any(acc) do om
+                    return base_match.method.sig <: (om::Core.MethodMatch).method.sig
+                end
+                dominated || push!(acc, base_match)
+            end
+        end
+        local nr = length(res)
+        if nr >= 1 && res[nr].fully_covers
+            break
+        end
+    end
+    return Core.Compiler.MethodLookupResult(acc, Core.Compiler.WorldRange(min_w, max_w), ambig)
+end
+
+@quarantine pin"julia/Compiler/src/methodtable.jl:144 findsup" "a method table view answers its unique match across layered overlay tables (EXT_METHOD_TABLE -> optional TRIM_METHOD_TABLE -> METHOD_TABLE -> Base) with world-range intersection" Core.Compiler.findsup function Core.Compiler.findsup(@nospecialize(sig::Type), table::WasmMethodTable)::Tuple{Union{Nothing,Core.MethodMatch},Core.Compiler.WorldRange}
+    local mts = table.trim_patches ? (EXT_METHOD_TABLE, TRIM_METHOD_TABLE, METHOD_TABLE, nothing) : (EXT_METHOD_TABLE, METHOD_TABLE, nothing)
+    local min_w = typemin(UInt)
+    local max_w = typemax(UInt)
+    for mt in mts
+        local m, wr = Core.Compiler._findsup(sig, mt, table.world)
+        min_w = max(min_w, wr.min_world)
+        max_w = min(max_w, wr.max_world)
+        m !== nothing && return (m, Core.Compiler.WorldRange(min_w, max_w))
+    end
+    return (nothing, Core.Compiler.WorldRange(min_w, max_w))
+end
 
 @quarantine pin"julia/Compiler/src/inferencestate.jl:432 isoverlayed" "a method table view answers whether Julia may fold its calls natively; every overlay is consistent" Core.Compiler.isoverlayed Core.Compiler.isoverlayed(::WasmMethodTable)::Bool = false
 
 """
-    WasmInterpreter(world; inf_params, leaves)
+    WasmInterpreter(world; inf_params, leaves, trim_patches = true)
 
 Julia's `NativeInterpreter` with GPUCompiler's `GPUInterpreter`'s two changes: its method table is
-`METHOD_TABLE` overlaid on Base's at `world` (`WasmMethodTable`, cached as the native one's is),
-and its cache owner is `WasmCacheOwner()`; and one of its own: `leaves`, the methods WasmTarget's
-code generator lowers at their call (WasmTarget's table of them, src/julia/lowered.jl), each a leaf
-of the closed world, whose body this interpreter never infers (the leaf hooks below). Every other
-answer, its parameters, its inference cache, its codegen cache of inferred sources
-(`Compiler.compile!` reads the field `codegen`) and its compilation signatures, is the native
-interpreter's.
+the layered `WasmMethodTable(world, trim_patches)` (cached as the native one's is), and its cache
+owner is `WasmCacheOwner(trim_patches)`; plus `leaves`, the methods WasmTarget's code generator
+lowers at their call (src/julia/lowered.jl).
 
 precedent(julia: GPUCompiler.jl's GPUInterpreter, Core.Compiler.NativeInterpreter).
 """
@@ -89,10 +124,11 @@ precedent(julia: GPUCompiler.jl's GPUInterpreter, Core.Compiler.NativeInterprete
     inf_params::Core.Compiler.InferenceParams
     opt_params::Core.Compiler.OptimizationParams
     leaves::Vector{Method}
-    WasmInterpreter(world::UInt; inf_params::Core.Compiler.InferenceParams, leaves::Vector{Method} = Method[]) =
-        new(world, Core.Compiler.CachedMethodTable(WasmMethodTable(world)),
+    trim_patches::Bool
+    WasmInterpreter(world::UInt; inf_params::Core.Compiler.InferenceParams, leaves::Vector{Method} = Method[], trim_patches::Bool = true) =
+        new(world, Core.Compiler.CachedMethodTable(WasmMethodTable(world, trim_patches)),
             Core.Compiler.InferenceResult[], IdDict{Core.CodeInstance,Core.CodeInfo}(), inf_params,
-            Core.Compiler.OptimizationParams(), leaves)
+            Core.Compiler.OptimizationParams(), leaves, trim_patches)
 end
 
 # the AbstractInterpreter interface, each answer NativeInterpreter's but the method table and the owner
@@ -102,7 +138,7 @@ end
 @quarantine pin"julia/Compiler/src/types.jl:418 get_inference_cache" "an AbstractInterpreter keeps its local inference cache" Core.Compiler.get_inference_cache Core.Compiler.get_inference_cache(interp::WasmInterpreter)::Vector{Core.Compiler.InferenceResult} = interp.inf_cache
 @quarantine pin"julia/Compiler/src/types.jl:464 codegen_cache" "an AbstractInterpreter keeps the sources it infers for codegen; Compiler.compile! reads them" Core.Compiler.codegen_cache Core.Compiler.codegen_cache(interp::WasmInterpreter)::IdDict{Core.CodeInstance,Core.CodeInfo} = interp.codegen
 @quarantine pin"julia/Compiler/src/types.jl:451 method_table" "the overlay is applied by the interpreter's method table, GPUInterpreter's method_table" Core.Compiler.method_table Core.Compiler.method_table(interp::WasmInterpreter)::Core.Compiler.CachedMethodTable{WasmMethodTable} = interp.method_table
-@quarantine pin"julia/Compiler/src/types.jl:419 cache_owner" "the overlaid code is cached under its own owner, GPUInterpreter's cache_owner" Core.Compiler.cache_owner Core.Compiler.cache_owner(::WasmInterpreter)::WasmCacheOwner = WasmCacheOwner()
+@quarantine pin"julia/Compiler/src/types.jl:419 cache_owner" "the overlaid code is cached under its own owner, GPUInterpreter's cache_owner, isolated by trim_patches" Core.Compiler.cache_owner Core.Compiler.cache_owner(interp::WasmInterpreter)::WasmCacheOwner = WasmCacheOwner(interp.trim_patches)
 @quarantine pin"julia/Compiler/src/types.jl:489 infer_compilation_signature" "NativeInterpreter infers each call's compilation signature too, as the closed world needs" Core.Compiler.infer_compilation_signature Core.Compiler.infer_compilation_signature(::WasmInterpreter)::Bool = true
 
 # Julia 1.13 keeps a NativeInterpreter's trees when the runtime asks it to (its flag); 1.12 discards them
@@ -175,10 +211,10 @@ end
 # already compiled into a package image (WasmTarget compiles every body to wasm). A call the optimizer
 # left to a bare MethodInstance (`_resolve_invokes!`) is inferred and walked too, until none is left;
 # a call of a leaf (`leaves`, WasmInterpreter's) is resolved and never walked.
-@quarantine pin"julia/Compiler/src/typeinfer.jl:1534 typeinf_ext_toplevel" "the closed world is inferred by Julia's trim entry over WasmTarget's interpreter; the entry builds a NativeInterpreter" Core.Compiler.compile! function infer_closed_world(queue::Vector{Any}, world::UInt; leaves::Vector{Method} = Method[])::Vector{Any}
+@quarantine pin"julia/Compiler/src/typeinfer.jl:1534 typeinf_ext_toplevel" "the closed world is inferred by Julia's trim entry over WasmTarget's interpreter; the entry builds a NativeInterpreter" Core.Compiler.compile! function infer_closed_world(queue::Vector{Any}, world::UInt; leaves::Vector{Method} = Method[], trim_patches::Bool = true)::Vector{Any}
     local inf_params = Core.Compiler.InferenceParams(; force_enable_inference = true)
-    local invokelatest_queue = Core.Compiler.CompilationQueue(; interp = WasmInterpreter(Base.get_world_counter(); inf_params, leaves))
-    local workqueue = Core.Compiler.CompilationQueue(; interp = WasmInterpreter(world; inf_params, leaves))
+    local invokelatest_queue = Core.Compiler.CompilationQueue(; interp = WasmInterpreter(Base.get_world_counter(); inf_params, leaves, trim_patches))
+    local workqueue = Core.Compiler.CompilationQueue(; interp = WasmInterpreter(world; inf_params, leaves, trim_patches))
     local codeinfos = Any[]
     foreach(item -> push!(workqueue, item), queue)
     local walked = 0

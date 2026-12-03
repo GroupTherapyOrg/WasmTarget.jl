@@ -88,3 +88,84 @@ end
         return val::V
     end
 end
+
+# IdSet overlays: Base.IdSet calls jl_idset_peek_bp / jl_idset_put_key / jl_idset_put_idx / jl_idset_pop
+# and _zero! (memset via unsafe_convert) in C; replace with pure-Julia operations over s.list so both
+# runtime-created and compile-time-serialized IdSets work identically without host ccalls.
+@quarantine pin"julia/base/idset.jl:44 haskey" "Base.haskey on IdSet calls jl_idset_peek_bp through a ccall; WasmGC scans s.list[1:s.max] using ===" Base.haskey @consistent_overlay METHOD_TABLE function Base.haskey(s::Base.IdSet, @nospecialize(key))::Bool
+    list = s.list
+    n = s.max
+    for i in 1:n
+        if isassigned(list, i) && list[i] === key
+            return true
+        end
+    end
+    return false
+end
+
+@quarantine pin"julia/base/idset.jl:48 push!" "Base.push! on IdSet calls jl_idset_peek_bp/put_key/put_idx through ccalls; WasmGC inserts into s.list directly" Base.push! @consistent_overlay METHOD_TABLE function Base.push!(s::Base.IdSet{K}, @nospecialize(x))::Base.IdSet{K} where {K}
+    list = s.list
+    n = s.max
+    free_slot = 0
+    for i in 1:n
+        if isassigned(list, i)
+            if list[i] === x
+                list[i] = x
+                return s
+            end
+        elseif free_slot == 0
+            free_slot = i
+        end
+    end
+    if free_slot != 0
+        list[free_slot] = x
+        s.count += 1
+        return s
+    end
+    if n < length(list)
+        list[n + 1] = x
+        s.max = n + 1
+        s.count += 1
+        return s
+    end
+    newlen = length(list) == 0 ? 8 : length(list) * 2
+    newlist = Memory{Any}(undef, newlen)
+    for i in 1:n
+        if isassigned(list, i)
+            newlist[i] = list[i]
+        end
+    end
+    newlist[n + 1] = x
+    s.list = newlist
+    s.max = n + 1
+    s.count += 1
+    return s
+end
+
+@quarantine pin"julia/base/idset.jl:70 _pop!" "Base._pop! on IdSet calls jl_idset_pop through a ccall; WasmGC unsets the matching slot in s.list" Base._pop! @consistent_overlay METHOD_TABLE function Base._pop!(s::Base.IdSet, @nospecialize(x))::Int
+    list = s.list
+    n = s.max
+    for i in 1:n
+        if isassigned(list, i) && list[i] === x
+            Base._unsetindex!(list, i)
+            s.count -= 1
+            m = n
+            while m > 0 && !isassigned(list, m)
+                m -= 1
+            end
+            s.max = m
+            return i - 1
+        end
+    end
+    return -1
+end
+
+@quarantine pin"julia/base/idset.jl:107 empty!" "Base.empty! on IdSet calls _zero!(s.idxs) via memset/unsafe_convert; WasmGC unsets s.list[1:s.max] directly" Base.empty! @consistent_overlay METHOD_TABLE function Base.empty!(s::Base.IdSet{K})::Base.IdSet{K} where {K}
+    list = s.list
+    for i in 1:s.max
+        Base._unsetindex!(list, i)
+    end
+    s.count = 0
+    s.max = 0
+    return s
+end

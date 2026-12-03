@@ -22,7 +22,7 @@ f_sum(n::Int64) = (s = 0; for i in 1:n; s += i * i; end; s)
     @test !isempty(cis) && all(ci -> ci.owner === WI.WasmCacheOwner(), cis)
     # the package holds the interpreter, its method table and the walk, and nothing else
     @test sort!(filter(n -> !startswith(string(n), '#'), names(WI; all = true))) ==
-          sort!([:WasmInterpreter, :METHOD_TABLE, :WasmCacheOwner, :WasmMethodTable, :infer_closed_world, :_resolve_invokes!, :eval, :include])
+          sort!([:WasmInterpreter, :METHOD_TABLE, :TRIM_METHOD_TABLE, :EXT_METHOD_TABLE, :WasmCacheOwner, :WasmMethodTable, :infer_closed_world, :_resolve_invokes!, :eval, :include])
 end
 
 # PR #125 regression: WasmInterpreter preserves concrete types through Base.typeintersect,

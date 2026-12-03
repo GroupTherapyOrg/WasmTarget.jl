@@ -581,8 +581,10 @@ under src/ rebuilds the image and meets the check, rather than loading the image
     end
     return check_include_dart(SRC, INCLUDED) + check_include_patch(SRC, PATCHED) +
            check_patch(METHOD_TABLE, joinpath(SRC, "patch")) +
+           check_patch(TRIM_METHOD_TABLE, joinpath(SRC, "julia", "trim")) +
            check_overlays_agree(WasmInterpreter(Base.get_world_counter(); inf_params = Core.Compiler.InferenceParams(),
-                                                leaves = Core.Method[p.method for p in LOWERED_PRIMITIVES]),
+                                                leaves = Core.Method[p.method for p in LOWERED_PRIMITIVES],
+                                                trim_patches = false),
                                 METHOD_TABLE, _methods_of_file(joinpath(SRC, "julia", "wasm_array.jl")))
 end
 

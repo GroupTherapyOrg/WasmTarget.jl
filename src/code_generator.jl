@@ -1044,10 +1044,30 @@ end
         if node isa NirInvoke && result_type isa WasmBuilder.IR.NumType && !nir_intrinsified(nir_invoke_target(node))
             local callee_returns = type_of_return_value(self.translator, nir_invoke_target(node))
             callee_returns isa DataType && isconcretetype(callee_returns) && (value_type = callee_returns)
+        elseif node isa NirCall && result_type isa WasmBuilder.IR.NumType && !(value_type isa DataType && isconcretetype(value_type)) &&
+               nir_callee(node) === Core.getfield && length(node.args) >= 3 && node.args[3] isa NirConst
+            # A const-folded getfield on a concrete Tuple/NamedTuple/struct emits the slot's exact primitive NumType even
+            # when Julia's earlier inference typed the statement as a wider Union (e.g. Printf.format's getindex on a
+            # heterogeneous Tuple{Float64,Int64} after const-prop); use the exact slot type so convertType boxes it cleanly.
+            local recv_t = dart_type_of(self, node.args[2])
+            if recv_t isa DataType && isconcretetype(recv_t)
+                local key = node.args[3].c.val
+                local idx = key isa Int ? key : (key isa Symbol ? Base.fieldindex(recv_t, key, false) : 0)
+                if 1 <= idx <= fieldcount(recv_t)
+                    local ft = class_field_type(recv_t, idx)
+                    ft isa DataType && isconcretetype(ft) && (value_type = ft)
+                end
+            end
         end
         convert_type(self.translator, self.b[], result_type, expected_type; boxed_class = value_type isa DataType ? value_type : nothing)
         return expected_type
-    catch
+    catch e
+        if e isa RejectionError && !self.exception_location_printed
+            _print_location(self, node)
+            local stmt_idx = statement !== nothing ? statement : (self._source_map_file_offset > 0 ? self._source_map_file_offset : 0)
+            local loc = locate_rejection(self.enclosing_member, self isa SynchronousProcedureCodeGenerator ? self.body : nothing, stmt_idx, node, value_type)
+            throw(RejectionError(e.rejection, "$(e.at) [$(loc)]"))
+        end
         _print_location(self, node)
         rethrow()
     end
@@ -1057,7 +1077,12 @@ end
 @parity "dart2wasm/lib/code_generator.dart:690 AstCodeGenerator.translateVariableDeclaration" function translate_variable_declaration(self::AstCodeGenerator, node::NirSSA)::Nothing
     try
         visit_variable(self, node)
-    catch
+    catch e
+        if e isa RejectionError && !self.exception_location_printed
+            _print_location(self, self.body.stmts[node.id])
+            local loc = locate_rejection(self.enclosing_member, self isa SynchronousProcedureCodeGenerator ? self.body : nothing, node.id, self.body.stmts[node.id], self.body.types[node.id])
+            throw(RejectionError(e.rejection, "$(e.at) [$(loc)]"))
+        end
         _print_location(self, self.body.stmts[node.id])
         rethrow()
     end
@@ -1070,7 +1095,12 @@ end
     node isa NirSSA || reject!(Internal("dart2wasm/lib/code_generator.dart:702 AstCodeGenerator.translateVariable: $node is a parameter, whose local _setupLocalParameters sets up"), "$(julia_text(self.enclosing_member))")
     try
         visit_variable(self, node)
-    catch
+    catch e
+        if e isa RejectionError && !self.exception_location_printed
+            _print_location(self, self.body.stmts[node.id])
+            local loc = locate_rejection(self.enclosing_member, self isa SynchronousProcedureCodeGenerator ? self.body : nothing, node.id, self.body.stmts[node.id], self.body.types[node.id])
+            throw(RejectionError(e.rejection, "$(e.at) [$(loc)]"))
+        end
         _print_location(self, self.body.stmts[node.id])
         rethrow()
     end

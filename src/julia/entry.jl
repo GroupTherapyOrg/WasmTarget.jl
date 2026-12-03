@@ -18,15 +18,16 @@ Typed compile configuration for `compile(entries; config)`:
     opt_level::Symbol
     host_modules::Vector{String}
     world::UInt
-    function Config(host::Symbol, optimize::Bool, opt_level::Symbol, host_modules::Vector{String}, world::UInt)
+    trim_patches::Bool
+    function Config(host::Symbol, optimize::Bool, opt_level::Symbol, host_modules::Vector{String}, world::UInt, trim_patches::Bool)
         (host === :standalone || host === :js) ||
             reject!(ProgramError("Config.host must be :standalone or :js, got :$host"), "Config")
         wasm_opt_level_flag(opt_level)
-        return new(host, optimize, opt_level, host_modules, world)
+        return new(host, optimize, opt_level, host_modules, world, trim_patches)
     end
 end
-@quarantine pin"dart2wasm/lib/compiler_options.dart:70 WasmCompilerOptions.defaultOptions" "keyword constructor for Config with live v0.8.0 defaults, as dart provides WasmCompilerOptions.defaultOptions (dart2wasm/lib/compiler_options.dart:70 WasmCompilerOptions.defaultOptions)" WasmTarget.Config function Config(; host::Symbol = :standalone, optimize::Bool = true, opt_level::Symbol = :Os, host_modules::AbstractVector{<:AbstractString} = String[], world::UInt = Base.get_world_counter())::Config
-    return Config(host, optimize, opt_level, String[String(m) for m in host_modules], world)
+@quarantine pin"dart2wasm/lib/compiler_options.dart:70 WasmCompilerOptions.defaultOptions" "keyword constructor for Config with live v0.8.0 defaults, as dart provides WasmCompilerOptions.defaultOptions (dart2wasm/lib/compiler_options.dart:70 WasmCompilerOptions.defaultOptions)" WasmTarget.Config function Config(; host::Symbol = :standalone, optimize::Bool = true, opt_level::Symbol = :Os, host_modules::AbstractVector{<:AbstractString} = String[], world::UInt = Base.get_world_counter(), trim_patches::Bool = true)::Config
+    return Config(host, optimize, opt_level, String[String(m) for m in host_modules], world, trim_patches)
 end
 
 """
@@ -42,14 +43,14 @@ be built as written (two exports of one name) rejects with `ProgramError`, the u
 @quarantine pin"precedent(dart: pkg/dart2wasm/lib/compile.dart:216 compile)" "a multi-entry Julia program is a vector of Entry descriptors and a typed Config, inferred in one ClosedWorld and compiled to one wasm module" WasmTarget.Entry function compile(entries::AbstractVector{Entry}; config::Config = Config())::Vector{UInt8}
     local at = isempty(entries) ? "compile(Entry[])" : join([e.label for e in entries], ", ")
     local standalone = config.host === :standalone
-    return compile_world(check_subset(entries, at, config.world; standalone = standalone, host_modules = config.host_modules), at;
+    return compile_world(check_subset(entries, at, config.world; standalone = standalone, host_modules = config.host_modules, trim_patches = config.trim_patches), at;
                          optimize = config.optimize, opt_level = config.opt_level)
 end
 @quarantine pin"precedent(dart: pkg/dart2wasm/lib/compile.dart:216 compile)" "single-Entry shorthand delegating to compile(::AbstractVector{Entry}; config)" WasmTarget.Entry function compile(entry::Entry; config::Config = Config())::Vector{UInt8}
     return compile(Entry[entry]; config = config)
 end
-@quarantine pin"precedent(dart: pkg/dart2wasm/lib/compile.dart:216 compile)" "a Julia program is a callable, its argument types and the world its methods are read in, where dart's is a Kernel component" Core.Tuple function compile(@nospecialize(f), argtypes::Tuple; optimize::Bool = true, opt_level::Symbol = :Os, world::UInt = Base.get_world_counter(), host_modules::AbstractVector{<:AbstractString} = String[])::Vector{UInt8}
-    local cfg = Config(; host = :standalone, optimize = optimize, opt_level = opt_level, host_modules = host_modules, world = world)
+@quarantine pin"precedent(dart: pkg/dart2wasm/lib/compile.dart:216 compile)" "a Julia program is a callable, its argument types and the world its methods are read in, where dart's is a Kernel component" Core.Tuple function compile(@nospecialize(f), argtypes::Tuple; optimize::Bool = true, opt_level::Symbol = :Os, world::UInt = Base.get_world_counter(), host_modules::AbstractVector{<:AbstractString} = String[], trim_patches::Bool = true)::Vector{UInt8}
+    local cfg = Config(; host = :standalone, optimize = optimize, opt_level = opt_level, host_modules = host_modules, world = world, trim_patches = trim_patches)
     return compile(Entry[Entry(f, argtypes)]; config = cfg)
 end
 
@@ -76,10 +77,10 @@ end
 """
     @wasm_overlay def
 
-Define a Wasm-only method overlay in `WasmTarget.METHOD_TABLE`, leaving the native CPU method
-untouched. Wraps `Base.Experimental.@overlay WasmTarget.METHOD_TABLE def`.
+Define a Wasm-only method overlay in `WasmTarget.EXT_METHOD_TABLE`, leaving the native CPU method
+untouched. Wraps `Base.Experimental.@overlay WasmTarget.EXT_METHOD_TABLE def`.
 """
-@quarantine pin"julia/base/experimental.jl:363 overlay" "a public macro wrapping Base.Experimental.@overlay over WasmTarget.METHOD_TABLE so user packages can register Wasm-only method overlays while keeping native CPU methods untouched" Base.Experimental.var"@overlay" macro wasm_overlay(def)
-    return Base.Experimental.var"@overlay"(__source__, __module__, GlobalRef(@__MODULE__, :METHOD_TABLE), def)
+@quarantine pin"julia/base/experimental.jl:363 overlay" "a public macro wrapping Base.Experimental.@overlay over WasmTarget.EXT_METHOD_TABLE so user packages and extensions can register Wasm-only method overlays while keeping native CPU methods and core METHOD_TABLE untouched (D57)" Base.Experimental.var"@overlay" macro wasm_overlay(def)
+    return Base.Experimental.var"@overlay"(__source__, __module__, GlobalRef(@__MODULE__, :EXT_METHOD_TABLE), def)
 end
 export Entry, Config, @wasm_overlay

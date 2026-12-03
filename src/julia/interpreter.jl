@@ -7,6 +7,10 @@
 
 @quarantine pin"julia/src/datatype.c:54 jl_new_method_table" "the overlay method table, a method table of its own that Base.Experimental.@MethodTable makes, as Julia's runtime makes one; Julia differs: WasmTarget's overlays (src/patch) are written into it with @consistent_overlay, and the table lives in the WasmInterpreter package so it is the one table every overlay names" WasmInterpreterPackage.METHOD_TABLE const METHOD_TABLE = WasmInterpreterPackage.METHOD_TABLE
 
+@quarantine pin"julia/src/datatype.c:54 jl_new_method_table" "the layered trim overlay method table (src/julia/trim/), active when Config.trim_patches == true so zero Base methods are mutated (D58)" WasmInterpreterPackage.TRIM_METHOD_TABLE const TRIM_METHOD_TABLE = WasmInterpreterPackage.TRIM_METHOD_TABLE
+
+@quarantine pin"julia/src/datatype.c:54 jl_new_method_table" "the layered extension and user @wasm_overlay method table (ext/ and user packages), keeping METHOD_TABLE strictly src/patch/ (D57)" WasmInterpreterPackage.EXT_METHOD_TABLE const EXT_METHOD_TABLE = WasmInterpreterPackage.EXT_METHOD_TABLE
+
 @quarantine pin"julia/Compiler/src/types.jl:419 cache_owner" "the cache owner WasmTarget's inferred code is kept under, as the compiler keys each interpreter's cache by its cache_owner; Julia differs: the native interpreter's owner is nothing, and WasmTarget's is a type of its own so the native cache never holds an overlaid body" WasmInterpreterPackage.WasmCacheOwner const WasmCacheOwner = WasmInterpreterPackage.WasmCacheOwner
 
 @quarantine pin"julia/Compiler/src/methodtable.jl:37 OverlayMethodTable" "the method table view inference reads, the overlay table over Base's at a world, as the compiler's OverlayMethodTable is; Julia differs: WasmTarget's view answers isoverlayed false, so a call folds natively through it" WasmInterpreterPackage.WasmMethodTable const WasmMethodTable = WasmInterpreterPackage.WasmMethodTable

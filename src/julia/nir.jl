@@ -1663,7 +1663,11 @@ the end, julia/src/llvm-late-gc-lowering.cpp:2010 LateLowerGCFrame::CleanupIR).
             names = callee isa Core.Builtin ? _builtin_name_operands(callee) : ()
             NirValue[ops[i] for i in 2:length(ops) if !(i - 1 in names && ops[i] isa NirConst)]
         end
-        NirInvoke => ops[1] isa NirSSA ? ops : ops[2:end]
+        NirInvoke => let f = ops[1]
+            (f isa NirSSA ||
+             (f isa NirConst && nir_carries_data(Core.Typeof(f.c.val))) ||
+             (f isa NirGlobal && nir_binding_is_constant(f.binding) && nir_carries_data(Core.Typeof(f.binding.value)))) ? ops : ops[2:end]
+        end
         NirNew => ops[2:end]
         NirForeignCall => ops[6:end]
         NirCFunction => NirValue[]
@@ -1688,4 +1692,59 @@ the end, julia/src/llvm-late-gc-lowering.cpp:2010 LateLowerGCFrame::CleanupIR).
         NirNothing => ops
         NirGlobalRead => ops
     end
+end
+
+"""
+    locate_rejection(member, body, stmt_idx, node, value_type) -> String
+
+Format rich Julia code provenance for a codegen `RejectionError`: the enclosing `MethodInstance`,
+the inline source stack frames read through `nir_statement_frames` (C1, K1.6), the NIR statement
+index/form, and `value_type` when known. Marked `@nospecializeinfer` so error-path formatting never
+specializes or invalidates callers (C6, C10).
+"""
+@quarantine pin"julia/Compiler/src/verifytrim.jl:125 verify_create_stackframes" "formats Julia code provenance (enclosing member, inline stack frames via nir_statement_frames, NIR statement and value type) on the rejection slow path (C6, C10)" Core.String @nospecializeinfer function locate_rejection(@nospecialize(member), @nospecialize(body), stmt_idx::Int, @nospecialize(node), @nospecialize(value_type))::String
+    local parts = String["in $(julia_text(member))"]
+    if body isa NirBody && 1 <= stmt_idx <= length(body.stmts)
+        local frames = nir_statement_frames(body.ci, stmt_idx, Core.Compiler.TrimVerifier.ParentMap())
+        if !isempty(frames)
+            local chain = String[]
+            for fr in frames
+                local fstr = fr.file === Symbol("") ? "<unknown>" : basename(string(fr.file))
+                local fn = fr.func === Symbol("") ? "<top>" : string(fr.func)
+                local inl = fr.inlined ? " [inlined]" : ""
+                push!(chain, "$(fn)@$(fstr):$(fr.line)$(inl)")
+            end
+            push!(parts, "at " * join(chain, " <- "))
+        end
+        push!(parts, "stmt %$(stmt_idx) ($(nameof(typeof(body.stmts[stmt_idx]))))")
+    elseif node !== nothing
+        push!(parts, "node $(nameof(typeof(node)))")
+    end
+    if value_type !== nothing
+        push!(parts, "type $(julia_text(value_type))")
+    end
+    return join(parts, " | ")
+end
+
+"""
+    constant_provenance(visiting, detail = "") -> String
+
+Format the live constant-graph provenance stack from `ConstantCreator._visiting` (outermost to
+innermost constant) plus an optional leaf `detail` (such as a field name), so host-pointer, cycle,
+and constant-layout rejections pinpoint the exact Julia object graph immediately (C6, C10).
+"""
+@quarantine pin"julia/src/rtutils.c:1496 jl_static_show" "formats the constant-graph provenance chain from ConstantCreator._visiting on the rejection slow path without specializing callers (C6, C10)" Core.String @nospecializeinfer function constant_provenance(visiting::Vector{NirConst}, detail::String = "")::String
+    local items = String[]
+    for c in visiting
+        local v = c.c.val
+        local t = typeof(v)
+        local tag = v isa Module ? "Module($(nameof(v)))" :
+                    v isa Symbol ? ":$(v)" :
+                    v isa Type ? "Type{$(julia_text(v))}" :
+                    julia_text(t)
+        push!(items, tag)
+    end
+    isempty(detail) || push!(items, detail)
+    isempty(items) && return ""
+    return "constant path: " * join(items, " -> ")
 end

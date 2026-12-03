@@ -67,6 +67,9 @@ include("julia/emitted.jl")
 # (src/julia/parity.jl PATCH_FILES), after every other file, whose definitions they call
 include_patch(PATCH_FILES...)
 
+# layered juliac --trim overlays in TRIM_METHOD_TABLE (D58, active when Config.trim_patches == true)
+include("julia/trim/base.jl")
+
 # The load-time checks that need every definition to exist, so the package does not load otherwise:
 # the file map, the anchors and the quarantine (src/julia/parity.jl), no abstract type that is
 # neither a registered construction nor a dart abstract class's mirror (A33S1), every Union a

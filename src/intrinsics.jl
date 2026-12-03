@@ -683,6 +683,7 @@ end
         f === :__gmpz_mul_si ? (Nothing, Core.svec(mpz, mpz, Clong)) :
         f === :__gmpz_cmp_si ? (Cint, Core.svec(mpz, Clong)) :
         f === :__gmpz_scan1 ? (Culong, Core.svec(mpz, Culong)) :
+        f === :__gmpz_set_str ? (Cint, Core.svec(mpz, Ptr{UInt8}, Cint)) :
         reject!(Unquarantined("src/intrinsics.jl generateStaticIntrinsic: a foreign call of $key, whose port $(nameof(port)) no declaration of Base's is read for"), at)
     local rt, argtypes, cc = node.args[2], node.args[3], node.args[5]
     rt isa NirConst && rt.c.val === want_rt && argtypes isa NirConst && argtypes.c.val == want_args ||
@@ -1451,7 +1452,8 @@ end
                           f === Core.Intrinsics.checked_udiv_int || f === Core.Intrinsics.checked_urem_int) &&
         return generate_static_intrinsic(self, Val(:checked_division), f, args)
     length(args) == 2 && (f === Core.Intrinsics.checked_smul_int || f === Core.Intrinsics.checked_umul_int ||
-                          f === Core.Intrinsics.checked_sadd_int || f === Core.Intrinsics.checked_ssub_int) &&
+                          f === Core.Intrinsics.checked_sadd_int || f === Core.Intrinsics.checked_ssub_int ||
+                          f === Core.Intrinsics.checked_uadd_int || f === Core.Intrinsics.checked_usub_int) &&
         return generate_static_intrinsic(self, Val(:checked_arithmetic), f, args)
     local narrow(t::Type) = generate_static_intrinsic(Val(:narrow), t)
     all(a -> narrow(dart_type_of(self, a)), args) && allequal(dart_type_of(self, a) for a in args) && 1 <= length(args) <= 2 &&
@@ -6313,6 +6315,35 @@ end
         # visitADDLike: an add's literal on the left moves right
         f === I.add_int && literal(l) && !literal(r) && ((l, r) = (r, l))
         return make(T_, LLVM.expand_int_res_addsub(b, f === I.add_int, expanded(l), expanded(r)))
+    elseif length(args) == 2 && (f === I.checked_sadd_int || f === I.checked_ssub_int || f === I.checked_uadd_int || f === I.checked_usub_int)
+        local is_add = f === I.checked_sadd_int || f === I.checked_uadd_int
+        local is_signed = f === I.checked_sadd_int || f === I.checked_ssub_int
+        local x = expanded(args[1])
+        local y = expanded(args[2])
+        local res = LLVM.expand_int_res_addsub(b, is_add, x, y)
+        local ovf = add_local(code_gen, i32)
+        if is_signed
+            if is_add
+                sd_get(b, x[2]); sd_get(b, res[2]); WasmBuilder.i64_xor(b)
+                sd_get(b, y[2]); sd_get(b, res[2]); WasmBuilder.i64_xor(b)
+                WasmBuilder.i64_and(b); WasmBuilder.i64_const(b, 0); WasmBuilder.i64_lt_s(b)
+                WasmBuilder.local_set(b, ovf)
+            else
+                sd_get(b, x[2]); sd_get(b, y[2]); WasmBuilder.i64_xor(b)
+                sd_get(b, x[2]); sd_get(b, res[2]); WasmBuilder.i64_xor(b)
+                WasmBuilder.i64_and(b); WasmBuilder.i64_const(b, 0); WasmBuilder.i64_lt_s(b)
+                WasmBuilder.local_set(b, ovf)
+            end
+        else
+            local cmp = is_add ? LLVM.expand_int_op_setcc(b, res, x, :SETULT) : LLVM.expand_int_op_setcc(b, x, y, :SETULT)
+            WasmBuilder.local_get(b, cmp); WasmBuilder.local_set(b, ovf)
+        end
+        local RT = Tuple{T_,Bool}
+        local rinfo, rfs = generate_static_intrinsic(self, Val(:fields_of), RT, at)
+        generate_static_intrinsic(self, Val(:new_struct), rinfo, rfs, Dict{String,Function}(
+            "1" => () -> make(T_, res),
+            "2" => () -> WasmBuilder.local_get(b, ovf)))
+        return rinfo.non_nullable_type
     elseif length(args) == 1 && f === I.neg_int
         return make(T_, LLVM.expand_int_res_addsub(b, false, (Int64(0), Int64(0)), expanded(args[1])))
     elseif length(args) == 2 && (f === I.and_int || f === I.or_int || f === I.xor_int)
@@ -6697,7 +6728,55 @@ end
         WasmBuilder.local_set(b, l)
         l
     end
-    local lo, overflow = if sizeof(t) < 4
+    local uaddsubo = f === I.checked_uadd_int || f === I.checked_usub_int
+    local lo, overflow = if uaddsubo
+        local is_add = f === I.checked_uadd_int
+        local res_l = add_local(code_gen, w)
+        local ovf_l = add_local(code_gen, WasmBuilder.IR.NumType_i32)
+        local emit_y() = y isa Int64 ? (w == WasmBuilder.IR.NumType_i64 ? WasmBuilder.i64_const(b, y) : WasmBuilder.i32_const(b, Int32(y))) : WasmBuilder.local_get(b, y)
+        WasmBuilder.local_get(b, x)
+        emit_y()
+        if w == WasmBuilder.IR.NumType_i64
+            is_add ? WasmBuilder.i64_add(b) : WasmBuilder.i64_sub(b)
+            WasmBuilder.local_tee(b, res_l)
+            if is_add
+                WasmBuilder.local_get(b, x)
+                WasmBuilder.i64_lt_u(b)
+            else
+                WasmBuilder.drop(b)
+                WasmBuilder.local_get(b, x)
+                emit_y()
+                WasmBuilder.i64_lt_u(b)
+            end
+        else
+            is_add ? WasmBuilder.i32_add(b) : WasmBuilder.i32_sub(b)
+            WasmBuilder.local_set(b, res_l)
+            if sizeof(t) < 4
+                local mask = Int32((1 << (8 * sizeof(t))) - 1)
+                if is_add
+                    WasmBuilder.local_get(b, res_l)
+                    WasmBuilder.i32_const(b, mask)
+                    WasmBuilder.i32_gt_u(b)
+                else
+                    WasmBuilder.local_get(b, x)
+                    emit_y()
+                    WasmBuilder.i32_lt_u(b)
+                end
+            else
+                if is_add
+                    WasmBuilder.local_get(b, res_l)
+                    WasmBuilder.local_get(b, x)
+                    WasmBuilder.i32_lt_u(b)
+                else
+                    WasmBuilder.local_get(b, x)
+                    emit_y()
+                    WasmBuilder.i32_lt_u(b)
+                end
+            end
+        end
+        WasmBuilder.local_set(b, ovf_l)
+        (res_l, ovf_l)
+    elseif sizeof(t) < 4
         local bits = 8 * sizeof(t)
         mulo ? LLVM.promote_int_res_xmulo(b, f === I.checked_smul_int, bits, x, y) :
                LLVM.promote_int_res_saddsubo(b, f === I.checked_sadd_int, bits, x, y)
