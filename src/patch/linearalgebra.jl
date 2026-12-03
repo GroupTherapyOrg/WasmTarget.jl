@@ -1354,3 +1354,1088 @@ end
 
 @quarantine pin"julia/base/experimental.jl:421 consistent_overlay" "LAPACK.lacpy!(ComplexF32) overlay routing libblastrampoline clacpy to pure Julia" LinearAlgebra.LAPACK.lacpy! @consistent_overlay METHOD_TABLE LinearAlgebra.LAPACK.lacpy!(B::AbstractMatrix{ComplexF32}, A::AbstractMatrix{ComplexF32}, uplo::AbstractChar)::AbstractMatrix{ComplexF32} =
     _la_lacpy!(B, A, uplo)
+
+# ---- Additional Pure-Julia LAPACK kernels (v0.8.0 SciML / full LinearAlgebra) ------------------------
+
+@quarantine pin"julia/base/experimental.jl:421 consistent_overlay" "pure-Julia LAPACK trtri! kernel replacing libblastrampoline dtrtri/strtri/ztrtri/ctrtri foreign calls" LinearAlgebra.checksquare function _la_trtri!(uplo::AbstractChar, diag::AbstractChar, A::AbstractMatrix{T})::AbstractMatrix{T} where {T<:Union{Float32, Float64, ComplexF32, ComplexF64}}
+    local n = LinearAlgebra.checksquare(A)
+    local unit = diag == 'U' || diag == 'u'
+    if uplo == 'U' || uplo == 'u'
+        @inbounds for j in 1:n
+            local ajj::T
+            if !unit
+                local d = A[j, j]
+                iszero(d) && throw(LinearAlgebra.SingularException(j))
+                local invd = inv(d)
+                A[j, j] = invd
+                ajj = -invd
+            else
+                ajj = -one(T)
+            end
+            for i in 1:(j - 1)
+                local s = unit ? A[i, j] : A[i, i] * A[i, j]
+                for k in (i + 1):(j - 1)
+                    s += A[i, k] * A[k, j]
+                end
+                A[i, j] = s * ajj
+            end
+        end
+    else
+        @inbounds for j in n:-1:1
+            local ajj::T
+            if !unit
+                local d = A[j, j]
+                iszero(d) && throw(LinearAlgebra.SingularException(j))
+                local invd = inv(d)
+                A[j, j] = invd
+                ajj = -invd
+            else
+                ajj = -one(T)
+            end
+            for i in n:-1:(j + 1)
+                local s = unit ? A[i, j] : A[i, i] * A[i, j]
+                for k in (j + 1):(i - 1)
+                    s += A[i, k] * A[k, j]
+                end
+                A[i, j] = s * ajj
+            end
+        end
+    end
+    return A
+end
+
+@quarantine pin"julia/base/experimental.jl:421 consistent_overlay" "pure-Julia LAPACK getri! kernel replacing libblastrampoline dgetri/sgetri/zgetri/cgetri foreign calls" LinearAlgebra.checksquare function _la_getri!(A::AbstractMatrix{T}, ipiv::AbstractVector{Int64})::AbstractMatrix{T} where {T<:Union{Float32, Float64, ComplexF32, ComplexF64}}
+    local n = LinearAlgebra.checksquare(A)
+    n == 0 && return A
+    _la_trtri!('U', 'N', A)
+    local work = Vector{T}(undef, n)
+    @inbounds for j in n:-1:1
+        for i in (j + 1):n
+            work[i] = A[i, j]
+            A[i, j] = zero(T)
+        end
+        if j < n
+            for i in 1:n
+                local s = A[i, j]
+                for k in (j + 1):n
+                    s -= A[i, k] * work[k]
+                end
+                A[i, j] = s
+            end
+        end
+    end
+    @inbounds for j in (n - 1):-1:1
+        local jp = Int(ipiv[j])
+        if jp != j
+            for i in 1:n
+                local tmp = A[i, j]
+                A[i, j] = A[i, jp]
+                A[i, jp] = tmp
+            end
+        end
+    end
+    return A
+end
+
+@quarantine pin"julia/base/experimental.jl:421 consistent_overlay" "pure-Julia LAPACK geqp3! kernel replacing libblastrampoline dgeqp3/sgeqp3/zgeqp3/cgeqp3 foreign calls" Base.size function _la_geqp3!(A::AbstractMatrix{T}, jpvt::AbstractVector{Int64}, tau::AbstractVector{T})::Tuple{AbstractMatrix{T}, AbstractVector{T}, AbstractVector{Int64}} where {T<:Union{Float32, Float64, ComplexF32, ComplexF64}}
+    local m, n = size(A)
+    local k = min(m, n)
+    local nfxd = 0
+    @inbounds for j in 1:n
+        if jpvt[j] != 0
+            nfxd += 1
+            if j != nfxd
+                for i in 1:m
+                    local tmp = A[i, j]
+                    A[i, j] = A[i, nfxd]
+                    A[i, nfxd] = tmp
+                end
+                jpvt[j] = jpvt[nfxd]
+                jpvt[nfxd] = Int64(j)
+            else
+                jpvt[j] = Int64(j)
+            end
+        else
+            jpvt[j] = Int64(j)
+        end
+    end
+    local nfxd_k = min(nfxd, k)
+    @inbounds for j in 1:nfxd_k
+        tau[j] = _la_householder!(A, j, m, n)
+    end
+    local R = real(T)
+    @inbounds for j in (nfxd_k + 1):k
+        local pvt = j
+        local maxn = R(-1)
+        for c in j:n
+            local cn = zero(R)
+            for i in j:m
+                cn += abs2(A[i, c])
+            end
+            if cn > maxn
+                maxn = cn
+                pvt = c
+            end
+        end
+        if pvt != j
+            for i in 1:m
+                local tmp = A[i, j]
+                A[i, j] = A[i, pvt]
+                A[i, pvt] = tmp
+            end
+            local jt = jpvt[j]
+            jpvt[j] = jpvt[pvt]
+            jpvt[pvt] = jt
+        end
+        tau[j] = _la_householder!(A, j, m, n)
+    end
+    return A, tau, jpvt
+end
+
+@quarantine pin"julia/base/experimental.jl:421 consistent_overlay" "pure-Julia LAPACK tzrzf! kernel replacing libblastrampoline dtzrzf/stzrzf/ztzrzf/ctzrzf foreign calls" Base.similar function _la_tzrzf!(A::AbstractMatrix{T})::Tuple{AbstractMatrix{T}, Any} where {T<:Union{Float32, Float64, ComplexF32, ComplexF64}}
+    local m, n = size(A)
+    n < m && throw(DimensionMismatch("input matrix A has dimensions ($m,$n), but cannot have fewer columns than rows"))
+    local tau = similar(A, T, m)
+    if m == 0 || m == n
+        @inbounds for i in 1:m
+            tau[i] = zero(T)
+        end
+        return A, tau
+    end
+    local R = real(T)
+    local l = n - m
+    @inbounds for i in m:-1:1
+        local alpha = A[i, i]
+        local xnorm2 = zero(R)
+        for c in 1:l
+            xnorm2 += abs2(A[i, m + c])
+        end
+        local xnorm = sqrt(xnorm2)
+        if iszero(xnorm) && iszero(imag(alpha))
+            tau[i] = zero(T)
+        else
+            local ra = real(alpha)
+            local ia = imag(alpha)
+            local norm_all = sqrt(ra * ra + ia * ia + xnorm2)
+            local beta = ra >= zero(R) ? -norm_all : norm_all
+            # Netlib zlatrz: Z = H(1)...H(m) with H(i) = I - tau[i] * u_i * u_i^H,
+            # u_i = [1; z] where z = conj(x / (alpha - beta)) is stored in A[i, m+1:n]
+            # and tau[i] = (beta - alpha) / beta, so [alpha, x^T] * H(i)^H = [beta, 0].
+            local tau_i = T <: Complex ? T((beta - ra) / beta, -ia / beta) : T((beta - ra) / beta)
+            local inv_diff = inv(alpha - T(beta))
+            A[i, i] = T(beta)
+            for c in 1:l
+                A[i, m + c] = conj(A[i, m + c] * inv_diff)
+            end
+            tau[i] = tau_i
+            local ctau = conj(tau_i)
+            if !iszero(ctau)
+                for r in 1:(i - 1)
+                    local w = A[r, i]
+                    for c in 1:l
+                        w += A[r, m + c] * A[i, m + c]
+                    end
+                    local wt = w * ctau
+                    A[r, i] -= wt
+                    for c in 1:l
+                        A[r, m + c] -= wt * conj(A[i, m + c])
+                    end
+                end
+            end
+        end
+    end
+    return A, tau
+end
+
+@quarantine pin"julia/base/experimental.jl:421 consistent_overlay" "pure-Julia LAPACK ormrz! kernel replacing libblastrampoline dormrz/sormrz/zunmrz/cunmrz foreign calls" Base.size function _la_ormrz!(side::AbstractChar, trans::AbstractChar, A::AbstractMatrix{T}, tau::AbstractVector{T}, C::AbstractMatrix{T})::AbstractMatrix{T} where {T<:Union{Float32, Float64, ComplexF32, ComplexF64}}
+    local m, n = size(C)
+    local k = length(tau)
+    local ma, na = size(A)
+    local l = na - ma
+    (m == 0 || n == 0 || k == 0 || l == 0) && return C
+    local left = side == 'L' || side == 'l'
+    local notran = trans == 'N' || trans == 'n'
+    local conj_tau = !notran
+    # Z = H(1) * H(2) * ... * H(k), where H(i) = I - tau[i] * u_i * u_i', u_i has 1 at pos i and A[i, ma+1:na] at tail
+    local istart = (left && !notran) || (!left && notran) ? 1 : k
+    local iend   = (left && !notran) || (!left && notran) ? k : 1
+    local istep  = istart <= iend ? 1 : -1
+    if left
+        local tail_off = m - l
+        @inbounds for i in istart:istep:iend
+            local ti = conj_tau ? conj(tau[i]) : tau[i]
+            iszero(ti) && continue
+            for col in 1:n
+                local w = C[i, col]
+                for c in 1:l
+                    w += conj(A[i, ma + c]) * C[tail_off + c, col]
+                end
+                local wt = ti * w
+                C[i, col] -= wt
+                for c in 1:l
+                    C[tail_off + c, col] -= A[i, ma + c] * wt
+                end
+            end
+        end
+    else
+        local tail_off = n - l
+        @inbounds for i in istart:istep:iend
+            local ti = conj_tau ? conj(tau[i]) : tau[i]
+            iszero(ti) && continue
+            for row in 1:m
+                local w = C[row, i]
+                for c in 1:l
+                    w += C[row, tail_off + c] * A[i, ma + c]
+                end
+                local wt = w * ti
+                C[row, i] -= wt
+                for c in 1:l
+                    C[row, tail_off + c] -= wt * conj(A[i, ma + c])
+                end
+            end
+        end
+    end
+    return C
+end
+
+@quarantine pin"julia/base/experimental.jl:421 consistent_overlay" "pure-Julia LAPACK laic1! kernel replacing libblastrampoline dlaic1/slaic1/zlaic1/claic1 foreign calls" Base.eps function _la_laic1!(job::Integer, x::AbstractVector{T}, sest::R, w::AbstractVector{T}, gamma::T)::Tuple{R, T, T} where {R<:Union{Float32, Float64}, T<:Union{R, Complex{R}}}
+    local j = length(x)
+    local alpha = zero(T)
+    @inbounds for i in 1:j
+        alpha += conj(x[i]) * w[i]
+    end
+    local absalp = abs(alpha)
+    local absgam = abs(gamma)
+    local absest = abs(sest)
+    local epsv = eps(R)
+    local sestpr::R
+    local s::T
+    local c::T
+    if job == 1
+        if iszero(sest)
+            local s1 = max(absgam, absalp)
+            if iszero(s1)
+                return zero(R), one(T), zero(T)
+            else
+                local s1_ = alpha / s1
+                local s2_ = gamma / s1
+                local tmp = sqrt(abs2(s1_) + abs2(s2_))
+                return s1 * tmp, s1_ / tmp, s2_ / tmp
+            end
+        elseif absgam <= epsv * absest
+            return absest, one(T), zero(T)
+        elseif absalp <= epsv * absest
+            local s1 = absgam
+            local s2 = absest
+            if s1 <= s2
+                return s2, one(T), zero(T)
+            else
+                return s1, zero(T), one(T)
+            end
+        elseif absest <= epsv * absalp || absest <= epsv * absgam
+            local s1 = absgam
+            local s2 = absalp
+            if s1 <= s2
+                local tmp = s1 / s2
+                local scl = sqrt(one(R) + tmp * tmp)
+                return s2 * scl, (alpha / s2) / scl, (gamma / s2) / scl
+            else
+                local tmp = s2 / s1
+                local scl = sqrt(one(R) + tmp * tmp)
+                return s1 * scl, (alpha / s1) / scl, (gamma / s1) / scl
+            end
+        else
+            local zeta1 = absalp / absest
+            local zeta2 = absgam / absest
+            local b = (one(R) - zeta1 * zeta1 - zeta2 * zeta2) * R(0.5)
+            local cc = zeta1 * zeta1
+            local t = b > zero(R) ? cc / (b + sqrt(b * b + cc)) : sqrt(b * b + cc) - b
+            local sine = -(alpha / absest) / t
+            local cosine = -(gamma / absest) / (one(R) + t)
+            local tmp = sqrt(abs2(sine) + abs2(cosine))
+            return sqrt(t + one(R)) * absest, sine / tmp, cosine / tmp
+        end
+    else
+        if iszero(sest)
+            local s1 = max(absgam, absalp)
+            if iszero(s1)
+                return zero(R), zero(T), one(T)
+            else
+                local s1_ = -gamma / s1
+                local s2_ = alpha / s1
+                local tmp = sqrt(abs2(s1_) + abs2(s2_))
+                return zero(R), s1_ / tmp, s2_ / tmp
+            end
+        elseif absgam <= epsv * absest
+            return absgam, zero(T), one(T)
+        elseif absalp <= epsv * absest
+            local s1 = absgam
+            local s2 = absest
+            if s1 <= s2
+                return s1, zero(T), one(T)
+            else
+                return s2, one(T), zero(T)
+            end
+        elseif absest <= epsv * absalp || absest <= epsv * absgam
+            local s1 = absgam
+            local s2 = absalp
+            if s1 <= s2
+                local tmp = s1 / s2
+                local c_ = sqrt(one(R) + tmp * tmp)
+                return absest * (tmp / c_), -(gamma / s2) / c_, (alpha / s2) / c_
+            else
+                local tmp = s2 / s1
+                local s_ = sqrt(one(R) + tmp * tmp)
+                return absest / s_, -(gamma / s1) / s_, (alpha / s1) / s_
+            end
+        else
+            local zeta1 = absalp / absest
+            local zeta2 = absgam / absest
+            local normina = max(one(R) + zeta1 * zeta1 + zeta1 * zeta2, zeta1 * zeta2 + zeta2 * zeta2)
+            local test = one(R) + R(2) * (zeta1 - zeta2) * (zeta1 + zeta2)
+            if test >= zero(R)
+                local root = (zeta1 * zeta1 + zeta2 * zeta2 + one(R) + sqrt(test * test + R(4) * zeta1 * zeta1 * zeta2 * zeta2)) * R(0.5)
+                local b = (zeta2 * zeta2 + zeta1 * zeta1 - one(R)) * R(0.5)
+                local cc = zeta1 * zeta1
+                local t = b >= zero(R) ? -cc / (b + sqrt(b * b + cc)) : b - sqrt(b * b + cc)
+                local sine = -(alpha / absest) / t
+                local cosine = -(gamma / absest) / (one(R) + t)
+                local tmp = sqrt(abs2(sine) + abs2(cosine))
+                local sestpr_val = sqrt(max(zero(R), one(R) + t)) * absest
+                return sestpr_val, sine / tmp, cosine / tmp
+            else
+                local b = (zeta2 * zeta2 + zeta1 * zeta1 - one(R)) * R(0.5)
+                local cc = zeta2 * zeta2
+                local t = b >= zero(R) ? cc / (b + sqrt(b * b + cc)) : sqrt(b * b + cc) - b
+                local sine = -(alpha / absest) / (one(R) + t)
+                local cosine = -(gamma / absest) / t
+                local tmp = sqrt(abs2(sine) + abs2(cosine))
+                local sestpr_val = sqrt(max(zero(R), t)) * absest
+                return sestpr_val, sine / tmp, cosine / tmp
+            end
+        end
+    end
+end
+
+@quarantine pin"julia/base/experimental.jl:421 consistent_overlay" "pure-Julia LAPACK sytrf!/sytrf_rook!/hetrf!/hetrf_rook! Bunch-Kaufman kernel replacing libblastrampoline foreign calls" LinearAlgebra.checksquare function _la_sytrf_core!(uplo::AbstractChar, A::AbstractMatrix{T}, ipiv::AbstractVector{Int64}, herm::Bool, rook::Bool)::Tuple{AbstractMatrix{T}, AbstractVector{Int64}, Int64} where {T<:Union{Float32, Float64, ComplexF32, ComplexF64}}
+    local n = LinearAlgebra.checksquare(A)
+    local info = Int64(0)
+    n == 0 && return A, ipiv, info
+    local R = real(T)
+    local alpha = R((1.0 + sqrt(17.0)) / 8.0)
+    local cabs1(z) = abs(real(z)) + abs(imag(z))
+    local _tval(z) = herm ? conj(z) : z
+    if uplo == 'U' || uplo == 'u'
+        local k = n
+        @inbounds while k >= 1
+            local kstep = 1
+            local absakk = herm ? abs(real(A[k, k])) : cabs1(A[k, k])
+            local imax = 1
+            local colmax = zero(R)
+            if k > 1
+                for i in 1:(k - 1)
+                    local v = cabs1(A[i, k])
+                    if v > colmax
+                        colmax = v
+                        imax = i
+                    end
+                end
+            end
+            local kp = k
+            if max(absakk, colmax) == zero(R)
+                info == 0 && (info = Int64(k))
+                kp = k
+                herm && (A[k, k] = T(real(A[k, k])))
+            else
+                if absakk >= alpha * colmax
+                    kp = k
+                else
+                    local rowmax = zero(R)
+                    for j in (imax + 1):k
+                        local v = cabs1(A[imax, j])
+                        v > rowmax && (rowmax = v)
+                    end
+                    for i in 1:(imax - 1)
+                        local v = cabs1(A[i, imax])
+                        v > rowmax && (rowmax = v)
+                    end
+                    if absakk >= alpha * colmax * (colmax / rowmax)
+                        kp = k
+                    elseif (herm ? abs(real(A[imax, imax])) : cabs1(A[imax, imax])) >= alpha * rowmax
+                        kp = imax
+                    else
+                        kp = imax
+                        kstep = 2
+                    end
+                end
+                local kk = k - kstep + 1
+                if kp != kk
+                    for i in 1:(kp - 1)
+                        local tmp = A[i, kk]; A[i, kk] = A[i, kp]; A[i, kp] = tmp
+                    end
+                    for j in (kp + 1):(kk - 1)
+                        local tmp = A[j, kk]
+                        A[j, kk] = _tval(A[kp, j])
+                        A[kp, j] = _tval(tmp)
+                    end
+                    herm && (A[kp, kk] = conj(A[kp, kk]))
+                    local tmp = A[kk, kk]; A[kk, kk] = A[kp, kp]; A[kp, kp] = tmp
+                    if kstep == 2
+                        local t2 = A[k - 1, k]; A[k - 1, k] = A[kp, k]; A[kp, k] = t2
+                    end
+                end
+                if kstep == 1
+                    herm && (A[k, k] = T(real(A[k, k])))
+                    local r1 = inv(A[k, k])
+                    for j in 1:(k - 1)
+                        local wj = _tval(A[j, k])
+                        if !iszero(wj)
+                            local scale = -wj * r1
+                            for i in 1:j
+                                A[i, j] += A[i, k] * scale
+                            end
+                            herm && (A[j, j] = T(real(A[j, j])))
+                        end
+                    end
+                    for i in 1:(k - 1)
+                        A[i, k] *= r1
+                    end
+                else
+                    herm && (A[k - 1, k - 1] = T(real(A[k - 1, k - 1])); A[k, k] = T(real(A[k, k])))
+                    if k > 2
+                        local d12 = A[k - 1, k]
+                        if herm
+                            local a11 = real(A[k - 1, k - 1])
+                            local a22 = real(A[k, k])
+                            local det = a11 * a22 - abs2(d12)
+                            local invdet = inv(det)
+                            for j in (k - 2):-1:1
+                                local aj1 = A[j, k - 1]
+                                local aj2 = A[j, k]
+                                local wkm1 = (a22 * aj1 - conj(d12) * aj2) * invdet
+                                local wk   = (a11 * aj2 - d12 * aj1) * invdet
+                                local cwk = conj(wk)
+                                local cwkm1 = conj(wkm1)
+                                for i in j:-1:1
+                                    A[i, j] -= A[i, k] * cwk + A[i, k - 1] * cwkm1
+                                end
+                                A[j, j] = T(real(A[j, j]))
+                                A[j, k] = wk
+                                A[j, k - 1] = wkm1
+                            end
+                        else
+                            local d22 = A[k - 1, k - 1] / d12
+                            local d11 = A[k, k] / d12
+                            local t = inv(d11 * d22 - one(T))
+                            d12 = t / d12
+                            for j in (k - 2):-1:1
+                                local wkm1 = d12 * (d11 * A[j, k - 1] - A[j, k])
+                                local wk   = d12 * (d22 * A[j, k] - A[j, k - 1])
+                                for i in j:-1:1
+                                    A[i, j] -= A[i, k] * wk + A[i, k - 1] * wkm1
+                                end
+                                A[j, k] = wk
+                                A[j, k - 1] = wkm1
+                            end
+                        end
+                    end
+                end
+            end
+            if kstep == 1
+                ipiv[k] = Int64(kp)
+            else
+                ipiv[k] = rook ? Int64(-k) : Int64(-kp)
+                ipiv[k - 1] = Int64(-kp)
+            end
+            k -= kstep
+        end
+    else
+        local k = 1
+        @inbounds while k <= n
+            local kstep = 1
+            local absakk = herm ? abs(real(A[k, k])) : cabs1(A[k, k])
+            local imax = k
+            local colmax = zero(R)
+            if k < n
+                for i in (k + 1):n
+                    local v = cabs1(A[i, k])
+                    if v > colmax
+                        colmax = v
+                        imax = i
+                    end
+                end
+            end
+            local kp = k
+            if max(absakk, colmax) == zero(R)
+                info == 0 && (info = Int64(k))
+                kp = k
+                herm && (A[k, k] = T(real(A[k, k])))
+            else
+                if absakk >= alpha * colmax
+                    kp = k
+                else
+                    local rowmax = zero(R)
+                    for j in k:(imax - 1)
+                        local v = cabs1(A[imax, j])
+                        v > rowmax && (rowmax = v)
+                    end
+                    for i in (imax + 1):n
+                        local v = cabs1(A[i, imax])
+                        v > rowmax && (rowmax = v)
+                    end
+                    if absakk >= alpha * colmax * (colmax / rowmax)
+                        kp = k
+                    elseif (herm ? abs(real(A[imax, imax])) : cabs1(A[imax, imax])) >= alpha * rowmax
+                        kp = imax
+                    else
+                        kp = imax
+                        kstep = 2
+                    end
+                end
+                local kk = k + kstep - 1
+                if kp != kk
+                    if kp < n
+                        for i in (kp + 1):n
+                            local tmp = A[i, kk]; A[i, kk] = A[i, kp]; A[i, kp] = tmp
+                        end
+                    end
+                    for j in (kk + 1):(kp - 1)
+                        local tmp = A[j, kk]
+                        A[j, kk] = _tval(A[kp, j])
+                        A[kp, j] = _tval(tmp)
+                    end
+                    herm && (A[kp, kk] = conj(A[kp, kk]))
+                    local tmp = A[kk, kk]; A[kk, kk] = A[kp, kp]; A[kp, kp] = tmp
+                    if kstep == 2
+                        local t2 = A[k + 1, k]; A[k + 1, k] = A[kp, k]; A[kp, k] = t2
+                    end
+                end
+                if kstep == 1
+                    herm && (A[k, k] = T(real(A[k, k])))
+                    local r1 = inv(A[k, k])
+                    for j in (k + 1):n
+                        local wj = _tval(A[j, k])
+                        if !iszero(wj)
+                            local scale = -wj * r1
+                            for i in j:n
+                                A[i, j] += A[i, k] * scale
+                            end
+                            herm && (A[j, j] = T(real(A[j, j])))
+                        end
+                    end
+                    for i in (k + 1):n
+                        A[i, k] *= r1
+                    end
+                else
+                    herm && (A[k, k] = T(real(A[k, k])); A[k + 1, k + 1] = T(real(A[k + 1, k + 1])))
+                    if k < n - 1
+                        local d21 = A[k + 1, k]
+                        if herm
+                            local a11 = real(A[k, k])
+                            local a22 = real(A[k + 1, k + 1])
+                            local det = a11 * a22 - abs2(d21)
+                            local invdet = inv(det)
+                            for j in (k + 2):n
+                                local aj1 = A[j, k]
+                                local aj2 = A[j, k + 1]
+                                local wk   = (a22 * aj1 - d21 * aj2) * invdet
+                                local wkp1 = (a11 * aj2 - conj(d21) * aj1) * invdet
+                                local cwk = conj(wk)
+                                local cwkp1 = conj(wkp1)
+                                for i in j:n
+                                    A[i, j] -= A[i, k] * cwk + A[i, k + 1] * cwkp1
+                                end
+                                A[j, j] = T(real(A[j, j]))
+                                A[j, k] = wk
+                                A[j, k + 1] = wkp1
+                            end
+                        else
+                            local d11 = A[k + 1, k + 1] / d21
+                            local d22 = A[k, k] / d21
+                            local t = inv(d11 * d22 - one(T))
+                            d21 = t / d21
+                            for j in (k + 2):n
+                                local wk   = d21 * (d11 * A[j, k] - A[j, k + 1])
+                                local wkp1 = d21 * (d22 * A[j, k + 1] - A[j, k])
+                                for i in j:n
+                                    A[i, j] -= A[i, k] * wk + A[i, k + 1] * wkp1
+                                end
+                                A[j, k] = wk
+                                A[j, k + 1] = wkp1
+                            end
+                        end
+                    end
+                end
+            end
+            if kstep == 1
+                ipiv[k] = Int64(kp)
+            else
+                ipiv[k] = rook ? Int64(-k) : Int64(-kp)
+                ipiv[k + 1] = Int64(-kp)
+            end
+            k += kstep
+        end
+    end
+    return A, ipiv, info
+end
+
+@quarantine pin"julia/base/experimental.jl:421 consistent_overlay" "pure-Julia LAPACK sytrs!/sytrs_rook!/hetrs!/hetrs_rook! Bunch-Kaufman solve kernel replacing libblastrampoline foreign calls" LinearAlgebra.checksquare function _la_sytrs_core!(uplo::AbstractChar, A::AbstractMatrix{T}, ipiv::AbstractVector{Int64}, B::AbstractVecOrMat{T}, herm::Bool, rook::Bool)::AbstractVecOrMat{T} where {T<:Union{Float32, Float64, ComplexF32, ComplexF64}}
+    local n = LinearAlgebra.checksquare(A)
+    local nrhs = B isa AbstractVector ? 1 : size(B, 2)
+    (n == 0 || nrhs == 0) && return B
+    local _getB(i::Int, j::Int) = B isa AbstractVector ? @inbounds(B[i]) : @inbounds(B[i, j])
+    local _setB!(i::Int, j::Int, v::T) = B isa AbstractVector ? (@inbounds B[i] = v) : (@inbounds B[i, j] = v)
+    local _tval(z) = herm ? conj(z) : z
+    if uplo == 'U' || uplo == 'u'
+        # Solve U * D * X = B
+        local k = n
+        @inbounds while k >= 1
+            if ipiv[k] > 0
+                local kp = Int(ipiv[k])
+                if kp != k
+                    for j in 1:nrhs
+                        local tmp = _getB(k, j); _setB!(k, j, _getB(kp, j)); _setB!(kp, j, tmp)
+                    end
+                end
+                local dkk = herm ? T(real(A[k, k])) : A[k, k]
+                for j in 1:nrhs
+                    local bkj = _getB(k, j)
+                    for i in 1:(k - 1)
+                        _setB!(i, j, _getB(i, j) - A[i, k] * bkj)
+                    end
+                    _setB!(k, j, bkj / dkk)
+                end
+                k -= 1
+            else
+                if rook
+                    local kp1 = Int(-ipiv[k])
+                    if kp1 != k
+                        for j in 1:nrhs
+                            local tmp = _getB(k, j); _setB!(k, j, _getB(kp1, j)); _setB!(kp1, j, tmp)
+                        end
+                    end
+                    local kp2 = Int(-ipiv[k - 1])
+                    if kp2 != k - 1
+                        for j in 1:nrhs
+                            local tmp = _getB(k - 1, j); _setB!(k - 1, j, _getB(kp2, j)); _setB!(kp2, j, tmp)
+                        end
+                    end
+                else
+                    local kp = Int(-ipiv[k])
+                    if kp != k - 1
+                        for j in 1:nrhs
+                            local tmp = _getB(k - 1, j); _setB!(k - 1, j, _getB(kp, j)); _setB!(kp, j, tmp)
+                        end
+                    end
+                end
+                for j in 1:nrhs
+                    local bkj = _getB(k, j)
+                    local bkm1j = _getB(k - 1, j)
+                    for i in 1:(k - 2)
+                        _setB!(i, j, _getB(i, j) - A[i, k] * bkj - A[i, k - 1] * bkm1j)
+                    end
+                end
+                local akm1k = A[k - 1, k]
+                if herm
+                    local a11 = real(A[k - 1, k - 1])
+                    local a22 = real(A[k, k])
+                    local invdet = inv(a11 * a22 - abs2(akm1k))
+                    for j in 1:nrhs
+                        local b1 = _getB(k - 1, j)
+                        local b2 = _getB(k, j)
+                        _setB!(k - 1, j, (a22 * b1 - akm1k * b2) * invdet)
+                        _setB!(k, j, (a11 * b2 - conj(akm1k) * b1) * invdet)
+                    end
+                else
+                    local akm1 = A[k - 1, k - 1] / akm1k
+                    local ak   = A[k, k] / akm1k
+                    local denom = akm1 * ak - one(T)
+                    for j in 1:nrhs
+                        local bkm1 = _getB(k - 1, j) / akm1k
+                        local bk   = _getB(k, j) / akm1k
+                        _setB!(k - 1, j, (ak * bkm1 - bk) / denom)
+                        _setB!(k, j, (akm1 * bk - bkm1) / denom)
+                    end
+                end
+                k -= 2
+            end
+        end
+        # Solve U^T * X = B (or U^H * X = B)
+        k = 1
+        @inbounds while k <= n
+            if ipiv[k] > 0
+                for j in 1:nrhs
+                    local s = _getB(k, j)
+                    for i in 1:(k - 1)
+                        s -= _tval(A[i, k]) * _getB(i, j)
+                    end
+                    _setB!(k, j, s)
+                end
+                local kp = Int(ipiv[k])
+                if kp != k
+                    for j in 1:nrhs
+                        local tmp = _getB(k, j); _setB!(k, j, _getB(kp, j)); _setB!(kp, j, tmp)
+                    end
+                end
+                k += 1
+            else
+                for j in 1:nrhs
+                    local s1 = _getB(k, j)
+                    local s2 = _getB(k + 1, j)
+                    for i in 1:(k - 1)
+                        local bij = _getB(i, j)
+                        s1 -= _tval(A[i, k]) * bij
+                        s2 -= _tval(A[i, k + 1]) * bij
+                    end
+                    _setB!(k, j, s1)
+                    _setB!(k + 1, j, s2)
+                end
+                if rook
+                    local kp2 = Int(-ipiv[k])
+                    if kp2 != k
+                        for j in 1:nrhs
+                            local tmp = _getB(k, j); _setB!(k, j, _getB(kp2, j)); _setB!(kp2, j, tmp)
+                        end
+                    end
+                    local kp1 = Int(-ipiv[k + 1])
+                    if kp1 != k + 1
+                        for j in 1:nrhs
+                            local tmp = _getB(k + 1, j); _setB!(k + 1, j, _getB(kp1, j)); _setB!(kp1, j, tmp)
+                        end
+                    end
+                else
+                    local kp = Int(-ipiv[k])
+                    if kp != k
+                        for j in 1:nrhs
+                            local tmp = _getB(k, j); _setB!(k, j, _getB(kp, j)); _setB!(kp, j, tmp)
+                        end
+                    end
+                end
+                k += 2
+            end
+        end
+    else
+        # Solve L * D * X = B
+        local k = 1
+        @inbounds while k <= n
+            if ipiv[k] > 0
+                local kp = Int(ipiv[k])
+                if kp != k
+                    for j in 1:nrhs
+                        local tmp = _getB(k, j); _setB!(k, j, _getB(kp, j)); _setB!(kp, j, tmp)
+                    end
+                end
+                local dkk = herm ? T(real(A[k, k])) : A[k, k]
+                for j in 1:nrhs
+                    local bkj = _getB(k, j)
+                    for i in (k + 1):n
+                        _setB!(i, j, _getB(i, j) - A[i, k] * bkj)
+                    end
+                    _setB!(k, j, bkj / dkk)
+                end
+                k += 1
+            else
+                if rook
+                    local kp1 = Int(-ipiv[k])
+                    if kp1 != k
+                        for j in 1:nrhs
+                            local tmp = _getB(k, j); _setB!(k, j, _getB(kp1, j)); _setB!(kp1, j, tmp)
+                        end
+                    end
+                    local kp2 = Int(-ipiv[k + 1])
+                    if kp2 != k + 1
+                        for j in 1:nrhs
+                            local tmp = _getB(k + 1, j); _setB!(k + 1, j, _getB(kp2, j)); _setB!(kp2, j, tmp)
+                        end
+                    end
+                else
+                    local kp = Int(-ipiv[k])
+                    if kp != k + 1
+                        for j in 1:nrhs
+                            local tmp = _getB(k + 1, j); _setB!(k + 1, j, _getB(kp, j)); _setB!(kp, j, tmp)
+                        end
+                    end
+                end
+                for j in 1:nrhs
+                    local bkj = _getB(k, j)
+                    local bkp1j = _getB(k + 1, j)
+                    for i in (k + 2):n
+                        _setB!(i, j, _getB(i, j) - A[i, k] * bkj - A[i, k + 1] * bkp1j)
+                    end
+                end
+                local akp1k = A[k + 1, k]
+                if herm
+                    local a11 = real(A[k, k])
+                    local a22 = real(A[k + 1, k + 1])
+                    local invdet = inv(a11 * a22 - abs2(akp1k))
+                    for j in 1:nrhs
+                        local b1 = _getB(k, j)
+                        local b2 = _getB(k + 1, j)
+                        _setB!(k, j, (a22 * b1 - conj(akp1k) * b2) * invdet)
+                        _setB!(k + 1, j, (a11 * b2 - akp1k * b1) * invdet)
+                    end
+                else
+                    local ak   = A[k, k] / akp1k
+                    local akp1 = A[k + 1, k + 1] / akp1k
+                    local denom = ak * akp1 - one(T)
+                    for j in 1:nrhs
+                        local bk   = _getB(k, j) / akp1k
+                        local bkp1 = _getB(k + 1, j) / akp1k
+                        _setB!(k, j, (akp1 * bk - bkp1) / denom)
+                        _setB!(k + 1, j, (ak * bkp1 - bk) / denom)
+                    end
+                end
+                k += 2
+            end
+        end
+        # Solve L^T * X = B (or L^H * X = B)
+        k = n
+        @inbounds while k >= 1
+            if ipiv[k] > 0
+                for j in 1:nrhs
+                    local s = _getB(k, j)
+                    for i in (k + 1):n
+                        s -= _tval(A[i, k]) * _getB(i, j)
+                    end
+                    _setB!(k, j, s)
+                end
+                local kp = Int(ipiv[k])
+                if kp != k
+                    for j in 1:nrhs
+                        local tmp = _getB(k, j); _setB!(k, j, _getB(kp, j)); _setB!(kp, j, tmp)
+                    end
+                end
+                k -= 1
+            else
+                for j in 1:nrhs
+                    local s2 = _getB(k, j)
+                    local s1 = _getB(k - 1, j)
+                    for i in (k + 1):n
+                        local bij = _getB(i, j)
+                        s2 -= _tval(A[i, k]) * bij
+                        s1 -= _tval(A[i, k - 1]) * bij
+                    end
+                    _setB!(k, j, s2)
+                    _setB!(k - 1, j, s1)
+                end
+                if rook
+                    local kp2 = Int(-ipiv[k])
+                    if kp2 != k
+                        for j in 1:nrhs
+                            local tmp = _getB(k, j); _setB!(k, j, _getB(kp2, j)); _setB!(kp2, j, tmp)
+                        end
+                    end
+                    local kp1 = Int(-ipiv[k - 1])
+                    if kp1 != k - 1
+                        for j in 1:nrhs
+                            local tmp = _getB(k - 1, j); _setB!(k - 1, j, _getB(kp1, j)); _setB!(kp1, j, tmp)
+                        end
+                    end
+                else
+                    local kp = Int(-ipiv[k])
+                    if kp != k
+                        for j in 1:nrhs
+                            local tmp = _getB(k, j); _setB!(k, j, _getB(kp, j)); _setB!(kp, j, tmp)
+                        end
+                    end
+                end
+                k -= 2
+            end
+        end
+    end
+    return B
+end
+
+@quarantine pin"julia/base/experimental.jl:421 consistent_overlay" "pure-Julia LAPACK gttrf! tridiagonal LU kernel replacing libblastrampoline dgttrf/sgttrf/zgttrf/cgttrf foreign calls" Base.similar function _la_gttrf!(dl::AbstractVector{T}, d::AbstractVector{T}, du::AbstractVector{T})::Tuple{AbstractVector{T}, AbstractVector{T}, AbstractVector{T}, Any, Any} where {T<:Union{Float32, Float64, ComplexF32, ComplexF64}}
+    local n = length(d)
+    local du2 = similar(d, max(0, n - 2))
+    local ipiv = similar(d, Int64, n)
+    @inbounds for i in 1:n
+        ipiv[i] = Int64(i)
+    end
+    @inbounds for i in 1:length(du2)
+        du2[i] = zero(T)
+    end
+    local cabs1(z) = abs(real(z)) + abs(imag(z))
+    @inbounds for i in 1:(n - 1)
+        if cabs1(d[i]) >= cabs1(dl[i])
+            if !iszero(d[i])
+                local fact = dl[i] / d[i]
+                dl[i] = fact
+                d[i + 1] -= fact * du[i]
+            end
+        else
+            local fact = d[i] / dl[i]
+            d[i] = dl[i]
+            dl[i] = fact
+            local temp = du[i]
+            du[i] = d[i + 1]
+            d[i + 1] = temp - fact * d[i + 1]
+            if i < n - 1
+                du2[i] = du[i + 1]
+                du[i + 1] = -fact * du[i + 1]
+            end
+            ipiv[i] = Int64(i + 1)
+        end
+    end
+    return dl, d, du, du2, ipiv
+end
+
+@quarantine pin"julia/base/experimental.jl:421 consistent_overlay" "pure-Julia LAPACK gttrs! tridiagonal solve kernel replacing libblastrampoline dgttrs/sgttrs/zgttrs/cgttrs foreign calls" Base.size function _la_gttrs!(trans::AbstractChar, dl::AbstractVector{T}, d::AbstractVector{T}, du::AbstractVector{T}, du2::AbstractVector{T}, ipiv::AbstractVector{Int64}, B::AbstractVecOrMat{T})::AbstractVecOrMat{T} where {T<:Union{Float32, Float64, ComplexF32, ComplexF64}}
+    local n = length(d)
+    local nrhs = B isa AbstractVector ? 1 : size(B, 2)
+    (n == 0 || nrhs == 0) && return B
+    local _getB(i::Int, j::Int) = B isa AbstractVector ? @inbounds(B[i]) : @inbounds(B[i, j])
+    local _setB!(i::Int, j::Int, v::T) = B isa AbstractVector ? (@inbounds B[i] = v) : (@inbounds B[i, j] = v)
+    if trans == 'N' || trans == 'n'
+        @inbounds for j in 1:nrhs
+            for i in 1:(n - 1)
+                if ipiv[i] == i
+                    _setB!(i + 1, j, _getB(i + 1, j) - dl[i] * _getB(i, j))
+                else
+                    local temp = _getB(i, j)
+                    _setB!(i, j, _getB(i + 1, j))
+                    _setB!(i + 1, j, temp - dl[i] * _getB(i, j))
+                end
+            end
+            _setB!(n, j, _getB(n, j) / d[n])
+            if n > 1
+                _setB!(n - 1, j, (_getB(n - 1, j) - du[n - 1] * _getB(n, j)) / d[n - 1])
+            end
+            for i in (n - 2):-1:1
+                _setB!(i, j, (_getB(i, j) - du[i] * _getB(i + 1, j) - du2[i] * _getB(i + 2, j)) / d[i])
+            end
+        end
+    else
+        local isconj = trans == 'C' || trans == 'c'
+        local op(v::T) = isconj ? conj(v) : v
+        @inbounds for j in 1:nrhs
+            _setB!(1, j, _getB(1, j) / op(d[1]))
+            if n > 1
+                _setB!(2, j, (_getB(2, j) - op(du[1]) * _getB(1, j)) / op(d[2]))
+            end
+            for i in 3:n
+                _setB!(i, j, (_getB(i, j) - op(du[i - 1]) * _getB(i - 1, j) - op(du2[i - 2]) * _getB(i - 2, j)) / op(d[i]))
+            end
+            for i in (n - 1):-1:1
+                if ipiv[i] == i
+                    _setB!(i, j, _getB(i, j) - op(dl[i]) * _getB(i + 1, j))
+                else
+                    local temp = _getB(i + 1, j)
+                    _setB!(i + 1, j, _getB(i, j) - op(dl[i]) * temp)
+                    _setB!(i, j, temp)
+                end
+            end
+        end
+    end
+    return B
+end
+
+@quarantine pin"julia/base/experimental.jl:421 consistent_overlay" "pure-Julia LAPACK gtsv! kernel replacing libblastrampoline dgtsv/sgtsv/zgtsv/cgtsv foreign calls" Base.AbstractVector function _la_gtsv!(dl::AbstractVector{T}, d::AbstractVector{T}, du::AbstractVector{T}, B::AbstractVecOrMat{T})::AbstractVecOrMat{T} where {T<:Union{Float32, Float64, ComplexF32, ComplexF64}}
+    local dl_, d_, du_, du2, ipiv = _la_gttrf!(dl, d, du)
+    return _la_gttrs!('N', dl_, d_, du_, du2, ipiv, B)
+end
+
+@quarantine pin"julia/base/experimental.jl:421 consistent_overlay" "pure-Julia LAPACK gesv! in-place kernel replacing libblastrampoline dgesv/sgesv/zgesv/cgesv foreign calls" LinearAlgebra.SingularException function _la_gesv_inplace!(A::AbstractMatrix{T}, ipiv::AbstractVector{Int64}, B::AbstractVecOrMat{T})::Nothing where {T<:Union{Float32, Float64, ComplexF32, ComplexF64}}
+    local _, _, info = _la_getrf!(A, ipiv, true)
+    info > 0 && throw(LinearAlgebra.SingularException(info))
+    _la_getrs!('N', A, ipiv, B)
+    return nothing
+end
+
+@quarantine pin"julia/base/experimental.jl:421 consistent_overlay" "pure-Julia LAPACK posv! in-place kernel replacing libblastrampoline dposv/sposv/zposv/cposv foreign calls" LinearAlgebra.PosDefException function _la_posv_inplace!(uplo::AbstractChar, A::AbstractMatrix{T}, B::AbstractVecOrMat{T})::Nothing where {T<:Union{Float32, Float64, ComplexF32, ComplexF64}}
+    local _, info = _la_potrf!(uplo, A)
+    info > 0 && throw(LinearAlgebra.PosDefException(info))
+    _la_potrs!(uplo, A, B)
+    return nothing
+end
+
+# ---- Additional LAPACK overlays ----------------------------------------------------------------------
+
+@quarantine pin"julia/base/experimental.jl:421 consistent_overlay" "LAPACK.trtri!(Float64) overlay routing libblastrampoline dtrtri to pure Julia" LinearAlgebra.LAPACK.trtri! @consistent_overlay METHOD_TABLE LinearAlgebra.LAPACK.trtri!(uplo::AbstractChar, diag::AbstractChar, A::AbstractMatrix{Float64})::AbstractMatrix{Float64} = _la_trtri!(uplo, diag, A)
+@quarantine pin"julia/base/experimental.jl:421 consistent_overlay" "LAPACK.trtri!(Float32) overlay routing libblastrampoline strtri to pure Julia" LinearAlgebra.LAPACK.trtri! @consistent_overlay METHOD_TABLE LinearAlgebra.LAPACK.trtri!(uplo::AbstractChar, diag::AbstractChar, A::AbstractMatrix{Float32})::AbstractMatrix{Float32} = _la_trtri!(uplo, diag, A)
+@quarantine pin"julia/base/experimental.jl:421 consistent_overlay" "LAPACK.trtri!(ComplexF64) overlay routing libblastrampoline ztrtri to pure Julia" LinearAlgebra.LAPACK.trtri! @consistent_overlay METHOD_TABLE LinearAlgebra.LAPACK.trtri!(uplo::AbstractChar, diag::AbstractChar, A::AbstractMatrix{ComplexF64})::AbstractMatrix{ComplexF64} = _la_trtri!(uplo, diag, A)
+@quarantine pin"julia/base/experimental.jl:421 consistent_overlay" "LAPACK.trtri!(ComplexF32) overlay routing libblastrampoline ctrtri to pure Julia" LinearAlgebra.LAPACK.trtri! @consistent_overlay METHOD_TABLE LinearAlgebra.LAPACK.trtri!(uplo::AbstractChar, diag::AbstractChar, A::AbstractMatrix{ComplexF32})::AbstractMatrix{ComplexF32} = _la_trtri!(uplo, diag, A)
+
+@quarantine pin"julia/base/experimental.jl:421 consistent_overlay" "LAPACK.getri!(Float64) overlay routing libblastrampoline dgetri to pure Julia" LinearAlgebra.LAPACK.getri! @consistent_overlay METHOD_TABLE LinearAlgebra.LAPACK.getri!(A::AbstractMatrix{Float64}, ipiv::AbstractVector{Int64})::AbstractMatrix{Float64} = _la_getri!(A, ipiv)
+@quarantine pin"julia/base/experimental.jl:421 consistent_overlay" "LAPACK.getri!(Float32) overlay routing libblastrampoline sgetri to pure Julia" LinearAlgebra.LAPACK.getri! @consistent_overlay METHOD_TABLE LinearAlgebra.LAPACK.getri!(A::AbstractMatrix{Float32}, ipiv::AbstractVector{Int64})::AbstractMatrix{Float32} = _la_getri!(A, ipiv)
+@quarantine pin"julia/base/experimental.jl:421 consistent_overlay" "LAPACK.getri!(ComplexF64) overlay routing libblastrampoline zgetri to pure Julia" LinearAlgebra.LAPACK.getri! @consistent_overlay METHOD_TABLE LinearAlgebra.LAPACK.getri!(A::AbstractMatrix{ComplexF64}, ipiv::AbstractVector{Int64})::AbstractMatrix{ComplexF64} = _la_getri!(A, ipiv)
+@quarantine pin"julia/base/experimental.jl:421 consistent_overlay" "LAPACK.getri!(ComplexF32) overlay routing libblastrampoline cgetri to pure Julia" LinearAlgebra.LAPACK.getri! @consistent_overlay METHOD_TABLE LinearAlgebra.LAPACK.getri!(A::AbstractMatrix{ComplexF32}, ipiv::AbstractVector{Int64})::AbstractMatrix{ComplexF32} = _la_getri!(A, ipiv)
+
+@quarantine pin"julia/base/experimental.jl:421 consistent_overlay" "LAPACK.geqp3!(Float64) overlay routing libblastrampoline dgeqp3 to pure Julia" LinearAlgebra.LAPACK.geqp3! @consistent_overlay METHOD_TABLE LinearAlgebra.LAPACK.geqp3!(A::AbstractMatrix{Float64}, jpvt::AbstractVector{Int64}, tau::AbstractVector{Float64})::Tuple{AbstractMatrix{Float64}, AbstractVector{Float64}, AbstractVector{Int64}} = _la_geqp3!(A, jpvt, tau)
+@quarantine pin"julia/base/experimental.jl:421 consistent_overlay" "LAPACK.geqp3!(Float32) overlay routing libblastrampoline sgeqp3 to pure Julia" LinearAlgebra.LAPACK.geqp3! @consistent_overlay METHOD_TABLE LinearAlgebra.LAPACK.geqp3!(A::AbstractMatrix{Float32}, jpvt::AbstractVector{Int64}, tau::AbstractVector{Float32})::Tuple{AbstractMatrix{Float32}, AbstractVector{Float32}, AbstractVector{Int64}} = _la_geqp3!(A, jpvt, tau)
+@quarantine pin"julia/base/experimental.jl:421 consistent_overlay" "LAPACK.geqp3!(ComplexF64) overlay routing libblastrampoline zgeqp3 to pure Julia" LinearAlgebra.LAPACK.geqp3! @consistent_overlay METHOD_TABLE LinearAlgebra.LAPACK.geqp3!(A::AbstractMatrix{ComplexF64}, jpvt::AbstractVector{Int64}, tau::AbstractVector{ComplexF64})::Tuple{AbstractMatrix{ComplexF64}, AbstractVector{ComplexF64}, AbstractVector{Int64}} = _la_geqp3!(A, jpvt, tau)
+@quarantine pin"julia/base/experimental.jl:421 consistent_overlay" "LAPACK.geqp3!(ComplexF32) overlay routing libblastrampoline cgeqp3 to pure Julia" LinearAlgebra.LAPACK.geqp3! @consistent_overlay METHOD_TABLE LinearAlgebra.LAPACK.geqp3!(A::AbstractMatrix{ComplexF32}, jpvt::AbstractVector{Int64}, tau::AbstractVector{ComplexF32})::Tuple{AbstractMatrix{ComplexF32}, AbstractVector{ComplexF32}, AbstractVector{Int64}} = _la_geqp3!(A, jpvt, tau)
+
+@quarantine pin"julia/base/experimental.jl:421 consistent_overlay" "LAPACK.tzrzf!(Float64) overlay routing libblastrampoline dtzrzf to pure Julia" LinearAlgebra.LAPACK.tzrzf! @consistent_overlay METHOD_TABLE LinearAlgebra.LAPACK.tzrzf!(A::AbstractMatrix{Float64})::Tuple{AbstractMatrix{Float64}, Any} = _la_tzrzf!(A)
+@quarantine pin"julia/base/experimental.jl:421 consistent_overlay" "LAPACK.tzrzf!(Float32) overlay routing libblastrampoline stzrzf to pure Julia" LinearAlgebra.LAPACK.tzrzf! @consistent_overlay METHOD_TABLE LinearAlgebra.LAPACK.tzrzf!(A::AbstractMatrix{Float32})::Tuple{AbstractMatrix{Float32}, Any} = _la_tzrzf!(A)
+@quarantine pin"julia/base/experimental.jl:421 consistent_overlay" "LAPACK.tzrzf!(ComplexF64) overlay routing libblastrampoline ztzrzf to pure Julia" LinearAlgebra.LAPACK.tzrzf! @consistent_overlay METHOD_TABLE LinearAlgebra.LAPACK.tzrzf!(A::AbstractMatrix{ComplexF64})::Tuple{AbstractMatrix{ComplexF64}, Any} = _la_tzrzf!(A)
+@quarantine pin"julia/base/experimental.jl:421 consistent_overlay" "LAPACK.tzrzf!(ComplexF32) overlay routing libblastrampoline ctzrzf to pure Julia" LinearAlgebra.LAPACK.tzrzf! @consistent_overlay METHOD_TABLE LinearAlgebra.LAPACK.tzrzf!(A::AbstractMatrix{ComplexF32})::Tuple{AbstractMatrix{ComplexF32}, Any} = _la_tzrzf!(A)
+
+@quarantine pin"julia/base/experimental.jl:421 consistent_overlay" "LAPACK.ormrz!(Float64) overlay routing libblastrampoline dormrz to pure Julia" LinearAlgebra.LAPACK.ormrz! @consistent_overlay METHOD_TABLE LinearAlgebra.LAPACK.ormrz!(side::AbstractChar, trans::AbstractChar, A::AbstractMatrix{Float64}, tau::AbstractVector{Float64}, C::AbstractMatrix{Float64})::AbstractMatrix{Float64} = _la_ormrz!(side, trans, A, tau, C)
+@quarantine pin"julia/base/experimental.jl:421 consistent_overlay" "LAPACK.ormrz!(Float32) overlay routing libblastrampoline sormrz to pure Julia" LinearAlgebra.LAPACK.ormrz! @consistent_overlay METHOD_TABLE LinearAlgebra.LAPACK.ormrz!(side::AbstractChar, trans::AbstractChar, A::AbstractMatrix{Float32}, tau::AbstractVector{Float32}, C::AbstractMatrix{Float32})::AbstractMatrix{Float32} = _la_ormrz!(side, trans, A, tau, C)
+@quarantine pin"julia/base/experimental.jl:421 consistent_overlay" "LAPACK.ormrz!(ComplexF64) overlay routing libblastrampoline zunmrz to pure Julia" LinearAlgebra.LAPACK.ormrz! @consistent_overlay METHOD_TABLE LinearAlgebra.LAPACK.ormrz!(side::AbstractChar, trans::AbstractChar, A::AbstractMatrix{ComplexF64}, tau::AbstractVector{ComplexF64}, C::AbstractMatrix{ComplexF64})::AbstractMatrix{ComplexF64} = _la_ormrz!(side, trans, A, tau, C)
+@quarantine pin"julia/base/experimental.jl:421 consistent_overlay" "LAPACK.ormrz!(ComplexF32) overlay routing libblastrampoline cunmrz to pure Julia" LinearAlgebra.LAPACK.ormrz! @consistent_overlay METHOD_TABLE LinearAlgebra.LAPACK.ormrz!(side::AbstractChar, trans::AbstractChar, A::AbstractMatrix{ComplexF32}, tau::AbstractVector{ComplexF32}, C::AbstractMatrix{ComplexF32})::AbstractMatrix{ComplexF32} = _la_ormrz!(side, trans, A, tau, C)
+
+@quarantine pin"julia/base/experimental.jl:421 consistent_overlay" "LAPACK.laic1!(Float64) overlay routing libblastrampoline dlaic1 to pure Julia" LinearAlgebra.LAPACK.laic1! @consistent_overlay METHOD_TABLE LinearAlgebra.LAPACK.laic1!(job::Integer, x::AbstractVector{Float64}, sest::Float64, w::AbstractVector{Float64}, gamma::Float64)::Tuple{Float64, Float64, Float64} = _la_laic1!(job, x, sest, w, gamma)
+@quarantine pin"julia/base/experimental.jl:421 consistent_overlay" "LAPACK.laic1!(Float32) overlay routing libblastrampoline slaic1 to pure Julia" LinearAlgebra.LAPACK.laic1! @consistent_overlay METHOD_TABLE LinearAlgebra.LAPACK.laic1!(job::Integer, x::AbstractVector{Float32}, sest::Float32, w::AbstractVector{Float32}, gamma::Float32)::Tuple{Float32, Float32, Float32} = _la_laic1!(job, x, sest, w, gamma)
+@quarantine pin"julia/base/experimental.jl:421 consistent_overlay" "LAPACK.laic1!(ComplexF64) overlay routing libblastrampoline zlaic1 to pure Julia" LinearAlgebra.LAPACK.laic1! @consistent_overlay METHOD_TABLE LinearAlgebra.LAPACK.laic1!(job::Integer, x::AbstractVector{ComplexF64}, sest::Float64, w::AbstractVector{ComplexF64}, gamma::ComplexF64)::Tuple{Float64, ComplexF64, ComplexF64} = _la_laic1!(job, x, sest, w, gamma)
+@quarantine pin"julia/base/experimental.jl:421 consistent_overlay" "LAPACK.laic1!(ComplexF32) overlay routing libblastrampoline claic1 to pure Julia" LinearAlgebra.LAPACK.laic1! @consistent_overlay METHOD_TABLE LinearAlgebra.LAPACK.laic1!(job::Integer, x::AbstractVector{ComplexF32}, sest::Float32, w::AbstractVector{ComplexF32}, gamma::ComplexF32)::Tuple{Float32, ComplexF32, ComplexF32} = _la_laic1!(job, x, sest, w, gamma)
+
+@quarantine pin"julia/base/experimental.jl:421 consistent_overlay" "LAPACK.sytrf!(Float64) overlay routing libblastrampoline dsytrf to pure Julia" LinearAlgebra.LAPACK.sytrf! @consistent_overlay METHOD_TABLE LinearAlgebra.LAPACK.sytrf!(uplo::AbstractChar, A::AbstractMatrix{Float64}, ipiv::AbstractVector{Int64})::Tuple{AbstractMatrix{Float64}, AbstractVector{Int64}, Int64} = _la_sytrf_core!(uplo, A, ipiv, false, false)
+@quarantine pin"julia/base/experimental.jl:421 consistent_overlay" "LAPACK.sytrf!(Float32) overlay routing libblastrampoline ssytrf to pure Julia" LinearAlgebra.LAPACK.sytrf! @consistent_overlay METHOD_TABLE LinearAlgebra.LAPACK.sytrf!(uplo::AbstractChar, A::AbstractMatrix{Float32}, ipiv::AbstractVector{Int64})::Tuple{AbstractMatrix{Float32}, AbstractVector{Int64}, Int64} = _la_sytrf_core!(uplo, A, ipiv, false, false)
+@quarantine pin"julia/base/experimental.jl:421 consistent_overlay" "LAPACK.sytrf!(ComplexF64) overlay routing libblastrampoline zsytrf to pure Julia" LinearAlgebra.LAPACK.sytrf! @consistent_overlay METHOD_TABLE LinearAlgebra.LAPACK.sytrf!(uplo::AbstractChar, A::AbstractMatrix{ComplexF64}, ipiv::AbstractVector{Int64})::Tuple{AbstractMatrix{ComplexF64}, AbstractVector{Int64}, Int64} = _la_sytrf_core!(uplo, A, ipiv, false, false)
+@quarantine pin"julia/base/experimental.jl:421 consistent_overlay" "LAPACK.sytrf!(ComplexF32) overlay routing libblastrampoline csytrf to pure Julia" LinearAlgebra.LAPACK.sytrf! @consistent_overlay METHOD_TABLE LinearAlgebra.LAPACK.sytrf!(uplo::AbstractChar, A::AbstractMatrix{ComplexF32}, ipiv::AbstractVector{Int64})::Tuple{AbstractMatrix{ComplexF32}, AbstractVector{Int64}, Int64} = _la_sytrf_core!(uplo, A, ipiv, false, false)
+
+@quarantine pin"julia/base/experimental.jl:421 consistent_overlay" "LAPACK.sytrs!(Float64) overlay routing libblastrampoline dsytrs to pure Julia" LinearAlgebra.LAPACK.sytrs! @consistent_overlay METHOD_TABLE LinearAlgebra.LAPACK.sytrs!(uplo::AbstractChar, A::AbstractMatrix{Float64}, ipiv::AbstractVector{Int64}, B::AbstractVecOrMat{Float64})::AbstractVecOrMat{Float64} = _la_sytrs_core!(uplo, A, ipiv, B, false, false)
+@quarantine pin"julia/base/experimental.jl:421 consistent_overlay" "LAPACK.sytrs!(Float32) overlay routing libblastrampoline ssytrs to pure Julia" LinearAlgebra.LAPACK.sytrs! @consistent_overlay METHOD_TABLE LinearAlgebra.LAPACK.sytrs!(uplo::AbstractChar, A::AbstractMatrix{Float32}, ipiv::AbstractVector{Int64}, B::AbstractVecOrMat{Float32})::AbstractVecOrMat{Float32} = _la_sytrs_core!(uplo, A, ipiv, B, false, false)
+@quarantine pin"julia/base/experimental.jl:421 consistent_overlay" "LAPACK.sytrs!(ComplexF64) overlay routing libblastrampoline zsytrs to pure Julia" LinearAlgebra.LAPACK.sytrs! @consistent_overlay METHOD_TABLE LinearAlgebra.LAPACK.sytrs!(uplo::AbstractChar, A::AbstractMatrix{ComplexF64}, ipiv::AbstractVector{Int64}, B::AbstractVecOrMat{ComplexF64})::AbstractVecOrMat{ComplexF64} = _la_sytrs_core!(uplo, A, ipiv, B, false, false)
+@quarantine pin"julia/base/experimental.jl:421 consistent_overlay" "LAPACK.sytrs!(ComplexF32) overlay routing libblastrampoline csytrs to pure Julia" LinearAlgebra.LAPACK.sytrs! @consistent_overlay METHOD_TABLE LinearAlgebra.LAPACK.sytrs!(uplo::AbstractChar, A::AbstractMatrix{ComplexF32}, ipiv::AbstractVector{Int64}, B::AbstractVecOrMat{ComplexF32})::AbstractVecOrMat{ComplexF32} = _la_sytrs_core!(uplo, A, ipiv, B, false, false)
+
+@quarantine pin"julia/base/experimental.jl:421 consistent_overlay" "LAPACK.gttrf!(Float64) overlay routing libblastrampoline dgttrf to pure Julia" LinearAlgebra.LAPACK.gttrf! @consistent_overlay METHOD_TABLE LinearAlgebra.LAPACK.gttrf!(dl::AbstractVector{Float64}, d::AbstractVector{Float64}, du::AbstractVector{Float64})::Tuple{AbstractVector{Float64}, AbstractVector{Float64}, AbstractVector{Float64}, Any, Any} = _la_gttrf!(dl, d, du)
+@quarantine pin"julia/base/experimental.jl:421 consistent_overlay" "LAPACK.gttrf!(Float32) overlay routing libblastrampoline sgttrf to pure Julia" LinearAlgebra.LAPACK.gttrf! @consistent_overlay METHOD_TABLE LinearAlgebra.LAPACK.gttrf!(dl::AbstractVector{Float32}, d::AbstractVector{Float32}, du::AbstractVector{Float32})::Tuple{AbstractVector{Float32}, AbstractVector{Float32}, AbstractVector{Float32}, Any, Any} = _la_gttrf!(dl, d, du)
+@quarantine pin"julia/base/experimental.jl:421 consistent_overlay" "LAPACK.gttrf!(ComplexF64) overlay routing libblastrampoline zgttrf to pure Julia" LinearAlgebra.LAPACK.gttrf! @consistent_overlay METHOD_TABLE LinearAlgebra.LAPACK.gttrf!(dl::AbstractVector{ComplexF64}, d::AbstractVector{ComplexF64}, du::AbstractVector{ComplexF64})::Tuple{AbstractVector{ComplexF64}, AbstractVector{ComplexF64}, AbstractVector{ComplexF64}, Any, Any} = _la_gttrf!(dl, d, du)
+@quarantine pin"julia/base/experimental.jl:421 consistent_overlay" "LAPACK.gttrf!(ComplexF32) overlay routing libblastrampoline cgttrf to pure Julia" LinearAlgebra.LAPACK.gttrf! @consistent_overlay METHOD_TABLE LinearAlgebra.LAPACK.gttrf!(dl::AbstractVector{ComplexF32}, d::AbstractVector{ComplexF32}, du::AbstractVector{ComplexF32})::Tuple{AbstractVector{ComplexF32}, AbstractVector{ComplexF32}, AbstractVector{ComplexF32}, Any, Any} = _la_gttrf!(dl, d, du)
+
+@quarantine pin"julia/base/experimental.jl:421 consistent_overlay" "LAPACK.gttrs!(Float64) overlay routing libblastrampoline dgttrs to pure Julia" LinearAlgebra.LAPACK.gttrs! @consistent_overlay METHOD_TABLE LinearAlgebra.LAPACK.gttrs!(trans::AbstractChar, dl::AbstractVector{Float64}, d::AbstractVector{Float64}, du::AbstractVector{Float64}, du2::AbstractVector{Float64}, ipiv::AbstractVector{Int64}, B::AbstractVecOrMat{Float64})::AbstractVecOrMat{Float64} = _la_gttrs!(trans, dl, d, du, du2, ipiv, B)
+@quarantine pin"julia/base/experimental.jl:421 consistent_overlay" "LAPACK.gttrs!(Float32) overlay routing libblastrampoline sgttrs to pure Julia" LinearAlgebra.LAPACK.gttrs! @consistent_overlay METHOD_TABLE LinearAlgebra.LAPACK.gttrs!(trans::AbstractChar, dl::AbstractVector{Float32}, d::AbstractVector{Float32}, du::AbstractVector{Float32}, du2::AbstractVector{Float32}, ipiv::AbstractVector{Int64}, B::AbstractVecOrMat{Float32})::AbstractVecOrMat{Float32} = _la_gttrs!(trans, dl, d, du, du2, ipiv, B)
+@quarantine pin"julia/base/experimental.jl:421 consistent_overlay" "LAPACK.gttrs!(ComplexF64) overlay routing libblastrampoline zgttrs to pure Julia" LinearAlgebra.LAPACK.gttrs! @consistent_overlay METHOD_TABLE LinearAlgebra.LAPACK.gttrs!(trans::AbstractChar, dl::AbstractVector{ComplexF64}, d::AbstractVector{ComplexF64}, du::AbstractVector{ComplexF64}, du2::AbstractVector{ComplexF64}, ipiv::AbstractVector{Int64}, B::AbstractVecOrMat{ComplexF64})::AbstractVecOrMat{ComplexF64} = _la_gttrs!(trans, dl, d, du, du2, ipiv, B)
+@quarantine pin"julia/base/experimental.jl:421 consistent_overlay" "LAPACK.gttrs!(ComplexF32) overlay routing libblastrampoline cgttrs to pure Julia" LinearAlgebra.LAPACK.gttrs! @consistent_overlay METHOD_TABLE LinearAlgebra.LAPACK.gttrs!(trans::AbstractChar, dl::AbstractVector{ComplexF32}, d::AbstractVector{ComplexF32}, du::AbstractVector{ComplexF32}, du2::AbstractVector{ComplexF32}, ipiv::AbstractVector{Int64}, B::AbstractVecOrMat{ComplexF32})::AbstractVecOrMat{ComplexF32} = _la_gttrs!(trans, dl, d, du, du2, ipiv, B)
+
+@quarantine pin"julia/base/experimental.jl:421 consistent_overlay" "LAPACK.gtsv!(Float64) overlay routing libblastrampoline dgtsv to pure Julia" LinearAlgebra.LAPACK.gtsv! @consistent_overlay METHOD_TABLE LinearAlgebra.LAPACK.gtsv!(dl::AbstractVector{Float64}, d::AbstractVector{Float64}, du::AbstractVector{Float64}, B::AbstractVecOrMat{Float64})::AbstractVecOrMat{Float64} = _la_gtsv!(dl, d, du, B)
+@quarantine pin"julia/base/experimental.jl:421 consistent_overlay" "LAPACK.gtsv!(Float32) overlay routing libblastrampoline sgtsv to pure Julia" LinearAlgebra.LAPACK.gtsv! @consistent_overlay METHOD_TABLE LinearAlgebra.LAPACK.gtsv!(dl::AbstractVector{Float32}, d::AbstractVector{Float32}, du::AbstractVector{Float32}, B::AbstractVecOrMat{Float32})::AbstractVecOrMat{Float32} = _la_gtsv!(dl, d, du, B)
+@quarantine pin"julia/base/experimental.jl:421 consistent_overlay" "LAPACK.gtsv!(ComplexF64) overlay routing libblastrampoline zgtsv to pure Julia" LinearAlgebra.LAPACK.gtsv! @consistent_overlay METHOD_TABLE LinearAlgebra.LAPACK.gtsv!(dl::AbstractVector{ComplexF64}, d::AbstractVector{ComplexF64}, du::AbstractVector{ComplexF64}, B::AbstractVecOrMat{ComplexF64})::AbstractVecOrMat{ComplexF64} = _la_gtsv!(dl, d, du, B)
+@quarantine pin"julia/base/experimental.jl:421 consistent_overlay" "LAPACK.gtsv!(ComplexF32) overlay routing libblastrampoline cgtsv to pure Julia" LinearAlgebra.LAPACK.gtsv! @consistent_overlay METHOD_TABLE LinearAlgebra.LAPACK.gtsv!(dl::AbstractVector{ComplexF32}, d::AbstractVector{ComplexF32}, du::AbstractVector{ComplexF32}, B::AbstractVecOrMat{ComplexF32})::AbstractVecOrMat{ComplexF32} = _la_gtsv!(dl, d, du, B)
+
+@quarantine pin"julia/base/experimental.jl:421 consistent_overlay" "LAPACK.gesv!(Float64) overlay routing libblastrampoline dgesv to pure Julia" LinearAlgebra.LAPACK.gesv! @consistent_overlay METHOD_TABLE function LinearAlgebra.LAPACK.gesv!(A::AbstractMatrix{Float64}, B::AbstractVecOrMat{Float64})::Tuple{AbstractVecOrMat{Float64}, AbstractMatrix{Float64}, Any}; local ipiv = similar(A, Int64, LinearAlgebra.checksquare(A)); _la_gesv_inplace!(A, ipiv, B); return B, A, ipiv; end
+@quarantine pin"julia/base/experimental.jl:421 consistent_overlay" "LAPACK.gesv!(Float32) overlay routing libblastrampoline sgesv to pure Julia" LinearAlgebra.LAPACK.gesv! @consistent_overlay METHOD_TABLE function LinearAlgebra.LAPACK.gesv!(A::AbstractMatrix{Float32}, B::AbstractVecOrMat{Float32})::Tuple{AbstractVecOrMat{Float32}, AbstractMatrix{Float32}, Any}; local ipiv = similar(A, Int64, LinearAlgebra.checksquare(A)); _la_gesv_inplace!(A, ipiv, B); return B, A, ipiv; end
+@quarantine pin"julia/base/experimental.jl:421 consistent_overlay" "LAPACK.gesv!(ComplexF64) overlay routing libblastrampoline zgesv to pure Julia" LinearAlgebra.LAPACK.gesv! @consistent_overlay METHOD_TABLE function LinearAlgebra.LAPACK.gesv!(A::AbstractMatrix{ComplexF64}, B::AbstractVecOrMat{ComplexF64})::Tuple{AbstractVecOrMat{ComplexF64}, AbstractMatrix{ComplexF64}, Any}; local ipiv = similar(A, Int64, LinearAlgebra.checksquare(A)); _la_gesv_inplace!(A, ipiv, B); return B, A, ipiv; end
+@quarantine pin"julia/base/experimental.jl:421 consistent_overlay" "LAPACK.gesv!(ComplexF32) overlay routing libblastrampoline cgesv to pure Julia" LinearAlgebra.LAPACK.gesv! @consistent_overlay METHOD_TABLE function LinearAlgebra.LAPACK.gesv!(A::AbstractMatrix{ComplexF32}, B::AbstractVecOrMat{ComplexF32})::Tuple{AbstractVecOrMat{ComplexF32}, AbstractMatrix{ComplexF32}, Any}; local ipiv = similar(A, Int64, LinearAlgebra.checksquare(A)); _la_gesv_inplace!(A, ipiv, B); return B, A, ipiv; end
+
+@quarantine pin"julia/base/experimental.jl:421 consistent_overlay" "LAPACK.posv!(Float64) overlay routing libblastrampoline dposv to pure Julia" LinearAlgebra.LAPACK.posv! @consistent_overlay METHOD_TABLE function LinearAlgebra.LAPACK.posv!(uplo::AbstractChar, A::AbstractMatrix{Float64}, B::AbstractVecOrMat{Float64})::Tuple{AbstractMatrix{Float64}, AbstractVecOrMat{Float64}}; _la_posv_inplace!(uplo, A, B); return A, B; end
+@quarantine pin"julia/base/experimental.jl:421 consistent_overlay" "LAPACK.posv!(Float32) overlay routing libblastrampoline sposv to pure Julia" LinearAlgebra.LAPACK.posv! @consistent_overlay METHOD_TABLE function LinearAlgebra.LAPACK.posv!(uplo::AbstractChar, A::AbstractMatrix{Float32}, B::AbstractVecOrMat{Float32})::Tuple{AbstractMatrix{Float32}, AbstractVecOrMat{Float32}}; _la_posv_inplace!(uplo, A, B); return A, B; end
+@quarantine pin"julia/base/experimental.jl:421 consistent_overlay" "LAPACK.posv!(ComplexF64) overlay routing libblastrampoline zposv to pure Julia" LinearAlgebra.LAPACK.posv! @consistent_overlay METHOD_TABLE function LinearAlgebra.LAPACK.posv!(uplo::AbstractChar, A::AbstractMatrix{ComplexF64}, B::AbstractVecOrMat{ComplexF64})::Tuple{AbstractMatrix{ComplexF64}, AbstractVecOrMat{ComplexF64}}; _la_posv_inplace!(uplo, A, B); return A, B; end
+@quarantine pin"julia/base/experimental.jl:421 consistent_overlay" "LAPACK.posv!(ComplexF32) overlay routing libblastrampoline cposv to pure Julia" LinearAlgebra.LAPACK.posv! @consistent_overlay METHOD_TABLE function LinearAlgebra.LAPACK.posv!(uplo::AbstractChar, A::AbstractMatrix{ComplexF32}, B::AbstractVecOrMat{ComplexF32})::Tuple{AbstractMatrix{ComplexF32}, AbstractVecOrMat{ComplexF32}}; _la_posv_inplace!(uplo, A, B); return A, B; end
+
+
+@quarantine pin"julia/base/experimental.jl:421 consistent_overlay" "LAPACK.sytrf_rook!(Float64) overlay routing libblastrampoline dsytrf_rook to pure Julia" LinearAlgebra.LAPACK.sytrf_rook! @consistent_overlay METHOD_TABLE function LinearAlgebra.LAPACK.sytrf_rook!(uplo::AbstractChar, A::AbstractMatrix{Float64})::Tuple{AbstractMatrix{Float64}, Any, Int64}; local ipiv = similar(A, Int64, LinearAlgebra.checksquare(A)); local _, _, info = _la_sytrf_core!(uplo, A, ipiv, false, true); return A, ipiv, info; end
+@quarantine pin"julia/base/experimental.jl:421 consistent_overlay" "LAPACK.sytrf_rook!(Float32) overlay routing libblastrampoline ssytrf_rook to pure Julia" LinearAlgebra.LAPACK.sytrf_rook! @consistent_overlay METHOD_TABLE function LinearAlgebra.LAPACK.sytrf_rook!(uplo::AbstractChar, A::AbstractMatrix{Float32})::Tuple{AbstractMatrix{Float32}, Any, Int64}; local ipiv = similar(A, Int64, LinearAlgebra.checksquare(A)); local _, _, info = _la_sytrf_core!(uplo, A, ipiv, false, true); return A, ipiv, info; end
+@quarantine pin"julia/base/experimental.jl:421 consistent_overlay" "LAPACK.sytrf_rook!(ComplexF64) overlay routing libblastrampoline zsytrf_rook to pure Julia" LinearAlgebra.LAPACK.sytrf_rook! @consistent_overlay METHOD_TABLE function LinearAlgebra.LAPACK.sytrf_rook!(uplo::AbstractChar, A::AbstractMatrix{ComplexF64})::Tuple{AbstractMatrix{ComplexF64}, Any, Int64}; local ipiv = similar(A, Int64, LinearAlgebra.checksquare(A)); local _, _, info = _la_sytrf_core!(uplo, A, ipiv, false, true); return A, ipiv, info; end
+@quarantine pin"julia/base/experimental.jl:421 consistent_overlay" "LAPACK.sytrf_rook!(ComplexF32) overlay routing libblastrampoline csytrf_rook to pure Julia" LinearAlgebra.LAPACK.sytrf_rook! @consistent_overlay METHOD_TABLE function LinearAlgebra.LAPACK.sytrf_rook!(uplo::AbstractChar, A::AbstractMatrix{ComplexF32})::Tuple{AbstractMatrix{ComplexF32}, Any, Int64}; local ipiv = similar(A, Int64, LinearAlgebra.checksquare(A)); local _, _, info = _la_sytrf_core!(uplo, A, ipiv, false, true); return A, ipiv, info; end
+
+@quarantine pin"julia/base/experimental.jl:421 consistent_overlay" "LAPACK.sytrs_rook!(Float64) overlay routing libblastrampoline dsytrs_rook to pure Julia" LinearAlgebra.LAPACK.sytrs_rook! @consistent_overlay METHOD_TABLE LinearAlgebra.LAPACK.sytrs_rook!(uplo::AbstractChar, A::AbstractMatrix{Float64}, ipiv::AbstractVector{Int64}, B::AbstractVecOrMat{Float64})::AbstractVecOrMat{Float64} = _la_sytrs_core!(uplo, A, ipiv, B, false, true)
+@quarantine pin"julia/base/experimental.jl:421 consistent_overlay" "LAPACK.sytrs_rook!(Float32) overlay routing libblastrampoline ssytrs_rook to pure Julia" LinearAlgebra.LAPACK.sytrs_rook! @consistent_overlay METHOD_TABLE LinearAlgebra.LAPACK.sytrs_rook!(uplo::AbstractChar, A::AbstractMatrix{Float32}, ipiv::AbstractVector{Int64}, B::AbstractVecOrMat{Float32})::AbstractVecOrMat{Float32} = _la_sytrs_core!(uplo, A, ipiv, B, false, true)
+@quarantine pin"julia/base/experimental.jl:421 consistent_overlay" "LAPACK.sytrs_rook!(ComplexF64) overlay routing libblastrampoline zsytrs_rook to pure Julia" LinearAlgebra.LAPACK.sytrs_rook! @consistent_overlay METHOD_TABLE LinearAlgebra.LAPACK.sytrs_rook!(uplo::AbstractChar, A::AbstractMatrix{ComplexF64}, ipiv::AbstractVector{Int64}, B::AbstractVecOrMat{ComplexF64})::AbstractVecOrMat{ComplexF64} = _la_sytrs_core!(uplo, A, ipiv, B, false, true)
+@quarantine pin"julia/base/experimental.jl:421 consistent_overlay" "LAPACK.sytrs_rook!(ComplexF32) overlay routing libblastrampoline csytrs_rook to pure Julia" LinearAlgebra.LAPACK.sytrs_rook! @consistent_overlay METHOD_TABLE LinearAlgebra.LAPACK.sytrs_rook!(uplo::AbstractChar, A::AbstractMatrix{ComplexF32}, ipiv::AbstractVector{Int64}, B::AbstractVecOrMat{ComplexF32})::AbstractVecOrMat{ComplexF32} = _la_sytrs_core!(uplo, A, ipiv, B, false, true)
+
+@quarantine pin"julia/base/experimental.jl:421 consistent_overlay" "LAPACK.hetrf!(ComplexF64) overlay routing libblastrampoline zhetrf to pure Julia" LinearAlgebra.LAPACK.hetrf! @consistent_overlay METHOD_TABLE LinearAlgebra.LAPACK.hetrf!(uplo::AbstractChar, A::AbstractMatrix{ComplexF64}, ipiv::AbstractVector{Int64})::Tuple{AbstractMatrix{ComplexF64}, AbstractVector{Int64}, Int64} = _la_sytrf_core!(uplo, A, ipiv, true, false)
+@quarantine pin"julia/base/experimental.jl:421 consistent_overlay" "LAPACK.hetrf!(ComplexF32) overlay routing libblastrampoline chetrf to pure Julia" LinearAlgebra.LAPACK.hetrf! @consistent_overlay METHOD_TABLE LinearAlgebra.LAPACK.hetrf!(uplo::AbstractChar, A::AbstractMatrix{ComplexF32}, ipiv::AbstractVector{Int64})::Tuple{AbstractMatrix{ComplexF32}, AbstractVector{Int64}, Int64} = _la_sytrf_core!(uplo, A, ipiv, true, false)
+
+@quarantine pin"julia/base/experimental.jl:421 consistent_overlay" "LAPACK.hetrs!(ComplexF64) overlay routing libblastrampoline zhetrs to pure Julia" LinearAlgebra.LAPACK.hetrs! @consistent_overlay METHOD_TABLE LinearAlgebra.LAPACK.hetrs!(uplo::AbstractChar, A::AbstractMatrix{ComplexF64}, ipiv::AbstractVector{Int64}, B::AbstractVecOrMat{ComplexF64})::AbstractVecOrMat{ComplexF64} = _la_sytrs_core!(uplo, A, ipiv, B, true, false)
+@quarantine pin"julia/base/experimental.jl:421 consistent_overlay" "LAPACK.hetrs!(ComplexF32) overlay routing libblastrampoline chetrs to pure Julia" LinearAlgebra.LAPACK.hetrs! @consistent_overlay METHOD_TABLE LinearAlgebra.LAPACK.hetrs!(uplo::AbstractChar, A::AbstractMatrix{ComplexF32}, ipiv::AbstractVector{Int64}, B::AbstractVecOrMat{ComplexF32})::AbstractVecOrMat{ComplexF32} = _la_sytrs_core!(uplo, A, ipiv, B, true, false)
+
+@quarantine pin"julia/base/experimental.jl:421 consistent_overlay" "LAPACK.hetrf_rook!(ComplexF64) overlay routing libblastrampoline zhetrf_rook to pure Julia" LinearAlgebra.LAPACK.hetrf_rook! @consistent_overlay METHOD_TABLE function LinearAlgebra.LAPACK.hetrf_rook!(uplo::AbstractChar, A::AbstractMatrix{ComplexF64})::Tuple{AbstractMatrix{ComplexF64}, Any, Int64}; local ipiv = similar(A, Int64, LinearAlgebra.checksquare(A)); local _, _, info = _la_sytrf_core!(uplo, A, ipiv, true, true); return A, ipiv, info; end
+@quarantine pin"julia/base/experimental.jl:421 consistent_overlay" "LAPACK.hetrf_rook!(ComplexF32) overlay routing libblastrampoline chetrf_rook to pure Julia" LinearAlgebra.LAPACK.hetrf_rook! @consistent_overlay METHOD_TABLE function LinearAlgebra.LAPACK.hetrf_rook!(uplo::AbstractChar, A::AbstractMatrix{ComplexF32})::Tuple{AbstractMatrix{ComplexF32}, Any, Int64}; local ipiv = similar(A, Int64, LinearAlgebra.checksquare(A)); local _, _, info = _la_sytrf_core!(uplo, A, ipiv, true, true); return A, ipiv, info; end
+
+@quarantine pin"julia/base/experimental.jl:421 consistent_overlay" "LAPACK.hetrs_rook!(ComplexF64) overlay routing libblastrampoline zhetrs_rook to pure Julia" LinearAlgebra.LAPACK.hetrs_rook! @consistent_overlay METHOD_TABLE LinearAlgebra.LAPACK.hetrs_rook!(uplo::AbstractChar, A::AbstractMatrix{ComplexF64}, ipiv::AbstractVector{Int64}, B::AbstractVecOrMat{ComplexF64})::AbstractVecOrMat{ComplexF64} = _la_sytrs_core!(uplo, A, ipiv, B, true, true)
+@quarantine pin"julia/base/experimental.jl:421 consistent_overlay" "LAPACK.hetrs_rook!(ComplexF32) overlay routing libblastrampoline chetrs_rook to pure Julia" LinearAlgebra.LAPACK.hetrs_rook! @consistent_overlay METHOD_TABLE LinearAlgebra.LAPACK.hetrs_rook!(uplo::AbstractChar, A::AbstractMatrix{ComplexF32}, ipiv::AbstractVector{Int64}, B::AbstractVecOrMat{ComplexF32})::AbstractVecOrMat{ComplexF32} = _la_sytrs_core!(uplo, A, ipiv, B, true, true)

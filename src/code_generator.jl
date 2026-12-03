@@ -1065,7 +1065,7 @@ end
         if e isa RejectionError && !self.exception_location_printed
             _print_location(self, node)
             local stmt_idx = statement !== nothing ? statement : (self._source_map_file_offset > 0 ? self._source_map_file_offset : 0)
-            local loc = locate_rejection(self.enclosing_member, self isa SynchronousProcedureCodeGenerator ? self.body : nothing, stmt_idx, node, value_type)
+            local loc = locate_rejection(self.enclosing_member, self isa SynchronousProcedureCodeGenerator ? self.body : nothing, stmt_idx, node, value_type; component = self.translator.component, at = e.at)
             throw(RejectionError(e.rejection, "$(e.at) [$(loc)]"))
         end
         _print_location(self, node)
@@ -1080,7 +1080,7 @@ end
     catch e
         if e isa RejectionError && !self.exception_location_printed
             _print_location(self, self.body.stmts[node.id])
-            local loc = locate_rejection(self.enclosing_member, self isa SynchronousProcedureCodeGenerator ? self.body : nothing, node.id, self.body.stmts[node.id], self.body.types[node.id])
+            local loc = locate_rejection(self.enclosing_member, self isa SynchronousProcedureCodeGenerator ? self.body : nothing, node.id, self.body.stmts[node.id], self.body.types[node.id]; component = self.translator.component, at = e.at)
             throw(RejectionError(e.rejection, "$(e.at) [$(loc)]"))
         end
         _print_location(self, self.body.stmts[node.id])
@@ -1098,7 +1098,7 @@ end
     catch e
         if e isa RejectionError && !self.exception_location_printed
             _print_location(self, self.body.stmts[node.id])
-            local loc = locate_rejection(self.enclosing_member, self isa SynchronousProcedureCodeGenerator ? self.body : nothing, node.id, self.body.stmts[node.id], self.body.types[node.id])
+            local loc = locate_rejection(self.enclosing_member, self isa SynchronousProcedureCodeGenerator ? self.body : nothing, node.id, self.body.stmts[node.id], self.body.types[node.id]; component = self.translator.component, at = e.at)
             throw(RejectionError(e.rejection, "$(e.at) [$(loc)]"))
         end
         _print_location(self, self.body.stmts[node.id])
@@ -1126,16 +1126,17 @@ map.
 @parity "dart2wasm/lib/code_generator.dart:714 AstCodeGenerator.translateStatement" @nospecializeinfer function translate_statement(self::AstCodeGenerator, @nospecialize(node::NirStmt), variable::Union{NirSSA,Nothing};
         statement::Union{Int,Nothing} = nothing)::Nothing
     local at = "dart2wasm/lib/code_generator.dart:714 AstCodeGenerator.translateStatement"
+    statement !== nothing && set_source_map_file_offset(self, statement)
     @exhaustive node::NirStmt begin
         (s::NirCall) => variable === nothing ? visit_expression_statement(self, s; statement) : translate_variable_declaration(self, variable)
-        (s::NirInvoke) => variable === nothing ? visit_expression_statement(self, s) : translate_variable_declaration(self, variable)
-        (s::NirNew) => variable === nothing ? visit_expression_statement(self, s) : translate_variable_declaration(self, variable)
-        (s::NirGlobalRead) => variable === nothing ? visit_expression_statement(self, s) : translate_variable_declaration(self, variable)
+        (s::NirInvoke) => variable === nothing ? visit_expression_statement(self, s; statement) : translate_variable_declaration(self, variable)
+        (s::NirNew) => variable === nothing ? visit_expression_statement(self, s; statement) : translate_variable_declaration(self, variable)
+        (s::NirGlobalRead) => variable === nothing ? visit_expression_statement(self, s; statement) : translate_variable_declaration(self, variable)
         (s::NirReturn) => visit_return_statement(self, s)
         (s::NirNothing) => visit_empty_statement(self, s)
-        (s::NirForeignCall) => variable === nothing ? visit_expression_statement(self, s) : translate_variable_declaration(self, variable)
-        (s::NirCFunction) => variable === nothing ? visit_expression_statement(self, s) : translate_variable_declaration(self, variable)
-        (s::NirBoundscheck) => variable === nothing ? visit_expression_statement(self, s) : translate_variable_declaration(self, variable)
+        (s::NirForeignCall) => variable === nothing ? visit_expression_statement(self, s; statement) : translate_variable_declaration(self, variable)
+        (s::NirCFunction) => variable === nothing ? visit_expression_statement(self, s; statement) : translate_variable_declaration(self, variable)
+        (s::NirBoundscheck) => variable === nothing ? visit_expression_statement(self, s; statement) : translate_variable_declaration(self, variable)
         # Julia's GC preservation region: its codegen roots the values for its own collector
         # (julia/src/codegen.cpp's emit_expr, gc_preserve_begin and gc_preserve_end, the token its late
         # GC lowering consumes); WasmGC traces every live reference, so the region has no wasm effect,
@@ -1452,6 +1453,7 @@ end
 # a NIR variable is never captured (allocateContext) and always has its initializer, the statement
 # whose value it names
 @parity "dart2wasm/lib/code_generator.dart:789 AstCodeGenerator.visitVariable" function visit_variable(self::AstCodeGenerator, node::NirSSA)::Nothing
+    set_source_map_file_offset(self, node.id)
     # a value read where its set does not dominate structurally has its defaultable local already
     # (visit_block)
     local local_ = get(self.locals, node, nothing)
@@ -1862,7 +1864,7 @@ end
     intrinsic_result === nothing || return intrinsic_result
     local target = nir_foreign_import(self.body, node, self.translator.component.host_modules)
     target === nothing &&
-        reject!(Unquarantined("src/julia/runtime/rtutils.jl nir_foreign_import: a foreign call of $(node.args[1]), whose library no host supplies"), "$(julia_text(self.enclosing_member))")
+        reject!(Unquarantined("src/julia/runtime/rtutils.jl nir_foreign_import: a foreign call of $(format_foreign_call(node)), whose library no host supplies"), "$(julia_text(self.enclosing_member))")
     # the standalone embedder's function, which a JS host does not supply
     target.lib == STANDALONE_EMBEDDER_MODULE && !is_standalone(self.translator) &&
         reject!(Unquarantined("src/julia/runtime/rtutils.jl: the standalone embedder's $(target.lib).$(target.name) outside standalone mode"), "$(julia_text(self.enclosing_member))")

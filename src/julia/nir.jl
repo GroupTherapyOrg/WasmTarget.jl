@@ -1702,8 +1702,80 @@ the inline source stack frames read through `nir_statement_frames` (C1, K1.6), t
 index/form, and `value_type` when known. Marked `@nospecializeinfer` so error-path formatting never
 specializes or invalidates callers (C6, C10).
 """
-@quarantine pin"julia/Compiler/src/verifytrim.jl:125 verify_create_stackframes" "formats Julia code provenance (enclosing member, inline stack frames via nir_statement_frames, NIR statement and value type) on the rejection slow path (C6, C10)" Core.String @nospecializeinfer function locate_rejection(@nospecialize(member), @nospecialize(body), stmt_idx::Int, @nospecialize(node), @nospecialize(value_type))::String
-    local parts = String["in $(julia_text(member))"]
+@quarantine pin"julia/Compiler/src/verifytrim.jl:125 verify_create_stackframes" "computes shortest entry-to-target NIR call chain via BFS on the rejection slow path (zero compile-time fast-path overhead, C6, C10)" Core.MethodInstance @nospecializeinfer function _rejection_call_chain(component::NirWorld, target::Core.MethodInstance)::String
+    local entry_mis = Core.MethodInstance[first(e) for e in component.entries]
+    target in entry_mis && return ""
+    local body_by_mi = Base.IdDict{Core.MethodInstance,NirBody}()
+    for b in component.bodies
+        local mi = b.ci.def
+        mi isa Core.MethodInstance && !haskey(body_by_mi, mi) && (body_by_mi[mi] = b)
+    end
+    local parent = Base.IdDict{Core.MethodInstance,Core.MethodInstance}()
+    local queue = Core.MethodInstance[]
+    local visited = Base.IdSet{Core.MethodInstance}()
+    for emi in entry_mis
+        push!(visited, emi)
+        push!(queue, emi)
+    end
+    local head = 1
+    local found = false
+    while head <= length(queue) && !found
+        local cur = queue[head]
+        head += 1
+        local b = get(body_by_mi, cur, nothing)
+        b === nothing && continue
+        for st in b.stmts
+            local callee_mi = nothing
+            if st isa NirInvoke
+                local t = st.target
+                callee_mi = t isa Core.CodeInstance ? t.def : t
+            elseif st isa NirInvokeModify
+                local t = st.target
+                callee_mi = t isa Core.CodeInstance ? t.def : t
+            end
+            callee_mi isa Core.MethodInstance || continue
+            callee_mi in visited && continue
+            push!(visited, callee_mi)
+            parent[callee_mi] = cur
+            if callee_mi === target
+                found = true
+                break
+            end
+            push!(queue, callee_mi)
+        end
+    end
+    found || return ""
+    local path = Core.MethodInstance[target]
+    local cur = target
+    while haskey(parent, cur) && length(path) < 8
+        cur = parent[cur]
+        pushfirst!(path, cur)
+    end
+    local short_name(mi::Core.MethodInstance) = mi.def isa Method ? string((mi.def::Method).name) : julia_text(mi)
+    local names = String[short_name(mi) for mi in path]
+    return "via " * join(names, " -> ")
+end
+
+@quarantine pin"julia/src/rtutils.c:1496 jl_static_show" "formats a NirForeignCall callee cleanly as symbol and library name on the rejection slow path (C6, C10)" Core.String @nospecializeinfer function format_foreign_call(node::NirForeignCall)::String
+    isempty(node.args) && return "<unknown>"
+    local a1 = node.args[1]
+    if a1 isa NirConst
+        local v = a1.c.val
+        if v isa Tuple{Symbol,String}
+            return ":$(v[1]) in $(basename(v[2]))"
+        elseif v isa Tuple{String,String}
+            return ":$(v[1]) in $(basename(v[2]))"
+        elseif v isa Symbol || v isa String
+            return ":$(v)"
+        end
+    end
+    return string(a1)
+end
+
+@quarantine pin"julia/Compiler/src/verifytrim.jl:125 verify_create_stackframes" "formats Julia code provenance (enclosing member, inline stack frames via nir_statement_frames, NIR statement, value type, and entry-to-callee call chain) on the rejection slow path (C6, C10)" Core.String @nospecializeinfer function locate_rejection(@nospecialize(member), @nospecialize(body), stmt_idx::Int, @nospecialize(node), @nospecialize(value_type); @nospecialize(component = nothing), at::String = "")::String
+    local mtext = julia_text(member)
+    local parts = String[]
+    (isempty(at) || !startswith(at, mtext)) && push!(parts, "in $(mtext)")
     if body isa NirBody && 1 <= stmt_idx <= length(body.stmts)
         local frames = nir_statement_frames(body.ci, stmt_idx, Core.Compiler.TrimVerifier.ParentMap())
         if !isempty(frames)
@@ -1722,6 +1794,10 @@ specializes or invalidates callers (C6, C10).
     end
     if value_type !== nothing
         push!(parts, "type $(julia_text(value_type))")
+    end
+    if component isa NirWorld && member isa Core.MethodInstance
+        local via = _rejection_call_chain(component, member)
+        isempty(via) || push!(parts, via)
     end
     return join(parts, " | ")
 end
