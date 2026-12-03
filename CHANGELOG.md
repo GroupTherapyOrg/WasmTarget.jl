@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.7.1](https://github.com/GroupTherapyOrg/WasmTarget.jl/compare/v0.7.0...v0.7.1) (2026-12-02)
+
+### Highlights
+
+* **Julia 1.13 `Base.print_to_string` / `Base.print` / `Base.string_with_env` TrimVerifier fix:** Added length-bound `Vararg{Any, N}` consistent overlays in `src/patch/io.jl` so heterogeneous multi-argument `string(...)`, `print(io, ...)`, `println(io, ...)`, `Base.string_with_env`, `prevind`, `nextind`, and `parse(Int, SubString(...))` specialize statically for arbitrary arities `N` instead of widening to `Vararg{Any}` under Julia 1.13's lowered `max_args` limits.
+* **Julia 1.13 `Base.unsafe_takestring!(::IOBuffer)` overlay:** Routed Julia 1.13's `takestring!(::IOBuffer)` / `unsafe_takestring!(::IOBuffer)` (`jl_genericmemory_to_string`) through `wasm_memory_string`, unblocking `sprint`, `repr`, `parse`, and multi-arg `string` on Julia 1.13 with native Julia parity on both Julia 1.12 and 1.13.
+
 ## [0.7.0](https://github.com/GroupTherapyOrg/WasmTarget.jl/compare/v0.6.0...v0.7.0) (2026-12-02)
 
 ### Highlights
