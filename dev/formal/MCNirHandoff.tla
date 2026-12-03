@@ -8,9 +8,10 @@
 (* record would reach; every world Julia may give (which ccallables it lists  *)
 (* twice, which repeats differ, which body holds a form outside the census)   *)
 (* and every build order explored. Claims: CcallablesJudged, QueuedReached,   *)
-(* OneBodyPerCI, Complete, RepeatAsserted, Aligned, RejectsOnlyGaps,          *)
+(* OneBodyPerCI, EntriesBuilt, Complete, RepeatAsserted, Aligned,             *)
+(* RejectsOnlyGaps,                                                           *)
 (* Terminates. Broken: MCNirHandoff{AbstractRecord,QueueAll,NoDedup,          *)
-(* UnreadRepeat,SkipOdd,RecordAsBody,KeepIntrinsic}Broken.cfg, each its      *)
+(* UnreadRepeat,SkipOdd,RecordAsBody,KeepIntrinsic,DropEntry}Broken.cfg,     *)
 (* header's claim.                                                          *)
 EXTENDS NirHandoff
 =============================================================================

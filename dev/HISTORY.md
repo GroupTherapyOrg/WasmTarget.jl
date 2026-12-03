@@ -156,5 +156,5 @@ it was never measured. That audit produced `dev/CHARTER.md`, the definition of d
 ## Phase 1 — the rebuild (PR #128, 2026-10-21 …)
 - The file map, the anchors and the quarantine: a file of src/ outside src/julia loads only through `include_dart` from the pin table, every definition there carries `@parity` and every src/julia definition `@quarantine`, each checked where it is written and every method and binding covered when the package loads (L210, L211, L212); every anchor's line declares its symbol at the pin, read where it is written and at load, the gate requiring the checkout (L213); include_dart loads every port in two passes, type declarations first, into a module per dart package and prefixed library, every method matched to the definition whose evaluation made it and every @quarantine API one its definition references (L210, L211, L212); every Union a `@closed` sum, every match over one `@exhaustive` (L217), every ported signature and field typed, a nullable field dart's `T?` (L214, L215); each mirror of a Julia form names it, checked by converting a sample at load (L225).
 
-## Why the archive was consolidated
-Old campaign files read as current; finished work is locked in `test/parity_ratchet.jl`, history in Git.
+## Phase 2 — v0.8.0 (2026-12-03 …)
+- Multi-entry `Entry` + typed `Config` in `src/julia/entry.jl`, `NirHandoff.tla` multi-entry TLC verified, `downstream.yml` restored, and `test/bench_sizes.jl` baseline recorded (2.0).

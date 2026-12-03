@@ -40,7 +40,7 @@ end
     name == "wasm:never-inline" && return Core.Compiler.is_declared_noinline(method) ? default_value : nothing
     if name == "wasm:export" || name == "wasm:pure-function"
         component === nothing && reject!(Internal("dart2wasm/lib/util.dart:31 getPragma: $name of $node, which Julia records in the closed world, asked with none"), "get_pragma")
-        name == "wasm:export" && return program_export_name(node, component.entry)
+        name == "wasm:export" && return program_export_name(node, component.entries)
         return Core.Compiler.is_removable_if_unused(Core.Compiler.decode_effects(nir_body_of(component, node).ci.ipo_purity_bits)) ? default_value : nothing
     end
     return nothing

@@ -11,7 +11,6 @@ mutating Base or regressing zero-JSPI browser support, zero-copy `wasm:js-string
 
 | # | Clause | Work | Exit |
 |---|---|---|---|
-| 2.0 | C0, C1, C6 | Multi-entry `Entry` + typed `Config` in `src/julia/entry.jl`, `NirHandoff.tla` updated spec-first, `downstream.yml` re-enabled on `main` for Therapy/WasmMakie/Snapshot, and `test/bench_sizes.jl` baseline | multi-entry differential + downstream CI green |
 | 2.1 | C2, C6 | Layered `TRIM_METHOD_TABLE` (`trim_patches = true` default, zero Base mutation) + `EXT_METHOD_TABLE` for General-safe `[weakdeps]`/`[extensions]` (`Printf`, `Statistics`, `SparseArrays`, `TOML`, `Logging`) | all 5 stdlibs + JuliaC corpus differential green |
 | 2.2 | C4, C8 | Tarjan-SCC cyclic heap serializer generalizing `dev/formal/CyclicConstant.tla` (mutable shells in locals, topological immutables, closing sets, lazy global publish) + `pre_image_hooks` | TLC green + `OrdinaryDiffEq.Tsit5` & MTK differential green |
 | 2.3 | C2, C6, C10 | Full SciML + full `Images.jl` pure-WasmGC suite: `libblastrampoline` `RUNTIME_PORTS` + remaining 7 LAPACK routines, pure-Julia FFT extension (`AbstractFFTs`/`FFTW`), stiff `Rodas5P`/`LinearSolve`/`NonlinearSolve`/`ForwardDiff`, and `ImageCore`/`ImageFiltering`/`ImageTransformations`/`ImageMorphology`/`Canny`/`Otsu` | SciML + Images.jl differential suites green, zero C `_jll` |

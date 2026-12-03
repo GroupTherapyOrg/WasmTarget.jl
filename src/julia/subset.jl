@@ -11,6 +11,23 @@
 # verify_typeinf_trim). Nothing else in src infers or asks Julia for typed code.
 
 """
+    Entry(f, argtypes::Tuple; name = nothing)
+
+A declared entrypoint of a compiled Wasm module: its call signature (`Base.signature_type(f, argtypes)`),
+optional explicit export `name` (defaulting to the method's `@ccallable` name or function name), and
+diagnostic `label`.
+"""
+@quarantine pin"julia/src/julia.h:198 jl_method_instance_t" "a declared compile entrypoint naming the call signature to specialize, optional export name, and diagnostic label, resolved to a MethodInstance in ClosedWorld (julia/src/julia.h:198 jl_method_instance_t)" Core.Type struct Entry
+    sig::Type
+    name::Union{String,Nothing}
+    label::String
+    Entry(sig::Type, name::Union{String,Nothing}, label::String) = new(sig, name, label)
+end
+@quarantine pin"julia/src/gf.c:3910 jl_add_entrypoint" "build an Entry from a Julia callable and argument-type tuple via Base.signature_type, as juliac registers each entrypoint signature (julia/src/gf.c:3910 jl_add_entrypoint)" Base.signature_type function Entry(@nospecialize(f), argtypes::Tuple; name::Union{String,Nothing} = nothing)::Entry
+    return Entry(Base.signature_type(f, argtypes), name, string(f, argtypes))
+end
+
+"""
     ClosedWorld
 
 The program a compile has once Julia's trim verifier accepts it: `entry`, the MethodInstance the
@@ -33,8 +50,8 @@ libraries for a build (pkg/dart2wasm/lib/target.dart:156 WasmTarget.extraRequire
 caller-declared host JS module names accepted by `nir_foreign_import` alongside `HOST_MODULES[]`.
 
 A typestate by construction, where constructing the world is verifying it (K6.1): its one
-constructor, `ClosedWorld(f, argtypes, at, world, standalone, host_modules)`, is the subset check itself (Julia's
-trim inference over the entry and the runtime's roots, then Julia's trim verifier), so a
+constructor, `ClosedWorld(entries, at, world, standalone, host_modules)`, is the subset check itself (Julia's
+trim inference over all entries and the runtime's roots, then Julia's trim verifier), so a
 `ClosedWorld` exists only for a program Julia's verifier accepted, and every stage after the subset
 check takes one. `check_subset` is its keyword-argument spelling.
 
@@ -46,6 +63,7 @@ road past it is `Expr(:new)` through `eval`, Julia's counterpart of rust's `tran
 """
 @quarantine pin"precedent(dart: pkg/kernel/lib/src/ast/components.dart:12 Component)" "the front end's program, dart's CfeResult.component (src/compile.jl CfeResult); Julia differs: its trim inference returns the closed world as an untyped list of CodeInstance and CodeInfo pairs, inferred at the one world it is given (julia/Compiler/src/typeinfer.jl:1534 typeinf_ext_toplevel)" Core.Any struct ClosedWorld
     entry::Core.MethodInstance
+    entries::Vector{Tuple{Core.MethodInstance,String}}
     codeinfos::Vector{Any}
     notes::Vector{TrimError}
     parents::IdDict{Core.CodeInstance,Tuple{Core.CodeInstance,Int}}
@@ -54,36 +72,53 @@ road past it is `Expr(:new)` through `eval`, Julia's counterpart of rust's `tran
     standalone::Bool
     host_modules::Vector{String}
     # the one constructor is the subset check (check_subset's text says what it does): Julia's trim inference
-    # of `f(argtypes...)` at `world`, judged by Julia's trim verifier, rejecting with OutsideSubset what it does
+    # of `entries_in` at `world`, judged by Julia's trim verifier, rejecting with OutsideSubset what it does
     # not accept; no constructor takes the fields, so no ClosedWorld holds a world Julia did not verify.
     # (a private-field type whose one constructor validates, as str::from_utf8 returns &str)
     # precedent(rust: "parse, don't validate"; haskell: smart constructors)
-    function ClosedWorld(@nospecialize(f), argtypes::Tuple, at::String, world::UInt, standalone::Bool, host_modules::Vector{String})
-        local sig = Base.signature_type(f, argtypes)
-        local mi = _entry_specialization(sig, world)
-        if mi === nothing
-            # Julia's own words when the call has no unique method; otherwise it has one Julia compiles none for
-            try
-                Base._which(sig; world = world)
-            catch e
-                e isa ErrorException || rethrow()
-                reject!(OutsideSubset([TrimError(no_unique_method, nothing, 0, Base.StackTraces.StackFrame[], TrimEntryText(sprint(showerror, e)))]), at)
+    function ClosedWorld(entries_in::Vector{Entry}, at::String, world::UInt, standalone::Bool, host_modules::Vector{String})
+        isempty(entries_in) && reject!(ProgramError("compile requires at least one Entry"), at)
+        local resolved = Tuple{Core.MethodInstance,String}[]
+        local entry_mis = Core.MethodInstance[]
+        local seen_entry_name = IdDict{Core.MethodInstance,String}()
+        for e in entries_in
+            local sig = e.sig
+            local mi = _entry_specialization(sig, world)
+            if mi === nothing
+                # Julia's own words when the call has no unique method; otherwise it has one Julia compiles none for
+                try
+                    Base._which(sig; world = world)
+                catch err
+                    err isa ErrorException || rethrow()
+                    reject!(OutsideSubset([TrimError(no_unique_method, nothing, 0, Base.StackTraces.StackFrame[], TrimEntryText(sprint(showerror, err)))]), at)
+                end
+                reject!(OutsideSubset([TrimError(no_compileable_specialization, nothing, 0, Base.StackTraces.StackFrame[],
+                                                 TrimEntryText("$sig: Julia gives the call no compileable specialization"))]), at)
             end
-            reject!(OutsideSubset([TrimError(no_compileable_specialization, nothing, 0, Base.StackTraces.StackFrame[],
-                                             TrimEntryText("$sig: Julia gives the call no compileable specialization"))]), at)
+            local m = mi.def::Method
+            local ename = e.name !== nothing ? e.name :
+                          (isdefined(m, :ccallable) ? (length(m.ccallable) == 3 ? m.ccallable[3]::String : string(m.name)) : string(m.name))
+            local prev = get(seen_entry_name, mi, nothing)
+            if prev !== nothing
+                prev == ename || reject!(ProgramError("$(mi.def) is declared with two different export names: \"$prev\" and \"$ename\""), at)
+                continue
+            end
+            seen_entry_name[mi] = ename
+            push!(resolved, (mi, ename))
+            push!(entry_mis, mi)
         end
-        local entry = mi
-        # the runtime's roots, every one queued beside the entry (RUNTIME_ROOTS), before it, so Julia's
+        local entry = first(entry_mis)
+        # the runtime's roots, every one queued beside the entries (RUNTIME_ROOTS), before them, so Julia's
         # inference returns the program's bodies first and the closed world keeps program order (its classes
-        # met from the entry's callable on); the target's own roots after them, a standalone build's (STANDALONE_ROOTS: the
+        # met from the entries' callables on); the target's own roots after them, a standalone build's (STANDALONE_ROOTS: the
         # standalone patches' entry points and the printer the fatal arm calls, KernelNodes.printToConsole's port) or a
         # JS-target program's (JS_ROOTS: the JS patches' entry points)
         local roots = _runtime_roots(world, standalone)
-        local codeinfos, notes, parents = _infer_verified(Any[roots; entry], world, at)
-        # the ccallables the entry reaches, queued beside it as juliac queues each, so the verifier judges
+        local codeinfos, notes, parents = _infer_verified(Any[roots; entry_mis], world, at)
+        # the ccallables the entries reach, queued beside them as juliac queues each, so the verifier judges
         # each declared signature and return (CCallableMissing); the inference's cache answers the rest
         local ccallables = _reached_ccallables(codeinfos)
-        isempty(ccallables) || ((codeinfos, notes, parents) = _infer_verified(Any[roots; entry; ccallables], world, at))
+        isempty(ccallables) || ((codeinfos, notes, parents) = _infer_verified(Any[roots; entry_mis; ccallables], world, at))
         # must-throw unresolved calls (Compiler/src/verifytrim.jl:254-256 downgrades an unresolved :call whose
         # result is Union{} to a warning): where one method covers the call's argument types at `world` (e.g. an
         # abstract argument on a throwing method Julia's inliner neither inlines nor normalizes to a compileable
@@ -100,31 +135,35 @@ road past it is `Expr(:new)` through `eval`, Julia's counterpart of rust's `tran
                 added = true
             end
             added || break
-            codeinfos, notes, parents = _infer_verified(Any[roots; entry; ccallables; must_throw], world, at)
+            codeinfos, notes, parents = _infer_verified(Any[roots; entry_mis; ccallables; must_throw], world, at)
             local more_cc = _reached_ccallables(codeinfos)
             if length(more_cc) > length(ccallables)
                 ccallables = more_cc
-                codeinfos, notes, parents = _infer_verified(Any[roots; entry; ccallables; must_throw], world, at)
+                codeinfos, notes, parents = _infer_verified(Any[roots; entry_mis; ccallables; must_throw], world, at)
             end
         end
-        # the runtime ports the program's foreign calls reach (reached_runtime_ports), queued after the entry as its
+        # the runtime ports the program's foreign calls reach (reached_runtime_ports), queued after the entries as their
         # ccallables are, so the closed world holds a port where, and only where, the program reaches it
         local reached = reached_runtime_ports(codeinfos, world)
         local ports = Any[something(_entry_specialization(only(methods(f)).sig, world)) for f in reached]
-        isempty(ports) || ((codeinfos, notes, parents) = _infer_verified(Any[roots; entry; ccallables; must_throw; ports], world, at))
+        isempty(ports) || ((codeinfos, notes, parents) = _infer_verified(Any[roots; entry_mis; ccallables; must_throw; ports], world, at))
         _rewrite_must_throw_calls!(codeinfos, world)
-        _check_export_names(entry, codeinfos, at)
+        _check_export_names(resolved, codeinfos, at)
         # the runtime's initializers, inferred at the program's world by this constructor too, the one place a
         # program's inference runs (K1.1): the analysis nir_binding_value reads (runtime_init_bindings), memoised
         # across worlds while Julia says it holds
         runtime_init_analysis!(world)
-        # each root queued is inferred into the closed world, Julia's answer for a queued item; one missing is
-        # WasmTarget's own defect
+        # each root and declared entry queued is inferred into the closed world, Julia's answer for a queued item;
+        # one missing is WasmTarget's own defect
         for r in roots
             any(x -> x isa Core.CodeInstance && x.def === r, codeinfos) ||
                 reject!(Internal("src/julia/subset.jl check_subset: the runtime entry point $r is not in the closed world"), at)
         end
-        return new(entry, codeinfos, notes, parents, world, reached, standalone, host_modules)
+        for emi in entry_mis
+            any(x -> x isa Core.CodeInstance && x.def === emi, codeinfos) ||
+                reject!(Internal("src/julia/subset.jl check_subset: declared entry $emi is not in the closed world"), at)
+        end
+        return new(entry, resolved, codeinfos, notes, parents, world, reached, standalone, host_modules)
     end
 end
 
@@ -514,22 +553,29 @@ end
 # (Method.ccallable's third entry, `Base.@ccallable "name" f(...)`) else its function's name, as
 # juliac's image exports it; the entry's, its function's name (dart's main). The one statement of the
 # rule: util.jl's getWasmExportPragma reads it, and check_subset refuses two exports sharing a name
-@quarantine pin"julia/src/codegen.cpp:7766 jl_generate_ccallable" "a ccallable's C name is the one Base.@ccallable records in Method.ccallable, else its function's" Core.Method function program_export_name(member::Core.MethodInstance, entry::Core.MethodInstance)::Union{String,Nothing}
+@quarantine pin"julia/src/codegen.cpp:7766 jl_generate_ccallable" "a declared entry's export name or a ccallable's C name recorded in Method.ccallable, else its function's" Core.Method function program_export_name(member::Core.MethodInstance, entries::Vector{Tuple{Core.MethodInstance,String}})::Union{String,Nothing}
+    for (emi, ename) in entries
+        emi === member && return ename
+    end
     local method = member.def::Method
     isdefined(method, :ccallable) && return length(method.ccallable) == 3 ? method.ccallable[3]::String : string(method.name)
-    member === entry || return nothing
-    return string(method.name)
+    return nothing
 end
 
 # Two members of the closed world exporting one name: a program juliac's image would export as one
 # symbol, the user's to rename, a ProgramError naming both methods, located at `at` (WasmTarget's
 # judgment, not Julia's verifier's)
-@quarantine pin"julia/src/codegen.cpp:7766 jl_generate_ccallable" "a C name names one symbol of juliac's image; two methods sharing one are the program's error" Core.MethodInstance function _check_export_names(entry::Core.MethodInstance, codeinfos::Vector{Any}, at::String)::Nothing
+@quarantine pin"julia/src/codegen.cpp:7766 jl_generate_ccallable" "a C name names one symbol of juliac's image; two methods sharing one are the program's error" Core.MethodInstance function _check_export_names(entries::Vector{Tuple{Core.MethodInstance,String}}, codeinfos::Vector{Any}, at::String)::Nothing
     local by_name = Dict{String,Core.MethodInstance}()
+    for (emi, ename) in entries
+        local other = get!(by_name, ename, emi)
+        other === emi && continue
+        reject!(ProgramError("$(other.def) and $(emi.def) both export the name \"$ename\": one symbol for two methods; give one a name of its own (Entry(f, args; name = \"...\") or Base.@ccallable \"name\" f(...))"), at)
+    end
     for x in codeinfos
         x isa Core.CodeInstance && x.def isa Core.MethodInstance || continue
         local mi = x.def
-        local name = program_export_name(mi, entry)
+        local name = program_export_name(mi, entries)
         name === nothing && continue
         local other = get!(by_name, name, mi)
         other === mi && continue
@@ -820,8 +866,11 @@ the JS patches' entry points (JS_ROOTS) in their place, as dart compiles one tar
 
 formal(dev/formal/NirHandoff.tla) CcallablesJudged, QueuedReached: every reached ccallable's record queued and judged, none the entry never reaches
 """
-@quarantine pin"julia/Compiler/src/verifytrim.jl:300 get_verify_typeinf_trim" "the strict subset is the one Julia's trim verifier accepts over unmodified Base, never re-guessed (julia/Compiler/src/verifytrim.jl:300 get_verify_typeinf_trim), its roots the entry and the runtime's, as juliac adds each entrypoint (julia/src/gf.c:3910 jl_add_entrypoint)" WasmTarget.ClosedWorld function check_subset(@nospecialize(f), argtypes::Tuple, at::String, world::UInt; standalone::Bool = true, host_modules::AbstractVector{<:AbstractString} = String[])::ClosedWorld
-    return ClosedWorld(f, argtypes, at, world, standalone, String[String(m) for m in host_modules])
+@quarantine pin"julia/Compiler/src/verifytrim.jl:300 get_verify_typeinf_trim" "the strict subset is the one Julia's trim verifier accepts over unmodified Base, never re-guessed (julia/Compiler/src/verifytrim.jl:300 get_verify_typeinf_trim), its roots all declared entries and the runtime's, as juliac adds each entrypoint (julia/src/gf.c:3910 jl_add_entrypoint)" WasmTarget.ClosedWorld function check_subset(entries::AbstractVector{Entry}, at::String, world::UInt; standalone::Bool = true, host_modules::AbstractVector{<:AbstractString} = String[])::ClosedWorld
+    return ClosedWorld(Entry[e for e in entries], at, world, standalone, String[String(m) for m in host_modules])
+end
+@quarantine pin"julia/Compiler/src/verifytrim.jl:300 get_verify_typeinf_trim" "single-entry shorthand delegating to check_subset(::AbstractVector{Entry}, ...), one path through ClosedWorld (julia/Compiler/src/verifytrim.jl:300 get_verify_typeinf_trim)" WasmTarget.ClosedWorld function check_subset(@nospecialize(f), argtypes::Tuple, at::String, world::UInt; standalone::Bool = true, host_modules::AbstractVector{<:AbstractString} = String[])::ClosedWorld
+    return check_subset(Entry[Entry(f, argtypes)], at, world; standalone = standalone, host_modules = host_modules)
 end
 
 # the typestate's assertion, run when the package loads: ClosedWorld has one constructor method, in this
@@ -829,7 +878,7 @@ end
 # state, src/julia/nir.jl's NirWorld, asserts its own one constructor, the conversion of a ClosedWorld
 # (construction_check(::Val{:NirWorld}))
 @quarantine pin"julia/src/gf.c:3910 jl_add_entrypoint" "the typestate's assertion, run when the package loads, its runtime roots each resolved to one method as juliac resolves an entrypoint (julia/src/gf.c:3910 jl_add_entrypoint)" Base.Val construction_check(::Val{:ClosedWorld})::Int =
-    check_verifying_constructor(ClosedWorld, @__FILE__, Tuple{Any,Tuple,String,UInt,Bool,Vector{String}}) +
+    check_verifying_constructor(ClosedWorld, @__FILE__, Tuple{Vector{Entry},String,UInt,Bool,Vector{String}}) +
     # a ClosedWorld holds every runtime root, and its target's own roots too: each one names one method
     check_runtime_roots(@__MODULE__, RUNTIME_ROOTS) + check_runtime_roots(@__MODULE__, STANDALONE_ROOTS) +
     check_runtime_roots(@__MODULE__, JS_ROOTS)

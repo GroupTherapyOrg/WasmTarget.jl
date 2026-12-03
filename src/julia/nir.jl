@@ -656,6 +656,7 @@ counterpart of rust's `transmute`.
 """
 @quarantine pin"precedent(dart: pkg/kernel/lib/src/ast/components.dart:12 Component)" "dart's Kernel Component, the program its TFA phase and translator read; Julia differs: it has no private constructors, so the NIR of a closed world, its bodies and the world they were inferred at (julia/Compiler/src/typeinfer.jl:1534 typeinf_ext_toplevel), is a typestate whose one constructor converts a verified world" Base.Vector struct NirWorld
     entry::Core.MethodInstance
+    entries::Vector{Tuple{Core.MethodInstance,String}}
     bodies::Vector{NirBody}
     world::UInt
     bindings::NirBindings
@@ -680,6 +681,7 @@ counterpart of rust's `transmute`.
         local bodies = NirBody[]
         # every binding the bodies name, each read once at the closed world's world
         local bindings = NirBindings(world.world)
+        local entry_mis = Base.IdSet{Core.MethodInstance}(first(e) for e in world.entries)
         local seen = Base.IdSet{Core.CodeInstance}()
         for k in 1:2:length(xs)
             local ci = xs[k]; local src = xs[k + 1]
@@ -689,13 +691,15 @@ counterpart of rust's `transmute`.
             push!(seen, ci)
             # an intrinsified member is dart's external member: its call stays in its caller's body, its own
             # body is never collected (nir_intrinsified)
-            nir_intrinsified(ci.def) && ci.def !== world.entry && continue
+            nir_intrinsified(ci.def) && !(ci.def in entry_mis) && continue
             local stmts, cfg, handlers = nir_code(src.code, src.ssaflags, bindings, at)
             push!(bodies, NirBody(ci, stmts, _nir_types(ci, src, at), cfg, handlers))
         end
-        any(b -> b.ci.def === world.entry, bodies) ||
-            reject!(Internal("src/julia/nir.jl: the closed world's entry $(world.entry) has no body"), at)
-        return new(world.entry, bodies, bindings.world, bindings, world.ports, world.host_modules)
+        for (emi, _) in world.entries
+            any(b -> b.ci.def === emi, bodies) ||
+                reject!(Internal("src/julia/nir.jl: the closed world's entry $emi has no body"), at)
+        end
+        return new(world.entry, world.entries, bodies, bindings.world, bindings, world.ports, world.host_modules)
     end
 end
 

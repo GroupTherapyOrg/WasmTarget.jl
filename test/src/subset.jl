@@ -186,7 +186,7 @@ end
     # a C name given to @ccallable is the export name, so the two export apart
     local w = WasmTarget.check_subset(E.both_named, (Int32, Float64), "subset", Base.get_world_counter())
     local names = Set(n for x in w.codeinfos if x isa Core.CodeInstance
-                      for n in (WasmTarget.program_export_name(x.def, w.entry),) if n !== nothing)
+                      for n in (WasmTarget.program_export_name(x.def, w.entries),) if n !== nothing)
     @test names == Set(["named", "named_float", "both_named"])
 end
 

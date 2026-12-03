@@ -1,32 +1,56 @@
-# The compile entry a Julia caller uses: a callable and its argument types. A Julia program reaches
-# the compiler as a callable and the types of its arguments, where dart's driver reaches
-# dart2wasm/lib/compile.dart:216 compile with a Kernel component; the entry runs dart's compile,
-# not ported yet.
+# The compile entry a Julia caller uses: one or more declared `Entry` callables with a typed `Config`.
+# A Julia program reaches the compiler as one or more callables and their argument types, where dart's
+# driver reaches dart2wasm/lib/compile.dart:216 compile with a Kernel component.
 
 """
+    Config(; host = :standalone, optimize = true, opt_level = :Os, host_modules = String[], world = Base.get_world_counter())
+
+Typed compile configuration for `compile(entries; config)`:
+- `host`: `:standalone` (default, pure WasmGC) or `:js`
+- `optimize`: run `wasm-opt` (default `true`)
+- `opt_level`: `:Os` (default), `:Oz`, `:O1`, `:O2`, `:O3`, `:O4`
+- `host_modules`: module names allowed for foreign host imports
+- `world`: world age at which inference and trim verification run
+"""
+@quarantine pin"dart2wasm/lib/compiler_options.dart:35 WasmCompilerOptions" "typed user-facing compile options carried into ClosedWorld and Dart2Wasm.compile, as dart's WasmCompilerOptions holds compiler configuration (dart2wasm/lib/compiler_options.dart:35 WasmCompilerOptions)" Core.Symbol struct Config
+    host::Symbol
+    optimize::Bool
+    opt_level::Symbol
+    host_modules::Vector{String}
+    world::UInt
+    function Config(host::Symbol, optimize::Bool, opt_level::Symbol, host_modules::Vector{String}, world::UInt)
+        (host === :standalone || host === :js) ||
+            reject!(ProgramError("Config.host must be :standalone or :js, got :$host"), "Config")
+        wasm_opt_level_flag(opt_level)
+        return new(host, optimize, opt_level, host_modules, world)
+    end
+end
+@quarantine pin"dart2wasm/lib/compiler_options.dart:70 WasmCompilerOptions.defaultOptions" "keyword constructor for Config with live v0.8.0 defaults, as dart provides WasmCompilerOptions.defaultOptions (dart2wasm/lib/compiler_options.dart:70 WasmCompilerOptions.defaultOptions)" WasmTarget.Config function Config(; host::Symbol = :standalone, optimize::Bool = true, opt_level::Symbol = :Os, host_modules::AbstractVector{<:AbstractString} = String[], world::UInt = Base.get_world_counter())::Config
+    return Config(host, optimize, opt_level, String[String(m) for m in host_modules], world)
+end
+
+"""
+    compile(entries::AbstractVector{Entry}; config::Config = Config()) -> Vector{UInt8}
+    compile(entry::Entry; config::Config = Config()) -> Vector{UInt8}
     compile(f, argtypes::Tuple; optimize = true, opt_level = :Os, world = Base.get_world_counter(), host_modules = String[]) -> Vector{UInt8}
 
-Compile `f` called with arguments of `argtypes` to a wasm module. The program is first inferred
-once, at `world`, and judged by Julia's own trim verifier (`check_subset`): one outside the strict subset rejects
-with `OutsideSubset`, Julia's text; one Julia accepts that cannot be built as written (two exports of
-one name) rejects with `ProgramError`, the user's to fix. Every path that reaches a definition not yet ported rejects with
-a `RejectionError` naming it; nothing returns a module that was not built (dev/CHARTER.md C6).
-
-`world` is the one world age the program is inferred, verified and compiled in, read here once and passed down
-(check_subset, its verifier, and the ClosedWorld every later stage reads, at whose world build_nir reads each binding
-the program names, once, into its node: src/julia/nir.jl NirBinding), never read again by a later stage: the
-program is the methods visible in that world, whatever the caller defines after it. precedent(GPUCompiler:
-CompilerJob.world, the world a job's code is inferred and compiled in, its interpreter Core.Compiler.NativeInterpreter(world);
-Julia: code_typed(f, types; world)). dart2wasm has no counterpart: its compiler never shares a method table with the
-program it compiles, so a compile there has no world to name; Julia differs in that the compiler and the program are
-methods of one table, so a caller holding code defined later (a test's corpus loaded after its judge) names the
-program's world itself.
+Compile one or more `Entry` callables (or a single `f` called with `argtypes`) to a wasm module.
+The program is inferred once at `config.world` and judged by Julia's own trim verifier (`check_subset`):
+one outside the strict subset rejects with `OutsideSubset`, Julia's text; one Julia accepts that cannot
+be built as written (two exports of one name) rejects with `ProgramError`, the user's to fix.
 """
+@quarantine pin"precedent(dart: pkg/dart2wasm/lib/compile.dart:216 compile)" "a multi-entry Julia program is a vector of Entry descriptors and a typed Config, inferred in one ClosedWorld and compiled to one wasm module" WasmTarget.Entry function compile(entries::AbstractVector{Entry}; config::Config = Config())::Vector{UInt8}
+    local at = isempty(entries) ? "compile(Entry[])" : join([e.label for e in entries], ", ")
+    local standalone = config.host === :standalone
+    return compile_world(check_subset(entries, at, config.world; standalone = standalone, host_modules = config.host_modules), at;
+                         optimize = config.optimize, opt_level = config.opt_level)
+end
+@quarantine pin"precedent(dart: pkg/dart2wasm/lib/compile.dart:216 compile)" "single-Entry shorthand delegating to compile(::AbstractVector{Entry}; config)" WasmTarget.Entry function compile(entry::Entry; config::Config = Config())::Vector{UInt8}
+    return compile(Entry[entry]; config = config)
+end
 @quarantine pin"precedent(dart: pkg/dart2wasm/lib/compile.dart:216 compile)" "a Julia program is a callable, its argument types and the world its methods are read in, where dart's is a Kernel component" Core.Tuple function compile(@nospecialize(f), argtypes::Tuple; optimize::Bool = true, opt_level::Symbol = :Os, world::UInt = Base.get_world_counter(), host_modules::AbstractVector{<:AbstractString} = String[])::Vector{UInt8}
-    wasm_opt_level_flag(opt_level)
-    local at = string(f, argtypes)
-    # a standalone build, the one this entry makes: the closed world records it, and the stages read it from there
-    return compile_world(check_subset(f, argtypes, at, world; standalone = true, host_modules = host_modules), at; optimize = optimize, opt_level = opt_level)
+    local cfg = Config(; host = :standalone, optimize = optimize, opt_level = opt_level, host_modules = host_modules, world = world)
+    return compile(Entry[Entry(f, argtypes)]; config = cfg)
 end
 
 # the stages after the subset check take the ClosedWorld check_subset alone makes: dart's compile
@@ -58,4 +82,4 @@ untouched. Wraps `Base.Experimental.@overlay WasmTarget.METHOD_TABLE def`.
 @quarantine pin"julia/base/experimental.jl:363 overlay" "a public macro wrapping Base.Experimental.@overlay over WasmTarget.METHOD_TABLE so user packages can register Wasm-only method overlays while keeping native CPU methods untouched" Base.Experimental.var"@overlay" macro wasm_overlay(def)
     return Base.Experimental.var"@overlay"(__source__, __module__, GlobalRef(@__MODULE__, :METHOD_TABLE), def)
 end
-export @wasm_overlay
+export Entry, Config, @wasm_overlay
