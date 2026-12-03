@@ -10,6 +10,7 @@ Random = "9a3f8284-a2c9-5f02-9a11-845980a1fd5c"
 
 [weakdeps]
 AbstractFFTs = "621f4979-c628-5d54-868e-fcf4e3e8185c"
+FFTL = "b53ef638-a7f0-46a4-97a9-16ee08a896af"
 FFTW = "7a1cc6ca-52ef-59f5-83cd-3a7055c09341"
 Logging = "56ddb016-857b-54e1-b83d-db4d58db5568"
 Printf = "de0858da-6303-5e67-8744-51eddeeeb8d7"
@@ -18,7 +19,8 @@ Statistics = "10745b16-79ce-11e8-11f9-7d13ad32a3b2"
 TOML = "fa267f1f-6049-4f14-aa54-33bafae1ed76"
 
 [extensions]
-WasmTargetFFTWExt = ["AbstractFFTs", "FFTW"]
+WasmTargetFFTLExt = "FFTL"
+WasmTargetFFTWFFTLExt = ["AbstractFFTs", "FFTW", "FFTL"]
 WasmTargetLoggingExt = "Logging"
 WasmTargetPrintfExt = "Printf"
 WasmTargetSparseArraysExt = "SparseArrays"
@@ -31,6 +33,7 @@ WasmTargetTOMLExt = "TOML"
 # wasm-opt for dart's opt phase (compile.dart:711); its version is pinned in dev/PARITY_MASTER.md
 AbstractFFTs = "1"
 Base64 = "1"
+FFTL = "0.3"
 FFTW = "1"
 Binaryen_jll = "=0.130.0"
 LinearAlgebra = "1"
