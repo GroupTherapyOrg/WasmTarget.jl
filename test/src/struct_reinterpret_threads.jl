@@ -59,6 +59,29 @@ function test_reinterpret_nested_struct()::Int64
     return s1 * 1000000 + s2 * 1000 + s3
 end
 
+function test_reinterpret_reshape_nested_refvalue()::Int64
+    local a = [MockRGB(MockN0f8(UInt8(i)), MockN0f8(UInt8(j)), MockN0f8(0x05)) for i in 1:4, j in 1:4]
+    local rv = reinterpret(reshape, MockN0f8, a)
+    local s1 = Int64(0)
+    for v in rv
+        s1 += Int64(v.i)
+    end
+    rv[2, 1, 2] = MockN0f8(0x2a)
+    return s1 * 10000 + Int64(a[1, 2].g.i) * 100 + Int64(a[1, 2].r.i) + Int64(a[1, 2].b.i)
+end
+
+function test_unsafe_wrap_nd_and_offset()::Int64
+    local buf = Float64[1.0, 2.0, 3.0, 4.0, 5.0, 6.0, 7.0, 8.0]
+    return GC.@preserve buf begin
+        local m = unsafe_wrap(Array, pointer(buf), (2, 3))
+        m[2, 2] = 40.0
+        local sub = unsafe_wrap(Array, pointer(buf, 3), (2, 2))
+        sub[1, 2] = 50.0
+        local s0 = round(Int64, m[1, 1] + m[2, 2] + m[2, 3] + sub[1, 1] + sub[2, 1] + sub[1, 2] + sub[2, 2] + buf[4] + buf[5])
+        s0 * 10 + Int64(Base.mightalias(m, buf)) + 2 * Int64(m[1, 3] == 50.0)
+    end
+end
+
 @testset "Base.tail, Threads DCE, and isbits struct ReinterpretArray" begin
     cases = WTChild.RunCase[]
     for (lbl, f, argtypes, args) in [
@@ -66,6 +89,8 @@ end
         ("in_4tuple_miss", test_in_4tuple, (Int,), (3,)),
         ("threads_dce", test_threads_dce, (Int,), (10,)),
         ("reinterpret_nested_struct", test_reinterpret_nested_struct, (), ()),
+        ("reinterpret_reshape_nested_refvalue", test_reinterpret_reshape_nested_refvalue, (), ()),
+        ("unsafe_wrap_nd_and_offset", test_unsafe_wrap_nd_and_offset, (), ()),
     ]
         unopt = W.compile(Entry(f, argtypes); config = Config(; optimize = false))
         opt = W.compile(Entry(f, argtypes); config = Config(; optimize = true))

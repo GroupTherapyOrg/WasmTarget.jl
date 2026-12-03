@@ -91,6 +91,34 @@ Base.inv(p::WasmFFTLRealPlan) = AbstractFFTs.plan_inv(p)
 
 # Route FFTL's five plan constructors to its pure-Julia generic.jl engine in WasmGC
 # (zero SIMD.jl / llvmcall / Ptr / Threads) and bypass AbstractFFTs._pinv_type on inv.
+# Avoid allocating a dynamic Tuple{Vararg{Int}} slice `sz[1:d-1]` / `sz[d+1:end]` inside
+# `FFTL.each_generic_line!`, which produces an unresolved `prod(::Tuple{Vararg{Int}}; init=1)` call.
+@overlay WasmTarget.EXT_METHOD_TABLE function FFTL.each_generic_line!(f!::F, A::AbstractArray, d::Int) where {F}
+    local sz = size(A)
+    local n = sz[d]
+    local S = 1
+    for k in 1:(d - 1)
+        S *= sz[k]
+    end
+    local outer = 1
+    for k in (d + 1):length(sz)
+        outer *= sz[k]
+    end
+    local line = Vector{eltype(A)}(undef, n)
+    local v = vec(A)
+    for o in 0:(outer - 1), i in 0:(S - 1)
+        local base = i + S * n * o
+        for j in 0:(n - 1)
+            line[j + 1] = v[base + S * j + 1]
+        end
+        f!(line)
+        for j in 0:(n - 1)
+            v[base + S * j + 1] = line[j + 1]
+        end
+    end
+    return A
+end
+
 @overlay WasmTarget.EXT_METHOD_TABLE Base.inv(p::FFTL.GPlan) = AbstractFFTs.plan_inv(p)
 @overlay WasmTarget.EXT_METHOD_TABLE Base.inv(p::FFTL.GR2RPlan) = AbstractFFTs.plan_inv(p)
 @overlay WasmTarget.EXT_METHOD_TABLE Base.inv(p::FFTL.InplacePlan) = AbstractFFTs.plan_inv(p)

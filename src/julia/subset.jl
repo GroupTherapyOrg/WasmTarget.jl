@@ -353,6 +353,7 @@ package loads (construction_check(::Val{:RUNTIME_PORTS}), check_runtime_ports).
     :jl_value_ptr => (:value_ptr, ()),
     :jl_ptr_to_genericmemory => (:ptr_to_genericmemory, ()),
     :jl_ptr_to_array_1d => (:ptr_to_array_1d, ()),
+    :jl_ptr_to_array => (:ptr_to_array, ()),
     # a module's bindings (julia/src/module.c, julia/src/julia.h), each its port reading the table's Binding entries
     :jl_get_module_binding => (:binding_port, (jl_get_module_binding,)),
     :jl_module_globalref => (:binding_port, (jl_module_globalref,)),
