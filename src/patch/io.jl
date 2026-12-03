@@ -52,3 +52,83 @@ end
 
 @quarantine pin"julia/base/io.jl:884 write" "julia/base/io.jl:884 write of a Symbol into an IOContext over a GenericIOBuffer calls unsafe_convert(Ptr{UInt8}, s) and strlen on jl_symbol_name; WasmGC writes its name's String to the underlying GenericIOBuffer" Base.write @consistent_overlay METHOD_TABLE Base.write(io::Base.IOContext{<:Base.GenericIOBuffer}, s::Symbol)::Int =
     write(Base.pipe_writer(io)::Base.GenericIOBuffer, wasm_symbol_name(s))::Int
+
+# Length-bound vararg helpers supporting the string/print overlays below: Julia 1.13 dropped the
+# `setfield!(typeof(f).name, :max_args, Int32(10), :monotonic)` overrides on Base.print_to_string
+# (leaving max_args = 1) and Base.print (max_args = 3). For an unbound vararg method
+# (JL_VARARG_UNBOUND, julia/src/gf.c:1236), specialization widens arguments past max_args into
+# Vararg{Any}, producing unresolved Base._str_sizehint/Base.print calls in TrimVerifier for even
+# 2-arg string("x=", x) and 3-value print(io, a, b, c). A length-bound Vararg{Any, N} signature is
+# JL_VARARG_BOUND, so Julia specializes every argument statically for any arity N.
+@quarantine pin"julia/base/strings/io.jl:140 print_to_string" "recursive sizehint accumulator base case supporting the length-bound print_to_string and string_with_env overlays" Core.Int @inline function _sizehint_args(acc::Int)::Int
+    return acc
+end
+
+@quarantine pin"julia/base/strings/io.jl:140 print_to_string" "recursive sizehint accumulator peeling one statically typed argument per step for the length-bound print_to_string and string_with_env overlays" Base._str_sizehint @inline function _sizehint_args(acc::Int, x, xs::Vararg{Any,N})::Int where {N}
+    return _sizehint_args(acc + Base._str_sizehint(x)::Int, xs...)
+end
+
+@quarantine pin"julia/base/strings/io.jl:42 print" "recursive printer base case supporting the length-bound print, print_to_string, and string_with_env overlays" Base.IO @inline function _print_args(io::IO)::Nothing
+    return nothing
+end
+
+@quarantine pin"julia/base/strings/io.jl:42 print" "recursive printer peeling one statically typed argument per step so each Base.print(io, x) call dispatches statically" Base.print @inline function _print_args(io::IO, x, xs::Vararg{Any,N})::Nothing where {N}
+    print(io, x)
+    return _print_args(io, xs...)
+end
+
+@quarantine pin"julia/base/strings/io.jl:140 print_to_string" "julia/base/strings/io.jl:140 print_to_string(xs...) is an unbound vararg whose specialization limit Julia 1.13 dropped to max_args = 1 (from 1.12's 10), widening 2+-arg string(a, b, ...) to Tuple{T1, Vararg{Any}} and failing TrimVerifier; a length-bound Vararg{Any, N} specializes every argument statically for any arity N (julia/src/gf.c:1236)" Base.print_to_string @consistent_overlay METHOD_TABLE function Base.print_to_string(xs::Vararg{Any,N})::String where {N}
+    N == 0 && return ""
+    local siz = _sizehint_args(0, xs...)
+    local s = IOBuffer(sizehint = siz)
+    _print_args(s, xs...)
+    @static if VERSION >= v"1.13-"
+        return Base.takestring!(s)
+    else
+        return String(Base._unsafe_take!(s))
+    end
+end
+
+@quarantine pin"julia/base/strings/io.jl:157 string_with_env" "julia/base/strings/io.jl:157 string_with_env(env, xs...) is an unbound vararg with max_args = 2, widening 2+-arg calls to Vararg{Any}; a length-bound Vararg{Any, N} specializes every argument statically for any arity N (julia/src/gf.c:1236)" Base.string_with_env @consistent_overlay METHOD_TABLE function Base.string_with_env(env, xs::Vararg{Any,N})::String where {N}
+    N == 0 && return ""
+    local siz = _sizehint_args(0, xs...)
+    local s = IOBuffer(sizehint = siz)
+    local env_io = IOContext(s, env)
+    _print_args(env_io, xs...)
+    @static if VERSION >= v"1.13-"
+        return Base.takestring!(s)
+    else
+        return String(Base._unsafe_take!(s))
+    end
+end
+
+@quarantine pin"julia/base/strings/io.jl:42 print" "julia/base/strings/io.jl:42 print(io::IO, xs...) is an unbound vararg whose specialization limit Julia 1.13 dropped to max_args = 3 (from 1.12's 10), widening 3+-value print(io, a, b, c, ...) to Vararg{Any}; a length-bound Vararg{Any, N} for 2+ values specializes every argument statically without shadowing 1-value print(io::IO, x) methods (julia/src/gf.c:1236)" Base.print @consistent_overlay METHOD_TABLE function Base.print(io::IO, x, y, xs::Vararg{Any,N})::Nothing where {N}
+    lock(io)
+    try
+        print(io, x)
+        print(io, y)
+        _print_args(io, xs...)
+    finally
+        unlock(io)
+    end
+    return nothing
+end
+
+@static if VERSION >= v"1.13-"
+    # Julia 1.13's takestring!(::IOBuffer) delegates to unsafe_takestring!(::IOBuffer) (base/iobuffer.jl:792),
+    # which calls jl_genericmemory_to_string directly on io.data; WasmGC takes the Memory as a String via
+    # wasm_memory_string, as src/patch/string.jl's unsafe_takestring and String(::Vector{UInt8}) do.
+    @quarantine pin"julia/src/genericmemory.c:189 jl_genericmemory_to_string" "Julia 1.13 base/iobuffer.jl:792 unsafe_takestring!(::IOBuffer) calls jl_genericmemory_to_string directly on io.data; WasmGC takes the Memory as a String via wasm_memory_string" Base.unsafe_takestring! @consistent_overlay METHOD_TABLE function Base.unsafe_takestring!(io::IOBuffer)::String
+        local used_span = Base.get_used_span(io)
+        local nbytes = length(used_span)
+        local from = first(used_span)
+        isempty(used_span) && return ""
+        return if isone(from)
+            wasm_memory_string(io.data, nbytes)
+        else
+            local mem = Base.StringMemory(nbytes % UInt)
+            unsafe_copyto!(mem, 1, io.data, from, nbytes)
+            Base.unsafe_takestring(mem)
+        end
+    end
+end
