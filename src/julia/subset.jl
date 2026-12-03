@@ -97,8 +97,17 @@ road past it is `Expr(:new)` through `eval`, Julia's counterpart of rust's `tran
                     err isa ErrorException || rethrow()
                     reject!(OutsideSubset([TrimError(no_unique_method, nothing, 0, Base.StackTraces.StackFrame[], TrimEntryText(sprint(showerror, err)))]), at)
                 end
+                local bad_args = String[]
+                local uw = Base.unwrap_unionall(sig)
+                if uw isa DataType && length(uw.parameters) >= 2
+                    for ai in 2:length(uw.parameters)
+                        local pt = uw.parameters[ai]
+                        Core.Compiler.isdispatchelem(pt) || push!(bad_args, "arg #$(ai - 1) :: $(julia_text(pt))")
+                    end
+                end
+                local hint = isempty(bad_args) ? "" : " (non-concrete parameter(s): $(join(bad_args, ", ")) — pass concrete types)"
                 reject!(OutsideSubset([TrimError(no_compileable_specialization, nothing, 0, Base.StackTraces.StackFrame[],
-                                                 TrimEntryText("$sig: Julia gives the call no compileable specialization"))]), at)
+                                                 TrimEntryText("$sig: Julia gives the call no compileable specialization$hint"))]), at)
             end
             local m = mi.def::Method
             local ename = e.name !== nothing ? e.name :
@@ -720,7 +729,7 @@ end
 # frames for it (verify_create_stackframes over the verifier's parents, read by src/julia/nir.jl's
 # nir_statement_frames, the one reader of where a statement was written); a description with no kind
 # in TRIM_ERROR_KINDS is an Internal rejection, the table behind this Julia's verifier
-@quarantine pin"julia/Compiler/src/verifytrim.jl:125 verify_create_stackframes" "the verifier's error and the stack frames Julia builds for it (julia/Compiler/src/verifytrim.jl:125 verify_create_stackframes), kept as Julia gives them" Core.Compiler.TrimVerifier.ParentMap function _trim_error(@nospecialize(cause), parents, at::String)::TrimError
+@quarantine pin"julia/Compiler/src/verifytrim.jl:125 verify_create_stackframes" "the verifier's error and the stack frames Julia builds for it (julia/Compiler/src/verifytrim.jl:125 verify_create_stackframes), kept as Julia gives them" Core.Compiler.TrimVerifier.CallMissing function _trim_error(@nospecialize(cause), parents, at::String)::TrimError
     local kind = get(TRIM_ERROR_KINDS, string(cause.desc), nothing)
     kind === nothing && reject!(Internal("src/julia/subset.jl TRIM_ERROR_KINDS: Julia $VERSION's trim verifier reports \"$(cause.desc)\", a description it has no kind for"), at)
     cause isa Core.Compiler.TrimVerifier.CCallableMissing && return TrimError(kind, nothing, 0, Base.StackTraces.StackFrame[], TrimCCallableMissing(cause))
@@ -732,16 +741,7 @@ end
     # runtime root, one calling another) gives the root a parent and the map a cycle, and
     # verify_create_stackframes (verifytrim.jl:125) follows the map until it ends, which a cycle never
     # does: juliac's walk would not end either. Here the frames end at the first repeat.
-    local chain = Core.Compiler.TrimVerifier.ParentMap()
-    local seen = Base.IdSet{Core.CodeInstance}((cause.codeinst,))
-    local ci = cause.codeinst
-    while true
-        local p = get(parents, ci, nothing)
-        (p === nothing || p[1] in seen) && break
-        chain[ci] = p
-        push!(seen, p[1])
-        ci = p[1]
-    end
+    local chain = _acyclic_parent_chain(cause.codeinst, parents)
     return TrimError(kind, cause.codeinst, cause.stmtidx, nir_statement_frames(cause.codeinst, cause.stmtidx, chain),
                      TrimCallMissing(cause))
 end

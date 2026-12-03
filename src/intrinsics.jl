@@ -2607,9 +2607,18 @@ end
 # make at run time, each named at its statement. Leaves nothing: the code after it is unreachable
 @parity "dart2wasm/lib/intrinsics.dart:1194 Intrinsifier.generateStaticIntrinsic" function generate_static_intrinsic(self::Intrinsifier, ::Val{:fatal}, rejection::Rejection, at::String)::Nothing
     local t = translator(self)
+    local cg = self.code_gen
+    local stmt_idx = cg._source_map_file_offset
+    local full_at = if stmt_idx > 0 && !occursin("stmt %", at) && !occursin("at run time,", at)
+        local body = cg isa SynchronousProcedureCodeGenerator ? cg.body : nothing
+        local loc = locate_rejection(cg.enclosing_member, body, stmt_idx, nothing, nothing; component = t.component, at = at)
+        isempty(loc) ? at : "$at [$loc]"
+    else
+        at
+    end
     # the compile-time rejection's own text (RejectionError's showerror), so the report names the gap as a rejection
-    # of the same definition names it, its run-time location in `at`
-    local message = sprint(showerror, RejectionError(rejection, at))
+    # of the same definition names it, its run-time location in `full_at`
+    local message = sprint(showerror, RejectionError(rejection, full_at))
     local text = join(isascii(c) ? string(c) : "\\u{" * string(UInt32(c); base = 16) * "}" for c in message)
     debug_runtime_print(self.code_gen, text)
     WasmBuilder.unreachable(self.code_gen.b[])

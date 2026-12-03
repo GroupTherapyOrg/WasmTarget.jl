@@ -116,6 +116,24 @@ const BAD_PTR_TUPLE = (BadPtrHolder(1, Ptr{Cvoid}(UInt64(0x1234))), BadPtrHolder
 @noinline _use_ptr_holder(h::BadPtrHolder)::Int64 = h.ptr == C_NULL ? h.val : Int64(0)
 bad_ptr_const_fn(x::Int64)::Int64 = _use_ptr_holder(BAD_PTR_TUPLE[x])
 
+struct AbsFieldBox
+    x::Real
+end
+abs_field_fn(b::AbsFieldBox)::Float64 = Float64(b.x + 1.0)
+
+nonconst_glob_val = 42
+nonconst_glob_fn()::Int64 = Int64(nonconst_glob_val + 1)
+
+@noinline function unspec_fn_helper(x::Float64, @nospecialize(op::Function))::Float64
+    return Float64(op(x) + op(x + 1.0))
+end
+unspec_fn_caller(x::Float64)::Float64 = unspec_fn_helper(x, sin)
+
+function tuple_slice_origin_fn(d::Int64)::Int64
+    local sz = (4, 5, 6)
+    return Int64(prod(sz[1:d]; init = 1))
+end
+
 end # module TrimCases
 const TC = TrimCases
 
@@ -200,6 +218,37 @@ const TC = TrimCases
     @test occursin("constant path:", c_msg)
     @test occursin("BadPtrHolder", c_msg)
     @test occursin("0x1234", c_msg)
+
+    # 6. TrimVerifier backward SSA provenance: unspecialized Function param, abstract field, non-const global, upstream SSA origin
+    local uf_err = try; W.compile(Entry(TC.unspec_fn_caller, (Float64,)); config = Config(; optimize = false)); nothing; catch e; e; end
+    @test uf_err isa W.RejectionError
+    local uf_msg = sprint(showerror, uf_err)
+    @test occursin("Provenance (origin of abstract type):", uf_msg)
+    @test occursin("unspecialized Function parameter `op`", uf_msg)
+
+    local af_err = try; W.compile(Entry(TC.abs_field_fn, (TC.AbsFieldBox,)); config = Config(; optimize = false)); nothing; catch e; e; end
+    @test af_err isa W.RejectionError
+    local af_msg = sprint(showerror, af_err)
+    @test occursin("Provenance (origin of abstract type):", af_msg)
+    @test occursin("abstract struct field", af_msg) && occursin("AbsFieldBox.x", af_msg)
+
+    local ng_err = try; W.compile(Entry(TC.nonconst_glob_fn, ()); config = Config(; optimize = false)); nothing; catch e; e; end
+    @test ng_err isa W.RejectionError
+    local ng_msg = sprint(showerror, ng_err)
+    @test occursin("Provenance (origin of abstract type):", ng_msg)
+    @test occursin("non-const global", ng_msg) && occursin("nonconst_glob_val", ng_msg)
+
+    local ts_err = try; W.compile(Entry(TC.tuple_slice_origin_fn, (Int64,)); config = Config(; optimize = false)); nothing; catch e; e; end
+    @test ts_err isa W.RejectionError
+    local ts_msg = sprint(showerror, ts_err)
+    @test occursin("Provenance (origin of abstract type):", ts_msg)
+    @test occursin("PhiNode", ts_msg) && occursin("Tuple{Vararg{Int64}}", ts_msg) && occursin("runtime-length tuple", ts_msg)
+    @test occursin("cascading from #1", af_msg)
+
+    local nc_err = try; W.compile(Entry(Base.sin, (Real,)); config = Config(; optimize = false)); nothing; catch e; e; end
+    @test nc_err isa W.RejectionError
+    local nc_msg = sprint(showerror, nc_err)
+    @test occursin("non-concrete parameter(s): arg #1 :: Real", nc_msg)
 end
 
 end # module TrimAndExtTest

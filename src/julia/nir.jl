@@ -1460,8 +1460,25 @@ the stack empty (julia/src/task.c:801 jl_rethrow, :810 jl_rethrow_other). Where 
 never read, so an export's entry that records and restores it (src/functions.jl, JL_TRY and JL_CATCH)
 changes no answer, and the export is the function itself.
 """
+# Cut any cycle in TrimVerifier's ParentMap (when recursion reaches a root) before passing to
+# nir_statement_frames / verify_create_stackframes, which otherwise loops forever. Shared by
+# _trim_error (src/julia/subset.jl) and _exception_mode_location (dev/CHARTER.md C1: one path).
+@quarantine pin"julia/Compiler/src/verifytrim.jl:125 verify_create_stackframes" "acyclic parent-chain slice from a CodeInstance for verify_create_stackframes, preventing infinite loops on recursive roots" Core.Compiler.TrimVerifier.ParentMap function _acyclic_parent_chain(ci::Core.CodeInstance, parents::Core.Compiler.TrimVerifier.ParentMap)::Core.Compiler.TrimVerifier.ParentMap
+    local chain = Core.Compiler.TrimVerifier.ParentMap()
+    local seen = Base.IdSet{Core.CodeInstance}((ci,))
+    local cur = ci
+    while true
+        local p = get(parents, cur, nothing)
+        (p === nothing || p[1] in seen) && break
+        chain[cur] = p
+        push!(seen, p[1])
+        cur = p[1]
+    end
+    return chain
+end
+
 @quarantine pin"julia/src/task.c:801 jl_rethrow" "format a statement's source call-chain provenance via nir_statement_frames for compile-time diagnostics" Base.join function _exception_mode_location(ci::Core.CodeInstance, k::Int, parents::Core.Compiler.TrimVerifier.ParentMap)::String
-    local frames = nir_statement_frames(ci, k, parents)
+    local frames = nir_statement_frames(ci, k, _acyclic_parent_chain(ci, parents))
     isempty(frames) && return "$(julia_text(ci)) (statement %$k)"
     return join(String["$(f.func) at $(f.file):$(f.line)" for f in frames], " <- ")
 end
