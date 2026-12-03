@@ -72,12 +72,16 @@ road past it is `Expr(:new)` through `eval`, Julia's counterpart of rust's `tran
     standalone::Bool
     host_modules::Vector{String}
     trim_patches::Bool
+    exception_mode::Symbol
+    ir_cache::Bool
     # the one constructor is the subset check (check_subset's text says what it does): Julia's trim inference
     # of `entries_in` at `world`, judged by Julia's trim verifier, rejecting with OutsideSubset what it does
     # not accept; no constructor takes the fields, so no ClosedWorld holds a world Julia did not verify.
     # (a private-field type whose one constructor validates, as str::from_utf8 returns &str)
     # precedent(rust: "parse, don't validate"; haskell: smart constructors)
-    function ClosedWorld(entries_in::Vector{Entry}, at::String, world::UInt, standalone::Bool, host_modules::Vector{String}, trim_patches::Bool)
+    function ClosedWorld(entries_in::Vector{Entry}, at::String, world::UInt, standalone::Bool, host_modules::Vector{String}, trim_patches::Bool, exception_mode::Symbol, ir_cache::Bool)
+        (exception_mode === :values || exception_mode === :control || exception_mode === :none) ||
+            reject!(ProgramError("ClosedWorld exception_mode must be :values, :control, or :none, got :$exception_mode"), at)
         isempty(entries_in) && reject!(ProgramError("compile requires at least one Entry"), at)
         local resolved = Tuple{Core.MethodInstance,String}[]
         local entry_mis = Core.MethodInstance[]
@@ -114,7 +118,7 @@ road past it is `Expr(:new)` through `eval`, Julia's counterpart of rust's `tran
         # met from the entries' callables on); the target's own roots after them, a standalone build's (STANDALONE_ROOTS: the
         # standalone patches' entry points and the printer the fatal arm calls, KernelNodes.printToConsole's port) or a
         # JS-target program's (JS_ROOTS: the JS patches' entry points)
-        local roots = _runtime_roots(world, standalone)
+        local roots = _runtime_roots(world, standalone, exception_mode)
         local codeinfos, notes, parents = _infer_verified(Any[roots; entry_mis], world, at, trim_patches)
         # the ccallables the entries reach, queued beside them as juliac queues each, so the verifier judges
         # each declared signature and return (CCallableMissing); the inference's cache answers the rest
@@ -164,7 +168,7 @@ road past it is `Expr(:new)` through `eval`, Julia's counterpart of rust's `tran
             any(x -> x isa Core.CodeInstance && x.def === emi, codeinfos) ||
                 reject!(Internal("src/julia/subset.jl check_subset: declared entry $emi is not in the closed world"), at)
         end
-        return new(entry, resolved, codeinfos, notes, parents, world, reached, standalone, host_modules, trim_patches)
+        return new(entry, resolved, codeinfos, notes, parents, world, reached, standalone, host_modules, trim_patches, exception_mode, ir_cache)
     end
 end
 
@@ -640,9 +644,16 @@ end
 # the MethodInstance of each runtime root at `world`, its one method's compileable specialization, as
 # the entry's: RUNTIME_ROOTS', then the build's target's own, STANDALONE_ROOTS' for a standalone build and JS_ROOTS'
 # for a JS-target program
-@quarantine pin"pkg/vm/lib/transformations/type_flow/native_code.dart:144 PragmaEntryPointsVisitor.visitProcedure" "a runtime root is the specialization Julia compiles for it, as juliac's entrypoint takes it, and every one is a root, as dart's visitor roots each (pkg/vm/lib/transformations/type_flow/native_code.dart:144 PragmaEntryPointsVisitor.visitProcedure)" Base.methods function _runtime_roots(world::UInt, standalone::Bool)::Vector{Any}
+@quarantine pin"julia/src/rtutils.c:402 jl_push_excstack" "exception-stack runtime roots omitted when Config.exception_mode !== :values (formal(dev/formal/ExceptionMode.tla) NoExcStackOutsideValues)" Core.Symbol const _EXCSTACK_ROOT_NAMES::Tuple{Vararg{Symbol}} = (
+    :jl_copy_excstack, :jl_current_exception, :jl_excstack_bt_data, :jl_excstack_exception,
+    :jl_excstack_state, :jl_push_excstack, :jl_reserve_excstack, :jl_restore_excstack,
+    :jl_rethrow, :jl_rethrow_other,
+)
+@quarantine pin"pkg/vm/lib/transformations/type_flow/native_code.dart:144 PragmaEntryPointsVisitor.visitProcedure" "a runtime root is the specialization Julia compiles for it, as juliac's entrypoint takes it, and every one is a root, as dart's visitor roots each (pkg/vm/lib/transformations/type_flow/native_code.dart:144 PragmaEntryPointsVisitor.visitProcedure); omits excstack roots outside :values (formal(dev/formal/ExceptionMode.tla) NoExcStackOutsideValues)" Base.methods function _runtime_roots(world::UInt, standalone::Bool, exception_mode::Symbol = :values)::Vector{Any}
     local out = Any[]
     for (path, name) in (standalone ? (RUNTIME_ROOTS..., STANDALONE_ROOTS...) : (RUNTIME_ROOTS..., JS_ROOTS...))
+        exception_mode !== :values && name in _EXCSTACK_ROOT_NAMES && continue
+        exception_mode === :none && name === :Error__throw_with_current_stack_trace && continue
         local f = something(_runtime_entry_function(@__MODULE__, path, name))
         # a function the code generator lowers at its call has no body to root (lowered_primitive), as
         # dart's entry-point pragma on an external member roots none
@@ -870,11 +881,11 @@ the JS patches' entry points (JS_ROOTS) in their place, as dart compiles one tar
 
 formal(dev/formal/NirHandoff.tla) CcallablesJudged, QueuedReached: every reached ccallable's record queued and judged, none the entry never reaches
 """
-@quarantine pin"julia/Compiler/src/verifytrim.jl:300 get_verify_typeinf_trim" "the strict subset is the one Julia's trim verifier accepts over unmodified Base, never re-guessed (julia/Compiler/src/verifytrim.jl:300 get_verify_typeinf_trim), its roots all declared entries and the runtime's, as juliac adds each entrypoint (julia/src/gf.c:3910 jl_add_entrypoint)" WasmTarget.ClosedWorld function check_subset(entries::AbstractVector{Entry}, at::String, world::UInt; standalone::Bool = true, host_modules::AbstractVector{<:AbstractString} = String[], trim_patches::Bool = true)::ClosedWorld
-    return ClosedWorld(Entry[e for e in entries], at, world, standalone, String[String(m) for m in host_modules], trim_patches)
+@quarantine pin"julia/Compiler/src/verifytrim.jl:300 get_verify_typeinf_trim" "the strict subset is the one Julia's trim verifier accepts over unmodified Base, never re-guessed (julia/Compiler/src/verifytrim.jl:300 get_verify_typeinf_trim), its roots all declared entries and the runtime's, as juliac adds each entrypoint (julia/src/gf.c:3910 jl_add_entrypoint)" WasmTarget.ClosedWorld function check_subset(entries::AbstractVector{Entry}, at::String, world::UInt; standalone::Bool = true, host_modules::AbstractVector{<:AbstractString} = String[], trim_patches::Bool = true, exception_mode::Symbol = :values, ir_cache::Bool = false)::ClosedWorld
+    return ClosedWorld(Entry[e for e in entries], at, world, standalone, String[String(m) for m in host_modules], trim_patches, exception_mode, ir_cache)
 end
-@quarantine pin"julia/Compiler/src/verifytrim.jl:300 get_verify_typeinf_trim" "single-entry shorthand delegating to check_subset(::AbstractVector{Entry}, ...), one path through ClosedWorld (julia/Compiler/src/verifytrim.jl:300 get_verify_typeinf_trim)" WasmTarget.ClosedWorld function check_subset(@nospecialize(f), argtypes::Tuple, at::String, world::UInt; standalone::Bool = true, host_modules::AbstractVector{<:AbstractString} = String[], trim_patches::Bool = true)::ClosedWorld
-    return check_subset(Entry[Entry(f, argtypes)], at, world; standalone = standalone, host_modules = host_modules, trim_patches = trim_patches)
+@quarantine pin"julia/Compiler/src/verifytrim.jl:300 get_verify_typeinf_trim" "single-entry shorthand delegating to check_subset(::AbstractVector{Entry}, ...), one path through ClosedWorld (julia/Compiler/src/verifytrim.jl:300 get_verify_typeinf_trim)" WasmTarget.ClosedWorld function check_subset(@nospecialize(f), argtypes::Tuple, at::String, world::UInt; standalone::Bool = true, host_modules::AbstractVector{<:AbstractString} = String[], trim_patches::Bool = true, exception_mode::Symbol = :values, ir_cache::Bool = false)::ClosedWorld
+    return check_subset(Entry[Entry(f, argtypes)], at, world; standalone = standalone, host_modules = host_modules, trim_patches = trim_patches, exception_mode = exception_mode, ir_cache = ir_cache)
 end
 
 # the typestate's assertion, run when the package loads: ClosedWorld has one constructor method, in this
@@ -882,7 +893,7 @@ end
 # state, src/julia/nir.jl's NirWorld, asserts its own one constructor, the conversion of a ClosedWorld
 # (construction_check(::Val{:NirWorld}))
 @quarantine pin"julia/src/gf.c:3910 jl_add_entrypoint" "the typestate's assertion, run when the package loads, its runtime roots each resolved to one method as juliac resolves an entrypoint (julia/src/gf.c:3910 jl_add_entrypoint)" Base.Val construction_check(::Val{:ClosedWorld})::Int =
-    check_verifying_constructor(ClosedWorld, @__FILE__, Tuple{Vector{Entry},String,UInt,Bool,Vector{String},Bool}) +
+    check_verifying_constructor(ClosedWorld, @__FILE__, Tuple{Vector{Entry},String,UInt,Bool,Vector{String},Bool,Symbol,Bool}) +
     # a ClosedWorld holds every runtime root, and its target's own roots too: each one names one method
     check_runtime_roots(@__MODULE__, RUNTIME_ROOTS) + check_runtime_roots(@__MODULE__, STANDALONE_ROOTS) +
     check_runtime_roots(@__MODULE__, JS_ROOTS)

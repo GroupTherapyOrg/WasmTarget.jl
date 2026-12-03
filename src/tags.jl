@@ -54,7 +54,10 @@ host, which must know it as the program's.
 """
 @parity "dart2wasm/lib/tags.dart:37 ExceptionTags._defineDartExceptionTag" function _define_dart_exception_tag(self::ExceptionTags)::WasmBuilder.IR.Tag
     local translator = self.translator
-    local tag_type = WasmBuilder.define_function(types_builder(translator), WasmBuilder.IR.ValueType[translator.top_type_non_nullable[], translator.stack_trace_type[]], WasmBuilder.IR.ValueType[])
+    local tag_inputs = translator.component.exception_mode === :control ?
+        WasmBuilder.IR.ValueType[] :
+        WasmBuilder.IR.ValueType[translator.top_type_non_nullable[], translator.stack_trace_type[]]
+    local tag_type = WasmBuilder.define_function(types_builder(translator), tag_inputs, WasmBuilder.IR.ValueType[])
     local tag = WasmBuilder.define(main_module(translator).tags[], tag_type)
     WasmBuilder.var"export"(main_module(translator).exports, EXCEPTION_TAG_EXPORT, tag)
     return tag

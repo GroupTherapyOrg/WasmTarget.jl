@@ -12,7 +12,7 @@ Typed compile configuration for `compile(entries; config)`:
 - `host_modules`: module names allowed for foreign host imports
 - `world`: world age at which inference and trim verification run
 """
-@quarantine pin"dart2wasm/lib/compiler_options.dart:35 WasmCompilerOptions" "typed user-facing compile options carried into ClosedWorld and Dart2Wasm.compile, as dart's WasmCompilerOptions holds compiler configuration (dart2wasm/lib/compiler_options.dart:35 WasmCompilerOptions)" Core.Symbol struct Config
+@quarantine pin"dart2wasm/lib/compiler_options.dart:35 WasmCompilerOptions" "typed user-facing compile options carried into ClosedWorld and Dart2Wasm.compile, as dart's WasmCompilerOptions holds compiler configuration (dart2wasm/lib/compiler_options.dart:35 WasmCompilerOptions); exception_mode follows formal(dev/formal/ExceptionMode.tla) ValuesExact, ControlNoPayload, TrapPreserved, NoneNoCatch, NoExcStackOutsideValues, NoEHInNone" Core.Symbol struct Config
     host::Symbol
     optimize::Bool
     opt_level::Symbol
@@ -20,15 +20,19 @@ Typed compile configuration for `compile(entries; config)`:
     world::UInt
     trim_patches::Bool
     pre_image_hooks::Vector{Function}
-    function Config(host::Symbol, optimize::Bool, opt_level::Symbol, host_modules::Vector{String}, world::UInt, trim_patches::Bool, pre_image_hooks::Vector{Function})
+    exception_mode::Symbol
+    ir_cache::Bool
+    function Config(host::Symbol, optimize::Bool, opt_level::Symbol, host_modules::Vector{String}, world::UInt, trim_patches::Bool, pre_image_hooks::Vector{Function}, exception_mode::Symbol, ir_cache::Bool)
         (host === :standalone || host === :js) ||
             reject!(ProgramError("Config.host must be :standalone or :js, got :$host"), "Config")
+        (exception_mode === :values || exception_mode === :control || exception_mode === :none) ||
+            reject!(ProgramError("Config.exception_mode must be :values, :control, or :none, got :$exception_mode"), "Config")
         wasm_opt_level_flag(opt_level)
-        return new(host, optimize, opt_level, host_modules, world, trim_patches, pre_image_hooks)
+        return new(host, optimize, opt_level, host_modules, world, trim_patches, pre_image_hooks, exception_mode, ir_cache)
     end
 end
-@quarantine pin"dart2wasm/lib/compiler_options.dart:70 WasmCompilerOptions.defaultOptions" "keyword constructor for Config with live v0.8.0 defaults, as dart provides WasmCompilerOptions.defaultOptions (dart2wasm/lib/compiler_options.dart:70 WasmCompilerOptions.defaultOptions)" WasmTarget.Config function Config(; host::Symbol = :standalone, optimize::Bool = true, opt_level::Symbol = :Os, host_modules::AbstractVector{<:AbstractString} = String[], world::UInt = Base.get_world_counter(), trim_patches::Bool = true, pre_image_hooks::AbstractVector{<:Function} = Function[])::Config
-    return Config(host, optimize, opt_level, String[String(m) for m in host_modules], world, trim_patches, Function[h for h in pre_image_hooks])
+@quarantine pin"dart2wasm/lib/compiler_options.dart:70 WasmCompilerOptions.defaultOptions" "keyword constructor for Config with live v0.8.0 defaults, as dart provides WasmCompilerOptions.defaultOptions (dart2wasm/lib/compiler_options.dart:70 WasmCompilerOptions.defaultOptions)" WasmTarget.Config function Config(; host::Symbol = :standalone, optimize::Bool = true, opt_level::Symbol = :Os, host_modules::AbstractVector{<:AbstractString} = String[], world::UInt = Base.get_world_counter(), trim_patches::Bool = true, pre_image_hooks::AbstractVector{<:Function} = Function[], exception_mode::Symbol = :values, ir_cache::Bool = false)::Config
+    return Config(host, optimize, opt_level, String[String(m) for m in host_modules], world, trim_patches, Function[h for h in pre_image_hooks], exception_mode, ir_cache)
 end
 
 """
@@ -48,14 +52,14 @@ be built as written (two exports of one name) rejects with `ProgramError`, the u
     local world = isempty(config.pre_image_hooks) ? config.world : max(config.world, Base.get_world_counter())
     local at = isempty(entries) ? "compile(Entry[])" : join([e.label for e in entries], ", ")
     local standalone = config.host === :standalone
-    return compile_world(check_subset(entries, at, world; standalone = standalone, host_modules = config.host_modules, trim_patches = config.trim_patches), at;
+    return compile_world(check_subset(entries, at, world; standalone = standalone, host_modules = config.host_modules, trim_patches = config.trim_patches, exception_mode = config.exception_mode, ir_cache = config.ir_cache), at;
                          optimize = config.optimize, opt_level = config.opt_level)
 end
 @quarantine pin"precedent(dart: pkg/dart2wasm/lib/compile.dart:216 compile)" "single-Entry shorthand delegating to compile(::AbstractVector{Entry}; config)" WasmTarget.Entry function compile(entry::Entry; config::Config = Config())::Vector{UInt8}
     return compile(Entry[entry]; config = config)
 end
-@quarantine pin"precedent(dart: pkg/dart2wasm/lib/compile.dart:216 compile)" "a Julia program is a callable, its argument types and the world its methods are read in, where dart's is a Kernel component" Core.Tuple function compile(@nospecialize(f), argtypes::Tuple; optimize::Bool = true, opt_level::Symbol = :Os, world::UInt = Base.get_world_counter(), host_modules::AbstractVector{<:AbstractString} = String[], trim_patches::Bool = true)::Vector{UInt8}
-    local cfg = Config(; host = :standalone, optimize = optimize, opt_level = opt_level, host_modules = host_modules, world = world, trim_patches = trim_patches)
+@quarantine pin"precedent(dart: pkg/dart2wasm/lib/compile.dart:216 compile)" "a Julia program is a callable, its argument types and the world its methods are read in, where dart's is a Kernel component" Core.Tuple function compile(@nospecialize(f), argtypes::Tuple; optimize::Bool = true, opt_level::Symbol = :Os, world::UInt = Base.get_world_counter(), host_modules::AbstractVector{<:AbstractString} = String[], trim_patches::Bool = true, exception_mode::Symbol = :values, ir_cache::Bool = false)::Vector{UInt8}
+    local cfg = Config(; host = :standalone, optimize = optimize, opt_level = opt_level, host_modules = host_modules, world = world, trim_patches = trim_patches, exception_mode = exception_mode, ir_cache = ir_cache)
     return compile(Entry[Entry(f, argtypes)]; config = cfg)
 end
 

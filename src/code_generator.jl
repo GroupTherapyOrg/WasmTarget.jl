@@ -1147,7 +1147,7 @@ map.
         (s::NirLeave) => nothing
         # Julia's pop_exception sets the task's exception stack back to the depth its region's enter
         # recorded (julia/src/codegen.cpp:6231, jl_restore_excstack of the enter's value)
-        (s::NirPopException) => begin
+        (s::NirPopException) => if self.translator.component.exception_mode === :values
             local restore = nir_runtime_member(self.translator.component, jl_restore_excstack, "$(julia_text(self.enclosing_member)): $at")
             length(s.args) == 1 && s.args[1] isa NirSSA && self.body.stmts[(s.args[1]::NirSSA).id] isa NirEnter ||
                 reject!(Internal("$at: a pop_exception whose operand $(s.args) is no EnterNode's value"), at)
@@ -1195,13 +1195,20 @@ map.
         # a catch first records the depth of the task's exception stack as its value, which its
         # pop_exception restores (julia/src/codegen.cpp:9359, jl_excstack_state)
         (s::NirEnter) => if s.catch_dest != 0
-            local state = nir_runtime_member(self.translator.component, jl_excstack_state, "$(julia_text(self.enclosing_member)): $at")
-            local outputs = call(self, state)
-            if variable === nothing
-                WasmBuilder.drop(self.b[])
-            else
-                local l = add_local(self, only(outputs))
+            if self.translator.component.exception_mode === :values
+                local state = nir_runtime_member(self.translator.component, jl_excstack_state, "$(julia_text(self.enclosing_member)): $at")
+                local outputs = call(self, state)
+                if variable === nothing
+                    WasmBuilder.drop(self.b[])
+                else
+                    local l = add_local(self, only(outputs))
+                    self.locals[variable] = l
+                    WasmBuilder.local_set(self.b[], l)
+                end
+            elseif variable !== nothing
+                local l = add_local(self, WasmBuilder.IR.NumType_i64)
                 self.locals[variable] = l
+                WasmBuilder.i64_const(self.b[], Int64(0))
                 WasmBuilder.local_set(self.b[], l)
             end
         end
@@ -1257,7 +1264,8 @@ end
 # formal(dev/formal/PhiElimination.tla) Agrees: a PHI reads its IncomingReg at its block's start, a COPY writes it
 @parity "dart2wasm/lib/code_generator.dart:768 AstCodeGenerator.visitBlock" function visit_block(self::AstCodeGenerator, node::NirBody)::Bool
     local at = "$(julia_text(self.enclosing_member))"
-    local mf = LLVM.add_pre_emit_pass(node.stmts, node.cfg, node.handlers, at, !isempty(outputs(self)))
+    local cs = cached_stackify(node.ci, !isempty(outputs(self)), self.translator.component.exception_mode, length(node.stmts), self.translator.component.ir_cache,
+        () -> LLVM.add_pre_emit_pass(node.stmts, node.cfg, node.handlers, at, !isempty(outputs(self))))
     local b = self.b[]
     local labels = WasmBuilder.Label[]
     local incoming = Dict{Int,WasmBuilder.IR.Local}()
@@ -1298,43 +1306,12 @@ end
     # TypeUpdating::handleNonDefaultableLocals over its LocalStructuralDominance: the scopes open at
     # each set, a read outside the set's innermost one not dominated. The sets and reads are each
     # instruction's value registers, its defs and uses (reg_operands, the one list of them)
-    local def_scope = Dict{Int,Int}()
-    local escaping = Base.IdSet{Int}()
-    let open = Int[0], next = 0
-        local operand(def::Bool, kind::Int, id::Int) = begin
-            kind == REGISTER_VALUE || return nothing
-            if def
-                def_scope[id] = open[end]
-            elseif haskey(def_scope, id) && !(def_scope[id] in open)
-                push!(escaping, id)
-            end
-            return nothing
-        end
-        for mbb in mf.layout, mi in mf.blocks[mbb].instrs
-            local op = mi.opcode
-            if op == BLOCK || op == LOOP || op == TRY_TABLE
-                push!(open, next += 1)
-            elseif op == END_BLOCK || op == END_LOOP || op == END_TRY_TABLE
-                pop!(open)
-            else
-                reg_operands(operand, mf, mi)
-            end
-        end
-    end
-    # a value FixIrreducibleControlFlow's addImplicitDefs defined at the entry (an IMPLICIT_DEF, which
-    # ExplicitLocals erases, the register's local holding wasm's default there): wasm defines every local
-    # at the entry with its default, which a non-nullable reference has none of, so its local is
-    # defaultable, as a phi's register is (Binaryen's handleNonDefaultableLocals, above); a PHI's
-    # IncomingReg is defaultable already and a label register an i32
-    for mi in mf.blocks[mf.layout[1]].instrs
-        mi.opcode == IMPLICIT_DEF && imm(mi, 1) == REGISTER_VALUE && push!(escaping, imm(mi, 2))
-    end
-    for k in escaping
+    for k in cs.escaping
         local t = translate_type_of_local_variable(self.translator, node.types[k])
         node.stmts[k] isa Union{NirPhi,NirPhiC} && continue
         t isa WasmBuilder.IR.RefType && !t.nullable && (self.locals[NirSSA(k)] = add_local(self, WasmBuilder.with_nullability(t, true)))
     end
-    for mbb in mf.layout, mi in mf.blocks[mbb].instrs
+    for mbb in cs.layout, mi in cs.blocks[mbb].instrs
         local op = mi.opcode
         if op == BLOCK
             push!(labels, WasmBuilder.block(b, WasmBuilder.IR.ValueType[], block_outputs(mi)))
@@ -1398,16 +1375,19 @@ end
                     WasmBuilder.local_get(b, incoming_reg(k))
                     WasmBuilder.local_set(b, dest)
                 elseif st isa NirTheException
-                    # Julia's the_exception, the top of the task's exception stack, `nothing` where it is
-                    # empty (julia/src/codegen.cpp:6675, jl_current_exception); Julia's inference may have
-                    # narrowed its type (the try body's exception type), so a primitive's box unboxes
-                    # by that class (convertType's boxed_class)
-                    local current = nir_runtime_member(self.translator.component, jl_current_exception, at)
-                    local caught_type = node.types[k]
-                    local dest = get(() -> add_local(self, translate_type_of_local_variable(self.translator, caught_type)), self.locals, NirSSA(k))
-                    self.locals[NirSSA(k)] = dest
-                    convert_type(self.translator, b, only(call(self, current)), dest.type; boxed_class = caught_type isa DataType ? caught_type : nothing)
-                    WasmBuilder.local_set(b, dest)
+                    # In :control mode, NirWorld already verified NirTheException is unused (ControlNoPayload).
+                    if self.translator.component.exception_mode === :values
+                        # Julia's the_exception, the top of the task's exception stack, `nothing` where it is
+                        # empty (julia/src/codegen.cpp:6675, jl_current_exception); Julia's inference may have
+                        # narrowed its type (the try body's exception type), so a primitive's box unboxes
+                        # by that class (convertType's boxed_class)
+                        local current = nir_runtime_member(self.translator.component, jl_current_exception, at)
+                        local caught_type = node.types[k]
+                        local dest = get(() -> add_local(self, translate_type_of_local_variable(self.translator, caught_type)), self.locals, NirSSA(k))
+                        self.locals[NirSSA(k)] = dest
+                        convert_type(self.translator, b, only(call(self, current)), dest.type; boxed_class = caught_type isa DataType ? caught_type : nothing)
+                        WasmBuilder.local_set(b, dest)
+                    end
                 else
                     translate_statement(self, st, k in self.used ? NirSSA(k) : nothing; statement = k)
                 end
@@ -1436,8 +1416,8 @@ end
     # the body's last instruction, past empty blocks, as fixEndsAtEndOfFunction walks back to it: an END
     # it typed by the function's results leaves them on the stack, where LLVM's function end follows
     # (WebAssemblyCFGStackify.cpp:2459 appendEndToFunction); visit_block answers whether it did
-    for mbb in Iterators.reverse(mf.layout)
-        local instrs = mf.blocks[mbb].instrs
+    for mbb in Iterators.reverse(cs.layout)
+        local instrs = cs.blocks[mbb].instrs
         isempty(instrs) && continue
         return !isempty(outputs(self)) && instrs[end].opcode in (END_BLOCK, END_LOOP, END_TRY_TABLE)
     end
@@ -1827,6 +1807,19 @@ end
     local intrinsic_result = generate_static_intrinsic(self.intrinsifier[], node)
     intrinsic_result === nothing || return intrinsic_result
     local target = nir_invoke_target(node)
+    local emode = self.translator.component.exception_mode
+    if emode !== :values && target.def isa Method
+        local is_throw_helper = (target.def.module === Runtime && target.def.name in (:Error__throw_with_current_stack_trace, :_TypeError__throw_as_check_error)) ||
+            (target.def.module === WasmTarget && target.def.name in (:throw_bounds_error, :throw_divide_error, :throw_field_error, :throw_undef_ref_error, :throw_method_error, :throw_atomic_error, :throw_invalid_memory_size, :throw_out_of_memory, :jl_error, :jl_type_error, :jl_undefined_var_error))
+        if is_throw_helper
+            if emode === :none
+                WasmBuilder.unreachable(self.b[])
+            else
+                WasmBuilder.throw_(self.b[], get_dart_exception_tag(self.translator, self.b[].module_builder))
+            end
+            return expected_type
+        end
+    end
     # a call of the runtime's run-time subtype tests themselves: the program's type values checked at
     # link time, as for a type test (src/julia/runtime/rtutils.jl run_time_type_test!)
     target.def isa Method && target.def.module === Runtime && target.def.name in (:_is_type_subtype, :_TypeUniverse_is_subtype, :_is_subtype, :_as_subtype, :_Type__check_instance) &&
@@ -3146,6 +3139,14 @@ end
 # Julia's Any, as dart's takes Object), which throws it with the program's exception tag and never
 # returns
 @parity "dart2wasm/lib/code_generator.dart:2955 AstCodeGenerator.visitThrow" function visit_throw(self::AstCodeGenerator, node::NirCall, expected_type::WasmBuilder.IR.ValueType)::WasmBuilder.IR.ValueType
+    local emode = self.translator.component.exception_mode
+    if emode === :none
+        WasmBuilder.unreachable(self.b[])
+        return expected_type
+    elseif emode === :control
+        WasmBuilder.throw_(self.b[], get_dart_exception_tag(self.translator, self.b[].module_builder))
+        return expected_type
+    end
     translate_expression(self, node.args[2], self.translator.top_type_non_nullable[])
     call(self, error_throw_with_current_stack_trace(self.translator))
     WasmBuilder.unreachable(self.b[])
@@ -3165,7 +3166,16 @@ end
 @parity "dart2wasm/lib/code_generator.dart:2966 AstCodeGenerator.visitRethrow" function visit_rethrow(self::AstCodeGenerator, node::NirInvoke, expected_type::WasmBuilder.IR.ValueType)::WasmBuilder.IR.ValueType
     local at = "$(julia_text(self.enclosing_member))"
     local b = self.b[]
+    local emode = self.translator.component.exception_mode
+    if emode === :none
+        WasmBuilder.unreachable(b)
+        return expected_type
+    end
     local tag = get_dart_exception_tag(self.translator, b.module_builder)
+    if emode === :control
+        WasmBuilder.throw_(b, tag)
+        return expected_type
+    end
     local top = if length(node.args) == 2
         local other = nir_runtime_member(self.translator.component, jl_rethrow_other, at)
         translate_expression(self, node.args[2], only(signature_for_direct_call(self.translator, other).inputs))

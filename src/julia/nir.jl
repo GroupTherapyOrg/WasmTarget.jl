@@ -400,13 +400,39 @@ propagate_to_error_handler!, so neither throws whatever its flag (the optimizer'
 flags a :leave as it does any unknown head, not nothrow); every other statement throws unless
 flagged.
 """
-@quarantine pin"precedent(julia: Compiler/src/ssair/ir.jl:94 compute_basic_blocks)" "Julia's IR is a CFG compute_basic_blocks reads from its optimized statements, read here once" Core.Compiler.compute_basic_blocks function nir_code(code::Vector{Any}, ssaflags::Vector{UInt32}, bindings::NirBindings, at::String)::Tuple{Vector{NirStmt},Core.Compiler.CFG,NirHandlers}
+@quarantine pin"precedent(julia: Compiler/src/ssair/ir.jl:94 compute_basic_blocks)" "thread-safe lock protecting world-independent CFG and stackifier caches when Config.ir_cache == true (dev/MARCH.md 2.4)" Base.ReentrantLock const _IR_CACHE_LOCK::ReentrantLock = ReentrantLock()
+@quarantine pin"precedent(julia: Compiler/src/ssair/ir.jl:94 compute_basic_blocks)" "world-independent CodeInstance -> (code_len, CFG, handler_at, exception_at) cache used when Config.ir_cache == true; GlobalRef bindings are always resolved freshly at the current world (dev/MARCH.md 2.4)" Base.WeakKeyDict const _CFG_CACHE::WeakKeyDict{Core.CodeInstance,Tuple{Int,Core.Compiler.CFG,Vector{Int},Vector{Int}}} = WeakKeyDict{Core.CodeInstance,Tuple{Int,Core.Compiler.CFG,Vector{Int},Vector{Int}}}()
+
+@quarantine pin"precedent(julia: Compiler/src/ssair/ir.jl:94 compute_basic_blocks)" "Julia's IR is a CFG compute_basic_blocks reads from its optimized statements, read here once; optionally reuses world-independent CFG/trycatch tables keyed by CodeInstance when use_cache == true" Core.Compiler.compute_basic_blocks function nir_code(code::Vector{Any}, ssaflags::Vector{UInt32}, bindings::NirBindings, at::String; ci::Union{Nothing,Core.CodeInstance} = nothing, use_cache::Bool = false)::Tuple{Vector{NirStmt},Core.Compiler.CFG,NirHandlers}
     length(ssaflags) == length(code) || reject!(Internal("src/julia/nir.jl nir_code: $(length(ssaflags)) flags for $(length(code)) statements"), at)
-    local info = Core.Compiler.compute_trycatch(code)
-    local handler_at = info === nothing ? zeros(Int, length(code)) :
-        Int[h == 0 ? 0 : info.handlers[h].enter_idx for (h, _) in info.handler_at]
-    local exception_at = info === nothing ? zeros(Int, length(code)) :
-        Int[e == 0 ? 0 : info.handlers[e].enter_idx for (_, e) in info.handler_at]
+    local cfg::Core.Compiler.CFG
+    local handler_at::Vector{Int}
+    local exception_at::Vector{Int}
+    local hit = false
+    if use_cache && ci !== nothing
+        local cached = lock(_IR_CACHE_LOCK) do
+            get(_CFG_CACHE, ci, nothing)
+        end
+        if cached !== nothing && cached[1] == length(code)
+            cfg = cached[2]
+            handler_at = cached[3]
+            exception_at = cached[4]
+            hit = true
+        end
+    end
+    if !hit
+        local info = Core.Compiler.compute_trycatch(code)
+        handler_at = info === nothing ? zeros(Int, length(code)) :
+            Int[h == 0 ? 0 : info.handlers[h].enter_idx for (h, _) in info.handler_at]
+        exception_at = info === nothing ? zeros(Int, length(code)) :
+            Int[e == 0 ? 0 : info.handlers[e].enter_idx for (_, e) in info.handler_at]
+        cfg = Core.Compiler.compute_basic_blocks(code)
+        if use_cache && ci !== nothing
+            lock(_IR_CACHE_LOCK) do
+                _CFG_CACHE[ci] = (length(code), cfg, handler_at, exception_at)
+            end
+        end
+    end
     local stmts = NirStmt[_nir_stmt(st, bindings, at) for st in code]
     # Julia's Compiler/src/tfuncs.jl:3006 intrinsic_nothrow marks pointerref/pointerset IR_FLAG_NOTHROW even when
     # the pointer's element type is non-isbits (which julia/src/intrinsics.cpp:760 is_valid_intrinsic_elptr rejects
@@ -421,7 +447,7 @@ flagged.
     local nothrow = BitVector([code[i] isa Core.ReturnNode || Meta.isexpr(code[i], :leave) ||
                                (ssaflags[i] & Core.Compiler.IR_FLAG_NOTHROW != 0 && !may_throw_pointer(stmts[i]))
                                for i in eachindex(code)])
-    return stmts, Core.Compiler.compute_basic_blocks(code), NirHandlers(handler_at, exception_at, nothrow)
+    return stmts, cfg, NirHandlers(handler_at, exception_at, nothrow)
 end
 
 # an operand of Julia's optimized IR as a NirValue; an IR node where a value belongs rejects, located
@@ -662,6 +688,8 @@ counterpart of rust's `transmute`.
     bindings::NirBindings
     ports::Vector{Function}
     host_modules::Vector{String}
+    exception_mode::Symbol
+    ir_cache::Bool
     # the one constructor is the conversion of a verified world (build_nir's text says what it does): every
     # function of the ClosedWorld, each statement and operand of NIR's sums, rejecting Unquarantined a form
     # outside the census; no constructor takes the fields, so no NirWorld holds bodies no verified world gave.
@@ -692,14 +720,19 @@ counterpart of rust's `transmute`.
             # an intrinsified member is dart's external member: its call stays in its caller's body, its own
             # body is never collected (nir_intrinsified)
             nir_intrinsified(ci.def) && !(ci.def in entry_mis) && continue
-            local stmts, cfg, handlers = nir_code(src.code, src.ssaflags, bindings, at)
+            local stmts, cfg, handlers = nir_code(src.code, src.ssaflags, bindings, at; ci = ci, use_cache = world.ir_cache)
             push!(bodies, NirBody(ci, stmts, _nir_types(ci, src, at), cfg, handlers))
         end
         for (emi, _) in world.entries
             any(b -> b.ci.def === emi, bodies) ||
                 reject!(Internal("src/julia/nir.jl: the closed world's entry $emi has no body"), at)
         end
-        return new(world.entry, world.entries, bodies, bindings.world, bindings, world.ports, world.host_modules)
+        # Compile-time exception_mode gating (formal(dev/formal/ExceptionMode.tla) ControlNoPayload, NoneNoCatch):
+        # verify with exact call-chain provenance before codegen runs.
+        if world.exception_mode !== :values
+            _verify_exception_mode(bodies, world.exception_mode, world.parents, at)
+        end
+        return new(world.entry, world.entries, bodies, bindings.world, bindings, world.ports, world.host_modules, world.exception_mode, world.ir_cache)
     end
 end
 
@@ -1427,7 +1460,55 @@ the stack empty (julia/src/task.c:801 jl_rethrow, :810 jl_rethrow_other). Where 
 never read, so an export's entry that records and restores it (src/functions.jl, JL_TRY and JL_CATCH)
 changes no answer, and the export is the function itself.
 """
-@quarantine pin"julia/src/task.c:801 jl_rethrow" "only a catch or a rethrow reads Julia's task exception stack; a program with neither never observes it" Base.rethrow function nir_reads_exception_stack(world::NirWorld)::Bool
+@quarantine pin"julia/src/task.c:801 jl_rethrow" "format a statement's source call-chain provenance via nir_statement_frames for compile-time diagnostics" Base.join function _exception_mode_location(ci::Core.CodeInstance, k::Int, parents::Core.Compiler.TrimVerifier.ParentMap)::String
+    local frames = nir_statement_frames(ci, k, parents)
+    isempty(frames) && return "$(julia_text(ci)) (statement %$k)"
+    return join(String["$(f.func) at $(f.file):$(f.line)" for f in frames], " <- ")
+end
+
+@quarantine pin"julia/src/task.c:801 jl_rethrow" "compile-time soundness gate for Config.exception_mode = :none (rejects try/catch and rethrow) and :control (rejects exception-payload reads via the_exception, current_exceptions, or rethrow(e)); implements formal(dev/formal/ExceptionMode.tla) ControlNoPayload, NoneNoCatch" Base.rethrow function _verify_exception_mode(bodies::Vector{NirBody}, mode::Symbol, parents::Core.Compiler.TrimVerifier.ParentMap, at::String)::Nothing
+    local rethrow_methods = methods(Base.rethrow)
+    local curr_exc_methods = methods(Base.current_exceptions)
+    for b in bodies
+        if mode === :none
+            for (k, st) in enumerate(b.stmts)
+                if st isa NirEnter && st.catch_dest != 0
+                    local loc = _exception_mode_location(b.ci, k, parents)
+                    reject!(ProgramError("Config.exception_mode = :none cannot compile reachable try/catch at $loc; use exception_mode = :control or :values"), at)
+                elseif st isa NirInvoke
+                    local d = nir_invoke_target(st).def
+                    if d isa Method && (d in rethrow_methods || d in curr_exc_methods)
+                        local loc = _exception_mode_location(b.ci, k, parents)
+                        reject!(ProgramError("Config.exception_mode = :none cannot compile reachable $(d.name) at $loc; use exception_mode = :control or :values"), at)
+                    end
+                end
+            end
+        elseif mode === :control
+            local used_ssa = Set{Int}()
+            for st in b.stmts
+                for op in nir_operands(st)
+                    op isa NirSSA && push!(used_ssa, op.id)
+                end
+            end
+            for (k, st) in enumerate(b.stmts)
+                if st isa NirTheException && k in used_ssa
+                    local loc = _exception_mode_location(b.ci, k, parents)
+                    reject!(ProgramError("Config.exception_mode = :control cannot read the caught exception value at $loc; use exception_mode = :values"), at)
+                elseif st isa NirInvoke
+                    local d = nir_invoke_target(st).def
+                    if d isa Method && (d in curr_exc_methods || (d.module === (@__MODULE__) && d.name === :jl_current_exception) || (d in rethrow_methods && length(st.args) >= 2))
+                        local loc = _exception_mode_location(b.ci, k, parents)
+                        reject!(ProgramError("Config.exception_mode = :control cannot inspect or replace exception values via $(d.name) at $loc; use exception_mode = :values"), at)
+                    end
+                end
+            end
+        end
+    end
+    return nothing
+end
+
+@quarantine pin"julia/src/task.c:801 jl_rethrow" "only a catch or a rethrow in :values mode reads Julia's task exception stack; a program with neither (or in :control/:none mode, formal(dev/formal/ExceptionMode.tla) NoExcStackOutsideValues) never observes it" Base.rethrow function nir_reads_exception_stack(world::NirWorld)::Bool
+    world.exception_mode === :values || return false
     for b in world, st in b.stmts
         st isa NirEnter && st.catch_dest != 0 && return true
         st isa NirInvoke && (let d = nir_invoke_target(st).def; d isa Method && d in methods(Base.rethrow) end) && return true

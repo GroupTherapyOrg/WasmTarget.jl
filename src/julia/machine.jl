@@ -441,3 +441,75 @@ local holding it."""
     v isa Int64 ? WasmBuilder.i64_const(b, v) : WasmBuilder.local_get(b, v)
     return nothing
 end
+
+@quarantine pin"precedent(julia: Compiler/src/ssair/ir.jl:427 IRCode)" "closed-world-independent stackified control-flow layout and structurally-escaping SSA indices cached per (CodeInstance, has_results, exception_mode, stmts_len) when Config.ir_cache == true; retains no NirStmt, NirBinding, or DomTree (dev/MARCH.md 2.4)" WasmTarget.MachineBasicBlock struct CachedStackify
+    blocks::Vector{MachineBasicBlock}
+    layout::Vector{Int}
+    escaping::Vector{Int}
+end
+
+@quarantine pin"precedent(julia: Compiler/src/ssair/ir.jl:427 IRCode)" "world-independent CodeInstance -> Dict{(has_results, exception_mode, stmts_len) => CachedStackify} cache used when Config.ir_cache == true (dev/MARCH.md 2.4)" Base.WeakKeyDict const _STACKIFY_CACHE::WeakKeyDict{Core.CodeInstance,Dict{Tuple{Bool,Symbol,Int},CachedStackify}} = WeakKeyDict{Core.CodeInstance,Dict{Tuple{Bool,Symbol,Int},CachedStackify}}()
+
+@quarantine pin"precedent(julia: Compiler/src/ssair/ir.jl:94 compute_basic_blocks)" "clear the world-independent CFG and stackifier caches (dev/MARCH.md 2.4)" Base.empty! function clear_ir_cache!()::Nothing
+    lock(_IR_CACHE_LOCK) do
+        empty!(_CFG_CACHE)
+        empty!(_STACKIFY_CACHE)
+    end
+    return nothing
+end
+
+@quarantine pin"precedent(llvm: llvm/lib/Target/WebAssembly/WebAssemblyFixIrreducibleControlFlow.cpp:521 addImplicitDefs)" "compute or look up the world-independent stackified CFG layout and structurally-escaping SSA indices for a body (dev/MARCH.md 2.4)" Core.CodeInstance function cached_stackify(ci::Core.CodeInstance, has_results::Bool, exception_mode::Symbol, stmts_len::Int, use_cache::Bool, build_mf::Function)::CachedStackify
+    local key = (has_results, exception_mode, stmts_len)
+    if use_cache
+        local hit = lock(_IR_CACHE_LOCK) do
+            local d = get(_STACKIFY_CACHE, ci, nothing)
+            d === nothing ? nothing : get(d, key, nothing)
+        end
+        hit === nothing || return hit
+    end
+    local mf::MachineFunction = build_mf()
+    local def_scope = Dict{Int,Int}()
+    local escaping_set = Base.IdSet{Int}()
+    local escaping = Int[]
+    let open = Int[0], next = 0
+        local operand(def::Bool, kind::Int, id::Int) = begin
+            kind == REGISTER_VALUE || return nothing
+            if def
+                def_scope[id] = open[end]
+            elseif haskey(def_scope, id) && !(def_scope[id] in open)
+                if !(id in escaping_set)
+                    push!(escaping_set, id)
+                    push!(escaping, id)
+                end
+            end
+            return nothing
+        end
+        for mbb in mf.layout, mi in mf.blocks[mbb].instrs
+            local op = mi.opcode
+            if op == BLOCK || op == LOOP || op == TRY_TABLE
+                push!(open, next += 1)
+            elseif op == END_BLOCK || op == END_LOOP || op == END_TRY_TABLE
+                pop!(open)
+            else
+                reg_operands(operand, mf, mi)
+            end
+        end
+    end
+    for mi in mf.blocks[mf.layout[1]].instrs
+        if mi.opcode == IMPLICIT_DEF && (mi.operands[1]::MOImm).imm == REGISTER_VALUE
+            local id = (mi.operands[2]::MOImm).imm
+            if !(id in escaping_set)
+                push!(escaping_set, id)
+                push!(escaping, id)
+            end
+        end
+    end
+    local entry = CachedStackify(mf.blocks, mf.layout, escaping)
+    if use_cache
+        lock(_IR_CACHE_LOCK) do
+            local d = get!(() -> Dict{Tuple{Bool,Symbol,Int},CachedStackify}(), _STACKIFY_CACHE, ci)
+            d[key] = entry
+        end
+    end
+    return entry
+end

@@ -7164,9 +7164,18 @@ method, Julia having resolved it, so no call is one.
     # reaches here
     intrinsic === MemberIntrinsic_errorThrow ||
         reject!(Internal("dart2wasm/lib/intrinsics.dart:2943 Intrinsifier.generateMemberIntrinsic: the member intrinsic $intrinsic, whose dart member the runtime does not port"), "$target")
+    local mode = translator(self).component.exception_mode
+    if mode === :none
+        WasmBuilder.unreachable(b)
+        return true
+    end
+    local tag = get_dart_exception_tag(translator(self), b.module_builder)
+    if mode === :control
+        WasmBuilder.throw_(b, tag)
+        return true
+    end
     local object_local = param_locals[1] # ref #Top
     local stack_trace_local = param_locals[2]
-    local tag = get_dart_exception_tag(translator(self), b.module_builder)
     # where dart stores the trace in the Error, Julia's throw pushes the exception and its backtrace
     # on the task's exception stack before it jumps to the handler (julia/src/task.c:756
     # throw_internal's jl_push_excstack), which the_exception and rethrow read; a rethrow raises the

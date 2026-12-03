@@ -250,7 +250,7 @@ the phases read.
             # dart reads the codegen phase's files when it ran before (_loadCodegenResult); a library
             # compile has no files, so opt follows codegen in the same compile
             codegen_result === nothing && reject!(Unquarantined("src/compile.jl compile: the opt phase without codegen before it, whose files a library compile has none of"), at)
-            last_result = _run_opt_phase(codegen_result, options; opt_level = opt_level)
+            last_result = _run_opt_phase(codegen_result, options; opt_level = opt_level, exception_mode = world.exception_mode)
         else
             reject!(Internal("$at: the phase $phase"), at)
         end
@@ -357,13 +357,17 @@ dart's flags, toolchain annotations stripped as asked, and `-g` unless the names
 one after the other. dart's saveUnopt copies the unoptimized file aside; the CodegenResult a caller
 holds is that module's bytes. A failure of wasm-opt rejects, located (src/julia/wasm_opt.jl).
 """
-@parity "dart2wasm/lib/compile.dart:711 _runOptPhase" function _run_opt_phase(codegen_result::CodegenResult, options::WasmCompilerOptions; opt_level::Symbol = :Os)::OptResult
+@parity "dart2wasm/lib/compile.dart:711 _runOptPhase" function _run_opt_phase(codegen_result::CodegenResult, options::WasmCompilerOptions; opt_level::Symbol = :Os, exception_mode::Symbol = :values)::OptResult
     local at = "dart2wasm/lib/compile.dart:711 _runOptPhase"
     local level_flag = wasm_opt_level_flag(opt_level)
     local module_ids_to_optimize = isempty(options.module_ids_to_optimize) ? codegen_result.module_ids : options.module_ids_to_optimize
     local num_modules = length(module_ids_to_optimize)
     local base_flags = use_multi_module_opt(options) ? _binaryen_flags_multi_module() : _binaryen_flags()
-    local wasm_opt_flags = String[f == "-Os" ? level_flag : f for f in base_flags]
+    # In exception_mode = :none, throws lower to Wasm `unreachable` traps: keeping --traps-never-happen
+    # would let Binaryen delete bounds/domain guards before traps, and --enable-exception-handling is
+    # unused (formal(dev/formal/ExceptionMode.tla) TrapPreserved, NoEHInNone).
+    local wasm_opt_flags = String[f == "-Os" ? level_flag : f for f in base_flags if
+        !(exception_mode === :none && (f == "--traps-never-happen" || f == "--enable-exception-handling"))]
     options.strip_toolchain_annotations && push!(wasm_opt_flags, "--strip-toolchain-annotations")
     # dart passes --emit-module-names, which keeps the module's name in the name section; wasm-opt 130,
     # Binaryen_jll's newest and the one pinned (dev/PARITY_MASTER.md), predates it, dart's binaryen
