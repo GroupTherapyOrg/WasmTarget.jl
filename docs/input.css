@@ -580,6 +580,7 @@
     background: transparent;
     padding: 0.34rem 0 0.34rem 0.9rem;
     font-size: 0.8125rem;
+    font-weight: 500;
     line-height: 1.45;
     color: var(--text-2);
     text-decoration: none;
@@ -595,7 +596,6 @@
     border-radius: 0;
     background: transparent;
     color: var(--text);
-    font-weight: 600;
   }
 
   /* Code container base */
