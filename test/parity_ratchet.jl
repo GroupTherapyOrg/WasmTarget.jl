@@ -3809,7 +3809,7 @@ function gate_matrix_misses(files::AbstractDict{String,String})::Int
     local own_group = "\${{ github.ref == 'refs/heads/$march' && github.sha || github.ref }}\n  cancel-in-progress: true\n"
     local P = "github.event_name != 'push' || " *
         join(("contains(format('{0}{1}', fromJSON('\"\\n\"'), github.event.head_commit.message), format('{0}Closes: C$d', fromJSON('\"\\n\"')))" for d in 0:9), " || ")
-    local pinned_push = map(("ci.yml", "formal.yml", "downstream.yml")) do f
+    local pinned_push = map(("formal.yml", "downstream.yml")) do f
         local c = _code("$wf/$f")
         local js = split(last(split(c, "\njobs:\n"; limit = 2)), r"(?m)^(?=  [A-Za-z0-9_-]+:\s*$)"; keepempty = false)
         local roots = filter(j -> occursin(r"^  [A-Za-z0-9_-]+:\s*$"m, j) && !occursin(r"^    needs:"m, j), js)
@@ -3899,11 +3899,17 @@ function gate_matrix_misses(files::AbstractDict{String,String})::Int
               # ... and on the march branch alone
               occursin(trig * "\n", gate) && occursin(own_group, gate) &&
                   !occursin(r"^\s*(pull_request|schedule|workflow_run|workflow_call):"m, gate),
-              # ci.yml's, formal.yml's and downstream.yml's triggers are gate.yml's (march
-              # branch pushes, a dispatch; no pull request, no branches-ignore, no inline push),
-              # each job with no `needs:` under the closure predicate
+              # formal.yml's and downstream.yml's triggers are gate.yml's (march branch pushes,
+              # a dispatch; no pull request, no branches-ignore, no inline push), each job with no
+              # `needs:` under the closure predicate; ci.yml runs on main pushes, PRs, and dispatch
               pinned_push...,
-              occursin("\n| CI, Formal models, Downstream: the same triggers, never a plain landing | `.github/workflows` |\n", agents),
+              let ci_c = _code("$wf/ci.yml")
+                  occursin("\non:\n  push:\n    branches: [main]\n", ci_c) &&
+                      occursin("\n  pull_request:\n    branches: [main]\n", ci_c) &&
+                      occursin("\n  workflow_dispatch:\n", ci_c) &&
+                      !occursin("Closes: C0", ci_c)
+              end,
+              occursin("\n| CI: main & PRs; Formal, Downstream: closure triggers | `.github/workflows` |\n", agents),
               # dev/gate.sh pushes nothing: it finds the run a wt2 push started; no gate-fast workflow
               !occursin(r"\bgit\b[^\n]*\bpush\b", _code("dev/gate.sh")) &&
                   occursin(raw"  run=$(api gh run list --branch \"$MARCH\"", files["dev/gate.sh"]) &&
@@ -3934,7 +3940,8 @@ function gate_matrix_negatives_missed()::Vector{String}
                    ("a push of another ref", with("dev/ship.sh", t -> t * "\ngit push origin HEAD:elsewhere\n")),
                    ("a gate-fast workflow beside the gate", with(".github/workflows/gate-fast.yml", _ -> "on: push\n")),
                    ("AGENTS.md without the full matrix's row", with("AGENTS.md", t -> replace(t, "| full matrix at clause closure" => "| a matrix"))),
-                   ("ci.yml triggered by another branch", with(".github/workflows/ci.yml", t -> replace(t, "    branches: ['" => "    branches: ['x"))),
+                   ("ci.yml missing main push trigger", with(".github/workflows/ci.yml", t -> replace(t, "    branches: [main]" => "    branches: [other]"; count = 1))),
+                   ("formal.yml triggered by another branch", with(".github/workflows/formal.yml", t -> replace(t, "    branches: ['" => "    branches: ['x"))),
                    ("the commit hook without the closure check", with("dev/hooks/commit-msg", t -> replace(t, "CLOSED( |\$)" => "OPEN")))]
     for (what, files) in cases
         gate_matrix_misses(files) >= 1 || push!(out, "negative missed: $what")

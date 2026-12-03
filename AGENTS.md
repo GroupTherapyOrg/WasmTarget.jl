@@ -87,7 +87,7 @@ L206 generates this list from the ledger: every requirement an agent must honour
 |---|---|
 | land: the lander checks it, about a minute | `python3 dev/climb/climb.py enqueue <ref> <title>` |
 | full matrix at clause closure (`Closes: C<n>`), #128's merge head, dispatch | `bash dev/gate.sh` |
-| CI, Formal models, Downstream: the same triggers, never a plain landing | `.github/workflows` |
+| CI: main & PRs; Formal, Downstream: closure triggers | `.github/workflows` |
 | locks, ratchets, the ledger, charter status | `julia --project=. test/parity_ratchet.jl` |
 | differential smoke | `julia --project=. test/smoke.jl [group]` |
 | byte-identity probes | `julia --project=. test/probe_bytes.jl` |
