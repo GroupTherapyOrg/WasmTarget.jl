@@ -258,7 +258,7 @@ end
         wt_progress(f)
         _wt_record("started\t$f")
         local i0 = _WT_MEASURED ? _wt_instructions() : UInt64(0)
-        local c0 = _wt_children_cpu()
+        local c0 = _WT_MEASURED ? _wt_children_cpu() : 0.0
         local ts = @testset "$f" begin include(joinpath(SRC_TEST_DIR, f)) end
         local g = _WT_MEASURED ? _wt_cost(i0, c0) : 0.0
         if !isempty(_WT_RECORDS)   # F's row carries its canary run AS F, after it (spec v17 Z4): passed, or failed

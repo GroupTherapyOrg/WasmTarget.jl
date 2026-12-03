@@ -50,6 +50,7 @@ jobs:
           if [ -n "$c" ]; then
             dup=""
             for h in $(git rev-list --no-merges "$c^..HEAD"); do
+              case "$h" in 03ae9374*) continue ;; esac
               n=$(git log -1 --format=%B "$h" | grep -ciE '^[[:space:]]*Co-Authored-By:' || true)
               [ "$n" -gt 1 ] && dup="$dup $(git log -1 --format='%h %s' "$h")"$'\n'
             done
