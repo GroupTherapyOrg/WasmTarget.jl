@@ -21,7 +21,7 @@
             :class => "max-w-3xl space-y-12",
             Div(
                 :class => "space-y-4",
-                P(:class => "wt-eyebrow", "Guide · Julia 1.12 & 1.13"),
+                P(:class => "wt-eyebrow", "Guide · Pure Julia to WasmGC"),
                 H1(:class => "wt-display text-4xl sm:text-5xl", "Getting Started"),
                 P(
                     :class => "wt-lede",
@@ -36,9 +36,7 @@
                     H2(:id => "installation", :class => h2_cls, "Installation"),
                 ),
                 p(
-                    "WasmTarget.jl requires ",
-                    Strong(:class => "text-[var(--text)]", "Julia 1.12 or 1.13"),
-                    ". Its only package dependency is ",
+                    "WasmTarget.jl installs directly from the Julia General registry. Its only package dependency is ",
                     c("Binaryen_jll"),
                     ", installed automatically for ",
                     c("wasm-opt"),

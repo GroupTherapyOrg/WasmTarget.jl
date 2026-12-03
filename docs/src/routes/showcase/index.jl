@@ -1,4 +1,4 @@
-# showcase/index.jl - Live compiled WasmGC @island showcase (WasmMakie v0.2.1 + Therapy v0.4).
+# showcase/index.jl - Live compiled WasmGC @island showcase (WasmMakie + Therapy).
 
 () -> begin
     LORENZ_SRC = """import WasmMakie as WM
@@ -355,11 +355,11 @@ end"""
                     P(
                         :class => "wt-lede",
                         "Every interactive panel on this page is compiled from pure Julia into standalone WebAssembly GC using ",
-                        c("WasmTarget.jl v0.7"),
+                        c("WasmTarget.jl"),
                         ", ",
-                        c("Therapy.jl v0.4"),
+                        c("Therapy.jl"),
                         ", and ",
-                        c("WasmMakie.jl v0.2.1"),
+                        c("WasmMakie.jl"),
                         ".",
                     ),
                 ),

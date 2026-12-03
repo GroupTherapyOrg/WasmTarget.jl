@@ -1,5 +1,5 @@
 # LorenzExplorer.jl - Live compiled WasmGC @island solving the Lorenz ODE with
-# pure-Julia 4th-order Runge-Kutta and drawing directly via WasmMakie v0.2
+# pure-Julia 4th-order Runge-Kutta and drawing 3D Axis3 + 2D trajectory via WasmMakie
 # (72-op "canvas2d" host module + WasmCtx).
 
 import WasmMakie as WM
@@ -13,6 +13,7 @@ function _build_lorenz_figure(sigma_i::Int64, rho_i::Int64, steps_i::Int64)
 
     n = steps_i
     xs = Float64[]
+    ys = Float64[]
     zs = Float64[]
     ts = Float64[]
 
@@ -24,6 +25,7 @@ function _build_lorenz_figure(sigma_i::Int64, rho_i::Int64, steps_i::Int64)
     i = Int64(1)
     while i <= n
         push!(xs, x)
+        push!(ys, y)
         push!(zs, z)
         push!(ts, t)
 
@@ -62,14 +64,16 @@ function _build_lorenz_figure(sigma_i::Int64, rho_i::Int64, steps_i::Int64)
 
     fig = WM.Figure(size = (960.0, 420.0))
 
-    ax1 = WM.Axis(
+    ax1 = WM.Axis3(
         fig[1, 1];
-        title = "Lorenz Phase Portrait (x vs z)",
-        subtitle = "Pure-Julia RK4 compiled to WasmGC",
+        title = "3D Lorenz Strange Attractor",
         xlabel = "x",
-        ylabel = "z",
+        ylabel = "y",
+        zlabel = "z",
+        azimuth = 0.65,
+        elevation = 0.35,
     )
-    lines!(ax1, xs, zs; color = :purple, linewidth = 1.4)
+    lines!(ax1, xs, ys, zs; color = :purple, linewidth = 1.4)
 
     ax2 = WM.Axis(
         fig[1, 2];

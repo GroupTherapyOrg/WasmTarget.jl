@@ -4,7 +4,7 @@ const _PIPELINE_STAGES = [
     (
         num = "01",
         name = "Julia Type Inference",
-        sub = "Julia 1.12 / 1.13",
+        sub = "Native compiler",
         detail = "Julia parses, expands macros, optimizes, and specializes your entry function natively.",
     ),
     (
