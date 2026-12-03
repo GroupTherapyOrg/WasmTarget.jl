@@ -5083,13 +5083,56 @@ end
 # `(_data.readUnsigned(byteIndex) >> (8 * (byteOffset & 3))) & 0xFF`; :630 _I32ByteData._setUint8Unchecked, the element
 # read, its byte replaced and the element written; the 16-, 64-bit and float arrays' the same over their bits): each
 # data array type of a primitive element once, its element size and whether it holds floats
-@parity "dart2wasm/lib/intrinsics.dart:1194 Intrinsifier.generateStaticIntrinsic" function generate_static_intrinsic(self::Intrinsifier, ::Val{:pointer_byte_views}, at::String)::Vector{Tuple{WasmBuilder.IR.ArrayType,Int,Bool}}
+# Flat byte-offset map of primitive leaves inside an isbitstype struct/tuple/Int128/UInt128,
+# returning nothing if any leaf is a managed pointer or unsupported primitive width.
+@parity "dart2wasm/lib/intrinsics.dart:1194 Intrinsifier.generateStaticIntrinsic" function generate_static_intrinsic(self::Intrinsifier, ::Val{:pointer_struct_leaves}, E::DataType, at::String)::Union{Nothing,Vector{Tuple{Int,Int,Vector{Tuple{DataType,ClassField}},DataType}}}
+    local out = Tuple{Int,Int,Vector{Tuple{DataType,ClassField}},DataType}[]
+    local walk(FT::DataType, base_off::Int, path::Vector{Tuple{DataType,ClassField}})::Bool = begin
+        isbitstype(FT) || return false
+        sizeof(FT) == 0 && return true
+        managed_pointer(FT) && return false
+        if type_expand_integer(FT)
+            local flist = class_instance_fields(FT, at)
+            length(flist) == 2 || return false
+            push!(out, (base_off, base_off + 7, vcat(path, Tuple{DataType,ClassField}[(FT, flist[1])]), UInt64))
+            push!(out, (base_off + 8, base_off + 15, vcat(path, Tuple{DataType,ClassField}[(FT, flist[2])]), UInt64))
+            return true
+        end
+        if isprimitivetype(FT)
+            sizeof(FT) in (1, 2, 4, 8) || return false
+            isempty(path) && return false
+            push!(out, (base_off, base_off + sizeof(FT) - 1, path, FT))
+            return true
+        end
+        for fld in class_instance_fields(FT, at)
+            (1 <= fld.index <= fieldcount(FT) && fld.type isa DataType) || return false
+            local foff = base_off + Int(fieldoffset(FT, fld.index))
+            walk(fld.type::DataType, foff, vcat(path, Tuple{DataType,ClassField}[(FT, fld)])) || return false
+        end
+        return true
+    end
+    walk(E, 0, Tuple{DataType,ClassField}[]) || return nothing
+    return out
+end
+
+@parity "dart2wasm/lib/intrinsics.dart:1194 Intrinsifier.generateStaticIntrinsic" function generate_static_intrinsic(self::Intrinsifier, ::Val{:pointer_byte_views}, at::String)::Vector{Tuple{WasmBuilder.IR.ArrayType,Int,Union{Bool,DataType}}}
     local t = translator(self)
-    local views = Tuple{WasmBuilder.IR.ArrayType,Int,Bool}[]
+    local views = Tuple{WasmBuilder.IR.ArrayType,Int,Union{Bool,DataType}}[]
     for T in (UInt8, UInt16, UInt32, UInt64, Float32, Float64)
         local fs = class_instance_fields(Memory{T}, at)
         local a = (translate_type_of_field(t, fs[findfirst(f -> f.name == "data", fs)])::WasmBuilder.IR.RefType).heap_type::WasmBuilder.IR.ArrayType
         any(x -> x[1] === a, views) || push!(views, (a, sizeof(T), T <: AbstractFloat))
+    end
+    for M in sort!(DataType[M for M in keys(t.class_info) if M <: GenericMemory && length(M.parameters) == 3 &&
+                    M.parameters[1] === :not_atomic && M.parameters[3] === Core.CPU &&
+                    M.parameters[2] isa DataType && isbitstype(M.parameters[2]) && sizeof(M.parameters[2]) > 0 &&
+                    (!isprimitivetype(M.parameters[2]) || type_expand_integer(M.parameters[2])) &&
+                    !managed_pointer(M.parameters[2])]; by = string)
+        local E = M.parameters[2]::DataType
+        generate_static_intrinsic(self, Val(:pointer_struct_leaves), E, at) === nothing && continue
+        local fs = class_instance_fields(M, at)
+        local a = (translate_type_of_field(t, fs[findfirst(f -> f.name == "data", fs)])::WasmBuilder.IR.RefType).heap_type::WasmBuilder.IR.ArrayType
+        any(x -> x[1] === a, views) || push!(views, (a, Base.aligned_sizeof(E), E))
     end
     return views
 end
@@ -5156,6 +5199,217 @@ end
 
 # the byte at byte offset o + j of the array (pushed by `array`) of `k`-byte elements, an i32 0..255: a byte array's
 # element (array.get_u), else _getUint8Unchecked's shift and mask of its element's bits
+# Byte load/store over a Memory{E} of an inline isbitstype struct/tuple/Int128/UInt128:
+# decomposes byte offset (o + j) into element index and in-element byte offset, then reads or
+# updates the covering primitive leaf field via struct_get / immutable struct reconstruction.
+@parity "dart2wasm/lib/intrinsics.dart:1194 Intrinsifier.generateStaticIntrinsic" function generate_static_intrinsic(self::Intrinsifier, ::Val{:pointer_get_byte}, a::WasmBuilder.IR.ArrayType, k::Int, flt::Bool, array::Function, o::WasmBuilder.IR.Local, j::Int, at::String)::Nothing
+    return generate_static_intrinsic(self, Val(:pointer_get_byte), a, k, flt, array, o, j)
+end
+
+@parity "dart2wasm/lib/intrinsics.dart:1194 Intrinsifier.generateStaticIntrinsic" function generate_static_intrinsic(self::Intrinsifier, ::Val{:pointer_get_byte}, a::WasmBuilder.IR.ArrayType, k::Int, E::DataType, array::Function, o::WasmBuilder.IR.Local, j::Int, at::String)::Nothing
+    local code_gen = self.code_gen
+    local b = code_gen.b[]
+    local t = translator(self)
+    local leaves = something(generate_static_intrinsic(self, Val(:pointer_struct_leaves), E, at))
+    local einfo, _ = generate_static_intrinsic(self, Val(:fields_of), E, at)
+    local idx = add_local(code_gen, WasmBuilder.IR.NumType_i32)
+    local in_off = add_local(code_gen, WasmBuilder.IR.NumType_i32)
+    WasmBuilder.local_get(b, o)
+    j == 0 || (WasmBuilder.i64_const(b, Int64(j)); WasmBuilder.i64_add(b))
+    WasmBuilder.i64_const(b, Int64(k)); WasmBuilder.i64_div_u(b); WasmBuilder.i32_wrap_i64(b)
+    WasmBuilder.local_set(b, idx)
+    WasmBuilder.local_get(b, o)
+    j == 0 || (WasmBuilder.i64_const(b, Int64(j)); WasmBuilder.i64_add(b))
+    WasmBuilder.i64_const(b, Int64(k)); WasmBuilder.i64_rem_u(b); WasmBuilder.i32_wrap_i64(b)
+    WasmBuilder.local_set(b, in_off)
+    local el_opt = add_local(code_gen, WasmBuilder.with_nullability(einfo.non_nullable_type, true))
+    local el = add_local(code_gen, einfo.non_nullable_type)
+    array()
+    WasmBuilder.local_get(b, idx)
+    WasmBuilder.array_get(b, a)
+    WasmBuilder.local_tee(b, el_opt)
+    WasmBuilder.ref_is_null(b)
+    generate_static_intrinsic(self, Val(:pointer_fatal_if), "a byte load from an uninitialized element of a memory of $(julia_text(E))", at)
+    WasmBuilder.local_get(b, el_opt)
+    WasmBuilder.ref_as_non_null(b)
+    WasmBuilder.local_set(b, el)
+    local res = add_local(code_gen, WasmBuilder.IR.NumType_i32)
+    WasmBuilder.i32_const(b, 0)
+    WasmBuilder.local_set(b, res)
+    for (lo, hi, path, L) in leaves
+        if lo == hi
+            WasmBuilder.local_get(b, in_off)
+            WasmBuilder.i32_const(b, Int64(lo))
+            WasmBuilder.i32_eq(b)
+        else
+            WasmBuilder.local_get(b, in_off); WasmBuilder.i32_const(b, Int64(lo)); WasmBuilder.i32_ge_u(b)
+            WasmBuilder.local_get(b, in_off); WasmBuilder.i32_const(b, Int64(hi)); WasmBuilder.i32_le_u(b)
+            WasmBuilder.i32_and(b)
+        end
+        WasmBuilder.if_(b)
+        WasmBuilder.local_get(b, el)
+        for (PT, fld) in path
+            local pinfo, _ = generate_static_intrinsic(self, Val(:fields_of), PT, at)
+            local fidx = t.field_index[fld]
+            local stype = pinfo.struct_.fields[fidx + 1].type
+            stype isa WasmBuilder.IR.PackedType ? WasmBuilder.struct_get_u(b, pinfo.struct_, fidx) : WasmBuilder.struct_get(b, pinfo.struct_, fidx)
+        end
+        L === Float64 && WasmBuilder.i64_reinterpret_f64(b)
+        L === Float32 && WasmBuilder.i32_reinterpret_f32(b)
+        if lo == hi
+            WasmBuilder.i32_const(b, 255); WasmBuilder.i32_and(b)
+        elseif sizeof(L) == 8
+            WasmBuilder.local_get(b, in_off)
+            lo == 0 || (WasmBuilder.i32_const(b, Int64(lo)); WasmBuilder.i32_sub(b))
+            WasmBuilder.i32_const(b, 8); WasmBuilder.i32_mul(b)
+            WasmBuilder.i64_extend_i32_u(b)
+            WasmBuilder.i64_shr_u(b)
+            WasmBuilder.i32_wrap_i64(b)
+            WasmBuilder.i32_const(b, 255); WasmBuilder.i32_and(b)
+        else
+            WasmBuilder.local_get(b, in_off)
+            lo == 0 || (WasmBuilder.i32_const(b, Int64(lo)); WasmBuilder.i32_sub(b))
+            WasmBuilder.i32_const(b, 8); WasmBuilder.i32_mul(b)
+            WasmBuilder.i32_shr_u(b)
+            WasmBuilder.i32_const(b, 255); WasmBuilder.i32_and(b)
+        end
+        WasmBuilder.local_set(b, res)
+        WasmBuilder.var"end"(b)
+    end
+    WasmBuilder.local_get(b, res)
+    return nothing
+end
+
+@parity "dart2wasm/lib/intrinsics.dart:1194 Intrinsifier.generateStaticIntrinsic" function generate_static_intrinsic(self::Intrinsifier, ::Val{:pointer_set_byte}, a::WasmBuilder.IR.ArrayType, k::Int, flt::Bool, array::Function, o::WasmBuilder.IR.Local, j::Int, byte::Function, at::String)::Nothing
+    return generate_static_intrinsic(self, Val(:pointer_set_byte), a, k, flt, array, o, j, byte)
+end
+
+@parity "dart2wasm/lib/intrinsics.dart:1194 Intrinsifier.generateStaticIntrinsic" function generate_static_intrinsic(self::Intrinsifier, ::Val{:pointer_set_byte}, a::WasmBuilder.IR.ArrayType, k::Int, E::DataType, array::Function, o::WasmBuilder.IR.Local, j::Int, byte::Function, at::String)::Nothing
+    local code_gen = self.code_gen
+    local b = code_gen.b[]
+    local t = translator(self)
+    local leaves = something(generate_static_intrinsic(self, Val(:pointer_struct_leaves), E, at))
+    local einfo, _ = generate_static_intrinsic(self, Val(:fields_of), E, at)
+    local idx = add_local(code_gen, WasmBuilder.IR.NumType_i32)
+    local in_off = add_local(code_gen, WasmBuilder.IR.NumType_i32)
+    local bv = add_local(code_gen, WasmBuilder.IR.NumType_i32)
+    WasmBuilder.local_get(b, o)
+    j == 0 || (WasmBuilder.i64_const(b, Int64(j)); WasmBuilder.i64_add(b))
+    WasmBuilder.i64_const(b, Int64(k)); WasmBuilder.i64_div_u(b); WasmBuilder.i32_wrap_i64(b)
+    WasmBuilder.local_set(b, idx)
+    WasmBuilder.local_get(b, o)
+    j == 0 || (WasmBuilder.i64_const(b, Int64(j)); WasmBuilder.i64_add(b))
+    WasmBuilder.i64_const(b, Int64(k)); WasmBuilder.i64_rem_u(b); WasmBuilder.i32_wrap_i64(b)
+    WasmBuilder.local_set(b, in_off)
+    byte(); WasmBuilder.i32_const(b, 255); WasmBuilder.i32_and(b); WasmBuilder.local_set(b, bv)
+    local el_opt = add_local(code_gen, WasmBuilder.with_nullability(einfo.non_nullable_type, true))
+    local el = add_local(code_gen, einfo.non_nullable_type)
+    array()
+    WasmBuilder.local_get(b, idx)
+    WasmBuilder.array_get(b, a)
+    WasmBuilder.local_tee(b, el_opt)
+    WasmBuilder.ref_is_null(b)
+    generate_static_intrinsic(self, Val(:pointer_fatal_if), "a byte store into an uninitialized element of a memory of $(julia_text(E))", at)
+    WasmBuilder.local_get(b, el_opt)
+    WasmBuilder.ref_as_non_null(b)
+    WasmBuilder.local_set(b, el)
+    for (lo, hi, path, L) in leaves
+        if lo == hi
+            WasmBuilder.local_get(b, in_off)
+            WasmBuilder.i32_const(b, Int64(lo))
+            WasmBuilder.i32_eq(b)
+        else
+            WasmBuilder.local_get(b, in_off); WasmBuilder.i32_const(b, Int64(lo)); WasmBuilder.i32_ge_u(b)
+            WasmBuilder.local_get(b, in_off); WasmBuilder.i32_const(b, Int64(hi)); WasmBuilder.i32_le_u(b)
+            WasmBuilder.i32_and(b)
+        end
+        WasmBuilder.if_(b)
+        local parents = WasmBuilder.IR.Local[el]
+        for d in 1:length(path) - 1
+            local (PT, fld) = path[d]
+            local pinfo, _ = generate_static_intrinsic(self, Val(:fields_of), PT, at)
+            local fidx = t.field_index[fld]
+            local cinfo, _ = generate_static_intrinsic(self, Val(:fields_of), path[d + 1][1], at)
+            local ploc = add_local(code_gen, cinfo.non_nullable_type)
+            WasmBuilder.local_get(b, parents[d])
+            WasmBuilder.struct_get(b, pinfo.struct_, fidx)
+            WasmBuilder.local_set(b, ploc)
+            push!(parents, ploc)
+        end
+        local (LPT, Lfld) = path[end]
+        local lpinfo, _ = generate_static_intrinsic(self, Val(:fields_of), LPT, at)
+        local lfidx = t.field_index[Lfld]
+        local lstype = lpinfo.struct_.fields[lfidx + 1].type
+        local cur_val = add_local(code_gen, WasmBuilder.unpacked(lstype))
+        if lo == hi
+            WasmBuilder.local_get(b, bv)
+            L === Bool && (WasmBuilder.i32_const(b, 1); WasmBuilder.i32_and(b))
+        elseif sizeof(L) == 8
+            local sh = add_local(code_gen, WasmBuilder.IR.NumType_i64)
+            WasmBuilder.local_get(b, in_off)
+            lo == 0 || (WasmBuilder.i32_const(b, Int64(lo)); WasmBuilder.i32_sub(b))
+            WasmBuilder.i32_const(b, 8); WasmBuilder.i32_mul(b); WasmBuilder.i64_extend_i32_u(b)
+            WasmBuilder.local_set(b, sh)
+            WasmBuilder.local_get(b, parents[end])
+            WasmBuilder.struct_get(b, lpinfo.struct_, lfidx)
+            L === Float64 && WasmBuilder.i64_reinterpret_f64(b)
+            WasmBuilder.i64_const(b, 255); WasmBuilder.local_get(b, sh); WasmBuilder.i64_shl(b)
+            WasmBuilder.i64_const(b, -1); WasmBuilder.i64_xor(b); WasmBuilder.i64_and(b)
+            WasmBuilder.local_get(b, bv); WasmBuilder.i64_extend_i32_u(b)
+            WasmBuilder.local_get(b, sh); WasmBuilder.i64_shl(b); WasmBuilder.i64_or(b)
+            L === Float64 && WasmBuilder.f64_reinterpret_i64(b)
+        else
+            local sh = add_local(code_gen, WasmBuilder.IR.NumType_i32)
+            WasmBuilder.local_get(b, in_off)
+            lo == 0 || (WasmBuilder.i32_const(b, Int64(lo)); WasmBuilder.i32_sub(b))
+            WasmBuilder.i32_const(b, 8); WasmBuilder.i32_mul(b)
+            WasmBuilder.local_set(b, sh)
+            WasmBuilder.local_get(b, parents[end])
+            lstype isa WasmBuilder.IR.PackedType ? WasmBuilder.struct_get_u(b, lpinfo.struct_, lfidx) : WasmBuilder.struct_get(b, lpinfo.struct_, lfidx)
+            L === Float32 && WasmBuilder.i32_reinterpret_f32(b)
+            WasmBuilder.i32_const(b, 255); WasmBuilder.local_get(b, sh); WasmBuilder.i32_shl(b)
+            WasmBuilder.i32_const(b, -1); WasmBuilder.i32_xor(b); WasmBuilder.i32_and(b)
+            WasmBuilder.local_get(b, bv)
+            WasmBuilder.local_get(b, sh); WasmBuilder.i32_shl(b); WasmBuilder.i32_or(b)
+            L === Float32 && WasmBuilder.f32_reinterpret_i32(b)
+        end
+        WasmBuilder.local_set(b, cur_val)
+        for d in length(path):-1:1
+            local (PT, target_fld) = path[d]
+            local pinfo, pfs = generate_static_intrinsic(self, Val(:fields_of), PT, at)
+            local child_local = cur_val
+            local vals = Dict{String,Function}()
+            for fld in class_instance_fields(PT, at)
+                if fld === target_fld
+                    vals[fld.name] = () -> WasmBuilder.local_get(b, child_local)
+                else
+                    local fidx = t.field_index[fld]
+                    local stype = pinfo.struct_.fields[fidx + 1].type
+                    local par = parents[d]
+                    vals[fld.name] = () -> begin
+                        WasmBuilder.local_get(b, par)
+                        if stype isa WasmBuilder.IR.PackedType
+                            fld.type <: Signed ? WasmBuilder.struct_get_s(b, pinfo.struct_, fidx) : WasmBuilder.struct_get_u(b, pinfo.struct_, fidx)
+                        else
+                            WasmBuilder.struct_get(b, pinfo.struct_, fidx)
+                        end
+                    end
+                end
+            end
+            local next_val = add_local(code_gen, pinfo.non_nullable_type)
+            generate_static_intrinsic(self, Val(:new_struct), pinfo, pfs, vals)
+            WasmBuilder.local_set(b, next_val)
+            cur_val = next_val
+        end
+        array()
+        WasmBuilder.local_get(b, idx)
+        WasmBuilder.local_get(b, cur_val)
+        WasmBuilder.array_set(b, a)
+        WasmBuilder.var"end"(b)
+    end
+    return nothing
+end
+
 @parity "dart2wasm/lib/intrinsics.dart:1194 Intrinsifier.generateStaticIntrinsic" function generate_static_intrinsic(self::Intrinsifier, ::Val{:pointer_get_byte}, a::WasmBuilder.IR.ArrayType, k::Int, flt::Bool, array::Function, o::WasmBuilder.IR.Local, j::Int)::Nothing
     local b = self.code_gen.b[]
     if k == 1
@@ -5246,13 +5500,13 @@ end
         local t = translator(self)
         local tinfo, _ = generate_static_intrinsic(self, Val(:fields_of), T, at)
         local r = add_local(code_gen, WasmBuilder.with_nullability(tinfo.non_nullable_type, true))
-        local load_bytes_at(FT::DataType, base_off::Int, a::WasmBuilder.IR.ArrayType, k::Int, flt::Bool, array::Function) = begin
+        local load_bytes_at(FT::DataType, base_off::Int, a::WasmBuilder.IR.ArrayType, k::Int, flt::Union{Bool,DataType}, array::Function) = begin
             if isbitstype(FT) && sizeof(FT) == 0
                 instantiate_constant(t.constants[], b, NirConst(Core.Const(FT.instance)), translate_type(t, FT))
             elseif managed_pointer(FT)
                 local raw = add_local(code_gen, WasmBuilder.IR.NumType_i64)
                 for j in 0:7
-                    generate_static_intrinsic(self, Val(:pointer_get_byte), a, k, flt, array, o, base_off + j)
+                    generate_static_intrinsic(self, Val(:pointer_get_byte), a, k, flt, array, o, base_off + j, at)
                     WasmBuilder.i64_extend_i32_u(b)
                     j == 0 || (WasmBuilder.i64_const(b, Int64(8j)); WasmBuilder.i64_shl(b); WasmBuilder.i64_or(b))
                 end
@@ -5265,13 +5519,13 @@ end
                 local lo_l = add_local(code_gen, WasmBuilder.IR.NumType_i64)
                 local hi_l = add_local(code_gen, WasmBuilder.IR.NumType_i64)
                 for j in 0:7
-                    generate_static_intrinsic(self, Val(:pointer_get_byte), a, k, flt, array, o, base_off + j)
+                    generate_static_intrinsic(self, Val(:pointer_get_byte), a, k, flt, array, o, base_off + j, at)
                     WasmBuilder.i64_extend_i32_u(b)
                     j == 0 || (WasmBuilder.i64_const(b, Int64(8j)); WasmBuilder.i64_shl(b); WasmBuilder.i64_or(b))
                 end
                 WasmBuilder.local_set(b, lo_l)
                 for j in 0:7
-                    generate_static_intrinsic(self, Val(:pointer_get_byte), a, k, flt, array, o, base_off + 8 + j)
+                    generate_static_intrinsic(self, Val(:pointer_get_byte), a, k, flt, array, o, base_off + 8 + j, at)
                     WasmBuilder.i64_extend_i32_u(b)
                     j == 0 || (WasmBuilder.i64_const(b, Int64(8j)); WasmBuilder.i64_shl(b); WasmBuilder.i64_or(b))
                 end
@@ -5285,7 +5539,7 @@ end
                 local sz = sizeof(FT)
                 local wide = sz == 8
                 for j in 0:sz - 1
-                    generate_static_intrinsic(self, Val(:pointer_get_byte), a, k, flt, array, o, base_off + j)
+                    generate_static_intrinsic(self, Val(:pointer_get_byte), a, k, flt, array, o, base_off + j, at)
                     wide && WasmBuilder.i64_extend_i32_u(b)
                     if j > 0
                         wide ? (WasmBuilder.i64_const(b, Int64(8j)); WasmBuilder.i64_shl(b); WasmBuilder.i64_or(b)) :
@@ -5323,6 +5577,7 @@ end
             generate_static_intrinsic(self, Val(:pointer_fatal_if), "$what from an uninitialized element of a memory of $(julia_text(T))", at)
         end))
         for (a, k, flt) in generate_static_intrinsic(self, Val(:pointer_byte_views), at)
+            a === acc.own && continue
             push!(arms, a => ((array::Function) -> begin
                 generate_static_intrinsic(self, Val(:pointer_view_range), o, acc.size, k, array, what, at)
                 load_bytes_at(T, 0, a, k, flt, array)
@@ -5401,11 +5656,11 @@ end
     local r = add_local(code_gen, acc.value)
     # the bytes, little-endian, in the i32 or i64 T's bits fill (ByteDataBase's _getUint16/32/64Unchecked), each read
     # within its element of an array of k-byte elements (pointer_get_byte, _getUint8Unchecked)
-    local bytes_load(a::WasmBuilder.IR.ArrayType, k::Int, flt::Bool, array::Function) = begin
+    local bytes_load(a::WasmBuilder.IR.ArrayType, k::Int, flt::Union{Bool,DataType}, array::Function) = begin
         generate_static_intrinsic(self, Val(:pointer_view_range), o, acc.size, k, array, what, at)
         local wide = acc.size == 8
         for j in 0:acc.size - 1
-            generate_static_intrinsic(self, Val(:pointer_get_byte), a, k, flt, array, o, j)
+            generate_static_intrinsic(self, Val(:pointer_get_byte), a, k, flt, array, o, j, at)
             wide && WasmBuilder.i64_extend_i32_u(b)
             if j > 0
                 wide ? (WasmBuilder.i64_const(b, Int64(8j)); WasmBuilder.i64_shl(b); WasmBuilder.i64_or(b)) :
@@ -5504,7 +5759,7 @@ end
         local xv = add_local(code_gen, tinfo.non_nullable_type)
         translate_expression(code_gen, x, tinfo.non_nullable_type)
         WasmBuilder.local_set(b, xv)
-        local store_bytes_at(FT::DataType, val_local::WasmBuilder.IR.Local, base_off::Int, a::WasmBuilder.IR.ArrayType, k::Int, flt::Bool, array::Function) = begin
+        local store_bytes_at(FT::DataType, val_local::WasmBuilder.IR.Local, base_off::Int, a::WasmBuilder.IR.ArrayType, k::Int, flt::Union{Bool,DataType}, array::Function) = begin
             if isbitstype(FT) && sizeof(FT) == 0
                 nothing
             elseif managed_pointer(FT)
@@ -5523,7 +5778,7 @@ end
                         WasmBuilder.local_get(b, bits)
                         j == 0 || (WasmBuilder.i64_const(b, Int64(8j)); WasmBuilder.i64_shr_u(b))
                         WasmBuilder.i32_wrap_i64(b)
-                    end)
+                    end, at)
                 end
             elseif type_expand_integer(FT)
                 local fi, _ = generate_static_intrinsic(self, Val(:fields_of), FT, at)
@@ -5537,14 +5792,14 @@ end
                         WasmBuilder.local_get(b, lo_l)
                         j == 0 || (WasmBuilder.i64_const(b, Int64(8j)); WasmBuilder.i64_shr_u(b))
                         WasmBuilder.i32_wrap_i64(b)
-                    end)
+                    end, at)
                 end
                 for j in 0:7
                     generate_static_intrinsic(self, Val(:pointer_set_byte), a, k, flt, array, o, base_off + 8 + j, () -> begin
                         WasmBuilder.local_get(b, hi_l)
                         j == 0 || (WasmBuilder.i64_const(b, Int64(8j)); WasmBuilder.i64_shr_u(b))
                         WasmBuilder.i32_wrap_i64(b)
-                    end)
+                    end, at)
                 end
             elseif isprimitivetype(FT) && sizeof(FT) in (1, 2, 4, 8)
                 local sz = sizeof(FT)
@@ -5562,7 +5817,7 @@ end
                         else
                             j == 0 || (WasmBuilder.i32_const(b, Int64(8j)); WasmBuilder.i32_shr_u(b))
                         end
-                    end)
+                    end, at)
                 end
             else
                 local fi, _ = generate_static_intrinsic(self, Val(:fields_of), FT, at)
@@ -5589,6 +5844,7 @@ end
             WasmBuilder.array_set(b, acc.own)
         end))
         for (a, k, flt) in generate_static_intrinsic(self, Val(:pointer_byte_views), at)
+            a === acc.own && continue
             push!(arms, a => ((array::Function) -> begin
                 generate_static_intrinsic(self, Val(:pointer_view_range), o, acc.size, k, array, what, at)
                 store_bytes_at(T, xv, 0, a, k, flt, array)
@@ -5658,7 +5914,7 @@ end
         WasmBuilder.local_set(b, v)
         # the bytes, little-endian, of T's bits (floatToIntBits; ByteDataBase's _setUint16/32/64Unchecked), each written
         # within its element of an array of k-byte elements (pointer_set_byte, _setUint8Unchecked)
-        local bytes_store(a::WasmBuilder.IR.ArrayType, k::Int, flt::Bool, array::Function) = begin
+        local bytes_store(a::WasmBuilder.IR.ArrayType, k::Int, flt::Union{Bool,DataType}, array::Function) = begin
             generate_static_intrinsic(self, Val(:pointer_view_range), o, acc.size, k, array, what, at)
             local wide = acc.size == 8
             local bits = add_local(code_gen, wide ? WasmBuilder.IR.NumType_i64 : WasmBuilder.IR.NumType_i32)
@@ -5674,7 +5930,7 @@ end
                     else
                         j == 0 || (WasmBuilder.i32_const(b, Int64(8j)); WasmBuilder.i32_shr_u(b))
                     end
-                end)
+                end, at)
             end
         end
         local arms = Pair{WasmBuilder.IR.ArrayType,Function}[]

@@ -24,3 +24,28 @@
 @quarantine pin"julia/base/runtime_internals.jl:854 objectid" "julia/base/runtime_internals.jl:854 objectid calls the runtime's jl_object_id through a ccall under @_total_meta; WasmGC calls the runtime's function ported, under the same effects, :total: its one stop, the spent identity counter, is fatal, never an exception" Base.objectid @consistent_overlay METHOD_TABLE @assume_effects :total function Base.objectid(x)::UInt
     return jl_object_id(x)
 end
+
+# Single-threaded WasmGC execution model (D57): WebAssembly GC modules execute on a single thread.
+# Base.Threads.nthreads/threadid/maxthreadid/nthreadpools/threadpoolsize/ngcthreads call into the
+# C runtime (jl_nthreads, jl_threadid, etc.), which WasmGC does not supply and which native Julia
+# cannot constant-fold. Overlaying them in METHOD_TABLE as pure constants lets Julia's optimizer
+# dead-code-eliminate multi-threaded branches (e.g. ImageFiltering CPUThreads, @threads, Channels)
+# at compile time without mutating Base.
+@quarantine pin"julia/base/threadingconstructs.jl:60 nthreads" "julia/base/deprecated.jl:470 Threads.nthreads() queries the runtime thread count; WasmGC is single-threaded so nthreads() folds to 1, allowing multi-threaded branches to be dead-code-eliminated at compile time" Base.Threads.nthreads @overlay METHOD_TABLE @inline Base.Threads.nthreads()::Int = 1
+@quarantine pin"julia/base/threadingconstructs.jl:60 nthreads" "julia/base/threadingconstructs.jl:60 Threads.nthreads(pool) queries the runtime pool thread count; WasmGC has 1 default thread and 0 interactive threads" Base.Threads.nthreads @overlay METHOD_TABLE @inline Base.Threads.nthreads(pool::Symbol)::Int = pool === :default ? 1 : 0
+@quarantine pin"julia/base/threadingconstructs.jl:36 threadid" "julia/base/threadingconstructs.jl:36 Threads.threadid() reads the current thread id from TLS; WasmGC is single-threaded so threadid() folds to 1" Base.Threads.threadid @overlay METHOD_TABLE @inline Base.Threads.threadid()::Int = 1
+@quarantine pin"julia/base/threadingconstructs.jl:47 maxthreadid" "julia/base/threadingconstructs.jl:47 Threads.maxthreadid() queries the runtime max thread id; WasmGC is single-threaded so maxthreadid() folds to 1" Base.Threads.maxthreadid @overlay METHOD_TABLE @inline Base.Threads.maxthreadid()::Int = 1
+@quarantine pin"julia/base/threadingconstructs.jl:124 nthreadpools" "julia/base/threadingconstructs.jl:124 Threads.nthreadpools() queries the runtime thread pool count; WasmGC has 1 thread pool" Base.Threads.nthreadpools @overlay METHOD_TABLE @inline Base.Threads.nthreadpools()::Int = 1
+@quarantine pin"julia/base/threadingconstructs.jl:136 threadpoolsize" "julia/base/threadingconstructs.jl:136 Threads.threadpoolsize() queries the default thread pool size; WasmGC has 1 thread" Base.Threads.threadpoolsize @overlay METHOD_TABLE @inline Base.Threads.threadpoolsize()::Int = 1
+@quarantine pin"julia/base/threadingconstructs.jl:136 threadpoolsize" "julia/base/threadingconstructs.jl:136 Threads.threadpoolsize(pool) queries the named thread pool size; WasmGC has 1 default thread and 0 in other pools" Base.Threads.threadpoolsize @overlay METHOD_TABLE @inline Base.Threads.threadpoolsize(pool::Symbol)::Int = pool === :default ? 1 : 0
+@quarantine pin"julia/base/threadingconstructs.jl:169 ngcthreads" "julia/base/threadingconstructs.jl:169 Threads.ngcthreads() queries the runtime GC thread count; WasmGC uses host GC with 1 logical thread" Base.Threads.ngcthreads @overlay METHOD_TABLE @inline Base.Threads.ngcthreads()::Int = 1
+
+# Base.tail(x::Tuple) calls argtail(x...) (julia/base/essentials.jl:522); for 3+ homogeneous elements
+# Julia's vararg specialization limit widens argtail(T, T, T, T) to argtail(T, T, Vararg{T}), leaving
+# a non-dispatch dynamic invoke that TrimVerifier rejects (e.g. s in ("replicate", "circular", ...)).
+# Indexing getfield(x, i + 1) via ntuple specializes every fixed-length tuple with zero splatting.
+@quarantine pin"julia/base/essentials.jl:522 tail" "julia/base/essentials.jl:522 Base.tail(x::Tuple) calls argtail(x...), which Julia's vararg specialization limit widens to Vararg{T} for 3+ homogeneous elements and leaves as an unresolved dynamic invoke in TrimVerifier; building the tail via ntuple over getfield specializes every fixed-length tuple without splatting" Base.tail @consistent_overlay METHOD_TABLE @inline function Base.tail(x::Tuple)::Tuple
+    local n = nfields(x)
+    n == 0 && throw(ArgumentError("Cannot call tail on an empty tuple."))
+    return ntuple(i -> getfield(x, i + 1), Val(n - 1))
+end

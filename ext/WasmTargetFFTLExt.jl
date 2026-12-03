@@ -1,8 +1,8 @@
 module WasmTargetFFTLExt
 
 using Base.Experimental: @overlay
-using AbstractFFTs
 using FFTL
+using FFTL: AbstractFFTs
 using LinearAlgebra
 using WasmTarget
 

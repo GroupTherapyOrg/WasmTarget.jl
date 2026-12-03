@@ -1,0 +1,79 @@
+module StructReinterpretThreadsTest
+
+using Test
+using WasmTarget
+const W = WasmTarget
+isdefined(Main, :WTChild) || Base.include(Main, joinpath(@__DIR__, "..", "run_child.jl"))
+const WTChild = Main.WTChild
+
+struct MockN0f8
+    i::UInt8
+end
+
+struct MockRGB
+    r::MockN0f8
+    g::MockN0f8
+    b::MockN0f8
+end
+
+function test_in_4tuple(k::Int)::Int64
+    local s = k == 1 ? "symmetric" : (k == 2 ? "reflect" : "other")
+    local hit = s in ("replicate", "circular", "symmetric", "reflect")
+    return hit ? Int64(1) : Int64(0)
+end
+
+function test_threads_dce(x::Int)::Int64
+    if Threads.nthreads() > 1
+        local ch = Channel{Any}(1)
+        wait(ch)
+        return Int64(-1)
+    end
+    return Int64(x + Threads.threadid() + Threads.nthreads() + Threads.threadpoolsize() +
+                 Threads.threadpoolsize(:default) + Threads.ngcthreads())
+end
+
+function test_reinterpret_nested_struct()::Int64
+    local img = [MockRGB(MockN0f8(0x10), MockN0f8(0x20), MockN0f8(0x30)),
+                 MockRGB(MockN0f8(0x40), MockN0f8(0x50), MockN0f8(0x60))]
+    # Read MockN0f8 through Memory{MockRGB} (exact channelview(Matrix{RGB{N0f8}}) path)
+    local ch = reinterpret(MockN0f8, img)
+    local s1 = Int64(0)
+    for x in ch
+        s1 += Int64(x.i)
+    end
+    # Write MockN0f8 back into Memory{MockRGB}
+    ch[2] = MockN0f8(0x77)
+    ch[5] = MockN0f8(0x88)
+    # Read UInt8 bytes directly through Memory{MockRGB}
+    local raw = reinterpret(UInt8, img)
+    local s2 = Int64(0)
+    for b in raw
+        s2 += Int64(b)
+    end
+    # Read and write Float64 through Memory{ComplexF64}
+    local z = ComplexF64[1.5 + 2.5im, 3.5 - 0.5im]
+    local rf = reinterpret(Float64, z)
+    rf[2] = 10.0
+    rf[3] = -2.25
+    local s3 = round(Int64, (real(z[1]) + imag(z[1]) + real(z[2]) + imag(z[2])) * 100)
+    return s1 * 1000000 + s2 * 1000 + s3
+end
+
+@testset "Base.tail, Threads DCE, and isbits struct ReinterpretArray" begin
+    cases = WTChild.RunCase[]
+    for (lbl, f, argtypes, args) in [
+        ("in_4tuple_hit", test_in_4tuple, (Int,), (1,)),
+        ("in_4tuple_miss", test_in_4tuple, (Int,), (3,)),
+        ("threads_dce", test_threads_dce, (Int,), (10,)),
+        ("reinterpret_nested_struct", test_reinterpret_nested_struct, (), ()),
+    ]
+        unopt = W.compile(Entry(f, argtypes); config = Config(; optimize = false))
+        opt = W.compile(Entry(f, argtypes); config = Config(; optimize = true))
+        push!(cases, WTChild.RunCase(lbl, unopt, opt, args, f(args...), String(nameof(f))))
+    end
+    for r in WTChild.run_cases(cases)
+        @test (r.label => r.why) == (r.label => "")
+    end
+end
+
+end # module StructReinterpretThreadsTest
