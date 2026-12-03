@@ -57,4 +57,16 @@ for (Tr, Tc) in ((:Float32, :(Complex{Float32})), (:Float64, :(Complex{Float64})
     end
 end
 
+for (fftw_f, fftl_f) in (
+    (:plan_dct, :plan_dct),
+    (:plan_dct!, :plan_dct!),
+    (:plan_idct, :plan_idct),
+    (:plan_idct!, :plan_idct!),
+)
+    @eval @overlay WasmTarget.EXT_METHOD_TABLE function FFTW.$fftw_f(
+            X::StridedArray{T}, region; kws...) where {T<:FFTW.fftwNumber}
+        return FFTL.$fftl_f(X, region)
+    end
+end
+
 end # module WasmTargetFFTWFFTLExt

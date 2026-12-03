@@ -49,8 +49,9 @@ Core.Intrinsics.have_fma(Float64) || error("test/runner.jl: native Julia on this
 # with a reference result, with no WT code in it (test/src/runner.jl's "a try_table of a reference result" module,
 # 12 lines, returns 7 on Node 26.11 and traps on Node 22; the corpus's wasm-opt'd modules of
 # dart_switch/case_fallthrough, dart_switch/try_catch and dart_web_wasm/no_omit_error_details trapped so on
-# f05b2fa8, 2026-11-01, wt3-cgstubs2). Node 24 is untried here, so the floor is the major that was run.
-const NODE_MIN_MAJOR = 26
+# f05b2fa8, 2026-11-01, wt3-cgstubs2). Verified on Node 24 LTS (v24.23.0, 2026-12-03): _RUN_TRY_TABLE_REF
+# returns 7 and compiled :values/:control/:none + LinearAlgebra modules pass, so the floor is Node 24 LTS.
+const NODE_MIN_MAJOR = 24
 function node_binary()::Union{String,Nothing}
     local ci = read(joinpath(ROOT, ".github", "workflows", "ci.yml"), String)
     local m = match(r"node-version: *'?([0-9]+)", ci)

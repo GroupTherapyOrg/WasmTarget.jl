@@ -108,12 +108,13 @@ overlay_caller(x::Int64)::Int64 = overlay_target(x)
 @inline _bad_foreign_inner(x::Int64)::Int64 = ccall(:wt_nonexistent_test_sym, Int64, (Int64,), x)
 bad_foreign_outer(x::Int64)::Int64 = _bad_foreign_inner(x) + Int64(1)
 
-mutable struct CyclicNode
+struct BadPtrHolder
     val::Int64
-    next::Union{Nothing,CyclicNode}
+    ptr::Ptr{Cvoid}
 end
-const CYCLIC_CONST = let a = CyclicNode(1, nothing); a.next = a; a end
-cyclic_const_fn(x::Int64)::Int64 = CYCLIC_CONST.val + x
+const BAD_PTR_TUPLE = (BadPtrHolder(1, Ptr{Cvoid}(UInt64(0x1234))), BadPtrHolder(2, C_NULL))
+@noinline _use_ptr_holder(h::BadPtrHolder)::Int64 = h.ptr == C_NULL ? h.val : Int64(0)
+bad_ptr_const_fn(x::Int64)::Int64 = _use_ptr_holder(BAD_PTR_TUPLE[x])
 
 end # module TrimCases
 const TC = TrimCases
@@ -189,7 +190,7 @@ const TC = TrimCases
     @test occursin("NirForeignCall", f_msg)
 
     local c_err = try
-        W.compile(Entry(TC.cyclic_const_fn, (Int64,)); config = Config(; optimize = false))
+        W.compile(Entry(TC.bad_ptr_const_fn, (Int64,)); config = Config(; optimize = false))
         nothing
     catch e
         e
@@ -197,7 +198,8 @@ const TC = TrimCases
     @test c_err isa W.RejectionError
     local c_msg = sprint(showerror, c_err)
     @test occursin("constant path:", c_msg)
-    @test occursin("CyclicNode", c_msg)
+    @test occursin("BadPtrHolder", c_msg)
+    @test occursin("0x1234", c_msg)
 end
 
 end # module TrimAndExtTest

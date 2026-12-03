@@ -93,6 +93,14 @@ Base.inv(p::WasmFFTLRealPlan) = AbstractFFTs.plan_inv(p)
 # (zero SIMD.jl / llvmcall / Ptr / Threads) and bypass AbstractFFTs._pinv_type on inv.
 @overlay WasmTarget.EXT_METHOD_TABLE Base.inv(p::FFTL.GPlan) = AbstractFFTs.plan_inv(p)
 @overlay WasmTarget.EXT_METHOD_TABLE Base.inv(p::FFTL.GR2RPlan) = AbstractFFTs.plan_inv(p)
+@overlay WasmTarget.EXT_METHOD_TABLE Base.inv(p::FFTL.InplacePlan) = AbstractFFTs.plan_inv(p)
+@overlay WasmTarget.EXT_METHOD_TABLE Base.inv(p::FFTL.ComplexR2RPlan) = AbstractFFTs.plan_inv(p)
+@overlay WasmTarget.EXT_METHOD_TABLE Base.inv(p::FFTL.OrthoDCTPlan) = AbstractFFTs.plan_inv(p)
+
+@overlay WasmTarget.EXT_METHOD_TABLE function FFTL.complex_r2r_plan(x::AbstractArray, kinds, region; kw...)
+    local T = FFTL.generic_float(FFTL.elreal(x)) ? FFTL.elreal(x) : FFTL.realtype(x)
+    return FFTL.ComplexR2RPlan(FFTL.GR2RPlan{T}(size(x), kinds, region), size(x), region, false)
+end
 
 @overlay WasmTarget.EXT_METHOD_TABLE function FFTL.plan_fft(
         x::AbstractArray, region = 1:ndims(x);
