@@ -1,5 +1,5 @@
 # WaveSpectrumLab.jl - Live compiled WasmGC @island synthesizing a damped
-# harmonic signal and plotting waveform + harmonic spectrum via WasmMakie v0.2.
+# harmonic signal and plotting waveform + harmonic spectrum via WasmMakie.
 
 import WasmMakie as WM
 using WasmMakie: lines!, barplot!

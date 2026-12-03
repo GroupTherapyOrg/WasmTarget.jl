@@ -16,7 +16,7 @@ Compile statically typed, trim-verified Julia functions directly to standalone W
 
 ## Installation
 
-Requires **Julia 1.12 or 1.13** (`Binaryen_jll` is installed automatically for `wasm-opt` optimization).
+`Binaryen_jll` is installed automatically for `wasm-opt` optimization.
 
 ```julia
 using Pkg

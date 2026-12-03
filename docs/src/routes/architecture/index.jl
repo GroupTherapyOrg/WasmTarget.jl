@@ -36,7 +36,7 @@
                     H2(:id => "pipeline", :class => h2_cls, "End-to-End Compilation Pipeline"),
                 ),
                 p(
-                    "Rather than re-implementing parsing, macro expansion, or type inference, WasmTarget.jl reads optimized typed code directly from Julia 1.12 and 1.13. Every stage checks its inputs before handing off to the next.",
+                    "Rather than re-implementing parsing, macro expansion, or type inference, WasmTarget.jl reads optimized typed code directly from Julia's native type inference. Every stage checks its inputs before handing off to the next.",
                 ),
                 PipelineDiagram(),
             ),
@@ -199,7 +199,7 @@ wasm_bytes = WasmTarget.compile(f, argtypes; world = world_age, optimize = true)
                             ),
                             Tr(
                                 Td("Zero regressions across Julia versions"),
-                                Td("Full test, fuzz, and QA matrices run on both Julia 1.12 and Julia 1.13 in CI."),
+                                Td("Full test, fuzz, and QA matrices run across supported Julia releases in CI."),
                             ),
                         ),
                     ),
