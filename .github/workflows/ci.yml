@@ -62,7 +62,7 @@ jobs:
 
   test:
     # A hung worker must SELF-KILL, not sit on GitHub's 6-hour default: every slice is an
-    # independently bounded, sharded job (20-45 min typical).
+    # independently bounded, sharded job utilizing multiple in-runner workers (~18-24 min typical).
     timeout-minutes: 90
     name: Julia ${{ matrix.version }} - ${{ matrix.os }} - ${{ matrix.slice }}${{ matrix.part != '' && format(' {0}', matrix.part) || '' }}
     runs-on: ${{ matrix.os }}
@@ -70,42 +70,44 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          # Julia 1.12.7 on ubuntu-latest (20+ concurrent runners):
-          # full ratchet + probes + depot isolation, 2-way src-core, 4-way dart, 4-way smoke.
+          # Total matrix: 19 test jobs (+ 15s message-hygiene = 20, fitting GitHub's 20-runner cap
+          # with zero queue starvation) while running 2-3 parallel Julia workers per 4-vCPU runner.
+          # Julia 1.12.7 on ubuntu-latest:
+          # full ratchet + probes + depot isolation, 2x2-way work-stealing src-core,
+          # 2x3-way dart (6 shards), 3x3-way smoke (9 parts).
           - { os: ubuntu-latest, version: '1.12.7', slice: ratchet-probes, part: '' }
-          - { os: ubuntu-latest, version: '1.12.7', slice: src-core, part: '0/2' }
-          - { os: ubuntu-latest, version: '1.12.7', slice: src-core, part: '1/2' }
-          - { os: ubuntu-latest, version: '1.12.7', slice: dart, part: '1/4' }
-          - { os: ubuntu-latest, version: '1.12.7', slice: dart, part: '2/4' }
-          - { os: ubuntu-latest, version: '1.12.7', slice: dart, part: '3/4' }
-          - { os: ubuntu-latest, version: '1.12.7', slice: dart, part: '4/4' }
-          - { os: ubuntu-latest, version: '1.12.7', slice: smoke, part: '0/4' }
-          - { os: ubuntu-latest, version: '1.12.7', slice: smoke, part: '1/4' }
-          - { os: ubuntu-latest, version: '1.12.7', slice: smoke, part: '2/4' }
-          - { os: ubuntu-latest, version: '1.12.7', slice: smoke, part: '3/4' }
+          - { os: ubuntu-latest, version: '1.12.7', slice: src-core, part: '0,2/4' }
+          - { os: ubuntu-latest, version: '1.12.7', slice: src-core, part: '1,3/4' }
+          - { os: ubuntu-latest, version: '1.12.7', slice: dart, part: '1,3,5/6' }
+          - { os: ubuntu-latest, version: '1.12.7', slice: dart, part: '2,4,6/6' }
+          - { os: ubuntu-latest, version: '1.12.7', slice: smoke, part: '0,3,6/9' }
+          - { os: ubuntu-latest, version: '1.12.7', slice: smoke, part: '1,4,7/9' }
+          - { os: ubuntu-latest, version: '1.12.7', slice: smoke, part: '2,5,8/9' }
 
-          # Julia ~1.13.0-0 on ubuntu-latest: 4-way differential smoke corpus
+          # Julia ~1.13.0-0 on ubuntu-latest: 3x3-way differential smoke corpus (9 parts)
           # (matching dev/lanes.sh and gate.yml; probes & Pkg.test suite pin 1.12.7 internals).
-          - { os: ubuntu-latest, version: '~1.13.0-0', slice: smoke, part: '0/4' }
-          - { os: ubuntu-latest, version: '~1.13.0-0', slice: smoke, part: '1/4' }
-          - { os: ubuntu-latest, version: '~1.13.0-0', slice: smoke, part: '2/4' }
-          - { os: ubuntu-latest, version: '~1.13.0-0', slice: smoke, part: '3/4' }
+          - { os: ubuntu-latest, version: '~1.13.0-0', slice: smoke, part: '0,3,6/9' }
+          - { os: ubuntu-latest, version: '~1.13.0-0', slice: smoke, part: '1,4,7/9' }
+          - { os: ubuntu-latest, version: '~1.13.0-0', slice: smoke, part: '2,5,8/9' }
 
-          # macos-latest: keep to 3 concurrent jobs (ratchet-probes + full src-core) so
-          # GitHub Actions macOS arm64 runner capacity constraints never drop queued jobs.
+          # macos-latest: keep to 3 concurrent jobs (ratchet-probes + 2x2-way work-stealing src-core)
+          # so GitHub Actions macOS arm64 runner capacity constraints never drop queued jobs.
           - { os: macos-latest, version: '1.12.7', slice: ratchet-probes, part: '' }
-          - { os: macos-latest, version: '1.12.7', slice: src-core, part: '0/2' }
-          - { os: macos-latest, version: '1.12.7', slice: src-core, part: '1/2' }
+          - { os: macos-latest, version: '1.12.7', slice: src-core, part: '0,2/4' }
+          - { os: macos-latest, version: '1.12.7', slice: src-core, part: '1,3/4' }
 
-          # windows-latest (20+ concurrent runners): 2-way src-core + 5-way dart corpus.
-          - { os: windows-latest, version: '1.12.7', slice: src-core, part: '0/2' }
-          - { os: windows-latest, version: '1.12.7', slice: src-core, part: '1/2' }
-          - { os: windows-latest, version: '1.12.7', slice: dart, part: '1/5' }
-          - { os: windows-latest, version: '1.12.7', slice: dart, part: '2/5' }
-          - { os: windows-latest, version: '1.12.7', slice: dart, part: '3/5' }
-          - { os: windows-latest, version: '1.12.7', slice: dart, part: '4/5' }
-          - { os: windows-latest, version: '1.12.7', slice: dart, part: '5/5' }
+          # windows-latest: 2x2-way work-stealing src-core + 3x2-way dart corpus (6 shards).
+          - { os: windows-latest, version: '1.12.7', slice: src-core, part: '0,2/4' }
+          - { os: windows-latest, version: '1.12.7', slice: src-core, part: '1,3/4' }
+          - { os: windows-latest, version: '1.12.7', slice: dart, part: '1,4/6' }
+          - { os: windows-latest, version: '1.12.7', slice: dart, part: '2,5/6' }
+          - { os: windows-latest, version: '1.12.7', slice: dart, part: '3,6/6' }
     steps:
+      - name: Pin portable CPU target on x86-64 runners
+        if: runner.os != 'macOS'
+        shell: bash
+        run: echo "JULIA_CPU_TARGET=generic" >> "$GITHUB_ENV"
+
       - uses: actions/checkout@v4
         with:
           fetch-depth: 0   # L148 checks the audit log against the commit history
@@ -115,6 +117,8 @@ jobs:
           version: ${{ matrix.version }}
 
       - uses: julia-actions/cache@v2
+        with:
+          cache-name: julia-cache-generic;workflow=${{ github.workflow }};job=${{ github.job }}
 
       - name: Setup Node.js
         uses: actions/setup-node@v4
@@ -128,11 +132,22 @@ jobs:
         with:
           tool: wasm-tools
 
+      # Cache ~/.cache/wasmtarget (pinned dart-sdk, llvm-project, julia, utf8proc) so
+      # ratchet-probes and src-core avoid re-fetching upstream repos and wiping WasmTarget's
+      # precompile cache on every job.
+      - name: Cache pinned upstream sources
+        id: pinned-sources-cache
+        if: matrix.slice == 'ratchet-probes' || matrix.slice == 'src-core'
+        uses: actions/cache@v4
+        with:
+          path: ~/.cache/wasmtarget
+          key: wt-pinned-sources-v1-${{ runner.os }}-${{ hashFiles('dev/PARITY_MASTER.md', 'src/julia/parity.jl', 'dev/fetch_dart_sdk.sh', 'dev/fetch_llvm.sh', 'dev/fetch_julia.sh') }}
+
       # The dart-lang/sdk sources the anchors cite, at the pinned commit, for L213 (every
       # anchor resolves at the pin). Must run BEFORE Pkg.instantiate() precompiles WasmTarget,
       # because @dart_export expands public declarations from ~/.cache/wasmtarget/dart-sdk.
       - name: Pinned dart2wasm sources
-        if: matrix.slice == 'ratchet-probes' || matrix.slice == 'src-core'
+        if: (matrix.slice == 'ratchet-probes' || matrix.slice == 'src-core') && steps.pinned-sources-cache.outputs.cache-hit != 'true'
         shell: bash
         run: |
           bash dev/fetch_dart_sdk.sh
@@ -140,23 +155,24 @@ jobs:
 
       # The llvm-project sources the stackifier's anchors cite, at the llvm pin (dev/LEDGER.md D42).
       - name: Pinned LLVM WebAssembly sources
-        if: matrix.slice == 'ratchet-probes' || matrix.slice == 'src-core'
+        if: (matrix.slice == 'ratchet-probes' || matrix.slice == 'src-core') && steps.pinned-sources-cache.outputs.cache-hit != 'true'
         shell: bash
         run: bash dev/fetch_llvm.sh
 
       # Julia's own C and C++ sources the src/julia ports cite, at the julia pin (dev/LEDGER.md D45), and
       # utf8proc, Julia's C dependency, at the commit the pin's deps/utf8proc.version names.
       - name: Pinned Julia sources
-        if: matrix.slice == 'ratchet-probes' || matrix.slice == 'src-core'
+        if: (matrix.slice == 'ratchet-probes' || matrix.slice == 'src-core') && steps.pinned-sources-cache.outputs.cache-hit != 'true'
         shell: bash
         run: bash dev/fetch_julia.sh
 
-      - name: Install dependencies
+      - name: Install and precompile dependencies
         shell: bash
         run: |
-          julia --project=. -e '
+          julia --startup-file=no --project=. -e '
             using Pkg
             Pkg.instantiate()
+            Pkg.precompile()
           '
 
       - name: Structural ratchet, byte-identity probes, and depot isolation
@@ -170,42 +186,97 @@ jobs:
           else
             export CHECK_BASE="HEAD~1"
           fi
-          julia --project=. test/parity_ratchet.jl
-          julia --project=. test/probe_bytes.jl
-          julia --project=. test/depot_isolation.jl
+          julia --startup-file=no --project=. test/parity_ratchet.jl
+          julia --startup-file=no --project=. test/probe_bytes.jl
+          julia --startup-file=no --project=. test/depot_isolation.jl
 
       - name: Differential smoke corpus (${{ matrix.part }})
         if: matrix.slice == 'smoke'
         shell: bash
         env:
-          WT_SMOKE_PART: ${{ matrix.part }}
+          WT_SMOKE_PARTS: ${{ matrix.part }}
         run: |
-          julia --project=. test/smoke.jl
+          julia --startup-file=no --project=. -e '
+            spec = ENV["WT_SMOKE_PARTS"]
+            ks_str, n_str = split(spec, "/")
+            parts = ["$k/$n_str" for k in split(ks_str, ",")]
+            io_lock = ReentrantLock()
+            failed = String[]
+            @sync for part in parts
+              @async begin
+                t0 = time()
+                lf = joinpath(mktempdir(), "smoke.log")
+                env = copy(ENV)
+                env["WT_SMOKE_PART"] = part
+                cmd = addenv(`$(Base.julia_cmd()) --startup-file=no --project=. test/smoke.jl`, env)
+                p = run(pipeline(cmd; stdout=lf, stderr=lf); wait=false)
+                wait(p)
+                dt = round(time() - t0; digits=1)
+                @lock io_lock begin
+                  println("=== smoke part $part (exit $(p.exitcode), $(dt)s) ===")
+                  print(read(lf, String))
+                  flush(stdout)
+                  p.exitcode == 0 || push!(failed, part)
+                end
+              end
+            end
+            isempty(failed) || (println("FAILED smoke parts: ", join(failed, ", ")); exit(1))
+          '
 
       - name: Run core test/src shard (${{ matrix.part }})
         if: matrix.slice == 'src-core'
         shell: bash
         env:
           WT_QA_ONLY: src_tests.jl
-          WT_SRC_CORE_PART: ${{ matrix.part }}
+          WT_SRC_CORE_PARTS: ${{ matrix.part }}
           # wasm-tools validation of every compiled module (module bytes are
           # platform-independent, so Unix coverage validates the corpus;
           # Windows stays off to protect its shard budget).
           WT_VALIDATE: ${{ matrix.os == 'windows-latest' && '' || '1' }}
         run: |
-          julia --project=. -e '
-            using Pkg
+          julia --startup-file=no --project=. -e '
             files = sort([relpath(joinpath(d, f), "test/src") for (d, _, fs) in walkdir("test/src") for f in fs if endswith(f, ".jl")])
             filter!(f -> f != "dart_tests.jl", files)
-            part, nparts = parse.(Int, split(ENV["WT_SRC_CORE_PART"], "/"))
-            mine = [f for (i, f) in enumerate(files) if (i - 1) % nparts == part]
-            p, io = mktemp()
-            for f in mine
-                println(io, f)
+            spec = ENV["WT_SRC_CORE_PARTS"]
+            ks_str, n_str = split(spec, "/")
+            ks = parse.(Int, split(ks_str, ","))
+            nparts = parse(Int, n_str)
+            # Greedy longest-first bin packing by file size balances all nparts shards identically on every OS.
+            sz = Dict(f => filesize(joinpath("test/src", f)) for f in files)
+            sort!(files; by = f -> (-sz[f], f))
+            loads = zeros(Int, nparts)
+            buckets = [String[] for _ in 1:nparts]
+            for f in files
+              j = argmin(loads)
+              loads[j] += sz[f]
+              push!(buckets[j], f)
             end
-            close(io)
-            ENV["WT_SRC_SET"] = p
-            Pkg.test()
+            io_lock = ReentrantLock()
+            failed = String[]
+            @sync for k in ks
+              @async begin
+                t0 = time()
+                setfile, io = mktemp()
+                for f in sort(buckets[k + 1])
+                  println(io, f)
+                end
+                close(io)
+                lf = joinpath(mktempdir(), "src_$k.log")
+                env = copy(ENV)
+                env["WT_SRC_SET"] = setfile
+                cmd = addenv(`$(Base.julia_cmd()) --startup-file=no --project=. -e "using Pkg; Pkg.test()"`, env)
+                p = run(pipeline(cmd; stdout=lf, stderr=lf); wait=false)
+                wait(p)
+                dt = round(time() - t0; digits=1)
+                @lock io_lock begin
+                  println("=== src-core part $k/$nparts (exit $(p.exitcode), $(dt)s) ===")
+                  print(read(lf, String))
+                  flush(stdout)
+                  p.exitcode == 0 || push!(failed, "$k/$nparts")
+                end
+              end
+            end
+            isempty(failed) || (println("FAILED src-core parts: ", join(failed, ", ")); exit(1))
           '
 
       - name: Run dart_tests shard (${{ matrix.part }})
@@ -213,14 +284,36 @@ jobs:
         shell: bash
         env:
           WT_QA_ONLY: src_tests.jl
-          WT_DART_SHARD: ${{ matrix.part }}
+          WT_DART_SHARDS: ${{ matrix.part }}
           WT_VALIDATE: ${{ matrix.os == 'windows-latest' && '' || '1' }}
         run: |
-          julia --project=. -e '
-            using Pkg
-            p, io = mktemp()
+          julia --startup-file=no --project=. -e '
+            spec = ENV["WT_DART_SHARDS"]
+            ks_str, n_str = split(spec, "/")
+            shards = ["$k/$n_str" for k in split(ks_str, ",")]
+            setfile, io = mktemp()
             println(io, "dart_tests.jl")
             close(io)
-            ENV["WT_SRC_SET"] = p
-            Pkg.test()
+            io_lock = ReentrantLock()
+            failed = String[]
+            @sync for shard in shards
+              @async begin
+                t0 = time()
+                lf = joinpath(mktempdir(), "dart.log")
+                env = copy(ENV)
+                env["WT_SRC_SET"] = setfile
+                env["WT_DART_SHARD"] = shard
+                cmd = addenv(`$(Base.julia_cmd()) --startup-file=no --project=. -e "using Pkg; Pkg.test()"`, env)
+                p = run(pipeline(cmd; stdout=lf, stderr=lf); wait=false)
+                wait(p)
+                dt = round(time() - t0; digits=1)
+                @lock io_lock begin
+                  println("=== dart shard $shard (exit $(p.exitcode), $(dt)s) ===")
+                  print(read(lf, String))
+                  flush(stdout)
+                  p.exitcode == 0 || push!(failed, shard)
+                end
+              end
+            end
+            isempty(failed) || (println("FAILED dart shards: ", join(failed, ", ")); exit(1))
           '
