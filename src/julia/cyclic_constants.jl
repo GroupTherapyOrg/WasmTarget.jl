@@ -43,26 +43,23 @@ end
     defined::Base.RefValue{Bool}
 end
 
-@quarantine pin"julia/src/staticdata.c:1485 jl_write_values" "look up a NirConst in constants.constant_info using ConstantCreator.ensureConstant key discipline" Base.ismutable function _cyclic_get_info(constants::Dart2Wasm.Constants, constant::NirConst)::Union{Dart2Wasm.ConstantInfo,Nothing}
+@quarantine pin"julia/src/staticdata.c:1485 jl_write_values" "map a NirConst to its ConstantCreator.ensureConstant identity key (StringObject for String, NirConst for mutable/isbits/Symbol/Type/WasmArrayLiteral, HeldStrings for immutable composites that may hold distinct String objects)" Base.ismutable function _cyclic_key(constant::NirConst)::Union{NirConst,Dart2Wasm.StringObject,Dart2Wasm.HeldStrings}
     local value = constant.c.val
     if value isa String
-        return get(constants.constant_info, Dart2Wasm.StringObject(value), nothing)
+        return Dart2Wasm.StringObject(value)
     elseif ismutable(value) || isbits(value) || value isa Symbol || value isa Type || value isa WasmArrayLiteral
-        return get(constants.constant_info, constant, nothing)
+        return constant
     else
-        return get(constants.constant_info, Dart2Wasm.HeldStrings(constant), nothing)
+        return Dart2Wasm.HeldStrings(constant)
     end
 end
 
-@quarantine pin"julia/src/staticdata.c:1485 jl_write_values" "store a NirConst ConstantInfo in constants.constant_info using ConstantCreator.ensureConstant key discipline" Base.ismutable function _cyclic_set_info!(constants::Dart2Wasm.Constants, constant::NirConst, info::Dart2Wasm.ConstantInfo)::Nothing
-    local value = constant.c.val
-    if value isa String
-        constants.constant_info[Dart2Wasm.StringObject(value)] = info
-    elseif ismutable(value) || isbits(value) || value isa Symbol || value isa Type || value isa WasmArrayLiteral
-        constants.constant_info[constant] = info
-    else
-        constants.constant_info[Dart2Wasm.HeldStrings(constant)] = info
-    end
+@quarantine pin"julia/src/staticdata.c:1485 jl_write_values" "look up a NirConst in constants.constant_info using ConstantCreator.ensureConstant key discipline" Base.get function _cyclic_get_info(constants::Dart2Wasm.Constants, constant::NirConst)::Union{Dart2Wasm.ConstantInfo,Nothing}
+    return get(constants.constant_info, _cyclic_key(constant), nothing)
+end
+
+@quarantine pin"julia/src/staticdata.c:1485 jl_write_values" "store a NirConst ConstantInfo in constants.constant_info using ConstantCreator.ensureConstant key discipline" WasmTarget.NirConst function _cyclic_set_info!(constants::Dart2Wasm.Constants, constant::NirConst, info::Dart2Wasm.ConstantInfo)::Nothing
+    constants.constant_info[_cyclic_key(constant)] = info
     return nothing
 end
 
@@ -89,7 +86,7 @@ end
     return false
 end
 
-@quarantine pin"julia/src/staticdata.c:1485 jl_write_values" "extract outgoing NirConst field/element values of a composite constant using the exact same live-memory and field rules as visitInstanceConstant/visitRecordConstant" Base.getfield function _cyclic_children(translator::Dart2Wasm.Translator, statics::CompileStatics, array_cache::Dict{Tuple{NirConst,String},WasmArrayLiteral}, constant::NirConst, at::String)::Vector{NirConst}
+@quarantine pin"julia/src/staticdata.c:1485 jl_write_values" "extract outgoing NirConst field/element values of a composite constant using the exact same live-memory and field rules as visitInstanceConstant/visitRecordConstant" Base.getfield function _cyclic_children(translator::Dart2Wasm.Translator, statics::CompileStatics, array_cache::Dict{Tuple{Union{NirConst,Dart2Wasm.StringObject,Dart2Wasm.HeldStrings},String},WasmArrayLiteral}, constant::NirConst, at::String)::Vector{NirConst}
     local v = constant.c.val
     if v isa WasmArrayLiteral
         return NirConst[e for e in v.entries]
@@ -104,10 +101,10 @@ end
 
     local out = NirConst[]
     local key_object = v isa GenericMemory ? memory_constant_object(statics, v) : v
-    local key_const = NirConst(Core.Const(key_object))
+    local key_ckey = _cyclic_key(NirConst(Core.Const(key_object)))
     for field in class_instance_fields(cls, at)
         local fv = if field.index == 0 && cls === Core.SimpleVector
-            local arr = get!(array_cache, (key_const, field.name)) do
+            local arr = get!(array_cache, (key_ckey, field.name)) do
                 Dart2Wasm.make_array_of(translator.constants[], eltype(cls), NirConst[NirConst(Core.Const(x)) for x in v]; mutable_ = false).c.val::WasmArrayLiteral
             end
             arr
@@ -117,7 +114,7 @@ end
             local storage = field.type isa DataType && field.type <: WasmArray ? field.type.parameters[1] : nothing
             storage === nothing && continue
             if field.name == "data"
-                get!(array_cache, (key_const, field.name)) do
+                get!(array_cache, (key_ckey, field.name)) do
                     Dart2Wasm.make_array_of(translator.constants[], storage,
                         NirConst[NirConst(Core.Const(isassigned(v, k) ? v[k] : nothing)) for k in eachindex(v)];
                         owner = ConstantOwner(key_object, field.name)).c.val::WasmArrayLiteral
@@ -217,15 +214,15 @@ rejects with full constant provenance.
     return (order, closing_edges, close_keys)
 end
 
-@quarantine pin"julia/src/staticdata.c:1485 jl_write_values" "materialize a nontrivial cyclic SCC into ConstantInfo entries sharing one atomic lazy WasmGC initializer (formal(dev/formal/TarjanCyclicConstant.tla) Complete, NoEarlyRead, Valid, Ends)" Base.getfield function _build_cyclic_scc!(creator::Dart2Wasm.ConstantCreator, comp::Vector{NirConst}, array_cache::Dict{Tuple{NirConst,String},WasmArrayLiteral}, at::String)::Nothing
+@quarantine pin"julia/src/staticdata.c:1485 jl_write_values" "materialize a nontrivial cyclic SCC into ConstantInfo entries sharing one atomic lazy WasmGC initializer (formal(dev/formal/TarjanCyclicConstant.tla) Complete, NoEarlyRead, Valid, Ends)" Base.getfield function _build_cyclic_scc!(creator::Dart2Wasm.ConstantCreator, comp::Vector{NirConst}, array_cache::Dict{Tuple{Union{NirConst,Dart2Wasm.StringObject,Dart2Wasm.HeldStrings},String},WasmArrayLiteral}, at::String)::Nothing
     local constants = creator.constants
     local translator = constants.translator::Dart2Wasm.Translator
     local accessor = constants._constant_accessor[]
     local statics = accessor.statics
     local n = length(comp)
-    local node_idx = Dict{NirConst,Int}()
+    local node_idx = Dict{Union{NirConst,Dart2Wasm.StringObject,Dart2Wasm.HeldStrings},Int}()
     for i in 1:n
-        node_idx[comp[i]] = i
+        node_idx[_cyclic_key(comp[i])] = i
     end
 
     local nodes = CyclicSccNode[]
@@ -250,7 +247,7 @@ end
             local has_dummy = _slot_has_non_cyclic_dummy(translator, elem_slot)
             local edges = CyclicEdge[]
             for (k, elem) in enumerate(v.entries)
-                local tidx = get(node_idx, elem, 0)
+                local tidx = get(node_idx, _cyclic_key(elem), 0)
                 if tidx == 0
                     add_external(Dart2Wasm.ensure_constant(creator, elem))
                 end
@@ -267,7 +264,7 @@ end
                 local fidx = translator.field_index[f]
                 local slot = WasmBuilder.unpacked(rinfo.struct_.fields[fidx + 1].type)
                 local target_c = NirConst(Core.Const(getfield(v, f.index)))
-                local tidx = get(node_idx, target_c, 0)
+                local tidx = get(node_idx, _cyclic_key(target_c), 0)
                 if tidx == 0
                     add_external(Dart2Wasm.ensure_constant(creator, target_c))
                 end
@@ -289,7 +286,7 @@ end
                 flag === nothing || (owner_flags[flag] = field)
             end
             local key_object = v isa GenericMemory ? memory_constant_object(statics, v) : v
-            local key_const = NirConst(Core.Const(key_object))
+            local key_ckey = _cyclic_key(NirConst(Core.Const(key_object)))
 
             if cls <: GenericMemory
                 if !any(entry -> entry[1] === v, values(statics.live_memories))
@@ -314,7 +311,7 @@ end
                 field === nothing && reject!(Internal("$at: cyclic constant $cls missing field at index $fidx"), at)
                 epos += 1
                 local fv = if field.index == 0 && cls === Core.SimpleVector
-                    get!(array_cache, (key_const, field.name)) do
+                    get!(array_cache, (key_ckey, field.name)) do
                         Dart2Wasm.make_array_of(constants, eltype(cls), NirConst[NirConst(Core.Const(x)) for x in v]; mutable_ = false).c.val::WasmArrayLiteral
                     end
                 elseif field.index == 0 && cls <: GenericMemory && (field.name == "data#owner" || field.name == "data#root")
@@ -323,7 +320,7 @@ end
                     local storage = field.type isa DataType && field.type <: WasmArray ? field.type.parameters[1] :
                         reject!(Internal("$at: Memory field $(field.name) is no wasm array"), at)
                     if field.name == "data"
-                        get!(array_cache, (key_const, field.name)) do
+                        get!(array_cache, (key_ckey, field.name)) do
                             Dart2Wasm.make_array_of(constants, storage,
                                 NirConst[NirConst(Core.Const(isassigned(v, k) ? v[k] : nothing)) for k in eachindex(v)];
                                 owner = ConstantOwner(key_object, field.name)).c.val::WasmArrayLiteral
@@ -357,7 +354,7 @@ end
                     nothing
                 end
                 local target_c = NirConst(Core.Const(fv))
-                local tidx = get(node_idx, target_c, 0)
+                local tidx = get(node_idx, _cyclic_key(target_c), 0)
                 if tidx == 0
                     add_external(Dart2Wasm.ensure_constant(creator, target_c))
                 end
@@ -380,6 +377,11 @@ end
         local remaining = String[julia_text(typeof(nodes[i].constant.c.val)) for i in 1:n if !(i in alloc_order)]
         reject!(Unquarantined("src/julia/cyclic_constants.jl: cyclic constant SCC contains an unclosable cycle with no WasmGC-mutable closing edge: [$(join(remaining, " -> "))]"), at)
     end
+    for e in closing_edges
+        if !e.nullable && e.slot_type isa WasmBuilder.IR.RefType
+            add_external(Dart2Wasm.ensure_constant(creator, Dart2Wasm._get_dummy_value_constant(constants, e.slot_type.heap_type)))
+        end
+    end
 
     statics.next_global_id[] += 1
     local scc = CyclicSccGroup(statics.next_global_id[], nodes, alloc_order, closing_edges, closing_keys, external_children, Ref(false))
@@ -396,7 +398,7 @@ end
             end; can_be_eager = false)
         node.info_ref[] = info
         _cyclic_set_info!(constants, node.constant, info)
-        statics.cyclic_scc_definers[node.constant] = definer
+        statics.cyclic_scc_definers[_cyclic_key(node.constant)] = definer
     end
     return nothing
 end
@@ -441,6 +443,11 @@ end
             return nothing
         end
 
+        # Idempotency guard: if globals[1] is already initialized, skip re-allocation so identity & mutations survive
+        WasmBuilder.global_get(b, globals[1])
+        WasmBuilder.ref_is_null(b)
+        WasmBuilder.if_(b)
+
         # Phase 1: Topological allocation of all SCC members into locals (NoEarlyRead: no globals written yet)
         for idx in scc.alloc_order
             local node = scc.nodes[idx]
@@ -454,6 +461,9 @@ end
                     WasmBuilder.array_new_fixed(b, atype, len)
                     WasmBuilder.local_set(b, locals[idx])
                 else
+                    atype.element_type[].mutable || reject!(Unquarantined(
+                        "src/julia/cyclic_constants.jl _define_scc_group: cyclic immutable array of length $(len) exceeds max_array_new_fixed_length ($(Dart2Wasm.max_array_new_fixed_length()))"),
+                        "src/julia/cyclic_constants.jl _define_scc_group")
                     WasmBuilder.i32_const(b, len)
                     WasmBuilder.array_new_default(b, atype)
                     WasmBuilder.local_set(b, locals[idx])
@@ -506,6 +516,7 @@ end
             WasmBuilder.global_set(b, globals[i])
         end
         WasmBuilder.var"end"(b)
+        WasmBuilder.var"end"(b)
 
         # Create per-member lazy getter wrappers delegating to scc_init_fn
         for i in 1:n
@@ -538,52 +549,55 @@ take O(1). Returns the `ConstantInfo` of `constant` if it belonged to an SCC, el
     _can_be_in_cycle(v) || return nothing
     local constants = creator.constants
     local statics = constants._constant_accessor[].statics
-    constant in statics.cyclic_checked && return nothing
+    _cyclic_key(constant) in statics.cyclic_checked && return nothing
     local translator = constants.translator::Dart2Wasm.Translator
     local at = "src/julia/cyclic_constants.jl ensure_cyclic_scc_constant"
 
-    local array_cache = Dict{Tuple{NirConst,String},WasmArrayLiteral}()
-    local index_map = Dict{NirConst,Int}()
-    local lowlink = Dict{NirConst,Int}()
+    local array_cache = Dict{Tuple{Union{NirConst,Dart2Wasm.StringObject,Dart2Wasm.HeldStrings},String},WasmArrayLiteral}()
+    local index_map = Dict{Union{NirConst,Dart2Wasm.StringObject,Dart2Wasm.HeldStrings},Int}()
+    local lowlink = Dict{Union{NirConst,Dart2Wasm.StringObject,Dart2Wasm.HeldStrings},Int}()
     local stack = NirConst[]
-    local on_stack = Set{NirConst}()
+    local on_stack = Set{Union{NirConst,Dart2Wasm.StringObject,Dart2Wasm.HeldStrings}}()
     local next_idx = Ref(0)
-    local children_map = Dict{NirConst,Vector{NirConst}}()
+    local children_map = Dict{Union{NirConst,Dart2Wasm.StringObject,Dart2Wasm.HeldStrings},Vector{NirConst}}()
 
     local function strongconnect(u::NirConst)::Nothing
+        local uk = _cyclic_key(u)
         next_idx[] += 1
         local idx = next_idx[]
-        index_map[u] = idx
-        lowlink[u] = idx
+        index_map[uk] = idx
+        lowlink[uk] = idx
         push!(stack, u)
-        push!(on_stack, u)
+        push!(on_stack, uk)
 
         local kids = _cyclic_children(translator, statics, array_cache, u, at)
-        children_map[u] = kids
+        children_map[uk] = kids
         for w in kids
             (_cyclic_get_info(constants, w) !== nothing) && continue
-            w in statics.cyclic_checked && continue
-            if !haskey(index_map, w)
+            local wk = _cyclic_key(w)
+            wk in statics.cyclic_checked && continue
+            if !haskey(index_map, wk)
                 strongconnect(w)
-                lowlink[u] = min(lowlink[u], lowlink[w])
-            elseif w in on_stack
-                lowlink[u] = min(lowlink[u], index_map[w])
+                lowlink[uk] = min(lowlink[uk], lowlink[wk])
+            elseif wk in on_stack
+                lowlink[uk] = min(lowlink[uk], index_map[wk])
             end
         end
 
-        if lowlink[u] == index_map[u]
+        if lowlink[uk] == index_map[uk]
             local comp = NirConst[]
             while true
                 local w = pop!(stack)
-                delete!(on_stack, w)
+                local wk = _cyclic_key(w)
+                delete!(on_stack, wk)
                 push!(comp, w)
-                w == u && break
+                wk == uk && break
             end
-            local is_nontrivial = length(comp) > 1 || (u in children_map[u])
+            local is_nontrivial = length(comp) > 1 || any(w -> _cyclic_key(w) == uk, children_map[uk])
             if is_nontrivial
                 _build_cyclic_scc!(creator, comp, array_cache, at)
             else
-                push!(statics.cyclic_checked, u)
+                push!(statics.cyclic_checked, uk)
             end
         end
         return nothing
@@ -595,7 +609,7 @@ end
 
 @quarantine pin"julia/src/staticdata.c:1485 jl_write_values" "if `info` belongs to a cyclic constant SCC, define its shared lazy group initializer and return its ConstantDefinition; otherwise return nothing" Base.get function define_cyclic_scc_in_module(accessor::Dart2Wasm._ConstantAccessor, target_module::Union{Nothing,WasmBuilder.ModuleBuilder}, deferred_uses::Union{Nothing,LinkedHashSet{WasmBuilder.ModuleBuilder}}, info::Dart2Wasm.ConstantInfo)::Union{Dart2Wasm.ConstantDefinition,Nothing}
     info.constant isa NirConst || return nothing
-    local definer = get(accessor.statics.cyclic_scc_definers, info.constant, nothing)
+    local definer = get(accessor.statics.cyclic_scc_definers, _cyclic_key(info.constant), nothing)
     definer === nothing && return nothing
     return definer(accessor, target_module, deferred_uses, info)::Dart2Wasm.ConstantDefinition
 end

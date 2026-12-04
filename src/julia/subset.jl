@@ -682,7 +682,29 @@ end
     for (warn, cause) in errors
         push!(warn ? notes : fatal, _trim_error(cause, parents, at))
     end
-    isempty(fatal) || reject!(OutsideSubset(fatal), at)
+    if !isempty(fatal)
+        local ci_map = IdDict{Core.CodeInstance,Core.CodeInfo}()
+        local i = 1
+        while i + 1 <= length(codeinfos)
+            if codeinfos[i] isa Core.CodeInstance
+                local ci_k = codeinfos[i]::Core.CodeInstance
+                local ir_v = codeinfos[i + 1]
+                if ir_v isa Core.CodeInfo
+                    ci_map[ci_k] = ir_v
+                elseif ir_v isa String || ir_v isa Vector{UInt8}
+                    try
+                        local u = Core.Compiler._uncompressed_ir(ci_k, ir_v)
+                        u isa Core.CodeInfo && (ci_map[ci_k] = u)
+                    catch
+                    end
+                end
+                i += 2
+            else
+                i += 1
+            end
+        end
+        reject!(OutsideSubset(fatal, ci_map), at)
+    end
     return codeinfos, notes, parents
 end
 

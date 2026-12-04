@@ -82,6 +82,33 @@ function test_unsafe_wrap_nd_and_offset()::Int64
     end
 end
 
+function test_checked_uadd_usub_narrow(a8i::Int64, b8i::Int64, a16i::Int64, b16i::Int64)::Int64
+    local a8 = Int8(a8i); local b8 = Int8(b8i)
+    local a16 = Int16(a16i); local b16 = Int16(b16i)
+    local (r1, o1) = Core.Intrinsics.checked_uadd_int(a8, b8)
+    local (r2, o2) = Core.Intrinsics.checked_usub_int(a8, b8)
+    local (r3, o3) = Core.Intrinsics.checked_uadd_int(a16, b16)
+    local (r4, o4) = Core.Intrinsics.checked_usub_int(a16, b16)
+    return Int64(r1) + Int64(r2) * Int64(1000) + Int64(r3) + Int64(r4) +
+           (o1 ? Int64(1) : Int64(0)) * Int64(1000000) +
+           (o2 ? Int64(2) : Int64(0)) * Int64(1000000) +
+           (o3 ? Int64(4) : Int64(0)) * Int64(1000000) +
+           (o4 ? Int64(8) : Int64(0)) * Int64(1000000)
+end
+
+function test_bytes_load_int8_signext()::Int64
+    local v = Float64[-1.0] # IEEE-754 -1.0 has top byte 0xbf = -65 as signed Int8
+    local p = Ptr{Int8}(pointer(v))
+    local b7 = unsafe_load(p, 8)
+    return Int64(b7)
+end
+
+function test_unsafe_wrap_neg_dim_throws(n::Int64)::Int64
+    local buf = Float64[1.0, 2.0, 3.0, 4.0]
+    local w = unsafe_wrap(Array, pointer(buf), (n,))
+    return Int64(length(w))
+end
+
 @testset "Base.tail, Threads DCE, and isbits struct ReinterpretArray" begin
     cases = WTChild.RunCase[]
     for (lbl, f, argtypes, args) in [
@@ -91,6 +118,8 @@ end
         ("reinterpret_nested_struct", test_reinterpret_nested_struct, (), ()),
         ("reinterpret_reshape_nested_refvalue", test_reinterpret_reshape_nested_refvalue, (), ()),
         ("unsafe_wrap_nd_and_offset", test_unsafe_wrap_nd_and_offset, (), ()),
+        ("checked_uadd_usub_narrow", test_checked_uadd_usub_narrow, (Int64, Int64, Int64, Int64), (Int64(-5), Int64(10), Int64(-100), Int64(50))),
+        ("bytes_load_int8_signext", test_bytes_load_int8_signext, (), ()),
     ]
         unopt = W.compile(Entry(f, argtypes); config = Config(; optimize = false))
         opt = W.compile(Entry(f, argtypes); config = Config(; optimize = true))
@@ -99,6 +128,11 @@ end
     for r in WTChild.run_cases(cases)
         @test (r.label => r.why) == (r.label => "")
     end
+    # Negative dimension in unsafe_wrap must trap loudly at runtime with provenance (H2)
+    neg_unopt = W.compile(Entry(test_unsafe_wrap_neg_dim_throws, (Int64,)); config = Config(; optimize = false))
+    neg_opt = W.compile(Entry(test_unsafe_wrap_neg_dim_throws, (Int64,)); config = Config(; optimize = true))
+    neg_res = WTChild.run_cases([WTChild.RunCase("unsafe_wrap_neg_dim", neg_unopt, neg_opt, (Int64(-1),), Int64(0), "test_unsafe_wrap_neg_dim_throws")])
+    @test occursin("jl_ptr_to_array with negative dimension", neg_res[1].why)
 end
 
 end # module StructReinterpretThreadsTest

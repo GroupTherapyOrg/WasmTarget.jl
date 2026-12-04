@@ -1142,9 +1142,11 @@ end
             dims_local = add_local(code_gen, sinfo_nd.non_nullable_type)
             translate_expression(code_gen, ops[3], sinfo_nd.non_nullable_type)
             WasmBuilder.local_set(b, dims_local)
-            WasmBuilder.i64_const(b, 1)
-            WasmBuilder.local_set(b, nel)
-            for f in class_instance_fields(S_nd, at)
+            local sfields = class_instance_fields(S_nd, at)
+            local has_zero = add_local(code_gen, WasmBuilder.IR.NumType_i32)
+            WasmBuilder.i32_const(b, 0)
+            WasmBuilder.local_set(b, has_zero)
+            for f in sfields
                 local dim_i = add_local(code_gen, WasmBuilder.IR.NumType_i64)
                 WasmBuilder.local_get(b, dims_local)
                 WasmBuilder.struct_get(b, sinfo_nd.struct_, t.field_index[f])
@@ -1153,6 +1155,24 @@ end
                 WasmBuilder.i64_const(b, 0)
                 WasmBuilder.i64_lt_s(b)
                 generate_static_intrinsic(self, Val(:pointer_fatal_if), "$c with negative dimension", at)
+                WasmBuilder.local_get(b, dim_i)
+                WasmBuilder.i64_eqz(b)
+                WasmBuilder.local_get(b, has_zero)
+                WasmBuilder.i32_or(b)
+                WasmBuilder.local_set(b, has_zero)
+            end
+            WasmBuilder.local_get(b, has_zero)
+            WasmBuilder.if_(b)
+            WasmBuilder.i64_const(b, 0)
+            WasmBuilder.local_set(b, nel)
+            WasmBuilder.else_(b)
+            WasmBuilder.i64_const(b, 1)
+            WasmBuilder.local_set(b, nel)
+            for f in sfields
+                local dim_i = add_local(code_gen, WasmBuilder.IR.NumType_i64)
+                WasmBuilder.local_get(b, dims_local)
+                WasmBuilder.struct_get(b, sinfo_nd.struct_, t.field_index[f])
+                WasmBuilder.local_set(b, dim_i)
                 local prev = add_local(code_gen, WasmBuilder.IR.NumType_i64)
                 WasmBuilder.local_get(b, nel)
                 WasmBuilder.local_set(b, prev)
@@ -1160,18 +1180,18 @@ end
                 WasmBuilder.local_get(b, dim_i)
                 WasmBuilder.i64_mul(b)
                 WasmBuilder.local_set(b, nel)
-                WasmBuilder.local_get(b, dim_i)
+                WasmBuilder.local_get(b, nel)
                 WasmBuilder.i64_const(b, 0)
-                WasmBuilder.i64_ne(b)
-                WasmBuilder.if_(b)
+                WasmBuilder.i64_lt_s(b)
                 WasmBuilder.local_get(b, nel)
                 WasmBuilder.local_get(b, dim_i)
                 WasmBuilder.i64_div_u(b)
                 WasmBuilder.local_get(b, prev)
                 WasmBuilder.i64_ne(b)
+                WasmBuilder.i32_or(b)
                 generate_static_intrinsic(self, Val(:pointer_fatal_if), "$c dimension product overflows Int64", at)
-                WasmBuilder.var"end"(b)
             end
+            WasmBuilder.var"end"(b)
         elseif ndims(A) == 1 && DT === Int64
             translate_expression(code_gen, ops[3], WasmBuilder.IR.NumType_i64)
             WasmBuilder.local_set(b, nel)
@@ -1194,8 +1214,8 @@ end
     local data = add_local(code_gen, data_ref)
     local elem_off = nothing
     local mem_len = nel
-    if array_nd
-        # N-D Array holds ref.ptr_or_offset as an element index into mem, so aligned sub-buffer pointers work directly
+    if array_nd && ndims(A) >= 2
+        # N-D Arrays (ndims >= 2, never pushfirst!/resize!d) hold ref.ptr_or_offset as an element index into mem, so aligned sub-buffer pointers work safely
         elem_off = add_local(code_gen, WasmBuilder.IR.NumType_i64)
         local elsz = Base.datatype_layoutsize(M)
         if elsz == 0
@@ -5900,6 +5920,7 @@ end
         end
         # a float its bits' (intBitsToFloat; Float16 is held as i32 bits), a signed 16-bit value sign-extended as readIntArray reads it
         (T === Float32 || T === Float64) ? (wide ? WasmBuilder.f64_reinterpret_i64(b) : WasmBuilder.f32_reinterpret_i32(b)) :
+            T <: Signed && acc.size == 1 ? WasmBuilder.i32_extend8_s(b) :
             T <: Signed && acc.size == 2 && WasmBuilder.i32_extend16_s(b)
         WasmBuilder.local_set(b, r)
     end
@@ -7236,20 +7257,35 @@ end
                 WasmBuilder.i64_lt_u(b)
             end
         else
-            is_add ? WasmBuilder.i32_add(b) : WasmBuilder.i32_sub(b)
-            WasmBuilder.local_set(b, res_l)
             if sizeof(t) < 4
-                local mask = Int32((1 << (8 * sizeof(t))) - 1)
+                # Mask sign-extended Int8/Int16 operands to their unsigned low bits before unsigned add/sub & overflow check
+                local mask = Int64((1 << (8 * sizeof(t))) - 1)
+                WasmBuilder.drop(b)
+                WasmBuilder.drop(b)
+                local ux = add_local(code_gen, WasmBuilder.IR.NumType_i32)
+                local uy = add_local(code_gen, WasmBuilder.IR.NumType_i32)
+                WasmBuilder.local_get(b, x)
+                WasmBuilder.i32_const(b, mask)
+                WasmBuilder.i32_and(b)
+                WasmBuilder.local_tee(b, ux)
+                emit_y()
+                WasmBuilder.i32_const(b, mask)
+                WasmBuilder.i32_and(b)
+                WasmBuilder.local_tee(b, uy)
+                is_add ? WasmBuilder.i32_add(b) : WasmBuilder.i32_sub(b)
+                WasmBuilder.local_set(b, res_l)
                 if is_add
                     WasmBuilder.local_get(b, res_l)
                     WasmBuilder.i32_const(b, mask)
                     WasmBuilder.i32_gt_u(b)
                 else
-                    WasmBuilder.local_get(b, x)
-                    emit_y()
+                    WasmBuilder.local_get(b, ux)
+                    WasmBuilder.local_get(b, uy)
                     WasmBuilder.i32_lt_u(b)
                 end
             else
+                is_add ? WasmBuilder.i32_add(b) : WasmBuilder.i32_sub(b)
+                WasmBuilder.local_set(b, res_l)
                 if is_add
                     WasmBuilder.local_get(b, res_l)
                     WasmBuilder.local_get(b, x)

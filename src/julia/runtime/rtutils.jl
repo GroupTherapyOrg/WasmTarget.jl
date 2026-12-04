@@ -1001,6 +1001,52 @@ function it calls (nir_libjulia_func), or the `(name, library)` of a library Jul
     return name isa NirConst && name.c.val isa Tuple{Symbol,String} ? name.c.val : nothing
 end
 
+@quarantine pin"julia/src/ccall.cpp:1419 emit_ccall" "pre-codegen scan of all NirForeignCall statements in a NirWorld, rejecting every unported C/JLL foreign call at once with exact file:line provenance before Translator starts" WasmTarget.NirWorld function verify_nir_foreign_calls(world::NirWorld, standalone::Bool, standalone_module::String)::Nothing
+    local missing_calls = String[]
+    local seen_keys = Set{String}()
+    local first_loc = ""
+    local entry_mis = Base.IdSet{Core.MethodInstance}(first(e) for e in world.entries)
+    for body in world
+        local mi = body.ci.def
+        # Base.rethrow() / Base.rethrow(e) is lowered at its call site by visit_rethrow (src/code_generator.jl:978)
+        # so its own body (ccall(:jl_rethrow)) is never translated unless rethrow itself is an entry.
+        if mi isa Core.MethodInstance && !(mi in entry_mis) &&
+                (mi.specTypes <: Tuple{typeof(rethrow)} || mi.specTypes <: Tuple{typeof(rethrow),Any})
+            continue
+        end
+        for (idx, st) in enumerate(body.stmts)
+            st isa NirForeignCall || continue
+            local key = nir_runtime_port_key(st)
+            local entry = key === nothing ? nothing : libjulia_func(key)
+            (entry !== nothing && entry[1] !== nothing) && continue
+            local target = nir_foreign_import(body, st, world.host_modules)
+            if target === nothing
+                local fc = format_foreign_call(st)
+                if !(fc in seen_keys)
+                    push!(seen_keys, fc)
+                    local loc = locate_rejection(body.ci.def, body, idx, st, nothing; component = world)
+                    isempty(first_loc) && (first_loc = loc)
+                    push!(missing_calls, "  - $(fc) at $(loc)")
+                end
+            elseif !isempty(standalone_module) && target.lib == standalone_module && !standalone
+                local loc = locate_rejection(body.ci.def, body, idx, st, nothing; component = world)
+                reject!(Unquarantined("src/julia/runtime/rtutils.jl: the standalone embedder's $(target.lib).$(target.name) outside standalone mode"), loc)
+            end
+        end
+    end
+    if !isempty(missing_calls)
+        if length(missing_calls) == 1
+            local fc = first(seen_keys)
+            reject!(Unquarantined("src/julia/runtime/rtutils.jl nir_foreign_import: a foreign call of $(fc), whose library no host supplies"), first_loc)
+        else
+            reject!(Unquarantined("src/julia/runtime/rtutils.jl nir_foreign_import: $(length(missing_calls)) unported foreign calls whose library no host supplies:
+$(join(missing_calls, "
+"))"), first_loc)
+        end
+    end
+    return nothing
+end
+
 """
     nir_foreign_param_type(T) -> Type
 

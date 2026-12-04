@@ -123,7 +123,22 @@ read_cyc_dict(use_beta::Bool)::Int64 = begin
     return v + (sub === CYC_DICT ? Int64(100) : Int64(0))
 end
 
-# 7. pre_image_hooks populating a constant Ref holding a cyclic graph before compile
+# 7. Cyclic graph referencing distinct Strings (C6 StringObject identity key)
+mutable struct NamedRing
+    name::String
+    next::NamedRing
+    NamedRing(s::String) = (n = new(s); n.next = n; n)
+end
+const NAMED_A, NAMED_B = let
+    a = NamedRing("alpha_ring")
+    b = NamedRing("beta_ring")
+    a.next = b
+    b.next = a
+    (a, b)
+end
+read_named_ring()::Int64 = Int64(ncodeunits(NAMED_A.name)) * Int64(100) + Int64(ncodeunits(NAMED_A.next.name)) + (NAMED_A.next.next === NAMED_A ? Int64(1000) : Int64(0))
+
+# 8. pre_image_hooks populating a constant Ref holding a cyclic graph before compile
 const HOOK_GRAPH = Ref{Union{Nothing,RingNode}}(nothing)
 read_hook_graph()::Int64 = begin
     local r = HOOK_GRAPH[]
@@ -149,6 +164,7 @@ const CC = CyclicCases
     add_case("self_referencing_vector_any", CC.read_self_vec, (), ())
     add_case("cyclic_dict_alpha", CC.read_cyc_dict, (Bool,), (false,))
     add_case("cyclic_dict_beta", CC.read_cyc_dict, (Bool,), (true,))
+    add_case("named_string_ring", CC.read_named_ring, (), ())
 
     # Multi-entry accessing BOTH members of the SAME SCC (Parent and Child) in one module
     local multi_entries = [

@@ -112,6 +112,18 @@ struct BadPtrHolder
     val::Int64
     ptr::Ptr{Cvoid}
 end
+@noinline function callee_returns_abs(k::Int64)
+    k == 1 && return (Int64(1),)
+    k == 2 && return (Int64(1), Int64(2))
+    k == 3 && return (Int64(1), Int64(2), Int64(3))
+    return (Int64(1), Int64(2), Int64(3), Int64(4))
+end
+caller_of_abs_callee(k::Int64)::Int64 = sum(callee_returns_abs(k))
+
+@noinline _bad_fc_a(x::Int64)::Int64 = ccall(:wt_precodegen_sym_a, Int64, (Int64,), x)
+@noinline _bad_fc_b(x::Int64)::Int64 = ccall(:wt_precodegen_sym_b, Int64, (Int64,), x)
+two_bad_foreign_calls(x::Int64)::Int64 = _bad_fc_a(x) + _bad_fc_b(x)
+
 const BAD_PTR_TUPLE = (BadPtrHolder(1, Ptr{Cvoid}(UInt64(0x1234))), BadPtrHolder(2, C_NULL))
 @noinline _use_ptr_holder(h::BadPtrHolder)::Int64 = h.ptr == C_NULL ? h.val : Int64(0)
 bad_ptr_const_fn(x::Int64)::Int64 = _use_ptr_holder(BAD_PTR_TUPLE[x])
@@ -249,6 +261,20 @@ const TC = TrimCases
     @test nc_err isa W.RejectionError
     local nc_msg = sprint(showerror, nc_err)
     @test occursin("non-concrete parameter(s): arg #1 :: Real", nc_msg)
+
+    # 7. Downward 1-hop callee-return provenance
+    local dl_err = try; W.compile(Entry(TC.caller_of_abs_callee, (Int64,)); config = Config(; optimize = false)); nothing; catch e; e; end
+    @test dl_err isa W.RejectionError
+    local dl_msg = sprint(showerror, dl_err)
+    @test occursin("callee ", dl_msg) && occursin("returns", dl_msg) && occursin("ReturnNode(s)", dl_msg)
+    @test occursin("Tuple{Int64}", dl_msg) && occursin("Tuple{Int64, Int64}", dl_msg)
+
+    # 8. Pre-codegen verify_nir_foreign_calls reports ALL unported ccalls at once
+    local mf_err = try; W.compile(Entry(TC.two_bad_foreign_calls, (Int64,)); config = Config(; optimize = false)); nothing; catch e; e; end
+    @test mf_err isa W.RejectionError
+    local mf_msg = sprint(showerror, mf_err)
+    @test occursin("wt_precodegen_sym_a", mf_msg)
+    @test occursin("wt_precodegen_sym_b", mf_msg)
 end
 
 end # module TrimAndExtTest

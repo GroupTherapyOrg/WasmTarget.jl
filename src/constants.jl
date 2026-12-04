@@ -181,14 +181,14 @@ same type with null initializer.
     table_importer::Late{WasmTableImporter}
     # dart's statics of this class (_nextGlobalId, :2234), and the Julia-forced memories of a compile's constants: the
     # compile's own, one accessor a compile (Constants._constantAccessor, late), src/julia/classes.jl CompileStatics
-    statics::CompileStatics{WasmBuilder.FunctionBuilder,WasmBuilder.TableBuilder}
+    statics::CompileStatics{WasmBuilder.FunctionBuilder,WasmBuilder.TableBuilder,Union{NirConst,StringObject,HeldStrings}}
     # the struct's one constructor, tagged, with dart's field initializers; dart's constructor at
     # :1838 is its outer function; the late importer's initializer reads the accessor itself
     function _ConstantAccessor(::Val{:_}, translator::KernelNodes)
         local self
         self = new(translator, IdDict{ConstantInfo,LinkedHashSet{WasmBuilder.ModuleBuilder}}(), Dict{WasmBuilder.IR.RefType,WasmBuilder.TableBuilder}(),
             Late{WasmTableImporter}(late"dart2wasm/lib/constants.dart:1836 _ConstantAccessor.tableImporter", () -> WasmTableImporter(self.translator, "constant-table")),
-            CompileStatics{WasmBuilder.FunctionBuilder,WasmBuilder.TableBuilder}())
+            CompileStatics{WasmBuilder.FunctionBuilder,WasmBuilder.TableBuilder,Union{NirConst,StringObject,HeldStrings}}())
         return self
     end
 end
@@ -762,26 +762,35 @@ end
             end
             push!(self._visiting, constant)
         end
-        info = if constant isa DummyValueConstant
-            visit_auxiliary_constant(self, constant)
-        else
-            local v = constant.c.val
-            v === nothing ? default_constant(self, constant) :
-            v isa Bool ? visit_bool_constant(self, v) :
-            v isa Union{Base.BitInteger64,Char} ? visit_int_constant(self, v) :
-            v isa Union{Float32,Float64} ? visit_double_constant(self, v) :
-            v isa String ? visit_string_constant(self, v) :
-            v isa Symbol ? visit_symbol_constant(self, v) :
-            v isa Union{Tuple,NamedTuple} ? visit_record_constant(self, v) :
-            # a type here is lowered above (_lowerTypeToConstant), dart's InstanceConstant of its type
-            # object: in Julia the type itself, an instance of its kind
-            v isa Type ? visit_instance_constant(self, constant) :
-            # a Vector, dart's list, is visitListConstant's; any other Array, and a Memory, is an object
-            # of its class (src/julia/classes.jl), an instance constant
-            v isa Vector ? visit_list_constant(self, constant) :
-            visit_instance_constant(self, constant)
+        info = try
+            if constant isa DummyValueConstant
+                visit_auxiliary_constant(self, constant)
+            else
+                local v = constant.c.val
+                v === nothing ? default_constant(self, constant) :
+                v isa Bool ? visit_bool_constant(self, v) :
+                v isa Union{Base.BitInteger64,Char} ? visit_int_constant(self, v) :
+                v isa Union{Float32,Float64} ? visit_double_constant(self, v) :
+                v isa String ? visit_string_constant(self, v) :
+                v isa Symbol ? visit_symbol_constant(self, v) :
+                v isa Union{Tuple,NamedTuple} ? visit_record_constant(self, v) :
+                # a type here is lowered above (_lowerTypeToConstant), dart's InstanceConstant of its type
+                # object: in Julia the type itself, an instance of its kind
+                v isa Type ? visit_instance_constant(self, constant) :
+                # a Vector, dart's list, is visitListConstant's; any other Array, and a Memory, is an object
+                # of its class (src/julia/classes.jl), an instance constant
+                v isa Vector ? visit_list_constant(self, constant) :
+                visit_instance_constant(self, constant)
+            end
+        catch e
+            if e isa RejectionError && !isempty(self._visiting) && !occursin("constant path:", e.at) && !occursin("constant path:", sprint(showerror, e))
+                local prov = constant_provenance(self._visiting)
+                rethrow(RejectionError(e.rejection, "$(e.at) | $(prov)"))
+            end
+            rethrow()
+        finally
+            constant isa NirConst && !isempty(self._visiting) && pop!(self._visiting)
         end
-        constant isa NirConst && pop!(self._visiting)
         if info !== nothing
             local tv = TypeOfConstantVisitor(self.constants.translator)
             local ic = info.constant

@@ -1922,3 +1922,27 @@ and constant-layout rejections pinpoint the exact Julia object graph immediately
     isempty(items) && return ""
     return "constant path: " * join(items, " -> ")
 end
+
+# Slow-path provenance helper for global/const initializer rejections (src/globals.jl): finds the first NIR
+# statement in `component` that references `field::GlobalRef` and formats its source + entry-to-callee call chain.
+@quarantine pin"julia/Compiler/src/verifytrim.jl:125 verify_create_stackframes" "finds the first NIR statement referencing a GlobalRef and formats its source provenance via locate_rejection on the rejection slow path (C6, C10)" Core.GlobalRef @nospecializeinfer function global_reference_provenance(component::NirWorld, field::GlobalRef)::String
+    for b in component.bodies
+        for (k, st) in enumerate(b.stmts)
+            local hit = false
+            for op in nir_operands(st)
+                if op isa NirGlobal && op.g === field
+                    hit = true
+                    break
+                end
+            end
+            if !hit && st isa NirGlobal && st.g === field
+                hit = true
+            end
+            if hit
+                local loc = locate_rejection(b.ci.def, b, k, st, b.types[k]; component = component)
+                return "global $(field) (referenced $(loc))"
+            end
+        end
+    end
+    return "global $(field)"
+end

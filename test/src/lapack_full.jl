@@ -124,6 +124,38 @@ function solve_hermitian_bk_c64()::Int64
     return err < 1e-10 ? round(Int64, (real(sum(x)) + imag(sum(x))) * 1e6) : Int64(-1)
 end
 
+function lapack_soundness_edge_cases()::Int64
+    local score = Int64(0)
+    # C8: norm/BLAS.nrm2 with Inf / NaN (note OpenBLAS nrm2([Inf,Inf]) returns NaN on macOS; norm returns Inf)
+    isinf(LinearAlgebra.norm([Inf, Inf])) && (score += Int64(1))
+    isnan(LinearAlgebra.BLAS.nrm2([Inf, NaN])) && (score += Int64(2))
+    # C9: small-scale Symmetric eigen
+    local ev = LinearAlgebra.eigen(LinearAlgebra.Symmetric([1e-12 2e-13; 2e-13 3e-12]))
+    (abs(ev.values[1] + ev.values[2] - 4e-12) < 1e-16) && (score += Int64(4))
+    # H4: Float32 large-scale tall SVD without overflow
+    local F = LinearAlgebra.svd(Float32[1f20 2f20; 3f20 4f20; 5f20 6f20])
+    (isfinite(F.S[1]) && F.S[1] > 8f20) && (score += Int64(8))
+    # H6: gesvd!('O', 'S', A) returns non-empty U (A overwritten)
+    local U, S, Vt = LinearAlgebra.LAPACK.gesvd!('O', 'S', copy([1.0 2.0; 3.0 4.0; 5.0 6.0]))
+    (size(U) == (3, 2) && S[1] > 8.0) && (score += Int64(16))
+    # H7: singular gttrf! throws LAPACKException
+    try
+        LinearAlgebra.LAPACK.gttrf!([0.0], [0.0, 1.0], [0.0])
+    catch e
+        (e isa LinearAlgebra.LAPACKException) && (score += Int64(32))
+    end
+    # C7: lowercase char flag accepted & invalid char flag throws ArgumentError
+    local y = zeros(2)
+    LinearAlgebra.BLAS.gemv!('n', 1.0, [1.0 2.0; 3.0 4.0], [1.0, 1.0], 0.0, y)
+    (y[1] == 3.0 && y[2] == 7.0) && (score += Int64(64))
+    try
+        LinearAlgebra.LAPACK.potrf!('Z', [1.0 0.0; 0.0 1.0])
+    catch e
+        (e isa ArgumentError) && (score += Int64(128))
+    end
+    return score
+end
+
 @noinline function bad_ccall_noinline(x::Float64)::Float64
     return ccall((:nonexistent_symbol_for_provenance_test, "libnonexistent_test"), Float64, (Float64,), x)
 end
@@ -154,6 +186,7 @@ end # module LapackCases
     add_case("qr_pivoted_f64", LapackCases.qr_pivoted_f64, ())
     add_case("lapack_gesv_posv_f64", LapackCases.lapack_gesv_posv_f64, ())
     add_case("lapack_gtsv_f64", LapackCases.lapack_gtsv_f64, ())
+    add_case("lapack_soundness_edge_cases", LapackCases.lapack_soundness_edge_cases, ())
 
     for r in WTChild.run_cases(cases)
         @test (r.label => r.why) == (r.label => "")

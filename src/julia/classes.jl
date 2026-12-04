@@ -2286,7 +2286,7 @@ types of the binding tables' functions and the cfunction table, wasm_builder's F
 are declared after this file: the struct names them by parameters, as a forward declaration, and its one user
 (src/constants.jl _ConstantAccessor) gives them (C4, K4.2: no field holds Any where its type is known).
 """
-@quarantine pin"precedent(julia: Compiler/src/types.jl:380 NativeInterpreter)" "a compile's state is held by the object doing the compile, as Julia's NativeInterpreter holds its session's inf_cache, never a global" Base.IdSet struct CompileStatics{F,T}
+@quarantine pin"precedent(julia: Compiler/src/types.jl:380 NativeInterpreter)" "a compile's state is held by the object doing the compile, as Julia's NativeInterpreter holds its session's inf_cache, never a global" Base.IdSet struct CompileStatics{F,T,K}
     next_global_id::Base.RefValue{Int}
     live_memories::IdDict{GenericMemory,Tuple{GenericMemory,UnitRange{Int}}}
     whole_memories::Base.IdSet{GenericMemory}
@@ -2299,12 +2299,12 @@ are declared after this file: the struct names them by parameters, as a forward 
     bigint_limbs::IdDict{BigInt,Memory{Base.GMP.Limb}}
     cfunction_table::Base.RefValue{Union{Nothing,T}}
     cfunction_slots::Dict{Tuple{Core.MethodInstance,Type,Core.SimpleVector},Int}
-    cyclic_checked::Set{NirConst}
-    cyclic_scc_definers::Dict{NirConst,Function}
-    CompileStatics{F,T}() where {F,T} = new{F,T}(Ref(0), IdDict{GenericMemory,Tuple{GenericMemory,UnitRange{Int}}}(), Base.IdSet{GenericMemory}(),
+    cyclic_checked::Set{K}
+    cyclic_scc_definers::Dict{K,Function}
+    CompileStatics{F,T,K}() where {F,T,K} = new{F,T,K}(Ref(0), IdDict{GenericMemory,Tuple{GenericMemory,UnitRange{Int}}}(), Base.IdSet{GenericMemory}(),
                            Ref{Union{Nothing,Bool}}(nothing), Int64[], Ref(false), Ref{Union{Nothing,F}}(nothing), Ref(false), Ref{Union{Nothing,F}}(nothing),
                            IdDict{BigInt,Memory{Base.GMP.Limb}}(), Ref{Union{Nothing,T}}(nothing), Dict{Tuple{Core.MethodInstance,Type,Core.SimpleVector},Int}(),
-                           Set{NirConst}(), Dict{NirConst,Function}())
+                           Set{K}(), Dict{K,Function}())
 end
 
 """

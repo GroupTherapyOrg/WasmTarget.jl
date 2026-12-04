@@ -262,7 +262,15 @@ Reshaped: `init` — a starting value is a NirConst, Julia's value of the bindin
     # dart's NullConstant is Julia's nothing, the one value of Nothing
     if init !== nothing && init.c.val !== nothing
         return TableBasedDartGlobal(table, index_for_object(table, field, module_, function (ib::WasmBuilder.InstructionsBuilder)
-            instantiate_constant(self.translator.constants[], ib, init, field_type)
+            try
+                instantiate_constant(self.translator.constants[], ib, init, field_type)
+            catch e
+                if e isa RejectionError && !occursin("global $(field)", e.at)
+                    local gprov = global_reference_provenance(self.translator.component, field)
+                    rethrow(RejectionError(e.rejection, "$(gprov) | $(e.at)"))
+                end
+                rethrow()
+            end
             WasmBuilder.var"end"(ib)
         end))
     end
@@ -279,7 +287,15 @@ Reshaped: `init` — a starting value is a NirConst, Julia's value of the bindin
     local member_name = _member_name(self, field)
     local global_ = WasmBuilder.define(module_.globals[], WasmBuilder.IR.GlobalType(field_type; mutable = mutable_), member_name)
     if init !== nothing
-        instantiate_constant(self.translator.constants[], global_.initializer, init, field_type)
+        try
+            instantiate_constant(self.translator.constants[], global_.initializer, init, field_type)
+        catch e
+            if e isa RejectionError && !occursin("global $(field)", e.at)
+                local gprov = global_reference_provenance(self.translator.component, field)
+                rethrow(RejectionError(e.rejection, "$(gprov) | $(e.at)"))
+            end
+            rethrow()
+        end
     else
         instantiate_local_dummy_value(get_dummy_values_collector_for_module(self.translator, module_), global_.initializer, field_type)
     end

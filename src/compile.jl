@@ -315,6 +315,7 @@ held by the file name dart writes it to (io_util.dart's writeJsRuntime and write
     # library compile has no file to name, so source maps wait for a caller that asks for them
     options.translator_options.generate_source_maps &&
         reject!(Unquarantined("src/compile.jl _runCodegenPhase: source maps, whose URL a library compile has no file to give"), at)
+    verify_nir_foreign_calls(tfa_success.component, options.translator_options.standalone, STANDALONE_EMBEDDER_MODULE)
     local module_output_data = build_module_output_data(tfa_success.module_strategy)
     local translator = Translator(tfa_success.component, module_output_data, options.translator_options)
     local modules = translate(translator, nothing)

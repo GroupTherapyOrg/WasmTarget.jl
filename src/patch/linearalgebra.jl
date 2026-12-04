@@ -10,6 +10,48 @@
 
 # ---- Pure-Julia BLAS kernels -------------------------------------------------------------------------
 
+@quarantine pin"julia/base/experimental.jl:421 consistent_overlay" "case-insensitive BLAS/LAPACK transpose flag normalizer rejecting invalid chars" Base.uppercase function _la_check_trans(c::AbstractChar)::Char
+    local u = uppercase(Char(c))
+    (u == 'N' || u == 'T' || u == 'C') || throw(ArgumentError("invalid BLAS/LAPACK trans flag '\$c'; expected 'N', 'T', or 'C'"))
+    return u
+end
+
+@quarantine pin"julia/base/experimental.jl:421 consistent_overlay" "case-insensitive BLAS/LAPACK uplo flag normalizer rejecting invalid chars" Base.uppercase function _la_check_uplo(c::AbstractChar)::Char
+    local u = uppercase(Char(c))
+    (u == 'U' || u == 'L') || throw(ArgumentError("invalid BLAS/LAPACK uplo flag '\$c'; expected 'U' or 'L'"))
+    return u
+end
+
+@quarantine pin"julia/base/experimental.jl:421 consistent_overlay" "case-insensitive BLAS/LAPACK diag flag normalizer rejecting invalid chars" Base.uppercase function _la_check_diag(c::AbstractChar)::Char
+    local u = uppercase(Char(c))
+    (u == 'U' || u == 'N') || throw(ArgumentError("invalid BLAS/LAPACK diag flag '\$c'; expected 'U' or 'N'"))
+    return u
+end
+
+@quarantine pin"julia/base/experimental.jl:421 consistent_overlay" "case-insensitive BLAS/LAPACK side flag normalizer rejecting invalid chars" Base.uppercase function _la_check_side(c::AbstractChar)::Char
+    local u = uppercase(Char(c))
+    (u == 'L' || u == 'R') || throw(ArgumentError("invalid BLAS/LAPACK side flag '\$c'; expected 'L' or 'R'"))
+    return u
+end
+
+@quarantine pin"julia/base/experimental.jl:421 consistent_overlay" "case-insensitive LAPACK jobz flag normalizer rejecting invalid chars" Base.uppercase function _la_check_jobz(c::AbstractChar)::Char
+    local u = uppercase(Char(c))
+    (u == 'N' || u == 'V') || throw(ArgumentError("invalid LAPACK jobz flag '\$c'; expected 'N' or 'V'"))
+    return u
+end
+
+@quarantine pin"julia/base/experimental.jl:421 consistent_overlay" "case-insensitive LAPACK range flag normalizer rejecting invalid chars" Base.uppercase function _la_check_range(c::AbstractChar)::Char
+    local u = uppercase(Char(c))
+    (u == 'A' || u == 'V' || u == 'I') || throw(ArgumentError("invalid LAPACK range flag '\$c'; expected 'A', 'V', or 'I'"))
+    return u
+end
+
+@quarantine pin"julia/base/experimental.jl:421 consistent_overlay" "case-insensitive LAPACK SVD job flag normalizer rejecting invalid chars" Base.uppercase function _la_check_svdjob(c::AbstractChar)::Char
+    local u = uppercase(Char(c))
+    (u == 'A' || u == 'S' || u == 'O' || u == 'N') || throw(ArgumentError("invalid LAPACK SVD job flag '\$c'; expected 'A', 'S', 'O', or 'N'"))
+    return u
+end
+
 @quarantine pin"julia/base/experimental.jl:421 consistent_overlay" "pure-Julia BLAS dot/dotu/dotc kernel replacing libblastrampoline cblas_ddot/sdot/zdotu/zdotc foreign calls" Base.zero function _la_dot(n::Integer, DX::Union{Ptr{T}, AbstractArray{T}}, incx::Integer, DY::Union{Ptr{T}, AbstractArray{T}}, incy::Integer, conj_x::Bool)::T where {T<:Union{Float32, Float64, ComplexF32, ComplexF64}}
     local nn = Int(n)
     local s = zero(T)
@@ -61,11 +103,16 @@ end
     (nn <= 0 || step <= 0) && return zero(R)
     local scale = zero(R)
     local ssq = one(R)
+    local has_inf = false
     local ix = 1
     for _ in 1:nn
         local xv = X isa Ptr ? unsafe_load(X, ix) : (@inbounds X[ix])
         local ax = abs(xv)
-        if ax != zero(R)
+        if isnan(ax)
+            return R(NaN)
+        elseif isinf(ax)
+            has_inf = true
+        elseif ax != zero(R)
             if scale < ax
                 local r = scale / ax
                 ssq = one(R) + ssq * (r * r)
@@ -77,10 +124,13 @@ end
         end
         ix += step
     end
+    has_inf && return R(Inf)
     return scale * sqrt(ssq)
 end
 
 @quarantine pin"julia/base/experimental.jl:421 consistent_overlay" "pure-Julia BLAS gemm! kernel replacing libblastrampoline dgemm/sgemm/zgemm/cgemm foreign calls" Base.size function _la_gemm!(transA::AbstractChar, transB::AbstractChar, alpha::Union{Bool, T}, A::AbstractVecOrMat{T}, B::AbstractVecOrMat{T}, beta::Union{Bool, T}, C::AbstractVecOrMat{T})::AbstractVecOrMat{T} where {T<:Union{Float32, Float64, ComplexF32, ComplexF64}}
+    transA = _la_check_trans(transA)
+    transB = _la_check_trans(transB)
     local m = size(C, 1)
     local n = size(C, 2)
     local k = transA == 'N' ? size(A, 2) : size(A, 1)
@@ -132,6 +182,7 @@ end
 
 @quarantine pin"julia/base/experimental.jl:421 consistent_overlay" "pure-Julia BLAS gemv! kernel replacing libblastrampoline dgemv/sgemv/zgemv/cgemv foreign calls" Base.size function _la_gemv!(trans::AbstractChar, alpha::Union{Bool, T}, A::AbstractVecOrMat{T}, X::AbstractVector{T}, beta::Union{Bool, T}, Y::AbstractVector{T})::AbstractVector{T} where {T<:Union{Float32, Float64, ComplexF32, ComplexF64}}
     local m = size(A, 1)
+    trans = _la_check_trans(trans)
     local n = size(A, 2)
     local a_val = T(alpha)
     local b_val = T(beta)
@@ -176,6 +227,9 @@ end
 end
 
 @quarantine pin"julia/base/experimental.jl:421 consistent_overlay" "pure-Julia triangular solve helper for BLAS trsv!/trsm! and LAPACK trtrs!" Base.size function _la_trsolve_vec!(uplo::AbstractChar, trans::AbstractChar, diag::AbstractChar, A::AbstractMatrix{T}, B::AbstractVecOrMat{T}, col::Int, check_singular::Bool)::Nothing where {T<:Union{Float32, Float64, ComplexF32, ComplexF64}}
+    uplo = _la_check_uplo(uplo)
+    trans = _la_check_trans(trans)
+    diag = _la_check_diag(diag)
     local n = size(A, 1)
     local unit = diag == 'U'
     local is_upper = uplo == 'U'
@@ -246,6 +300,10 @@ end
 end
 
 @quarantine pin"julia/base/experimental.jl:421 consistent_overlay" "pure-Julia BLAS trsm! kernel replacing libblastrampoline dtrsm/strsm/ztrsm/ctrsm foreign calls" Base.size function _la_trsm!(side::AbstractChar, uplo::AbstractChar, transa::AbstractChar, diag::AbstractChar, alpha::T, A::AbstractMatrix{T}, B::AbstractMatrix{T})::AbstractMatrix{T} where {T<:Union{Float32, Float64, ComplexF32, ComplexF64}}
+    side = _la_check_side(side)
+    uplo = _la_check_uplo(uplo)
+    transa = _la_check_trans(transa)
+    diag = _la_check_diag(diag)
     local m, n = size(B)
     if alpha == zero(T)
         for j in 1:n, i in 1:m
@@ -389,6 +447,7 @@ end
 end
 
 @quarantine pin"julia/base/experimental.jl:421 consistent_overlay" "pure-Julia LAPACK getrs! kernel replacing libblastrampoline dgetrs/sgetrs/zgetrs/cgetrs foreign calls" Base.size function _la_getrs!(trans::AbstractChar, A::AbstractMatrix{T}, ipiv::AbstractVector{Int64}, B::AbstractVecOrMat{T})::AbstractVecOrMat{T} where {T<:Union{Float32, Float64, ComplexF32, ComplexF64}}
+    trans = _la_check_trans(trans)
     local n = size(A, 1)
     local nrhs = ndims(B) == 2 ? size(B, 2) : 1
     if trans == 'N'
@@ -426,6 +485,7 @@ end
 end
 
 @quarantine pin"julia/base/experimental.jl:421 consistent_overlay" "pure-Julia LAPACK potrf! kernel replacing libblastrampoline dpotrf/spotrf/zpotrf/cpotrf foreign calls" Base.size function _la_potrf!(uplo::AbstractChar, A::AbstractMatrix{T})::Tuple{AbstractMatrix{T}, Int64} where {T<:Union{Float32, Float64, ComplexF32, ComplexF64}}
+    uplo = _la_check_uplo(uplo)
     local n = size(A, 1)
     local R = real(T)
     if uplo == 'U'
@@ -475,6 +535,7 @@ end
 end
 
 @quarantine pin"julia/base/experimental.jl:421 consistent_overlay" "pure-Julia LAPACK potrs! kernel replacing libblastrampoline dpotrs/spotrs/zpotrs/cpotrs foreign calls" Base.size function _la_potrs!(uplo::AbstractChar, A::AbstractMatrix{T}, B::AbstractVecOrMat{T})::AbstractVecOrMat{T} where {T<:Union{Float32, Float64, ComplexF32, ComplexF64}}
+    uplo = _la_check_uplo(uplo)
     local nrhs = ndims(B) == 2 ? size(B, 2) : 1
     if uplo == 'U'
         for j in 1:nrhs
@@ -500,15 +561,26 @@ end
 
 @quarantine pin"julia/base/experimental.jl:421 consistent_overlay" "pure-Julia Householder reflector helper for LAPACK geqrf!/geqrt!" Base.zero function _la_householder!(A::AbstractMatrix{T}, j::Int, m::Int, n::Int)::T where {T<:Union{Float32, Float64, ComplexF32, ComplexF64}}
     local R = real(T)
-    local xnorm_sq = zero(R)
+    local xscale = zero(R)
+    local xssq = one(R)
     for i in (j + 1):m
-        xnorm_sq += abs2(@inbounds A[i, j])
+        local ax = abs(@inbounds A[i, j])
+        if ax != zero(R)
+            if xscale < ax
+                local ratio = xscale / ax
+                xssq = one(R) + xssq * (ratio * ratio)
+                xscale = ax
+            else
+                local ratio = ax / xscale
+                xssq += ratio * ratio
+            end
+        end
     end
+    local xnorm = xscale * sqrt(xssq)
     local alpha = @inbounds A[j, j]
-    if xnorm_sq == zero(R) && imag(alpha) == zero(R)
+    if xnorm == zero(R) && imag(alpha) == zero(R)
         return zero(T)
     end
-    local xnorm = sqrt(xnorm_sq)
     local r = hypot(abs(alpha), xnorm)
     local beta = real(alpha) >= zero(R) ? -r : r
     local tau = (T(beta) - alpha) / T(beta)
@@ -542,6 +614,8 @@ end
 end
 
 @quarantine pin"julia/base/experimental.jl:421 consistent_overlay" "pure-Julia LAPACK ormqr! kernel replacing libblastrampoline dormqr/sormqr/zunmqr/cunmqr foreign calls" Base.size function _la_ormqr!(side::AbstractChar, trans::AbstractChar, A::AbstractMatrix{T}, tau::AbstractVector{T}, C::AbstractVecOrMat{T})::AbstractVecOrMat{T} where {T<:Union{Float32, Float64, ComplexF32, ComplexF64}}
+    side = _la_check_side(side)
+    trans = _la_check_trans(trans)
     local m = size(C, 1)
     local n = ndims(C) == 2 ? size(C, 2) : 1
     local k = length(tau)
@@ -620,6 +694,8 @@ end
 end
 
 @quarantine pin"julia/base/experimental.jl:421 consistent_overlay" "pure-Julia LAPACK gemqrt! kernel replacing libblastrampoline dgemqrt/sgemqrt/zgemqrt/cgemqrt foreign calls" Base.size function _la_gemqrt!(side::AbstractChar, trans::AbstractChar, V::AbstractMatrix{T}, Tm::AbstractMatrix{T}, C::AbstractVecOrMat{T})::AbstractVecOrMat{T} where {T<:Union{Float32, Float64, ComplexF32, ComplexF64}}
+    side = _la_check_side(side)
+    trans = _la_check_trans(trans)
     local m = size(C, 1)
     local n = ndims(C) == 2 ? size(C, 2) : 1
     local nb, k = size(Tm)
@@ -714,6 +790,9 @@ end
 end
 
 @quarantine pin"julia/base/experimental.jl:421 consistent_overlay" "pure-Julia cyclic Jacobi symmetric eigensolver replacing libblastrampoline dsyevr/ssyevr/dsyev/ssyev foreign calls" Base.size function _la_syevr!(jobz::AbstractChar, range::AbstractChar, uplo::AbstractChar, A::Matrix{T}, vl::AbstractFloat, vu::AbstractFloat, il::Integer, iu::Integer)::Tuple{Vector{T}, Matrix{T}} where {T<:Union{Float32, Float64}}
+    jobz = _la_check_jobz(jobz)
+    range = _la_check_range(range)
+    uplo = _la_check_uplo(uplo)
     local n = size(A, 1)
     local S = Matrix{T}(undef, n, n)
     if uplo == 'U'
@@ -743,6 +822,11 @@ end
         end
     end
     local tol = eps(T)
+    local mat_norm = zero(T)
+    for j in 1:n, i in 1:n
+        local aij = abs(@inbounds S[i, j])
+        aij > mat_norm && (mat_norm = aij)
+    end
     for _ in 1:100
         local max_off = zero(T)
         local diag_norm = zero(T)
@@ -754,10 +838,11 @@ end
             local apq = abs(@inbounds S[p, q])
             apq > max_off && (max_off = apq)
         end
-        max_off <= tol * max(one(T), diag_norm) && break
+        local scale_norm = max(mat_norm, diag_norm)
+        max_off <= tol * scale_norm && break
         for p in 1:(n - 1), q in (p + 1):n
             local spq = @inbounds S[p, q]
-            abs(spq) <= tol * max(one(T), diag_norm) && continue
+            abs(spq) <= tol * scale_norm && continue
             local spp = @inbounds S[p, p]
             local sqq = @inbounds S[q, q]
             local tau = (sqq - spp) / (T(2) * spq)
@@ -880,7 +965,7 @@ end
             nrm_sq += abs2(@inbounds U[i, next_col])
         end
         local nrm = sqrt(nrm_sq)
-        if nrm > T(0.1)
+        if nrm > sqrt(eps(T))
             local inv_n = inv(nrm)
             for i in 1:m
                 @inbounds U[i, next_col] *= inv_n
@@ -894,6 +979,18 @@ end
 @quarantine pin"julia/base/experimental.jl:421 consistent_overlay" "pure-Julia one-sided Jacobi SVD kernel (m >= n) supporting LAPACK gesdd!/gesvd!" Base.size function _la_svd_tall(W_in::Matrix{T})::Tuple{Matrix{T}, Vector{T}, Matrix{T}} where {T<:Union{Float32, Float64}}
     local m, n = size(W_in)
     local W = copy(W_in)
+    local wscale = zero(T)
+    for j in 1:n, i in 1:m
+        local aw = abs(@inbounds W[i, j])
+        aw > wscale && (wscale = aw)
+    end
+    local did_scale = wscale > zero(T) && isfinite(wscale)
+    if did_scale
+        local inv_wscale = inv(wscale)
+        for j in 1:n, i in 1:m
+            @inbounds W[i, j] *= inv_wscale
+        end
+    end
     local V = Matrix{T}(undef, n, n)
     for j in 1:n, i in 1:n
         @inbounds V[i, j] = i == j ? one(T) : zero(T)
@@ -912,7 +1009,7 @@ end
                 b += wq * wq
                 cpq += wp * wq
             end
-            local ab = sqrt(a * b)
+            local ab = sqrt(a) * sqrt(b)
             if abs(cpq) <= tol * ab
                 continue
             end
@@ -945,7 +1042,7 @@ end
             nrm_sq += abs2(@inbounds W[i, j])
         end
         local sj = sqrt(nrm_sq)
-        @inbounds S[j] = sj
+        @inbounds S[j] = did_scale ? sj * wscale : sj
         if sj > zero(T)
             local inv_s = inv(sj)
             for i in 1:m
@@ -989,6 +1086,8 @@ end
 end
 
 @quarantine pin"julia/base/experimental.jl:421 consistent_overlay" "pure-Julia LAPACK gesdd!/gesvd! dispatcher replacing libblastrampoline dgesdd/sgesdd/dgesvd/sgesvd foreign calls" Base.size function _la_gesvd!(jobu::AbstractChar, jobvt::AbstractChar, A::Matrix{T})::Tuple{Matrix{T}, Vector{T}, Matrix{T}} where {T<:Union{Float32, Float64}}
+    jobu = _la_check_svdjob(jobu)
+    jobvt = _la_check_svdjob(jobvt)
     local m, n = size(A)
     local minmn = min(m, n)
     if m >= n
@@ -1006,7 +1105,7 @@ end
             for j in 1:n, i in 1:m
                 @inbounds A[i, j] = U_thin[i, j]
             end
-            Matrix{T}(undef, m, 0)
+            A
         else
             Matrix{T}(undef, m, 0)
         end
@@ -1052,7 +1151,7 @@ end
             for j in 1:n, i in 1:m
                 @inbounds A[i, j] = V_thin[j, i]
             end
-            Matrix{T}(undef, n, 0)
+            A
         else
             Matrix{T}(undef, n, 0)
         end
@@ -1285,8 +1384,9 @@ end
     _la_syevr!(jobz, range, uplo, A, vl, vu, il, iu)
 
 @quarantine pin"julia/base/experimental.jl:421 consistent_overlay" "LAPACK.syev!(Float64) overlay routing libblastrampoline dsyev to pure-Julia cyclic Jacobi" LinearAlgebra.LAPACK.syev! @consistent_overlay METHOD_TABLE function LinearAlgebra.LAPACK.syev!(jobz::AbstractChar, uplo::AbstractChar, A::Matrix{Float64})::Union{Vector{Float64}, Tuple{Vector{Float64}, Matrix{Float64}}}
-    local w, Z = _la_syevr!(jobz, 'A', uplo, A, 0.0, 0.0, 0, 0)
-    if jobz == 'V'
+    local jz = _la_check_jobz(jobz)
+    local w, Z = _la_syevr!(jz, 'A', uplo, A, 0.0, 0.0, 0, 0)
+    if jz == 'V'
         copyto!(A, Z)
         return (w, A)
     end
@@ -1294,8 +1394,9 @@ end
 end
 
 @quarantine pin"julia/base/experimental.jl:421 consistent_overlay" "LAPACK.syev!(Float32) overlay routing libblastrampoline ssyev to pure-Julia cyclic Jacobi" LinearAlgebra.LAPACK.syev! @consistent_overlay METHOD_TABLE function LinearAlgebra.LAPACK.syev!(jobz::AbstractChar, uplo::AbstractChar, A::Matrix{Float32})::Union{Vector{Float32}, Tuple{Vector{Float32}, Matrix{Float32}}}
-    local w, Z = _la_syevr!(jobz, 'A', uplo, A, 0.0f0, 0.0f0, 0, 0)
-    if jobz == 'V'
+    local jz = _la_check_jobz(jobz)
+    local w, Z = _la_syevr!(jz, 'A', uplo, A, 0.0f0, 0.0f0, 0, 0)
+    if jz == 'V'
         copyto!(A, Z)
         return (w, A)
     end
@@ -1317,6 +1418,7 @@ end
 @quarantine pin"julia/base/experimental.jl:421 consistent_overlay" "pure-Julia LAPACK lacpy! kernel replacing libblastrampoline dlacpy/slacpy/zlacpy/clacpy foreign calls" Base.size function _la_lacpy!(B::AbstractMatrix{T}, A::AbstractMatrix{T}, uplo::AbstractChar)::AbstractMatrix{T} where {T<:Union{Float32, Float64, ComplexF32, ComplexF64}}
     LinearAlgebra.require_one_based_indexing(A, B)
     LinearAlgebra.chkstride1(A, B)
+    uplo = uppercase(Char(uplo))
     local m, n = size(A)
     local m1, n1 = size(B)
     if uplo == 'U'
@@ -1359,8 +1461,10 @@ end
 
 @quarantine pin"julia/base/experimental.jl:421 consistent_overlay" "pure-Julia LAPACK trtri! kernel replacing libblastrampoline dtrtri/strtri/ztrtri/ctrtri foreign calls" LinearAlgebra.checksquare function _la_trtri!(uplo::AbstractChar, diag::AbstractChar, A::AbstractMatrix{T})::AbstractMatrix{T} where {T<:Union{Float32, Float64, ComplexF32, ComplexF64}}
     local n = LinearAlgebra.checksquare(A)
-    local unit = diag == 'U' || diag == 'u'
-    if uplo == 'U' || uplo == 'u'
+    uplo = _la_check_uplo(uplo)
+    diag = _la_check_diag(diag)
+    local unit = diag == 'U'
+    if uplo == 'U'
         @inbounds for j in 1:n
             local ajj::T
             if !unit
@@ -1506,17 +1610,28 @@ end
     local l = n - m
     @inbounds for i in m:-1:1
         local alpha = A[i, i]
-        local xnorm2 = zero(R)
+        local xscale = zero(R)
+        local xssq = one(R)
         for c in 1:l
-            xnorm2 += abs2(A[i, m + c])
+            local ax = abs(A[i, m + c])
+            if ax != zero(R)
+                if xscale < ax
+                    local ratio = xscale / ax
+                    xssq = one(R) + xssq * (ratio * ratio)
+                    xscale = ax
+                else
+                    local ratio = ax / xscale
+                    xssq += ratio * ratio
+                end
+            end
         end
-        local xnorm = sqrt(xnorm2)
+        local xnorm = xscale * sqrt(xssq)
         if iszero(xnorm) && iszero(imag(alpha))
             tau[i] = zero(T)
         else
             local ra = real(alpha)
             local ia = imag(alpha)
-            local norm_all = sqrt(ra * ra + ia * ia + xnorm2)
+            local norm_all = hypot(abs(alpha), xnorm)
             local beta = ra >= zero(R) ? -norm_all : norm_all
             # Netlib zlatrz: Z = H(1)...H(m) with H(i) = I - tau[i] * u_i * u_i^H,
             # u_i = [1; z] where z = conj(x / (alpha - beta)) is stored in A[i, m+1:n]
@@ -1553,8 +1668,10 @@ end
     local ma, na = size(A)
     local l = na - ma
     (m == 0 || n == 0 || k == 0 || l == 0) && return C
-    local left = side == 'L' || side == 'l'
-    local notran = trans == 'N' || trans == 'n'
+    side = _la_check_side(side)
+    trans = _la_check_trans(trans)
+    local left = side == 'L'
+    local notran = trans == 'N'
     local conj_tau = !notran
     # Z = H(1) * H(2) * ... * H(k), where H(i) = I - tau[i] * u_i * u_i', u_i has 1 at pos i and A[i, ma+1:na] at tail
     local istart = (left && !notran) || (!left && notran) ? 1 : k
@@ -1725,7 +1842,8 @@ end
     local alpha = R((1.0 + sqrt(17.0)) / 8.0)
     local cabs1(z) = abs(real(z)) + abs(imag(z))
     local _tval(z) = herm ? conj(z) : z
-    if uplo == 'U' || uplo == 'u'
+    uplo = _la_check_uplo(uplo)
+    if uplo == 'U'
         local k = n
         @inbounds while k >= 1
             local kstep = 1
@@ -1986,7 +2104,8 @@ end
     local _getB(i::Int, j::Int) = B isa AbstractVector ? @inbounds(B[i]) : @inbounds(B[i, j])
     local _setB!(i::Int, j::Int, v::T) = B isa AbstractVector ? (@inbounds B[i] = v) : (@inbounds B[i, j] = v)
     local _tval(z) = herm ? conj(z) : z
-    if uplo == 'U' || uplo == 'u'
+    uplo = _la_check_uplo(uplo)
+    if uplo == 'U'
         # Solve U * D * X = B
         local k = n
         @inbounds while k >= 1
@@ -2278,6 +2397,9 @@ end
             ipiv[i] = Int64(i + 1)
         end
     end
+    @inbounds for i in 1:n
+        iszero(d[i]) && throw(LinearAlgebra.LAPACKException(i))
+    end
     return dl, d, du, du2, ipiv
 end
 
@@ -2287,7 +2409,8 @@ end
     (n == 0 || nrhs == 0) && return B
     local _getB(i::Int, j::Int) = B isa AbstractVector ? @inbounds(B[i]) : @inbounds(B[i, j])
     local _setB!(i::Int, j::Int, v::T) = B isa AbstractVector ? (@inbounds B[i] = v) : (@inbounds B[i, j] = v)
-    if trans == 'N' || trans == 'n'
+    trans = _la_check_trans(trans)
+    if trans == 'N'
         @inbounds for j in 1:nrhs
             for i in 1:(n - 1)
                 if ipiv[i] == i

@@ -8,31 +8,63 @@ using WasmTarget
 
 # Type-stable directional wrapper over FFTL's pure-Julia generic.jl real FFT engine
 # (FFTL.GLine + FFTL.GPlan) while FFTL.GRPlan stores `σ` as a runtime field.
-struct WasmFFTLRealPlan{T<:AbstractFloat, N, S} <: AbstractFFTs.Plan{T}
+# `E` is `T` for forward rfft (`S == -1`) and `Complex{T}` for backward brfft (`S == 1`).
+struct WasmFFTLRealPlan{E, T<:AbstractFloat, N, S, R} <: AbstractFFTs.Plan{E}
     sz::NTuple{N, Int}
     d::Int
-    region::Vector{Int}
+    region::R
     line::FFTL.GLine{T}
     rest::Union{Nothing, FFTL.GPlan{T, N}}
 end
 
-function _make_real_plan(::Type{T}, sz::NTuple{N,Int}, d::Int, region, ::Val{S}) where {T<:AbstractFloat, N, S}
+function _canon_real_region(region::Integer, N::Int)::NTuple{1, Int}
+    local r = Int(region)
+    (1 <= r <= N) || throw(ArgumentError("dimension $r out of range 1:$N"))
+    return (r,)
+end
+
+function _canon_real_region(region::NTuple{K, Integer}, N::Int)::NTuple{K, Int} where {K}
+    K == 0 && throw(ArgumentError("a real transform needs at least one dimension"))
+    local reg = map(Int, region)
+    for i in 1:K
+        local ri = reg[i]
+        (1 <= ri <= N) || throw(ArgumentError("dimension $ri out of range 1:$N"))
+        for j in 1:(i - 1)
+            reg[j] == ri && throw(ArgumentError("duplicate dimension $ri in transform region"))
+        end
+    end
+    return reg
+end
+
+function _canon_real_region(region, N::Int)::Vector{Int}
     local reg = FFTL.realregion(region, N)
     isempty(reg) && throw(ArgumentError("a real transform needs at least one dimension"))
+    return reg
+end
+
+function _make_real_plan(::Type{T}, sz::NTuple{N,Int}, d::Union{Nothing, Int}, region, ::Val{S}) where {T<:AbstractFloat, N, S}
+    local reg = _canon_real_region(region, N)
+    local d_val::Int = d === nothing ? sz[reg[1]] : d
+    d_val < 0 && throw(ArgumentError("real transform length must be non-negative, got $d_val"))
     local hsz = S < 0 ? Base.setindex(sz, FFTL.nhalf(sz[reg[1]]), reg[1]) : sz
-    S > 0 && FFTL.nhalf(d) != sz[reg[1]] &&
-        throw(DimensionMismatch("half spectrum of length $(sz[reg[1]]) does not fit length $d"))
-    local rest = length(reg) > 1 ? FFTL.GPlan{T}(hsz, reg[2:end], S) : nothing
-    return WasmFFTLRealPlan{T, N, S}(sz, d, reg, FFTL.GLine{T}(d, S), rest)
+    S > 0 && FFTL.nhalf(d_val) != sz[reg[1]] &&
+        throw(DimensionMismatch("half spectrum of length $(sz[reg[1]]) does not fit length $d_val"))
+    local rest = if reg isa Tuple
+        length(reg) > 1 ? FFTL.GPlan{T}(hsz, Base.tail(reg), S) : nothing
+    else
+        length(reg) > 1 ? FFTL.GPlan{T}(hsz, reg[2:end], S) : nothing
+    end
+    local E = S < 0 ? T : Complex{T}
+    return WasmFFTLRealPlan{E, T, N, S, typeof(reg)}(sz, d_val, reg, FFTL.GLine{T}(d_val, S), rest)
 end
 
 Base.size(p::WasmFFTLRealPlan) = p.sz
-Base.ndims(::WasmFFTLRealPlan{T, N}) where {T, N} = N
-AbstractFFTs.fftdims(p::WasmFFTLRealPlan) = Tuple(p.region)
-AbstractFFTs.output_size(p::WasmFFTLRealPlan{T, N, S}) where {T, N, S} =
+Base.ndims(::WasmFFTLRealPlan{E, T, N}) where {E, T, N} = N
+AbstractFFTs.fftdims(p::WasmFFTLRealPlan) = p.region
+AbstractFFTs.output_size(p::WasmFFTLRealPlan{E, T, N, S}) where {E, T, N, S} =
     Base.setindex(p.sz, S < 0 ? FFTL.nhalf(p.sz[p.region[1]]) : p.d, p.region[1])
 
-function Base.:*(p::WasmFFTLRealPlan{T, N, -1}, x::AbstractArray{<:Real, N})::Array{Complex{T}, N} where {T, N}
+function Base.:*(p::WasmFFTLRealPlan{T, T, N, -1}, x::AbstractArray{<:Real, N})::Array{Complex{T}, N} where {T, N}
     size(x) == p.sz || throw(DimensionMismatch("plan for size $(p.sz)"))
     local d1 = p.region[1]
     local n = p.d
@@ -40,19 +72,23 @@ function Base.:*(p::WasmFFTLRealPlan{T, N, -1}, x::AbstractArray{<:Real, N})::Ar
     local L = p.line
     local out = Vector{Complex{T}}(undef, n)
     local A = Array{Complex{T}, N}(x)
-    FFTL.each_generic_line!(A, d1) do line
-        FFTL.dft!(out, line, L)
-        copyto!(line, out)
+    if n > 0
+        FFTL.each_generic_line!(A, d1) do line
+            FFTL.dft!(out, line, L)
+            copyto!(line, out)
+        end
     end
     local Y = A[ntuple(i -> i == d1 ? (1:h) : (:), N)...]
     local r = p.rest
     return r === nothing ? Y : FFTL.apply_generic!(Y, r)
 end
 
-function Base.:*(p::WasmFFTLRealPlan{T, N, 1}, x::AbstractArray{<:Complex, N})::Array{T, N} where {T, N}
+function Base.:*(p::WasmFFTLRealPlan{Complex{T}, T, N, 1}, x::AbstractArray{<:Complex, N})::Array{T, N} where {T, N}
     size(x) == p.sz || throw(DimensionMismatch("plan for size $(p.sz)"))
     local d1 = p.region[1]
     local n = p.d
+    local osz = AbstractFFTs.output_size(p)
+    n == 0 && return Array{T, N}(undef, osz)
     local h = FFTL.nhalf(n)
     local L = p.line
     local out = Vector{Complex{T}}(undef, n)
@@ -60,7 +96,7 @@ function Base.:*(p::WasmFFTLRealPlan{T, N, 1}, x::AbstractArray{<:Complex, N})::
     local Y = Array{Complex{T}, N}(x)
     local r = p.rest
     r === nothing || FFTL.apply_generic!(Y, r)
-    local Rc = zeros(Complex{T}, AbstractFFTs.output_size(p))
+    local Rc = zeros(Complex{T}, osz)
     Rc[ntuple(i -> i == d1 ? (1:h) : (:), N)...] = Y
     FFTL.each_generic_line!(Rc, d1) do line
         full[1] = Complex{T}(real(line[1]))
@@ -74,14 +110,18 @@ function Base.:*(p::WasmFFTLRealPlan{T, N, 1}, x::AbstractArray{<:Complex, N})::
     return real.(Rc)
 end
 
-LinearAlgebra.mul!(y::AbstractArray, p::WasmFFTLRealPlan, x::AbstractArray) = copyto!(y, p * x)
+function LinearAlgebra.mul!(y::AbstractArray, p::WasmFFTLRealPlan, x::AbstractArray)
+    local osz = AbstractFFTs.output_size(p)
+    size(y) == osz || throw(DimensionMismatch("output array has size $(size(y)), expected $osz"))
+    return copyto!(y, p * x)
+end
 
-function AbstractFFTs.plan_inv(p::WasmFFTLRealPlan{T, N, -1}) where {T, N}
+function AbstractFFTs.plan_inv(p::WasmFFTLRealPlan{T, T, N, -1}) where {T, N}
     local back = _make_real_plan(T, AbstractFFTs.output_size(p), p.d, p.region, Val(1))
     return AbstractFFTs.ScaledPlan(back, AbstractFFTs.normalization(T, p.sz, p.region))
 end
 
-function AbstractFFTs.plan_inv(p::WasmFFTLRealPlan{T, N, 1}) where {T, N}
+function AbstractFFTs.plan_inv(p::WasmFFTLRealPlan{Complex{T}, T, N, 1}) where {T, N}
     local osz = AbstractFFTs.output_size(p)
     local fwd = _make_real_plan(T, osz, p.d, p.region, Val(-1))
     return AbstractFFTs.ScaledPlan(fwd, AbstractFFTs.normalization(T, osz, p.region))
@@ -145,14 +185,14 @@ end
 end
 
 @overlay WasmTarget.EXT_METHOD_TABLE function FFTL.plan_rfft(
-        x::AbstractArray, region = 1:ndims(x);
+        x::AbstractArray, region = ntuple(identity, Val(ndims(x)));
         threads = nothing, num_threads = nothing, flags = nothing, timelimit = nothing, kw...)
     local T = FFTL.generic_float(FFTL.elreal(x)) ? FFTL.elreal(x) : FFTL.realtype(x)
-    return _make_real_plan(T, size(x), size(x, first(region)), region, Val(-1))
+    return _make_real_plan(T, size(x), nothing, region, Val(-1))
 end
 
 @overlay WasmTarget.EXT_METHOD_TABLE function FFTL.plan_brfft(
-        X::AbstractArray, d::Integer, region = 1:ndims(X);
+        X::AbstractArray, d::Integer, region = ntuple(identity, Val(ndims(X)));
         threads = nothing, num_threads = nothing, flags = nothing, timelimit = nothing, kw...)
     local T = FFTL.generic_float(FFTL.elreal(X)) ? FFTL.elreal(X) : FFTL.realtype(X)
     return _make_real_plan(T, size(X), Int(d), region, Val(1))
