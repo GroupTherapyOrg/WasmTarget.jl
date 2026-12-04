@@ -104,7 +104,7 @@ end
     return (nothing, Core.Compiler.WorldRange(min_w, max_w))
 end
 
-@quarantine pin"julia/Compiler/src/inferencestate.jl:432 isoverlayed" "a method table view answers whether Julia may fold its calls natively; PR #125 keeps isoverlayed false so non-overlayed Base calls concrete-eval, while concrete_eval_eligible below guards non-consistent overlays" Core.Compiler.isoverlayed Core.Compiler.isoverlayed(::WasmMethodTable)::Bool = false
+@quarantine pin"julia/Compiler/src/inferencestate.jl:432 isoverlayed" "a method table view answers whether Julia may fold its calls natively; true keeps non-overlayed Base and @consistent_overlay folding while preventing native concrete evaluation of non-consistent overlays along both abstractinterpretation and irinterp paths" Core.Compiler.isoverlayed Core.Compiler.isoverlayed(::WasmMethodTable)::Bool = true
 
 """
     WasmInterpreter(world; inf_params, leaves, trim_patches = true)
@@ -198,32 +198,6 @@ end
     return @invoke Core.Compiler.maybe_get_const_prop_profitable(interp::Core.Compiler.AbstractInterpreter, result::Core.Compiler.MethodCallResult, f::Any,
                                                                  arginfo::Core.Compiler.ArgInfo, si::Core.Compiler.StmtInfo,
                                                                  match::Core.MethodMatch, sv::Core.Compiler.AbsIntState)
-end
-
-# Guard concrete evaluation against non-consistent overlays (EXT_METHOD_TABLE / TRIM_METHOD_TABLE /
-# non-consistent METHOD_TABLE): because isoverlayed(::WasmMethodTable) is false so non-overlayed Base
-# calls and recursive folds (e.g. SciMLBase.anyeltypedual) still concrete-eval, Julia's default
-# concrete_eval_eligible would otherwise execute the native Base body of a non-consistent overlay.
-# Effects still record nonoverlayed == ALWAYS_FALSE for every non-consistent overlay (and its callers),
-# so downgrade those calls to :semi_concrete_eval (evaluating the overlay's own IR) or :none.
-@quarantine pin"julia/Compiler/src/abstractinterpretation.jl:935 concrete_eval_eligible" "prevent native concrete evaluation of non-consistent overlays (EXT_METHOD_TABLE / TRIM_METHOD_TABLE) while preserving concrete evaluation of non-overlayed and @consistent_overlay calls" Core.Compiler.concrete_eval_eligible function Core.Compiler.concrete_eval_eligible(interp::WasmInterpreter,
-    @nospecialize(f), result::Core.Compiler.MethodCallResult, arginfo::Core.Compiler.ArgInfo, sv::Core.Compiler.AbsIntState)::Symbol
-    local edge = result.edge
-    local matched_m = edge isa Core.CodeInstance && edge.def isa Core.MethodInstance ? (edge.def::Core.MethodInstance).def : nothing
-    local direct_nonconsistent_overlay = matched_m isa Method && isdefined(matched_m, :external_mt) &&
-        !Core.Compiler.is_effect_overridden(matched_m, :consistent_overlay)
-    local pure_tainted_overlay = !Core.Compiler.is_nonoverlayed(result.effects) &&
-        !Core.Compiler.is_consistent_overlay(result.effects) &&
-        Core.Compiler.is_nothrow(result.effects)
-    if direct_nonconsistent_overlay || pure_tainted_overlay
-        if edge !== nothing && Core.Compiler.is_foldable(result.effects, true) &&
-           !Core.Compiler.any_conditional(arginfo) && Core.Compiler.may_optimize(interp)
-            return :semi_concrete_eval
-        end
-        return :none
-    end
-    return @invoke Core.Compiler.concrete_eval_eligible(interp::Core.Compiler.AbstractInterpreter, f::Any,
-        result::Core.Compiler.MethodCallResult, arginfo::Core.Compiler.ArgInfo, sv::Core.Compiler.AbsIntState)
 end
 
 # Julia's closed-world inference for trimming at `world`, of its queue: the entry's MethodInstance and

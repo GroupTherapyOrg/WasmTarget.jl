@@ -32,6 +32,10 @@ end
 
 # a tuple's leaves each stored at its field's offset (Julia's fieldoffset), as Base's memcpy copies the
 # tuple's bytes in its layout
+@quarantine pin"julia/base/reinterpretarray.jl:810 struct_subpadding" "Base.struct_subpadding iterates SimpleVector padding metadata inside @assume_effects :foldable; under isoverlayed=true its dynamic svec check taints nonoverlayed, so mark it @consistent_overlay to preserve compile-time constant folding of Base.struct_subpadding(Out, In)" Base.struct_subpadding @consistent_overlay METHOD_TABLE @assume_effects :foldable @noinline function Base.struct_subpadding(::Type{Out}, ::Type{In})::Bool where {Out, In}
+    return Core._call_in_world_total(Base.tls_world_age(), Base.struct_subpadding, Out, In)
+end
+
 @quarantine pin"julia/base/reinterpretarray.jl:853 _reinterpret" "Base's memcpy copies a tuple's bytes in its layout through its Ref's address; WasmGC has no address, so each leaf is stored at its field's offset, Julia's fieldoffset" Base.fieldoffset @inline function _packed_store!(m::Memory{UInt8}, o::Int, x::Tuple{Vararg{Union{Base.BitInteger, Base.IEEEFloat, Bool, Char}}})::Nothing
     ntuple(i -> _packed_store!(m, o + Int(fieldoffset(typeof(x), i)), getfield(x, i)), Val(nfields(x)))
     return nothing

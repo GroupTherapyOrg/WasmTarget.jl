@@ -1,6 +1,6 @@
 module StructReinterpretThreadsTest
 
-using Test
+using Test, LinearAlgebra
 using WasmTarget
 const W = WasmTarget
 isdefined(Main, :WTChild) || Base.include(Main, joinpath(@__DIR__, "..", "run_child.jl"))
@@ -118,6 +118,76 @@ function test_bytes_load_int8_signext()::Int64
     return Int64(b7)
 end
 
+
+struct MockGray
+    val::Float64
+end
+
+struct MockPct{T} <: Real
+    p::T
+end
+
+struct MockCB{T1,T2}
+    a::T1
+    b::T2
+end
+
+function test_reinterpret_isbits_wrapper_refvalue()::Int64
+    local g = MockGray[MockGray(1.25), MockGray(-2.5), MockGray(3.75)]
+    local rf = reinterpret(Float64, g)
+    local s1 = rf[1] + rf[2] + rf[3]
+    rf[2] = 4.5
+    local f = Float64[10.0, -0.5]
+    local rg = reinterpret(MockGray, f)
+    local s2 = rg[1].val + rg[2].val
+    local ru = reinterpret(UInt64, f)
+    local u1 = ru[1]
+    return round(Int64, (s1 + g[2].val + s2) * 100) + Int64(u1 == reinterpret(UInt64, 10.0))
+end
+
+function test_dead_typevar_and_custom_real_const()::Int64
+    local cb = MockCB((), ())
+    local hit = cb isa MockCB{<:AbstractVector, <:AbstractVector}
+    local pct = MockPct(80)
+    local t2 = Tuple(Iterators.take(Iterators.repeated(pct.p, 5), 2))
+    local ls = String(Base.LazyString("v=", t2[1] + t2[2]))
+    return Int64(hit ? 1000 : 0) + Int64(length(ls)) * 100 + Int64(t2[1] + t2[2])
+end
+
+
+struct _WrapF16
+    x::Float16
+end
+
+function test_audit_v3_soundness()::Int64
+    # C2: Float16 (:any) <-> UInt16 (:zext) via pointer_bitcast_prim must zero-extend upper 16 bits
+    local wf = _WrapF16[_WrapF16(Float16(-1.5)), _WrapF16(Float16(2.25))]
+    local ru = reinterpret(UInt16, wf)
+    local u1 = UInt32(ru[1])
+    local u2 = UInt32(ru[2])
+    local c2_ok = (u1 == UInt32(reinterpret(UInt16, Float16(-1.5)))) && (u2 == UInt32(reinterpret(UInt16, Float16(2.25))))
+    # H1: BLAS.asum on strided SubArray matches native C-pointer semantics
+    local A = Float64[1.0 2.0 3.0; 4.0 5.0 6.0; 7.0 8.0 9.0]
+    local V = view(A, 1:2, 1:2)
+    local h1_val = round(Int64, LinearAlgebra.BLAS.asum(3, V, 1))
+    # H2: _splitdir_nodrive on multi-byte UTF-8 paths
+    local d1, t1 = Base.Filesystem._splitdir_nodrive("", "café/foo.jl")
+    local d2, t2 = Base.Filesystem._splitdir_nodrive("", "foo/café")
+    local h2_ok = (d1 == "café") && (t1 == "foo.jl") && (d2 == "foo") && (t2 == "café")
+    # H3: String(::LazyString) formats Bool, Int32, Float32, Char without "<val>"
+    local ls = String(Base.LazyString("b=", true, ",i=", Int32(7), ",c=", 'Z'))
+    local h3_ok = (ls == "b=true,i=7,c=Z")
+    # H4: Core._typevar rejects invalid lb with catchable TypeError
+    local h4_ok = try
+        local bad::Any = (Int64(123) == 123) ? 123 : Int64
+        Core._typevar(:T, bad, Any)
+        false
+    catch e
+        e isa TypeError
+    end
+    return (c2_ok ? 10000 : 0) + h1_val * 100 + (h2_ok ? 10 : 0) + (h3_ok ? 2 : 0) + (h4_ok ? 1 : 0)
+end
+
 function test_unsafe_wrap_neg_dim_throws(n::Int64)::Int64
     local buf = Float64[1.0, 2.0, 3.0, 4.0]
     local w = unsafe_wrap(Array, pointer(buf), (n,))
@@ -136,6 +206,9 @@ end
         ("checked_uadd_usub_narrow", test_checked_uadd_usub_narrow, (Int64, Int64, Int64, Int64), (Int64(-5), Int64(10), Int64(-100), Int64(50))),
         ("bytes_load_int8_signext", test_bytes_load_int8_signext, (), ()),
         ("pointerset_undef_isbits_field", test_pointerset_undef_isbits_field, (), ()),
+        ("reinterpret_isbits_wrapper_refvalue", test_reinterpret_isbits_wrapper_refvalue, (), ()),
+        ("dead_typevar_and_custom_real_const", test_dead_typevar_and_custom_real_const, (), ()),
+        ("audit_v3_soundness", test_audit_v3_soundness, (), ()),
     ]
         unopt = W.compile(Entry(f, argtypes); config = Config(; optimize = false))
         opt = W.compile(Entry(f, argtypes); config = Config(; optimize = true))

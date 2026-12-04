@@ -15,7 +15,7 @@ f_sum(n::Int64) = (s = 0; for i in 1:n; s += i * i; end; s)
 @testset "interpreter.jl" begin
     @test WI.METHOD_TABLE isa Core.MethodTable
     local interp = WI.WasmInterpreter(Base.get_world_counter(); inf_params = Core.Compiler.InferenceParams(), leaves = Method[])
-    @test Core.Compiler.cache_owner(interp) === WI.WasmCacheOwner() && !Core.Compiler.isoverlayed(Core.Compiler.method_table(interp).table)
+    @test Core.Compiler.cache_owner(interp) === WI.WasmCacheOwner() && Core.Compiler.isoverlayed(Core.Compiler.method_table(interp).table)
     # every body of a closed world is WasmTarget's, inferred over the overlay table
     local world = W.check_subset(f_sum, (Int64,), "interpreter", Base.get_world_counter())
     local cis = [x for x in world.codeinfos if x isa Core.CodeInstance]
@@ -44,6 +44,50 @@ f_typeintersect_field(x::Float64) = _infer_eltype(Float64, Real) === Float64 && 
         local entry_ci = first(x for x in cw.codeinfos if x isa Core.CodeInstance && x.def.def.name === nameof(fn))
         @test entry_ci.rettype === Float64
     end
+end
+
+
+# Soundness regression (Audit v3 C1): non-consistent overlays must NEVER be bypassed by
+# native concrete evaluation along either throwing callers (Path A) or semi-concrete
+# irinterp (Path B).
+@noinline _c1_ov_target(x::Int64)::Int64 = x + 100
+Base.Experimental.@overlay WI.EXT_METHOD_TABLE @noinline _c1_ov_target(x::Int64)::Int64 = x + 200
+@noinline function _c1_wrapper_with_throw(x::Int64)::Int64
+    x < 0 && throw(ArgumentError("neg"))
+    return _c1_ov_target(x)
+end
+_c1_entry_throw()::Int64 = _c1_wrapper_with_throw(5)
+
+@noinline Base.@assume_effects :terminates_locally function _c1_ov_loop(n::Int64)::Int64
+    local s = 0
+    for _ in 1:n
+        s += 10
+    end
+    return s
+end
+Base.Experimental.@overlay WI.EXT_METHOD_TABLE @noinline Base.@assume_effects :terminates_locally function _c1_ov_loop(n::Int64)::Int64
+    local s = 0
+    for _ in 1:n
+        s += 100
+    end
+    return s
+end
+function _c1_mid_semi_div(x::Int64, y::Int64)::Int64
+    local z = div(1, y)
+    local a = _c1_ov_loop(x)
+    return ifelse(z > 0, a, a)
+end
+_c1_entry_semi(y::Int64)::Bool = _c1_mid_semi_div(5, y) == 50
+
+@testset "Audit v3 C1: non-consistent overlays are never bypassed by native concrete eval" begin
+    local world = Base.get_world_counter()
+    local interp = WI.WasmInterpreter(world; inf_params = Core.Compiler.InferenceParams(), leaves = Method[])
+    local ir_a = first(Core.Compiler.typeinf_ircode(interp, only(Base._methods_by_ftype(Tuple{typeof(_c1_entry_throw)}, -1, world)), nothing))
+    # Must NOT fold to native 105 (either returns overlay 205 or retains invoke to overlay)
+    @test !(length(ir_a.stmts.stmt) == 1 && ir_a.stmts.stmt[1] === Core.ReturnNode(105))
+    local ir_b = first(Core.Compiler.typeinf_ircode(interp, only(Base._methods_by_ftype(Tuple{typeof(_c1_entry_semi), Int64}, -1, world)), nothing))
+    # Must NOT fold _c1_ov_loop(5) == 50 to `return true` (native 50 vs overlay 500)
+    @test !any(st -> st === Core.ReturnNode(true), ir_b.stmts.stmt)
 end
 
 end

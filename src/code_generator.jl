@@ -1845,7 +1845,7 @@ end
     intrinsic_result === nothing || return intrinsic_result
     local body = self isa SynchronousProcedureCodeGenerator ? self.body : nothing
     local loc = locate_rejection(self.enclosing_member, body, self._source_map_file_offset, node, nothing; component = self.translator.component)
-    reject!(Unquarantined("src/intrinsics.jl generateStaticIntrinsic: Julia's $(julia_text(nir_callee(node))) on $(join((dart_type_of(self, a) for a in node.args[2:end]), ", "))"),
+    reject!(Unquarantined("src/intrinsics.jl generateStaticIntrinsic: Julia's $(julia_text(nir_callee(node))) on $(join((julia_text(dart_type_of(self, a)) for a in node.args[2:end]), ", "))"),
         loc)
 end
 

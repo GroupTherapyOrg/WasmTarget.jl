@@ -206,22 +206,32 @@ end
     return FFTL.GR2RPlan{T}(size(x), kinds, region)
 end
 
-function _wt_scale_first_slice!(y::Array{T,N}, d::Int, factor::R) where {T,N,R}
-    sz = size(y)
-    (1 <= d <= N && sz[d] > 0) || return y
-    inner = 1
-    for k in 1:(d - 1)
-        inner *= sz[k]
-    end
-    outer = 1
-    for k in (d + 1):N
-        outer *= sz[k]
-    end
-    step = inner * sz[d]
-    for o in 0:(outer - 1)
-        base = o * step
-        for i in 1:inner
-            @inbounds y[base + i] *= factor
+function _wt_scale_first_slice!(y::AbstractArray{T,N}, d::Int, factor::R, divide::Bool) where {T,N,R}
+    1 <= d <= N || throw(ArgumentError("dimension d = $d out of range 1:$N"))
+    ax = axes(y)
+    isempty(ax[d]) && throw(BoundsError(y, ntuple(k -> k == d ? first(ax[d]) : Colon(), N)))
+    if y isa Array
+        sz = size(y)
+        inner = 1
+        for k in 1:(d - 1)
+            inner *= sz[k]
+        end
+        outer = 1
+        for k in (d + 1):N
+            outer *= sz[k]
+        end
+        step = inner * sz[d]
+        for o in 0:(outer - 1)
+            base = o * step
+            for i in 1:inner
+                @inbounds y[base + i] = divide ? (y[base + i] / factor) : (y[base + i] * factor)
+            end
+        end
+    else
+        first_d = first(ax[d])
+        slice_axes = ntuple(k -> k == d ? (first_d:first_d) : ax[k], N)
+        for I in CartesianIndices(slice_axes)
+            @inbounds y[I] = divide ? (y[I] / factor) : (y[I] * factor)
         end
     end
     return y
@@ -229,20 +239,19 @@ end
 
 @overlay WasmTarget.EXT_METHOD_TABLE function Base.:*(q::FFTL.OrthoDCTPlan{T}, x::AbstractArray) where {T}
     R = real(T)
+    s2 = sqrt(R(2))
     if q.inverse
         y = copyto!(similar(x, T), x)
-        s2 = sqrt(R(2))
         for d in q.region
-            _wt_scale_first_slice!(y, Int(d), s2)
-            y .*= inv(sqrt(R(2 * size(y, d))))
+            _wt_scale_first_slice!(y, Int(d), s2, false)
+            y ./= sqrt(R(2 * size(y, d)))
         end
         return q.p * y
     else
         y = q.p * x
-        inv_s2 = inv(sqrt(R(2)))
         for d in q.region
-            y .*= inv(sqrt(R(2 * size(y, d))))
-            _wt_scale_first_slice!(y, Int(d), inv_s2)
+            y ./= sqrt(R(2 * size(y, d)))
+            _wt_scale_first_slice!(y, Int(d), s2, true)
         end
         return y
     end

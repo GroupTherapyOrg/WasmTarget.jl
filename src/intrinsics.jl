@@ -2099,15 +2099,48 @@ end
     return info.non_nullable_type
 end
 
-# Core._typevar(name::Symbol, lb, ub): allocates a TypeVar struct (julia/src/jltypes.c:3025 jl_new_typevar)
+# Core._typevar(name::Symbol, lb, ub): validates arguments (julia/src/jltypes.c:3025 jl_new_typevar)
+# and allocates a TypeVar struct, raising Julia's TypeError when name !isa Symbol or lb/ub !isa Union{Type,TypeVar}.
 @parity "dart2wasm/lib/intrinsics.dart:1194 Intrinsifier.generateStaticIntrinsic" function generate_static_intrinsic(self::Intrinsifier, ::Val{:new_typevar}, args::Vector{NirValue})::WasmBuilder.IR.ValueType
     local t = translator(self)
     local b = self.code_gen.b[]
     local at = "$(julia_text(self.code_gen.enclosing_member)): Core._typevar"
     length(args) == 3 || reject!(Internal("src/intrinsics.jl generateStaticIntrinsic: Core._typevar takes 3 operands, not $(length(args))"), at)
+    local checks = ((args[1], Symbol, Symbol), (args[2], Union{Type, TypeVar}, Type), (args[3], Union{Type, TypeVar}, Type))
+    local narrowed_args = Union{NirValue,NirPi}[]
+    for (a, allowed, err_expected) in checks
+        local own = dart_type_of(self.code_gen, a)
+        if own <: allowed
+            push!(narrowed_args, a)
+            continue
+        end
+        local raiser = nir_runtime_member(t.component, jl_type_error, at)
+        local raiser_inputs = signature_for_direct_call(t, raiser).inputs
+        local narrowed = typeintersect(own, allowed)
+        if narrowed === Union{}
+            instantiate_constant(t.constants[], b, NirConst(Core.Const(:TypeVar)), raiser_inputs[1])
+            translate_expression(self.code_gen, NirConst(Core.Const(err_expected)), raiser_inputs[2])
+            translate_expression(self.code_gen, a, raiser_inputs[3])
+            call(self.code_gen, raiser)
+            WasmBuilder.unreachable(b)
+            return t.top_type[]
+        end
+        local boxed = Nothing <: own ? t.top_type[] : t.top_type_non_nullable[]
+        local ok = WasmBuilder.block(b)
+        translate_expression(self.code_gen, a, boxed)
+        emit_is_test(t.types[], self.code_gen, allowed, own; location = at)
+        WasmBuilder.br_if(b, ok)
+        instantiate_constant(t.constants[], b, NirConst(Core.Const(:TypeVar)), raiser_inputs[1])
+        translate_expression(self.code_gen, NirConst(Core.Const(err_expected)), raiser_inputs[2])
+        translate_expression(self.code_gen, a, raiser_inputs[3])
+        call(self.code_gen, raiser)
+        WasmBuilder.unreachable(b)
+        WasmBuilder.var"end"(b)
+        push!(narrowed_args, NirPi(a, narrowed))
+    end
     local info = get(t.class_info, TypeVar, nothing)
     info === nothing && reject!(Internal("src/intrinsics.jl generateStaticIntrinsic: Core._typevar where TypeVar has no class info"), at)
-    local by_name = Dict("name" => args[1], "lb" => args[2], "ub" => args[3])
+    local by_name = Dict("name" => narrowed_args[1], "lb" => narrowed_args[2], "ub" => narrowed_args[3])
     push_object_header_fields(b, t, info)
     for field in class_instance_fields(TypeVar, at)
         haskey(by_name, field.name) || reject!(Internal("src/intrinsics.jl generateStaticIntrinsic: the TypeVar field $(field.name), not one Core._typevar fills"), at)
@@ -4425,7 +4458,7 @@ end
         emit = WasmBuilder.i64_extend_i32_s
     elseif f === Core.Intrinsics.zext_int && (full(from, from_w) || from === Bool) && full(to, to_w) && from_w == i32 && to_w == i64
         emit = WasmBuilder.i64_extend_i32_u
-    elseif f === Core.Intrinsics.zext_int && from === Bool && full(to, to_w) && to_w == i32
+    elseif f === Core.Intrinsics.zext_int && from === Bool && (full(to, to_w) || narrow(to)) && to_w == i32
         emit = _ -> nothing
     elseif (f === Core.Intrinsics.sitofp || f === Core.Intrinsics.uitofp) && (full(from, from_w) || from === Bool) && full(to, to_w) && int(from_w) && flt(to_w)
         local s = f === Core.Intrinsics.sitofp
@@ -5162,7 +5195,7 @@ end
 @parity "dart2wasm/lib/intrinsics.dart:1194 Intrinsifier.generateStaticIntrinsic" function generate_static_intrinsic(self::Intrinsifier, ::Val{:pointer_prim_leaves}, X::DataType, at::String)::Union{Nothing,Vector{Tuple{Int,Int,Vector{Tuple{DataType,ClassField}},DataType}}}
     (isbitstype(X) && sizeof(X) > 0 && !managed_pointer(X) && X !== Bool) || return nothing
     if isprimitivetype(X) && !type_expand_integer(X)
-        sizeof(X) in (1, 2, 4, 8) || return nothing
+        (X !== Core.BFloat16 && !(X <: Core.LLVMPtr) && sizeof(X) in (1, 2, 4, 8)) || return nothing
         return Tuple{Int,Int,Vector{Tuple{DataType,ClassField}},DataType}[(0, sizeof(X) - 1, Tuple{DataType,ClassField}[], X)]
     end
     local leaves = generate_static_intrinsic(self, Val(:pointer_struct_leaves), X, at)
@@ -5196,24 +5229,8 @@ end
     elseif sz == 4
         Src === Float32 && Dst !== Float32 && WasmBuilder.i32_reinterpret_f32(b)
         Src !== Float32 && Dst === Float32 && WasmBuilder.f32_reinterpret_i32(b)
-    elseif sz == 2
-        local s_signed = Src <: Signed
-        local d_signed = Dst <: Signed
-        if s_signed && !d_signed
-            WasmBuilder.i32_const(b, 0xFFFF)
-            WasmBuilder.i32_and(b)
-        elseif !s_signed && d_signed
-            WasmBuilder.i32_extend16_s(b)
-        end
-    elseif sz == 1
-        local s_signed = Src <: Signed
-        local d_signed = Dst <: Signed
-        if s_signed && !d_signed
-            WasmBuilder.i32_const(b, 0xFF)
-            WasmBuilder.i32_and(b)
-        elseif !s_signed && d_signed
-            WasmBuilder.i32_extend8_s(b)
-        end
+    elseif sz == 2 || sz == 1
+        generate_static_intrinsic(self, Val(:put_form), b, Dst)
     end
     return nothing
 end
@@ -5599,7 +5616,7 @@ end
             return true
         end
         if isprimitivetype(FT)
-            sizeof(FT) in (1, 2, 4, 8) || return false
+            (FT !== Core.BFloat16 && !(FT <: Core.LLVMPtr) && sizeof(FT) in (1, 2, 4, 8)) || return false
             isempty(path) && return false
             push!(out, (base_off, base_off + sizeof(FT) - 1, path, FT))
             return true

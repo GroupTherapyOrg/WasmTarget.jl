@@ -141,6 +141,31 @@ nonconst_glob_fn()::Int64 = Int64(nonconst_glob_val + 1)
 end
 unspec_fn_caller(x::Float64)::Float64 = unspec_fn_helper(x, sin)
 
+const _UNSPEC_TYPE_BOX = Ref{DataType}(Float64)
+@noinline unspec_type_helper(@nospecialize(T::Type)) = zero(T)
+unspec_type_caller() = unspec_type_helper(_UNSPEC_TYPE_BOX[])
+
+Base.@assume_effects :foldable @noinline function foldable_taint_helper(::Type{T}) where {T}
+    local ps = T.parameters
+    local acc = false
+    for i in 1:length(ps)
+        acc |= (ps[i] == Float64)
+    end
+    return acc
+end
+foldable_taint_caller(x::Float64)::Float64 = foldable_taint_helper(Tuple{Float64, Int64}) ? x : 0.0
+
+function mixed_hvcat_varargs_fn()::Int64
+    local M = Rational{Int64}[
+        1 -1 0 0 0 0;
+        3 // 2 -2 1 // 2 0 0 0;
+        11 // 6 -3 3 // 2 -1 // 3 0 0;
+        25 // 12 -4 3 -4 // 3 1 // 4 0;
+        137 // 60 -5 5 -10 // 3 5 // 4 -1 // 5
+    ]
+    return Int64(numerator(M[1, 1]))
+end
+
 function tuple_slice_origin_fn(d::Int64)::Int64
     local sz = (4, 5, 6)
     return Int64(prod(sz[1:d]; init = 1))
@@ -275,6 +300,30 @@ const TC = TrimCases
     local mf_msg = sprint(showerror, mf_err)
     @test occursin("wt_precodegen_sym_a", mf_msg)
     @test occursin("wt_precodegen_sym_b", mf_msg)
+
+    # 9. Unspecialized Type parameter suggests ::Type{T} where {T} (not T::F where {F})
+    local ut_err = try; W.compile(Entry(TC.unspec_type_caller, ()); config = Config(; optimize = false)); nothing; catch e; e; end
+    @test ut_err isa W.RejectionError
+    local ut_msg = sprint(showerror, ut_err)
+    @test occursin("unspecialized Type parameter `T`", ut_msg)
+    @test occursin("::Type{T} where {T}", ut_msg)
+    @test !occursin("`T::F where {F}`", ut_msg)
+
+    # 10. @assume_effects :foldable tainted by isoverlayed = true
+    local ft_err = try; W.compile(Entry(TC.foldable_taint_caller, (Float64,)); config = Config(; optimize = false)); nothing; catch e; e; end
+    @test ft_err isa W.RejectionError
+    local ft_msg = sprint(showerror, ft_err)
+    @test occursin("@assume_effects :foldable", ft_msg)
+    @test occursin("@consistent_overlay", ft_msg)
+    @test occursin("Core._call_in_world_total", ft_msg)
+
+    # 11. Varargs tuple widening on mixed-type matrix literal (FBDF pattern)
+    local hv_err = try; W.compile(Entry(TC.mixed_hvcat_varargs_fn, ()); config = Config(; optimize = false)); nothing; catch e; e; end
+    @test hv_err isa W.RejectionError
+    local hv_msg = sprint(showerror, hv_err)
+    @test occursin("varargs parameter", hv_msg)
+    @test occursin("mixed-type arguments", hv_msg)
+    @test occursin("Int64", hv_msg) && occursin("Rational{Int64}", hv_msg)
 end
 
 end # module TrimAndExtTest

@@ -306,6 +306,17 @@ end
         return nothing
     end
 
+    local is_tainted_foldable(ci::Core.CodeInstance)::Bool = try
+        ci.def isa Core.MethodInstance || return false
+        local m = (ci.def::Core.MethodInstance).def
+        m isa Method || return false
+        local eo = Core.Compiler.decode_effects_override(m.purity)
+        (eo.consistent && eo.effect_free && (eo.terminates_globally || eo.terminates_locally) && !eo.consistent_overlay) || return false
+        return Core.Compiler.decode_effects(ci.ipo_purity_bits).nonoverlayed === Core.Compiler.ALWAYS_FALSE
+    catch
+        false
+    end
+
     # Upward interprocedural walker for direct abstract Argument(n) or abstract-element container birth-site discovery
     local trace_upward_arg!(start_ci::Core.CodeInstance, start_arg::Int) = begin
         local cur_ci = start_ci
@@ -403,7 +414,22 @@ end
     for op in root_ops
         is_abstract(safe_type(op)) && push!(work, op)
     end
-    isempty(work) && return nothing
+    if codeinst !== nothing
+        local cur_f = codeinst
+        local seen_f = Base.IdSet{Core.CodeInstance}()
+        for _ in 1:8
+            cur_f in seen_f && break
+            push!(seen_f, cur_f)
+            if is_tainted_foldable(cur_f)
+                add_note!("`@assume_effects :foldable` method `$(julia_text(cur_f.def))` lost compile-time concrete-eval because `nonoverlayed` was tainted under WasmTarget's overlay table — add a `@consistent_overlay` delegating via `Core._call_in_world_total`")
+                break
+            end
+            local pf = get(parents, cur_f, nothing)
+            pf === nothing && break
+            cur_f = pf[1]
+        end
+    end
+    isempty(work) && isempty(notes) && return nothing
     local visited_ssa = Set{Int}()
     local visited_arg = Set{Int}()
     local traced_containers = Set{String}()
@@ -420,12 +446,48 @@ end
             if is_abstract(ct)
                 local sname = (codeinfo.slotnames !== nothing && 1 <= idx <= length(codeinfo.slotnames)) ?
                     string(codeinfo.slotnames[idx]) : "arg#$(idx)"
-                if ct === Function || ct === DataType || ct === Type || (ct isa UnionAll && ct <: Type)
-                    add_note!("unspecialized $(julia_text(ct)) parameter `$(sname)` (specialize with `$(sname)::F where {F}` or a @consistent_overlay)")
+                local m_va = (codeinst !== nothing && codeinst.def isa Core.MethodInstance &&
+                              (codeinst.def::Core.MethodInstance).def isa Method) ?
+                              ((codeinst.def::Core.MethodInstance).def::Method) : nothing
+                local is_va_param = m_va !== nothing && m_va.isva && idx == m_va.nargs &&
+                                    ct isa DataType && ct <: Tuple && !isconcretetype(ct)
+                if ct === Function
+                    add_note!("unspecialized Function parameter `$(sname)` (specialize with `$(sname)::F where {F}` or a `@wasm_overlay`)")
+                elseif ct === DataType || ct === Type || (ct isa UnionAll && ct <: Type)
+                    add_note!("unspecialized $(julia_text(ct)) parameter `$(sname)` (specialize with `::Type{T} where {T}` or a `@wasm_overlay`)")
+                elseif is_va_param
+                    local va_detail = ""
+                    local p = codeinst !== nothing ? get(parents, codeinst, nothing) : nothing
+                    if p !== nothing
+                        local caller_ci, call_idx = p
+                        local caller_ir = ir_for_ci(caller_ci)
+                        if caller_ir isa Core.CodeInfo && 1 <= call_idx <= length(caller_ir.code)
+                            local call_st = caller_ir.code[call_idx]
+                            if call_st isa Expr && (call_st.head === :invoke || call_st.head === :call)
+                                local arg_offset = call_st.head === :invoke ? 1 : 0
+                                local va_start = arg_offset + idx
+                                if va_start <= length(call_st.args)
+                                    local n_va = length(call_st.args) - va_start + 1
+                                    local sp_empty = Core.Compiler.VarState[]
+                                    local va_types = String[]
+                                    for j in va_start:length(call_st.args)
+                                        local vt = julia_text(safe_type_in(caller_ir, sp_empty, call_st.args[j]))
+                                        vt in va_types || (length(va_types) < 4 && push!(va_types, vt))
+                                    end
+                                    if n_va > 1 && length(va_types) > 1
+                                        va_detail = " (caller `$(julia_text(caller_ci.def))` passed $(n_va) mixed-type arguments: $(join(va_types, ", "))$(stmt_loc_in(caller_ci, call_idx)))"
+                                    elseif n_va > 1
+                                        va_detail = " (caller `$(julia_text(caller_ci.def))` passed $(n_va) varargs$(stmt_loc_in(caller_ci, call_idx)))"
+                                    end
+                                end
+                            end
+                        end
+                    end
+                    add_note!("varargs parameter `$(sname)::$(julia_text(ct))` widened by Julia's varargs specialization limit$(va_detail) — unify literal/argument types or pass a homogeneous tuple/array")
                 else
                     add_note!("abstract parameter `$(sname)::$(julia_text(ct))`")
                 end
-                if cur isa Core.Argument && codeinst !== nothing && !isempty(parents)
+                if !is_va_param && cur isa Core.Argument && codeinst !== nothing && !isempty(parents)
                     trace_upward_arg!(codeinst, idx)
                 end
             elseif cparam !== nothing && codeinst !== nothing && !isempty(parents)
@@ -573,6 +635,9 @@ end
                             # type, inspect the callee's ReturnNodes to expose the exact divergent/abstract return branches.
                             if def.head === :invoke && length(def.args) >= 1 && def.args[1] isa Core.CodeInstance
                                 local callee_ci = def.args[1]::Core.CodeInstance
+                                if is_tainted_foldable(callee_ci)
+                                    add_note!("`@assume_effects :foldable` callee `$(julia_text(callee_ci.def))` lost compile-time concrete-eval because `nonoverlayed` was tainted under WasmTarget's overlay table — add a `@consistent_overlay` delegating via `Core._call_in_world_total`")
+                                end
                                 local callee_ir = ir_for_ci(callee_ci)
                                 if callee_ir isa Core.CodeInfo
                                     local sp_empty = Core.Compiler.VarState[]

@@ -52,80 +52,63 @@ end
     return u
 end
 
-@quarantine pin"julia/base/experimental.jl:421 consistent_overlay" "pure-Julia BLAS dot/dotu/dotc kernel replacing libblastrampoline cblas_ddot/sdot/zdotu/zdotc foreign calls" Base.zero function _la_dot(n::Integer, DX::Union{Ptr{T}, AbstractArray{T}}, incx::Integer, DY::Union{Ptr{T}, AbstractArray{T}}, incy::Integer, conj_x::Bool)::T where {T<:Union{Float32, Float64, ComplexF32, ComplexF64}}
-    local nn = Int(n)
-    local s = zero(T)
-    nn <= 0 && return s
-    local ix_step = Int(incx)
-    local iy_step = Int(incy)
-    local ix = ix_step >= 0 ? 1 : 1 - (nn - 1) * ix_step
-    local iy = iy_step >= 0 ? 1 : 1 - (nn - 1) * iy_step
-    if DX isa Ptr && DY isa Ptr
+@quarantine pin"julia/base/experimental.jl:421 consistent_overlay" "pure-Julia BLAS dot/dotu/dotc kernel replacing libblastrampoline cblas_ddot/sdot/zdotu/zdotc foreign calls using ccall pointer semantics" Base.unsafe_convert function _la_dot(n::Integer, DX::Union{Ptr{T}, AbstractArray{T}}, incx::Integer, DY::Union{Ptr{T}, AbstractArray{T}}, incy::Integer, conj_x::Bool)::T where {T<:Union{Float32, Float64, ComplexF32, ComplexF64}}
+    local cx = DX isa Ptr{T} ? DX : Base.cconvert(Ptr{T}, DX)
+    local cy = DY isa Ptr{T} ? DY : Base.cconvert(Ptr{T}, DY)
+    return GC.@preserve cx cy begin
+        local px = DX isa Ptr{T} ? DX : Base.unsafe_convert(Ptr{T}, cx)
+        local py = DY isa Ptr{T} ? DY : Base.unsafe_convert(Ptr{T}, cy)
+        local nn = Int(n)
+        local s = zero(T)
+        nn <= 0 && return s
+        local ix_step = Int(incx)
+        local iy_step = Int(incy)
+        local ix = ix_step >= 0 ? 1 : 1 - (nn - 1) * ix_step
+        local iy = iy_step >= 0 ? 1 : 1 - (nn - 1) * iy_step
         for _ in 1:nn
-            local xv = unsafe_load(DX, ix)
-            local yv = unsafe_load(DY, iy)
+            local xv = unsafe_load(px, ix)
+            local yv = unsafe_load(py, iy)
             s += (conj_x ? conj(xv) : xv) * yv
             ix += ix_step
             iy += iy_step
         end
-    elseif DX isa Ptr
-        for _ in 1:nn
-            local xv = unsafe_load(DX, ix)
-            local yv = @inbounds DY[iy]
-            s += (conj_x ? conj(xv) : xv) * yv
-            ix += ix_step
-            iy += iy_step
-        end
-    elseif DY isa Ptr
-        for _ in 1:nn
-            local xv = @inbounds DX[ix]
-            local yv = unsafe_load(DY, iy)
-            s += (conj_x ? conj(xv) : xv) * yv
-            ix += ix_step
-            iy += iy_step
-        end
-    else
-        for _ in 1:nn
-            local xv = @inbounds DX[ix]
-            local yv = @inbounds DY[iy]
-            s += (conj_x ? conj(xv) : xv) * yv
-            ix += ix_step
-            iy += iy_step
-        end
+        s
     end
-    return s
 end
 
-@quarantine pin"julia/base/experimental.jl:421 consistent_overlay" "pure-Julia BLAS nrm2 kernel replacing libblastrampoline cblas_dnrm2/snrm2/dznrm2/scnrm2 foreign calls" Base.zero function _la_nrm2(n::Integer, X::Union{Ptr{T}, AbstractArray{T}}, incx::Integer)::real(T) where {T<:Union{Float32, Float64, ComplexF32, ComplexF64}}
-    local R = real(T)
-    local nn = Int(n)
-    local step = Int(incx)
-    (nn <= 0 || step <= 0) && return zero(R)
-    local scale = zero(R)
-    local ssq = one(R)
-    local has_inf = false
-    local ix = 1
-    for _ in 1:nn
-        local xv = X isa Ptr ? unsafe_load(X, ix) : (@inbounds X[ix])
-        local ax = abs(xv)
-        if isnan(ax)
-            return R(NaN)
-        elseif isinf(ax)
-            has_inf = true
-        elseif ax != zero(R)
-            if scale < ax
-                local r = scale / ax
-                ssq = one(R) + ssq * (r * r)
-                scale = ax
-            else
-                local r = ax / scale
-                ssq += r * r
+@quarantine pin"julia/base/experimental.jl:421 consistent_overlay" "pure-Julia BLAS nrm2 kernel replacing libblastrampoline cblas_dnrm2/snrm2/dznrm2/scnrm2 foreign calls using ccall pointer semantics" Base.unsafe_convert function _la_nrm2(n::Integer, X::Union{Ptr{T}, AbstractArray{T}}, incx::Integer)::real(T) where {T<:Union{Float32, Float64, ComplexF32, ComplexF64}}
+    local cx = X isa Ptr{T} ? X : Base.cconvert(Ptr{T}, X)
+    return GC.@preserve cx begin
+        local px = X isa Ptr{T} ? X : Base.unsafe_convert(Ptr{T}, cx)
+        local R = real(T)
+        local nn = Int(n)
+        local step = Int(incx)
+        (nn <= 0 || step <= 0) && return zero(R)
+        local scale = zero(R)
+        local ssq = one(R)
+        local has_inf = false
+        local ix = 1
+        for _ in 1:nn
+            local xv = unsafe_load(px, ix)
+            local ax = abs(xv)
+            if isnan(ax)
+                return R(NaN)
+            elseif isinf(ax)
+                has_inf = true
+            elseif ax != zero(R)
+                if scale < ax
+                    local r = scale / ax
+                    ssq = one(R) + ssq * (r * r)
+                    scale = ax
+                else
+                    local r = ax / scale
+                    ssq += r * r
+                end
             end
+            ix += step
         end
-        ix += step
+        has_inf ? R(Inf) : scale * sqrt(ssq)
     end
-    has_inf && return R(Inf)
-    return scale * sqrt(ssq)
 end
 
 @quarantine pin"julia/base/experimental.jl:421 consistent_overlay" "pure-Julia BLAS gemm! kernel replacing libblastrampoline dgemm/sgemm/zgemm/cgemm foreign calls" Base.size function _la_gemm!(transA::AbstractChar, transB::AbstractChar, alpha::Union{Bool, T}, A::AbstractVecOrMat{T}, B::AbstractVecOrMat{T}, beta::Union{Bool, T}, C::AbstractVecOrMat{T})::AbstractVecOrMat{T} where {T<:Union{Float32, Float64, ComplexF32, ComplexF64}}
@@ -1160,108 +1143,106 @@ end
 end
 
 
-@quarantine pin"julia/base/experimental.jl:421 consistent_overlay" "pure-Julia BLAS axpy! kernel replacing libblastrampoline daxpy/saxpy/zaxpy/caxpy foreign calls" Base.zero function _la_axpy!(n::Integer, alpha::T, DX::Union{Ptr{T}, AbstractArray{T}}, incx::Integer, DY::Union{Ptr{T}, AbstractArray{T}}, incy::Integer)::Union{Ptr{T}, AbstractArray{T}} where {T<:Union{Float32, Float64, ComplexF32, ComplexF64}}
-    local nn = Int(n)
-    (nn <= 0 || alpha == zero(T)) && return DY
-    local ix_step = Int(incx)
-    local iy_step = Int(incy)
-    local ix = ix_step >= 0 ? 1 : 1 - (nn - 1) * ix_step
-    local iy = iy_step >= 0 ? 1 : 1 - (nn - 1) * iy_step
-    if DX isa Ptr && DY isa Ptr
-        for _ in 1:nn
-            unsafe_store!(DY, unsafe_load(DY, iy) + alpha * unsafe_load(DX, ix), iy)
-            ix += ix_step; iy += iy_step
-        end
-    elseif DX isa Ptr
-        for _ in 1:nn
-            @inbounds DY[iy] = DY[iy] + alpha * unsafe_load(DX, ix)
-            ix += ix_step; iy += iy_step
-        end
-    elseif DY isa Ptr
-        for _ in 1:nn
-            unsafe_store!(DY, unsafe_load(DY, iy) + alpha * (@inbounds DX[ix]), iy)
-            ix += ix_step; iy += iy_step
-        end
-    else
-        for _ in 1:nn
-            @inbounds DY[iy] = DY[iy] + alpha * DX[ix]
-            ix += ix_step; iy += iy_step
+@quarantine pin"julia/base/experimental.jl:421 consistent_overlay" "pure-Julia BLAS axpy! kernel replacing libblastrampoline daxpy/saxpy/zaxpy/caxpy foreign calls using ccall pointer semantics" Base.unsafe_convert function _la_axpy!(n::Integer, alpha::T, DX::Union{Ptr{T}, AbstractArray{T}}, incx::Integer, DY::Union{Ptr{T}, AbstractArray{T}}, incy::Integer)::Union{Ptr{T}, AbstractArray{T}} where {T<:Union{Float32, Float64, ComplexF32, ComplexF64}}
+    local cx = DX isa Ptr{T} ? DX : Base.cconvert(Ptr{T}, DX)
+    local cy = DY isa Ptr{T} ? DY : Base.cconvert(Ptr{T}, DY)
+    GC.@preserve cx cy begin
+        local px = DX isa Ptr{T} ? DX : Base.unsafe_convert(Ptr{T}, cx)
+        local py = DY isa Ptr{T} ? DY : Base.unsafe_convert(Ptr{T}, cy)
+        local nn = Int(n)
+        if nn > 0 && alpha != zero(T)
+            local ix_step = Int(incx)
+            local iy_step = Int(incy)
+            local ix = ix_step >= 0 ? 1 : 1 - (nn - 1) * ix_step
+            local iy = iy_step >= 0 ? 1 : 1 - (nn - 1) * iy_step
+            for _ in 1:nn
+                unsafe_store!(py, unsafe_load(py, iy) + alpha * unsafe_load(px, ix), iy)
+                ix += ix_step; iy += iy_step
+            end
         end
     end
     return DY
 end
 
-@quarantine pin"julia/base/experimental.jl:421 consistent_overlay" "pure-Julia BLAS scal! kernel replacing libblastrampoline dscal/sscal/zscal/cscal foreign calls" Base.unsafe_load function _la_scal!(n::Integer, DA::T, DX::Union{Ptr{T}, AbstractArray{T}}, incx::Integer)::Union{Ptr{T}, AbstractArray{T}} where {T<:Union{Float32, Float64, ComplexF32, ComplexF64}}
-    local nn = Int(n)
-    local step = Int(incx)
-    (nn <= 0 || step <= 0) && return DX
-    local ix = 1
-    if DX isa Ptr
-        for _ in 1:nn
-            unsafe_store!(DX, DA * unsafe_load(DX, ix), ix)
-            ix += step
-        end
-    else
-        for _ in 1:nn
-            @inbounds DX[ix] = DA * DX[ix]
-            ix += step
+@quarantine pin"julia/base/experimental.jl:421 consistent_overlay" "pure-Julia BLAS scal! kernel replacing libblastrampoline dscal/sscal/zscal/cscal foreign calls using ccall pointer semantics" Base.unsafe_convert function _la_scal!(n::Integer, DA::T, DX::Union{Ptr{T}, AbstractArray{T}}, incx::Integer)::Union{Ptr{T}, AbstractArray{T}} where {T<:Union{Float32, Float64, ComplexF32, ComplexF64}}
+    local cx = DX isa Ptr{T} ? DX : Base.cconvert(Ptr{T}, DX)
+    GC.@preserve cx begin
+        local px = DX isa Ptr{T} ? DX : Base.unsafe_convert(Ptr{T}, cx)
+        local nn = Int(n)
+        local step = Int(incx)
+        if nn > 0 && step > 0
+            local ix = 1
+            for _ in 1:nn
+                unsafe_store!(px, DA * unsafe_load(px, ix), ix)
+                ix += step
+            end
         end
     end
     return DX
 end
 
-@quarantine pin"julia/base/experimental.jl:421 consistent_overlay" "pure-Julia BLAS blascopy! kernel replacing libblastrampoline dcopy/scopy/zcopy/ccopy foreign calls" Base.unsafe_load function _la_blascopy!(n::Integer, DX::Union{Ptr{T}, AbstractArray{T}}, incx::Integer, DY::Union{Ptr{T}, AbstractArray{T}}, incy::Integer)::Union{Ptr{T}, AbstractArray{T}} where {T<:Union{Float32, Float64, ComplexF32, ComplexF64}}
-    local nn = Int(n)
-    nn <= 0 && return DY
-    local ix_step = Int(incx)
-    local iy_step = Int(incy)
-    local ix = ix_step >= 0 ? 1 : 1 - (nn - 1) * ix_step
-    local iy = iy_step >= 0 ? 1 : 1 - (nn - 1) * iy_step
-    if DX isa Ptr && DY isa Ptr
-        for _ in 1:nn
-            unsafe_store!(DY, unsafe_load(DX, ix), iy)
-            ix += ix_step; iy += iy_step
-        end
-    elseif DX isa Ptr
-        for _ in 1:nn
-            @inbounds DY[iy] = unsafe_load(DX, ix)
-            ix += ix_step; iy += iy_step
-        end
-    elseif DY isa Ptr
-        for _ in 1:nn
-            unsafe_store!(DY, @inbounds(DX[ix]), iy)
-            ix += ix_step; iy += iy_step
-        end
-    else
-        for _ in 1:nn
-            @inbounds DY[iy] = DX[ix]
-            ix += ix_step; iy += iy_step
+@quarantine pin"julia/base/experimental.jl:421 consistent_overlay" "pure-Julia BLAS blascopy! kernel replacing libblastrampoline dcopy/scopy/zcopy/ccopy foreign calls using ccall pointer semantics" Base.unsafe_convert function _la_blascopy!(n::Integer, DX::Union{Ptr{T}, AbstractArray{T}}, incx::Integer, DY::Union{Ptr{T}, AbstractArray{T}}, incy::Integer)::Union{Ptr{T}, AbstractArray{T}} where {T<:Union{Float32, Float64, ComplexF32, ComplexF64}}
+    local cx = DX isa Ptr{T} ? DX : Base.cconvert(Ptr{T}, DX)
+    local cy = DY isa Ptr{T} ? DY : Base.cconvert(Ptr{T}, DY)
+    GC.@preserve cx cy begin
+        local px = DX isa Ptr{T} ? DX : Base.unsafe_convert(Ptr{T}, cx)
+        local py = DY isa Ptr{T} ? DY : Base.unsafe_convert(Ptr{T}, cy)
+        local nn = Int(n)
+        if nn > 0
+            local ix_step = Int(incx)
+            local iy_step = Int(incy)
+            local ix = ix_step >= 0 ? 1 : 1 - (nn - 1) * ix_step
+            local iy = iy_step >= 0 ? 1 : 1 - (nn - 1) * iy_step
+            for _ in 1:nn
+                unsafe_store!(py, unsafe_load(px, ix), iy)
+                ix += ix_step; iy += iy_step
+            end
         end
     end
     return DY
 end
 
-@quarantine pin"julia/base/experimental.jl:421 consistent_overlay" "pure-Julia BLAS asum kernel replacing libblastrampoline dasum/sasum/dzasum/scasum foreign calls" Base.zero function _la_asum(n::Integer, X::Union{Ptr{T}, AbstractArray{T}}, incx::Integer)::real(T) where {T<:Union{Float32, Float64, ComplexF32, ComplexF64}}
-    local R = real(T)
-    local nn = Int(n)
-    local step = Int(incx)
-    (nn <= 0 || step <= 0) && return zero(R)
-    local s = zero(R)
-    local ix = 1
-    if X isa Ptr
+@quarantine pin"julia/base/experimental.jl:421 consistent_overlay" "pure-Julia BLAS asum kernel replacing libblastrampoline dasum/sasum/dzasum/scasum foreign calls using ccall pointer semantics" Base.unsafe_convert function _la_asum(n::Integer, X::Union{Ptr{T}, AbstractArray{T}}, incx::Integer)::real(T) where {T<:Union{Float32, Float64, ComplexF32, ComplexF64}}
+    local cx = X isa Ptr{T} ? X : Base.cconvert(Ptr{T}, X)
+    return GC.@preserve cx begin
+        local px = X isa Ptr{T} ? X : Base.unsafe_convert(Ptr{T}, cx)
+        local R = real(T)
+        local nn = Int(n)
+        local step = Int(incx)
+        (nn <= 0 || step <= 0) && return zero(R)
+        local s = zero(R)
+        local ix = 1
         for _ in 1:nn
-            local v = unsafe_load(X, ix)
+            local v = unsafe_load(px, ix)
             s += T <: Complex ? (abs(real(v)) + abs(imag(v))) : abs(v)
             ix += step
         end
-    else
-        for _ in 1:nn
-            local v = @inbounds X[ix]
-            s += T <: Complex ? (abs(real(v)) + abs(imag(v))) : abs(v)
-            ix += step
+        s
+    end
+end
+
+
+@quarantine pin"julia/base/experimental.jl:421 consistent_overlay" "pure-Julia BLAS axpby! kernel replacing libblastrampoline daxpby/saxpby/zaxpby/caxpby foreign calls using ccall pointer semantics" Base.unsafe_convert function _la_axpby!(n::Integer, alpha::T, DX::Union{Ptr{T}, AbstractArray{T}}, incx::Integer, beta::T, DY::Union{Ptr{T}, AbstractArray{T}}, incy::Integer)::Union{Ptr{T}, AbstractArray{T}} where {T<:Union{Float32, Float64, ComplexF32, ComplexF64}}
+    local cx = DX isa Ptr{T} ? DX : Base.cconvert(Ptr{T}, DX)
+    local cy = DY isa Ptr{T} ? DY : Base.cconvert(Ptr{T}, DY)
+    GC.@preserve cx cy begin
+        local px = DX isa Ptr{T} ? DX : Base.unsafe_convert(Ptr{T}, cx)
+        local py = DY isa Ptr{T} ? DY : Base.unsafe_convert(Ptr{T}, cy)
+        local nn = Int(n)
+        if nn > 0
+            local ix_step = Int(incx)
+            local iy_step = Int(incy)
+            local ix = ix_step >= 0 ? 1 : 1 - (nn - 1) * ix_step
+            local iy = iy_step >= 0 ? 1 : 1 - (nn - 1) * iy_step
+            for _ in 1:nn
+                local yv = beta == zero(T) ? zero(T) : beta * unsafe_load(py, iy)
+                local xv = alpha == zero(T) ? zero(T) : alpha * unsafe_load(px, ix)
+                unsafe_store!(py, xv + yv, iy)
+                ix += ix_step; iy += iy_step
+            end
         end
     end
-    return s
+    return DY
 end
 
 # ---- BLAS overlays -----------------------------------------------------------------------------------
@@ -2704,3 +2685,80 @@ end
     _la_asum(n, X, incx)
 @quarantine pin"julia/base/experimental.jl:421 consistent_overlay" "BLAS.asum(ComplexF32) overlay routing libblastrampoline scasum to pure Julia" LinearAlgebra.BLAS.asum @consistent_overlay METHOD_TABLE LinearAlgebra.BLAS.asum(n::Integer, X::Union{Ptr{ComplexF32}, AbstractArray{ComplexF32}}, incx::Integer)::Float32 =
     _la_asum(n, X, incx)
+
+@quarantine pin"julia/base/experimental.jl:421 consistent_overlay" "BLAS.axpby!(Float64) overlay routing libblastrampoline daxpby_64_ to pure Julia" LinearAlgebra.BLAS.axpby! @consistent_overlay METHOD_TABLE LinearAlgebra.BLAS.axpby!(n::Integer, alpha::Float64, DX::Union{Ptr{Float64}, AbstractArray{Float64}}, incx::Integer, beta::Float64, DY::Union{Ptr{Float64}, AbstractArray{Float64}}, incy::Integer)::Union{Ptr{Float64}, AbstractArray{Float64}} =
+    _la_axpby!(n, alpha, DX, incx, beta, DY, incy)
+
+@quarantine pin"julia/base/experimental.jl:421 consistent_overlay" "BLAS.axpby!(Float32) overlay routing libblastrampoline saxpby_64_ to pure Julia" LinearAlgebra.BLAS.axpby! @consistent_overlay METHOD_TABLE LinearAlgebra.BLAS.axpby!(n::Integer, alpha::Float32, DX::Union{Ptr{Float32}, AbstractArray{Float32}}, incx::Integer, beta::Float32, DY::Union{Ptr{Float32}, AbstractArray{Float32}}, incy::Integer)::Union{Ptr{Float32}, AbstractArray{Float32}} =
+    _la_axpby!(n, alpha, DX, incx, beta, DY, incy)
+
+@quarantine pin"julia/base/experimental.jl:421 consistent_overlay" "BLAS.axpby!(ComplexF64) overlay routing libblastrampoline zaxpby_64_ to pure Julia" LinearAlgebra.BLAS.axpby! @consistent_overlay METHOD_TABLE LinearAlgebra.BLAS.axpby!(n::Integer, alpha::ComplexF64, DX::Union{Ptr{ComplexF64}, AbstractArray{ComplexF64}}, incx::Integer, beta::ComplexF64, DY::Union{Ptr{ComplexF64}, AbstractArray{ComplexF64}}, incy::Integer)::Union{Ptr{ComplexF64}, AbstractArray{ComplexF64}} =
+    _la_axpby!(n, alpha, DX, incx, beta, DY, incy)
+
+@quarantine pin"julia/base/experimental.jl:421 consistent_overlay" "BLAS.axpby!(ComplexF32) overlay routing libblastrampoline caxpby_64_ to pure Julia" LinearAlgebra.BLAS.axpby! @consistent_overlay METHOD_TABLE LinearAlgebra.BLAS.axpby!(n::Integer, alpha::ComplexF32, DX::Union{Ptr{ComplexF32}, AbstractArray{ComplexF32}}, incx::Integer, beta::ComplexF32, DY::Union{Ptr{ComplexF32}, AbstractArray{ComplexF32}}, incy::Integer)::Union{Ptr{ComplexF32}, AbstractArray{ComplexF32}} =
+    _la_axpby!(n, alpha, DX, incx, beta, DY, incy)
+
+@quarantine pin"julia/base/experimental.jl:421 consistent_overlay" "Pure-Julia BLAS Level-3 syrk! replacing libblastrampoline dsyrk/ssyrk/zsyrk/csyrk for WasmGC" LinearAlgebra.BlasFloat function _la_syrk!(
+        uplo::AbstractChar, trans::AbstractChar,
+        alpha::Union{T, Bool}, A::AbstractVecOrMat{T},
+        beta::Union{T, Bool}, C::AbstractMatrix{T},
+    )::AbstractMatrix{T} where {T<:LinearAlgebra.BlasFloat}
+    LinearAlgebra.BLAS.chkuplo(uplo)
+    Base.require_one_based_indexing(A, C)
+    local n::Int = LinearAlgebra.checksquare(C)
+    local is_n::Bool = (trans == 'N' || trans == 'n')
+    local is_t::Bool = (trans == 'T' || trans == 't' || trans == 'C' || trans == 'c')
+    is_n || is_t || throw(ArgumentError("trans must be 'N', 'T', or 'C'"))
+    local nn::Int = size(A, is_n ? 1 : 2)
+    nn == n || throw(DimensionMismatch("C has size ($n,$n), corresponding dimension of A is $nn"))
+    local k::Int = size(A, is_n ? 2 : 1)
+    LinearAlgebra.chkstride1(A)
+    LinearAlgebra.chkstride1(C)
+    local a::T = convert(T, alpha)
+    local b::T = convert(T, beta)
+    local upper::Bool = (uplo == 'U' || uplo == 'u')
+    local z::T = zero(T)
+    @inbounds for j in 1:n
+        local ilo::Int = upper ? 1 : j
+        local ihi::Int = upper ? j : n
+        if b == z
+            for i in ilo:ihi
+                C[i, j] = z
+            end
+        elseif b != one(T)
+            for i in ilo:ihi
+                C[i, j] = b * C[i, j]
+            end
+        end
+        if a != z && k > 0
+            if is_n
+                for l in 1:k
+                    local temp::T = a * A[j, l]
+                    if temp != z
+                        for i in ilo:ihi
+                            C[i, j] = C[i, j] + temp * A[i, l]
+                        end
+                    end
+                end
+            else
+                for i in ilo:ihi
+                    local acc::T = z
+                    for l in 1:k
+                        acc = acc + A[l, i] * A[l, j]
+                    end
+                    C[i, j] = C[i, j] + a * acc
+                end
+            end
+        end
+    end
+    return C
+end
+
+@quarantine pin"julia/base/experimental.jl:421 consistent_overlay" "BLAS.syrk!(Float64) overlay routing libblastrampoline dsyrk_64_ to pure Julia" LinearAlgebra.BLAS.syrk! @consistent_overlay METHOD_TABLE LinearAlgebra.BLAS.syrk!(uplo::AbstractChar, trans::AbstractChar, alpha::Union{Float64, Bool}, A::AbstractVecOrMat{Float64}, beta::Union{Float64, Bool}, C::AbstractMatrix{Float64})::AbstractMatrix{Float64} =
+    _la_syrk!(uplo, trans, alpha, A, beta, C)
+@quarantine pin"julia/base/experimental.jl:421 consistent_overlay" "BLAS.syrk!(Float32) overlay routing libblastrampoline ssyrk_64_ to pure Julia" LinearAlgebra.BLAS.syrk! @consistent_overlay METHOD_TABLE LinearAlgebra.BLAS.syrk!(uplo::AbstractChar, trans::AbstractChar, alpha::Union{Float32, Bool}, A::AbstractVecOrMat{Float32}, beta::Union{Float32, Bool}, C::AbstractMatrix{Float32})::AbstractMatrix{Float32} =
+    _la_syrk!(uplo, trans, alpha, A, beta, C)
+@quarantine pin"julia/base/experimental.jl:421 consistent_overlay" "BLAS.syrk!(ComplexF64) overlay routing libblastrampoline zsyrk_64_ to pure Julia" LinearAlgebra.BLAS.syrk! @consistent_overlay METHOD_TABLE LinearAlgebra.BLAS.syrk!(uplo::AbstractChar, trans::AbstractChar, alpha::Union{ComplexF64, Bool}, A::AbstractVecOrMat{ComplexF64}, beta::Union{ComplexF64, Bool}, C::AbstractMatrix{ComplexF64})::AbstractMatrix{ComplexF64} =
+    _la_syrk!(uplo, trans, alpha, A, beta, C)
+@quarantine pin"julia/base/experimental.jl:421 consistent_overlay" "BLAS.syrk!(ComplexF32) overlay routing libblastrampoline csyrk_64_ to pure Julia" LinearAlgebra.BLAS.syrk! @consistent_overlay METHOD_TABLE LinearAlgebra.BLAS.syrk!(uplo::AbstractChar, trans::AbstractChar, alpha::Union{ComplexF32, Bool}, A::AbstractVecOrMat{ComplexF32}, beta::Union{ComplexF32, Bool}, C::AbstractMatrix{ComplexF32})::AbstractMatrix{ComplexF32} =
+    _la_syrk!(uplo, trans, alpha, A, beta, C)

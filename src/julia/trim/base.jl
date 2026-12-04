@@ -120,8 +120,8 @@ end
         end
     end
     local c1_end = j
-    local dir = c1_end == 0 ? string(a, Char(codeunit(b, last_sep))) : string(a, SubString(b, 1, c1_end))
-    local tail = last_sep == n ? "" : String(SubString(b, last_sep + 1, n))
+    local dir = c1_end == 0 ? string(a, Char(codeunit(b, last_sep))) : string(a, SubString(b, 1, prevind(b, c1_end + 1)))
+    local tail = last_sep == n ? "" : String(SubString(b, last_sep + 1, prevind(b, n + 1)))
     return (dir, tail)
 end
 
@@ -147,15 +147,63 @@ end
         local p = getfield(parts, i)
         if p isa String
             write(io, p)
+        elseif p isa SubString{String}
+            write(io, p)
+        elseif p isa Bool
+            write(io, p ? "true" : "false")
+        elseif p isa Char
+            print(io, p)
         elseif p isa Int64
+            print(io, p)
+        elseif p isa Int32
+            print(io, Int64(p))
+        elseif p isa Int16
+            print(io, Int64(p))
+        elseif p isa Int8
+            print(io, Int64(p))
+        elseif p isa Int128
+            print(io, p)
+        elseif p isa UInt64
+            print(io, p)
+        elseif p isa UInt32
+            print(io, UInt64(p))
+        elseif p isa UInt16
+            print(io, UInt64(p))
+        elseif p isa UInt8
+            print(io, UInt64(p))
+        elseif p isa UInt128
             print(io, p)
         elseif p isa Float64
             print(io, p)
+        elseif p isa Float32
+            print(io, p)
+        elseif p isa Float16
+            print(io, Float32(p))
         elseif p isa Symbol
             print(io, p)
+        elseif p isa Nothing
+            write(io, "nothing")
+        elseif p isa Missing
+            write(io, "missing")
         else
             write(io, "<val>")
         end
     end
     return String(take!(io))
+end
+
+@quarantine pin"julia/base/Base_compiler.jl:195 time_ns" "Base.time_ns calls ccall(:jl_hrtime) (host POSIX monotonic clock, e.g. Krylov.gmres! timemax checks); in trimmed standalone WasmGC with no host clock import return UInt64(0)" Base.time_ns @overlay TRIM_METHOD_TABLE function Base.time_ns()::UInt64
+    return UInt64(0)
+end
+
+@quarantine pin"julia/base/boot.jl:753 unsafe_write" "Core.unsafe_write on CoreSTDOUT/CoreSTDERR calls ccall(:jl_uv_puts) (libuv stdout, pulled in by verbose Printf paths in solvers like Krylov.gmres!); in trimmed WasmGC without libuv return nb" Core.unsafe_write @overlay TRIM_METHOD_TABLE function Core.unsafe_write(::Union{Core.CoreSTDERR, Core.CoreSTDOUT}, ::Ptr{UInt8}, nb::UInt)::UInt
+    return nb
+end
+
+@quarantine pin"julia/base/boot.jl:755 unsafe_write" "Core.unsafe_write on CoreSTDOUT/CoreSTDERR (Int length overload) calls ccall(:jl_uv_puts); in trimmed WasmGC without libuv return nb" Core.unsafe_write @overlay TRIM_METHOD_TABLE function Core.unsafe_write(::Union{Core.CoreSTDERR, Core.CoreSTDOUT}, ::Ptr{UInt8}, nb::Int)::Int
+    return nb
+end
+
+@quarantine pin"julia/base/boot.jl:757 write" "Core.write on CoreSTDOUT/CoreSTDERR calls ccall(:jl_uv_putb); in trimmed WasmGC without libuv return 1" Core.write @overlay TRIM_METHOD_TABLE function Core.write(::Union{Core.CoreSTDERR, Core.CoreSTDOUT}, ::UInt8)::Int
+    return 1
 end
