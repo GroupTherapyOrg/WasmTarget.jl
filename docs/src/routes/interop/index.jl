@@ -233,7 +233,7 @@ jl_input = WasmTarget.from_js_string(raw_js_str)""";
                     H2(:id => "therapy-pattern", :class => h2_cls, "Case Study: Therapy.jl Reactive DOM Bridge"),
                 ),
                 p(
-                    "Therapy.jl v0.4 compiles every ",
+                    "Therapy.jl compiles every ",
                     c("@island"),
                     " component into a standalone WasmGC module importing a compact ",
                     c("\"dom\""),
@@ -278,7 +278,7 @@ _wasm_dom_set_text_str(Int32(hk), WasmTarget.to_js_string(new_val))""";
                     H2(:id => "wasmmakie-pattern", :class => h2_cls, "Case Study: WasmMakie.jl 72-Op Canvas2D Surface"),
                 ),
                 p(
-                    "WasmMakie.jl v0.2 generates all 72 Canvas2D host operations from a single ",
+                    "WasmMakie.jl generates all 72 Canvas2D host operations from a single ",
                     c("CANVAS_OPS"),
                     " declaration table. Every operation generates a native Julia stub for testing alongside a ",
                     c("WasmTarget.METHOD_TABLE"),

@@ -90,7 +90,7 @@ bytes = WasmTarget.compile(kinetic_energy, sig)""",
                 ),
                 P(
                     :class => "wt-lede max-w-2xl",
-                    "A pure-Julia WasmGC compiler built directly on Julia 1.12 and 1.13 type inference, TrimVerifier, and Binaryen wasm-opt. No LLVM wasm backend and no custom garbage collector.",
+                    "A pure-Julia WasmGC compiler built directly on Julia type inference, TrimVerifier, and Binaryen wasm-opt. No LLVM wasm backend and no custom garbage collector.",
                 ),
                 Div(
                     :class => "flex flex-wrap items-center gap-3 pt-2",
