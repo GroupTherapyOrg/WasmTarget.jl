@@ -38,10 +38,12 @@ jobs:
       - name: Verify interactive docs islands compiled
         run: |
           test -s docs/dist/_therapy/islands/lorenzexplorer.wasm
+          test -s docs/dist/_therapy/islands/imagestudio.wasm
           test -s docs/dist/_therapy/islands/wavespectrumlab.wasm
           test -s docs/dist/_therapy/islands/numerickernelbench.wasm
           test -s docs/dist/_therapy/islands/darkmodetoggle.wasm
           grep -F 'window.TherapyHydrate["lorenzexplorer"]' docs/dist/index.html
+          grep -F 'window.TherapyHydrate["imagestudio"]' docs/dist/showcase/index.html
           grep -F 'window.TherapyHydrate["wavespectrumlab"]' docs/dist/showcase/index.html
           grep -F 'window.TherapyHydrate["numerickernelbench"]' docs/dist/showcase/index.html
           grep -F 'rel="icon" type="image/svg+xml"' docs/dist/index.html

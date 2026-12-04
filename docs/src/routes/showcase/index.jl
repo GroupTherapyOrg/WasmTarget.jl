@@ -239,6 +239,46 @@ end
     )
 end"""
 
+    IMAGE_STUDIO_SRC = """import WasmMakie as WM
+using WasmMakie: heatmap!
+
+function _build_image_studio_figure(pattern_id::Int64, filter_id::Int64, strength::Int64)
+    n = Int64(40)
+    src = _wt_make_pattern(pattern_id, n)
+    out = if filter_id == Int64(1)
+        _wt_gaussian_blur(src, n, strength)
+    elseif filter_id == Int64(2)
+        _wt_sobel_edges(src, n, strength)
+    else
+        _wt_otsu_threshold(src, n, strength)
+    end
+
+    fig = WM.Figure(size = (920.0, 400.0))
+    ax1 = WM.Axis(fig[1, 1]; title = "Input Field (40x40)", xlabel = "x", ylabel = "y")
+    heatmap!(ax1, src)
+    ax2 = WM.Axis(fig[1, 2]; title = "WasmGC Filter Output", xlabel = "x", ylabel = "y")
+    heatmap!(ax2, out)
+    return fig
+end
+
+@island function ImageStudio()
+    pattern_id, set_pattern = create_signal(Int64(1))
+    filter_id, set_filter = create_signal(Int64(2))
+    strength, set_strength = create_signal(Int64(2))
+
+    create_effect(() -> begin
+        fig = _build_image_studio_figure(pattern_id(), filter_id(), strength())
+        WM.render!(fig, WM.WasmCtx())
+    end)
+
+    return Div(
+        Canvas(:width => 920, :height => 400),
+        Button(:on_click => () -> set_filter(Int64(1)), "Gaussian Blur"),
+        Button(:on_click => () -> set_filter(Int64(2)), "Sobel Edges"),
+        Button(:on_click => () -> set_filter(Int64(3)), "Otsu Threshold"),
+    )
+end"""
+
     NUMERIC_SRC = """function _wt_count_primes(limit::Int64)::Int64
     limit < Int64(2) && return Int64(0)
     total = Int64(0)
@@ -339,7 +379,8 @@ end"""
         c(s) = Code(:class => "wt-code", s)
 
         sections = [
-            ("lorenz", "RK4 Lorenz Attractor"),
+            ("lorenz", "3D Lorenz Attractor"),
+            ("image-studio", "Image Processing Studio"),
             ("wave-spectrum", "Harmonic Spectrum Lab"),
             ("numeric-kernels", "Numeric Kernels"),
         ]
@@ -369,7 +410,7 @@ end"""
                     :class => sec_cls,
                     Div(
                         :class => "space-y-1.5",
-                        H2(:id => "lorenz", :class => h2_cls, "RK4 Lorenz Attractor"),
+                        H2(:id => "lorenz", :class => h2_cls, "3D RK4 Lorenz Attractor"),
                         P(
                             :class => "wt-body text-[15px] max-w-2xl",
                             "A pure-Julia 4th-order Runge-Kutta integrator solves the Lorenz ODE live in WebAssembly whenever you step ",
@@ -378,7 +419,9 @@ end"""
                             c("rho"),
                             ", or ",
                             c("steps"),
-                            ", then draws both phase-space and time-series axes through WasmMakie's ",
+                            ", then draws a 3D ",
+                            c("Axis3"),
+                            " phase-space trajectory and 2D time series through WasmMakie's ",
                             c("canvas2d"),
                             " host module.",
                         ),
@@ -391,7 +434,28 @@ end"""
                     ),
                 ),
 
-                # 02 Harmonic Wave & Spectrum Lab
+                # 02 Pure-Julia Image Processing Studio
+                Section(
+                    :class => sec_cls,
+                    Div(
+                        :class => "space-y-1.5",
+                        H2(:id => "image-studio", :class => h2_cls, "WasmGC Image Processing Studio"),
+                        P(
+                            :class => "wt-body text-[15px] max-w-2xl",
+                            "Runs separable Gaussian blur, 3x3 Sobel edge magnitude, and Otsu inter-class variance thresholding in compiled WasmGC over synthetic 40x40 grayscale fields, rendering input and output side by side with ",
+                            c("WasmMakie.heatmap!"),
+                            ".",
+                        ),
+                    ),
+                    ImageStudio(),
+                    Details(
+                        :class => "wt-source",
+                        Summary("View Julia @island source"),
+                        CodeBlock(IMAGE_STUDIO_SRC; lang = "julia", scroll = true),
+                    ),
+                ),
+
+                # 03 Harmonic Wave & Spectrum Lab
                 Section(
                     :class => sec_cls,
                     Div(

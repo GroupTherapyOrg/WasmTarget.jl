@@ -52,8 +52,8 @@ let WT_API_FILTER_JS = """<script data-therapy-rerun>(function(){
         sections = [
             ("compilation", "Compilation"),
             ("interop", "Host Interop"),
-            ("overlays", "Overlays & World"),
-            ("diagnostics", "Diagnostics & Errors"),
+            ("overlays", "Overlays & Extensions"),
+            ("diagnostics", "Diagnostics & Provenance"),
         ]
 
         PageWithTOC(
@@ -66,7 +66,7 @@ let WT_API_FILTER_JS = """<script data-therapy-rerun>(function(){
                     H1(:class => "wt-display text-4xl sm:text-5xl", "API Reference"),
                     P(
                         :class => "wt-lede",
-                        "Public compilation entry points, JavaScript interop helpers, method overlays, and verification errors.",
+                        "Public compilation entry points, typed configuration, JavaScript interop helpers, method overlays, and verification diagnostics.",
                     ),
                 ),
 
@@ -83,7 +83,7 @@ let WT_API_FILTER_JS = """<script data-therapy-rerun>(function(){
                     Span(
                         :id => "wt-api-filter-count",
                         :class => "text-xs font-mono wt-muted shrink-0",
-                        "11 symbols",
+                        "16 symbols",
                     ),
                     RawHtml(WT_API_FILTER_JS),
                 ),
@@ -95,14 +95,10 @@ let WT_API_FILTER_JS = """<script data-therapy-rerun>(function(){
                     :class => "space-y-2 pt-2",
                     H2(:class => h2_cls, "Compilation"),
                     api_entry(
-                        "WasmTarget.compile(f, argtypes; optimize=true, world=..., host_modules=String[])",
+                        "WasmTarget.compile(entries; config = Config()) / compile(f, argtypes; ...)",
                         "Function",
                         [
-                            "Infers ",
-                            c("f"),
-                            " for ",
-                            c("argtypes"),
-                            " at a fixed ",
+                            "Infers one or more entry callables at a pinned ",
                             c("world"),
                             " age, checks static dispatch with ",
                             c("Core.Compiler.TrimVerifier"),
@@ -114,13 +110,65 @@ let WT_API_FILTER_JS = """<script data-therapy-rerun>(function(){
                             c("Vector{UInt8}"),
                             ".",
                         ],
-                        """bytes = WasmTarget.compile(
-    add,
-    (Int32, Int32);
+                        """cfg = WasmTarget.Config(
     optimize = true,
-    world = Base.get_world_counter(),
+    opt_level = :Os,
+    exception_mode = :values,
+    ir_cache = true,
     host_modules = String[],
-)""",
+)
+bytes = WasmTarget.compile(WasmTarget.Entry(add, (Int32, Int32)); config = cfg)""",
+                    ),
+                    api_entry(
+                        "WasmTarget.Entry(f, argtypes; name = ...)",
+                        "Struct",
+                        [
+                            "Describes one exported entry function and its concrete argument type tuple. Pass a ",
+                            c("Vector{Entry}"),
+                            " to ",
+                            c("WasmTarget.compile"),
+                            " to compile multiple exported entry points into a single shared WasmGC module.",
+                        ],
+                        """entries = [
+    WasmTarget.Entry(step_model, (Float64,); name = "step"),
+    WasmTarget.Entry(reset_model, (); name = "reset"),
+]
+bytes = WasmTarget.compile(entries; config = WasmTarget.Config(ir_cache = true))""",
+                    ),
+                    api_entry(
+                        "WasmTarget.Config(; host, optimize, opt_level, host_modules, world, trim_patches, pre_image_hooks, exception_mode, ir_cache)",
+                        "Struct",
+                        [
+                            "Typed compilation options passed into ",
+                            c("WasmTarget.compile"),
+                            ". Supports ",
+                            c("host"),
+                            " (",
+                            c(":standalone"),
+                            " or ",
+                            c(":js"),
+                            "), ",
+                            c("opt_level"),
+                            " (",
+                            c(":Os"),
+                            ", ",
+                            c(":Oz"),
+                            ", ",
+                            c(":O1"),
+                            " through ",
+                            c(":O4"),
+                            "), ",
+                            c("exception_mode"),
+                            " (",
+                            c(":values"),
+                            ", ",
+                            c(":control"),
+                            ", ",
+                            c(":none"),
+                            "), and ",
+                            c("ir_cache = true"),
+                            " for incremental world-pinned IR caching.",
+                        ],
                     ),
                     api_entry(
                         "Base.@ccallable",
@@ -142,7 +190,7 @@ end""",
                         [
                             "Verified compilation result returned by ",
                             c("check_subset"),
-                            ". Stores the entry specialization, inferred method bodies, verifier diagnostics, call graph, pinned ",
+                            ". Stores the entry specializations, inferred method bodies, verifier diagnostics, call graph, pinned ",
                             c("world"),
                             " age, and allowed ",
                             c("host_modules"),
@@ -215,30 +263,50 @@ end""",
                     ),
                 ),
 
-                # Overlays & World
+                # Overlays & Extensions
                 Section(
                     Symbol("data-api-section") => "",
                     :id => "overlays",
                     :class => "space-y-2 pt-4",
-                    H2(:class => h2_cls, "Overlays & World"),
+                    H2(:class => h2_cls, "Overlays & Extensions"),
                     api_entry(
-                        "WasmTarget.METHOD_TABLE",
-                        "MethodTable",
+                        "WasmTarget.@wasm_overlay",
+                        "Macro",
                         [
-                            "Overlay method table consulted on top of ",
+                            "Public macro registering a Wasm-only method overlay in ",
+                            c("WasmTarget.EXT_METHOD_TABLE"),
+                            ". Native CPU execution keeps calling the original method, keeping package extensions General-registry safe with zero ",
                             c("Base"),
-                            " during compilation. Packages attach Wasm-only implementations using ",
-                            c("Base.Experimental.@overlay WasmTarget.METHOD_TABLE"),
-                            " without changing native Julia execution.",
+                            " mutation.",
                         ],
-                        """Base.Experimental.@overlay WasmTarget.METHOD_TABLE @noinline function my_op(
-    x::Float64,
-)::Int64
+                        """WasmTarget.@wasm_overlay @noinline function my_op(x::Float64)::Int64
     return ccall((:my_op, "my_host"), Int64, (Float64,), x)
 end""",
                     ),
                     api_entry(
-                        "WasmTarget.check_subset(f, argtypes, at, world; standalone=true, host_modules=String[])",
+                        "WasmTarget.EXT_METHOD_TABLE",
+                        "MethodTable",
+                        [
+                            "Extension overlay method table populated by ",
+                            c("WasmTarget.@wasm_overlay"),
+                            ". Consulted above ",
+                            c("WasmTarget.METHOD_TABLE"),
+                            " and ",
+                            c("Base"),
+                            " during WasmGC inference.",
+                        ],
+                    ),
+                    api_entry(
+                        "WasmTarget.METHOD_TABLE",
+                        "MethodTable",
+                        [
+                            "Built-in compiler overlay table holding WasmTarget's core pure-Julia replacements for ",
+                            c("Base"),
+                            " and standard library primitives.",
+                        ],
+                    ),
+                    api_entry(
+                        "WasmTarget.check_subset(entries, at, world; standalone=true, host_modules=String[], trim_patches=true, exception_mode=:values, ir_cache=false)",
                         "Function",
                         [
                             "Runs type inference and ",
@@ -252,12 +320,12 @@ end""",
                     ),
                 ),
 
-                # Diagnostics & Errors
+                # Diagnostics & Provenance
                 Section(
                     Symbol("data-api-section") => "",
                     :id => "diagnostics",
                     :class => "space-y-2 pt-4",
-                    H2(:class => h2_cls, "Diagnostics & Errors"),
+                    H2(:class => h2_cls, "Diagnostics & Provenance"),
                     api_entry(
                         "WasmTarget.RejectionError",
                         "Exception",
@@ -281,7 +349,22 @@ end""",
                             c("CallMissing"),
                             " / ",
                             c("CCallableMissing"),
-                            " cause and call stack.",
+                            " cause, call stack, and root-cause provenance hints.",
+                        ],
+                    ),
+                    api_entry(
+                        "Provenance Root-Cause Hints",
+                        "Diagnostic",
+                        [
+                            "When a dynamic dispatch fails verification, WasmTarget walks SSA def-use chains back through abstract struct fields, non-constant globals, abstract ",
+                            c("Vector{Any}"),
+                            " containers, ",
+                            c("NamedTuple"),
+                            " / ",
+                            c("Base.Pairs"),
+                            " kwargs, and closure captures to point directly at the source line that introduced ",
+                            c("Any"),
+                            ".",
                         ],
                     ),
                 ),

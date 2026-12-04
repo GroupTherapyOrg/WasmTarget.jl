@@ -46,20 +46,26 @@ const { instance } = await WebAssembly.instantiate(bytes);
 console.log(instance.exports.add(5, 3)); // 8
 ```
 
-### API and Multi-Function Exports
+### API, Configuration, and Multi-Function Exports
 
 ```julia
-WasmTarget.compile(
-    f,
-    argtypes::Tuple;
-    optimize::Bool = true,
-    world::UInt = Base.get_world_counter(),
-)::Vector{UInt8}
+cfg = WasmTarget.Config(
+    optimize = true,
+    opt_level = :Os,
+    exception_mode = :values,
+    ir_cache = true,
+    host_modules = String[],
+)
+wasm_bytes = WasmTarget.compile(
+    [WasmTarget.Entry(add, (Int32, Int32))],
+    config = cfg,
+)
 ```
 
-- **Entry and `@ccallable` exports:** `f` is exported under its method name (`add`). Any reachable method marked with `Base.@ccallable` (or `Base.@ccallable "custom_name" g(...)`) is also exported under its declared symbol name, matching `juliac`. Duplicate export names raise an error at compile time.
-- **Optimization:** `optimize = true` (the default) runs `wasm-opt` via `Binaryen_jll`. Pass `optimize = false` to emit unoptimized WasmGC bytes directly from the builder.
-- **Zero-import numeric modules:** Pure numeric functions compile to standalone `.wasm` modules with zero imports (`WebAssembly.instantiate(bytes)`). Modules that use strings or host services import standard `wasm:js-string` builtins and standalone embedder hooks.
+- **Entry and `@ccallable` exports:** Pass one or more `WasmTarget.Entry(f, argtypes)` descriptors, or use the shorthand `WasmTarget.compile(f, argtypes)`. Any reachable method marked with `Base.@ccallable` is also exported under its declared symbol name, matching `juliac`.
+- **Caching and exception modes:** `ir_cache = true` caches validated world-pinned IR across repeated compiles. `exception_mode` chooses between full Julia exception payloads (`:values`), payload-free control traps (`:control`), or stripped exception handling (`:none`).
+- **General-safe overlays:** Packages can register Wasm-only replacements with `WasmTarget.@wasm_overlay` into `WasmTarget.EXT_METHOD_TABLE` without touching `Base` or changing native CPU execution.
+- **Zero-import numeric modules:** Pure numeric functions compile to standalone `.wasm` modules with zero imports (`WebAssembly.instantiate(bytes)`). Modules that use strings or host services import standard `wasm:js-string` builtins and explicit `host_modules`.
 
 ## Writing Wasm-Compatible (Trimmable) Julia
 
@@ -165,13 +171,17 @@ Before compiling a larger function, standard Julia static-analysis tools help pi
 2. **Structured control flow:** Julia's flat basic-block IR is structured into WebAssembly `block`, `loop`, and `try_table` constructs using a port of LLVM's WebAssembly CFG stackifier over Julia's own CFG and dominator tree.
 3. **WasmGC lowering and validation:** Structs, tuples, arrays, UTF-8 strings, closures, small unions, dispatch tables, and `try`/`catch`/`finally` exceptions lower directly to WasmGC types and instructions. The builder validates operand and control stacks as every instruction is emitted, and `Binaryen_jll` runs `wasm-opt` when `optimize = true`.
 
-## Ecosystem
+## Verified Julia Ecosystem
 
-WasmTarget.jl is the compiler backend powering the GroupTherapyOrg WebAssembly ecosystem:
+WasmTarget.jl verifies pure-WasmGC compilation bit-for-bit against native Julia across standard libraries and scientific packages:
 
-- **[Therapy.jl](https://github.com/GroupTherapyOrg/Therapy.jl):** Julia web framework compiling interactive `@island` components to WebAssembly.
-- **[WasmMakie.jl](https://github.com/GroupTherapyOrg/WasmMakie.jl):** Makie-compatible plotting compiled to WebAssembly for browser canvases.
-- **[Snapshot.jl](https://github.com/GroupTherapyOrg/Snapshot.jl):** Self-contained client-side Wasm exports of reactive Julia notebooks.
+- **SciML:** `OrdinaryDiffEq` (`Tsit5`, `Vern7`, stiff `Rodas5P`), `ModelingToolkit` symbolic ODEs, `LinearSolve`, `NonlinearSolve`, `ForwardDiff`, and `StaticArrays`.
+- **Images and signal processing:** `Images.jl` (`imfilter`, `imresize`, `otsu_threshold`, morphology, `ColorTypes`, `FixedPointNumbers`) and pure-Julia `FFTL.jl` (`fft`, `rfft`, `dct`).
+- **Standard libraries:** `LinearAlgebra` (BLAS/LAPACK-free pure-Julia overlays), `SparseArrays`, `Statistics`, `Random`, `Printf`, `Dates`, `TOML`, `Logging`, and `Unicode`.
+- **GroupTherapyOrg browser stack:**
+  - **[Therapy.jl](https://github.com/GroupTherapyOrg/Therapy.jl):** Julia web framework compiling interactive `@island` components to WebAssembly.
+  - **[WasmMakie.jl](https://github.com/GroupTherapyOrg/WasmMakie.jl):** Makie-compatible 2D and 3D plotting compiled to WebAssembly for browser canvases.
+  - **[Snapshot.jl](https://github.com/GroupTherapyOrg/Snapshot.jl):** Self-contained client-side Wasm exports of reactive Julia notebooks.
 
 ## Running Tests
 

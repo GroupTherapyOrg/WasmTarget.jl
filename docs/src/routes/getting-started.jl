@@ -11,7 +11,7 @@
         ("quick-start", "First Module"),
         ("exports", "Multi-Function Exports"),
         ("trimmable-julia", "Trimmable Julia"),
-        ("optimization", "Optimization & World Age"),
+        ("optimization", "Config & Caching"),
         ("testing", "Running Tests"),
     ]
 
@@ -229,32 +229,50 @@ end""";
                 ),
             ),
 
-            # 05 Optimization & World Age
+            # 05 Configuration, Caching & Exception Modes
             Section(
                 :class => sec_cls,
                 Div(:class => "space-y-1",
-                    H2(:id => "optimization", :class => h2_cls, "Optimization & World Age"),
+                    H2(:id => "optimization", :class => h2_cls, "Configuration, Caching & Exception Modes"),
+                ),
+                p(
+                    "Pass a ",
+                    c("WasmTarget.Config"),
+                    " and one or more ",
+                    c("WasmTarget.Entry"),
+                    " descriptors to control optimization level, incremental IR caching, exception lowering, and host imports:",
                 ),
                 CodeBlock(
-                    """WasmTarget.compile(
-    f,
-    argtypes::Tuple;
-    optimize::Bool = true,
-    world::UInt = Base.get_world_counter(),
-    host_modules::AbstractVector{<:AbstractString} = String[],
-)::Vector{UInt8}""";
+                    """cfg = WasmTarget.Config(
+    optimize = true,
+    opt_level = :Os,
+    exception_mode = :values,
+    ir_cache = true,
+    host_modules = String[],
+)
+bytes = WasmTarget.compile(WasmTarget.Entry(entry, (Int64,)); config = cfg)""";
                     lang = "julia",
                 ),
                 Div(
                     :class => "wt-table-wrap",
                     Table(
                         :class => "wt-table",
-                        Thead(Tr(Th("Keyword"), Th("Default"), Th("Behavior"))),
+                        Thead(Tr(Th("Option"), Th("Default"), Th("Behavior"))),
                         Tbody(
                             Tr(
-                                Td(c("optimize")),
-                                Td(c("true")),
-                                Td("Runs Binaryen_jll wasm-opt passes on the generated binary. Set optimize = false to skip optimization for faster local builds."),
+                                Td(c("optimize"), " / ", c("opt_level")),
+                                Td(c("true"), " / ", c(":Os")),
+                                Td("Runs Binaryen_jll wasm-opt passes (:Os, :Oz, :O1 through :O4). Set optimize = false for faster local iteration."),
+                            ),
+                            Tr(
+                                Td(c("ir_cache")),
+                                Td(c("false")),
+                                Td("Caches validated world-pinned IR across repeated compiles in multi-island apps and notebook builds."),
+                            ),
+                            Tr(
+                                Td(c("exception_mode")),
+                                Td(c(":values")),
+                                Td("Controls exception lowering: :values preserves Julia exception payloads, :control keeps try/catch control flow without payload boxes, and :none strips Wasm EH."),
                             ),
                             Tr(
                                 Td(c("world")),

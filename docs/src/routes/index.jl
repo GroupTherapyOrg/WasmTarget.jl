@@ -1,50 +1,71 @@
 # index.jl - WasmTarget.jl homepage.
 
-let PILLARS = [
+let ECOSYSTEM_TRACKS = [
+        (
+            tag = "SciML & Automatic Differentiation",
+            title = "Differential equations, linear and nonlinear solvers",
+            body = "Compile OrdinaryDiffEq (Tsit5, Vern7, stiff Rodas5P), ModelingToolkit (@mtkbuild), LinearSolve (LU, QR, GMRES), NonlinearSolve (NewtonRaphson, TrustRegion), and ForwardDiff directly to WebAssembly GC with zero C BLAS or LAPACK libraries.",
+            href = "/support/#sciml-data",
+        ),
+        (
+            tag = "Computer Vision & Signal Processing",
+            title = "Images.jl pipelines and pure-Julia spectral transforms",
+            body = "Run ImageCore, ImageFiltering, ImageTransformations, ImageMorphology, Canny edge detection, Otsu thresholding, SSIM quality metrics, and FFTL complex, real, and DCT transforms entirely in pure Julia without FFTW C binaries.",
+            href = "/support/#images-signal",
+        ),
+        (
+            tag = "Standard Libraries & Browser Apps",
+            title = "Pure-Julia stdlibs plus reactive web and 3D plotting",
+            body = "Use LinearAlgebra, SparseArrays, Statistics, Random, Printf, TOML, Logging, Dates, SHA, and Unicode alongside Therapy.jl reactive components, WasmMakie.jl 2D and 3D plots, and Snapshot.jl client-side notebooks.",
+            href = "/ecosystem/",
+        ),
+    ],
+    PILLARS = [
         (
             num = "01",
-            title = "Static Trim Verification",
-            summary = "Infers your entry function at a fixed world age and checks static dispatch with Julia's TrimVerifier before generating any WebAssembly.",
+            title = "Static Verification & Exact Provenance",
+            summary = "Infers each entry point at a fixed world age and checks static dispatch before emitting code. Rejections pinpoint the exact abstract type, non-const global, tainted foldable helper, or unported foreign call with full source frames.",
             href = "/architecture/",
         ),
         (
             num = "02",
-            title = "Host Interop & Method Overlays",
-            summary = "Declare typed JavaScript imports with host_modules, exchange UTF-8 strings via wasm:js-string, and add Wasm-only implementations through WasmTarget.METHOD_TABLE.",
+            title = "Zero C Libraries, Zero JSPI, Zero Base Mutation",
+            summary = "Layered method tables keep standard library and ecosystem overlays isolated from global Julia Base. Compiled modules run across browsers and Node.js with native garbage collection and no JavaScript Promise Integration.",
             href = "/interop/",
         ),
         (
             num = "03",
-            title = "Formally Checked & Differentially Tested",
-            summary = "Core compiler passes are backed by 50 TLA+ formal specifications, automated verification checks, Supposition.jl differential fuzzing against native Julia, and Aqua.jl QA.",
-            href = "/architecture/#verification",
+            title = "Multi-Entry Modules, Exception Modes & IR Caching",
+            summary = "Compile multiple entry points into one module with typed Config options, choose :values, :control, or :none exception handling to cut binary size by 60% to 98%, and reuse cached IR across builds.",
+            href = "/api/",
         ),
         (
             num = "04",
-            title = "GroupTherapy Ecosystem & Benchmarks",
-            summary = "Powers Therapy.jl interactive web components, WasmMakie.jl Canvas2D plotting, and Snapshot.jl client-side notebooks without an LLVM wasm backend.",
-            href = "/ecosystem/",
+            title = "Formally Checked & Differentially Verified",
+            summary = "Core compiler invariants are backed by TLA+ formal specifications checked with TLC, construction-locked Charter checks, Supposition.jl fuzzing, and bit-exact differential tests against native Julia.",
+            href = "/architecture/#verification",
         ),
     ],
-    JULIA_SNIPPET = """using WasmTarget
+    JULIA_SNIPPET = """using WasmTarget, OrdinaryDiffEqTsit5
 
-struct Body{T}
-    mass::T
-    vx::T
-    vy::T
-end
-
-function kinetic_energy(bodies::Vector{Body{Float64}})::Float64
-    total = 0.0
-    for b in bodies
-        total += 0.5 * b.mass * (b.vx * b.vx + b.vy * b.vy)
+function lorenz_final(rho::Float64)::Float64
+    function lorenz!(du, u, p, t)
+        du[1] = 10.0 * (u[2] - u[1])
+        du[2] = u[1] * (rho - u[3]) - u[2]
+        du[3] = u[1] * u[2] - (8.0 / 3.0) * u[3]
+        return nothing
     end
-    return total
+    prob = ODEProblem(lorenz!, [1.0, 0.0, 0.0], (0.0, 1.0))
+    sol = solve(prob, Tsit5(); reltol = 1e-6, abstol = 1e-8)
+    return sol.u[end][1]
 end
 
-# Zero-import standalone WasmGC module
-sig = (Vector{Body{Float64}},)
-bytes = WasmTarget.compile(kinetic_energy, sig)""",
+# Zero C libraries, zero JSPI, bit-exact against native Julia
+cfg = WasmTarget.Config(; exception_mode = :none, ir_cache = true)
+bytes = WasmTarget.compile(
+    [WasmTarget.Entry(lorenz_final, (Float64,))];
+    config = cfg,
+)""",
     WAT_SNIPPET = """;; Typed WasmGC structs & arrays, no custom GC runtime
 (type \$Body (struct
   (field \$mass f64)
@@ -53,25 +74,17 @@ bytes = WasmTarget.compile(kinetic_energy, sig)""",
 
 (type \$BodyArr (array (mut (ref null \$Body))))
 
-(func (export "kinetic_energy")
-      (param \$bodies (ref \$Vector_Body)) (result f64)
-  (local \$i i32) (local \$n i32) (local \$b (ref null \$Body))
-  (local \$vx f64) (local \$vy f64) (local \$total f64)
-  (local.set \$n (struct.get \$Vector_Body \$len (local.get \$bodies)))
-  (loop \$L
-    (if (i32.lt_s (local.get \$i) (local.get \$n))
-      (then
-        (local.set \$b (array.get \$BodyArr
-          (struct.get \$Vector_Body \$data (local.get \$bodies)) (local.get \$i)))
-        (local.set \$vx (struct.get \$Body \$vx (local.get \$b)))
-        (local.set \$vy (struct.get \$Body \$vy (local.get \$b)))
-        (local.set \$total (f64.add (local.get \$total)
-          (f64.mul (f64.mul (f64.const 0.5) (struct.get \$Body \$mass (local.get \$b)))
-            (f64.add (f64.mul (local.get \$vx) (local.get \$vx))
-                     (f64.mul (local.get \$vy) (local.get \$vy))))))
-        (local.set \$i (i32.add (local.get \$i) (i32.const 1)))
-        (br \$L))))
-  (local.get \$total))"""
+(func (export "lorenz_final") (param \$rho f64) (result f64)
+  ;; Pure-Julia Tsit5 tableau, adaptive step control, and
+  ;; WasmGC Array{Float64, 1} state managed natively by
+  ;; V8, SpiderMonkey, or JavaScriptCore.
+  ;; Zero linear-memory allocator, zero libjulia, zero JSPI.
+  ...)
+
+;; Early rejection when a dynamic type slips in:
+;; Provenance (origin of abstract type):
+;;   - non-const global `Main.my_param` :: Any at %3 (@ app.jl:12)
+;;   - unspecialized Type parameter `T` (use `::Type{T} where {T}`)"""
 
     () -> begin
         Div(
@@ -90,14 +103,19 @@ bytes = WasmTarget.compile(kinetic_energy, sig)""",
                 ),
                 P(
                     :class => "wt-lede max-w-2xl",
-                    "A pure-Julia WasmGC compiler built directly on Julia type inference, TrimVerifier, and Binaryen wasm-opt. No LLVM wasm backend and no custom garbage collector.",
+                    "Turn statically typed Julia, from SciML differential equations and Images.jl pipelines to reactive browser components, into standalone WebAssembly GC modules. Zero LLVM WebAssembly backend, zero C shared libraries, zero custom garbage collector, and bit-exact verification against native Julia.",
                 ),
                 Div(
                     :class => "flex flex-wrap items-center gap-3 pt-2",
                     A(
                         :href => docs_href("/getting-started/"),
-                        :class => "wt-btn wt-btn-accent",
+                        :class => "wt-btn wt-btn-primary",
                         "Get Started",
+                    ),
+                    A(
+                        :href => docs_href("/support/"),
+                        :class => "wt-btn",
+                        "Ecosystem Support",
                     ),
                     A(
                         :href => docs_href("/showcase/"),
@@ -112,6 +130,45 @@ bytes = WasmTarget.compile(kinetic_energy, sig)""",
                 ),
             ),
 
+            # Ecosystem Coverage Spotlight: SciML, Images.jl, Stdlibs + Browser Stack
+            Section(
+                :class => "wt-divider pt-14 space-y-8",
+                Div(
+                    :class => "space-y-2 max-w-2xl",
+                    P(:class => "wt-eyebrow", "Verified Ecosystem"),
+                    H2(
+                        :class => "wt-title text-2xl sm:text-3xl",
+                        "Real scientific Julia, running natively in WebAssembly",
+                    ),
+                    P(
+                        :class => "wt-body text-[15px] m-0",
+                        "Standard Julia packages compile through pure-Julia method overlays without mutating Base or bundling C libraries. Every listed workload is differentially verified bit-exact against native Julia. ",
+                        A(
+                            :href => docs_href("/support/"),
+                            :class => "wt-link",
+                            "See the full support matrix",
+                        ),
+                        ".",
+                    ),
+                ),
+                Div(
+                    :class => "grid grid-cols-1 md:grid-cols-3 gap-x-10 gap-y-8",
+                    [
+                        A(
+                            :href => docs_href(t.href),
+                            :class => "group block border-t border-[var(--hairline)] pt-5 space-y-2 no-underline",
+                            P(:class => "text-xs font-mono uppercase tracking-wider text-[var(--accent)] m-0", t.tag),
+                            H3(
+                                :class => "wt-title text-lg group-hover:text-[var(--accent)] transition-colors",
+                                t.title,
+                            ),
+                            P(:class => "wt-body text-[14.5px] m-0", t.body),
+                        )
+                        for t in ECOSYSTEM_TRACKS
+                    ]...,
+                ),
+            ),
+
             # Side-by-side Julia -> WasmGC spotlight
             Section(
                 :class => "wt-divider pt-14 space-y-6",
@@ -119,17 +176,17 @@ bytes = WasmTarget.compile(kinetic_energy, sig)""",
                     :class => "space-y-2 max-w-2xl",
                     H2(
                         :class => "wt-title text-2xl sm:text-3xl",
-                        "Typed Julia in. Validated WasmGC out.",
+                        "Idiomatic Julia in. Validated WasmGC out.",
                     ),
                     P(
                         :class => "wt-body text-[15px] m-0",
-                        "Julia structs, arrays, tuples, and closures compile directly to WebAssembly GC heap types with no linear-memory garbage collector.",
+                        "Julia structs, arrays, tuples, cyclic constants, and closures compile straight to WebAssembly GC heap types. When code falls outside the static subset, provenance tracing names the exact origin before code generation begins.",
                     ),
                 ),
                 Div(
                     :class => "grid grid-cols-1 lg:grid-cols-2 gap-4",
-                    CodePanel("Julia Source", "kinetic_energy.jl", JULIA_SNIPPET; lang = "julia"),
-                    CodePanel("Emitted WasmGC Shape", "wasm-opt -O3", WAT_SNIPPET; lang = "text"),
+                    CodePanel("Julia Source", "lorenz_sciml.jl", JULIA_SNIPPET; lang = "julia"),
+                    CodePanel("WasmGC Output & Provenance", "wasm-opt -Os", WAT_SNIPPET; lang = "text"),
                 ),
             ),
 
@@ -140,15 +197,15 @@ bytes = WasmTarget.compile(kinetic_energy, sig)""",
                     :class => "space-y-2 max-w-2xl",
                     H2(
                         :class => "wt-title text-2xl sm:text-3xl",
-                        "Live numerical simulation in WebAssembly",
+                        "Live 3D numerical simulation in WebAssembly",
                     ),
                     P(
                         :class => "wt-body text-[15px] m-0",
-                        "Adjust sigma, rho, or integration steps below. A pure-Julia 4th-order Runge-Kutta solver re-integrates the Lorenz system inside WasmGC and renders both axes directly to Canvas2D via WasmMakie. ",
+                        "Adjust sigma, rho, or integration steps below. Pure Julia solves the Lorenz system inside WebAssembly GC and draws both a 3D Axis3 attractor and a 2D time series directly to Canvas2D via WasmMakie. ",
                         A(
                             :href => docs_href("/showcase/"),
                             :class => "wt-link",
-                            "Explore all live demos",
+                            "Explore all live demos, including the Image Processing Studio",
                         ),
                         ".",
                     ),

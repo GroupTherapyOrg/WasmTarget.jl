@@ -8,6 +8,6 @@ WasmTarget = "9f3a1415-1112-405b-ae89-c61daf9872bd"
 WasmTarget = {path = ".."}
 
 [compat]
-Therapy = "0.4"
-WasmMakie = "0.3"
+Therapy = "0.4 - 0.99, 1"
+WasmMakie = "0.3 - 0.99, 1"
 julia = "~1.12, ~1.13"

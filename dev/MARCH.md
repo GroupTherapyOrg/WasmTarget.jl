@@ -11,5 +11,4 @@ mutating Base or regressing zero-JSPI browser support, zero-copy `wasm:js-string
 
 | # | Clause | Work | Exit |
 |---|---|---|---|
-| 2.5 | C9, C10 | Downstream upgrades: `Therapy.jl` multi-entry + `:none` + `ir_cache`, `Snapshot.jl` cyclic notebooks, `WasmMakie.jl` `WTGAP` cleanup + flagship zero-JSPI 3D SciML Lab & real-time `Images.jl` Studio | downstream suites & zero-JSPI browser showcases green |
 | 1.J | - | Julia 1.14 bump with JuliaLowering provenance (`Project.toml` `~1.14`, `_trim_infer` 1.14 arm, `Base.iskindtype`) once 1.14 is installed | subset, classes and smoke green on 1.14 |

@@ -6,7 +6,7 @@
 #   julia --project=docs docs/app.jl build               # Build static site to docs/dist
 #   julia --project=docs docs/app.jl preview --port 4174 # Serve built docs/dist locally over HTTP
 #
-# Built with Therapy.jl v0.4 + WasmTarget.jl v0.7 + WasmMakie.jl v0.2.1.
+# Built with Therapy.jl, WasmTarget.jl, and WasmMakie.jl.
 
 if !haskey(ENV, "JULIA_PROJECT")
     using Pkg

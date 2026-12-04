@@ -136,7 +136,7 @@ instance.exports.report(1.5);""";
             Section(
                 :class => sec_cls,
                 Div(:class => "space-y-1",
-                    H2(:id => "overlays", :class => h2_cls, "Method Overlays via WasmTarget.METHOD_TABLE"),
+                    H2(:id => "overlays", :class => h2_cls, "Method Overlays via @wasm_overlay"),
                 ),
                 p(
                     "Packages rarely want browser ",
@@ -144,9 +144,9 @@ instance.exports.report(1.5);""";
                     " stubs to run on native Julia (where a ",
                     c("canvas2d"),
                     " shared library does not exist). Instead, a package defines a safe native method for SSR, testing, or analysis, and registers a Wasm-only override in ",
-                    c("WasmTarget.METHOD_TABLE"),
+                    c("WasmTarget.EXT_METHOD_TABLE"),
                     " via ",
-                    c("Base.Experimental.@overlay"),
+                    c("WasmTarget.@wasm_overlay"),
                     ".",
                 ),
                 CodeBlock(
@@ -159,7 +159,7 @@ instance.exports.report(1.5);""";
 end
 
 # Used only during WasmTarget.compile
-Base.Experimental.@overlay WasmTarget.METHOD_TABLE @noinline function draw_line(
+WasmTarget.@wasm_overlay @noinline function draw_line(
     x1::Float64,
     y1::Float64,
     x2::Float64,
@@ -179,6 +179,8 @@ end""";
                 ),
                 p(
                     "Because WasmTarget.jl layers ",
+                    c("WasmTarget.EXT_METHOD_TABLE"),
+                    " and ",
                     c("WasmTarget.METHOD_TABLE"),
                     " on top of ",
                     c("Base"),
