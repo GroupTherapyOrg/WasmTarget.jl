@@ -89,15 +89,11 @@ jobs:
           - { os: ubuntu-latest, version: '~1.13.0-0', slice: smoke, part: '2/4' }
           - { os: ubuntu-latest, version: '~1.13.0-0', slice: smoke, part: '3/4' }
 
-          # macos-latest (5 concurrent runner cap on GitHub Actions): keep to 7 fast/bounded jobs
-          # so ratchet-probes (~4m) and src-core (~20m) free slots immediately with zero queue timeouts.
+          # macos-latest: keep to 3 concurrent jobs (ratchet-probes + full src-core) so
+          # GitHub Actions macOS arm64 runner capacity constraints never drop queued jobs.
           - { os: macos-latest, version: '1.12.7', slice: ratchet-probes, part: '' }
           - { os: macos-latest, version: '1.12.7', slice: src-core, part: '0/2' }
           - { os: macos-latest, version: '1.12.7', slice: src-core, part: '1/2' }
-          - { os: macos-latest, version: '1.12.7', slice: smoke, part: '0/2' }
-          - { os: macos-latest, version: '1.12.7', slice: smoke, part: '1/2' }
-          - { os: macos-latest, version: '~1.13.0-0', slice: smoke, part: '0/2' }
-          - { os: macos-latest, version: '~1.13.0-0', slice: smoke, part: '1/2' }
 
           # windows-latest (20+ concurrent runners): 2-way src-core + 5-way dart corpus.
           - { os: windows-latest, version: '1.12.7', slice: src-core, part: '0/2' }
@@ -165,6 +161,13 @@ jobs:
         if: matrix.slice == 'ratchet-probes'
         shell: bash
         run: |
+          if [ -n "${{ github.base_ref }}" ] && git rev-parse --verify "origin/${{ github.base_ref }}^{commit}" >/dev/null 2>&1; then
+            export CHECK_BASE="origin/${{ github.base_ref }}"
+          elif [ -n "${{ github.event.before }}" ] && [ "${{ github.event.before }}" != "0000000000000000000000000000000000000000" ] && git rev-parse --verify "${{ github.event.before }}^{commit}" >/dev/null 2>&1; then
+            export CHECK_BASE="${{ github.event.before }}"
+          else
+            export CHECK_BASE="HEAD~1"
+          fi
           julia --project=. test/parity_ratchet.jl
           julia --project=. test/probe_bytes.jl
           julia --project=. test/depot_isolation.jl

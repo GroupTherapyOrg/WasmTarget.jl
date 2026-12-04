@@ -684,6 +684,10 @@ end
         f === :__gmpz_cmp_si ? (Cint, Core.svec(mpz, Clong)) :
         f === :__gmpz_scan1 ? (Culong, Core.svec(mpz, Culong)) :
         f === :__gmpz_set_str ? (Cint, Core.svec(mpz, Ptr{UInt8}, Cint)) :
+f === :__gmpz_realloc2 ? (Nothing, Core.svec(mpz, Culong)) :
+f === :__gmpz_set_si ? (Nothing, Core.svec(mpz, Clong)) :
+f === :__gmpz_cmp ? (Cint, Core.svec(mpz, mpz)) :
+f === :__gmpz_mul ? (Nothing, Core.svec(mpz, mpz, mpz)) :
         reject!(Unquarantined("src/intrinsics.jl generateStaticIntrinsic: a foreign call of $key, whose port $(nameof(port)) no declaration of Base's is read for"), at)
     local rt, argtypes, cc = node.args[2], node.args[3], node.args[5]
     rt isa NirConst && rt.c.val === want_rt && argtypes isa NirConst && argtypes.c.val == want_args ||
@@ -2616,7 +2620,7 @@ end
                 end
                 # else, a type the program never names, made at run time: the deferred gap, fatal (the fatal arm), its
                 # message naming the statement
-                local site = statement === nothing ? at : "$at ($(generate_static_intrinsic(self, Val(:statement_location), statement)))"
+                local site = statement === nothing ? at : "$at (at run time, $(generate_static_intrinsic(self, Val(:statement_location), statement)))"
                 generate_static_intrinsic(self, Val(:fatal), Unquarantined(record_typeof_message(c)), site)
             else
                 translate_expression(self.code_gen, NirConst(Core.Const(answer)), result)

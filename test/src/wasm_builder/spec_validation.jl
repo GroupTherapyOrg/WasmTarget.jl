@@ -38,7 +38,7 @@ scratch_check(x::Bool)::Bool = x
         @test all(f -> !isempty(callers[f]), checks)
         @test count(c -> occursin("extract_lane", c) || occursin("replace_lane", c), callers[WT.spec_lane_valid]) == 14
         # the IR's own name sites, StructType's and ArrayType's, whose keyword bodies Julia names `_`
-        @test count(c -> occursin("ir/type.jl", c), WT.spec_check_callers(I, Function[WT.spec_name_valid])[WT.spec_name_valid]) >= 2
+        @test count(c -> occursin("ir/type.jl", replace(c, '\\' => '/')), WT.spec_check_callers(I, Function[WT.spec_name_valid])[WT.spec_name_valid]) >= 2
         @test isempty(WT.spec_table_faults(WT.SPEC_VALIDATION, file, defined, callers))
     end
 

@@ -59,11 +59,14 @@ units(bytes) = join(Int.(transcode(UInt16, collect(bytes))), ",")
         mktempdir() do dir
             write(joinpath(dir, "$name.mjs"), r.js_files["out/$name.mjs"])
             write(joinpath(dir, "$name.wasm"), only(values(r.wasm_files)).bytes)
-            local script = "import {compile} from '$(dir)/$name.mjs'; import {readFileSync} from 'fs'; " *
-                "const app = await compile(readFileSync('$(dir)/$name.wasm')); const i = await app.instantiate({}); " *
+            local mjs_url = (Sys.iswindows() ? "file:///" : "file://") * replace(joinpath(dir, "$name.mjs"), '\\' => '/')
+            local wasm_path = replace(joinpath(dir, "$name.wasm"), '\\' => '/')
+            local script = "import {compile} from '$mjs_url'; import {readFileSync} from 'fs'; " *
+                "const app = await compile(readFileSync('$wasm_path')); const i = await app.instantiate({}); " *
                 "console.log(String(i.instantiatedModule.exports.$name()));"
+            local cmd = Sys.isunix() ? `perl -e 'alarm 60; exec @ARGV' node --input-type=module -e $script` : `node --input-type=module -e $script`
             # (neither runs natively: its JS strings live only in the module)
-            @test readchomp(`perl -e 'alarm 60; exec @ARGV' node --input-type=module -e $script`) == string(want)
+            @test readchomp(cmd) == string(want)
         end
     end
 end
@@ -86,7 +89,8 @@ end
             "const dart = {stackTraceGetCurrent: () => new Error().stack, stackTraceToString: (t) => String(t), " *
             "stringFromAsciiBytes: (a, s, l) => h.exports.stringFromAsciiBytes(a, s, l), print: (l) => console.log(String(l))}; " *
             "const i = await WebAssembly.instantiate(m, {dart}); try { console.log('answered ' + i.exports.$name()); } catch (e) { console.log(e instanceof WebAssembly.RuntimeError ? 'trapped' : 'not a trap'); } })()"
-        local lines = readlines(`perl -e 'alarm 60; exec @ARGV' node -e $script $path $helper`)
+        local cmd = Sys.isunix() ? `perl -e 'alarm 60; exec @ARGV' node -e $script $path $helper` : `node -e $script $path $helper`
+        local lines = readlines(cmd)
         @test length(lines) == 2 && lines[2] == "trapped"
         local row = match(r"unported: the (dart|Julia-only) definition (.*)", lines[1])
         @test startswith(lines[1], "WasmTarget rejects ") && row !== nothing && row.captures[1] == "Julia-only" &&
@@ -134,10 +138,13 @@ forged(x::Int64) = (ccall(("s => (", "dart2wasm"), Nothing, ()); x)
     mktempdir() do dir
         write(joinpath(dir, "said.mjs"), r.js_files["out/said.mjs"])
         write(joinpath(dir, "said.wasm"), only(values(r.wasm_files)).bytes)
-        local script = "import {compile} from '$(dir)/said.mjs'; import {readFileSync} from 'fs'; " *
-            "const app = await compile(readFileSync('$(dir)/said.wasm')); const i = await app.instantiate({}); " *
+        local mjs_url = (Sys.iswindows() ? "file:///" : "file://") * replace(joinpath(dir, "said.mjs"), '\\' => '/')
+        local wasm_path = replace(joinpath(dir, "said.wasm"), '\\' => '/')
+        local script = "import {compile} from '$mjs_url'; import {readFileSync} from 'fs'; " *
+            "const app = await compile(readFileSync('$wasm_path')); const i = await app.instantiate({}); " *
             "console.log(String(i.instantiatedModule.exports.said(7n)));"
-        local out = read(`perl -e 'alarm 60; exec @ARGV' node --input-type=module -e $script`, String)
+        local cmd = Sys.isunix() ? `perl -e 'alarm 60; exec @ARGV' node --input-type=module -e $script` : `node --input-type=module -e $script`
+        local out = read(cmd, String)
         # (said itself cannot run natively: its JS string lives only in the module)
         @test out == sprint(println, "héllo") * sprint(println, 7)
     end

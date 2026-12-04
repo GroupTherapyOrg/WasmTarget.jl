@@ -530,11 +530,13 @@ end
 end
 
 @testset "the verdict process loads no runner" begin
-    local out = read(`$(Base.julia_cmd()) --startup-file=no -e "include(\"$(joinpath(@__DIR__, "..", "verdict.jl"))\"); print(isdefined(Main, :WTRunner))"`, String)
+    local vp = replace(joinpath(@__DIR__, "..", "verdict.jl"), '\\' => '/')
+    local out = read(`$(Base.julia_cmd()) --startup-file=no -e "include(\"$vp\"); print(isdefined(Main, :WTRunner))"`, String)
     @test out == "false"
     @test !occursin("runner.jl\"", read(joinpath(@__DIR__, "..", "verdict.jl"), String))
     # nor does the test suite's run (spec v17 Y5): test/run_child.jl runs the runner in a child alone
-    local child = read(`$(Base.julia_cmd()) --startup-file=no -e "include(\"$(joinpath(@__DIR__, "..", "run_child.jl"))\"); print(isdefined(Main, :WTRunner))"`, String)
+    local cp = replace(joinpath(@__DIR__, "..", "run_child.jl"), '\\' => '/')
+    local child = read(`$(Base.julia_cmd()) --startup-file=no -e "include(\"$cp\"); print(isdefined(Main, :WTRunner))"`, String)
     @test child == "false"
 end
 

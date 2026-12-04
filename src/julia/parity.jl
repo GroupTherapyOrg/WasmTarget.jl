@@ -1824,7 +1824,7 @@ reads, so the load reads the model's text.
         local file = joinpath(d, f)
         for (ln, line) in enumerate(eachline(file)), at in eachmatch(r"\bformal\(", line)
             local rest = SubString(line, at.offset)
-            local here = "$(relpath(file, root)):$ln"
+            local here = "$(replace(relpath(file, root), '\\' => '/')):$ln"
             local m = match(r"^formal\(dev/formal/([A-Za-z][A-Za-z0-9_]*)\.tla\):? ([A-Z][A-Za-z0-9_]*(?:, [A-Z][A-Za-z0-9_]*)*)(?![\w'])", rest)
             if m === nothing
                 push!(out, "$here $(repr(first(rest, 60))): no model anchor, the word formal, the model's path dev/formal/<Model>.tla in parentheses, then the claims it defines, `<Claim>[, <Claim>]...`")

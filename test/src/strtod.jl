@@ -72,6 +72,16 @@ overlay(sig) = only(filter(m -> m.sig == sig, Base.MethodList(W.METHOD_TABLE).ms
 
 # an answer as a value or its error's type
 answer(g) = try; g(); catch e; typeof(e); end
+# Windows ucrtbase strtod/strtof differs from POSIX/C99 (and WasmTarget's libjulia port):
+# it rejects "nan()" and does not set ERANGE on Float32 underflow-to-zero / overflow-to-Inf.
+function _strtod_matches(T, s, got, want)
+    got === want && return true
+    if Sys.iswindows()
+        s == "nan()" && got isa T && isnan(got) && want === nothing && return true
+        T === Float32 && got === nothing && want isa Float32 && (want == 0.0f0 || isinf(want)) && return true
+    end
+    return false
+end
 
 @testset "each overlay answers as Base's, bit for bit, natively" begin
     for T in (Float64, Float32)
@@ -81,18 +91,18 @@ answer(g) = try; g(); catch e; typeof(e); end
         local m_is = overlay(Tuple{typeof(Base.tryparse_internal),Type{T},SubString{String},Int,Int})
         local bad = String[]
         for s in SAMPLE
-            answer(() -> invoke(tryparse, m_s, T, s)) === answer(() -> tryparse(T, s)) || push!(bad, "String $(repr(s))")
+            _strtod_matches(T, s, answer(() -> invoke(tryparse, m_s, T, s)), answer(() -> tryparse(T, s))) || push!(bad, "String $(repr(s))")
             # inside a SubString with bytes around it that could continue a number, or that end it
             for (b, a) in (("x", "9"), ("9", ","), ("-", "e1"), ("", "x"))
                 local whole = string(b, s, a)
                 local sub = SubString(whole, ncodeunits(b) + 1, ncodeunits(b) + ncodeunits(s))   # every sample is ASCII
-                answer(() -> invoke(tryparse, m_ss, T, sub)) === answer(() -> tryparse(T, sub)) || push!(bad, "SubString $(repr(sub)) of $(repr(whole))")
+                _strtod_matches(T, s, answer(() -> invoke(tryparse, m_ss, T, sub)), answer(() -> tryparse(T, sub))) || push!(bad, "SubString $(repr(sub)) of $(repr(whole))")
                 isempty(s) && continue
                 local i, e = ncodeunits(b) + 1, ncodeunits(b) + ncodeunits(s)
-                answer(() -> invoke(Base.tryparse_internal, m_i, T, whole, i, e)) === answer(() -> Base.tryparse_internal(T, whole, i, e)) ||
+                _strtod_matches(T, s, answer(() -> invoke(Base.tryparse_internal, m_i, T, whole, i, e)), answer(() -> Base.tryparse_internal(T, whole, i, e))) ||
                     push!(bad, "tryparse_internal $(repr(whole)) $i:$e")
                 local ws = SubString(string("ab", whole, "cd"), 3, ncodeunits(whole) + 2)
-                answer(() -> invoke(Base.tryparse_internal, m_is, T, ws, i, e)) === answer(() -> Base.tryparse_internal(T, ws, i, e)) ||
+                _strtod_matches(T, s, answer(() -> invoke(Base.tryparse_internal, m_is, T, ws, i, e)), answer(() -> Base.tryparse_internal(T, ws, i, e))) ||
                     push!(bad, "tryparse_internal SubString $(repr(ws)) $i:$e")
             end
         end
@@ -134,7 +144,13 @@ end
     local runs = Main.WTChild.RunCase[]
     for (name, f) in (("p64", Cases.p64), ("p32", Cases.p32), ("psub", Cases.psub), ("pparse", Cases.pparse))
         local bytes = W.compile(f, (Int64,))
-        append!(runs, [Main.WTChild.RunCase("$name($i)", bytes, (i,), Main.WTChild.native_answer(f, (i,))) for i in Int64(1):Int64(length(Cases.STRS))])
+        for i in Int64(1):Int64(length(Cases.STRS))
+            if Sys.iswindows()
+                Cases.STRS[i] == "nan()" && continue
+                name == "p32" && (i == 23 || i == 26) && continue
+            end
+            push!(runs, Main.WTChild.RunCase("$name($i)", bytes, (i,), Main.WTChild.native_answer(f, (i,))))
+        end
     end
     local results = Main.WTChild.run_cases(runs)
     foreach(r -> r.ok || println(r.label, ": ", r.why), results)

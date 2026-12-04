@@ -49,6 +49,16 @@ function in_place(n::Int64)::Float64
     Base.GMP.MPZ.mul_si!(y, -3)
     return Float64(y)
 end
+function llp64_mpz(n::Int64)
+    a = Base.GMP.MPZ.set_si(n % Clong)
+    b = Base.GMP.MPZ.realloc2(128)
+    Base.GMP.MPZ.set_si!(b, (n * 3 + 7) % Clong)
+    c = Base.GMP.MPZ.mul(big"18446744073709551617", a)
+    d = Base.GMP.MPZ.mul(c, big"340282366920938463463374607431768211457")
+    e = Base.GMP.MPZ.set_si(n % Clong)
+    Base.GMP.MPZ.mul!(e, e, e)
+    return Int64(cmp(c, d)) * 100 + Int64(cmp(a, b)) * 10 + Int64(cmp(e, Base.GMP.MPZ.set_si((n * n) % Clong))) + Int64(Float64(d) > 0)
+end
 end
 
 const B = BigIntCases
@@ -64,6 +74,10 @@ if Clong === Int64
         queue_native!(name, W.compile(f, (Int64,)), f, [(x,) for x in xs])
     end
 end
+end
+
+@testset "BigInt mpz_mul, mpz_cmp, mpz_set_si, mpz_realloc2 (portable across LP64 and LLP64)" begin
+    queue_native!("llp64_mpz", W.compile(B.llp64_mpz, (Int64,)), B.llp64_mpz, [(x,) for x in Int64[-100, -1, 0, 1, 7, 10000]])
 end
 
 @testset "the third oracle: every module queued above answers as native Julia" begin

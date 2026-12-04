@@ -1431,8 +1431,9 @@ end
         (nblocks += 1) > 1 && !isempty(_DART_COSTS_OUT) &&
             open(io -> println(io, _DART_GROUP_KEYS[bi], '\t', round(time() - t0; digits = 1)), _DART_COSTS_OUT, "a")
     end
-    # every recorded case is a case of the corpus
-    @test sort!(collect(setdiff(Set(k for k in keys(_DART_RECORDS) if first(split(k, '/')) in _DART_SHARD_GROUPS), seen))) == String[]
+    # every recorded case is a case of the corpus (exclude blocks of a split group assigned to other shards)
+    local other_shard_keys = Set{String}("$g/$(c[1])" for (bi, (g, cs)) in enumerate(DART_GROUPS) if !(bi in _DART_SHARD_BLOCKS) for c in cs)
+    @test sort!(collect(setdiff(Set(k for k in keys(_DART_RECORDS) if first(split(k, '/')) in _DART_SHARD_GROUPS && !(k in other_shard_keys)), seen))) == String[]
     # every record names a group of the corpus, checked whole in every shard and in the landing (names alone, so
     # cheap): a record of a group removed or misspelt falls in no shard's groups and would go unchecked (A57E2)
     local group_names = Set{String}(first(g) for g in DART_GROUPS)

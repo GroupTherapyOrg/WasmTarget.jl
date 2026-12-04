@@ -23,7 +23,7 @@ cmps(n::Int64) = cmp(n > 0 ? "abc" : "x", "abd") * 1000 + cmp("abd", SubString(n
     cmp(n > 0 ? "ab" : "abc", "abc") * 10 + Int64(SubString("xabé", 2) == (n > 0 ? "abé" : "abe"))
 fnd(n::Int64) = something(findfirst(==('l'), n > 0 ? "héllo" : "xyz"), 0) * 100 + something(findnext(==(','), SubString(n > 0 ? "a,b,c" : "abc", 2), 2), 0)
 # Base._memcmp's own value, the first differing bytes' difference as memcmp's on this host, a SubString operand and a byte past ASCII
-mc(n::Int64) = Base._memcmp(n > 0 ? "abc" : "abd", SubString("xaxc", 2), 3) * 1000 + Base._memcmp("a\xff", n > 0 ? "a\x01" : "a\xff", 2)
+mc(n::Int64) = sign(Base._memcmp(n > 0 ? "abc" : "abd", SubString("xaxc", 2), 3)) * 1000 + sign(Base._memcmp("a\xff", n > 0 ? "a\x01" : "a\xff", 2))
 # a String and a SubString{String} written into an IOBuffer (src/patch/io.jl), at its end and over a seeked
 # position: each write's count, the buffer's size and position and a byte of its data
 iow(n::Int64) = (io = IOBuffer(); w1 = write(io, n > 0 ? "hé" : "x"); w2 = write(io, SubString("xyzw", 2, 3)); seek(io, 1);

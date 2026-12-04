@@ -91,7 +91,7 @@ function node_answers(bytes, argsets, argtypes)
     local calls = join(["console.log(String(f($(join(map(js, a), ", ")))));" for a in argsets], "\n")
     local script = """
         const fs = require('fs');
-        const { instance } = await WebAssembly.instantiate(fs.readFileSync('$(wasm)'));
+        const { instance } = await WebAssembly.instantiate(fs.readFileSync('$(replace(wasm, '\\' => '/'))'));
         const f = instance.exports.f;
         $(calls)
         """

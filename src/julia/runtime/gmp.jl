@@ -102,7 +102,7 @@ end
     small_mult < 0 && (sml = -sml)
     # MPZ_REALLOC(prod, size + 1)
     local pp = size + 1 > gmp_alloc(prod) ? gmp_mpz_realloc(prod, size + 1) : gmp_ptr(prod)
-    local cy = gmp_mpn_mul_1(pp, gmp_ptr(mult), size, sml)
+    local cy = gmp_mpn_mul_1(pp, gmp_ptr(mult), size, Base.GMP.Limb(sml))
     unsafe_store!(pp, cy, size + 1)
     size += Int(cy != 0)
     gmp_set_siz!(prod, Cint((sign_product < 0) ⊻ (small_mult < 0) ? -size : size))
@@ -262,4 +262,108 @@ end
     saw_digit || return Cint(-1)
     gmp_set_siz!(x, neg ? Cint(-sz) : Cint(sz))
     return Cint(0)
+end
+
+# mpz/realloc2.c mpz_realloc2: change allocation to hold `bits` bits (at least 1 limb), clearing size if it no longer fits
+@quarantine pin"julia/base/gmp.jl:159 realloc2!" "Base's realloc2! calls libgmp's __gmpz_realloc2 (GMP 6.3.0 mpz/realloc2.c), BigInt's limb reservation (julia/base/gmp.jl:335); a wasm module has no libgmp, so its body is ported" Base.GMP.BITS_PER_LIMB @noinline function __gmpz_realloc2(x::Ptr{BigInt}, bits::Culong)::Nothing
+    bits -= Culong(bits != 0)
+    local new_alloc = 1 + Int(bits ÷ Culong(Base.GMP.BITS_PER_LIMB))
+    new_alloc > typemax(Cint) && gmp_overflow_in_mpz()
+    local old_alloc = Int(gmp_alloc(x))
+    if new_alloc != old_alloc
+        local mp = old_alloc == 0 ? gmp_allocate_limbs(new_alloc) : gmp_reallocate_limbs(gmp_ptr(x), old_alloc, new_alloc)
+        abs(Int(gmp_siz(x))) > new_alloc && gmp_set_siz!(x, Cint(0))
+        gmp_set_ptr!(x, mp)
+        gmp_set_alloc!(x, Cint(new_alloc))
+    end
+    return nothing
+end
+
+# mpz/set_si.c mpz_set_si: set dest to a signed Clong value (used by BigInt(::Integer) on LLP64 Windows where Clong is Int32)
+@quarantine pin"julia/base/gmp.jl:316 BigInt" "Base's MPZ.set_si! (julia/base/gmp.jl:217) calls libgmp's __gmpz_set_si (GMP 6.3.0 mpz/set_si.c), BigInt(::Union{Clong,Int32}); a wasm module has no libgmp, so its body is ported" Base.unsigned @noinline function __gmpz_set_si(dest::Ptr{BigInt}, val::Clong)::Nothing
+    local size = Cint(0)
+    local vl = Base.GMP.Limb(0)
+    if val > 0
+        vl = Base.GMP.Limb(unsigned(val))
+        size = Cint(1)
+    elseif val < 0
+        vl = Base.GMP.Limb(-unsigned(val))
+        size = Cint(-1)
+    end
+    local dp = gmp_alloc(dest) < 1 ? gmp_mpz_realloc(dest, 1) : gmp_ptr(dest)
+    unsafe_store!(dp, vl, 1)
+    gmp_set_siz!(dest, size)
+    return nothing
+end
+
+# mpz/cmp.c mpz_cmp: compare two mpz_t values (used by Base.cmp(::BigInt, ::Int64) on LLP64 Windows where Int64 is not ClongMax)
+@quarantine pin"julia/base/gmp.jl:244 cmp" "Base's cmp calls libgmp's __gmpz_cmp (GMP 6.3.0 mpz/cmp.c), BigInt's comparison with a BigInt (julia/base/gmp.jl:618); a wasm module has no libgmp, so its body is ported" Base.abs @noinline function __gmpz_cmp(u::Ptr{BigInt}, v::Ptr{BigInt})::Cint
+    local usize = Int(gmp_siz(u))
+    local vsize = Int(gmp_siz(v))
+    local dsize = usize - vsize
+    dsize != 0 && return Cint(dsize > 0 ? 1 : -1)
+    local asize = abs(usize)
+    local up = gmp_ptr(u)
+    local vp = gmp_ptr(v)
+    for i in asize:-1:1
+        local ul = unsafe_load(up, i)
+        local vl = unsafe_load(vp, i)
+        if ul != vl
+            local cmp_mag = ul > vl ? 1 : -1
+            return Cint(usize >= 0 ? cmp_mag : -cmp_mag)
+        end
+    end
+    return Cint(0)
+end
+
+# mpn/generic/addmul_1.c mpn_addmul_1: {rp, n} += {up, n} * vl, returning the carry limb
+@quarantine pin"julia/base/gmp.jl:200 mul_si!" "GMP's mpn_addmul_1 (mpn/generic/addmul_1.c), which mpn_mul_basecase calls for mpz_mul (mpz/mul.c)" Base.widemul function gmp_mpn_addmul_1(rp::Ptr{Base.GMP.Limb}, up::Ptr{Base.GMP.Limb}, n::Int, vl::Base.GMP.Limb)::Base.GMP.Limb
+    local cl = Base.GMP.Limb(0)
+    for i in 1:n
+        local ul = unsafe_load(up, i)
+        local p = widemul(ul, vl)
+        local hpl = (p >> Base.GMP.BITS_PER_LIMB) % Base.GMP.Limb
+        local lpl = p % Base.GMP.Limb
+        lpl += cl
+        cl = Base.GMP.Limb(lpl < cl) + hpl
+        local rl = unsafe_load(rp, i)
+        lpl += rl
+        cl += Base.GMP.Limb(lpl < rl)
+        unsafe_store!(rp, lpl, i)
+    end
+    return cl
+end
+
+# mpz/mul.c mpz_mul (via mpn_mul_basecase): w = u * v; handles w == u or w == v aliasing via fresh limbs
+@quarantine pin"julia/base/gmp.jl:200 mul_si!" "Base's MPZ.mul! (julia/base/gmp.jl:171) calls libgmp's __gmpz_mul (GMP 6.3.0 mpz/mul.c, mpn/generic/mul_basecase.c), BigInt's product with a BigInt; a wasm module has no libgmp, so its body is ported" Base.abs @noinline function __gmpz_mul(w::Ptr{BigInt}, u::Ptr{BigInt}, v::Ptr{BigInt})::Nothing
+    local usize = Int(gmp_siz(u))
+    local vsize = Int(gmp_siz(v))
+    if usize == 0 || vsize == 0
+        gmp_set_siz!(w, Cint(0))
+        return nothing
+    end
+    local sign_product = usize ⊻ vsize
+    local un = abs(usize)
+    local vn = abs(vsize)
+    local up = gmp_ptr(u)
+    local vp = gmp_ptr(v)
+    if un < vn
+        un, vn = vn, un
+        up, vp = vp, up
+    end
+    local wsize = un + vn
+    local aliased = (w == u) || (w == v)
+    local rp = aliased ? gmp_allocate_limbs(wsize) : (wsize > gmp_alloc(w) ? gmp_mpz_realloc(w, wsize) : gmp_ptr(w))
+    unsafe_store!(rp, gmp_mpn_mul_1(rp, up, un, unsafe_load(vp, 1)), un + 1)
+    for j in 2:vn
+        local cy = gmp_mpn_addmul_1(rp + (j - 1) * sizeof(Base.GMP.Limb), up, un, unsafe_load(vp, j))
+        unsafe_store!(rp, cy, un + j)
+    end
+    wsize -= Int(unsafe_load(rp, wsize) == 0)
+    if aliased
+        gmp_set_ptr!(w, rp)
+        gmp_set_alloc!(w, Cint(un + vn))
+    end
+    gmp_set_siz!(w, Cint(sign_product < 0 ? -wsize : wsize))
+    return nothing
 end

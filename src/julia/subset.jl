@@ -379,8 +379,12 @@ package loads (construction_check(::Val{:RUNTIME_PORTS}), check_runtime_ports).
     # interpret_symbol_arg); a name of another library has no row. BigInt's finalizer, `cglobal((:__gmpz_clear, libgmp))`
     # (julia/base/gmp.jl:71), is the address its port is
     (:__gmpz_init2, Base.GMP.libgmp) => (:library_port, (__gmpz_init2,)),
+    (:__gmpz_realloc2, Base.GMP.libgmp) => (:library_port, (__gmpz_realloc2,)),
+    (:__gmpz_set_si, Base.GMP.libgmp) => (:library_port, (__gmpz_set_si,)),
     (:__gmpz_mul_si, Base.GMP.libgmp) => (:library_port, (__gmpz_mul_si,)),
+    (:__gmpz_mul, Base.GMP.libgmp) => (:library_port, (__gmpz_mul,)),
     (:__gmpz_cmp_si, Base.GMP.libgmp) => (:library_port, (__gmpz_cmp_si,)),
+    (:__gmpz_cmp, Base.GMP.libgmp) => (:library_port, (__gmpz_cmp,)),
     (:__gmpz_scan1, Base.GMP.libgmp) => (:library_port, (__gmpz_scan1,)),
     (:__gmpz_set_str, Base.GMP.libgmp) => (:library_port, (__gmpz_set_str,)),
     (:__gmpz_clear, Base.GMP.libgmp) => (:library_port, (__gmpz_clear,)),
