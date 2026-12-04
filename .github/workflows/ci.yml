@@ -70,16 +70,17 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          # Total matrix: 19 test jobs (+ 15s message-hygiene = 20, fitting GitHub's 20-runner cap
-          # with zero queue starvation) while running 2-3 parallel Julia workers per 4-vCPU runner.
+          # Total matrix: 20 test jobs (fitting GitHub's 20-runner cap once 15s message-hygiene
+          # completes) while running 2-3 parallel Julia workers per 4-vCPU runner.
           # Julia 1.12.7 on ubuntu-latest:
-          # full ratchet + probes + depot isolation, 2x2-way work-stealing src-core,
-          # 2x3-way dart (6 shards), 3x3-way smoke (9 parts).
+          # full ratchet + probes + depot isolation, 2x2-way size-balanced src-core,
+          # 3x2-way dart (6 shards, 2 vCPUs/worker), 3x3-way smoke (9 parts).
           - { os: ubuntu-latest, version: '1.12.7', slice: ratchet-probes, part: '' }
           - { os: ubuntu-latest, version: '1.12.7', slice: src-core, part: '0,2/4' }
           - { os: ubuntu-latest, version: '1.12.7', slice: src-core, part: '1,3/4' }
-          - { os: ubuntu-latest, version: '1.12.7', slice: dart, part: '1,3,5/6' }
-          - { os: ubuntu-latest, version: '1.12.7', slice: dart, part: '2,4,6/6' }
+          - { os: ubuntu-latest, version: '1.12.7', slice: dart, part: '1,4/6' }
+          - { os: ubuntu-latest, version: '1.12.7', slice: dart, part: '2,5/6' }
+          - { os: ubuntu-latest, version: '1.12.7', slice: dart, part: '3,6/6' }
           - { os: ubuntu-latest, version: '1.12.7', slice: smoke, part: '0,3,6/9' }
           - { os: ubuntu-latest, version: '1.12.7', slice: smoke, part: '1,4,7/9' }
           - { os: ubuntu-latest, version: '1.12.7', slice: smoke, part: '2,5,8/9' }
@@ -168,11 +169,24 @@ jobs:
 
       - name: Install and precompile dependencies
         shell: bash
+        env:
+          WT_PRECOMPILE_TEST_EXTRAS: ${{ (matrix.slice == 'src-core' || matrix.slice == 'dart') && '1' || '' }}
         run: |
           julia --startup-file=no --project=. -e '
             using Pkg
             Pkg.instantiate()
             Pkg.precompile()
+            if get(ENV, "WT_PRECOMPILE_TEST_EXTRAS", "") == "1"
+              # Pre-install and precompile test-only [extras] (e.g. Statistics) and their
+              # WasmTarget weakdep extensions once before spawning parallel Pkg.test() workers,
+              # preventing concurrent package-unpack races on Windows and duplicate precompile work.
+              mktempdir() do d
+                Pkg.activate(d)
+                Pkg.develop(path = pwd())
+                Pkg.add(["Base64", "Logging", "Printf", "SHA", "SparseArrays", "Statistics", "TOML", "Test"])
+                Pkg.precompile()
+              end
+            end
           '
 
       - name: Structural ratchet, byte-identity probes, and depot isolation
