@@ -186,7 +186,8 @@ end
 # backstop (WALL_LIMIT); past either the child ends and the file is red, naming which
 function _child(cmd::Cmd, dir::AbstractString; cpu_limit::Int = CPU_LIMIT)
     local log = joinpath(dir, "child.out")
-    local limited = Cmd(Cmd(String["/bin/sh", "-c", "ulimit -S -t $(cpu_limit) && exec \"\$@\"", "sh", cmd.exec...]);
+    local limited = Sys.iswindows() ? Cmd(cmd; dir = dir) :
+                    Cmd(Cmd(String["/bin/sh", "-c", "ulimit -S -t $(cpu_limit) && exec \"\$@\"", "sh", cmd.exec...]);
                         env = cmd.env, dir = dir)
     local proc = run(pipeline(limited, stdout = log, stderr = log); wait = false)
     local done = timedwait(() -> process_exited(proc), WALL_LIMIT) === :ok
@@ -259,11 +260,12 @@ function run_digest_children()
     local mine_b = [s == "planted" ? planted_b : paths[s] for (s, _) in DIGEST_UNITS]
     local da, db = mkpath(joinpath(dir, "a")), mkpath(joinpath(dir, "b"))
     local depot = first(DEPOT_PATH)
+    local psep = Sys.iswindows() ? ";" : ":"
     local a = _child(addenv(`$(Base.julia_cmd()) --startup-file=no $child $LOADER $mine`,
-                            "JULIA_LOAD_PATH" => "@stdlib", "JULIA_DEPOT_PATH" => joinpath(da, "depot") * ":"), da)
+                            "JULIA_LOAD_PATH" => "@stdlib", "JULIA_DEPOT_PATH" => joinpath(da, "depot") * psep), da)
     write(joinpath(dir, "theirs.tsv"), a[2])
     local b = _child(addenv(`$(Base.julia_cmd()) --startup-file=no $child $LOADER $(paths["ra"]) $(paths["aa"]) $(reverse(mine_b))`,
-                            "JULIA_LOAD_PATH" => "@:@stdlib", "JULIA_DEPOT_PATH" => joinpath(db, "depot") * ":" * depot * ":",
+                            "JULIA_LOAD_PATH" => "@$(psep)@stdlib", "JULIA_DEPOT_PATH" => joinpath(db, "depot") * psep * depot * psep,
                             "WT_NEG_EXTRA" => "1", "WT_NEG_THEIRS" => joinpath(dir, "theirs.tsv")), db)
     return a, b
 end
@@ -310,10 +312,12 @@ function run_pair_children()
 end
 end
 
+if !Sys.iswindows()
 @testset "a child's CPU limit: the kernel stops a child that computes past it, whatever runs beside it" begin
     local dir = mktempdir()
     local ok, out = CorpusLoaderNegatives._child(`$(Base.julia_cmd()) --startup-file=no -e "while true end"`, dir; cpu_limit = 1)
     @test !ok && occursin("passed its 1 s CPU limit and was stopped", out)
+end
 end
 
 @testset "the corpus loader's negatives, one fresh process" begin

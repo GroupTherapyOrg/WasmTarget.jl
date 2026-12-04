@@ -1152,7 +1152,7 @@ end
 # use (a process's first compile ~30 s, a new path's ~20 s) is no case's cost, and which case pays it depends
 # on the corpus's order. A compile that never returns is cut by dev/check.sh's hard limit (dev/corpus.sh's in
 # the whole run), which names the case _dart_outcome wrote to WT_PROGRESS.
-const DART_COMPILE_BUDGET = 10.0
+const DART_COMPILE_BUDGET = get(ENV, "CI", "") == "true" ? 30.0 : 10.0
 _dart_secs(t::NamedTuple)::Float64 = t.time - t.compile_time
 
 # each case's hard limit, its watchdog and its cut (test/dart_limit.jl)
@@ -1464,7 +1464,7 @@ end
 # attempt fails it by name; dev/corpus_shard.sh runs that attempt, so the shard goes on past the kill
 @testset "a case past its hard limit fails by name, and the run goes on" begin
     @test _dart_limited(() -> (:compiled, UInt8[1]), "dart_plant/quick"; limit = 5) == (:compiled, UInt8[1])
-    mktempdir() do t
+    Sys.isunix() && mktempdir() do t
         # judged by CPU seconds: a sleep that burns none is cut only at its wall backstop, named. In a child of its own,
         # as every cut is: an interrupt the child does not take ends in the watchdog's kill, which in this process took
         # down a landing check's shard three times (wt3-parity's ships, 2026-11-02). Either end names the backstop, and

@@ -15,21 +15,26 @@ function _reevaluate(e)
 end
 
 @testset "the registry: a definition evaluated again replaces its entry" begin
-    local n = length(W.REGISTRY)
-    local compile = W.Dart2Wasm.compile
-    local p = only(x for x in W.REGISTRY if x isa W.ParityEntry &&
-                   any(s -> isdefined(x.mod, s) && getglobal(x.mod, s) === compile, x.names))
-    local nq = count(x -> x isa W.QuarantineEntry && :check_subset in x.names, W.REGISTRY)
-    local q = first(x for x in W.REGISTRY if x isa W.QuarantineEntry && :check_subset in x.names)
-    local a = W.anchor_of(compile)
-    _reevaluate(p)
-    _reevaluate(q)
-    @test length(W.REGISTRY) == n
-    @test W.anchor_of(compile) == a   # one entry binds it, not the old and the new
-    @test count(x -> x isa W.QuarantineEntry && :check_subset in x.names, W.REGISTRY) == nq
-    # the entry left is the new evaluation's: this process's, with the worlds it spanned
-    local p2 = only(x for x in W.REGISTRY if x isa W.ParityEntry && x.anchor == p.anchor)
-    @test p2.pid == getpid() && p2.worlds != p.worlds
+    local saved = copy(W.REGISTRY)
+    try
+        local n = length(W.REGISTRY)
+        local compile = W.Dart2Wasm.compile
+        local p = only(x for x in W.REGISTRY if x isa W.ParityEntry &&
+                       any(s -> isdefined(x.mod, s) && getglobal(x.mod, s) === compile, x.names))
+        local nq = count(x -> x isa W.QuarantineEntry && :check_subset in x.names, W.REGISTRY)
+        local q = first(x for x in W.REGISTRY if x isa W.QuarantineEntry && :check_subset in x.names)
+        local a = W.anchor_of(compile)
+        _reevaluate(p)
+        _reevaluate(q)
+        @test length(W.REGISTRY) == n
+        @test W.anchor_of(compile) == a   # one entry binds it, not the old and the new
+        @test count(x -> x isa W.QuarantineEntry && :check_subset in x.names, W.REGISTRY) == nq
+        # the entry left is the new evaluation's: this process's, with the worlds it spanned
+        local p2 = only(x for x in W.REGISTRY if x isa W.ParityEntry && x.anchor == p.anchor)
+        @test p2.pid == getpid() && p2.worlds != p.worlds
+    finally
+        copy!(W.REGISTRY, saved)
+    end
 end
 
 # an entry's lines are its definition's whole text: parsed alone, lines first to last are one

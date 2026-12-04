@@ -60,47 +60,53 @@ jobs:
 
   test:
     # A hung worker must SELF-KILL, not sit on GitHub's 6-hour default: every slice is an
-    # independently bounded, sharded job (15-35 min typical).
-    timeout-minutes: 60
+    # independently bounded, sharded job (20-45 min typical).
+    timeout-minutes: 90
     name: Julia ${{ matrix.version }} - ${{ matrix.os }} - ${{ matrix.slice }}${{ matrix.part != '' && format(' {0}', matrix.part) || '' }}
     runs-on: ${{ matrix.os }}
     strategy:
       fail-fast: false
       matrix:
         include:
-          # Julia 1.12.7 (the pinned patch release dev/PARITY_MASTER.md & test/probe_baseline.txt record):
-          # full ratchet + probes, sharded smoke corpus, full Pkg.test suite, and sharded dart_tests corpus.
+          # Julia 1.12.7 on ubuntu-latest (20+ concurrent runners):
+          # full ratchet + probes + depot isolation, 2-way src-core, 4-way dart, 4-way smoke.
           - { os: ubuntu-latest, version: '1.12.7', slice: ratchet-probes, part: '' }
-          - { os: ubuntu-latest, version: '1.12.7', slice: smoke, part: '0/3' }
-          - { os: ubuntu-latest, version: '1.12.7', slice: smoke, part: '1/3' }
-          - { os: ubuntu-latest, version: '1.12.7', slice: smoke, part: '2/3' }
-          - { os: ubuntu-latest, version: '1.12.7', slice: suite-core, part: '' }
-          - { os: ubuntu-latest, version: '1.12.7', slice: dart, part: '1/3' }
-          - { os: ubuntu-latest, version: '1.12.7', slice: dart, part: '2/3' }
-          - { os: ubuntu-latest, version: '1.12.7', slice: dart, part: '3/3' }
+          - { os: ubuntu-latest, version: '1.12.7', slice: src-core, part: '0/2' }
+          - { os: ubuntu-latest, version: '1.12.7', slice: src-core, part: '1/2' }
+          - { os: ubuntu-latest, version: '1.12.7', slice: dart, part: '1/4' }
+          - { os: ubuntu-latest, version: '1.12.7', slice: dart, part: '2/4' }
+          - { os: ubuntu-latest, version: '1.12.7', slice: dart, part: '3/4' }
+          - { os: ubuntu-latest, version: '1.12.7', slice: dart, part: '4/4' }
+          - { os: ubuntu-latest, version: '1.12.7', slice: smoke, part: '0/4' }
+          - { os: ubuntu-latest, version: '1.12.7', slice: smoke, part: '1/4' }
+          - { os: ubuntu-latest, version: '1.12.7', slice: smoke, part: '2/4' }
+          - { os: ubuntu-latest, version: '1.12.7', slice: smoke, part: '3/4' }
 
-          - { os: macos-latest, version: '1.12.7', slice: ratchet-probes, part: '' }
-          - { os: macos-latest, version: '1.12.7', slice: smoke, part: '0/3' }
-          - { os: macos-latest, version: '1.12.7', slice: smoke, part: '1/3' }
-          - { os: macos-latest, version: '1.12.7', slice: smoke, part: '2/3' }
-          - { os: macos-latest, version: '1.12.7', slice: suite-core, part: '' }
-          - { os: macos-latest, version: '1.12.7', slice: dart, part: '1/3' }
-          - { os: macos-latest, version: '1.12.7', slice: dart, part: '2/3' }
-          - { os: macos-latest, version: '1.12.7', slice: dart, part: '3/3' }
-
-          - { os: windows-latest, version: '1.12.7', slice: suite-core, part: '' }
-          - { os: windows-latest, version: '1.12.7', slice: dart, part: '1/3' }
-          - { os: windows-latest, version: '1.12.7', slice: dart, part: '2/3' }
-          - { os: windows-latest, version: '1.12.7', slice: dart, part: '3/3' }
-
-          # Julia ~1.13.0-0 (prereleases/rc until 1.13.0 final): sharded differential smoke corpus
+          # Julia ~1.13.0-0 on ubuntu-latest: 4-way differential smoke corpus
           # (matching dev/lanes.sh and gate.yml; probes & Pkg.test suite pin 1.12.7 internals).
-          - { os: ubuntu-latest, version: '~1.13.0-0', slice: smoke, part: '0/3' }
-          - { os: ubuntu-latest, version: '~1.13.0-0', slice: smoke, part: '1/3' }
-          - { os: ubuntu-latest, version: '~1.13.0-0', slice: smoke, part: '2/3' }
-          - { os: macos-latest, version: '~1.13.0-0', slice: smoke, part: '0/3' }
-          - { os: macos-latest, version: '~1.13.0-0', slice: smoke, part: '1/3' }
-          - { os: macos-latest, version: '~1.13.0-0', slice: smoke, part: '2/3' }
+          - { os: ubuntu-latest, version: '~1.13.0-0', slice: smoke, part: '0/4' }
+          - { os: ubuntu-latest, version: '~1.13.0-0', slice: smoke, part: '1/4' }
+          - { os: ubuntu-latest, version: '~1.13.0-0', slice: smoke, part: '2/4' }
+          - { os: ubuntu-latest, version: '~1.13.0-0', slice: smoke, part: '3/4' }
+
+          # macos-latest (5 concurrent runner cap on GitHub Actions): keep to 7 fast/bounded jobs
+          # so ratchet-probes (~4m) and src-core (~20m) free slots immediately with zero queue timeouts.
+          - { os: macos-latest, version: '1.12.7', slice: ratchet-probes, part: '' }
+          - { os: macos-latest, version: '1.12.7', slice: src-core, part: '0/2' }
+          - { os: macos-latest, version: '1.12.7', slice: src-core, part: '1/2' }
+          - { os: macos-latest, version: '1.12.7', slice: smoke, part: '0/2' }
+          - { os: macos-latest, version: '1.12.7', slice: smoke, part: '1/2' }
+          - { os: macos-latest, version: '~1.13.0-0', slice: smoke, part: '0/2' }
+          - { os: macos-latest, version: '~1.13.0-0', slice: smoke, part: '1/2' }
+
+          # windows-latest (20+ concurrent runners): 2-way src-core + 5-way dart corpus.
+          - { os: windows-latest, version: '1.12.7', slice: src-core, part: '0/2' }
+          - { os: windows-latest, version: '1.12.7', slice: src-core, part: '1/2' }
+          - { os: windows-latest, version: '1.12.7', slice: dart, part: '1/5' }
+          - { os: windows-latest, version: '1.12.7', slice: dart, part: '2/5' }
+          - { os: windows-latest, version: '1.12.7', slice: dart, part: '3/5' }
+          - { os: windows-latest, version: '1.12.7', slice: dart, part: '4/5' }
+          - { os: windows-latest, version: '1.12.7', slice: dart, part: '5/5' }
     steps:
       - uses: actions/checkout@v4
         with:
@@ -124,39 +130,44 @@ jobs:
         with:
           tool: wasm-tools
 
-      - name: Install dependencies
-        run: |
-          julia --project=. -e '
-            using Pkg
-            Pkg.instantiate()
-          '
-
       # The dart-lang/sdk sources the anchors cite, at the pinned commit, for L213 (every
-      # anchor resolves at the pin). Needed by the ratchet and suite-core (which runs ratchet).
+      # anchor resolves at the pin). Must run BEFORE Pkg.instantiate() precompiles WasmTarget,
+      # because @dart_export expands public declarations from ~/.cache/wasmtarget/dart-sdk.
       - name: Pinned dart2wasm sources
-        if: matrix.slice == 'ratchet-probes' || matrix.slice == 'suite-core'
+        if: matrix.slice == 'ratchet-probes' || matrix.slice == 'src-core'
         shell: bash
-        run: bash dev/fetch_dart_sdk.sh
+        run: |
+          bash dev/fetch_dart_sdk.sh
+          rm -rf "${JULIA_DEPOT_PATH:-$HOME/.julia}"/compiled/*/WasmTarget*
 
       # The llvm-project sources the stackifier's anchors cite, at the llvm pin (dev/LEDGER.md D42).
       - name: Pinned LLVM WebAssembly sources
-        if: matrix.slice == 'ratchet-probes' || matrix.slice == 'suite-core'
+        if: matrix.slice == 'ratchet-probes' || matrix.slice == 'src-core'
         shell: bash
         run: bash dev/fetch_llvm.sh
 
       # Julia's own C and C++ sources the src/julia ports cite, at the julia pin (dev/LEDGER.md D45), and
       # utf8proc, Julia's C dependency, at the commit the pin's deps/utf8proc.version names.
       - name: Pinned Julia sources
-        if: matrix.slice == 'ratchet-probes' || matrix.slice == 'suite-core'
+        if: matrix.slice == 'ratchet-probes' || matrix.slice == 'src-core'
         shell: bash
         run: bash dev/fetch_julia.sh
 
-      - name: Structural ratchet and byte-identity probes
+      - name: Install dependencies
+        shell: bash
+        run: |
+          julia --project=. -e '
+            using Pkg
+            Pkg.instantiate()
+          '
+
+      - name: Structural ratchet, byte-identity probes, and depot isolation
         if: matrix.slice == 'ratchet-probes'
         shell: bash
         run: |
           julia --project=. test/parity_ratchet.jl
           julia --project=. test/probe_bytes.jl
+          julia --project=. test/depot_isolation.jl
 
       - name: Differential smoke corpus (${{ matrix.part }})
         if: matrix.slice == 'smoke'
@@ -166,17 +177,31 @@ jobs:
         run: |
           julia --project=. test/smoke.jl
 
-      - name: Run core Pkg.test suite
-        if: matrix.slice == 'suite-core'
+      - name: Run core test/src shard (${{ matrix.part }})
+        if: matrix.slice == 'src-core'
         shell: bash
         env:
-          WT_LANDING_CORE: '1'
+          WT_QA_ONLY: src_tests.jl
+          WT_SRC_CORE_PART: ${{ matrix.part }}
           # wasm-tools validation of every compiled module (module bytes are
           # platform-independent, so Unix coverage validates the corpus;
           # Windows stays off to protect its shard budget).
           WT_VALIDATE: ${{ matrix.os == 'windows-latest' && '' || '1' }}
         run: |
-          julia --project=. -e 'using Pkg; Pkg.test()'
+          julia --project=. -e '
+            using Pkg
+            files = sort([relpath(joinpath(d, f), "test/src") for (d, _, fs) in walkdir("test/src") for f in fs if endswith(f, ".jl")])
+            filter!(f -> f != "dart_tests.jl", files)
+            part, nparts = parse.(Int, split(ENV["WT_SRC_CORE_PART"], "/"))
+            mine = [f for (i, f) in enumerate(files) if (i - 1) % nparts == part]
+            p, io = mktemp()
+            for f in mine
+                println(io, f)
+            end
+            close(io)
+            ENV["WT_SRC_SET"] = p
+            Pkg.test()
+          '
 
       - name: Run dart_tests shard (${{ matrix.part }})
         if: matrix.slice == 'dart'

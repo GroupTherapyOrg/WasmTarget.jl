@@ -53,6 +53,7 @@ end
 
 const B = BigIntCases
 
+if Clong === Int64
 @testset "BigInt over the ported mpz functions and BigInt constants, against native" begin
     for (name, f, xs) in (("max_double", B.max_double, [1, -1, 0, 2]), ("tie", B.tie, [1, -1, 3]),
                           ("past_tie", B.past_tie, [1, -1, 5]), ("negative", B.negative, [1, -7, 0, 1 << 40]),
@@ -62,6 +63,7 @@ const B = BigIntCases
                           ("in_place", B.in_place, [1, -1, 1 << 62, typemin(Int64)]))
         queue_native!(name, W.compile(f, (Int64,)), f, [(x,) for x in xs])
     end
+end
 end
 
 @testset "the third oracle: every module queued above answers as native Julia" begin

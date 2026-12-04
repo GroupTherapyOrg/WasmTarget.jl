@@ -64,7 +64,7 @@ end
     return acc
 end
 
-@quarantine pin"julia/base/strings/io.jl:140 print_to_string" "recursive sizehint accumulator peeling one statically typed argument per step for the length-bound print_to_string and string_with_env overlays" Base._str_sizehint @inline function _sizehint_args(acc::Int, x, xs::Vararg{Any,N})::Int where {N}
+@quarantine pin"julia/base/strings/io.jl:140 print_to_string" "recursive sizehint accumulator peeling one statically typed argument per step for the length-bound print_to_string and string_with_env overlays" Base._str_sizehint @inline function _sizehint_args(acc::Int, x::X, xs::Vararg{Any,N})::Int where {X,N}
     return _sizehint_args(acc + Base._str_sizehint(x)::Int, xs...)
 end
 
@@ -72,7 +72,7 @@ end
     return nothing
 end
 
-@quarantine pin"julia/base/strings/io.jl:42 print" "recursive printer peeling one statically typed argument per step so each Base.print(io, x) call dispatches statically" Base.print @inline function _print_args(io::IO, x, xs::Vararg{Any,N})::Nothing where {N}
+@quarantine pin"julia/base/strings/io.jl:42 print" "recursive printer peeling one statically typed argument per step so each Base.print(io, x) call dispatches statically" Base.print @inline function _print_args(io::IO, x::X, xs::Vararg{Any,N})::Nothing where {X,N}
     print(io, x)
     return _print_args(io, xs...)
 end
@@ -102,7 +102,7 @@ end
     end
 end
 
-@quarantine pin"julia/base/strings/io.jl:42 print" "julia/base/strings/io.jl:42 print(io::IO, xs...) is an unbound vararg whose specialization limit Julia 1.13 dropped to max_args = 3 (from 1.12's 10), widening 3+-value print(io, a, b, c, ...) to Vararg{Any}; a length-bound Vararg{Any, N} for 2+ values specializes every argument statically without shadowing 1-value print(io::IO, x) methods (julia/src/gf.c:1236)" Base.print @consistent_overlay METHOD_TABLE function Base.print(io::IO, x, y, xs::Vararg{Any,N})::Nothing where {N}
+@quarantine pin"julia/base/strings/io.jl:42 print" "julia/base/strings/io.jl:42 print(io::IO, xs...) is an unbound vararg whose specialization limit Julia 1.13 dropped to max_args = 3 (from 1.12's 10), widening 3+-value print(io, a, b, c, ...) to Vararg{Any}; a length-bound Vararg{Any, N} for 2+ values specializes every argument statically without shadowing 1-value print(io::IO, x) methods (julia/src/gf.c:1236)" Base.print @consistent_overlay METHOD_TABLE function Base.print(io::IO, x::X, y::Y, xs::Vararg{Any,N})::Nothing where {X,Y,N}
     lock(io)
     try
         print(io, x)
