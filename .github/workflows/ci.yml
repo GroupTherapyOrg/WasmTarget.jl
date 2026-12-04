@@ -5,10 +5,12 @@ on:
     branches: [main]
     paths-ignore:
       - 'docs/**'
+      - '.github/workflows/docs.yml'
   pull_request:
     branches: [main]
     paths-ignore:
       - 'docs/**'
+      - '.github/workflows/docs.yml'
   workflow_dispatch:
 
 # Only the newest push or PR update per ref runs; a superseded run is cancelled.

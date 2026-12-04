@@ -24,6 +24,12 @@ Therapy.register_canvas_provider!(
     js_glue = WasmMakie.js_glue,
 )
 
+# Preserve relative THERAPY_CACHE_DIR (e.g. ".therapy-cache" from CI actions)
+# before switching cwd into docs/, so actions/cache restores and saves the exact dir.
+if !isempty(get(ENV, "THERAPY_CACHE_DIR", ""))
+    ENV["THERAPY_CACHE_DIR"] = abspath(ENV["THERAPY_CACHE_DIR"])
+end
+
 cd(@__DIR__)
 
 const IS_BUILD = !isempty(ARGS) && ARGS[1] == "build"

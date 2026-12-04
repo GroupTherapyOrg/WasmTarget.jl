@@ -26,6 +26,7 @@ jobs:
         with:
           julia-version: '1.12'
           project: docs
+          cache-key-extra: ${{ hashFiles('src/**/*.jl', 'Project.toml') }}
 
       - name: Build docs (incremental Therapy.jl cache)
         uses: GroupTherapyOrg/actions/build-site@v1
@@ -33,7 +34,7 @@ jobs:
           project: docs
           app: docs/app.jl
           output-dir: docs/dist
-          optimize: '3'
+          optimize: '2'
 
       - name: Verify interactive docs islands compiled
         run: |
