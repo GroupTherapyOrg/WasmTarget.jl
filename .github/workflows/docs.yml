@@ -17,6 +17,10 @@ concurrency:
 jobs:
   build:
     runs-on: ubuntu-latest
+    env:
+      # Portable single CPU target so cached ~/.julia/compiled pkgimages stay valid
+      # across heterogeneous GitHub Actions x86-64 runners (EPYC/Xeon).
+      JULIA_CPU_TARGET: generic
     steps:
       - name: Checkout WasmTarget.jl
         uses: actions/checkout@v4
@@ -26,7 +30,7 @@ jobs:
         with:
           julia-version: '1.12'
           project: docs
-          cache-key-extra: ${{ hashFiles('src/**/*.jl', 'Project.toml') }}
+          cache-key-extra: cpu-generic-${{ hashFiles('src/**/*.jl', 'Project.toml') }}
 
       - name: Build docs (incremental Therapy.jl cache)
         uses: GroupTherapyOrg/actions/build-site@v1
