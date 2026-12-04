@@ -96,3 +96,66 @@ end
     end
     return nothing
 end
+
+@quarantine pin"julia/base/path.jl:156 _splitdir_nodrive" "Base.Filesystem._splitdir_nodrive uses a PCRE Regex (pulling libpcre2-8, SpinLock, and GC foreign calls into basename/dirname/@logmsg); replace with pure-Julia byte scanning in trimmed WasmGC" Base.Filesystem._splitdir_nodrive @overlay TRIM_METHOD_TABLE function Base.Filesystem._splitdir_nodrive(a::String, b::String)::Tuple{String,String}
+    local n = ncodeunits(b)
+    local last_sep = 0
+    local i = n
+    while i >= 1
+        local cu = codeunit(b, i)
+        if cu === UInt8('/') || (Sys.iswindows() && cu === UInt8('\\'))
+            last_sep = i
+            break
+        end
+        i -= 1
+    end
+    last_sep == 0 && return (a, b)
+    local j = last_sep
+    while j >= 1
+        local cu = codeunit(b, j)
+        if cu === UInt8('/') || (Sys.iswindows() && cu === UInt8('\\'))
+            j -= 1
+        else
+            break
+        end
+    end
+    local c1_end = j
+    local dir = c1_end == 0 ? string(a, Char(codeunit(b, last_sep))) : string(a, SubString(b, 1, c1_end))
+    local tail = last_sep == n ? "" : String(SubString(b, last_sep + 1, n))
+    return (dir, tail)
+end
+
+@quarantine pin"julia/base/logging/logging.jl:350 logmsg_code" "julia/base/logging/logging.jl:341 current_logger_for_env reads dynamic task-local/global logger state and pulls Core.invokelatest into @warn/@info/@debug/@logmsg (including runtime LogLevel in SciMLLogging._emit_log); in trimmed WasmGC return nothing unconditionally so all logging blocks fold away at inference time" Base.CoreLogging.current_logger_for_env @overlay TRIM_METHOD_TABLE @inline function Base.CoreLogging.current_logger_for_env(std_level::Base.CoreLogging.LogLevel, @nospecialize(group), @nospecialize(_module))::Nothing
+    return nothing
+end
+
+@quarantine pin"julia/base/tuple.jl:463 _totuple" "Tuple(Iterators.repeated(x, n)) (e.g. ImageQualityIndexes._ssim_statistics with n = ndims(img)) falls back to dynamic _totuple producing Tuple{Vararg{T}}; unroll small constant n (0..4) via @constprop :aggressive so Tuple(repeated(x, ndims(A))) infers concrete NTuple{N,T}" Base.Tuple @overlay TRIM_METHOD_TABLE @inline function Base.Tuple(r::Base.Iterators.Take{Base.Iterators.Repeated{T}})::Tuple where {T}
+    local n = r.n
+    local x = r.xs.x
+    n == 0 && return ()
+    n == 1 && return (x,)
+    n == 2 && return (x, x)
+    n == 3 && return (x, x, x)
+    n == 4 && return (x, x, x, x)
+    return ntuple(_ -> x, n)
+end
+
+@quarantine pin"julia/base/strings/lazy.jl:80 String" "Base.LazyString holds an untyped parts::Tuple whose default String(l) calls Base.print(io, ::Any); in trimmed WasmGC format known scalar/String parts via concrete type-checks without dynamic dispatch so lazy error/log strings across Base and SciML compile cleanly" Base.String @overlay TRIM_METHOD_TABLE function Base.String(l::Base.LazyString)::String
+    local io = IOBuffer()
+    local parts = l.parts
+    for i in 1:nfields(parts)
+        local p = getfield(parts, i)
+        if p isa String
+            write(io, p)
+        elseif p isa Int64
+            print(io, p)
+        elseif p isa Float64
+            print(io, p)
+        elseif p isa Symbol
+            print(io, p)
+        else
+            write(io, "<val>")
+        end
+    end
+    return String(take!(io))
+end

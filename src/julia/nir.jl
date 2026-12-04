@@ -111,7 +111,8 @@ end
 
 @quarantine pin"julia/src/builtins.c:412 immut_id_" "an immutable value's hash over its fields depth first, as Julia's immut_id_ walks them, a mutable object told by its address; Julia differs: the walk stops after a fixed count of values, so its cost is bounded whatever the sharing, and equal literals take the same walk" Base.hash function _bounded_hash(@nospecialize(v), h::UInt, budget::Base.RefValue{Int})::UInt
     budget[] -= 1
-    (isbits(v) || v isa Union{String,Symbol,Type}) && return hash(v, h)
+    isbits(v) && return hash(objectid(v), h)
+    v isa Union{String,Symbol,Type} && return hash(v, h)
     # a mutable object is told by its address, as === tells it, never its contents (which change, and
     # may contain the object itself)
     ismutable(v) && return hash(objectid(v), h)
@@ -447,7 +448,135 @@ flagged.
     local nothrow = BitVector([code[i] isa Core.ReturnNode || Meta.isexpr(code[i], :leave) ||
                                (ssaflags[i] & Core.Compiler.IR_FLAG_NOTHROW != 0 && !may_throw_pointer(stmts[i]))
                                for i in eachindex(code)])
+    _nir_dce_dead_type_exprs!(stmts, nothrow, at)
     return stmts, cfg, NirHandlers(handler_at, exception_at, nothrow)
+end
+
+# Exact dead-code elimination of unused pure type expressions left behind when Julia's optimizer folds
+# `x isa Foo{<:Bar, <:Baz}` to a Bool constant but retains the dead Core._typevar / Core.apply_type
+# statements because apply_type on non-Const TypeVars is not marked IR_FLAG_NOTHROW.
+# Only eliminates a statement with zero SSA uses when its exact operands are compile-time constants
+# (or constant-operand Core._typevar SSAs) and executing Core.apply_type on them succeeds without throwing.
+@quarantine pin"julia/Compiler/src/ssair/passes.jl:2100 adce_pass!" "dead pure Core._typevar and Core.apply_type statements whose exact compile-time evaluation succeeds without throwing have zero observable effect when unused, as Julia's adce_pass! removes pure unused statements" Core.apply_type function _nir_dce_dead_type_exprs!(stmts::Vector{NirStmt}, nothrow::BitVector, at::String)::Nothing
+    local mark_val!(used::BitVector, v::Union{Nothing,NirValue})::Nothing = begin
+        v isa NirSSA && 1 <= v.id <= length(used) && (used[v.id] = true)
+        return nothing
+    end
+    local mark_vals!(used::BitVector, vs::Vector{NirValue})::Nothing = begin
+        for v in vs
+            v isa NirSSA && 1 <= v.id <= length(used) && (used[v.id] = true)
+        end
+        return nothing
+    end
+    local collect_used()::BitVector = begin
+        local u = falses(length(stmts))
+        for st in stmts
+            @exhaustive st::NirStmt begin
+                NirCall => mark_vals!(u, st.args)
+                NirInvoke => mark_vals!(u, st.args)
+                NirNew => mark_vals!(u, st.args)
+                NirForeignCall => mark_vals!(u, st.args)
+                NirBoundscheck => mark_vals!(u, st.args)
+                NirGCPreserveBegin => mark_vals!(u, st.args)
+                NirGCPreserveEnd => mark_vals!(u, st.args)
+                NirLeave => mark_vals!(u, st.args)
+                NirPopException => mark_vals!(u, st.args)
+                NirTheException => mark_vals!(u, st.args)
+                NirLoopInfo => mark_vals!(u, st.args)
+                NirThrowUndefIfNot => mark_vals!(u, st.args)
+                NirCFunction => mark_vals!(u, st.args)
+                NirInvokeModify => mark_vals!(u, st.args)
+                NirGoto => nothing
+                NirGotoIfNot => mark_val!(u, st.cond)
+                NirReturn => mark_val!(u, st.val)
+                NirUnreachable => nothing
+                NirPhi => for v in st.values; mark_val!(u, v); end
+                NirPi => mark_val!(u, st.val)
+                NirEnter => mark_val!(u, st.scope)
+                NirUpsilon => mark_val!(u, st.val)
+                NirPhiC => mark_vals!(u, st.values)
+                NirNothing => nothing
+                NirGlobalRead => nothing
+            end
+        end
+        return u
+    end
+    local callee_of(st::NirCall)::Any = begin
+        isempty(st.args) && return nothing
+        local f = st.args[1]
+        f isa NirConst && return f.c.val
+        f isa NirGlobal && nir_binding_is_constant(f.binding) && return f.binding.value
+        return nothing
+    end
+    local const_typevar_args(st::NirStmt)::Union{Nothing,Tuple{Symbol,Any,Any}} = begin
+        st isa NirCall && length(st.args) == 4 && callee_of(st) === Core._typevar || return nothing
+        local a1 = nir_compile_time_operand(st.args[2], at)
+        local a2 = nir_compile_time_operand(st.args[3], at)
+        local a3 = nir_compile_time_operand(st.args[4], at)
+        (a1 !== nothing && a2 !== nothing && a3 !== nothing) || return nothing
+        local nm = something(a1); local lb = something(a2); local ub = something(a3)
+        (nm isa Symbol && (lb isa Type || lb === Union{}) && ub isa Type) || return nothing
+        return (nm, lb, ub)
+    end
+    local changed = true
+    while changed
+        changed = false
+        local used = collect_used()
+        for i in eachindex(stmts)
+            used[i] && continue
+            local st = stmts[i]
+            st isa NirCall || continue
+            local f = callee_of(st)
+            if f === Core._typevar
+                if const_typevar_args(st) !== nothing
+                    stmts[i] = NirNothing()
+                    nothrow[i] = true
+                    changed = true
+                end
+            elseif f === Core.apply_type && length(st.args) >= 2
+                local tvs = Dict{Int,TypeVar}()
+                local vals = Any[]
+                local ok = true
+                for k in 2:length(st.args)
+                    local a = st.args[k]
+                    local c = nir_compile_time_operand(a, at)
+                    if c !== nothing
+                        push!(vals, something(c))
+                    elseif a isa NirSSA && 1 <= a.id <= length(stmts)
+                        if haskey(tvs, a.id)
+                            push!(vals, tvs[a.id])
+                        else
+                            local tv_args = const_typevar_args(stmts[a.id])
+                            if tv_args === nothing
+                                ok = false
+                                break
+                            end
+                            local tv = TypeVar(tv_args[1], tv_args[2], tv_args[3])
+                            tvs[a.id] = tv
+                            push!(vals, tv)
+                        end
+                    else
+                        ok = false
+                        break
+                    end
+                end
+                if ok
+                    local succeeds = try
+                        Core.apply_type(vals...)
+                        true
+                    catch
+                        false
+                    end
+                    if succeeds
+                        stmts[i] = NirNothing()
+                        nothrow[i] = true
+                        changed = true
+                    end
+                end
+            end
+        end
+    end
+    return nothing
 end
 
 # an operand of Julia's optimized IR as a NirValue; an IR node where a value belongs rejects, located
@@ -1845,12 +1974,16 @@ specializes or invalidates callers (C6, C10).
     found || return ""
     local path = Core.MethodInstance[target]
     local cur = target
-    while haskey(parent, cur) && length(path) < 8
+    while haskey(parent, cur) && length(path) < 64
         cur = parent[cur]
         pushfirst!(path, cur)
     end
     local short_name(mi::Core.MethodInstance) = mi.def isa Method ? string((mi.def::Method).name) : julia_text(mi)
-    local names = String[short_name(mi) for mi in path]
+    local names = if length(path) > 10
+        String[short_name(path[1]), short_name(path[2]), "...($(length(path) - 8) frames)...", (short_name(mi) for mi in path[end-5:end])...]
+    else
+        String[short_name(mi) for mi in path]
+    end
     return "via " * join(names, " -> ")
 end
 
@@ -1930,12 +2063,12 @@ end
         for (k, st) in enumerate(b.stmts)
             local hit = false
             for op in nir_operands(st)
-                if op isa NirGlobal && op.g === field
+                if op isa NirGlobal && op.ref.mod === field.mod && op.ref.name === field.name
                     hit = true
                     break
                 end
             end
-            if !hit && st isa NirGlobal && st.g === field
+            if !hit && st isa NirGlobalRead && st.ref.mod === field.mod && st.ref.name === field.name
                 hit = true
             end
             if hit

@@ -91,7 +91,12 @@ end
 @quarantine pin"julia/Compiler/src/verifytrim.jl:42 ErrorList" "Julia's trim verifier rejects the program with the errors it reports, in its order, as its ErrorList holds them; Julia differs: Julia has no checked exceptions, so a rejection's kind is a struct of the closed sum Rejection, thrown inside one RejectionError" Base.Vector struct OutsideSubset
     errors::Vector{TrimError}
     ci_to_ir::IdDict{Core.CodeInstance,Core.CodeInfo}
-    OutsideSubset(errors::Vector{TrimError}, ci_to_ir::IdDict{Core.CodeInstance,Core.CodeInfo} = IdDict{Core.CodeInstance,Core.CodeInfo}()) = new(errors, ci_to_ir)
+    parents::IdDict{Core.CodeInstance,Tuple{Core.CodeInstance,Int}}
+    OutsideSubset(
+        errors::Vector{TrimError},
+        ci_to_ir::IdDict{Core.CodeInstance,Core.CodeInfo} = IdDict{Core.CodeInstance,Core.CodeInfo}(),
+        parents::IdDict{Core.CodeInstance,Tuple{Core.CodeInstance,Int}} = IdDict{Core.CodeInstance,Tuple{Core.CodeInstance,Int}}(),
+    ) = new(errors, ci_to_ir, parents)
 end
 
 # A value of a verifier record as text, built with no read of a program binding and no program `show` (spec v14 V7: the
@@ -130,19 +135,20 @@ end
 # the statement verify_print_stmt prints (julia/Compiler/src/verifytrim.jl:53 mapssavaluetypes and
 # :72 mapssavalues, ported because Julia 1.13.4 removed mapssavaluetypes from TrimVerifier), each value
 # not itself syntax replaced by its text so Base's printer never invokes a program's show (spec v14 V7, X5)
-@quarantine pin"julia/Compiler/src/verifytrim.jl:103 verify_print_stmt" "the statement verify_print_stmt prints, as Julia's verify_print_stmt and its mapssavaluetypes/mapssavalues build and print an SSA statement with its types; Julia differs: Julia 1.13.4 removed mapssavaluetypes from TrimVerifier, and Base's printer runs a program's show, so each non-syntax value is replaced by _TrimText(_trim_value_text(x))" Core.Compiler.argextype function _trim_print_stmt(io::IO, codeinfo::Core.CodeInfo, sptypes::Vector{Core.Compiler.VarState}, stmtidx::Int)::Nothing
-    function map_values(@nospecialize(stmt))
+@quarantine pin"julia/Compiler/src/verifytrim.jl:103 verify_print_stmt" "the statement verify_print_stmt prints, as Julia's verify_print_stmt and its mapssavaluetypes/mapssavalues build and print an SSA statement with its types; Julia differs: Julia 1.13.4 removed mapssavaluetypes from TrimVerifier, and Base's printer runs a program's show, so each non-syntax value is replaced by _TrimText(_trim_value_text(x))" Core.Compiler.argextype function _trim_print_stmt(io::IO, codeinfo::Core.CodeInfo, sptypes::Vector{Core.Compiler.VarState}, stmtidx::Int; max_depth::Int = typemax(Int))::Nothing
+    function map_values(@nospecialize(stmt), depth::Int)
         if stmt isa Core.SSAValue
-            return map_values(codeinfo.code[stmt.id])
+            depth >= max_depth && return stmt
+            return map_values(codeinfo.code[stmt.id], depth + 1)
         elseif stmt isa Core.PiNode
-            return map_values(stmt.val)
+            return map_values(stmt.val, depth)
         elseif stmt isa Expr
             stmt.head in (:quote, :inert) && return stmt
             local newstmt = Expr(stmt.head)
             if stmt.head === :foreigncall
-                return Expr(:call, :ccall, map_values(stmt.args[1]))
+                return Expr(:call, :ccall, map_values(stmt.args[1], depth + 1))
             elseif !(stmt.head in (:new, :method, :toplevel, :thunk))
-                newstmt.args = Any[map_types(arg) for arg in stmt.args]
+                newstmt.args = Any[map_types(arg, depth + 1) for arg in stmt.args]
                 if newstmt.head === :invoke
                     popfirst!(newstmt.args)
                     newstmt.head = :call
@@ -154,8 +160,8 @@ end
         end
         return stmt
     end
-    function map_types(@nospecialize(stmt))
-        local newstmt = map_values(stmt)
+    function map_types(@nospecialize(stmt), depth::Int)
+        local newstmt = map_values(stmt, depth)
         local typ = Core.Compiler.widenconst(Core.Compiler.argextype(stmt, codeinfo, sptypes))
         if newstmt isa Expr
             if newstmt.head in (:quote, :inert)
@@ -180,7 +186,7 @@ end
     end
     local ctx = codeinfo.slotnames === nothing ? io :
         IOContext(io, :SOURCE_SLOTNAMES => Base.sourceinfo_slotnames(codeinfo))
-    print(ctx, sanitize(map_types(Core.SSAValue(stmtidx))))
+    print(ctx, sanitize(map_types(Core.SSAValue(stmtidx), 0)))
     return nothing
 end
 # Julia's stack frames, as show_backtrace prints them (its numbered frames, each the call and its file and line), each
@@ -202,7 +208,15 @@ end
 # operands of the offending statement back to their first root cause inside `codeinfo` — an unspecialized Function/Type
 # parameter, an abstract struct field read, a non-const GlobalRef, a type-widening PhiNode, or an earlier SSA call that
 # first produced the abstract type — without ever invoking a program's show (V7).
-@quarantine pin"julia/Compiler/src/verifytrim.jl:103 verify_print_stmt" "backward SSA provenance for TrimVerifier rejections: traces abstract operands of the rejected statement to their root parameter, struct field, non-const global, PhiNode, or origin call with source file:line via nir_statement_frames" Core.Compiler.argextype function _trim_origin_provenance(io::IO, codeinst::Union{Nothing,Core.CodeInstance}, codeinfo::Core.CodeInfo, sptypes::Vector{Core.Compiler.VarState}, stmtidx::Int, ci_to_ir::IdDict{Core.CodeInstance,Core.CodeInfo} = IdDict{Core.CodeInstance,Core.CodeInfo}())::Nothing
+@quarantine pin"julia/Compiler/src/verifytrim.jl:103 verify_print_stmt" "backward SSA provenance for TrimVerifier rejections: traces abstract operands of the rejected statement (including upward caller hops, abstract-element container birth sites, pass-through PhiNode suppression, Union-in-Tuple/Struct tracing, and downward callee returns) with source file:line via nir_statement_frames" Core.Compiler.argextype function _trim_origin_provenance(
+    io::IO,
+    codeinst::Union{Nothing,Core.CodeInstance},
+    codeinfo::Core.CodeInfo,
+    sptypes::Vector{Core.Compiler.VarState},
+    stmtidx::Int,
+    ci_to_ir::IdDict{Core.CodeInstance,Core.CodeInfo} = IdDict{Core.CodeInstance,Core.CodeInfo}(),
+    parents::IdDict{Core.CodeInstance,Tuple{Core.CodeInstance,Int}} = IdDict{Core.CodeInstance,Tuple{Core.CodeInstance,Int}}(),
+)::Nothing
     local nstmts = length(codeinfo.code)
     (1 <= stmtidx <= nstmts) || return nothing
     local is_abstract(@nospecialize(t))::Bool = begin
@@ -211,11 +225,52 @@ end
         t isa Union && length(Base.uniontypes(t)) <= 4 && all(Core.Compiler.isdispatchelem, Base.uniontypes(t)) && return false
         return true
     end
-    local safe_type(@nospecialize(x)) = try
-        Core.Compiler.widenconst(Core.Compiler.argextype(x, codeinfo, sptypes))
-    catch
-        Union{}
+    local abstract_param(@nospecialize(t), depth::Int = 0)::Union{Nothing,Type} = begin
+        depth > 4 && return nothing
+        t isa DataType || return nothing
+        local ps = t.parameters
+        for k in 1:length(ps)
+            local p = ps[k]
+            if p isa Type && p !== Union{}
+                (p isa DataType && p <: Tuple && any(x -> !(x isa Type), p.parameters)) && continue
+                if is_abstract(p)
+                    return t
+                end
+                local nested = abstract_param(p, depth + 1)
+                nested !== nothing && return nested
+            end
+        end
+        return nothing
     end
+    local ir_for_ci(ci::Core.CodeInstance)::Union{Nothing,Core.CodeInfo} = try
+        local inf = get(ci_to_ir, ci, ci.inferred)
+        inf isa Core.CodeInfo ? inf :
+            ((inf isa String || inf isa Vector{UInt8}) ? Core.Compiler._uncompressed_ir(ci, inf) : nothing)
+    catch
+        nothing
+    end
+    local safe_type_in(ir::Core.CodeInfo, sp::Vector{Core.Compiler.VarState}, @nospecialize(x)) = try
+        Core.Compiler.widenconst(Core.Compiler.argextype(x, ir, sp))
+    catch
+        try
+            if x isa Core.SSAValue && ir.ssavaluetypes isa Vector{Any} && 1 <= x.id <= length(ir.ssavaluetypes)
+                Core.Compiler.widenconst(ir.ssavaluetypes[x.id])
+            elseif x isa Core.Argument && ir.slottypes isa Vector{Any} && 1 <= x.n <= length(ir.slottypes)
+                Core.Compiler.widenconst(ir.slottypes[x.n])
+            elseif x isa Core.SlotNumber && ir.slottypes isa Vector{Any} && 1 <= x.id <= length(ir.slottypes)
+                Core.Compiler.widenconst(ir.slottypes[x.id])
+            elseif x isa QuoteNode
+                typeof(x.value)
+            elseif x isa GlobalRef
+                Any
+            else
+                typeof(x)
+            end
+        catch
+            Union{}
+        end
+    end
+    local safe_type(@nospecialize(x)) = safe_type_in(codeinfo, sptypes, x)
     local stmt_operands(@nospecialize(st))::Vector{Any} = begin
         if st isa Expr
             if st.head === :invoke
@@ -228,9 +283,9 @@ end
         end
         return Any[]
     end
-    local stmt_loc(k::Int)::String = try
-        codeinst === nothing && return ""
-        local frs = nir_statement_frames(codeinst, k, Core.Compiler.TrimVerifier.ParentMap())
+    local stmt_loc_in(ci::Union{Nothing,Core.CodeInstance}, k::Int)::String = try
+        ci === nothing && return ""
+        local frs = nir_statement_frames(ci, k, Core.Compiler.TrimVerifier.ParentMap())
         isempty(frs) && return ""
         local f = frs[1]
         local fstr = f.file === Symbol("") ? "<unknown>" : basename(string(f.file))
@@ -238,15 +293,111 @@ end
     catch
         ""
     end
+    local stmt_loc(k::Int)::String = stmt_loc_in(codeinst, k)
     local notes = String[]
     local seen_notes = Set{String}()
+    local fallback_phi_notes = String[]
+    local max_notes = 6
     local add_note!(msg::String) = begin
-        if !(msg in seen_notes) && length(notes) < 4
+        if !(msg in seen_notes) && length(notes) < max_notes
             push!(seen_notes, msg)
             push!(notes, msg)
         end
         return nothing
     end
+
+    # Upward interprocedural walker for direct abstract Argument(n) or abstract-element container birth-site discovery
+    local trace_upward_arg!(start_ci::Core.CodeInstance, start_arg::Int) = begin
+        local cur_ci = start_ci
+        local cur_arg = start_arg
+        local visited_up = Base.IdSet{Core.CodeInstance}()
+        for _ in 1:12
+            cur_ci in visited_up && break
+            push!(visited_up, cur_ci)
+            local p = get(parents, cur_ci, nothing)
+            p === nothing && break
+            local caller_ci, call_idx = p
+            local caller_ir = ir_for_ci(caller_ci)
+            caller_ir isa Core.CodeInfo || break
+            (1 <= call_idx <= length(caller_ir.code)) || break
+            local call_st = caller_ir.code[call_idx]
+            call_st isa Expr || break
+            local arg_offset = call_st.head === :invoke ? 1 : 0
+            local op_idx = arg_offset + cur_arg
+            (1 <= op_idx <= length(call_st.args)) || break
+            local op = call_st.args[op_idx]
+            local sp_empty = Core.Compiler.VarState[]
+            if op isa Core.Argument
+                cur_ci = caller_ci
+                cur_arg = op.n
+                continue
+            elseif op isa Core.SSAValue
+                local op_t = safe_type_in(caller_ir, sp_empty, op)
+                local txt = try
+                    sprint(io2 -> _trim_print_stmt(io2, caller_ir, sp_empty, op.id; max_depth = 2))
+                catch
+                    "%$(op.id)"
+                end
+                length(txt) > 180 && (txt = first(txt, 177) * "...")
+                add_note!("caller `$(julia_text(caller_ci.def))` passes %$(op.id) :: $(julia_text(op_t)) from `$(txt)`$(stmt_loc_in(caller_ci, op.id))")
+                break
+            else
+                break
+            end
+        end
+        return nothing
+    end
+
+    local trace_container_birth!(start_ci::Core.CodeInstance, container_t::Type) = begin
+        local cname = julia_text(container_t)
+        local cur_ci = start_ci
+        local visited_up = Base.IdSet{Core.CodeInstance}()
+        for _ in 1:12
+            cur_ci in visited_up && break
+            push!(visited_up, cur_ci)
+            local p = get(parents, cur_ci, nothing)
+            p === nothing && break
+            local caller_ci, call_idx = p
+            local spec = caller_ci.def isa Core.MethodInstance ? (caller_ci.def::Core.MethodInstance).specTypes : nothing
+            local in_caller_sig = spec isa Type && occursin(cname, julia_text(spec))
+            if in_caller_sig
+                cur_ci = caller_ci
+                continue
+            end
+            # First ancestor whose signature does not already contain container_t -> birth frame!
+            local caller_ir = ir_for_ci(caller_ci)
+            if caller_ir isa Core.CodeInfo && 1 <= call_idx <= length(caller_ir.code)
+                local sp_empty = Core.Compiler.VarState[]
+                local birth_k = 0
+                local lo = max(1, call_idx - 80)
+                for k in call_idx:-1:lo
+                    local kt = safe_type_in(caller_ir, sp_empty, Core.SSAValue(k))
+                    if kt isa DataType && (kt === container_t || occursin(cname, julia_text(kt)))
+                        local st_k = caller_ir.code[k]
+                        if st_k isa Expr && (st_k.head === :invoke || st_k.head === :new || st_k.head === :call)
+                            birth_k = k
+                        end
+                    end
+                end
+                if birth_k > 0
+                    local btxt = try
+                        sprint(io2 -> _trim_print_stmt(io2, caller_ir, sp_empty, birth_k; max_depth = 2))
+                    catch
+                        "%$(birth_k)"
+                    end
+                    length(btxt) > 180 && (btxt = first(btxt, 177) * "...")
+                    add_note!("container `$(cname)` first created in `$(julia_text(caller_ci.def))` at `$(btxt)`$(stmt_loc_in(caller_ci, birth_k))")
+                else
+                    add_note!("container `$(cname)` introduced in `$(julia_text(caller_ci.def))`$(stmt_loc_in(caller_ci, call_idx))")
+                end
+            else
+                add_note!("container `$(cname)` introduced in `$(julia_text(caller_ci.def))`$(stmt_loc_in(caller_ci, call_idx))")
+            end
+            break
+        end
+        return nothing
+    end
+
     local root_ops = stmt_operands(codeinfo.code[stmtidx])
     local work = Any[]
     for op in root_ops
@@ -255,8 +406,9 @@ end
     isempty(work) && return nothing
     local visited_ssa = Set{Int}()
     local visited_arg = Set{Int}()
+    local traced_containers = Set{String}()
     local steps = 0
-    while !isempty(work) && steps < 48 && length(notes) < 4
+    while !isempty(work) && steps < 64 && length(notes) < max_notes
         steps += 1
         local cur = popfirst!(work)
         if cur isa Core.Argument || cur isa Core.SlotNumber
@@ -264,13 +416,24 @@ end
             (idx in visited_arg) && continue
             push!(visited_arg, idx)
             local ct = safe_type(cur)
-            is_abstract(ct) || continue
-            local sname = (codeinfo.slotnames !== nothing && 1 <= idx <= length(codeinfo.slotnames)) ?
-                string(codeinfo.slotnames[idx]) : "arg#$(idx)"
-            if ct === Function || ct === DataType || ct === Type || (ct isa UnionAll && ct <: Type)
-                add_note!("unspecialized $(julia_text(ct)) parameter `$(sname)` (specialize with `$(sname)::F where {F}` or a @consistent_overlay)")
-            else
-                add_note!("abstract parameter `$(sname)::$(julia_text(ct))`")
+            local cparam = is_abstract(ct) ? nothing : abstract_param(ct)
+            if is_abstract(ct)
+                local sname = (codeinfo.slotnames !== nothing && 1 <= idx <= length(codeinfo.slotnames)) ?
+                    string(codeinfo.slotnames[idx]) : "arg#$(idx)"
+                if ct === Function || ct === DataType || ct === Type || (ct isa UnionAll && ct <: Type)
+                    add_note!("unspecialized $(julia_text(ct)) parameter `$(sname)` (specialize with `$(sname)::F where {F}` or a @consistent_overlay)")
+                else
+                    add_note!("abstract parameter `$(sname)::$(julia_text(ct))`")
+                end
+                if cur isa Core.Argument && codeinst !== nothing && !isempty(parents)
+                    trace_upward_arg!(codeinst, idx)
+                end
+            elseif cparam !== nothing && codeinst !== nothing && !isempty(parents)
+                local cname = julia_text(cparam)
+                if !(cname in traced_containers)
+                    push!(traced_containers, cname)
+                    trace_container_birth!(codeinst, cparam)
+                end
             end
         elseif cur isa Core.PiNode
             push!(work, cur.val)
@@ -286,17 +449,29 @@ end
             local dt = safe_type(cur)
             if def isa Core.PhiNode || def isa Core.PhiCNode
                 local bts = String[]
+                local branch_types = Any[]
                 for j in eachindex(def.values)
                     isassigned(def.values, j) || continue
                     local bv = def.values[j]
                     local bty = safe_type(bv)
+                    push!(branch_types, bty)
                     local bt = julia_text(bty)
                     bt in bts || push!(bts, bt)
-                    is_abstract(bty) && push!(work, bv)
+                    if is_abstract(bty) || abstract_param(bty) !== nothing
+                        push!(work, bv)
+                    end
                 end
+                local dt_txt = julia_text(dt)
                 local thint = (dt isa DataType && dt <: Tuple && !isconcretetype(dt)) ? " (runtime-length tuple; use fixed-length ntuple or Val(N))" : ""
                 local kind_name = def isa Core.PhiNode ? "PhiNode" : "PhiCNode"
-                add_note!("$(kind_name) %$(id) :: $(julia_text(dt)) merges ($(join(bts, ", ")))$(stmt_loc(id))$thint")
+                local pmsg = "$(kind_name) %$(id) :: $(dt_txt) merges ($(join(bts, ", ")))$(stmt_loc(id))$thint"
+                # Suppress pass-through PhiNodes (single identical abstract branch type) so they don't starve real roots
+                local is_passthrough = length(bts) == 1 && bts[1] == dt_txt && any(is_abstract, branch_types)
+                if !is_passthrough
+                    add_note!(pmsg)
+                elseif length(fallback_phi_notes) < 2
+                    push!(fallback_phi_notes, pmsg)
+                end
             elseif def isa Core.UpsilonNode
                 isdefined(def, :val) && push!(work, def.val)
             elseif def isa GlobalRef
@@ -309,6 +484,9 @@ end
                 local is_getfield = def.head === :call && length(def.args) >= 3 &&
                     (def.args[1] === Core.getfield || (def.args[1] isa GlobalRef && def.args[1].name === :getfield &&
                         (def.args[1].mod === Core || def.args[1].mod === Base)))
+                local is_mem_read = def.head === :call && length(def.args) >= 2 &&
+                    (def.args[1] === Core.memoryrefget || def.args[1] === Core.memoryrefnew ||
+                     (def.args[1] isa GlobalRef && def.args[1].name in (:memoryrefget, :memoryrefnew, :arrayref)))
                 if is_getfield
                     local obj_t = safe_type(def.args[2])
                     local fld = def.args[3] isa QuoteNode ?
@@ -317,75 +495,109 @@ end
                     if obj_t === Module
                         add_note!("non-const global `$(_trim_value_text(def.args[2])).$(fld)` :: $(julia_text(dt)) at %$(id)$(stmt_loc(id))")
                     elseif !is_abstract(obj_t)
-                        add_note!("abstract struct field `$(julia_text(obj_t)).$(fld)` :: $(julia_text(dt)) at %$(id)$(stmt_loc(id))")
+                        local cparam = abstract_param(obj_t)
+                        if cparam !== nothing
+                            push!(work, def.args[2])
+                            local cname = julia_text(cparam)
+                            if codeinst !== nothing && !isempty(parents) && !(cname in traced_containers)
+                                push!(traced_containers, cname)
+                                trace_container_birth!(codeinst, cparam)
+                            end
+                        else
+                            add_note!("abstract struct field `$(julia_text(obj_t)).$(fld)` :: $(julia_text(dt)) at %$(id)$(stmt_loc(id))")
+                        end
                     else
                         push!(work, def.args[2])
+                    end
+                elseif is_mem_read
+                    local container_op = def.args[2]
+                    local ct = safe_type(container_op)
+                    local cparam = abstract_param(ct)
+                    if is_abstract(ct) || cparam !== nothing
+                        push!(work, container_op)
+                    else
+                        local txt = try
+                            sprint(io2 -> _trim_print_stmt(io2, codeinfo, sptypes, id; max_depth = 2))
+                        catch
+                            string(def.head)
+                        end
+                        length(txt) > 220 && (txt = first(txt, 217) * "...")
+                        add_note!("stmt %$(id) :: $(julia_text(dt)) originates at `$(txt)`$(stmt_loc(id))")
                     end
                 else
                     local sub_ops = stmt_operands(def)
                     local abs_subs = Any[a for a in sub_ops if is_abstract(safe_type(a))]
                     if isempty(abs_subs)
-                        if id != stmtidx
-                            local txt = try
-                                sprint(_trim_print_stmt, codeinfo, sptypes, id)
-                            catch
-                                string(def.head)
-                            end
-                            length(txt) > 120 && (txt = first(txt, 117) * "...")
-                            add_note!("stmt %$(id) :: $(julia_text(dt)) originates at `$(txt)`$(stmt_loc(id))")
-                        end
-                        # Downward 1-hop callee-return provenance: when a concrete-argument :invoke returns an abstract
-                        # type, inspect the callee's ReturnNodes to expose the exact divergent/abstract return branches.
-                        if def.head === :invoke && length(def.args) >= 1 && def.args[1] isa Core.CodeInstance
-                            local callee_ci = def.args[1]::Core.CodeInstance
-                            local callee_ir = try
-                                local inf = get(ci_to_ir, callee_ci, callee_ci.inferred)
-                                inf isa Core.CodeInfo ? inf :
-                                    ((inf isa String || inf isa Vector{UInt8}) ? Core.Compiler._uncompressed_ir(callee_ci, inf) : nothing)
-                            catch
-                                nothing
-                            end
-                            if callee_ir isa Core.CodeInfo
-                                local c_ssatypes = callee_ir.ssavaluetypes
-                                local c_slottypes = callee_ir.slottypes
-                                local c_safe_type(@nospecialize(x)) = try
-                                    if x isa Core.SSAValue && c_ssatypes isa Vector{Any} && 1 <= x.id <= length(c_ssatypes)
-                                        Core.Compiler.widenconst(c_ssatypes[x.id])
-                                    elseif x isa Core.Argument && c_slottypes isa Vector{Any} && 1 <= x.n <= length(c_slottypes)
-                                        Core.Compiler.widenconst(c_slottypes[x.n])
-                                    elseif x isa Core.SlotNumber && c_slottypes isa Vector{Any} && 1 <= x.id <= length(c_slottypes)
-                                        Core.Compiler.widenconst(c_slottypes[x.id])
-                                    elseif x isa QuoteNode
-                                        typeof(x.value)
-                                    elseif x isa GlobalRef
-                                        Any
-                                    else
-                                        typeof(x)
-                                    end
-                                catch
-                                    Union{}
-                                end
-                                local ret_types = String[]
-                                local ret_locs = String[]
-                                for (ridx, rst) in enumerate(callee_ir.code)
-                                    rst isa Core.ReturnNode && isdefined(rst, :val) || continue
-                                    local rty = c_safe_type(rst.val)
-                                    local rt_s = julia_text(rty)
-                                    rt_s in ret_types || push!(ret_types, rt_s)
-                                    local rframes = try
-                                        nir_statement_frames(callee_ci, ridx, Core.Compiler.TrimVerifier.ParentMap())
+                        # Check for abstract-element containers passed into non-builtin helpers
+                        local container_subs = Any[a for a in sub_ops if abstract_param(safe_type(a)) !== nothing]
+                        # Check for Union-in-Tuple/Struct (e.g. Core.tuple with Union{Slice, Int64} from Core.ifelse)
+                        local is_tuple_or_new = (def.head === :new) ||
+                            (def.head === :call && length(def.args) >= 1 && (def.args[1] === Core.tuple ||
+                                (def.args[1] isa GlobalRef && def.args[1].name === :tuple && def.args[1].mod === Core)))
+                        local union_subs = is_tuple_or_new ? Any[a for a in sub_ops[2:end] if (local ut = safe_type(a); ut isa Union && !Core.Compiler.isdispatchelem(ut))] : Any[]
+                        if !isempty(union_subs)
+                            local ut_names = String[]
+                            local src_hint = ""
+                            for uo in union_subs
+                                local un = julia_text(safe_type(uo))
+                                un in ut_names || push!(ut_names, un)
+                                if isempty(src_hint) && uo isa Core.SSAValue && 1 <= uo.id <= nstmts
+                                    local utxt = try
+                                        sprint(io2 -> _trim_print_stmt(io2, codeinfo, sptypes, uo.id; max_depth = 2))
                                     catch
-                                        Base.StackTraces.StackFrame[]
+                                        "%$(uo.id)"
                                     end
-                                    if !isempty(rframes) && length(ret_locs) < 3
-                                        local rf = rframes[1]
-                                        local rloc = "$(basename(string(rf.file))):$(rf.line)"
-                                        rloc in ret_locs || push!(ret_locs, rloc)
-                                    end
+                                    length(utxt) > 120 && (utxt = first(utxt, 117) * "...")
+                                    src_hint = " via `$(utxt)`$(stmt_loc(uo.id))"
                                 end
-                                if !isempty(ret_types)
-                                    local loc_str = isempty(ret_locs) ? "" : " at $(join(ret_locs, ", "))"
-                                    add_note!("callee `$(julia_text(callee_ci.def))` returns $(julia_text(dt)) via ReturnNode(s): ($(join(ret_types, ", ")))$(loc_str)")
+                            end
+                            add_note!("non-concrete $(julia_text(dt)) at %$(id) built from union operand(s) ($(join(ut_names, ", ")))$(src_hint) — specialize dim/index with Val(N) or branch before tuple construction")
+                        elseif !isempty(container_subs) && !is_abstract(dt)
+                            for cs in container_subs
+                                push!(work, cs)
+                            end
+                        else
+                            if id != stmtidx
+                                local txt = try
+                                    sprint(io2 -> _trim_print_stmt(io2, codeinfo, sptypes, id; max_depth = 2))
+                                catch
+                                    string(def.head)
+                                end
+                                length(txt) > 220 && (txt = first(txt, 217) * "...")
+                                add_note!("stmt %$(id) :: $(julia_text(dt)) originates at `$(txt)`$(stmt_loc(id))")
+                            end
+                            for cs in container_subs
+                                push!(work, cs)
+                            end
+                            # Downward 1-hop callee-return provenance: when a concrete-argument :invoke returns an abstract
+                            # type, inspect the callee's ReturnNodes to expose the exact divergent/abstract return branches.
+                            if def.head === :invoke && length(def.args) >= 1 && def.args[1] isa Core.CodeInstance
+                                local callee_ci = def.args[1]::Core.CodeInstance
+                                local callee_ir = ir_for_ci(callee_ci)
+                                if callee_ir isa Core.CodeInfo
+                                    local sp_empty = Core.Compiler.VarState[]
+                                    local ret_types = String[]
+                                    local ret_locs = String[]
+                                    for (ridx, rst) in enumerate(callee_ir.code)
+                                        rst isa Core.ReturnNode && isdefined(rst, :val) || continue
+                                        local rty = safe_type_in(callee_ir, sp_empty, rst.val)
+                                        local rt_s = julia_text(rty)
+                                        rt_s in ret_types || push!(ret_types, rt_s)
+                                        local rframes = try
+                                            nir_statement_frames(callee_ci, ridx, Core.Compiler.TrimVerifier.ParentMap())
+                                        catch
+                                            Base.StackTraces.StackFrame[]
+                                        end
+                                        if !isempty(rframes) && length(ret_locs) < 3
+                                            local rf = rframes[1]
+                                            local rloc = "$(basename(string(rf.file))):$(rf.line)"
+                                            rloc in ret_locs || push!(ret_locs, rloc)
+                                        end
+                                    end
+                                    if !isempty(ret_types)
+                                        local loc_str = isempty(ret_locs) ? "" : " at $(join(ret_locs, ", "))"
+                                        add_note!("callee `$(julia_text(callee_ci.def))` returns $(julia_text(dt)) via ReturnNode(s): ($(join(ret_types, ", ")))$(loc_str)")
+                                    end
                                 end
                             end
                         end
@@ -398,6 +610,9 @@ end
             end
         end
     end
+    if isempty(notes) && !isempty(fallback_phi_notes)
+        append!(notes, fallback_phi_notes)
+    end
     isempty(notes) && return nothing
     print(io, "\nProvenance (origin of abstract type):")
     for n in notes
@@ -408,13 +623,17 @@ end
 
 # one verifier error in Julia's own words, as juliac prints it (verify_print_error): its description, the statement
 # and the stack frames, from the records the error keeps, each value by its text (_trim_value_text)
-@quarantine pin"precedent(julia: Compiler/src/verifytrim.jl:110 verify_print_error)" "the verifier's text, from its own records" Base.sprint function _trim_text(e::TrimError, ci_to_ir::IdDict{Core.CodeInstance,Core.CodeInfo} = IdDict{Core.CodeInstance,Core.CodeInfo}())::String
+@quarantine pin"precedent(julia: Compiler/src/verifytrim.jl:110 verify_print_error)" "the verifier's text, from its own records" Base.sprint function _trim_text(
+    e::TrimError,
+    ci_to_ir::IdDict{Core.CodeInstance,Core.CodeInfo} = IdDict{Core.CodeInstance,Core.CodeInfo}(),
+    parents::IdDict{Core.CodeInstance,Tuple{Core.CodeInstance,Int}} = IdDict{Core.CodeInstance,Tuple{Core.CodeInstance,Int}}(),
+)::String
     return sprint() do io
         @exhaustive e.cause::TrimCause begin
             (c::TrimCallMissing) => begin
                 print(io, c.record.desc, " from statement ")
                 _trim_print_stmt(io, c.record.codeinfo, c.record.sptypes, c.record.stmtidx)
-                _trim_origin_provenance(io, e.codeinst, c.record.codeinfo, c.record.sptypes, c.record.stmtidx, ci_to_ir)
+                _trim_origin_provenance(io, e.codeinst, c.record.codeinfo, c.record.sptypes, c.record.stmtidx, ci_to_ir, parents)
                 _trim_frames(io, e.frames)
             end
             (c::TrimCCallableMissing) => print(io, c.record.desc, " for ", _trim_value_text(c.record.sig), " => ", _trim_value_text(c.record.rt))
@@ -423,20 +642,21 @@ end
     end
 end
 
-# the errors' text, each the verifier reports numbered as juliac numbers them; an entry with nothing to
-# verify, Julia's own text alone
-# Check whether a later TrimCallMissing in the same CodeInstance transitively reads an earlier error's SSA result
-# so cascading downstream errors collapse to a compact 1-line note while keeping OutsideSubset.errors intact.
-@quarantine pin"julia/Compiler/src/verifytrim.jl:361 verify_typeinf_trim" "intra-procedural SSA reachability check grouping cascading TrimVerifier errors caused by an earlier error in the same CodeInstance" Base.Set function _trim_cascade_root(e::TrimError, prior_by_ci::IdDict{Core.CodeInstance,Vector{Tuple{Int,Int}}})::Int
+# Check whether a later TrimCallMissing reads either (a) an earlier error's SSA result in the same
+# CodeInstance, or (b) an :invoke into a callee CodeInstance that already reported a fatal error.
+@quarantine pin"julia/Compiler/src/verifytrim.jl:361 verify_typeinf_trim" "intra-procedural and callee-error SSA reachability check grouping cascading TrimVerifier errors caused by an earlier error while keeping OutsideSubset.errors intact" Base.Set function _trim_cascade_root(
+    e::TrimError,
+    prior_by_ci::IdDict{Core.CodeInstance,Vector{Tuple{Int,Int}}},
+    errored_cis::IdDict{Core.CodeInstance,Int} = IdDict{Core.CodeInstance,Int}(),
+)::Tuple{Int,Bool}
     local c = e.cause
-    c isa TrimCallMissing || return 0
-    e.codeinst === nothing && return 0
+    c isa TrimCallMissing || return (0, false)
+    e.codeinst === nothing && return (0, false)
     local priors = get(prior_by_ci, e.codeinst, nothing)
-    (priors === nothing || isempty(priors)) && return 0
-    local prior_stmt_to_idx = Dict{Int,Int}(st => idx for (idx, st) in priors)
+    local prior_stmt_to_idx = (priors !== nothing && !isempty(priors)) ? Dict{Int,Int}(st => idx for (idx, st) in priors) : Dict{Int,Int}()
     local ci = c.record.codeinfo
     local nstmts = length(ci.code)
-    (1 <= c.record.stmtidx <= nstmts) || return 0
+    (1 <= c.record.stmtidx <= nstmts) || return (0, false)
     local work = Any[]
     local push_ops!(@nospecialize(st)) = begin
         if st isa Expr
@@ -452,6 +672,7 @@ end
     push_ops!(ci.code[c.record.stmtidx])
     local seen = Set{Int}()
     local steps = 0
+    local callee_hit = 0
     while !isempty(work) && steps < 64
         steps += 1
         local cur = popfirst!(work)
@@ -460,35 +681,80 @@ end
         elseif cur isa Core.SSAValue
             local id = cur.id
             local hit = get(prior_stmt_to_idx, id, 0)
-            hit != 0 && return hit
+            hit != 0 && return (hit, false)
             (1 <= id <= nstmts && !(id in seen)) || continue
             push!(seen, id)
-            push_ops!(ci.code[id])
+            local st = ci.code[id]
+            if callee_hit == 0 && st isa Expr && st.head === :invoke && length(st.args) >= 1 && st.args[1] isa Core.CodeInstance
+                local ch = get(errored_cis, st.args[1]::Core.CodeInstance, 0)
+                ch != 0 && (callee_hit = ch)
+            end
+            push_ops!(st)
         end
     end
-    return 0
+    return callee_hit != 0 ? (callee_hit, true) : (0, false)
 end
 
-@quarantine pin"julia/Compiler/src/verifytrim.jl:361 verify_typeinf_trim" "the verifier's errors numbered as juliac prints them, as Julia's verify_typeinf_trim prints each; Julia differs: the text is returned as one String for the rejection, cascading same-function errors collapse to a 1-line note pointing to their root error, and an entry with nothing to verify gives Julia's own text alone" Base.join function _trim_texts(errors::Vector{TrimError}, ci_to_ir::IdDict{Core.CodeInstance,Core.CodeInfo} = IdDict{Core.CodeInstance,Core.CodeInfo}())::String
+@quarantine pin"julia/Compiler/src/verifytrim.jl:361 verify_typeinf_trim" "the verifier's errors numbered as juliac prints them, as Julia's verify_typeinf_trim prints each; Julia differs: the text is returned as one String for the rejection, cascading same-function/callee errors and duplicate specializations at the same root site collapse to compact 1-line notes, and an entry with nothing to verify gives Julia's own text alone" Base.join function _trim_texts(
+    errors::Vector{TrimError},
+    ci_to_ir::IdDict{Core.CodeInstance,Core.CodeInfo} = IdDict{Core.CodeInstance,Core.CodeInfo}(),
+    parents::IdDict{Core.CodeInstance,Tuple{Core.CodeInstance,Int}} = IdDict{Core.CodeInstance,Tuple{Core.CodeInstance,Int}}(),
+)::String
     local prior_by_ci = IdDict{Core.CodeInstance,Vector{Tuple{Int,Int}}}()
+    local errored_cis = IdDict{Core.CodeInstance,Int}()
+    local seen_sites = Dict{Tuple{Symbol,Symbol,Int,String},Int}()
     local parts = String[]
+    local n_roots = 0
+    local n_siblings = 0
+    local n_cascades = 0
     for (i, e) in enumerate(errors)
-        local root = _trim_cascade_root(e, prior_by_ci)
+        local root, is_callee_cascade = _trim_cascade_root(e, prior_by_ci, errored_cis)
         if root != 0 && e.cause isa TrimCallMissing
+            n_cascades += 1
             local c = e.cause::TrimCallMissing
-            local stmt_s = sprint(_trim_print_stmt, c.record.codeinfo, c.record.sptypes, c.record.stmtidx)
-            push!(parts, "Verifier error #$i (cascading from #$root): $(c.record.desc) from statement $stmt_s")
+            local stmt_s = sprint(io2 -> _trim_print_stmt(io2, c.record.codeinfo, c.record.sptypes, c.record.stmtidx; max_depth = 2))
+            local kind_s = is_callee_cascade ? "cascading from callee #$root" : "cascading from #$root"
+            push!(parts, "Verifier error #$i ($kind_s): $(c.record.desc) from statement $stmt_s")
+            if e.codeinst !== nothing && !haskey(errored_cis, e.codeinst)
+                errored_cis[e.codeinst] = root
+            end
+        elseif e.cause isa TrimCallMissing && !isempty(e.frames) && e.frames[1].file !== Symbol("") && e.frames[1].line > 0
+            local c = e.cause::TrimCallMissing
+            local fr1 = e.frames[1]
+            local skey = (fr1.func, fr1.file, Int(fr1.line), c.record.desc)
+            local first_i = get(seen_sites, skey, 0)
+            if first_i != 0
+                n_siblings += 1
+                push!(parts, "Verifier error #$i (same root site as #$first_i: $(fr1.func) @ $(basename(string(fr1.file))):$(fr1.line)): $(c.record.desc)")
+                if e.codeinst !== nothing
+                    push!(get!(prior_by_ci, e.codeinst, Tuple{Int,Int}[]), (i, e.stmtidx))
+                    haskey(errored_cis, e.codeinst) || (errored_cis[e.codeinst] = first_i)
+                end
+            else
+                n_roots += 1
+                seen_sites[skey] = i
+                push!(parts, "Verifier error #$i: " * _trim_text(e, ci_to_ir, parents))
+                if e.codeinst !== nothing
+                    push!(get!(prior_by_ci, e.codeinst, Tuple{Int,Int}[]), (i, e.stmtidx))
+                    haskey(errored_cis, e.codeinst) || (errored_cis[e.codeinst] = i)
+                end
+            end
         else
+            n_roots += 1
             local prefix = @exhaustive e.cause::TrimCause begin
                 TrimCallMissing => "Verifier error #$i: "
                 TrimCCallableMissing => "Verifier error #$i: "
                 TrimEntryText => ""
             end
-            push!(parts, prefix * _trim_text(e, ci_to_ir))
+            push!(parts, prefix * _trim_text(e, ci_to_ir, parents))
             if e.cause isa TrimCallMissing && e.codeinst !== nothing
                 push!(get!(prior_by_ci, e.codeinst, Tuple{Int,Int}[]), (i, e.stmtidx))
+                haskey(errored_cis, e.codeinst) || (errored_cis[e.codeinst] = i)
             end
         end
+    end
+    if length(errors) > 3 && (n_siblings > 0 || n_cascades > 0)
+        pushfirst!(parts, "TrimVerifier summary: $(length(errors)) errors from $(n_roots) distinct root site(s) ($(n_siblings) sibling specialization(s), $(n_cascades) cascade(s))")
     end
     return rstrip(join(parts, "\n\n"))
 end
@@ -551,7 +817,7 @@ end
     @exhaustive r::Rejection begin
         (u::Unported) => "unported: the dart definition $(u.anchor)"
         (q::Unquarantined) => "unported: the Julia-only definition $(q.row)"
-        (o::OutsideSubset) => "outside the strict subset: $(_trim_texts(o.errors, o.ci_to_ir))"
+        (o::OutsideSubset) => "outside the strict subset: $(_trim_texts(o.errors, o.ci_to_ir, o.parents))"
         (p::ProgramError) => "the program's error: $(p.text)"
         (i::InvalidModule) => "invalid module at $(i.site)"
         (n::Internal) => "internal error at $(n.site)"

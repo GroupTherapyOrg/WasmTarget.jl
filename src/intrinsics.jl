@@ -1549,6 +1549,7 @@ end
     # typeof of a value only run time knows: Julia's jl_typeof, a read of the value's tag
     f === Core.typeof && length(args) == 1 && return generate_static_intrinsic(self, Val(:to_typeof), args; tag_of_value = true, statement = node)
     f === Core.apply_type && return generate_static_intrinsic(self, Val(:run_time_type), f, args)
+    f === Core._typevar && length(args) == 3 && return generate_static_intrinsic(self, Val(:new_typevar), args)
     f === Core.:(<:) && length(args) == 2 && return generate_static_intrinsic(self, Val(:issubtype), f, args)
     f === Core.applicable && length(args) >= 1 && return generate_static_intrinsic(self, Val(:applicable), f, args)
     f === Core.ifelse && length(args) == 3 && return generate_static_intrinsic(self, Val(:ifelse), f, args)
@@ -2098,6 +2099,26 @@ end
     return info.non_nullable_type
 end
 
+# Core._typevar(name::Symbol, lb, ub): allocates a TypeVar struct (julia/src/jltypes.c:3025 jl_new_typevar)
+@parity "dart2wasm/lib/intrinsics.dart:1194 Intrinsifier.generateStaticIntrinsic" function generate_static_intrinsic(self::Intrinsifier, ::Val{:new_typevar}, args::Vector{NirValue})::WasmBuilder.IR.ValueType
+    local t = translator(self)
+    local b = self.code_gen.b[]
+    local at = "$(julia_text(self.code_gen.enclosing_member)): Core._typevar"
+    length(args) == 3 || reject!(Internal("src/intrinsics.jl generateStaticIntrinsic: Core._typevar takes 3 operands, not $(length(args))"), at)
+    local info = get(t.class_info, TypeVar, nothing)
+    info === nothing && reject!(Internal("src/intrinsics.jl generateStaticIntrinsic: Core._typevar where TypeVar has no class info"), at)
+    local by_name = Dict("name" => args[1], "lb" => args[2], "ub" => args[3])
+    push_object_header_fields(b, t, info)
+    for field in class_instance_fields(TypeVar, at)
+        haskey(by_name, field.name) || reject!(Internal("src/intrinsics.jl generateStaticIntrinsic: the TypeVar field $(field.name), not one Core._typevar fills"), at)
+        local storage = WasmBuilder.unpacked(info.struct_.fields[t.field_index[field] + 1].type)
+        translate_expression(self.code_gen, by_name[field.name], storage)
+    end
+    WasmBuilder.struct_new(b, info.struct_)
+    record_class_allocation(t.functions[], class_id(info))
+    return info.non_nullable_type
+end
+
 # whether every DataType equal to a DataType value is that value itself (src/julia/runtime/jltypes.jl
 # jl_type_identity_premise, src/julia/classes.jl types_equal_identity_premise): the closed world's table of each
 # class's answer in class id order (an immutable i32 array constant, made as RuntimeTypeInformation makes its tables),
@@ -2562,7 +2583,7 @@ end
                 end
                 # else, a type the program never names, made at run time: the deferred gap, fatal (the fatal arm), its
                 # message naming the statement
-                local site = statement === nothing ? at : "$at (at run time, $(generate_static_intrinsic(self, Val(:statement_location), statement)))"
+                local site = statement === nothing ? at : "$at ($(generate_static_intrinsic(self, Val(:statement_location), statement)))"
                 generate_static_intrinsic(self, Val(:fatal), Unquarantined(record_typeof_message(c)), site)
             else
                 translate_expression(self.code_gen, NirConst(Core.Const(answer)), result)
@@ -5136,9 +5157,140 @@ end
 # julia/src/datatype.c:2313 jl_get_field_offset), the address Julia's aligned load of a T there reads
 # (julia/src/intrinsics.cpp:742 emit_pointerref, typed_load of T at p + (i - 1) * sizeof(T)), as dart's DynamicGet
 # switches over the classes holding a member of that name (code_generator.dart:2317 visitDynamicGet)
+# Primitive leaf layout of an isbitstype Julia type (either a single primitive or the flat leaves of an isbits struct),
+# excluding Bool (which has invalid bit patterns > 1) and managed pointers.
+@parity "dart2wasm/lib/intrinsics.dart:1194 Intrinsifier.generateStaticIntrinsic" function generate_static_intrinsic(self::Intrinsifier, ::Val{:pointer_prim_leaves}, X::DataType, at::String)::Union{Nothing,Vector{Tuple{Int,Int,Vector{Tuple{DataType,ClassField}},DataType}}}
+    (isbitstype(X) && sizeof(X) > 0 && !managed_pointer(X) && X !== Bool) || return nothing
+    if isprimitivetype(X) && !type_expand_integer(X)
+        sizeof(X) in (1, 2, 4, 8) || return nothing
+        return Tuple{Int,Int,Vector{Tuple{DataType,ClassField}},DataType}[(0, sizeof(X) - 1, Tuple{DataType,ClassField}[], X)]
+    end
+    local leaves = generate_static_intrinsic(self, Val(:pointer_struct_leaves), X, at)
+    leaves === nothing && return nothing
+    any(l -> l[4] === Bool, leaves) && return nothing
+    return sort!(copy(leaves); by = first)
+end
+
+# Whether two isbitstype Julia types of equal size share an identical primitive leaf byte-interval layout
+# (e.g. Gray{Float64} <-> Float64, Gray{N0f8} <-> UInt8, RGB{Float64} <-> NTuple{3,Float64}, Float64 <-> UInt64).
+@parity "dart2wasm/lib/intrinsics.dart:1194 Intrinsifier.generateStaticIntrinsic" function generate_static_intrinsic(self::Intrinsifier, ::Val{:pointer_leaves_compatible}, A::DataType, B::DataType, at::String)::Bool
+    A === B && return true
+    (isbitstype(A) && isbitstype(B) && sizeof(A) > 0 && sizeof(A) == sizeof(B) && !managed_pointer(A) && !managed_pointer(B)) || return false
+    local la = generate_static_intrinsic(self, Val(:pointer_prim_leaves), A, at)
+    local lb = generate_static_intrinsic(self, Val(:pointer_prim_leaves), B, at)
+    (la !== nothing && lb !== nothing && length(la) == length(lb)) || return false
+    for i in eachindex(la)
+        (la[i][1] == lb[i][1] && la[i][2] == lb[i][2]) || return false
+    end
+    return true
+end
+
+# Reinterpret a primitive value of type Src already on the stack as an equal-size primitive type Dst.
+@parity "dart2wasm/lib/intrinsics.dart:1194 Intrinsifier.generateStaticIntrinsic" function generate_static_intrinsic(self::Intrinsifier, ::Val{:pointer_bitcast_prim}, Src::DataType, Dst::DataType)::Nothing
+    Src === Dst && return nothing
+    local b = self.code_gen.b[]
+    local sz = sizeof(Src)
+    if sz == 8
+        Src === Float64 && Dst !== Float64 && WasmBuilder.i64_reinterpret_f64(b)
+        Src !== Float64 && Dst === Float64 && WasmBuilder.f64_reinterpret_i64(b)
+    elseif sz == 4
+        Src === Float32 && Dst !== Float32 && WasmBuilder.i32_reinterpret_f32(b)
+        Src !== Float32 && Dst === Float32 && WasmBuilder.f32_reinterpret_i32(b)
+    elseif sz == 2
+        local s_signed = Src <: Signed
+        local d_signed = Dst <: Signed
+        if s_signed && !d_signed
+            WasmBuilder.i32_const(b, 0xFFFF)
+            WasmBuilder.i32_and(b)
+        elseif !s_signed && d_signed
+            WasmBuilder.i32_extend16_s(b)
+        end
+    elseif sz == 1
+        local s_signed = Src <: Signed
+        local d_signed = Dst <: Signed
+        if s_signed && !d_signed
+            WasmBuilder.i32_const(b, 0xFF)
+            WasmBuilder.i32_and(b)
+        elseif !s_signed && d_signed
+            WasmBuilder.i32_extend8_s(b)
+        end
+    end
+    return nothing
+end
+
+# Convert a leaf-compatible isbitstype value in `src_local` of type `Src` to a `Dst` value pushed onto the stack.
+@parity "dart2wasm/lib/intrinsics.dart:1194 Intrinsifier.generateStaticIntrinsic" function generate_static_intrinsic(self::Intrinsifier, ::Val{:pointer_bitcast_isbits}, Src::DataType, Dst::DataType, src_local::WasmBuilder.IR.Local, at::String)::Nothing
+    local code_gen = self.code_gen
+    local b = code_gen.b[]
+    local t = translator(self)
+    local leaves_src = generate_static_intrinsic(self, Val(:pointer_prim_leaves), Src, at)
+    leaves_src === nothing && reject!(Internal("src/intrinsics.jl generateStaticIntrinsic: pointer_bitcast_isbits unsupported source $(julia_text(Src))"), at)
+    local leaf_map = Dict{Int,Tuple{DataType,WasmBuilder.IR.Local}}()
+    for (lo, _, lpath, ltype) in leaves_src
+        if isempty(lpath)
+            leaf_map[lo] = (ltype, src_local)
+        else
+            WasmBuilder.local_get(b, src_local)
+            local last_utype::WasmBuilder.IR.ValueType = WasmBuilder.IR.NumType_i32
+            for (pcls, pfld) in lpath
+                local pinfo = t.class_info[pcls]
+                local pidx = t.field_index[pfld]
+                local stype = pinfo.struct_.fields[pidx + 1].type
+                last_utype = WasmBuilder.unpacked(stype)
+                if stype isa WasmBuilder.IR.PackedType
+                    pfld.type <: Signed ? WasmBuilder.struct_get_s(b, pinfo.struct_, pidx) : WasmBuilder.struct_get_u(b, pinfo.struct_, pidx)
+                else
+                    WasmBuilder.struct_get(b, pinfo.struct_, pidx)
+                end
+                if stype isa WasmBuilder.IR.RefType && stype.nullable
+                    WasmBuilder.ref_as_non_null(b)
+                    last_utype = WasmBuilder.with_nullability(stype, false)
+                end
+            end
+            local lloc = add_local(code_gen, last_utype)
+            WasmBuilder.local_set(b, lloc)
+            leaf_map[lo] = (ltype, lloc)
+        end
+    end
+    local emit_dst(FT::DataType, base_off::Int)::Nothing = begin
+        if isbitstype(FT) && sizeof(FT) == 0
+            translate_expression(code_gen, NirConst(Core.Const(FT.instance)), translate_type(t, FT))
+        elseif isprimitivetype(FT) && !type_expand_integer(FT)
+            local (st, sloc) = leaf_map[base_off]
+            WasmBuilder.local_get(b, sloc)
+            generate_static_intrinsic(self, Val(:pointer_bitcast_prim), st, FT)
+        elseif type_expand_integer(FT)
+            local fi, ffs = generate_static_intrinsic(self, Val(:fields_of), FT, at)
+            local flist = class_instance_fields(FT, at)
+            local (st0, sloc0) = leaf_map[base_off]
+            local (st1, sloc1) = leaf_map[base_off + 8]
+            local vals = Dict{String,Function}(
+                flist[1].name => () -> (WasmBuilder.local_get(b, sloc0); generate_static_intrinsic(self, Val(:pointer_bitcast_prim), st0, UInt64)),
+                flist[2].name => () -> (WasmBuilder.local_get(b, sloc1); generate_static_intrinsic(self, Val(:pointer_bitcast_prim), st1, UInt64)))
+            generate_static_intrinsic(self, Val(:new_struct), fi, ffs, vals)
+        else
+            local fi, ffs = generate_static_intrinsic(self, Val(:fields_of), FT, at)
+            local vals = Dict{String,Function}()
+            for fld in class_instance_fields(FT, at)
+                local foff = base_off + Int(fieldoffset(FT, fld.index))
+                local fcls = fld.type::DataType
+                vals[fld.name] = () -> emit_dst(fcls, foff)
+            end
+            generate_static_intrinsic(self, Val(:new_struct), fi, ffs, vals)
+        end
+        return nothing
+    end
+    emit_dst(Dst, 0)
+    return nothing
+end
+
 @parity "dart2wasm/lib/intrinsics.dart:1194 Intrinsifier.generateStaticIntrinsic" function generate_static_intrinsic(self::Intrinsifier, ::Val{:pointer_fields}, T::Type, at::String)::Vector{Pair{DataType,Vector{Pair{Int,Vector{Tuple{DataType,ClassField}}}}}}
     local t = translator(self)
     local out = Pair{DataType,Vector{Pair{Int,Vector{Tuple{DataType,ClassField}}}}}[]
+    local record_hit!(hits::Vector{Pair{Int,Vector{Tuple{DataType,ClassField}}}}, off::Int, path::Vector{Tuple{DataType,ClassField}})::Nothing = begin
+        any(h -> h.first == off, hits) || push!(hits, off => path)
+        return nothing
+    end
     local collect_nested(S::DataType, base_off::Int, prefix::Vector{Tuple{DataType,ClassField}}, hits::Vector{Pair{Int,Vector{Tuple{DataType,ClassField}}}})::Nothing = begin
         haskey(t.class_info, S) || return nothing
         for sf in class_instance_fields(S, at)
@@ -5146,7 +5298,10 @@ end
             local soff = base_off + Int(fieldoffset(S, sf.index))
             local spath = vcat(prefix, Tuple{DataType,ClassField}[(S, sf)])
             if sf.type === T && fieldtype(S, sf.index) === T
-                push!(hits, soff => spath)
+                record_hit!(hits, soff, spath)
+            elseif T isa DataType && fieldtype(S, sf.index) === sf.type &&
+                   generate_static_intrinsic(self, Val(:pointer_leaves_compatible), sf.type::DataType, T, at)
+                record_hit!(hits, soff, spath)
             elseif isbitstype(sf.type) && !isprimitivetype(sf.type) && !type_expand_integer(sf.type) && !managed_pointer(sf.type)
                 collect_nested(sf.type::DataType, soff, spath, hits)
             end
@@ -5160,7 +5315,10 @@ end
             local off = Int(fieldoffset(C, f.index))
             local path = Tuple{DataType,ClassField}[(C, f)]
             if f.type === T && fieldtype(C, f.index) === T
-                push!(hits, off => path)
+                record_hit!(hits, off, path)
+            elseif T isa DataType && f.type isa DataType && fieldtype(C, f.index) === f.type &&
+                   generate_static_intrinsic(self, Val(:pointer_leaves_compatible), f.type::DataType, T, at)
+                record_hit!(hits, off, path)
             elseif f.type isa DataType && fieldtype(C, f.index) === f.type && isbitstype(f.type) &&
                    !isprimitivetype(f.type) && !type_expand_integer(f.type) && !managed_pointer(f.type)
                 collect_nested(f.type::DataType, off, path, hits)
@@ -5174,7 +5332,7 @@ end
 # a field path pointer_fields matched, read: the object pushed by `object`, walked down any intermediate isbitstype
 # structs to the leaf field, read as its getfield reads it (a packed field extended by its type's signedness,
 # visitInstanceGet's struct.get_s or get_u), the wasm type `value` the access holds (a pointer's of either nullability)
-@parity "dart2wasm/lib/intrinsics.dart:1194 Intrinsifier.generateStaticIntrinsic" function generate_static_intrinsic(self::Intrinsifier, ::Val{:pointer_field_get}, info::ClassInfo, path::Vector{Tuple{DataType,ClassField}}, object::Function, value::WasmBuilder.IR.ValueType, at::String)::Nothing
+@parity "dart2wasm/lib/intrinsics.dart:1194 Intrinsifier.generateStaticIntrinsic" function generate_static_intrinsic(self::Intrinsifier, ::Val{:pointer_field_get}, info::ClassInfo, path::Vector{Tuple{DataType,ClassField}}, object::Function, value::WasmBuilder.IR.ValueType, at::String; target_type::Union{Nothing,DataType} = nothing)::Nothing
     local code_gen = self.code_gen
     local b = code_gen.b[]
     local t = translator(self)
@@ -5183,10 +5341,13 @@ end
     local index = t.field_index[field]
     local storage = leaf_info.struct_.fields[index + 1].type
     local held = WasmBuilder.unpacked(storage)
-    # a pointer field's reference, nullable or not, is the pointer's class (its null a field never set)
-    (held isa WasmBuilder.IR.RefType && value isa WasmBuilder.IR.RefType ?
-        WasmBuilder.with_nullability(held, true) == WasmBuilder.with_nullability(value, true) : held == value) ||
-        reject!(Internal("src/intrinsics.jl generateStaticIntrinsic: $(leaf_info.cls).$(field.name) held as $storage, not the $value a load through a pointer holds"), at)
+    local bitcast = target_type !== nothing && field.type isa DataType && field.type !== target_type
+    if !bitcast
+        # a pointer field's reference, nullable or not, is the pointer's class (its null a field never set)
+        (held isa WasmBuilder.IR.RefType && value isa WasmBuilder.IR.RefType ?
+            WasmBuilder.with_nullability(held, true) == WasmBuilder.with_nullability(value, true) : held == value) ||
+            reject!(Internal("src/intrinsics.jl generateStaticIntrinsic: $(leaf_info.cls).$(field.name) held as $storage, not the $value a load through a pointer holds"), at)
+    end
     object()
     for d in 1:length(path) - 1
         local (pcls, pfld) = path[d]
@@ -5208,6 +5369,72 @@ end
     else
         WasmBuilder.struct_get(b, leaf_info.struct_, index)
     end
+    if bitcast
+        local src_type = held
+        if storage isa WasmBuilder.IR.RefType && storage.nullable
+            local tmp = add_local(code_gen, storage)
+            WasmBuilder.local_tee(b, tmp)
+            WasmBuilder.ref_is_null(b)
+            generate_static_intrinsic(self, Val(:pointer_fatal_if), "a load from an uninitialized field $(field.name) of $(julia_text(leaf_cls))", at)
+            WasmBuilder.local_get(b, tmp)
+            WasmBuilder.ref_as_non_null(b)
+            src_type = WasmBuilder.with_nullability(storage, false)
+        end
+        local src_loc = add_local(code_gen, src_type)
+        WasmBuilder.local_set(b, src_loc)
+        generate_static_intrinsic(self, Val(:pointer_bitcast_isbits), field.type::DataType, target_type::DataType, src_loc, at)
+    end
+    return nothing
+end
+
+# Check whether an isbitstype Julia struct/tuple can be zero-initialized as a WasmGC struct
+# (used when pointerset writes into an uninitialized inline isbits field such as MArray(undef).data).
+@parity "dart2wasm/lib/intrinsics.dart:1194 Intrinsifier.generateStaticIntrinsic" function generate_static_intrinsic(self::Intrinsifier, ::Val{:can_zero_isbits}, cls::DataType, at::String)::Bool
+    isbitstype(cls) || return false
+    local t = translator(self)
+    haskey(t.class_info, cls) || return false
+    local cinfo = t.class_info[cls]
+    for fld in class_instance_fields(cls, at)
+        local fidx = t.field_index[fld]
+        local utype = WasmBuilder.unpacked(cinfo.struct_.fields[fidx + 1].type)
+        if utype == WasmBuilder.IR.NumType_i32 || utype == WasmBuilder.IR.NumType_i64 ||
+           utype == WasmBuilder.IR.NumType_f32 || utype == WasmBuilder.IR.NumType_f64
+            continue
+        elseif utype isa WasmBuilder.IR.RefType && utype.nullable
+            continue
+        elseif utype isa WasmBuilder.IR.RefType && fld.type isa DataType && isbitstype(fld.type)
+            generate_static_intrinsic(self, Val(:can_zero_isbits), fld.type, at) || return false
+        else
+            return false
+        end
+    end
+    return true
+end
+
+@parity "dart2wasm/lib/intrinsics.dart:1194 Intrinsifier.generateStaticIntrinsic" function generate_static_intrinsic(self::Intrinsifier, ::Val{:zero_isbits}, cls::DataType, at::String)::Nothing
+    local b = self.code_gen.b[]
+    local t = translator(self)
+    local cinfo, cfs = generate_static_intrinsic(self, Val(:fields_of), cls, at)
+    local vals = Dict{String,Function}()
+    for fld in class_instance_fields(cls, at)
+        local fidx = t.field_index[fld]
+        local utype = WasmBuilder.unpacked(cinfo.struct_.fields[fidx + 1].type)
+        if utype == WasmBuilder.IR.NumType_i32
+            vals[fld.name] = () -> WasmBuilder.i32_const(b, 0)
+        elseif utype == WasmBuilder.IR.NumType_i64
+            vals[fld.name] = () -> WasmBuilder.i64_const(b, 0)
+        elseif utype == WasmBuilder.IR.NumType_f32
+            vals[fld.name] = () -> WasmBuilder.f32_const(b, 0.0)
+        elseif utype == WasmBuilder.IR.NumType_f64
+            vals[fld.name] = () -> WasmBuilder.f64_const(b, 0.0)
+        elseif utype isa WasmBuilder.IR.RefType && utype.nullable
+            vals[fld.name] = () -> WasmBuilder.ref_null(b, utype.heap_type)
+        else
+            local fcls = fld.type::DataType
+            vals[fld.name] = () -> generate_static_intrinsic(self, Val(:zero_isbits), fcls, at)
+        end
+    end
+    generate_static_intrinsic(self, Val(:new_struct), cinfo, cfs, vals)
     return nothing
 end
 
@@ -5215,7 +5442,7 @@ end
 # writes any field, the address all it knows); a top-level field WasmTarget's struct holds immutable (a const field of
 # a mutable struct, src/julia/classes.jl class_instance_fields) is the fatal arm, named, never a store dropped. For a
 # nested isbitstype field path, immutable ancestors are functionally rebuilt and written back to the mutable root field.
-@parity "dart2wasm/lib/intrinsics.dart:1194 Intrinsifier.generateStaticIntrinsic" function generate_static_intrinsic(self::Intrinsifier, ::Val{:pointer_field_set}, info::ClassInfo, path::Vector{Tuple{DataType,ClassField}}, object::Function, value::Function, what::String, at::String)::Nothing
+@parity "dart2wasm/lib/intrinsics.dart:1194 Intrinsifier.generateStaticIntrinsic" function generate_static_intrinsic(self::Intrinsifier, ::Val{:pointer_field_set}, info::ClassInfo, path::Vector{Tuple{DataType,ClassField}}, object::Function, value::Function, what::String, at::String; source_type::Union{Nothing,DataType} = nothing)::Nothing
     local code_gen = self.code_gen
     local b = code_gen.b[]
     local t = translator(self)
@@ -5225,9 +5452,21 @@ end
         generate_static_intrinsic(self, Val(:fatal), Unquarantined("src/intrinsics.jl generateStaticIntrinsic: $what into the const field $(root_field.name) of a $(julia_text(info.cls)) through a managed pointer, which WasmTarget holds immutable (src/julia/classes.jl object_pointer_base)"), at)
         return nothing
     end
+    local (_, leaf_fld_check) = path[end]
+    local emit_value = if source_type !== nothing && leaf_fld_check.type isa DataType && source_type !== leaf_fld_check.type
+        () -> begin
+            local src_wtype = isprimitivetype(source_type) && !type_expand_integer(source_type) ? translate_type(t, source_type) : t.class_info[source_type].non_nullable_type
+            local src_loc = add_local(code_gen, src_wtype)
+            value()
+            WasmBuilder.local_set(b, src_loc)
+            generate_static_intrinsic(self, Val(:pointer_bitcast_isbits), source_type, leaf_fld_check.type::DataType, src_loc, at)
+        end
+    else
+        value
+    end
     if length(path) == 1
         object()
-        value()
+        emit_value()
         WasmBuilder.struct_set(b, info.struct_, root_index)
         return nothing
     end
@@ -5248,9 +5487,19 @@ end
             local tmp = add_local(code_gen, pstype)
             WasmBuilder.local_tee(b, tmp)
             WasmBuilder.ref_is_null(b)
-            generate_static_intrinsic(self, Val(:pointer_fatal_if), "$what into an uninitialized field $(pfld.name) of $(julia_text(pcls))", at)
-            WasmBuilder.local_get(b, tmp)
-            WasmBuilder.ref_as_non_null(b)
+            local child_cls = path[d + 1][1]
+            if isbitstype(child_cls) && generate_static_intrinsic(self, Val(:can_zero_isbits), child_cls, at)
+                WasmBuilder.if_(b, WasmBuilder.IR.ValueType[], WasmBuilder.IR.ValueType[cinfo.non_nullable_type])
+                generate_static_intrinsic(self, Val(:zero_isbits), child_cls, at)
+                WasmBuilder.else_(b)
+                WasmBuilder.local_get(b, tmp)
+                WasmBuilder.ref_as_non_null(b)
+                WasmBuilder.var"end"(b)
+            else
+                generate_static_intrinsic(self, Val(:pointer_fatal_if), "$what into an uninitialized field $(pfld.name) of $(julia_text(pcls))", at)
+                WasmBuilder.local_get(b, tmp)
+                WasmBuilder.ref_as_non_null(b)
+            end
         end
         WasmBuilder.local_set(b, cloc)
         push!(parents, cloc)
@@ -5259,7 +5508,7 @@ end
     local leaf_info = t.class_info[leaf_cls]
     local leaf_stype = leaf_info.struct_.fields[t.field_index[leaf_fld] + 1].type
     local cur_val = add_local(code_gen, WasmBuilder.unpacked(leaf_stype))
-    value()
+    emit_value()
     WasmBuilder.local_set(b, cur_val)
     for d in length(path):-1:2
         local (pcls, target_fld) = path[d]
@@ -5837,7 +6086,7 @@ end
         end
         generate_static_intrinsic(self, Val(:pointer_dispatch), base, arms, owner, o, generate_static_intrinsic(self, Val(:pointer_fields), T, at),
             (info::ClassInfo, field::Vector{Tuple{DataType,ClassField}}, object::Function) -> begin
-                generate_static_intrinsic(self, Val(:pointer_field_get), info, field, object, r.type, at)
+                generate_static_intrinsic(self, Val(:pointer_field_get), info, field, object, r.type, at; target_type = T)
                 WasmBuilder.local_tee(b, r)
                 WasmBuilder.ref_is_null(b)
                 generate_static_intrinsic(self, Val(:pointer_fatal_if), "$what from a field holding none", at)
@@ -5971,12 +6220,12 @@ end
         WasmBuilder.else_(b)
         # a field of T in an object of its own: its value, a packed one extended as its getfield reads it
         generate_static_intrinsic(self, Val(:pointer_dispatch), base, arms, owner, o, generate_static_intrinsic(self, Val(:pointer_fields), T, at),
-            (info::ClassInfo, field::Vector{Tuple{DataType,ClassField}}, object::Function) -> (generate_static_intrinsic(self, Val(:pointer_field_get), info, field, object, r.type, at); WasmBuilder.local_set(b, r)), what, at)
+            (info::ClassInfo, field::Vector{Tuple{DataType,ClassField}}, object::Function) -> (generate_static_intrinsic(self, Val(:pointer_field_get), info, field, object, r.type, at; target_type = T); WasmBuilder.local_set(b, r)), what, at)
         WasmBuilder.var"end"(b)
     else
         # a field of T in an object of its own: its value, a packed one extended as its getfield reads it
         generate_static_intrinsic(self, Val(:pointer_dispatch), base, arms, owner, o, generate_static_intrinsic(self, Val(:pointer_fields), T, at),
-            (info::ClassInfo, field::Vector{Tuple{DataType,ClassField}}, object::Function) -> (generate_static_intrinsic(self, Val(:pointer_field_get), info, field, object, r.type, at); WasmBuilder.local_set(b, r)), what, at)
+            (info::ClassInfo, field::Vector{Tuple{DataType,ClassField}}, object::Function) -> (generate_static_intrinsic(self, Val(:pointer_field_get), info, field, object, r.type, at; target_type = T); WasmBuilder.local_set(b, r)), what, at)
     end
     WasmBuilder.local_get(b, r)
     # a Bool, typed_load's trunc to i1 (julia/src/cgutils.cpp:2282, its "freeze" of undef memory): the byte's
@@ -6103,7 +6352,7 @@ end
             end))
         end
         generate_static_intrinsic(self, Val(:pointer_dispatch), base, arms, owner, o, generate_static_intrinsic(self, Val(:pointer_fields), T, at),
-            (info::ClassInfo, field::Vector{Tuple{DataType,ClassField}}, object::Function) -> generate_static_intrinsic(self, Val(:pointer_field_set), info, field, object, () -> WasmBuilder.local_get(b, xv), what, at), what, at)
+            (info::ClassInfo, field::Vector{Tuple{DataType,ClassField}}, object::Function) -> generate_static_intrinsic(self, Val(:pointer_field_set), info, field, object, () -> WasmBuilder.local_get(b, xv), what, at; source_type = T), what, at)
     elseif acc.kind === :pointer
         local xinfo, _ = generate_static_intrinsic(self, Val(:fields_of), acc.T, at)
         local xv = add_local(code_gen, xinfo.non_nullable_type)
@@ -6206,7 +6455,7 @@ end
         end
         # a field of T in an object of its own: written where Julia's layout keeps it mutable, a const field's the fatal arm
         generate_static_intrinsic(self, Val(:pointer_dispatch), base, arms, owner, o, generate_static_intrinsic(self, Val(:pointer_fields), T, at),
-            (info::ClassInfo, field::Vector{Tuple{DataType,ClassField}}, object::Function) -> generate_static_intrinsic(self, Val(:pointer_field_set), info, field, object, () -> WasmBuilder.local_get(b, v), what, at), what, at)
+            (info::ClassInfo, field::Vector{Tuple{DataType,ClassField}}, object::Function) -> generate_static_intrinsic(self, Val(:pointer_field_set), info, field, object, () -> WasmBuilder.local_get(b, v), what, at; source_type = T), what, at)
     end
     local pinfo, _ = generate_static_intrinsic(self, Val(:fields_of), P, at)
     translate_expression(code_gen, p, pinfo.non_nullable_type)

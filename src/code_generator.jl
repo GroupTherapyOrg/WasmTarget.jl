@@ -1835,13 +1835,18 @@ end
 # invocation. It rejects, located, where visitThrow does, at the runtime's throw, not ported
 @parity "dart2wasm/lib/code_generator.dart:1668 AstCodeGenerator.visitStaticInvocation" function visit_static_invocation(self::AstCodeGenerator, node::NirCall, expected_type::WasmBuilder.IR.ValueType)::WasmBuilder.IR.ValueType
     local f = nir_callee(node)
-    f isa Core.Builtin ||
+    if !(f isa Core.Builtin)
+        local body = self isa SynchronousProcedureCodeGenerator ? self.body : nothing
+        local loc = locate_rejection(self.enclosing_member, body, self._source_map_file_offset, node, nothing; component = self.translator.component)
         reject!(Unquarantined("src/julia/runtime/rtutils.jl: the exception of a call Julia proved throws (its MethodError where no method matches, else the matched method's own), which the runtime's thrower would throw"),
-            "$(julia_text(self.enclosing_member)): a call of $f Julia left unresolved, its result Union{} (the trim verifier's must-throw warning), a call Julia proved throws")
+            "$(loc): a call of $(julia_text(f)) Julia left unresolved, its result Union{} (the trim verifier's must-throw warning), a call Julia proved throws")
+    end
     local intrinsic_result = generate_static_intrinsic(self.intrinsifier[], node)
     intrinsic_result === nothing || return intrinsic_result
-    reject!(Unquarantined("src/intrinsics.jl generateStaticIntrinsic: Julia's $(nir_callee(node)) on $(join((dart_type_of(self, a) for a in node.args[2:end]), ", "))"),
-        "$(julia_text(self.enclosing_member))")
+    local body = self isa SynchronousProcedureCodeGenerator ? self.body : nothing
+    local loc = locate_rejection(self.enclosing_member, body, self._source_map_file_offset, node, nothing; component = self.translator.component)
+    reject!(Unquarantined("src/intrinsics.jl generateStaticIntrinsic: Julia's $(julia_text(nir_callee(node))) on $(join((dart_type_of(self, a) for a in node.args[2:end]), ", "))"),
+        loc)
 end
 
 # a foreign call, Julia's ccall: dart2wasm's ffi transformer makes a `@Native` declaration's body a

@@ -7,13 +7,6 @@
 # precedent(dart: the wasm target's @patch libraries, sdk/lib/_internal/wasm; gpucompiler: a device's
 # overlays of Base in its method table).
 
-@quarantine pin"julia/base/logging/logging.jl:350 logmsg_code" "julia/base/logging/logging.jl:341 current_logger_for_env reads dynamic task-local/global logger state and pulls Core.invokelatest into every @warn/@info/@debug; in standalone WasmGC fold constant log levels to nothing so logging macros become dead code at inference time" Base.CoreLogging.current_logger_for_env @overlay METHOD_TABLE @inline function Base.CoreLogging.current_logger_for_env(std_level::Base.CoreLogging.LogLevel, @nospecialize(group), @nospecialize(_module))::Union{Nothing, Base.CoreLogging.AbstractLogger}
-    if std_level.level == typemax(Int32)
-        return Base.CoreLogging.current_logstate().logger
-    end
-    return nothing
-end
-
 @quarantine pin"julia/base/logging/logging.jl:49 shouldlog" "julia/base/logging/logging.jl:77 _invoked_shouldlog dynamically invokes shouldlog; in standalone WasmGC logging is disabled so return false" Base.CoreLogging._invoked_shouldlog @overlay METHOD_TABLE @inline function Base.CoreLogging._invoked_shouldlog(@nospecialize(logger), @nospecialize(level), @nospecialize(_module), @nospecialize(group), @nospecialize(id))::Bool
     return false
 end

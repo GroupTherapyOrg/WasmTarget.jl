@@ -1029,15 +1029,25 @@ end
                     push!(missing_calls, "  - $(fc) at $(loc)")
                 end
             elseif !isempty(standalone_module) && target.lib == standalone_module && !standalone
-                local loc = locate_rejection(body.ci.def, body, idx, st, nothing; component = world)
-                reject!(Unquarantined("src/julia/runtime/rtutils.jl: the standalone embedder's $(target.lib).$(target.name) outside standalone mode"), loc)
+                local skey = "standalone:$(target.lib).$(target.name)"
+                if !(skey in seen_keys)
+                    push!(seen_keys, skey)
+                    local loc = locate_rejection(body.ci.def, body, idx, st, nothing; component = world)
+                    isempty(first_loc) && (first_loc = loc)
+                    push!(missing_calls, "  - $(target.lib).$(target.name) (standalone embedder outside standalone mode) at $(loc)")
+                end
             end
         end
     end
     if !isempty(missing_calls)
         if length(missing_calls) == 1
             local fc = first(seen_keys)
-            reject!(Unquarantined("src/julia/runtime/rtutils.jl nir_foreign_import: a foreign call of $(fc), whose library no host supplies"), first_loc)
+            if startswith(fc, "standalone:")
+                local sym = fc[12:end]
+                reject!(Unquarantined("src/julia/runtime/rtutils.jl: the standalone embedder's $(sym) outside standalone mode"), first_loc)
+            else
+                reject!(Unquarantined("src/julia/runtime/rtutils.jl nir_foreign_import: a foreign call of $(fc), whose library no host supplies"), first_loc)
+            end
         else
             reject!(Unquarantined("src/julia/runtime/rtutils.jl nir_foreign_import: $(length(missing_calls)) unported foreign calls whose library no host supplies:
 $(join(missing_calls, "

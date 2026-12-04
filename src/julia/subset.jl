@@ -703,7 +703,7 @@ end
                 i += 1
             end
         end
-        reject!(OutsideSubset(fatal, ci_map), at)
+        reject!(OutsideSubset(fatal, ci_map, parents), at)
     end
     return codeinfos, notes, parents
 end

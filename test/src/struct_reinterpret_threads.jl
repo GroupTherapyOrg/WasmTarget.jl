@@ -96,6 +96,21 @@ function test_checked_uadd_usub_narrow(a8i::Int64, b8i::Int64, a16i::Int64, b16i
            (o4 ? Int64(8) : Int64(0)) * Int64(1000000)
 end
 
+mutable struct UndefTupleBox
+    data::NTuple{2,Float64}
+    UndefTupleBox() = new()
+end
+
+function test_pointerset_undef_isbits_field()::Int64
+    local b = UndefTupleBox()
+    GC.@preserve b begin
+        local p = Ptr{Float64}(pointer_from_objref(b))
+        unsafe_store!(p, 12.5, 1)
+        unsafe_store!(p, 30.25, 2)
+    end
+    return round(Int64, (b.data[1] + b.data[2]) * 100.0)
+end
+
 function test_bytes_load_int8_signext()::Int64
     local v = Float64[-1.0] # IEEE-754 -1.0 has top byte 0xbf = -65 as signed Int8
     local p = Ptr{Int8}(pointer(v))
@@ -120,6 +135,7 @@ end
         ("unsafe_wrap_nd_and_offset", test_unsafe_wrap_nd_and_offset, (), ()),
         ("checked_uadd_usub_narrow", test_checked_uadd_usub_narrow, (Int64, Int64, Int64, Int64), (Int64(-5), Int64(10), Int64(-100), Int64(50))),
         ("bytes_load_int8_signext", test_bytes_load_int8_signext, (), ()),
+        ("pointerset_undef_isbits_field", test_pointerset_undef_isbits_field, (), ()),
     ]
         unopt = W.compile(Entry(f, argtypes); config = Config(; optimize = false))
         opt = W.compile(Entry(f, argtypes); config = Config(; optimize = true))
