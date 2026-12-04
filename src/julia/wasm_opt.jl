@@ -34,7 +34,7 @@ one.
         # loader lock, deadlocking wasm-opt.exe on exit whenever >1 worker thread is
         # spawned. BINARYEN_CORES=1 keeps wasm-opt single-threaded (no worker threads).
         # Never set an empty value on any OS: Binaryen calls std::stoi(getenv(...)).
-        if Sys.iswindows() && isempty(get(ENV, "BINARYEN_CORES", ""))
+        if Sys.iswindows()
             cmd = addenv(cmd, "BINARYEN_CORES" => "1")
         end
         local proc = run(pipeline(ignorestatus(cmd); stdin = devnull, stdout = out, stderr = err))
