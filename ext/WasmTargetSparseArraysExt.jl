@@ -18,7 +18,7 @@ using WasmTarget
               "$(length(V)))")))
     end
     if Base.hastypemax(Ti) && coolen >= typemax(Ti)
-        throw(ArgumentError("the index type $Ti cannot hold $coolen elements; use a larger index type"))
+        throw(ArgumentError("the index type $(Ti.name.name) cannot hold $coolen elements; use a larger index type"))
     end
     if m == 0 || n == 0 || coolen == 0
         if coolen != 0
@@ -134,6 +134,16 @@ end
         end
     end
     return SparseArrays.SparseMatrixCSC(m, n, csccolptr, cscrowval, cscnzval)
+end
+
+
+@consistent_overlay WasmTarget.EXT_METHOD_TABLE function SparseArrays.sparse_check_Ti(m::Integer, n::Integer, ::Type{Ti}) where {Ti}
+    tname = Ti isa DataType ? string(Ti.name.name) : "Type"
+    0 ≤ m && (!isbitstype(Ti) || m ≤ typemax(Ti)) ||
+        throw(ArgumentError("number of rows (m = $m) does not fit in Ti = $tname"))
+    0 ≤ n && (!isbitstype(Ti) || n ≤ typemax(Ti)) ||
+        throw(ArgumentError("number of columns (n = $n) does not fit in Ti = $tname"))
+    return nothing
 end
 
 end # module WasmTargetSparseArraysExt

@@ -328,8 +328,8 @@ end
 # leaves' paths (the paths and their steps are test/oracle.jl's _leaves and _step; _step_ex is _step as an expression).
 # The precedent is dart's own test: its main reads the facts it asserts inside the program (Expect).
 _step_ex(e, i::Int) = :(getfield($e, $i))
-_step_ex(e, s::Tuple{Symbol,Int}) = s[1] === :cu ? :(codeunit($e, $(s[2]))) : :(getindex($e, $(s[2])))
-_step_ex(e, s::Symbol) = s === :ncu ? :(Int64(ncodeunits($e))) : :(Int64(length($e)))
+_step_ex(e, s::Tuple{Symbol,Int}) = s[1] === :cu ? :(codeunit(typeassert($e, String), $(s[2]))) : :(getindex($e, $(s[2])))
+_step_ex(e, s::Symbol) = s === :ncu ? :(Int64(ncodeunits(typeassert($e, String)))) : :(Int64(length($e)))
 # a named tuple's field (test/oracle.jl's `(i, names)`): read as a tuple's field, by index, from the value asserted to
 # be a NamedTuple of exactly those names, so a value of other names (another order included: another type) is no read
 # value but a TypeError, where Julia's inference folds the assertion away for a value of those names
@@ -402,7 +402,7 @@ function _read_ex(t::Tuple, k0::Int64, @nospecialize(T))
     local e = foldl(t; init = :x) do e, s
         s isa Tuple{Symbol,Int,Symbol} || return _step_ex(e, s)
         j += 1
-        return s[1] === :cu ? :(codeunit($e, $(h[j]))) : :(getindex($e, $(h[j])))
+        return s[1] === :cu ? :(codeunit(typeassert($e, String), $(h[j]))) : :(getindex($e, $(h[j])))
     end
     return isempty(dec) ? :($e::$T) : Expr(:block, dec..., :($e::$T))
 end
@@ -425,18 +425,29 @@ end
 # inference folds to a constant type, so the reader reads the answer at exactly the type it read F's result before),
 # empty when WasmTarget compiles it (no process runs a reader natively), its own copy in every instance. The calls of
 # one reader all pass the case's own wire arguments (plan, bind), so the answer kept is the one each leaf asks for.
+@generated function _pick_kept(s::Vector, ::Val{P}, ::Type{T}, k::Int64) where {P,T}
+    local k0, tests = Int64(1), Any[]
+    for t in P[1:end-1]
+        local n = _span(t)
+        push!(tests, n == 1 ? :(k == $k0 && return $(_read_ex(t, k0, T))) :
+                              :(k <= $(k0 + n - 1) && return $(_read_ex(t, k0, T))))
+        k0 += n
+    end
+    return Expr(:block, :(local x = @inbounds s[1]), tests..., :(return $(_read_ex(P[end], k0, T))))
+end
 @generated _kept(::Type{L}, ::Type{R}) where {L,R} = :($(R[]))
 _kept_answer(s::Vector, f::F, a::Tuple) where {F} = (isempty(s) && push!(s, _call_args(f, a)); @inbounds s[1])
+_keep_answer!(s::Vector, f::F, a::Tuple) where {F} = (isempty(s) && push!(s, _call_args(f, a)); s)
 @generated _call_args(f::F, a::Tuple) where {F} = :(f($((:(getfield(a, $i)) for i in 1:fieldcount(a))...)))
 # fixed arities: a varargs method of an open count reads its tuple by a run-time index, not yet compiled
 (::Leaves{F,P,T})(k::Int64) where {F,P,T} =
-    _pick(_kept_answer(_kept(Leaves{F,P,T}, Core.Compiler.return_type(F, Tuple{})), F, ()), Val(P), T, k)
+    _pick_kept(_keep_answer!(_kept(Leaves{F,P,T}, Core.Compiler.return_type(F, Tuple{})), F, ()), Val(P), T, k)
 (::Leaves{F,P,T})(a, k::Int64) where {F,P,T} =
-    _pick(_kept_answer(_kept(Leaves{F,P,T}, Core.Compiler.return_type(F, Tuple{typeof(a)})), F, (a,)), Val(P), T, k)
+    _pick_kept(_keep_answer!(_kept(Leaves{F,P,T}, Core.Compiler.return_type(F, Tuple{typeof(a)})), F, (a,)), Val(P), T, k)
 (::Leaves{F,P,T})(a, b, k::Int64) where {F,P,T} =
-    _pick(_kept_answer(_kept(Leaves{F,P,T}, Core.Compiler.return_type(F, Tuple{typeof(a),typeof(b)})), F, (a, b)), Val(P), T, k)
+    _pick_kept(_keep_answer!(_kept(Leaves{F,P,T}, Core.Compiler.return_type(F, Tuple{typeof(a),typeof(b)})), F, (a, b)), Val(P), T, k)
 (::Leaves{F,P,T})(a, b, c, k::Int64) where {F,P,T} =
-    _pick(_kept_answer(_kept(Leaves{F,P,T}, Core.Compiler.return_type(F, Tuple{typeof(a),typeof(b),typeof(c)})), F, (a, b, c)), Val(P), T, k)
+    _pick_kept(_keep_answer!(_kept(Leaves{F,P,T}, Core.Compiler.return_type(F, Tuple{typeof(a),typeof(b),typeof(c)})), F, (a, b, c)), Val(P), T, k)
 
 # a scalar answer that is a type (spec v17 Y2) is read in wasm too, by a reader the judge builds, its leaf one i32:
 # Catches, a throw's (`try F(a...); 0 catch e; e isa T ? 1 : 2 end`, its leaf must be 1: the exception's type is

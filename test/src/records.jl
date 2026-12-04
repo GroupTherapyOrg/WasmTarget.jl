@@ -159,7 +159,7 @@ named(x::Int64) = nt((b = x, a = Int64(10)))
 mk(x::Int64, y::Float64) = (x, y)
 @testset "code_generator.dart: tuples and Julia's bounds-check flag, run against native" begin
     # Julia's answers: the flag is the @boundscheck block's guard, its value the compiling process's
-    @test plain(1) == 101 && inb(1) == 1 && Base.JLOptions().check_bounds == 0
+    @test plain(1) == 101 && inb(1) == (Base.JLOptions().check_bounds == 1 ? 101 : 1) && Base.JLOptions().check_bounds in (0, 1)
     local cases = WTChild.RunCase[]
     for (f, args) in ((plain, (Int64(1),)), (inb, (Int64(1),)), (idx, (Int64(7),)), (idxin, (Int64(7),)), (named, (Int64(3),)), (mk, (Int64(4), 1.5)))
         append!(cases, first(WTChild.answer_cases(string(nameof(f)), WasmTarget.compile, f, args)))

@@ -1028,14 +1028,6 @@ end
                     isempty(first_loc) && (first_loc = loc)
                     push!(missing_calls, "  - $(fc) at $(loc)")
                 end
-            elseif !isempty(standalone_module) && target.lib == standalone_module && !standalone
-                local skey = "standalone:$(target.lib).$(target.name)"
-                if !(skey in seen_keys)
-                    push!(seen_keys, skey)
-                    local loc = locate_rejection(body.ci.def, body, idx, st, nothing; component = world)
-                    isempty(first_loc) && (first_loc = loc)
-                    push!(missing_calls, "  - $(target.lib).$(target.name) (standalone embedder outside standalone mode) at $(loc)")
-                end
             end
         end
     end

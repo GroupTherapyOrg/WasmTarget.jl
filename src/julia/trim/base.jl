@@ -10,8 +10,8 @@ end
     return nothing
 end
 
-@quarantine pin"julia/base/error.jl:247 _assert_tostring" "julia/share/julia/juliac/juliac-trim-base.jl:13 stubs _assert_tostring so @assert messages stay static and compact in trimmed WasmGC" Base._assert_tostring @overlay TRIM_METHOD_TABLE @inline function Base._assert_tostring(@nospecialize(msg))::String
-    return ""
+@quarantine pin"julia/base/error.jl:247 _assert_tostring" "julia/base/error.jl:247 _assert_tostring wraps Base.string(msg) in a bootstrap compilerbarrier; in trimmed WasmGC call string(msg) directly so concrete @assert messages compile and match native Julia verbatim" Base._assert_tostring @overlay TRIM_METHOD_TABLE @inline function Base._assert_tostring(msg)::String
+    return string(msg)
 end
 
 @quarantine pin"julia/base/strings/io.jl:110 sprint" "julia/share/julia/juliac/juliac-trim-base.jl:22 specializes Base.sprint on F and Vararg{Any,N} so Core._apply_iterate stays concrete under trim verification (needed by unescape_string / TOML.parse)" Base.sprint @consistent_overlay TRIM_METHOD_TABLE function Base.sprint(f::F, args::Vararg{Any,N})::String where {F,N}
@@ -75,10 +75,11 @@ end
     return nothing
 end
 
-@quarantine pin"julia/base/strings/io.jl:32 print" "Base.print(io::IO, x) dispatches to Base.show(io, x::Type) which splits over Core.TypeofBottom and calls inferencebarrier; in trimmed WasmGC write the type name directly" Base.print @overlay TRIM_METHOD_TABLE function Base.print(io::IO, @nospecialize(x::Type))::Nothing
-    if x isa DataType
-        Base.show_type_name(io, x.name)
-    elseif x === Union{}
+@static if VERSION < v"1.13-"
+@quarantine pin"julia/base/strings/io.jl:32 print" "Base.print(io::IO, x) dispatches to Base.show(io, x::Type) which splits over Core.TypeofBottom and calls inferencebarrier; on Julia 1.12 trimmed WasmGC specialize on static Type{T} and write the type name directly" Base.print @overlay TRIM_METHOD_TABLE function Base.print(io::IO, ::Type{T})::Nothing where {T}
+    if T isa DataType
+        Base.show_type_name(io, T.name)
+    elseif T === Union{}
         write(io, "Union{}")
     else
         write(io, "Type")
@@ -86,15 +87,16 @@ end
     return nothing
 end
 
-@quarantine pin"julia/base/show.jl:968 show" "Base.show(io::IO, x::Type) uses inferencebarrier and dynamic type-alias lookup; in trimmed WasmGC write the type name directly" Base.show @overlay TRIM_METHOD_TABLE function Base.show(io::IO, @nospecialize(x::Type))::Nothing
-    if x isa DataType
-        Base.show_type_name(io, x.name)
-    elseif x === Union{}
+@quarantine pin"julia/base/show.jl:968 show" "Base.show(io::IO, x::Type) uses inferencebarrier and dynamic type-alias lookup; on Julia 1.12 trimmed WasmGC specialize on static Type{T} and write the type name directly" Base.show @overlay TRIM_METHOD_TABLE function Base.show(io::IO, ::Type{T})::Nothing where {T}
+    if T isa DataType
+        Base.show_type_name(io, T.name)
+    elseif T === Union{}
         write(io, "Union{}")
     else
         write(io, "Type")
     end
     return nothing
+end
 end
 
 @quarantine pin"julia/base/path.jl:156 _splitdir_nodrive" "Base.Filesystem._splitdir_nodrive uses a PCRE Regex (pulling libpcre2-8, SpinLock, and GC foreign calls into basename/dirname/@logmsg); replace with pure-Julia byte scanning in trimmed WasmGC" Base.Filesystem._splitdir_nodrive @overlay TRIM_METHOD_TABLE function Base.Filesystem._splitdir_nodrive(a::String, b::String)::Tuple{String,String}

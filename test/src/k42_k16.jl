@@ -132,7 +132,7 @@ end
     @test !W._mentions_any(fieldtype(cs_dt, :cfunction_slots), cs_tvars)
     @test W._mentions_any(fieldtype(cs_dt, :live_memories), cs_tvars)
     @test W._mentions_any(fieldtype(cs_dt, :whole_memories), cs_tvars)
-    @test fieldtype(W.Dart2Wasm._ConstantAccessor, :statics) === W.CompileStatics{W.WasmBuilder.FunctionBuilder,W.WasmBuilder.TableBuilder}
+    @test fieldtype(W.Dart2Wasm._ConstantAccessor, :statics) === W.CompileStatics{W.WasmBuilder.FunctionBuilder,W.WasmBuilder.TableBuilder,Union{W.HeldStrings,W.NirConst,W.StringObject}}
 
     # exact set of registered seams in WasmTarget
     local seam_keys = [(r[1], r[2]) for r in W.HETEROGENEOUS_SEAMS]

@@ -60,25 +60,47 @@ jobs:
 
   test:
     # A hung worker must SELF-KILL, not sit on GitHub's 6-hour default: every slice is an
-    # independently bounded job, the inner-loop lanes and the suite (test/runtests.jl's QA families).
-    timeout-minutes: ${{ matrix.target.os == 'windows-latest' && 70 || 110 }}
-    name: Julia ${{ matrix.version }} - ${{ matrix.target.os }} - ${{ matrix.target.slice }}
-    runs-on: ${{ matrix.target.os }}
+    # independently bounded, sharded job (15-35 min typical).
+    timeout-minutes: 60
+    name: Julia ${{ matrix.version }} - ${{ matrix.os }} - ${{ matrix.slice }}${{ matrix.part != '' && format(' {0}', matrix.part) || '' }}
+    runs-on: ${{ matrix.os }}
     strategy:
       fail-fast: false
       matrix:
-        version:
-          # the patch release JULIA_PIN names (dev/PARITY_MASTER.md) and test/probe_baseline.txt was recorded on: a
-          # moved 1.12.x changes Base's IR, so an unpinned '1.12' made a closure probe red a false alarm (A85S5)
-          - '1.12.7'
-          # ~1.13.0-0 admits prereleases (rc) until 1.13.0 final lands
-          - '~1.13.0-0'
-        target:
-          - { os: ubuntu-latest, slice: lanes, shard: '' }
-          - { os: ubuntu-latest, slice: suite, shard: '' }
-          - { os: macos-latest, slice: lanes, shard: '' }
-          - { os: macos-latest, slice: suite, shard: '' }
-          - { os: windows-latest, slice: suite, shard: '' }
+        include:
+          # Julia 1.12.7 (the pinned patch release dev/PARITY_MASTER.md & test/probe_baseline.txt record):
+          # full ratchet + probes, sharded smoke corpus, full Pkg.test suite, and sharded dart_tests corpus.
+          - { os: ubuntu-latest, version: '1.12.7', slice: ratchet-probes, part: '' }
+          - { os: ubuntu-latest, version: '1.12.7', slice: smoke, part: '0/3' }
+          - { os: ubuntu-latest, version: '1.12.7', slice: smoke, part: '1/3' }
+          - { os: ubuntu-latest, version: '1.12.7', slice: smoke, part: '2/3' }
+          - { os: ubuntu-latest, version: '1.12.7', slice: suite-core, part: '' }
+          - { os: ubuntu-latest, version: '1.12.7', slice: dart, part: '1/3' }
+          - { os: ubuntu-latest, version: '1.12.7', slice: dart, part: '2/3' }
+          - { os: ubuntu-latest, version: '1.12.7', slice: dart, part: '3/3' }
+
+          - { os: macos-latest, version: '1.12.7', slice: ratchet-probes, part: '' }
+          - { os: macos-latest, version: '1.12.7', slice: smoke, part: '0/3' }
+          - { os: macos-latest, version: '1.12.7', slice: smoke, part: '1/3' }
+          - { os: macos-latest, version: '1.12.7', slice: smoke, part: '2/3' }
+          - { os: macos-latest, version: '1.12.7', slice: suite-core, part: '' }
+          - { os: macos-latest, version: '1.12.7', slice: dart, part: '1/3' }
+          - { os: macos-latest, version: '1.12.7', slice: dart, part: '2/3' }
+          - { os: macos-latest, version: '1.12.7', slice: dart, part: '3/3' }
+
+          - { os: windows-latest, version: '1.12.7', slice: suite-core, part: '' }
+          - { os: windows-latest, version: '1.12.7', slice: dart, part: '1/3' }
+          - { os: windows-latest, version: '1.12.7', slice: dart, part: '2/3' }
+          - { os: windows-latest, version: '1.12.7', slice: dart, part: '3/3' }
+
+          # Julia ~1.13.0-0 (prereleases/rc until 1.13.0 final): sharded differential smoke corpus
+          # (matching dev/lanes.sh and gate.yml; probes & Pkg.test suite pin 1.12.7 internals).
+          - { os: ubuntu-latest, version: '~1.13.0-0', slice: smoke, part: '0/3' }
+          - { os: ubuntu-latest, version: '~1.13.0-0', slice: smoke, part: '1/3' }
+          - { os: ubuntu-latest, version: '~1.13.0-0', slice: smoke, part: '2/3' }
+          - { os: macos-latest, version: '~1.13.0-0', slice: smoke, part: '0/3' }
+          - { os: macos-latest, version: '~1.13.0-0', slice: smoke, part: '1/3' }
+          - { os: macos-latest, version: '~1.13.0-0', slice: smoke, part: '2/3' }
     steps:
       - uses: actions/checkout@v4
         with:
@@ -96,8 +118,7 @@ jobs:
           node-version: '26'
 
       # Prebuilt binary (seconds) instead of `cargo install wasm-tools`, which
-      # compiled wasm-tools from source on every job (~5-10 min x 6 matrix jobs,
-      # never cached). Matches what downstream.yml already uses.
+      # compiled wasm-tools from source on every job. Matches downstream.yml.
       - name: Install wasm-tools
         uses: taiki-e/install-action@v2
         with:
@@ -111,41 +132,65 @@ jobs:
           '
 
       # The dart-lang/sdk sources the anchors cite, at the pinned commit, for L213 (every
-      # anchor resolves at the pin). The ratchet runs in the lanes and in the Pkg.test shard its QA
-      # family is dealt to (runtests.jl's _wt_qa).
+      # anchor resolves at the pin). Needed by the ratchet and suite-core (which runs ratchet).
       - name: Pinned dart2wasm sources
+        if: matrix.slice == 'ratchet-probes' || matrix.slice == 'suite-core'
         shell: bash
         run: bash dev/fetch_dart_sdk.sh
 
       # The llvm-project sources the stackifier's anchors cite, at the llvm pin (dev/LEDGER.md D42).
       - name: Pinned LLVM WebAssembly sources
+        if: matrix.slice == 'ratchet-probes' || matrix.slice == 'suite-core'
         shell: bash
         run: bash dev/fetch_llvm.sh
 
       # Julia's own C and C++ sources the src/julia ports cite, at the julia pin (dev/LEDGER.md D45), and
       # utf8proc, Julia's C dependency, at the commit the pin's deps/utf8proc.version names.
       - name: Pinned Julia sources
+        if: matrix.slice == 'ratchet-probes' || matrix.slice == 'suite-core'
         shell: bash
         run: bash dev/fetch_julia.sh
 
-      # The inner-loop lanes, on both Julia versions: the differential smoke
-      # corpus (the 1.13 reduce miscompile lived only here — Pkg.test never
-      # saw it), the structural ratchet, and — on 1.12, whose typed IR the
-      # baseline records — byte identity of the probe corpus.
-      - name: Inner-loop lanes
-        if: matrix.target.slice == 'lanes'
+      - name: Structural ratchet and byte-identity probes
+        if: matrix.slice == 'ratchet-probes'
+        shell: bash
+        run: |
+          julia --project=. test/parity_ratchet.jl
+          julia --project=. test/probe_bytes.jl
+
+      - name: Differential smoke corpus (${{ matrix.part }})
+        if: matrix.slice == 'smoke'
+        shell: bash
+        env:
+          WT_SMOKE_PART: ${{ matrix.part }}
         run: |
           julia --project=. test/smoke.jl
-          julia --project=. test/parity_ratchet.jl
-          if [ "${{ matrix.version }}" = "1.12.7" ]; then julia --project=. test/probe_bytes.jl; fi
 
-      - name: Run tests
-        if: matrix.target.slice != 'lanes'
+      - name: Run core Pkg.test suite
+        if: matrix.slice == 'suite-core'
+        shell: bash
         env:
-          WT_SHARD: ${{ matrix.target.shard }}
+          WT_LANDING_CORE: '1'
           # wasm-tools validation of every compiled module (module bytes are
           # platform-independent, so Unix coverage validates the corpus;
-          # Windows stays off to protect its 45-minute shard budget).
-          WT_VALIDATE: ${{ matrix.target.os == 'windows-latest' && '' || '1' }}
+          # Windows stays off to protect its shard budget).
+          WT_VALIDATE: ${{ matrix.os == 'windows-latest' && '' || '1' }}
         run: |
           julia --project=. -e 'using Pkg; Pkg.test()'
+
+      - name: Run dart_tests shard (${{ matrix.part }})
+        if: matrix.slice == 'dart'
+        shell: bash
+        env:
+          WT_QA_ONLY: src_tests.jl
+          WT_DART_SHARD: ${{ matrix.part }}
+          WT_VALIDATE: ${{ matrix.os == 'windows-latest' && '' || '1' }}
+        run: |
+          julia --project=. -e '
+            using Pkg
+            p, io = mktemp()
+            println(io, "dart_tests.jl")
+            close(io)
+            ENV["WT_SRC_SET"] = p
+            Pkg.test()
+          '

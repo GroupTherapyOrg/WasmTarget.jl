@@ -127,6 +127,15 @@ end
 # process the answer's shape is the stored one's (WT_SMOKE_SHAPES), a case with none errored, located, and a case is
 # compiled only when the program its load made is the one answered: the one compare (test/corpus_loader.jl's
 # digest_mismatch) of the stored digest with this process's load, here, in the one compile path, so no caller can skip it
+@static if VERSION >= v"1.13-"
+    function _clear_empty_iobuffers()
+        for sym in names(Main; all = true)
+            isdefined(Main, sym) || continue
+            local v = getfield(Main, sym)
+            v isa Base.GenericIOBuffer{Memory{UInt8}} && getfield(v, :size) == 0 && length(getfield(v, :data)) > 0 && setfield!(v, :data, Memory{UInt8}())
+        end
+    end
+end
 # (spec v14 V3)
 function _ladder(label, f, args, world::UInt)::Tuple{Symbol,Union{String,Vector{WTVerdict.RunCase}}}
     if !isempty(SMOKE_COMPILED)
@@ -152,6 +161,9 @@ function _ladder(label, f, args, world::UInt)::Tuple{Symbol,Union{String,Vector{
             local _, f′, args′ = WTOracle._bound("", f, Tuple(args))
             local own = WTVerdict._modules(_recording_compile, f′, args′)
             local a = WTOracle.answer_of("", f, Tuple(args); world)
+            @static if VERSION >= v"1.13-"
+                Base.invoke_in_world(world, _clear_empty_iobuffers)
+            end
             append!(_ANSWERS, WTOracle.answer_lines(label, a))
             (:compiled, WTVerdict.bind(WTOracleRead.Shape(a), Tuple(args), _recording_compile; a, f, own, world))
         else   # the climb's compiling process: the case's stored shape shapes its readers; no case's function runs (R2)
