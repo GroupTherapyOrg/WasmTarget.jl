@@ -171,13 +171,13 @@ Before compiling a larger function, standard Julia static-analysis tools help pi
 2. **Structured control flow:** Julia's flat basic-block IR is structured into WebAssembly `block`, `loop`, and `try_table` constructs using a port of LLVM's WebAssembly CFG stackifier over Julia's own CFG and dominator tree.
 3. **WasmGC lowering and validation:** Structs, tuples, arrays, UTF-8 strings, closures, small unions, dispatch tables, and `try`/`catch`/`finally` exceptions lower directly to WasmGC types and instructions. The builder validates operand and control stacks as every instruction is emitted, and `Binaryen_jll` runs `wasm-opt` when `optimize = true`.
 
-## Verified Julia Ecosystem
+## Tested Ecosystem Workloads
 
-WasmTarget.jl verifies pure-WasmGC compilation bit-for-bit against native Julia across standard libraries and scientific packages:
+WasmTarget.jl differentially checks selected pure-Julia workloads bit-for-bit against native Julia. See the [Ecosystem Support Matrix](https://grouptherapyorg.github.io/WasmTarget.jl/support/) for exact verified kernels alongside what remains unverified or outside static compilation:
 
-- **SciML:** `OrdinaryDiffEq` (`Tsit5`, `Vern7`, stiff `Rodas5P`), `ModelingToolkit` symbolic ODEs, `LinearSolve`, `NonlinearSolve`, `ForwardDiff`, and `StaticArrays`.
-- **Images and signal processing:** `Images.jl` (`imfilter`, `imresize`, `otsu_threshold`, morphology, `ColorTypes`, `FixedPointNumbers`) and pure-Julia `FFTL.jl` (`fft`, `rfft`, `dct`).
-- **Standard libraries:** `LinearAlgebra` (BLAS/LAPACK-free pure-Julia overlays), `SparseArrays`, `Statistics`, `Random`, `Printf`, `Dates`, `TOML`, `Logging`, and `Unicode`.
+- **SciML (tested subset):** `OrdinaryDiffEq` (`Tsit5`, `Vern7`, stiff `Rodas5P` on concrete ODEs), host-lowered `ModelingToolkit` ODEs (symbolic `@mtkbuild` / `structural_simplify` runs on native Julia), `LinearSolve` (`LU`, `QR`, `GMRES`), `NonlinearSolve` (`SimpleNewtonRaphson`, `NewtonRaphson`, `TrustRegion`), `ForwardDiff` (explicit `Chunk`), and `StaticArrays`. Callbacks, SDE/DDE/DAE/BVP solvers, and sparse Jacobians are not yet verified.
+- **Images and signal processing (tested subset):** `ImageFiltering` (`imfilter`), `ImageTransformations` (`imresize`), `ImageBinarization` (`otsu_threshold`), `ImageMorphology`, `canny`, `assess_ssim`, `ColorTypes`/`FixedPointNumbers`, and pure-Julia `FFTL.jl` (`fft`, `rfft`, `dct`). Disk codecs (`FileIO`/PNG/JPEG) and GPU arrays are outside scope.
+- **Standard libraries (tested subsets):** pure-Julia dense real `LinearAlgebra`, `SparseMatrixCSC` multiply, `Statistics`, `Random.Xoshiro`, `Printf.@sprintf`, `Dates`, `TOML.parse`, folded `Logging`, and `Unicode.graphemes`. `SuiteSparse` C solves, `Unicode.normalize`, `Tasks`/`Threads`, and file/network I/O are outside static WasmGC.
 - **GroupTherapyOrg browser stack:**
   - **[Therapy.jl](https://github.com/GroupTherapyOrg/Therapy.jl):** Julia web framework compiling interactive `@island` components to WebAssembly.
   - **[WasmMakie.jl](https://github.com/GroupTherapyOrg/WasmMakie.jl):** Makie-compatible 2D and 3D plotting compiled to WebAssembly for browser canvases.

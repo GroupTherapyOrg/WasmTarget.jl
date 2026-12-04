@@ -1,11 +1,13 @@
-# ImageStudio.jl - Live compiled WasmGC @island running pure-Julia image
-# synthesis, separable Gaussian blur, Sobel edge magnitude, and Otsu variance
-# thresholding, rendered side-by-side through WasmMakie heatmap! over canvas2d.
+# ImageStudio.jl - Live compiled WasmGC @island running ImageFiltering.jl and
+# ImageBinarization.jl (Kernel.gaussian, imfilter, imgradients, Otsu), rendered
+# side-by-side through WasmMakie heatmap! over canvas2d.
 
+using ImageFiltering
+using ImageBinarization
 import WasmMakie as WM
 using WasmMakie: heatmap!
 
-function _wt_synth_image(scene_id::Int64, n::Int64)::Matrix{Float64}
+function _make_test_image(scene_id::Int64, n::Int64)::Matrix{Float64}
     img = zeros(Float64, n, n)
     half = Float64(n) * 0.5
     for j in Int64(1):n
@@ -14,8 +16,7 @@ function _wt_synth_image(scene_id::Int64, n::Int64)::Matrix{Float64}
             dx = (Float64(i) - 0.5 - half) / half
             if scene_id == Int64(1)
                 r = sqrt(dx * dx + dy * dy)
-                v = 0.5 + 0.5 * cos(r * 18.0) * exp(-1.1 * r * r)
-                img[i, j] = v
+                img[i, j] = 0.5 + 0.5 * cos(r * 18.0) * exp(-1.1 * r * r)
             elseif scene_id == Int64(2)
                 bx = Int64(floor(Float64(i - 1) / 6.0))
                 by = Int64(floor(Float64(j - 1) / 6.0))
@@ -34,142 +35,35 @@ function _wt_synth_image(scene_id::Int64, n::Int64)::Matrix{Float64}
     return img
 end
 
-function _wt_gaussian_blur(img::Matrix{Float64}, sigma::Float64)::Matrix{Float64}
-    n = size(img, 1)
-    rad = Int64(max(Int64(1), Int64(floor(2.5 * sigma))))
-    klen = Int64(2) * rad + Int64(1)
-    kern = Vector{Float64}(undef, klen)
-    ksum = 0.0
-    inv2s2 = 1.0 / (2.0 * sigma * sigma)
-    for k in Int64(1):klen
-        d = Float64(k - rad - Int64(1))
-        w = exp(-d * d * inv2s2)
-        kern[k] = w
-        ksum += w
-    end
-    for k in Int64(1):klen
-        kern[k] /= ksum
-    end
-
-    tmp = zeros(Float64, n, n)
-    for j in Int64(1):n
-        for i in Int64(1):n
-            acc = 0.0
-            for k in -rad:rad
-                ii = clamp(i + k, Int64(1), n)
-                acc += img[ii, j] * kern[k + rad + Int64(1)]
-            end
-            tmp[i, j] = acc
-        end
-    end
-
-    out = zeros(Float64, n, n)
-    for j in Int64(1):n
-        for i in Int64(1):n
-            acc = 0.0
-            for k in -rad:rad
-                jj = clamp(j + k, Int64(1), n)
-                acc += tmp[i, jj] * kern[k + rad + Int64(1)]
-            end
-            out[i, j] = acc
-        end
-    end
-    return out
-end
-
-function _wt_sobel_edges(img::Matrix{Float64})::Matrix{Float64}
-    n = size(img, 1)
-    out = zeros(Float64, n, n)
-    maxv = 1e-9
-    for j in Int64(2):(n - Int64(1))
-        for i in Int64(2):(n - Int64(1))
-            gx = -img[i - 1, j - 1] + img[i + 1, j - 1] -
-                 2.0 * img[i - 1, j] + 2.0 * img[i + 1, j] -
-                 img[i - 1, j + 1] + img[i + 1, j + 1]
-            gy = -img[i - 1, j - 1] - 2.0 * img[i, j - 1] - img[i + 1, j - 1] +
-                 img[i - 1, j + 1] + 2.0 * img[i, j + 1] + img[i + 1, j + 1]
-            mag = sqrt(gx * gx + gy * gy)
-            out[i, j] = mag
-            mag > maxv && (maxv = mag)
-        end
-    end
-    for j in Int64(1):n
-        for i in Int64(1):n
-            out[i, j] /= maxv
-        end
-    end
-    return out
-end
-
-function _wt_otsu_threshold(img::Matrix{Float64})::Matrix{Float64}
-    n = size(img, 1)
-    nbins = Int64(64)
-    hist = zeros(Int64, nbins)
-    total = n * n
-    for j in Int64(1):n
-        for i in Int64(1):n
-            b = clamp(Int64(floor(img[i, j] * Float64(nbins - Int64(1)))) + Int64(1), Int64(1), nbins)
-            hist[b] += Int64(1)
-        end
-    end
-    sum_all = 0.0
-    for b in Int64(1):nbins
-        sum_all += Float64(b - Int64(1)) * Float64(hist[b])
-    end
-    w_bg = Int64(0)
-    sum_bg = 0.0
-    best_var = -1.0
-    best_bin = Int64(32)
-    for b in Int64(1):(nbins - Int64(1))
-        w_bg += hist[b]
-        w_bg == Int64(0) && continue
-        w_fg = total - w_bg
-        w_fg == Int64(0) && break
-        sum_bg += Float64(b - Int64(1)) * Float64(hist[b])
-        m_bg = sum_bg / Float64(w_bg)
-        m_fg = (sum_all - sum_bg) / Float64(w_fg)
-        diff = m_bg - m_fg
-        var_b = Float64(w_bg) * Float64(w_fg) * diff * diff
-        if var_b > best_var
-            best_var = var_b
-            best_bin = b
-        end
-    end
-    thresh = Float64(best_bin - Int64(1)) / Float64(nbins - Int64(1))
-    out = zeros(Float64, n, n)
-    for j in Int64(1):n
-        for i in Int64(1):n
-            out[i, j] = img[i, j] >= thresh ? 1.0 : 0.0
-        end
-    end
-    return out
-end
-
 function _build_image_studio_figure(scene_id::Int64, mode_id::Int64, sigma_step::Int64)
     n = Int64(40)
-    xs = Vector{Float64}(undef, n)
-    for i in Int64(1):n
-        xs[i] = Float64(i)
-    end
-    src = _wt_synth_image(scene_id, n)
-    sigma = 0.5 * Float64(sigma_step)
-    blurred = _wt_gaussian_blur(src, sigma)
+    src = _make_test_image(scene_id, n)
+    sigma = Float64(sigma_step) * 0.5
+    blurred = imfilter(src, Kernel.gaussian(sigma))
+
     proc = if mode_id == Int64(1)
         blurred
     elseif mode_id == Int64(2)
-        _wt_sobel_edges(blurred)
+        gy, gx = imgradients(blurred, KernelFactors.sobel)
+        mag = sqrt.(gx .^ 2 .+ gy .^ 2)
+        maxv = max(maximum(mag), 1e-9)
+        mag ./ maxv
     else
-        _wt_otsu_threshold(blurred)
+        Float64.(binarize(blurred, Otsu()))
     end
 
-    src_title = scene_id == Int64(1) ? "Input: Concentric Rings" :
-                (scene_id == Int64(2) ? "Input: Checkerboard" : "Input: Geometric Shapes")
-    proc_title = mode_id == Int64(1) ? "Output: Gaussian Blur" :
-                 (mode_id == Int64(2) ? "Output: Sobel Edges" : "Output: Otsu Threshold")
+    xs = collect(1.0:Float64(n))
+    proc_title = if mode_id == Int64(1)
+        "ImageFiltering: imfilter + Kernel.gaussian"
+    elseif mode_id == Int64(2)
+        "ImageFiltering: imgradients (Sobel)"
+    else
+        "ImageBinarization: binarize(img, Otsu())"
+    end
     proc_cmap = mode_id == Int64(2) ? :inferno : :grays
 
     fig = WM.Figure(size = (960.0, 420.0))
-    ax1 = WM.Axis(fig[1, 1]; title = src_title, xlabel = "x (px)", ylabel = "y (px)")
+    ax1 = WM.Axis(fig[1, 1]; title = "Input Field (40x40)", xlabel = "x (px)", ylabel = "y (px)")
     heatmap!(ax1, xs, xs, src; colormap = :grays, colorrange = (0.0, 1.0))
 
     ax2 = WM.Axis(fig[1, 2]; title = proc_title, xlabel = "x (px)", ylabel = "y (px)")

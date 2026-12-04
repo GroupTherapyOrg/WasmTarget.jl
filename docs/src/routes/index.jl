@@ -3,20 +3,20 @@
 let ECOSYSTEM_TRACKS = [
         (
             tag = "SciML & Automatic Differentiation",
-            title = "Differential equations, linear and nonlinear solvers",
-            body = "Compile OrdinaryDiffEq (Tsit5, Vern7, stiff Rodas5P), ModelingToolkit (@mtkbuild), LinearSolve (LU, QR, GMRES), NonlinearSolve (NewtonRaphson, TrustRegion), and ForwardDiff directly to WebAssembly GC with zero C BLAS or LAPACK libraries.",
+            title = "Selected ODE, linear, and nonlinear solvers",
+            body = "Tested workloads cover OrdinaryDiffEq (Tsit5, Vern7, stiff Rodas5P), host-lowered ModelingToolkit ODEs, LinearSolve (LU, QR, GMRES), NonlinearSolve (NewtonRaphson, TrustRegion), and ForwardDiff with zero C BLAS or LAPACK libraries. Callbacks, SDEs, and in-Wasm symbolic lowering remain unverified.",
             href = "/support/#sciml-data",
         ),
         (
-            tag = "Computer Vision & Signal Processing",
-            title = "Images.jl pipelines and pure-Julia spectral transforms",
-            body = "Run ImageCore, ImageFiltering, ImageTransformations, ImageMorphology, Canny edge detection, Otsu thresholding, SSIM quality metrics, and FFTL complex, real, and DCT transforms entirely in pure Julia without FFTW C binaries.",
+            tag = "Image & Signal Processing",
+            title = "Tested Images.jl kernels and pure-Julia FFTL",
+            body = "Tested workloads cover spatial filtering, bilinear resize, morphology, Canny edges, Otsu thresholding, SSIM, ColorTypes conversions, and pure-Julia FFTL 1D/2D/3D FFT, rFFT, and DCT without FFTW. Disk image codecs (PNG/JPEG) and GPU arrays are outside scope.",
             href = "/support/#images-signal",
         ),
         (
-            tag = "Standard Libraries & Browser Apps",
-            title = "Pure-Julia stdlibs plus reactive web and 3D plotting",
-            body = "Use LinearAlgebra, SparseArrays, Statistics, Random, Printf, TOML, Logging, Dates, SHA, and Unicode alongside Therapy.jl reactive components, WasmMakie.jl 2D and 3D plots, and Snapshot.jl client-side notebooks.",
+            tag = "Standard Libraries & Browser Stack",
+            title = "Tested stdlib subsets plus reactive web and plotting",
+            body = "Pure-Julia overlays cover dense real LinearAlgebra, SparseMatrixCSC multiply, Statistics, Xoshiro RNG, @sprintf, TOML.parse, and folded Logging alongside Therapy.jl islands, WasmMakie.jl Canvas2D plots, and Snapshot.jl notebooks.",
             href = "/ecosystem/",
         ),
     ],
@@ -103,7 +103,7 @@ bytes = WasmTarget.compile(
                 ),
                 P(
                     :class => "wt-lede max-w-2xl",
-                    "Turn statically typed Julia, from SciML differential equations and Images.jl pipelines to reactive browser components, into standalone WebAssembly GC modules. Zero LLVM WebAssembly backend, zero C shared libraries, zero custom garbage collector, and bit-exact verification against native Julia.",
+                    "Compile statically typed, trim-verified Julia, from selected SciML solvers and image kernels to reactive browser components, into standalone WebAssembly GC modules. Pure Julia with no LLVM WebAssembly backend, no custom garbage collector, and differential verification against native Julia.",
                 ),
                 Div(
                     :class => "flex flex-wrap items-center gap-3 pt-2",
@@ -135,18 +135,18 @@ bytes = WasmTarget.compile(
                 :class => "wt-divider pt-14 space-y-8",
                 Div(
                     :class => "space-y-2 max-w-2xl",
-                    P(:class => "wt-eyebrow", "Verified Ecosystem"),
+                    P(:class => "wt-eyebrow", "Tested Ecosystem Workloads"),
                     H2(
                         :class => "wt-title text-2xl sm:text-3xl",
-                        "Real scientific Julia, running natively in WebAssembly",
+                        "Selected scientific Julia workloads, verified in WebAssembly",
                     ),
                     P(
                         :class => "wt-body text-[15px] m-0",
-                        "Standard Julia packages compile through pure-Julia method overlays without mutating Base or bundling C libraries. Every listed workload is differentially verified bit-exact against native Julia. ",
+                        "Tested package workloads compile through pure-Julia method overlays without mutating Base or bundling C libraries. The support matrix tracks both the exact kernels verified bit-for-bit against native Julia and what remains unverified. ",
                         A(
                             :href => docs_href("/support/"),
                             :class => "wt-link",
-                            "See the full support matrix",
+                            "See the support matrix",
                         ),
                         ".",
                     ),
@@ -201,11 +201,11 @@ bytes = WasmTarget.compile(
                     ),
                     P(
                         :class => "wt-body text-[15px] m-0",
-                        "Adjust sigma, rho, or integration steps below. Pure Julia solves the Lorenz system inside WebAssembly GC and draws both a 3D Axis3 attractor and a 2D time series directly to Canvas2D via WasmMakie. ",
+                        "Adjust sigma, rho, or t_end below. Unmodified OrdinaryDiffEqTsit5.Tsit5() and StaticArrays solve the Lorenz system live inside WebAssembly GC and draw both the 3D Axis3 attractor and 2D time series to Canvas2D via WasmMakie. ",
                         A(
                             :href => docs_href("/showcase/"),
                             :class => "wt-link",
-                            "Explore all live demos, including the Image Processing Studio",
+                            "Explore all live demos, including ImageFiltering, ImageBinarization, and FFTL",
                         ),
                         ".",
                     ),
