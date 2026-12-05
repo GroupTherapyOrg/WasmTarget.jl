@@ -374,12 +374,13 @@ in Julia's order; `types`, the type Julia inferred for each statement; `cfg`, Ju
 statements (compute_basic_blocks), and `handlers`, its try regions (NirHandlers), which the
 stackifier reads beside them (src/julia/machine.jl).
 """
-@quarantine pin"julia/src/julia.h:494 jl_code_instance_t" "a function of the closed world, the CodeInstance Julia inferred and its optimized code, its statements, types, CFG and try regions; Julia differs: dart's member holds a Kernel body, where NIR holds Julia's own CodeInstance beside the statements it reads from it" Core.CodeInstance struct NirBody
+@quarantine pin"julia/src/julia.h:494 jl_code_instance_t" "a function of the closed world, the CodeInstance Julia inferred and its optimized code, its statements, types, CFG, try regions, and structural IR hash; Julia differs: dart's member holds a Kernel body, where NIR holds Julia's own CodeInstance beside the statements it reads from it" Core.CodeInstance struct NirBody
     ci::Core.CodeInstance
     stmts::Vector{NirStmt}
     types::Vector{Type}
     cfg::Core.Compiler.CFG
     handlers::NirHandlers
+    ir_hash::UInt64
 end
 
 # ---- building --------------------------------------------------------------------------------------
@@ -402,19 +403,57 @@ flags a :leave as it does any unknown head, not nothrow); every other statement 
 flagged.
 """
 @quarantine pin"precedent(julia: Compiler/src/ssair/ir.jl:94 compute_basic_blocks)" "thread-safe lock protecting world-independent CFG and stackifier caches when Config.ir_cache == true (dev/MARCH.md 2.4)" Base.ReentrantLock const _IR_CACHE_LOCK::ReentrantLock = ReentrantLock()
-@quarantine pin"precedent(julia: Compiler/src/ssair/ir.jl:94 compute_basic_blocks)" "world-independent CodeInstance -> (code_len, CFG, handler_at, exception_at) cache used when Config.ir_cache == true; GlobalRef bindings are always resolved freshly at the current world (dev/MARCH.md 2.4)" Base.WeakKeyDict const _CFG_CACHE::WeakKeyDict{Core.CodeInstance,Tuple{Int,Core.Compiler.CFG,Vector{Int},Vector{Int}}} = WeakKeyDict{Core.CodeInstance,Tuple{Int,Core.Compiler.CFG,Vector{Int},Vector{Int}}}()
+@quarantine pin"precedent(julia: Compiler/src/ssair/ir.jl:94 compute_basic_blocks)" "structural fingerprint of a CodeInfo's statements and ssaflags so _CFG_CACHE and _STACKIFY_CACHE never hit stale entries on equal-length IR rewrites" Base.hash function _ir_structure_hash(code::Vector{Any}, ssaflags::Vector{UInt32})::UInt64
+    local h::UInt64 = hash(length(code), UInt64(0x9e3779b97f4a7c15))
+    @inbounds for i in eachindex(code)
+        local st = code[i]
+        h = hash(ssaflags[i], h)
+        if st isa Core.GotoNode
+            h = hash(st.label, hash(UInt8(1), h))
+        elseif st isa Core.GotoIfNot
+            h = hash(st.dest, hash(UInt8(2), h))
+        elseif st isa Core.EnterNode
+            h = hash(st.catch_dest, hash(UInt8(3), h))
+        elseif st isa Core.ReturnNode
+            h = hash(isdefined(st, :val), hash(UInt8(4), h))
+        elseif st isa Core.PhiNode
+            h = hash(length(st.edges), hash(UInt8(5), h))
+            for e in st.edges
+                h = hash(e, h)
+            end
+        elseif st isa Core.PhiCNode
+            h = hash(length(st.values), hash(UInt8(6), h))
+        elseif st isa Core.UpsilonNode
+            h = hash(isdefined(st, :val), hash(UInt8(7), h))
+        elseif st isa Core.PiNode
+            h = hash(UInt8(8), h)
+        elseif st isa Expr
+            h = hash(st.head, hash(length(st.args), hash(UInt8(9), h)))
+            if st.head === :leave
+                for a in st.args
+                    h = hash(a isa Core.SSAValue ? a.id : 0, h)
+                end
+            end
+        else
+            h = hash(st === nothing ? UInt8(10) : UInt8(11), h)
+        end
+    end
+    return h
+end
+@quarantine pin"precedent(julia: Compiler/src/ssair/ir.jl:94 compute_basic_blocks)" "world-independent CodeInstance -> (ir_hash, CFG, handler_at, exception_at) cache used when Config.ir_cache == true; GlobalRef bindings are always resolved freshly at the current world (dev/MARCH.md 2.4)" Base.WeakKeyDict const _CFG_CACHE::WeakKeyDict{Core.CodeInstance,Tuple{UInt64,Core.Compiler.CFG,Vector{Int},Vector{Int}}} = WeakKeyDict{Core.CodeInstance,Tuple{UInt64,Core.Compiler.CFG,Vector{Int},Vector{Int}}}()
 
-@quarantine pin"precedent(julia: Compiler/src/ssair/ir.jl:94 compute_basic_blocks)" "Julia's IR is a CFG compute_basic_blocks reads from its optimized statements, read here once; optionally reuses world-independent CFG/trycatch tables keyed by CodeInstance when use_cache == true" Core.Compiler.compute_basic_blocks function nir_code(code::Vector{Any}, ssaflags::Vector{UInt32}, bindings::NirBindings, at::String; ci::Union{Nothing,Core.CodeInstance} = nothing, use_cache::Bool = false)::Tuple{Vector{NirStmt},Core.Compiler.CFG,NirHandlers}
+@quarantine pin"precedent(julia: Compiler/src/ssair/ir.jl:94 compute_basic_blocks)" "Julia's IR is a CFG compute_basic_blocks reads from its optimized statements, read here once; optionally reuses world-independent CFG/trycatch tables keyed by (CodeInstance, ir_hash) when use_cache == true" Core.Compiler.compute_basic_blocks function nir_code(code::Vector{Any}, ssaflags::Vector{UInt32}, bindings::NirBindings, at::String; ci::Union{Nothing,Core.CodeInstance} = nothing, use_cache::Bool = false, ir_hash::UInt64 = UInt64(0))::Tuple{Vector{NirStmt},Core.Compiler.CFG,NirHandlers}
     length(ssaflags) == length(code) || reject!(Internal("src/julia/nir.jl nir_code: $(length(ssaflags)) flags for $(length(code)) statements"), at)
     local cfg::Core.Compiler.CFG
     local handler_at::Vector{Int}
     local exception_at::Vector{Int}
     local hit = false
+    local h::UInt64 = use_cache && ci !== nothing ? (ir_hash == UInt64(0) ? _ir_structure_hash(code, ssaflags) : ir_hash) : UInt64(0)
     if use_cache && ci !== nothing
         local cached = lock(_IR_CACHE_LOCK) do
             get(_CFG_CACHE, ci, nothing)
         end
-        if cached !== nothing && cached[1] == length(code)
+        if cached !== nothing && cached[1] == h
             cfg = cached[2]
             handler_at = cached[3]
             exception_at = cached[4]
@@ -430,7 +469,7 @@ flagged.
         cfg = Core.Compiler.compute_basic_blocks(code)
         if use_cache && ci !== nothing
             lock(_IR_CACHE_LOCK) do
-                _CFG_CACHE[ci] = (length(code), cfg, handler_at, exception_at)
+                _CFG_CACHE[ci] = (h, cfg, handler_at, exception_at)
             end
         end
     end
@@ -849,8 +888,9 @@ counterpart of rust's `transmute`.
             # an intrinsified member is dart's external member: its call stays in its caller's body, its own
             # body is never collected (nir_intrinsified)
             nir_intrinsified(ci.def) && !(ci.def in entry_mis) && continue
-            local stmts, cfg, handlers = nir_code(src.code, src.ssaflags, bindings, at; ci = ci, use_cache = world.ir_cache)
-            push!(bodies, NirBody(ci, stmts, _nir_types(ci, src, at), cfg, handlers))
+            local ir_hash = world.ir_cache ? _ir_structure_hash(src.code, src.ssaflags) : UInt64(0)
+            local stmts, cfg, handlers = nir_code(src.code, src.ssaflags, bindings, at; ci = ci, use_cache = world.ir_cache, ir_hash = ir_hash)
+            push!(bodies, NirBody(ci, stmts, _nir_types(ci, src, at), cfg, handlers, ir_hash))
         end
         for (emi, _) in world.entries
             any(b -> b.ci.def === emi, bodies) ||

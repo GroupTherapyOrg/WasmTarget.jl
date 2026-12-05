@@ -1,5 +1,24 @@
 # Changelog
 
+## [0.8.1](https://github.com/GroupTherapyOrg/WasmTarget.jl/compare/v0.8.0...v0.8.1) (2026-12-05)
+
+### Foundations Hardening
+
+* **Exported `Union{}` return fix (`Translator.callTarget: no return after outputs`):** Treated `Union{}` as void on exported/imported signatures (`src/functions.jl`) so exported functions that always throw match `synthesize_no_return` when called internally in multi-entry modules.
+* **Sound `wasm-opt` defaults (`--traps-never-happen`):** Removed Binaryen `--traps-never-happen` by default in `:values` and `:control` exception modes (`src/compile.jl`) so live Wasm traps (`Val(:fatal)`, casts, trapping intrinsics) are never hoisted or deleted as UB; added opt-in `Config(; unsafe_traps_never_happen = false)`.
+* **Structural `ir_cache` keys:** Replaced `(ci, length(code))` / `stmts_len` cache keys in `_CFG_CACHE` and `_STACKIFY_CACHE` (`src/julia/nir.jl`, `src/julia/machine.jl`) with a structural `UInt64` hash over statements, jump targets, and `ssaflags` so equal-length IR rewrites never reuse stale layouts.
+* **Cross-process & cross-OS deterministic `.wasm` builds:** Replaced unordered `IdDict` iteration in `FunctionCollector.initialize` (`src/functions.jl`) with DFS-ordered `translator.classes[]` and pinned `BINARYEN_CORES=1` across all platforms (`src/julia/wasm_opt.jl`).
+* **Public SemVer API, `strip_names`, & `from_js_string` soundness:** Declared Julia 1.11+ `public` symbols in `src/julia/entry.jl`, exposed `Config(; strip_names = true)`, synced `Config` docstrings (`:Os`, `:Oz`, `:O2`, `:O3`), and switched `from_js_string` (`src/julia/wasm_array.jl`) from `intoCharCodeArray` (which Binaryen `--closed-world --gufa` miscompiled to constant zeros under `optimize = true`) to `wasm:js-string.charCodeAt`, emitting valid UTF-8 `U+FFFD` (`0xEF 0xBF 0xBD`) for unpaired UTF-16 surrogates.
+* **CI quality gates:** Wired Aqua.jl QA + Supposition.jl smoke fuzzing into CI and updated `downstream.yml` to Node 26.
+
+## [0.8.0](https://github.com/GroupTherapyOrg/WasmTarget.jl/compare/v0.7.1...v0.8.0) (2026-12-04)
+
+### Highlights
+
+* **Multi-entry `Entry` + typed `Config` API:** Added `Entry(f, argtypes; name)` and `Config(; host, optimize, opt_level, host_modules, world, trim_patches, pre_image_hooks, exception_mode, ir_cache)` for single-ClosedWorld multi-entrypoint WasmGC modules.
+* **Exception modes & world-independent IR caching:** Added `exception_mode` (`:values`, `:control`, `:none`) verified with `dev/formal/ExceptionMode.tla` and opt-in `ir_cache = true` (`clear_ir_cache!()`).
+* **General cyclic heap constants & stdlib extensions:** Added Tarjan-SCC cyclic constant serialization (`src/julia/cyclic_constants.jl`) and weakdep extensions (`Printf`, `TOML`, `Statistics`, `SparseArrays`, `SciMLBase`, `DiffEqBase`, `LinearSolve`, `ImageFiltering`, `FFTL`).
+
 ## [0.7.1](https://github.com/GroupTherapyOrg/WasmTarget.jl/compare/v0.7.0...v0.7.1) (2026-12-02)
 
 ### Highlights

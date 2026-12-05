@@ -1264,7 +1264,7 @@ end
 # formal(dev/formal/PhiElimination.tla) Agrees: a PHI reads its IncomingReg at its block's start, a COPY writes it
 @parity "dart2wasm/lib/code_generator.dart:768 AstCodeGenerator.visitBlock" function visit_block(self::AstCodeGenerator, node::NirBody)::Bool
     local at = "$(julia_text(self.enclosing_member))"
-    local cs = cached_stackify(node.ci, !isempty(outputs(self)), self.translator.component.exception_mode, length(node.stmts), self.translator.component.ir_cache,
+    local cs = cached_stackify(node.ci, !isempty(outputs(self)), self.translator.component.exception_mode, node.ir_hash, self.translator.component.ir_cache,
         () -> LLVM.add_pre_emit_pass(node.stmts, node.cfg, node.handlers, at, !isempty(outputs(self))))
     local b = self.b[]
     local labels = WasmBuilder.Label[]

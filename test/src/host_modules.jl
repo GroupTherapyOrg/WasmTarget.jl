@@ -244,7 +244,7 @@ end
         @test occursin("dom.get_value", raw_imports_str)
         @test occursin("therapy.notify", raw_imports_str)
         @test occursin("wasm:js-string.fromCharCodeArray", raw_imports_str)
-        @test occursin("wasm:js-string.intoCharCodeArray", raw_imports_str)
+        @test occursin("wasm:js-string.charCodeAt", raw_imports_str)
         @test occursin("wasm:js-string.length", raw_imports_str)
         # With `{ builtins: ['js-string'] }`, the engine satisfies wasm:js-string natively
         @test !occursin("wasm:js-string", host_imports_str)

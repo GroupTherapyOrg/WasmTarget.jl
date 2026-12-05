@@ -331,3 +331,25 @@ jobs:
             end
             isempty(failed) || (println("FAILED dart shards: ", join(failed, ", ")); exit(1))
           '
+
+  aqua-fuzz:
+    name: Aqua QA & Supposition Smoke
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: julia-actions/setup-julia@v2
+        with:
+          version: '1.12.7'
+      - uses: julia-actions/cache@v2
+        with:
+          cache-name: julia-cache-generic;workflow=${{ github.workflow }};job=${{ github.job }}
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '26'
+      - name: Instantiate fuzz environment
+        run: julia --startup-file=no --project=test/fuzz -e 'using Pkg; Pkg.develop(PackageSpec(path=".")); Pkg.instantiate()'
+      - name: Run Aqua.jl QA
+        run: julia --startup-file=no --project=test/fuzz test/fuzz/run.jl aqua
+      - name: Run Supposition.jl differential smoke
+        run: julia --startup-file=no --project=test/fuzz test/fuzz/run.jl smoke

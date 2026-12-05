@@ -3,14 +3,32 @@
 # driver reaches dart2wasm/lib/compile.dart:216 compile with a Kernel component.
 
 """
-    Config(; host = :standalone, optimize = true, opt_level = :Os, host_modules = String[], world = Base.get_world_counter())
+    Config(;
+        host = :standalone,
+        optimize = true,
+        opt_level = :Os,
+        host_modules = String[],
+        world = Base.get_world_counter(),
+        trim_patches = true,
+        pre_image_hooks = Function[],
+        exception_mode = :values,
+        ir_cache = false,
+        strip_names = true,
+        unsafe_traps_never_happen = false,
+    )
 
 Typed compile configuration for `compile(entries; config)`:
 - `host`: `:standalone` (default, pure WasmGC) or `:js`
 - `optimize`: run `wasm-opt` (default `true`)
-- `opt_level`: `:Os` (default), `:Oz`, `:O1`, `:O2`, `:O3`, `:O4`
+- `opt_level`: `:Os` (default), `:Oz`, `:O2`, `:O3`
 - `host_modules`: module names allowed for foreign host imports
 - `world`: world age at which inference and trim verification run
+- `trim_patches`: enable layered `juliac --trim` overlays (default `true`)
+- `pre_image_hooks`: zero-arg hooks invoked before world capture
+- `exception_mode`: `:values` (default), `:control`, or `:none`
+- `ir_cache`: cache world-independent CFG and stackifier layouts across compiles (default `false`)
+- `strip_names`: strip Wasm custom `name` section during `wasm-opt` (default `true`)
+- `unsafe_traps_never_happen`: pass Binaryen `--traps-never-happen` in `:values`/`:control` modes (default `false`, always stripped in `:none`)
 """
 @quarantine pin"dart2wasm/lib/compiler_options.dart:35 WasmCompilerOptions" "typed user-facing compile options carried into ClosedWorld and Dart2Wasm.compile, as dart's WasmCompilerOptions holds compiler configuration (dart2wasm/lib/compiler_options.dart:35 WasmCompilerOptions); exception_mode follows formal(dev/formal/ExceptionMode.tla) ValuesExact, ControlNoPayload, TrapPreserved, NoneNoCatch, NoExcStackOutsideValues, NoEHInNone" Core.Symbol struct Config
     host::Symbol
@@ -22,17 +40,19 @@ Typed compile configuration for `compile(entries; config)`:
     pre_image_hooks::Vector{Function}
     exception_mode::Symbol
     ir_cache::Bool
-    function Config(host::Symbol, optimize::Bool, opt_level::Symbol, host_modules::Vector{String}, world::UInt, trim_patches::Bool, pre_image_hooks::Vector{Function}, exception_mode::Symbol, ir_cache::Bool)
+    strip_names::Bool
+    unsafe_traps_never_happen::Bool
+    function Config(host::Symbol, optimize::Bool, opt_level::Symbol, host_modules::Vector{String}, world::UInt, trim_patches::Bool, pre_image_hooks::Vector{Function}, exception_mode::Symbol, ir_cache::Bool, strip_names::Bool = true, unsafe_traps_never_happen::Bool = false)
         (host === :standalone || host === :js) ||
             reject!(ProgramError("Config.host must be :standalone or :js, got :$host"), "Config")
         (exception_mode === :values || exception_mode === :control || exception_mode === :none) ||
             reject!(ProgramError("Config.exception_mode must be :values, :control, or :none, got :$exception_mode"), "Config")
         wasm_opt_level_flag(opt_level)
-        return new(host, optimize, opt_level, host_modules, world, trim_patches, pre_image_hooks, exception_mode, ir_cache)
+        return new(host, optimize, opt_level, host_modules, world, trim_patches, pre_image_hooks, exception_mode, ir_cache, strip_names, unsafe_traps_never_happen)
     end
 end
-@quarantine pin"dart2wasm/lib/compiler_options.dart:70 WasmCompilerOptions.defaultOptions" "keyword constructor for Config with live v0.8.0 defaults, as dart provides WasmCompilerOptions.defaultOptions (dart2wasm/lib/compiler_options.dart:70 WasmCompilerOptions.defaultOptions)" WasmTarget.Config function Config(; host::Symbol = :standalone, optimize::Bool = true, opt_level::Symbol = :Os, host_modules::AbstractVector{<:AbstractString} = String[], world::UInt = Base.get_world_counter(), trim_patches::Bool = true, pre_image_hooks::AbstractVector{<:Function} = Function[], exception_mode::Symbol = :values, ir_cache::Bool = false)::Config
-    return Config(host, optimize, opt_level, String[String(m) for m in host_modules], world, trim_patches, Function[h for h in pre_image_hooks], exception_mode, ir_cache)
+@quarantine pin"dart2wasm/lib/compiler_options.dart:70 WasmCompilerOptions.defaultOptions" "keyword constructor for Config with live v0.8.1 defaults, as dart provides WasmCompilerOptions.defaultOptions (dart2wasm/lib/compiler_options.dart:70 WasmCompilerOptions.defaultOptions)" WasmTarget.Config function Config(; host::Symbol = :standalone, optimize::Bool = true, opt_level::Symbol = :Os, host_modules::AbstractVector{<:AbstractString} = String[], world::UInt = Base.get_world_counter(), trim_patches::Bool = true, pre_image_hooks::AbstractVector{<:Function} = Function[], exception_mode::Symbol = :values, ir_cache::Bool = false, strip_names::Bool = true, unsafe_traps_never_happen::Bool = false)::Config
+    return Config(host, optimize, opt_level, String[String(m) for m in host_modules], world, trim_patches, Function[h for h in pre_image_hooks], exception_mode, ir_cache, strip_names, unsafe_traps_never_happen)
 end
 
 """
@@ -53,7 +73,7 @@ be built as written (two exports of one name) rejects with `ProgramError`, the u
     local at = isempty(entries) ? "compile(Entry[])" : join([e.label for e in entries], ", ")
     local standalone = config.host === :standalone
     return compile_world(check_subset(entries, at, world; standalone = standalone, host_modules = config.host_modules, trim_patches = config.trim_patches, exception_mode = config.exception_mode, ir_cache = config.ir_cache), at;
-                         optimize = config.optimize, opt_level = config.opt_level)
+                         optimize = config.optimize, opt_level = config.opt_level, strip_names = config.strip_names, unsafe_traps_never_happen = config.unsafe_traps_never_happen)
 end
 @quarantine pin"precedent(dart: pkg/dart2wasm/lib/compile.dart:216 compile)" "single-Entry shorthand delegating to compile(::AbstractVector{Entry}; config)" WasmTarget.Entry function compile(entry::Entry; config::Config = Config())::Vector{UInt8}
     return compile(Entry[entry]; config = config)
@@ -71,13 +91,14 @@ end
 # dartdev's `dart compile wasm` (pkg/dartdev/lib/src/commands/compile.dart:874-875): cfe, tfa,
 # codegen and opt; `optimize = false` leaves opt out, as dartdev's optimization level 0 does
 # (:1002-1010), the library's default phases (compiler_options.dart:64)
-@quarantine pin"pkg/dart2wasm/lib/compile.dart:216 compile" "the compile's stages take the ClosedWorld Julia's verifier accepted, a typestate dart's driver has no need of; dart's compile (pkg/dart2wasm/lib/compile.dart:216 compile) reads translatorOptions.standalone once, for the target's mode (its patch libraries) and the translator alike, where Julia differs: the closed world is built before these stages, so the option it was built with (ClosedWorld.standalone) sets the translator's" Core.String function compile_world(world::ClosedWorld, at::String; optimize::Bool = true, opt_level::Symbol = :Os)::Vector{UInt8}
+@quarantine pin"pkg/dart2wasm/lib/compile.dart:216 compile" "the compile's stages take the ClosedWorld Julia's verifier accepted, a typestate dart's driver has no need of; dart's compile (pkg/dart2wasm/lib/compile.dart:216 compile) reads translatorOptions.standalone once, for the target's mode (its patch libraries) and the translator alike, where Julia differs: the closed world is built before these stages, so the option it was built with (ClosedWorld.standalone) sets the translator's" Core.String function compile_world(world::ClosedWorld, at::String; optimize::Bool = true, opt_level::Symbol = :Os, strip_names::Bool = true, unsafe_traps_never_happen::Bool = false)::Vector{UInt8}
     wasm_opt_level_flag(opt_level)
     local options = Dart2Wasm.WasmCompilerOptions(; main_uri = "", output_file = "main.wasm")
     options.translator_options.standalone = world.standalone
     options.translator_options.generate_source_maps = false
+    options.strip_wasm = strip_names
     optimize && push!(options.phases, Dart2Wasm.CompilerPhase_opt)
-    local result = Dart2Wasm.compile(options, world; opt_level = opt_level)
+    local result = Dart2Wasm.compile(options, world; opt_level = opt_level, unsafe_traps_never_happen = unsafe_traps_never_happen)
     result isa Union{Dart2Wasm.CodegenResult,Dart2Wasm.OptResult} ||
         reject!(Internal("src/julia/entry.jl: the compile ended at $(typeof(result)), not its code"), at)
     return result.wasm_files[basename(result.main_wasm_file)].bytes
@@ -93,3 +114,7 @@ untouched. Wraps `Base.Experimental.@overlay WasmTarget.EXT_METHOD_TABLE def`.
     return Base.Experimental.var"@overlay"(__source__, __module__, GlobalRef(@__MODULE__, :EXT_METHOD_TABLE), def)
 end
 export Entry, Config, @wasm_overlay
+public compile, compile_world, check_subset, ClosedWorld, clear_ir_cache!,
+       WasmExternRef, WasmArray, ImmutableWasmArray, to_js_string, from_js_string,
+       EXT_METHOD_TABLE, RejectionError, Rejection, OutsideSubset, ProgramError,
+       InvalidModule, Internal, Unported, Unquarantined

@@ -448,7 +448,7 @@ end
     escaping::Vector{Int}
 end
 
-@quarantine pin"precedent(julia: Compiler/src/ssair/ir.jl:427 IRCode)" "world-independent CodeInstance -> Dict{(has_results, exception_mode, stmts_len) => CachedStackify} cache used when Config.ir_cache == true (dev/MARCH.md 2.4)" Base.WeakKeyDict const _STACKIFY_CACHE::WeakKeyDict{Core.CodeInstance,Dict{Tuple{Bool,Symbol,Int},CachedStackify}} = WeakKeyDict{Core.CodeInstance,Dict{Tuple{Bool,Symbol,Int},CachedStackify}}()
+@quarantine pin"precedent(julia: Compiler/src/ssair/ir.jl:427 IRCode)" "world-independent CodeInstance -> Dict{(has_results, exception_mode, ir_hash) => CachedStackify} cache used when Config.ir_cache == true (dev/MARCH.md 2.4)" Base.WeakKeyDict const _STACKIFY_CACHE::WeakKeyDict{Core.CodeInstance,Dict{Tuple{Bool,Symbol,UInt64},CachedStackify}} = WeakKeyDict{Core.CodeInstance,Dict{Tuple{Bool,Symbol,UInt64},CachedStackify}}()
 
 @quarantine pin"precedent(julia: Compiler/src/ssair/ir.jl:94 compute_basic_blocks)" "clear the world-independent CFG and stackifier caches (dev/MARCH.md 2.4)" Base.empty! function clear_ir_cache!()::Nothing
     lock(_IR_CACHE_LOCK) do
@@ -458,8 +458,8 @@ end
     return nothing
 end
 
-@quarantine pin"precedent(llvm: llvm/lib/Target/WebAssembly/WebAssemblyFixIrreducibleControlFlow.cpp:521 addImplicitDefs)" "compute or look up the world-independent stackified CFG layout and structurally-escaping SSA indices for a body (dev/MARCH.md 2.4)" Core.CodeInstance function cached_stackify(ci::Core.CodeInstance, has_results::Bool, exception_mode::Symbol, stmts_len::Int, use_cache::Bool, build_mf::Function)::CachedStackify
-    local key = (has_results, exception_mode, stmts_len)
+@quarantine pin"precedent(llvm: llvm/lib/Target/WebAssembly/WebAssemblyFixIrreducibleControlFlow.cpp:521 addImplicitDefs)" "compute or look up the world-independent stackified CFG layout and structurally-escaping SSA indices for a body (dev/MARCH.md 2.4)" Core.CodeInstance function cached_stackify(ci::Core.CodeInstance, has_results::Bool, exception_mode::Symbol, ir_hash::UInt64, use_cache::Bool, build_mf::Function)::CachedStackify
+    local key = (has_results, exception_mode, ir_hash)
     if use_cache
         local hit = lock(_IR_CACHE_LOCK) do
             local d = get(_STACKIFY_CACHE, ci, nothing)
@@ -507,7 +507,7 @@ end
     local entry = CachedStackify(mf.blocks, mf.layout, escaping)
     if use_cache
         lock(_IR_CACHE_LOCK) do
-            local d = get!(() -> Dict{Tuple{Bool,Symbol,Int},CachedStackify}(), _STACKIFY_CACHE, ci)
+            local d = get!(() -> Dict{Tuple{Bool,Symbol,UInt64},CachedStackify}(), _STACKIFY_CACHE, ci)
             d[key] = entry
         end
     end

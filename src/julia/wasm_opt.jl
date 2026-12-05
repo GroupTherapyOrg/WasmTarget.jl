@@ -29,14 +29,11 @@ one.
         write(wasm_in, bytes)
         local out = IOBuffer(); local err = IOBuffer()
         local cmd = `$wasm_opt $flags $wasm_in -o $wasm_out`
-        # Binaryen_jll on Windows ships libbinaryen.dll (MinGW); its static ThreadPool
-        # destructor calls std::thread::join() during DLL_PROCESS_DETACH under the OS
-        # loader lock, deadlocking wasm-opt.exe on exit whenever >1 worker thread is
-        # spawned. BINARYEN_CORES=1 keeps wasm-opt single-threaded (no worker threads).
+        # Pin BINARYEN_CORES=1 across all platforms:
+        # 1. Prevents Windows MinGW libbinaryen.dll DLL_PROCESS_DETACH ThreadPool deadlock;
+        # 2. Guarantees byte-for-byte deterministic wasm-opt output across processes and OSes.
         # Never set an empty value on any OS: Binaryen calls std::stoi(getenv(...)).
-        if Sys.iswindows()
-            cmd = addenv(cmd, "BINARYEN_CORES" => "1")
-        end
+        cmd = addenv(cmd, "BINARYEN_CORES" => "1")
         local proc = run(pipeline(ignorestatus(cmd); stdin = devnull, stdout = out, stderr = err))
         proc.exitcode == 0 ||
             reject!(InvalidModule("src/julia/wasm_opt.jl: wasm-opt failed with exit code $(proc.exitcode):\n$(String(take!(out)))\n$(String(take!(err)))"), at)

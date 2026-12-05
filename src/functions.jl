@@ -131,9 +131,11 @@ promoted (src/julia/classes.jl primitive_register), each a class of the closed w
 @parity "dart2wasm/lib/functions.dart:71 FunctionCollector.initialize" function initialize(self::FunctionCollector)::Nothing
     _collect_imports_and_exports(self)
     local translator = self.translator
-    # Value classes are always implicitly allocated.
-    for (cls, info) in translator.class_info
-        isprimitivetype(cls) && primitive_register(translator, cls) !== nothing && record_class_allocation(self, class_id(info))
+    # Value classes are always implicitly allocated. Iterate translator.classes[] (DFS order)
+    # rather than IdDict translator.class_info for cross-process deterministic allocation order.
+    for info in translator.classes[]
+        local cls = info.cls
+        cls !== nothing && isprimitivetype(cls) && primitive_register(translator, cls) !== nothing && record_class_allocation(self, class_id(info))
     end
     return nothing
 end
@@ -675,7 +677,7 @@ end
     local translate_type(t::Type) = is_import_or_export ? translate_external_type(translator, t) : Dart2Wasm.translate_type(translator, t)
     local translate_return_type(t::Type) = is_import_or_export ? translate_external_type(translator, t) : Dart2Wasm.translate_return_type(translator, t)
     local inputs = _get_input_types(translator, target, receiver_type, is_import_or_export, translate_type)
-    local is_void_type(t::Type) = is_import_or_export && t === Nothing
+    local is_void_type(t::Type) = is_import_or_export && (t === Nothing || t === Union{})
     local has_no_return_value = synthesize_null_return_value || synthesize_no_return
     local outputs = WasmBuilder.IR.ValueType[]
     if !has_no_return_value

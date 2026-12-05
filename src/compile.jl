@@ -227,7 +227,7 @@ manager; a Julia program is the ClosedWorld check_subset made, and the result ho
 (CodegenResult). dart's target (WasmTarget: the mode, the experiments, the asserts) is the options
 the phases read.
 """
-@parity "dart2wasm/lib/compile.dart:216 compile" function compile(options::WasmCompilerOptions, world::ClosedWorld; opt_level::Symbol = :Os)::CompilationResult
+@parity "dart2wasm/lib/compile.dart:216 compile" function compile(options::WasmCompilerOptions, world::ClosedWorld; opt_level::Symbol = :Os, unsafe_traps_never_happen::Bool = false)::CompilationResult
     local at = "dart2wasm/lib/compile.dart:216 compile"
     wasm_opt_level_flag(opt_level)
     local cfe_result::Union{CfeResult,Nothing} = nothing
@@ -250,7 +250,7 @@ the phases read.
             # dart reads the codegen phase's files when it ran before (_loadCodegenResult); a library
             # compile has no files, so opt follows codegen in the same compile
             codegen_result === nothing && reject!(Unquarantined("src/compile.jl compile: the opt phase without codegen before it, whose files a library compile has none of"), at)
-            last_result = _run_opt_phase(codegen_result, options; opt_level = opt_level, exception_mode = world.exception_mode)
+            last_result = _run_opt_phase(codegen_result, options; opt_level = opt_level, exception_mode = world.exception_mode, unsafe_traps_never_happen = unsafe_traps_never_happen)
         else
             reject!(Internal("$at: the phase $phase"), at)
         end
@@ -358,17 +358,21 @@ dart's flags, toolchain annotations stripped as asked, and `-g` unless the names
 one after the other. dart's saveUnopt copies the unoptimized file aside; the CodegenResult a caller
 holds is that module's bytes. A failure of wasm-opt rejects, located (src/julia/wasm_opt.jl).
 """
-@parity "dart2wasm/lib/compile.dart:711 _runOptPhase" function _run_opt_phase(codegen_result::CodegenResult, options::WasmCompilerOptions; opt_level::Symbol = :Os, exception_mode::Symbol = :values)::OptResult
+@parity "dart2wasm/lib/compile.dart:711 _runOptPhase" function _run_opt_phase(codegen_result::CodegenResult, options::WasmCompilerOptions; opt_level::Symbol = :Os, exception_mode::Symbol = :values, unsafe_traps_never_happen::Bool = false)::OptResult
     local at = "dart2wasm/lib/compile.dart:711 _runOptPhase"
     local level_flag = wasm_opt_level_flag(opt_level)
     local module_ids_to_optimize = isempty(options.module_ids_to_optimize) ? codegen_result.module_ids : options.module_ids_to_optimize
     local num_modules = length(module_ids_to_optimize)
     local base_flags = use_multi_module_opt(options) ? _binaryen_flags_multi_module() : _binaryen_flags()
-    # In exception_mode = :none, throws lower to Wasm `unreachable` traps: keeping --traps-never-happen
-    # would let Binaryen delete bounds/domain guards before traps, and --enable-exception-handling is
-    # unused (formal(dev/formal/ExceptionMode.tla) TrapPreserved, NoEHInNone).
+    # Drop --traps-never-happen by default across all modes because live Wasm traps (Val(:fatal),
+    # ref.as_non_null, ref.cast, trapping intrinsics, and :none throws) exist; keeping it without
+    # explicit opt-in allows Binaryen to delete bounds/domain guards before traps. In :none mode
+    # --traps-never-happen is always stripped and --enable-exception-handling is unused
+    # (formal(dev/formal/ExceptionMode.tla) TrapPreserved, NoEHInNone).
+    local drop_tnh = !unsafe_traps_never_happen || exception_mode === :none
     local wasm_opt_flags = String[f == "-Os" ? level_flag : f for f in base_flags if
-        !(exception_mode === :none && (f == "--traps-never-happen" || f == "--enable-exception-handling"))]
+        !(drop_tnh && f == "--traps-never-happen") &&
+        !(exception_mode === :none && f == "--enable-exception-handling")]
     options.strip_toolchain_annotations && push!(wasm_opt_flags, "--strip-toolchain-annotations")
     # dart passes --emit-module-names, which keeps the module's name in the name section; wasm-opt 130,
     # Binaryen_jll's newest and the one pinned (dev/PARITY_MASTER.md), predates it, dart's binaryen
