@@ -261,6 +261,86 @@ end
         local h2 = readchomp(`$julia_exe --startup-file=no --project=$proj -e $snippet`)
         @test length(h1) == 64 && h1 == h2
     end
+
+    @testset "Irrational float comparisons and rounding overlay (no ScopedValues/MPFR)" begin
+        function cmp_irrationals_f64(x::Float64)::Int64
+            local m = Int64(0)
+            m |= (x < pi) ? Int64(1) : Int64(0)
+            m |= (x <= pi) ? Int64(2) : Int64(0)
+            m |= (pi < x) ? Int64(4) : Int64(0)
+            m |= (pi <= x) ? Int64(8) : Int64(0)
+            m |= (x < ℯ) ? Int64(16) : Int64(0)
+            m |= (ℯ < x) ? Int64(32) : Int64(0)
+            m |= (x < Base.MathConstants.γ) ? Int64(64) : Int64(0)
+            m |= (Base.MathConstants.γ < x) ? Int64(128) : Int64(0)
+            m |= (x < Base.MathConstants.catalan) ? Int64(256) : Int64(0)
+            m |= (Base.MathConstants.catalan < x) ? Int64(512) : Int64(0)
+            m |= (x < Base.MathConstants.φ) ? Int64(1024) : Int64(0)
+            m |= (Base.MathConstants.φ < x) ? Int64(2048) : Int64(0)
+            return m
+        end
+        function cmp_irrationals_f32(x::Float32)::Int64
+            local m = Int64(0)
+            m |= (x < pi) ? Int64(1) : Int64(0)
+            m |= (pi < x) ? Int64(2) : Int64(0)
+            m |= (x < ℯ) ? Int64(4) : Int64(0)
+            m |= (ℯ < x) ? Int64(8) : Int64(0)
+            m |= (x < Base.MathConstants.γ) ? Int64(16) : Int64(0)
+            m |= (Base.MathConstants.γ < x) ? Int64(32) : Int64(0)
+            m |= (x < Base.MathConstants.catalan) ? Int64(64) : Int64(0)
+            m |= (Base.MathConstants.catalan < x) ? Int64(128) : Int64(0)
+            m |= (x < Base.MathConstants.φ) ? Int64(256) : Int64(0)
+            m |= (Base.MathConstants.φ < x) ? Int64(512) : Int64(0)
+            return m
+        end
+        for opt in (false, true)
+            local b64 = WasmTarget.compile(Entry(cmp_irrationals_f64, (Float64,)); config = Config(; optimize = opt))
+            local b32 = WasmTarget.compile(Entry(cmp_irrationals_f32, (Float32,)); config = Config(; optimize = opt))
+            local f64_samples = Float64[
+                -Inf, 0.0, Inf, NaN,
+                prevfloat(Float64(pi)), Float64(pi), nextfloat(Float64(pi)),
+                prevfloat(Float64(ℯ)), Float64(ℯ), nextfloat(Float64(ℯ)),
+                prevfloat(Float64(Base.MathConstants.γ)), Float64(Base.MathConstants.γ), nextfloat(Float64(Base.MathConstants.γ)),
+                prevfloat(Float64(Base.MathConstants.catalan)), Float64(Base.MathConstants.catalan), nextfloat(Float64(Base.MathConstants.catalan)),
+                prevfloat(Float64(Base.MathConstants.φ)), Float64(Base.MathConstants.φ), nextfloat(Float64(Base.MathConstants.φ)),
+            ]
+            local f32_samples = Float32[
+                -Inf32, 0.0f0, Inf32, NaN32,
+                prevfloat(Float32(pi)), Float32(pi), nextfloat(Float32(pi)),
+                prevfloat(Float32(ℯ)), Float32(ℯ), nextfloat(Float32(ℯ)),
+                prevfloat(Float32(Base.MathConstants.γ)), Float32(Base.MathConstants.γ), nextfloat(Float32(Base.MathConstants.γ)),
+                prevfloat(Float32(Base.MathConstants.catalan)), Float32(Base.MathConstants.catalan), nextfloat(Float32(Base.MathConstants.catalan)),
+                prevfloat(Float32(Base.MathConstants.φ)), Float32(Base.MathConstants.φ), nextfloat(Float32(Base.MathConstants.φ)),
+            ]
+            local p64 = tempname() * ".wasm"
+            local p32 = tempname() * ".wasm"
+            write(p64, b64); write(p32, b32)
+            local node = something(WTChild.node_binary(), "node")
+            local js = """
+            const fs = require('fs');
+            (async () => {
+              const opts = { builtins: ['js-string'], importedStringConstants: '' };
+              const imp = { dart: new Proxy({}, { get: () => () => null }), io: new Proxy({}, { get: () => () => 0 }) };
+              const i64 = await WebAssembly.instantiate(await WebAssembly.compile(fs.readFileSync(process.argv[1]), opts), imp);
+              const i32 = await WebAssembly.instantiate(await WebAssembly.compile(fs.readFileSync(process.argv[2]), opts), imp);
+              const s64 = JSON.parse(process.argv[3]).map(v => v === 'Inf' ? Infinity : v === '-Inf' ? -Infinity : v === 'NaN' ? NaN : Number(v));
+              const s32 = JSON.parse(process.argv[4]).map(v => v === 'Inf' ? Infinity : v === '-Inf' ? -Infinity : v === 'NaN' ? NaN : Math.fround(Number(v)));
+              const r64 = s64.map(x => Number(i64.exports.cmp_irrationals_f64(x)));
+              const r32 = s32.map(x => Number(i32.exports.cmp_irrationals_f32(x)));
+              console.log(JSON.stringify({ r64, r32 }));
+            })();
+            """
+            local enc(v) = isnan(v) ? "\"NaN\"" : isinf(v) ? (v > 0 ? "\"Inf\"" : "\"-Inf\"") : string(Float64(v))
+            local j64 = "[" * join(enc.(f64_samples), ",") * "]"
+            local j32 = "[" * join(enc.(f32_samples), ",") * "]"
+            local out = readchomp(`$node -e $js $p64 $p32 $j64 $j32`)
+            rm(p64); rm(p32)
+            local exp64 = [Int(cmp_irrationals_f64(x)) for x in f64_samples]
+            local exp32 = [Int(cmp_irrationals_f32(x)) for x in f32_samples]
+            local expected = "{\"r64\":[" * join(exp64, ",") * "],\"r32\":[" * join(exp32, ",") * "]}"
+            @test out == expected
+        end
+    end
 end
 
 end

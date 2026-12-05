@@ -209,3 +209,33 @@ end
 @quarantine pin"julia/base/boot.jl:757 write" "Core.write on CoreSTDOUT/CoreSTDERR calls ccall(:jl_uv_putb); in trimmed WasmGC without libuv return 1" Core.write @overlay TRIM_METHOD_TABLE function Core.write(::Union{Core.CoreSTDERR, Core.CoreSTDOUT}, ::UInt8)::Int
     return 1
 end
+
+@quarantine pin"julia/base/irrationals.jl:101 _irrational_to_float" "Base._irrational_to_float calls setprecision(BigFloat, 256) which constructs a ScopedValues HAMT and calls MPFR; in trimmed WasmGC return the exact precomputed IEEE-754 rounded Float64/Float32 constant for Base.MathConstants irrationals (pi, e, eulergamma, catalan, golden) matching native Base bit-for-bit" Base._irrational_to_float @consistent_overlay TRIM_METHOD_TABLE @inline function Base._irrational_to_float(::Type{T}, x::Union{Irrational{:π}, Irrational{:ℯ}, Irrational{:γ}, Irrational{:catalan}, Irrational{:φ}}, r::RoundingMode)::T where {T<:Union{Float32,Float64}}
+    local up = (r === RoundUp || r === RoundFromZero)
+    local down = (r === RoundDown || r === RoundToZero)
+    if T === Float64
+        if x === Base.MathConstants.π
+            return up ? 3.1415926535897936 : 3.141592653589793
+        elseif x === Base.MathConstants.ℯ
+            return up ? 2.7182818284590455 : 2.718281828459045
+        elseif x === Base.MathConstants.γ
+            return down ? 0.5772156649015328 : 0.5772156649015329
+        elseif x === Base.MathConstants.catalan
+            return up ? 0.9159655941772191 : 0.915965594177219
+        else
+            return down ? 1.6180339887498947 : 1.618033988749895
+        end
+    else
+        if x === Base.MathConstants.π
+            return down ? 3.1415925f0 : 3.1415927f0
+        elseif x === Base.MathConstants.ℯ
+            return up ? 2.718282f0 : 2.7182817f0
+        elseif x === Base.MathConstants.γ
+            return down ? 0.5772156f0 : 0.5772157f0
+        elseif x === Base.MathConstants.catalan
+            return down ? 0.91596556f0 : 0.9159656f0
+        else
+            return down ? 1.6180339f0 : 1.618034f0
+        end
+    end
+end
