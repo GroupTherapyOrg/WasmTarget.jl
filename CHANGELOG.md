@@ -1,6 +1,12 @@
 # Changelog
 
-## [0.8.1](https://github.com/GroupTherapyOrg/WasmTarget.jl/compare/v0.8.0...v0.8.1) (2026-12-05)
+## [0.8.0](https://github.com/GroupTherapyOrg/WasmTarget.jl/compare/v0.7.1...v0.8.0) (2026-12-05)
+
+### Highlights
+
+* **Multi-entry `Entry` + typed `Config` API:** Added `Entry(f, argtypes; name)` and `Config(; host, optimize, opt_level, host_modules, world, trim_patches, pre_image_hooks, exception_mode, ir_cache, strip_names, unsafe_traps_never_happen)` for single-ClosedWorld multi-entrypoint WasmGC modules.
+* **Exception modes & world-independent IR caching:** Added `exception_mode` (`:values`, `:control`, `:none`) verified with `dev/formal/ExceptionMode.tla` and opt-in `ir_cache = true` (`clear_ir_cache!()`).
+* **General cyclic heap constants & stdlib extensions:** Added Tarjan-SCC cyclic constant serialization (`src/julia/cyclic_constants.jl`) and weakdep extensions (`Printf`, `TOML`, `Statistics`, `SparseArrays`, `SciMLBase`, `DiffEqBase`, `LinearSolve`, `ImageFiltering`, `FFTL`).
 
 ### Foundations Hardening
 
@@ -11,14 +17,6 @@
 * **Public SemVer API, `strip_names`, & `from_js_string` soundness:** Declared Julia 1.11+ `public` symbols in `src/julia/entry.jl`, exposed `Config(; strip_names = true)`, synced `Config` docstrings (`:Os`, `:Oz`, `:O2`, `:O3`), and switched `from_js_string` (`src/julia/wasm_array.jl`) from `intoCharCodeArray` (which Binaryen `--closed-world --gufa` miscompiled to constant zeros under `optimize = true`) to `wasm:js-string.charCodeAt`, emitting valid UTF-8 `U+FFFD` (`0xEF 0xBF 0xBD`) for unpaired UTF-16 surrogates.
 * **Irrational float comparisons & rounding (`Base._irrational_to_float`):** Added a `TRIM_METHOD_TABLE` overlay (`src/julia/trim/base.jl`) returning exact IEEE-754 rounded `Float64`/`Float32` constants for `Base.MathConstants` (`pi`, `ℯ`, `γ`, `catalan`, `φ`) so `x < pi` / `Float64(pi, RoundDown)` compile without pulling `BigFloat`, `MPFR`, or `Base.ScopedValues` HAMT into trimmed WasmGC.
 * **CI quality gates:** Wired Aqua.jl QA + Supposition.jl smoke fuzzing into CI and updated `downstream.yml` to Node 26.
-
-## [0.8.0](https://github.com/GroupTherapyOrg/WasmTarget.jl/compare/v0.7.1...v0.8.0) (2026-12-04)
-
-### Highlights
-
-* **Multi-entry `Entry` + typed `Config` API:** Added `Entry(f, argtypes; name)` and `Config(; host, optimize, opt_level, host_modules, world, trim_patches, pre_image_hooks, exception_mode, ir_cache)` for single-ClosedWorld multi-entrypoint WasmGC modules.
-* **Exception modes & world-independent IR caching:** Added `exception_mode` (`:values`, `:control`, `:none`) verified with `dev/formal/ExceptionMode.tla` and opt-in `ir_cache = true` (`clear_ir_cache!()`).
-* **General cyclic heap constants & stdlib extensions:** Added Tarjan-SCC cyclic constant serialization (`src/julia/cyclic_constants.jl`) and weakdep extensions (`Printf`, `TOML`, `Statistics`, `SparseArrays`, `SciMLBase`, `DiffEqBase`, `LinearSolve`, `ImageFiltering`, `FFTL`).
 
 ## [0.7.1](https://github.com/GroupTherapyOrg/WasmTarget.jl/compare/v0.7.0...v0.7.1) (2026-12-02)
 

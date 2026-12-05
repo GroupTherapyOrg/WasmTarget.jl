@@ -1,8 +1,8 @@
-# v0.8.1 Foundations Hardening Regression Suite:
+# v0.8.0 Foundations Hardening Regression Suite:
 #   - P0-1: Exported Union{} callable + internal call (Translator.callTarget: no return after outputs)
 #   - P0-2: --traps-never-happen default-off in :values/:control + opt-in unsafe_traps_never_happen
 #   - P0-3: Structural ir_cache fingerprint rejects stale equal-length IR rewrites
-#   - P0-4: Base.escape_string differential parity on v0.8.1
+#   - P0-4: Base.escape_string differential parity on v0.8.0
 #   - P1-2: Cross-process byte-for-byte deterministic .wasm output
 #   - P1-3: strip_names, from_js_string lone UTF-16 surrogates -> U+FFFD, public API surface
 module V081FoundationsTest
@@ -58,7 +58,7 @@ function roundtrip_js_echo(s::W.WasmExternRef)::W.WasmExternRef
     return W.to_js_string(W.from_js_string(s))
 end
 
-@testset "v0.8.1 Foundations Hardening" begin
+@testset "v0.8.0 Foundations Hardening" begin
     @testset "P0-1: exported Union{} callable + internal call" begin
         local entries = [
             Entry(always_fail, (Int64,); name = "always_fail"),
