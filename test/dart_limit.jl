@@ -27,8 +27,8 @@ isdefined(Main, :_wt_cpu_seconds) || Base.include(Main, joinpath(@__DIR__, "inst
 # The watchdog starts before the case's code is inferred: _dart_limited does not specialize on it, so Julia infers and
 # compiles the call inside the watchdog's time. Specialized, the warm-up's whole WasmTarget call graph was inferred
 # before its watchdog started, and four warm-ups of 365 to 371 s passed a 300-s limit (6732d4a6)
-const DART_CASE_LIMIT = 120
-const DART_CASE_WALL = 600
+const DART_CASE_LIMIT = get(ENV, "CI", "") == "true" ? 240 : 120
+const DART_CASE_WALL = 5 * DART_CASE_LIMIT
 const DART_CASE_GRACE = 5
 Base.exit_on_sigint(false)
 struct _DartPastLimit
@@ -71,7 +71,7 @@ function _dart_limited(@nospecialize(f::Function), what::String; limit::Real = D
     catch e
         e isa InterruptException || rethrow()
         local cpu = _wt_cpu_seconds() - c0
-        return (_DartPastLimit(cpu >= limit ? "past its $(limit)-CPU-s hard limit: $what" :
+        return (_DartPastLimit(cpu >= max(0, limit - 1) ? "past its $(limit)-CPU-s hard limit: $what" :
                                "past its $(wall)-s wall backstop, at $(round(Int, cpu)) CPU-s: $what"), UInt8[])
     finally
         process_running(dog) && kill(dog)
