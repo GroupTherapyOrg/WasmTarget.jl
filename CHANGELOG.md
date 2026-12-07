@@ -1,6 +1,6 @@
 # Changelog
 
-## [Unreleased]
+## [0.8.1](https://github.com/GroupTherapyOrg/WasmTarget.jl/compare/v0.8.0...v0.8.1) (2026-12-07)
 
 ### Highlights
 
