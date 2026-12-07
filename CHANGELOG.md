@@ -1,5 +1,12 @@
 # Changelog
 
+## [Unreleased]
+
+### Highlights
+
+* **Zero-copy Linear Memory Staging API:** Added public `WasmTarget.linear_mem_*` primitives for zero-copy host buffer interop (`WebGPU`, `WebGL`, `WebAudio`, `Canvas`, `Image`, and scientific visualization): `linear_mem_ensure!`, `linear_mem_byte_length`, `linear_mem_store_*!` / `linear_mem_load_*` (`f32`, `f64`, `i32`, `i64`, `u16`, `u8`), `linear_mem_fill_u8!` (lowering directly to Wasm `memory.fill`), and bulk copy helpers (`linear_mem_copy_f32!`, `linear_mem_copy_i32!`, `linear_mem_copy_u8!`). Modules that do not reference linear memory emit no Memory section or `"memory"` export; `linear_mem_ensure!` bounds-checks `0 <= byte_len <= Int32(32767 * 65536)` and traps explicitly via `unreachable` if `memory.grow` fails, with a `ReentrantLock`-guarded native Julia backing buffer for bit-exact C3 parity.
+* **Compiler optimizations & defensive invariants:** Added C3-exact NIR dead `@inbounds` branch folding, O(1) intrusive basic-block layout with defensive `!mf.layout_in[b]` assertions and layout synchronization in `CFGStackify`, O(log B) `PriorityQueue` using `q.less` directly, and `strip_names` support under `optimize = false`.
+
 ## [0.8.0](https://github.com/GroupTherapyOrg/WasmTarget.jl/compare/v0.7.1...v0.8.0) (2026-12-05)
 
 ### Highlights

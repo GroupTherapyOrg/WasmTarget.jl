@@ -11,6 +11,7 @@
         ("host-modules", "Declaring Host Modules"),
         ("overlays", "Method Overlays"),
         ("js-strings", "wasm:js-string Builtins"),
+        ("linear-memory", "Linear Memory Staging"),
         ("therapy-pattern", "Case Study: Therapy.jl"),
         ("wasmmakie-pattern", "Case Study: WasmMakie.jl"),
     ]
@@ -66,6 +67,11 @@
                                 Td(c("to_js_string"), " / ", c("from_js_string")),
                                 Td("Converts between Julia UTF-8 String and JS WasmExternRef using standard wasm:js-string builtins."),
                                 Td("No linear-memory buffer"),
+                            ),
+                            Tr(
+                                Td(c("WasmTarget.linear_mem_*")),
+                                Td("Lazily exports one Wasm linear memory for zero-copy TypedArray staging (WebGPU, WebGL, WebAudio, Canvas)."),
+                                Td("Zero-copy buffer view"),
                             ),
                         ),
                     ),
@@ -225,6 +231,79 @@ jl_input = WasmTarget.from_js_string(raw_js_str)""";
                     "Instantiate modules that pass strings with ",
                     c("{ builtins: [\"js-string\"] }"),
                     " in browsers and Node.js 26+.",
+                ),
+            ),
+
+            # 05 Linear Memory Staging
+            Section(
+                :class => sec_cls,
+                Div(:class => "space-y-1",
+                    H2(:id => "linear-memory", :class => h2_cls, "Zero-Copy Linear Memory Staging"),
+                ),
+                p(
+                    "For bulk numeric uploads to WebGPU, WebGL, WebAudio, or Canvas ImageData, WasmTarget provides public ",
+                    c("WasmTarget.linear_mem_*"),
+                    " primitives (",
+                    c("linear_mem_ensure!"),
+                    ", ",
+                    c("linear_mem_byte_length"),
+                    ", scalar ",
+                    c("linear_mem_store_*!"),
+                    " / ",
+                    c("linear_mem_load_*"),
+                    " for ",
+                    c("f32"),
+                    ", ",
+                    c("f64"),
+                    ", ",
+                    c("i32"),
+                    ", ",
+                    c("i64"),
+                    ", ",
+                    c("u16"),
+                    ", ",
+                    c("u8"),
+                    ", ",
+                    c("linear_mem_fill_u8!"),
+                    ", and bulk ",
+                    c("linear_mem_copy_f32!"),
+                    " / ",
+                    c("linear_mem_copy_i32!"),
+                    " / ",
+                    c("linear_mem_copy_u8!"),
+                    "). One 64 KiB linear memory exported as ",
+                    c("\"memory\""),
+                    " is defined lazily only when referenced, so modules that do not use linear memory pay zero section overhead.",
+                ),
+                Div(
+                    :class => "grid grid-cols-1 lg:grid-cols-2 gap-4 items-stretch",
+                    CodePanel(
+                        "Julia Staging Kernel",
+                        "WasmTarget.linear_mem_*",
+                        """using WasmTarget
+
+function stage_vertices(v::Vector{Float32})::Int32
+    n = Int32(length(v))
+    WasmTarget.linear_mem_ensure!(n * Int32(4))
+    WasmTarget.linear_mem_copy_f32!(Int32(0), v, n)
+    return n
+end
+
+bytes = WasmTarget.compile(stage_vertices, (Vector{Float32},))""";
+                        lang = "julia",
+                    ),
+                    CodePanel(
+                        "Zero-Copy Host View",
+                        "instance.exports.memory.buffer",
+                        """const { instance } = await WebAssembly.instantiate(bytes);
+const count = instance.exports.stage_vertices(vecHandle);
+// Read directly from Wasm linear memory without per-element FFI calls
+const view = new Float32Array(
+  instance.exports.memory.buffer, 0, count
+);
+gpuQueue.writeBuffer(vertexBuffer, 0, view);""";
+                        lang = "javascript",
+                    ),
                 ),
             ),
 

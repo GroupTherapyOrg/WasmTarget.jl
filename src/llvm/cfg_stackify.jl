@@ -62,8 +62,8 @@ trampoline, which stays last.
             layout_push!(mf, a)
         else
             layout_insert_before!(mf, something(pass.caller_trampoline_bb), a)
-            layout_sync!(mf)
         end
+        layout_sync!(mf)
         mf.blocks[a].number = length(mf.layout)
         pass.appendix_bb = a
     end
@@ -490,7 +490,7 @@ formal(dev/formal/CFGStackifyEH.tla) UnwindEdgesExact, UnwindPreserved: the tram
         # If the unwind destination is the caller, create a caller-dedicated trampoline BB at the end
         # of the function and wrap the whole function with a block (no ARGUMENT instructions precede
         # it: a parameter is a local).
-        local first_bb = mf.layout[1]
+        local first_bb = mf.layout_head
         block_ = MachineInstr(BLOCK, MachineOperand[MOImm(BLOCK_TYPE_EXNREF)], first_bb)
         pushfirst!(mf.blocks[first_bb].instrs, block_)
         trampoline_bb = get_caller_trampoline_block(pass, mf)

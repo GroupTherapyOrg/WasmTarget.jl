@@ -66,6 +66,7 @@ wasm_bytes = WasmTarget.compile(
 - **Caching and exception modes:** `ir_cache = true` caches validated world-pinned IR across repeated compiles. `exception_mode` chooses between full Julia exception payloads (`:values`), payload-free control traps (`:control`), or stripped exception handling (`:none`).
 - **General-safe overlays:** Packages can register Wasm-only replacements with `WasmTarget.@wasm_overlay` into `WasmTarget.EXT_METHOD_TABLE` without touching `Base` or changing native CPU execution.
 - **Zero-import numeric modules:** Pure numeric functions compile to standalone `.wasm` modules with zero imports (`WebAssembly.instantiate(bytes)`). Modules that use strings or host services import standard `wasm:js-string` builtins and explicit `host_modules`.
+- **Zero-copy linear memory staging:** Public `WasmTarget.linear_mem_*` primitives (`linear_mem_ensure!`, `linear_mem_byte_length`, `linear_mem_store_*!` / `linear_mem_load_*` for `f32`/`f64`/`i32`/`i64`/`u16`/`u8`, `linear_mem_fill_u8!`, and `linear_mem_copy_f32!` / `linear_mem_copy_i32!` / `linear_mem_copy_u8!`) lazily define and export one `"memory"` only when referenced (zero memory section overhead otherwise), allowing hosts to construct zero-copy TypedArray views directly over `instance.exports.memory.buffer`.
 
 ## Writing Wasm-Compatible (Trimmable) Julia
 

@@ -120,7 +120,7 @@ formal(dev/formal/CFGStackify.tla) EveryBlockOnce, Topological, LoopsContiguous:
         # the block to follow mbb: a preferred one first, to keep the original order
         local next = nothing
         while !pq_empty(preferred)
-            local cand = pq_pop!(preferred, pref_less)
+            local cand = pq_pop!(preferred)
             # one the top active region's header does not dominate waits for the region's end
             if !isempty(entries) && !Core.Compiler.dominates(mdt, get_header(entries[end].the_region), cand)
                 push!(entries[end].deferred, cand)
@@ -141,7 +141,7 @@ formal(dev/formal/CFGStackify.tla) EveryBlockOnce, Topological, LoopsContiguous:
                 break
             end
             while true
-                local cand = pq_pop!(ready, ready_less)
+                local cand = pq_pop!(ready)
                 if !isempty(entries) && !Core.Compiler.dominates(mdt, get_header(entries[end].the_region), cand)
                     push!(entries[end].deferred, cand)
                     continue

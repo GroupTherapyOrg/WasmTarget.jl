@@ -4579,34 +4579,46 @@ end
     local b = code_gen.b[]
     local mb = b.module_builder
     local at = "$(julia_text(code_gen.enclosing_member)): linear memory $op"
-    local mem = get(t._ffi_memory_imports, mb, nothing)
+    local mem = get(t._linear_memories, mb, nothing)
     if mem === nothing
         local main_mb = main_module(t)
-        local main_mem = get(t._ffi_memory_imports, main_mb, nothing)
+        local main_mem = get(t._linear_memories, main_mb, nothing)
         if main_mem === nothing
             main_mem = WasmBuilder.define(main_mb.memories[], false, 1)
             WasmBuilder.var"export"(main_mb.exports, "memory", main_mem)
-            t._ffi_memory_imports[main_mb] = main_mem
+            t._linear_memories[main_mb] = main_mem
         end
         if mb === main_mb
             mem = main_mem
         else
             mem = get(t._imported_memories[], main_mem, mb)::WasmBuilder.IR.Memory
-            t._ffi_memory_imports[mb] = mem
+            t._linear_memories[mb] = mem
         end
     end
-    local i32, f32 = WasmBuilder.IR.NumType_i32, WasmBuilder.IR.NumType_f32
-    if op === :ensure
+    local i32, i64 = WasmBuilder.IR.NumType_i32, WasmBuilder.IR.NumType_i64
+    local f32, f64 = WasmBuilder.IR.NumType_f32, WasmBuilder.IR.NumType_f64
+    if op === :byte_length
+        WasmBuilder.memory_size(b, mem)
+        WasmBuilder.i32_const(b, 16)
+        WasmBuilder.i32_shl(b)
+        return i32
+    elseif op === :ensure
         local req = add_local(code_gen, i32)
         local cur_pages = add_local(code_gen, i32)
         translate_expression(code_gen, args[1], i32)
-        WasmBuilder.local_set(b, req)
+        WasmBuilder.local_tee(b, req)
+        # Unsigned check catches both req < 0 and req > 32767 * 65536 (0x7fff0000).
+        WasmBuilder.i32_const(b, 32767 * 65536)
+        WasmBuilder.i32_gt_u(b)
+        WasmBuilder.if_(b)
+        WasmBuilder.unreachable(b)
+        WasmBuilder.var"end"(b)
         WasmBuilder.memory_size(b, mem)
         WasmBuilder.local_tee(b, cur_pages)
         WasmBuilder.i32_const(b, 16)
         WasmBuilder.i32_shl(b)
         WasmBuilder.local_get(b, req)
-        WasmBuilder.i32_lt_s(b)
+        WasmBuilder.i32_lt_u(b)
         WasmBuilder.if_(b)
         WasmBuilder.local_get(b, req)
         WasmBuilder.i32_const(b, 1)
@@ -4618,7 +4630,11 @@ end
         WasmBuilder.local_get(b, cur_pages)
         WasmBuilder.i32_sub(b)
         WasmBuilder.memory_grow(b, mem)
-        WasmBuilder.drop(b)
+        WasmBuilder.i32_const(b, 0)
+        WasmBuilder.i32_lt_s(b)
+        WasmBuilder.if_(b)
+        WasmBuilder.unreachable(b)
+        WasmBuilder.var"end"(b)
         WasmBuilder.var"end"(b)
         WasmBuilder.memory_size(b, mem)
         WasmBuilder.i32_const(b, 16)
@@ -4634,6 +4650,16 @@ end
         translate_expression(code_gen, args[1], i32)
         WasmBuilder.f32_load(b, mem, 0)
         return f32
+    elseif op === :store_f64
+        translate_expression(code_gen, args[1], i32)
+        translate_expression(code_gen, args[2], f64)
+        WasmBuilder.f64_store(b, mem, 0)
+        WasmBuilder.ref_null(b, WasmBuilder.IR.HeapType_none)
+        return t.top_type[]
+    elseif op === :load_f64
+        translate_expression(code_gen, args[1], i32)
+        WasmBuilder.f64_load(b, mem, 0)
+        return f64
     elseif op === :store_i32
         translate_expression(code_gen, args[1], i32)
         translate_expression(code_gen, args[2], i32)
@@ -4643,6 +4669,26 @@ end
     elseif op === :load_i32
         translate_expression(code_gen, args[1], i32)
         WasmBuilder.i32_load(b, mem, 0)
+        return i32
+    elseif op === :store_i64
+        translate_expression(code_gen, args[1], i32)
+        translate_expression(code_gen, args[2], i64)
+        WasmBuilder.i64_store(b, mem, 0)
+        WasmBuilder.ref_null(b, WasmBuilder.IR.HeapType_none)
+        return t.top_type[]
+    elseif op === :load_i64
+        translate_expression(code_gen, args[1], i32)
+        WasmBuilder.i64_load(b, mem, 0)
+        return i64
+    elseif op === :store_u16
+        translate_expression(code_gen, args[1], i32)
+        translate_expression(code_gen, args[2], i32)
+        WasmBuilder.i32_store16(b, mem, 0)
+        WasmBuilder.ref_null(b, WasmBuilder.IR.HeapType_none)
+        return t.top_type[]
+    elseif op === :load_u16
+        translate_expression(code_gen, args[1], i32)
+        WasmBuilder.i32_load16_u(b, mem, 0)
         return i32
     elseif op === :store_u8
         translate_expression(code_gen, args[1], i32)
@@ -4654,6 +4700,13 @@ end
         translate_expression(code_gen, args[1], i32)
         WasmBuilder.i32_load8_u(b, mem, 0)
         return i32
+    elseif op === :fill_u8
+        translate_expression(code_gen, args[1], i32)
+        translate_expression(code_gen, args[2], i32)
+        translate_expression(code_gen, args[3], i32)
+        WasmBuilder.memory_fill(b, mem)
+        WasmBuilder.ref_null(b, WasmBuilder.IR.HeapType_none)
+        return t.top_type[]
     end
     reject!(Internal("src/intrinsics.jl generateStaticIntrinsic: unknown linear memory operation $op"), at)
 end

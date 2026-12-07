@@ -306,6 +306,7 @@ end
 
 Appends block `b` to the end of `mf`'s layout list in O(1)."""
 @quarantine pin"precedent(llvm: llvm/lib/Target/WebAssembly/WebAssemblyCFGStackify.cpp:143 WebAssemblyCFGStackify::getCallerTrampolineBlock)" "LLVM's MachineFunction::push_back on its intrusive block list in O(1)" Base.push! function layout_push!(mf::MachineFunction, b::Int)::Nothing
+    @assert !mf.layout_in[b]
     if mf.layout_tail == 0
         mf.layout_head = b
         mf.layout_tail = b
@@ -329,6 +330,7 @@ Inserts block `b` immediately before `target` in `mf`'s layout list in O(1)."""
 @quarantine pin"precedent(llvm: llvm/lib/Target/WebAssembly/WebAssemblyCFGStackify.cpp:1312 WebAssemblyCFGStackify::getTrampolineBlock)" "LLVM's MachineFunction::insert before an iterator on its intrusive block list in O(1)" Base.length function layout_insert_before!(mf::MachineFunction, target::Int, b::Int)::Nothing
     (1 <= target <= length(mf.layout_in) && mf.layout_in[target]) ||
         reject!(Internal("src/julia/machine.jl layout_insert_before!: block $target is not in the layout"), "layout_insert_before!")
+    @assert !mf.layout_in[b]
     local p = mf.layout_prev[target]
     mf.layout_prev[b] = p
     mf.layout_next[b] = target
@@ -349,6 +351,7 @@ Inserts block `b` immediately after `target` in `mf`'s layout list in O(1)."""
 @quarantine pin"precedent(llvm: llvm/lib/Target/WebAssembly/WebAssemblyCFGStackify.cpp:1383 WebAssemblyCFGStackify::addNestedTryTable)" "LLVM's MachineFunction::insert after an iterator on its intrusive block list in O(1)" Base.length function layout_insert_after!(mf::MachineFunction, target::Int, b::Int)::Nothing
     (1 <= target <= length(mf.layout_in) && mf.layout_in[target]) ||
         reject!(Internal("src/julia/machine.jl layout_insert_after!: block $target is not in the layout"), "layout_insert_after!")
+    @assert !mf.layout_in[b]
     local nx = mf.layout_next[target]
     mf.layout_prev[b] = target
     mf.layout_next[b] = nx
@@ -591,11 +594,11 @@ end
     return nothing
 end
 
-"""    pq_pop!(q, less) -> Int
+"""    pq_pop!(q) -> Int
 
-Removes and returns the top: the block `b` with `less(b, c)` for no other `c` (std::priority_queue's
+Removes and returns the top: the block `b` with `q.less(b, c)` for no other `c` (std::priority_queue's
 top then pop, its comparator a strict weak order), in O(log B)."""
-@quarantine pin"precedent(llvm: llvm/lib/Target/WebAssembly/WebAssemblyCFGSort.cpp:183 sortBlocks)" "std::priority_queue::top and pop, popping and sifting down a binary max-heap in O(log B)" Base.pop! function pq_pop!(q::PriorityQueue, less::Function)::Int
+@quarantine pin"precedent(llvm: llvm/lib/Target/WebAssembly/WebAssemblyCFGSort.cpp:183 sortBlocks)" "std::priority_queue::top and pop, popping and sifting down a binary max-heap in O(log B)" Base.pop! function pq_pop!(q::PriorityQueue)::Int
     local items = q.items
     isempty(items) && reject!(Internal("src/julia/machine.jl pq_pop!: top of an empty queue"), "PriorityQueue.top")
     local top = items[1]
@@ -603,6 +606,7 @@ top then pop, its comparator a strict weak order), in O(log B)."""
     local n = length(items)
     if n > 0
         items[1] = last_item
+        local less = q.less
         local i = 1
         while true
             local l = i << 1

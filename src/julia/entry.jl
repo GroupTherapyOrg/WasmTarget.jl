@@ -113,12 +113,17 @@ untouched. Wraps `Base.Experimental.@overlay WasmTarget.EXT_METHOD_TABLE def`.
 @quarantine pin"julia/base/experimental.jl:363 overlay" "a public macro wrapping Base.Experimental.@overlay over WasmTarget.EXT_METHOD_TABLE so user packages and extensions can register Wasm-only method overlays while keeping native CPU methods and core METHOD_TABLE untouched (D57)" Base.Experimental.var"@overlay" macro wasm_overlay(def)
     return Base.Experimental.var"@overlay"(__source__, __module__, GlobalRef(@__MODULE__, :EXT_METHOD_TABLE), def)
 end
-export Entry, Config, @wasm_overlay,
-       linear_mem_ensure!, linear_mem_store_f32!, linear_mem_load_f32,
-       linear_mem_store_i32!, linear_mem_load_i32,
-       linear_mem_store_u8!, linear_mem_load_u8,
-       linear_mem_copy_f32!
+export Entry, Config, @wasm_overlay
 public compile, compile_world, check_subset, ClosedWorld, clear_ir_cache!,
        WasmExternRef, WasmArray, ImmutableWasmArray, to_js_string, from_js_string,
+       linear_mem_byte_length, linear_mem_ensure!,
+       linear_mem_store_f32!, linear_mem_load_f32,
+       linear_mem_store_f64!, linear_mem_load_f64,
+       linear_mem_store_i32!, linear_mem_load_i32,
+       linear_mem_store_i64!, linear_mem_load_i64,
+       linear_mem_store_u16!, linear_mem_load_u16,
+       linear_mem_store_u8!, linear_mem_load_u8,
+       linear_mem_fill_u8!,
+       linear_mem_copy_f32!, linear_mem_copy_i32!, linear_mem_copy_u8!,
        EXT_METHOD_TABLE, RejectionError, Rejection, OutsideSubset, ProgramError,
        InvalidModule, Internal, Unported, Unquarantined

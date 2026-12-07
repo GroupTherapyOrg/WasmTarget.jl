@@ -162,6 +162,7 @@ the translator holds each collaborator.
     void_marker::Late{WasmBuilder.IR.ValueType}
     _memories::IdDict{Core.MethodInstance,WasmBuilder.IR.Memory}
     _ffi_memory_imports::IdDict{WasmBuilder.ModuleBuilder,WasmBuilder.IR.Memory}
+    _linear_memories::IdDict{WasmBuilder.ModuleBuilder,WasmBuilder.IR.Memory}
     immutable_array_type_cache::Dict{WasmBuilder.IR.StorageType,WasmBuilder.IR.ArrayType}
     mutable_array_type_cache::Dict{WasmBuilder.IR.StorageType,WasmBuilder.IR.ArrayType}
     function_ref_cache::IdDict{WasmBuilder.IR.BaseFunction,WasmBuilder.IR.Global}
@@ -248,6 +249,8 @@ the translator holds each collaborator.
                 () -> WasmBuilder.IR.RefType_def(WasmBuilder.IR.StructType("void"); nullable = true)),
             IdDict{Core.MethodInstance,WasmBuilder.IR.Memory}(),
             # Lazily import FFI memory if used.
+            IdDict{WasmBuilder.ModuleBuilder,WasmBuilder.IR.Memory}(),
+            # Lazily define module linear staging memory if used.
             IdDict{WasmBuilder.ModuleBuilder,WasmBuilder.IR.Memory}(),
             # Caches for when identical source constructs need a common representation.
             Dict{WasmBuilder.IR.StorageType,WasmBuilder.IR.ArrayType}(), Dict{WasmBuilder.IR.StorageType,WasmBuilder.IR.ArrayType}(),
