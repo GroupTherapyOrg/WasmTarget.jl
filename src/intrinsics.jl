@@ -1429,6 +1429,9 @@ end
 @parity "dart2wasm/lib/intrinsics.dart:1194 Intrinsifier.generateStaticIntrinsic" generate_static_intrinsic(self::Intrinsifier, ::Val{:pointer_query}, p::LoweredPrimitive, target::Core.MethodInstance, args::Vector{NirValue})::WasmBuilder.IR.ValueType =
     generate_static_intrinsic(self, Val(:pointer_query), p.op::Symbol, args)
 
+@parity "dart2wasm/lib/intrinsics.dart:1194 Intrinsifier.generateStaticIntrinsic" generate_static_intrinsic(self::Intrinsifier, ::Val{:linear_memory}, p::LoweredPrimitive, target::Core.MethodInstance, args::Vector{NirValue})::WasmBuilder.IR.ValueType =
+    generate_static_intrinsic(self, Val(:linear_memory), p.op::Symbol, args)
+
 @parity "dart2wasm/lib/intrinsics.dart:1194 Intrinsifier.generateStaticIntrinsic" generate_static_intrinsic(self::Intrinsifier, ::Val{:static_getter}, p::LoweredPrimitive, target::Core.MethodInstance, args::Vector{NirValue})::WasmBuilder.IR.ValueType =
     something(generate_static_getter_intrinsic(self, target))
 
@@ -4565,6 +4568,94 @@ end
         return generate_static_intrinsic(self, Val(:pointer_copy), args, at)
     end
     reject!(Internal("src/intrinsics.jl generateStaticIntrinsic: a pointer query $op"), at)
+end
+
+# Module linear memory staging primitives (src/julia/linear_memory.jl): lazily defines one 64 KiB
+# linear memory on the main module (exported as "memory") on first use so modules not touching linear
+# memory emit zero memory section overhead, and lowers each primitive directly to Wasm memory ops.
+@parity "dart2wasm/lib/intrinsics.dart:1194 Intrinsifier.generateStaticIntrinsic" function generate_static_intrinsic(self::Intrinsifier, ::Val{:linear_memory}, op::Symbol, args::Vector{NirValue})::WasmBuilder.IR.ValueType
+    local code_gen = self.code_gen
+    local t = translator(self)
+    local b = code_gen.b[]
+    local mb = b.module_builder
+    local at = "$(julia_text(code_gen.enclosing_member)): linear memory $op"
+    local mem = get(t._ffi_memory_imports, mb, nothing)
+    if mem === nothing
+        local main_mb = main_module(t)
+        local main_mem = get(t._ffi_memory_imports, main_mb, nothing)
+        if main_mem === nothing
+            main_mem = WasmBuilder.define(main_mb.memories[], false, 1)
+            WasmBuilder.var"export"(main_mb.exports, "memory", main_mem)
+            t._ffi_memory_imports[main_mb] = main_mem
+        end
+        if mb === main_mb
+            mem = main_mem
+        else
+            mem = get(t._imported_memories[], main_mem, mb)::WasmBuilder.IR.Memory
+            t._ffi_memory_imports[mb] = mem
+        end
+    end
+    local i32, f32 = WasmBuilder.IR.NumType_i32, WasmBuilder.IR.NumType_f32
+    if op === :ensure
+        local req = add_local(code_gen, i32)
+        local cur_pages = add_local(code_gen, i32)
+        translate_expression(code_gen, args[1], i32)
+        WasmBuilder.local_set(b, req)
+        WasmBuilder.memory_size(b, mem)
+        WasmBuilder.local_tee(b, cur_pages)
+        WasmBuilder.i32_const(b, 16)
+        WasmBuilder.i32_shl(b)
+        WasmBuilder.local_get(b, req)
+        WasmBuilder.i32_lt_s(b)
+        WasmBuilder.if_(b)
+        WasmBuilder.local_get(b, req)
+        WasmBuilder.i32_const(b, 1)
+        WasmBuilder.i32_sub(b)
+        WasmBuilder.i32_const(b, 16)
+        WasmBuilder.i32_shr_u(b)
+        WasmBuilder.i32_const(b, 1)
+        WasmBuilder.i32_add(b)
+        WasmBuilder.local_get(b, cur_pages)
+        WasmBuilder.i32_sub(b)
+        WasmBuilder.memory_grow(b, mem)
+        WasmBuilder.drop(b)
+        WasmBuilder.var"end"(b)
+        WasmBuilder.memory_size(b, mem)
+        WasmBuilder.i32_const(b, 16)
+        WasmBuilder.i32_shl(b)
+        return i32
+    elseif op === :store_f32
+        translate_expression(code_gen, args[1], i32)
+        translate_expression(code_gen, args[2], f32)
+        WasmBuilder.f32_store(b, mem, 0)
+        WasmBuilder.ref_null(b, WasmBuilder.IR.HeapType_none)
+        return t.top_type[]
+    elseif op === :load_f32
+        translate_expression(code_gen, args[1], i32)
+        WasmBuilder.f32_load(b, mem, 0)
+        return f32
+    elseif op === :store_i32
+        translate_expression(code_gen, args[1], i32)
+        translate_expression(code_gen, args[2], i32)
+        WasmBuilder.i32_store(b, mem, 0)
+        WasmBuilder.ref_null(b, WasmBuilder.IR.HeapType_none)
+        return t.top_type[]
+    elseif op === :load_i32
+        translate_expression(code_gen, args[1], i32)
+        WasmBuilder.i32_load(b, mem, 0)
+        return i32
+    elseif op === :store_u8
+        translate_expression(code_gen, args[1], i32)
+        translate_expression(code_gen, args[2], i32)
+        WasmBuilder.i32_store8(b, mem, 0)
+        WasmBuilder.ref_null(b, WasmBuilder.IR.HeapType_none)
+        return t.top_type[]
+    elseif op === :load_u8
+        translate_expression(code_gen, args[1], i32)
+        WasmBuilder.i32_load8_u(b, mem, 0)
+        return i32
+    end
+    reject!(Internal("src/intrinsics.jl generateStaticIntrinsic: unknown linear memory operation $op"), at)
 end
 
 # C's memmove of n bytes between two managed pointers (src/julia/wasm_array.jl wasm_pointer_copy!), as dart copies a

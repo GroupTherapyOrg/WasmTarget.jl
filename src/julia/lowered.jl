@@ -48,6 +48,14 @@ each row here has a native one, Julia's evaluation of it, so the row names the f
     LoweredPrimitive(wasm_pointer_same_base, :pointer_query, :same_base, Core.Bool),
     LoweredPrimitive(wasm_pointer_offset, :pointer_query, :offset, Core.UInt),
     LoweredPrimitive(wasm_pointer_copy!, :pointer_query, :copy, Core.Nothing),
+    # module linear memory staging primitives (src/julia/linear_memory.jl), the linear_memory arm
+    LoweredPrimitive(linear_mem_ensure!, :linear_memory, :ensure, Core.Int32),
+    LoweredPrimitive(linear_mem_store_f32!, :linear_memory, :store_f32, Core.Nothing),
+    LoweredPrimitive(linear_mem_load_f32, :linear_memory, :load_f32, Core.Float32),
+    LoweredPrimitive(linear_mem_store_i32!, :linear_memory, :store_i32, Core.Nothing),
+    LoweredPrimitive(linear_mem_load_i32, :linear_memory, :load_i32, Core.Int32),
+    LoweredPrimitive(linear_mem_store_u8!, :linear_memory, :store_u8, Core.Nothing),
+    LoweredPrimitive(linear_mem_load_u8, :linear_memory, :load_u8, Core.UInt8),
     # dart's runtime getters of its type tables (src/runtime/common/type.jl), generateStaticGetterIntrinsic's
     LoweredPrimitive(Runtime._no_substitution_index, :static_getter, :no_substitution_index, Core.Int32),
     LoweredPrimitive(Runtime._type_row_displacement_offsets, :static_getter, :type_row_displacement_offsets, WasmArray{WasmI32}),
