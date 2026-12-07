@@ -127,8 +127,12 @@ function f32_comparisons(a::Float32, b::Float32)::Int64
 end
 
 function f32_minmax_bits(a::Float32, b::Float32)::UInt64
-    local lo = reinterpret(UInt32, min(a, b))
-    local hi = reinterpret(UInt32, max(a, b))
+    local mn = min(a, b)
+    local mx = max(a, b)
+    # Wasm f32.min/f32.max NaN sign/payload bits are architecture-dependent across x86_64/ARM64
+    # (see test/src/minmax_nan.jl), so canonicalize NaN while keeping exact signed-zero/ordered bits.
+    local lo = isnan(mn) ? UInt32(0x7fc00000) : reinterpret(UInt32, mn)
+    local hi = isnan(mx) ? UInt32(0x7fc00000) : reinterpret(UInt32, mx)
     return (UInt64(lo) << 32) | UInt64(hi)
 end
 
@@ -169,15 +173,24 @@ end
         local live_stmts_chk = count(s -> !(s isa W.NirNothing), nw_chk.bodies[1].stmts)
         local live_blks_inb = count(b -> b == 1 || !isempty(nw_inb.bodies[1].cfg.blocks[b].preds), 1:length(nw_inb.bodies[1].cfg.blocks))
         local live_blks_chk = count(b -> b == 1 || !isempty(nw_chk.bodies[1].cfg.blocks[b].preds), 1:length(nw_chk.bodies[1].cfg.blocks))
-        @test live_stmts_inb < live_stmts_chk
-        @test live_blks_inb < live_blks_chk
+        # Under `Pkg.test()` (`--check-bounds=yes`, JLOptions().check_bounds == 1), Julia itself
+        # disables @inbounds so C3 parity requires keeping bounds checks identical to checked IR.
+        if Base.JLOptions().check_bounds == 1
+            @test live_stmts_inb == live_stmts_chk
+            @test live_blks_inb == live_blks_chk
+        else
+            @test live_stmts_inb < live_stmts_chk
+            @test live_blks_inb < live_blks_chk
+        end
 
         # Verify unoptimized Wasm binary size shrinks for @inbounds compared to checked
         local raw_inb = W.compile(e_inb; config = Config(; optimize = false, strip_names = true))
         local opt_inb = W.compile(e_inb; config = Config(; optimize = true, strip_names = true))
         local raw_chk = W.compile(e_chk; config = Config(; optimize = false, strip_names = true))
         local opt_chk = W.compile(e_chk; config = Config(; optimize = true, strip_names = true))
-        @test length(raw_inb) < length(raw_chk)
+        if Base.JLOptions().check_bounds != 1
+            @test length(raw_inb) < length(raw_chk)
+        end
 
         # Differential execution: @inbounds and checked match native Julia
         local raw_cb = W.compile(Entry(const_branch_and_phi, (Int64,)); config = Config(; optimize = false, strip_names = true))

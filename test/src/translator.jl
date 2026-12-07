@@ -618,8 +618,9 @@ end
     local IR = W.WasmBuilder.IR
     # dart's Translator declares 95 instance fields (translator.dart:98 to :1682); 14 are Julia's
     # answers (libraries, coreTypes, typeEnvironment, hierarchy, subtypes, index, recordClasses and
-    # TFA's 7 metadata maps) and 1 is out of scope (loadingMap, deferred loading): 95 - 14 - 1 = 80
-    @test fieldcount(D.Translator) == 80
+    # TFA's 7 metadata maps), 1 is out of scope (loadingMap, deferred loading), and 1 is Julia's
+    # lazy linear staging memory map (_linear_memories): 95 - 14 - 1 + 1 = 81
+    @test fieldcount(D.Translator) == 81
     # DummyValuesCollector declares 5 (translator.dart:3832 to :3841), each held
     @test fieldcount(D.DummyValuesCollector) == 5
     local data = D.build_module_output_data(D.DefaultModuleStrategy(D.WasmCompilerOptions_default_options()))
