@@ -88,10 +88,10 @@ formal(dev/formal/CFGStackify.tla) EveryBlockOnce, Topological, LoopsContiguous:
         end
         num_preds_left[num(mbb)] = n
     end
-    local preferred = PriorityQueue()
-    local ready = PriorityQueue()
     local pref_less(a::Int, b::Int) = compare_block_numbers(mf, a, b)
     local ready_less(a::Int, b::Int) = compare_block_numbers_backwards(mf, a, b)
+    local preferred = PriorityQueue(pref_less)
+    local ready = PriorityQueue(ready_less)
     local sri = SortRegionInfo(mli, wei)
     local entries = Entry[]
     local mbb = mf.layout[1]

@@ -59,9 +59,10 @@ trampoline, which stays last.
         # If the caller trampoline BB exists, insert the appendix BB before it. Otherwise insert it
         # at the end of the function.
         if pass.caller_trampoline_bb === nothing
-            push!(mf.layout, a)
+            layout_push!(mf, a)
         else
-            insert!(mf.layout, findfirst(==(pass.caller_trampoline_bb), mf.layout), a)
+            layout_insert_before!(mf, something(pass.caller_trampoline_bb), a)
+            layout_sync!(mf)
         end
         mf.blocks[a].number = length(mf.layout)
         pass.appendix_bb = a
@@ -77,7 +78,7 @@ The trampoline block that rethrows to the caller, made once, last in the layout.
 @parity "llvm/lib/Target/WebAssembly/WebAssemblyCFGStackify.cpp:143 WebAssemblyCFGStackify::getCallerTrampolineBlock" function get_caller_trampoline_block(pass::WebAssemblyCFGStackify, mf::MachineFunction)::Int
     if pass.caller_trampoline_bb === nothing
         pass.caller_trampoline_bb = create_machine_basic_block!(mf)
-        push!(mf.layout, something(pass.caller_trampoline_bb))
+        layout_push!(mf, something(pass.caller_trampoline_bb))
     end
     return something(pass.caller_trampoline_bb)
 end
@@ -452,7 +453,7 @@ formal(dev/formal/CFGStackifyEH.tla) WellNested, PathsPreserved: the unreachable
     for end_try_table in end_try_tables
         local mbb = end_try_table.parent
         local new_end_try_table_bb = create_machine_basic_block!(mf)
-        insert!(mf.layout, findfirst(==(mbb), mf.layout), new_end_try_table_bb)
+        layout_insert_before!(mf, mbb, new_end_try_table_bb)
         local instrs = mf.blocks[mbb].instrs
         local split_pos = findfirst(mi -> mi === end_try_table, instrs)
         local moved = instrs[1:split_pos]
@@ -465,6 +466,7 @@ formal(dev/formal/CFGStackifyEH.tla) WellNested, PathsPreserved: the unreachable
         push!(mf.blocks[mbb].preds, new_end_try_table_bb)
         push!(mf.blocks[new_end_try_table_bb].instrs, MachineInstr(UNREACHABLE, MachineOperand[], new_end_try_table_bb))
     end
+    layout_sync!(mf)
     return nothing
 end
 
@@ -503,7 +505,7 @@ formal(dev/formal/CFGStackifyEH.tla) UnwindEdgesExact, UnwindPreserved: the tram
         local instrs = mf.blocks[target_begin_bb].instrs
         insert!(instrs, findfirst(mi -> mi === target_begin_try, instrs) + 1, block_)
         trampoline_bb = create_machine_basic_block!(mf)
-        insert!(mf.layout, findfirst(==(target_end_bb), mf.layout), trampoline_bb)
+        layout_insert_before!(mf, target_end_bb, trampoline_bb)
         add_successor(mf, trampoline_bb, unwind_dest)
     end
     # Insert an end_block, catch_all_ref (pseudo instruction), and throw_ref instructions in the
@@ -553,7 +555,7 @@ formal(dev/formal/CFGStackifyEH.tla) UnwindPreserved: every exception lands at t
     if split_pos == length(instrs) + 1
         # If the range's end instruction is at the end of the BB, insert the new end_try_table BB
         # after the current BB.
-        insert!(mf.layout, findfirst(==(end_bb), mf.layout) + 1, end_try_table_bb)
+        layout_insert_after!(mf, end_bb, end_try_table_bb)
         add_successor(mf, end_bb, end_try_table_bb)
     else
         # When the split pos is in the middle of a BB, we split the BB into two and put the
@@ -564,9 +566,8 @@ formal(dev/formal/CFGStackifyEH.tla) UnwindPreserved: every exception lands at t
         if !catch_after_split
             pre_bb = end_bb
             post_bb = create_machine_basic_block!(mf)
-            local at = findfirst(==(pre_bb), mf.layout)
-            insert!(mf.layout, at + 1, post_bb)
-            insert!(mf.layout, at + 1, end_try_table_bb)
+            layout_insert_after!(mf, pre_bb, post_bb)
+            layout_insert_after!(mf, pre_bb, end_try_table_bb)
             local moved = instrs[split_pos:end]
             deleteat!(instrs, split_pos:length(instrs))
             for mi in moved
@@ -577,9 +578,8 @@ formal(dev/formal/CFGStackifyEH.tla) UnwindPreserved: every exception lands at t
         else
             pre_bb = create_machine_basic_block!(mf)
             post_bb = end_bb
-            local at = findfirst(==(post_bb), mf.layout)
-            insert!(mf.layout, at, end_try_table_bb)
-            insert!(mf.layout, at, pre_bb)
+            layout_insert_before!(mf, post_bb, end_try_table_bb)
+            layout_insert_before!(mf, end_try_table_bb, pre_bb)
             local moved = instrs[1:split_pos-1]
             deleteat!(instrs, 1:split_pos-1)
             for mi in moved
@@ -625,7 +625,7 @@ formal(dev/formal/CFGStackifyEH.tla) WellNested, PathsPreserved: the split keeps
     end
     end_loop === nothing && return nothing
     local end_loop_bb = create_machine_basic_block!(mf)
-    insert!(mf.layout, findfirst(==(end_try_table_bb), mf.layout), end_loop_bb)
+    layout_insert_before!(mf, end_try_table_bb, end_loop_bb)
     local moved = instrs[1:something(end_loop)]
     deleteat!(instrs, 1:something(end_loop))
     for mi in moved
@@ -647,6 +647,7 @@ Whether there were any.
 formal(dev/formal/CFGStackify.tla) UnwindExact: a throwing block is found exactly when the innermost open try_table catches it astray
 """
 @parity "llvm/lib/Target/WebAssembly/WebAssemblyCFGStackify.cpp:1592 WebAssemblyCFGStackify::fixCallUnwindMismatches" function fix_call_unwind_mismatches(pass::WebAssemblyCFGStackify, mf::MachineFunction)::Bool
+    layout_sync!(mf)
     # Linearizing the control flow by placing TRY_TABLE / END_TRY_TABLE markers can create mismatches
     # in unwind destinations: a call's try_table, by its place, catches into a pad it does not unwind
     # to. EHPadStack is the stack of the pads the open try_tables catch into, walked backward.
@@ -747,6 +748,7 @@ arms for a catch that passes exceptions on have no Julia counterpart. Whether th
 formal(dev/formal/CFGStackifyEH.tla) CatchDepthCorrect, UnwindPreserved: an exception caught astray is sent on to the pad Julia's handler names
 """
 @parity "llvm/lib/Target/WebAssembly/WebAssemblyCFGStackify.cpp:2076 WebAssemblyCFGStackify::fixCatchUnwindMismatches" function fix_catch_unwind_mismatches(pass::WebAssemblyCFGStackify, mf::MachineFunction)::Bool
+    layout_sync!(mf)
     local eh_pad_stack = Int[]
     for mbb in Iterators.reverse(mf.layout)
         for mi in Iterators.reverse(mf.blocks[mbb].instrs)
@@ -846,6 +848,7 @@ BLOCK, LOOP or TRY_TABLE pops, a TRY_TABLE's catch destination rewritten as it p
 formal(dev/formal/CFGStackify.tla) DepthCorrect, BranchTargetsEnclosingLabel: each branch rewritten to the depth of its enclosing label
 """
 @parity "llvm/lib/Target/WebAssembly/WebAssemblyCFGStackify.cpp:2615 WebAssemblyCFGStackify::rewriteDepthImmediates" function rewrite_depth_immediates(pass::WebAssemblyCFGStackify, mf::MachineFunction)::Nothing
+    layout_sync!(mf)
     local stack = Tuple{Int,MachineInstr}[]
     for mbb in Iterators.reverse(mf.layout), mi in Iterators.reverse(mf.blocks[mbb].instrs)
         if mi.opcode == BLOCK
@@ -884,6 +887,7 @@ function's results as its block type (BLOCK_TYPE_RESULTS, filled where the instr
 lowered, as LLVM's Multivalue), since wasm checks the type at an end the code never reaches.
 """
 @parity "llvm/lib/Target/WebAssembly/WebAssemblyCFGStackify.cpp:2401 WebAssemblyCFGStackify::fixEndsAtEndOfFunction" function fix_ends_at_end_of_function(pass::WebAssemblyCFGStackify, mf::MachineFunction, has_results::Bool)::Nothing
+    layout_sync!(mf)
     has_results || return nothing
     local k = length(mf.layout)
     while k >= 1

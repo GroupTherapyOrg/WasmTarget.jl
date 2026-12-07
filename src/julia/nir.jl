@@ -487,8 +487,257 @@ end
     local nothrow = BitVector([code[i] isa Core.ReturnNode || Meta.isexpr(code[i], :leave) ||
                                (ssaflags[i] & Core.Compiler.IR_FLAG_NOTHROW != 0 && !may_throw_pointer(stmts[i]))
                                for i in eachindex(code)])
+    cfg, handler_at, exception_at = _nir_simplify_const_branches!(stmts, cfg, handler_at, exception_at, nothrow, at)
     _nir_dce_dead_type_exprs!(stmts, nothrow, at)
     return stmts, cfg, NirHandlers(handler_at, exception_at, nothrow)
+end
+
+# Exact constant-branch folding and unreachable basic-block pruning on NIR before machine lowering.
+# Evaluates compile-time Bool values (Bool literals, constant Bool bindings, Expr(:boundscheck) under
+# Base.JLOptions().check_bounds exactly as julia/src/cgutils.cpp:2067 bounds_check_enabled resolves it,
+# NirPi narrowing of known Bool, and pure Bool intrinsics not_int/and_int/or_int/xor_int/=== on known
+# Bool operands). Simplifies NirGotoIfNot with a constant Bool condition to fallthrough (true) or
+# NirGoto (false), prunes unreachable blocks via BFS from entry block 1, clears dead statements to
+# NirNothing, updates reachable NirPhi/NirPhiC incoming edges, and removes unused folded Bool ops.
+@quarantine pin"julia/Compiler/src/ssair/passes.jl:2100 adce_pass!" "exact constant-branch folding of compile-time Bool conditions (including Expr(:boundscheck) under Base.JLOptions().check_bounds, as julia/src/cgutils.cpp:2067 bounds_check_enabled resolves it) and unreachable basic-block pruning before machine lowering, as Julia's adce_pass! removes unreachable dead code" Core.Compiler.CFG function _nir_simplify_const_branches!(stmts::Vector{NirStmt}, cfg::Core.Compiler.CFG, handler_at::Vector{Int}, exception_at::Vector{Int}, nothrow::BitVector, at::String)::Tuple{Core.Compiler.CFG,Vector{Int},Vector{Int}}
+    any(st -> st isa NirGotoIfNot, stmts) || return cfg, handler_at, exception_at
+    local nb = length(cfg.blocks)
+    nb == 0 && return cfg, handler_at, exception_at
+    local opt_cb = Base.JLOptions().check_bounds
+    local const_bool(v::NirValue, known::Dict{Int,Bool})::Union{Nothing,Bool} = begin
+        if v isa NirConst
+            return v.c.val isa Bool ? v.c.val : nothing
+        elseif v isa NirGlobal
+            return nir_binding_is_constant(v.binding) && v.binding.value isa Bool ? v.binding.value : nothing
+        elseif v isa NirSSA
+            return get(known, v.id, nothing)
+        end
+        return nothing
+    end
+    local callee_of(st::NirCall)::Any = begin
+        isempty(st.args) && return nothing
+        local f = st.args[1]
+        f isa NirConst && return f.c.val
+        f isa NirGlobal && nir_binding_is_constant(f.binding) && return f.binding.value
+        return nothing
+    end
+    local eval_bool_stmt(st::NirStmt, known::Dict{Int,Bool})::Union{Nothing,Bool} = begin
+        if st isa NirBoundscheck
+            opt_cb == 1 && return true
+            opt_cb == 2 && return false
+            isempty(st.args) && return true
+            local a = st.args[1]
+            return a isa NirConst && a.c.val isa Bool ? a.c.val : nothing
+        elseif st isa NirPi
+            local bv = const_bool(st.val, known)
+            return bv isa Bool && (bv isa st.typ) ? bv : nothing
+        elseif st isa NirCall
+            local f = callee_of(st)
+            if f === Core.Intrinsics.not_int && length(st.args) == 2
+                local a = const_bool(st.args[2], known)
+                return a isa Bool ? !a : nothing
+            elseif (f === Core.Intrinsics.and_int || f === Core.Intrinsics.or_int ||
+                    f === Core.Intrinsics.xor_int || f === Core.:(===)) && length(st.args) == 3
+                local a = const_bool(st.args[2], known)
+                local b = const_bool(st.args[3], known)
+                (a isa Bool && b isa Bool) || return nothing
+                f === Core.Intrinsics.and_int && return a & b
+                f === Core.Intrinsics.or_int && return a | b
+                f === Core.Intrinsics.xor_int && return xor(a, b)
+                return a === b
+            end
+        elseif st isa NirPhi && !isempty(st.values)
+            local first_v = st.values[1]
+            first_v === nothing && return nothing
+            local bv = const_bool(first_v, known)
+            bv isa Bool || return nothing
+            for j in 2:length(st.values)
+                local vj = st.values[j]
+                vj === nothing && return nothing
+                const_bool(vj, known) === bv || return nothing
+            end
+            return bv
+        end
+        return nothing
+    end
+    local bbs = cfg.blocks
+    local cloned = false
+    local reach = trues(nb)
+    local known_pure = Dict{Int,Bool}()
+    while true
+        local known = Dict{Int,Bool}()
+        local prop = true
+        while prop
+            prop = false
+            for b in 1:nb
+                reach[b] || continue
+                for k in bbs[b].stmts
+                    haskey(known, k) && continue
+                    local bv = eval_bool_stmt(stmts[k], known)
+                    if bv isa Bool
+                        known[k] = bv
+                        if stmts[k] isa Union{NirBoundscheck,NirCall}
+                            known_pure[k] = bv
+                        end
+                        prop = true
+                    end
+                end
+            end
+        end
+        local folded_any = false
+        for b in 1:nb
+            reach[b] || continue
+            local r = bbs[b].stmts
+            isempty(r) && continue
+            local last_idx = last(r)
+            local st = stmts[last_idx]
+            st isa NirGotoIfNot || continue
+            local cv = const_bool(st.cond, known)
+            cv isa Bool || continue
+            if cv === true && b >= nb
+                continue
+            end
+            if !cloned
+                bbs = Core.Compiler.BasicBlock[Core.Compiler.BasicBlock(bb.stmts, copy(bb.preds), copy(bb.succs)) for bb in cfg.blocks]
+                handler_at = copy(handler_at)
+                exception_at = copy(exception_at)
+                cloned = true
+            end
+            if cv === true
+                stmts[last_idx] = NirNothing()
+                nothrow[last_idx] = true
+                bbs[b] = Core.Compiler.BasicBlock(r, bbs[b].preds, Int[b + 1])
+            else
+                local dest_bb = Core.Compiler.block_for_inst(cfg, st.dest)
+                stmts[last_idx] = NirGoto(st.dest)
+                nothrow[last_idx] = true
+                bbs[b] = Core.Compiler.BasicBlock(r, bbs[b].preds, Int[dest_bb])
+            end
+            folded_any = true
+        end
+        folded_any || break
+        # Recompute reachability from entry block 1 via BFS over CFG and EH unwind edges.
+        fill!(reach, false)
+        reach[1] = true
+        local queue = Int[1]
+        local qhead = 1
+        while qhead <= length(queue)
+            local u = queue[qhead]
+            qhead += 1
+            for v in bbs[u].succs
+                if 1 <= v <= nb && !reach[v]
+                    reach[v] = true
+                    push!(queue, v)
+                end
+            end
+            for k in bbs[u].stmts
+                local h = handler_at[k]
+                if h != 0 && !nothrow[k]
+                    local est = stmts[h]
+                    if est isa NirEnter && est.catch_dest != 0
+                        local pad = Core.Compiler.block_for_inst(cfg, est.catch_dest)
+                        if 1 <= pad <= nb && !reach[pad]
+                            reach[pad] = true
+                            push!(queue, pad)
+                        end
+                    end
+                end
+            end
+        end
+        local reach_stmt = falses(length(stmts))
+        for b in 1:nb
+            local r = bbs[b].stmts
+            if !reach[b]
+                bbs[b] = Core.Compiler.BasicBlock(r, Int[], Int[])
+                for k in r
+                    stmts[k] = NirNothing()
+                    handler_at[k] = 0
+                    exception_at[k] = 0
+                    nothrow[k] = true
+                end
+            else
+                for k in r
+                    reach_stmt[k] = true
+                end
+            end
+        end
+        # Rebuild predecessor lists for reachable blocks, preserving Julia's 0 sentinel.
+        local new_preds = Vector{Vector{Int}}(undef, nb)
+        for b in 1:nb
+            local ps = Int[]
+            if reach[b] && (0 in bbs[b].preds)
+                push!(ps, 0)
+            end
+            new_preds[b] = ps
+        end
+        for u in 1:nb
+            reach[u] || continue
+            for v in bbs[u].succs
+                (1 <= v <= nb && reach[v]) || continue
+                u in new_preds[v] || push!(new_preds[v], u)
+            end
+        end
+        for b in 1:nb
+            reach[b] || continue
+            bbs[b] = Core.Compiler.BasicBlock(bbs[b].stmts, new_preds[b], bbs[b].succs)
+        end
+        # Prune dead incoming edges from reachable NirPhi and dead upsilons from reachable NirPhiC.
+        for b in 1:nb
+            reach[b] || continue
+            local bpreds = bbs[b].preds
+            for k in bbs[b].stmts
+                local st = stmts[k]
+                if st isa NirPhi
+                    local drop = false
+                    for i in eachindex(st.edges)
+                        if !(Core.Compiler.block_for_inst(cfg, Int(st.edges[i])) in bpreds)
+                            drop = true
+                            break
+                        end
+                    end
+                    if drop
+                        local ne = Int32[]
+                        local nv = Union{Nothing,NirValue}[]
+                        for i in eachindex(st.edges)
+                            if Core.Compiler.block_for_inst(cfg, Int(st.edges[i])) in bpreds
+                                push!(ne, st.edges[i])
+                                push!(nv, st.values[i])
+                            end
+                        end
+                        stmts[k] = NirPhi(ne, nv)
+                    end
+                elseif st isa NirPhiC
+                    local drop = false
+                    for v in st.values
+                        if v isa NirSSA && !reach_stmt[v.id]
+                            drop = true
+                            break
+                        end
+                    end
+                    if drop
+                        local nv = NirValue[v for v in st.values if !(v isa NirSSA) || reach_stmt[v.id]]
+                        stmts[k] = NirPhiC(nv)
+                    end
+                end
+            end
+        end
+    end
+    cloned || return cfg, handler_at, exception_at
+    # Eliminate now-unused pure folded Bool statements (e.g. Expr(:boundscheck) and not_int of it).
+    local dce_changed = true
+    while dce_changed
+        dce_changed = false
+        local used = nir_used_statements(stmts)
+        for k in eachindex(stmts)
+            k in used && continue
+            haskey(known_pure, k) || continue
+            stmts[k] isa NirNothing && continue
+            stmts[k] = NirNothing()
+            nothrow[k] = true
+            dce_changed = true
+        end
+    end
+    return Core.Compiler.CFG(bbs, cfg.index), handler_at, exception_at
 end
 
 # Exact dead-code elimination of unused pure type expressions left behind when Julia's optimizer folds

@@ -154,8 +154,36 @@ statement and whether it may throw, which WebAssembly::mayThrow reads.
     stmts::Vector{NirStmt}
     blocks::Vector{MachineBasicBlock}
     layout::Vector{Int}
+    layout_prev::Vector{Int}
+    layout_next::Vector{Int}
+    layout_in::BitVector
+    layout_head::Int
+    layout_tail::Int
+    layout_dirty::Bool
+    numbered::Vector{Int}
     label_registers::Int
     handlers::NirHandlers
+    MachineFunction(domtree::Core.Compiler.DomTree, stmts::Vector{NirStmt}, blocks::Vector{MachineBasicBlock},
+                    layout::Vector{Int}, layout_prev::Vector{Int}, layout_next::Vector{Int}, layout_in::BitVector,
+                    layout_head::Int, layout_tail::Int, layout_dirty::Bool, numbered::Vector{Int},
+                    label_registers::Int, handlers::NirHandlers) =
+        new(domtree, stmts, blocks, layout, layout_prev, layout_next, layout_in, layout_head, layout_tail,
+            layout_dirty, numbered, label_registers, handlers)
+    function MachineFunction(domtree::Core.Compiler.DomTree, stmts::Vector{NirStmt}, blocks::Vector{MachineBasicBlock},
+                             layout::Vector{Int}, label_registers::Int, handlers::NirHandlers)
+        local n = length(blocks)
+        local lp = zeros(Int, n)
+        local ln = zeros(Int, n)
+        local li = falses(n)
+        local lh = isempty(layout) ? 0 : layout[1]
+        local lt = isempty(layout) ? 0 : layout[end]
+        for (i, b) in enumerate(layout)
+            li[b] = true
+            i > 1 && (lp[b] = layout[i - 1])
+            i < length(layout) && (ln[b] = layout[i + 1])
+        end
+        return new(domtree, stmts, blocks, layout, lp, ln, li, lh, lt, false, copy(layout), label_registers, handlers)
+    end
 end
 
 """
@@ -245,15 +273,158 @@ formal(dev/formal/CFGStackifyEH.tla) PadsOnlyUnwound, UnwindEdgesExact: an EH pa
         end
         push!(blocks, MachineBasicBlock(b, unique(Int[p for p in bb.preds if reachable(p)]), unique(bb.succs), instrs, b in eh_pads))
     end
-    return MachineFunction(domtree, stmts, blocks, Int[b for b in 1:n if reachable(b)], 0, handlers)
+    local layout = Int[b for b in 1:n if reachable(b)]
+    local layout_prev = zeros(Int, n)
+    local layout_next = zeros(Int, n)
+    local layout_in = falses(n)
+    local layout_head = isempty(layout) ? 0 : layout[1]
+    local layout_tail = isempty(layout) ? 0 : layout[end]
+    for (i, b) in enumerate(layout)
+        layout_in[b] = true
+        i > 1 && (layout_prev[b] = layout[i - 1])
+        i < length(layout) && (layout_next[b] = layout[i + 1])
+    end
+    return MachineFunction(domtree, stmts, blocks, layout, layout_prev, layout_next, layout_in, layout_head, layout_tail, false, Int[], 0, handlers)
+end
+
+"""    layout_sync!(mf) -> Nothing
+
+Materializes `mf.layout` from the intrusive doubly-linked layout list in O(B) if dirty."""
+@quarantine pin"precedent(llvm: llvm/lib/Target/WebAssembly/WebAssemblyCFGSort.cpp:183 sortBlocks)" "materializes the vector view of MachineFunction's intrusive doubly-linked block list when layout edits occurred" Base.empty! function layout_sync!(mf::MachineFunction)::Nothing
+    mf.layout_dirty || return nothing
+    empty!(mf.layout)
+    local cur = mf.layout_head
+    while cur != 0
+        push!(mf.layout, cur)
+        cur = mf.layout_next[cur]
+    end
+    mf.layout_dirty = false
+    return nothing
+end
+
+"""    layout_push!(mf, b) -> Nothing
+
+Appends block `b` to the end of `mf`'s layout list in O(1)."""
+@quarantine pin"precedent(llvm: llvm/lib/Target/WebAssembly/WebAssemblyCFGStackify.cpp:143 WebAssemblyCFGStackify::getCallerTrampolineBlock)" "LLVM's MachineFunction::push_back on its intrusive block list in O(1)" Base.push! function layout_push!(mf::MachineFunction, b::Int)::Nothing
+    if mf.layout_tail == 0
+        mf.layout_head = b
+        mf.layout_tail = b
+        mf.layout_prev[b] = 0
+        mf.layout_next[b] = 0
+    else
+        local t = mf.layout_tail
+        mf.layout_next[t] = b
+        mf.layout_prev[b] = t
+        mf.layout_next[b] = 0
+        mf.layout_tail = b
+    end
+    mf.layout_in[b] = true
+    mf.layout_dirty || push!(mf.layout, b)
+    return nothing
+end
+
+"""    layout_insert_before!(mf, target, b) -> Nothing
+
+Inserts block `b` immediately before `target` in `mf`'s layout list in O(1)."""
+@quarantine pin"precedent(llvm: llvm/lib/Target/WebAssembly/WebAssemblyCFGStackify.cpp:1312 WebAssemblyCFGStackify::getTrampolineBlock)" "LLVM's MachineFunction::insert before an iterator on its intrusive block list in O(1)" Base.length function layout_insert_before!(mf::MachineFunction, target::Int, b::Int)::Nothing
+    (1 <= target <= length(mf.layout_in) && mf.layout_in[target]) ||
+        reject!(Internal("src/julia/machine.jl layout_insert_before!: block $target is not in the layout"), "layout_insert_before!")
+    local p = mf.layout_prev[target]
+    mf.layout_prev[b] = p
+    mf.layout_next[b] = target
+    mf.layout_prev[target] = b
+    if p == 0
+        mf.layout_head = b
+    else
+        mf.layout_next[p] = b
+    end
+    mf.layout_in[b] = true
+    mf.layout_dirty = true
+    return nothing
+end
+
+"""    layout_insert_after!(mf, target, b) -> Nothing
+
+Inserts block `b` immediately after `target` in `mf`'s layout list in O(1)."""
+@quarantine pin"precedent(llvm: llvm/lib/Target/WebAssembly/WebAssemblyCFGStackify.cpp:1383 WebAssemblyCFGStackify::addNestedTryTable)" "LLVM's MachineFunction::insert after an iterator on its intrusive block list in O(1)" Base.length function layout_insert_after!(mf::MachineFunction, target::Int, b::Int)::Nothing
+    (1 <= target <= length(mf.layout_in) && mf.layout_in[target]) ||
+        reject!(Internal("src/julia/machine.jl layout_insert_after!: block $target is not in the layout"), "layout_insert_after!")
+    local nx = mf.layout_next[target]
+    mf.layout_prev[b] = target
+    mf.layout_next[b] = nx
+    mf.layout_next[target] = b
+    if nx == 0
+        mf.layout_tail = b
+    else
+        mf.layout_prev[nx] = b
+    end
+    mf.layout_in[b] = true
+    mf.layout_dirty = true
+    return nothing
+end
+
+"""    layout_move_after!(mf, b, new_before) -> Nothing
+
+Moves block `b` immediately after `new_before` in `mf`'s layout list in O(1)."""
+@quarantine pin"precedent(llvm: llvm/lib/CodeGen/MachineBasicBlock.cpp:707 MachineBasicBlock::moveAfter)" "LLVM's MachineBasicBlock::moveAfter on MachineFunction's intrusive block list in O(1)" Base.length function layout_move_after!(mf::MachineFunction, b::Int, new_before::Int)::Nothing
+    (1 <= new_before <= length(mf.layout_in) && mf.layout_in[new_before]) ||
+        reject!(Internal("src/llvm/machine_basic_block.jl move_after: block $new_before is not in the layout"), "MachineBasicBlock.moveAfter")
+    (b == new_before || (mf.layout_in[b] && mf.layout_next[new_before] == b)) && return nothing
+    if mf.layout_in[b]
+        local p = mf.layout_prev[b]
+        local nx = mf.layout_next[b]
+        if p == 0
+            mf.layout_head = nx
+        else
+            mf.layout_next[p] = nx
+        end
+        if nx == 0
+            mf.layout_tail = p
+        else
+            mf.layout_prev[nx] = p
+        end
+    end
+    local after = mf.layout_next[new_before]
+    mf.layout_prev[b] = new_before
+    mf.layout_next[b] = after
+    mf.layout_next[new_before] = b
+    if after == 0
+        mf.layout_tail = b
+    else
+        mf.layout_prev[after] = b
+    end
+    mf.layout_in[b] = true
+    mf.layout_dirty = true
+    return nothing
 end
 
 """    renumber_blocks!(mf) -> Nothing
 
 Numbers each block by its place in the layout (LLVM's MachineFunction::RenumberBlocks)."""
-@quarantine pin"precedent(llvm: llvm/lib/Target/WebAssembly/WebAssemblyCFGSort.cpp:183 sortBlocks)" "LLVM's MachineFunction::RenumberBlocks, which sortBlocks calls so a block's number is its place in the layout; Julia differs: the layout is a vector of block numbers beside Julia's CFG" Base.enumerate function renumber_blocks!(mf::MachineFunction)::Nothing
+@quarantine pin"precedent(llvm: llvm/lib/Target/WebAssembly/WebAssemblyCFGSort.cpp:183 sortBlocks)" "LLVM's MachineFunction::RenumberBlocks, which sortBlocks calls so a block's number is its place in the layout and MBBNumbering indexes blocks in O(1)" Base.enumerate function renumber_blocks!(mf::MachineFunction)::Nothing
+    if mf.layout_dirty
+        layout_sync!(mf)
+    else
+        local n = length(mf.blocks)
+        length(mf.layout_prev) == n || resize!(mf.layout_prev, n)
+        length(mf.layout_next) == n || resize!(mf.layout_next, n)
+        length(mf.layout_in) == n || resize!(mf.layout_in, n)
+        fill!(mf.layout_prev, 0)
+        fill!(mf.layout_next, 0)
+        fill!(mf.layout_in, false)
+        local lay = mf.layout
+        mf.layout_head = isempty(lay) ? 0 : lay[1]
+        mf.layout_tail = isempty(lay) ? 0 : lay[end]
+        for (i, b) in enumerate(lay)
+            mf.layout_in[b] = true
+            i > 1 && (mf.layout_prev[b] = lay[i - 1])
+            i < length(lay) && (mf.layout_next[b] = lay[i + 1])
+        end
+    end
+    resize!(mf.numbered, length(mf.layout))
     for (i, b) in enumerate(mf.layout)
         mf.blocks[b].number = i
+        mf.numbered[i] = b
     end
     return nothing
 end
@@ -264,16 +435,20 @@ A new block with no edges or instructions, outside the layout (LLVM's
 MachineFunction::CreateMachineBasicBlock); a pass places it."""
 @quarantine pin"precedent(llvm: llvm/lib/Target/WebAssembly/WebAssemblyFixIrreducibleControlFlow.cpp:352 WebAssemblyFixIrreducibleControlFlow::makeSingleEntryLoop)" "LLVM's MachineFunction::CreateMachineBasicBlock, as makeSingleEntryLoop creates its dispatch block outside the layout; Julia differs: the new block, which Julia's CFG lacks, is numbered after its blocks" Base.push! function create_machine_basic_block!(mf::MachineFunction)::Int
     push!(mf.blocks, MachineBasicBlock(0, Int[], Int[], MachineInstr[], false))
+    push!(mf.layout_prev, 0)
+    push!(mf.layout_next, 0)
+    push!(mf.layout_in, false)
     return length(mf.blocks)
 end
 
 """    get_prev_node(mf, b) -> Union{Int,Nothing}
 
-The block before `b` in the layout, nothing for the first (LLVM's ilist getPrevNode)."""
-@quarantine pin"precedent(llvm: llvm/lib/Target/WebAssembly/WebAssemblyCFGStackify.cpp:283 WebAssemblyCFGStackify::placeBlockMarker)" "LLVM's ilist_node getPrevNode over the layout, the layout predecessor placeBlockMarker reads; Julia differs: the layout is a vector of block numbers, searched for the block" Base.findfirst function get_prev_node(mf::MachineFunction, b::Int)::Union{Int,Nothing}
-    local i = findfirst(==(b), mf.layout)
-    i === nothing && reject!(Internal("src/julia/machine.jl get_prev_node: block $b is not in the layout"), "get_prev_node")
-    return i == 1 ? nothing : mf.layout[i - 1]
+The block before `b` in the layout, nothing for the first (LLVM's ilist getPrevNode), in O(1)."""
+@quarantine pin"precedent(llvm: llvm/lib/Target/WebAssembly/WebAssemblyCFGStackify.cpp:283 WebAssemblyCFGStackify::placeBlockMarker)" "LLVM's ilist_node getPrevNode over the layout, the layout predecessor placeBlockMarker reads, in O(1) via the intrusive layout links" Base.length function get_prev_node(mf::MachineFunction, b::Int)::Union{Int,Nothing}
+    (1 <= b <= length(mf.layout_in) && mf.layout_in[b]) ||
+        reject!(Internal("src/julia/machine.jl get_prev_node: block $b is not in the layout"), "get_prev_node")
+    local p = mf.layout_prev[b]
+    return p == 0 ? nothing : p
 end
 
 """    is_terminator(mi) -> Bool
@@ -395,30 +570,51 @@ end
 Blocks by priority (LLVM's PriorityQueue, llvm/ADT/PriorityQueue.h, a std::priority_queue): `pq_top`
 is the block no other block outranks under the queue's comparator `less`, as a max-heap's top.
 """
-@quarantine pin"precedent(llvm: llvm/lib/Target/WebAssembly/WebAssemblyCFGSort.cpp:183 sortBlocks)" "LLVM's PriorityQueue over std::priority_queue, the ready lists sortBlocks orders blocks by; Julia differs: a vector whose top is found under the comparator, where Julia's compiler keeps a binary heap of its own (Compiler/src/ssair/heap.jl)" Base.Vector struct PriorityQueue
+@quarantine pin"precedent(llvm: llvm/lib/Target/WebAssembly/WebAssemblyCFGSort.cpp:183 sortBlocks)" "LLVM's PriorityQueue over std::priority_queue, a binary max-heap ordering sortBlocks' ready lists in O(log B)" Base.Vector struct PriorityQueue{F<:Function}
     items::Vector{Int}
-    PriorityQueue() = new(Int[])
+    less::F
+    PriorityQueue(less::F) where {F<:Function} = new{F}(Int[], less)
 end
 
 """    pq_push!(q, b) -> Nothing"""
-@quarantine pin"precedent(llvm: llvm/lib/Target/WebAssembly/WebAssemblyCFGSort.cpp:183 sortBlocks)" "std::priority_queue::push, as sortBlocks pushes a ready block; Julia differs: push! onto the queue's vector, the order found at pop" Base.push! function pq_push!(q::PriorityQueue, b::Int)::Nothing
-    push!(q.items, b)
+@quarantine pin"precedent(llvm: llvm/lib/Target/WebAssembly/WebAssemblyCFGSort.cpp:183 sortBlocks)" "std::priority_queue::push, sifting up a binary max-heap in O(log B)" Base.push! function pq_push!(q::PriorityQueue, b::Int)::Nothing
+    local items = q.items
+    push!(items, b)
+    local i = length(items)
+    local less = q.less
+    while i > 1
+        local p = i >> 1
+        less(items[p], items[i]) || break
+        items[p], items[i] = items[i], items[p]
+        i = p
+    end
     return nothing
 end
 
 """    pq_pop!(q, less) -> Int
 
 Removes and returns the top: the block `b` with `less(b, c)` for no other `c` (std::priority_queue's
-top then pop, its comparator a strict weak order)."""
-@quarantine pin"precedent(llvm: llvm/lib/Target/WebAssembly/WebAssemblyCFGSort.cpp:183 sortBlocks)" "std::priority_queue::top and pop, the greatest under the comparator, as sortBlocks takes its next block; Julia differs: the top is found by one scan under the comparator, a strict weak order, and removed by deleteat!" Base.deleteat! function pq_pop!(q::PriorityQueue, less::Function)::Int
-    isempty(q.items) && reject!(Internal("src/julia/machine.jl pq_pop!: top of an empty queue"), "PriorityQueue.top")
-    local t = 1
-    for i in 2:length(q.items)
-        less(q.items[t], q.items[i]) && (t = i)
+top then pop, its comparator a strict weak order), in O(log B)."""
+@quarantine pin"precedent(llvm: llvm/lib/Target/WebAssembly/WebAssemblyCFGSort.cpp:183 sortBlocks)" "std::priority_queue::top and pop, popping and sifting down a binary max-heap in O(log B)" Base.pop! function pq_pop!(q::PriorityQueue, less::Function)::Int
+    local items = q.items
+    isempty(items) && reject!(Internal("src/julia/machine.jl pq_pop!: top of an empty queue"), "PriorityQueue.top")
+    local top = items[1]
+    local last_item = pop!(items)
+    local n = length(items)
+    if n > 0
+        items[1] = last_item
+        local i = 1
+        while true
+            local l = i << 1
+            l > n && break
+            local r = l + 1
+            local best = (r <= n && less(items[l], items[r])) ? r : l
+            less(items[i], items[best]) || break
+            items[i], items[best] = items[best], items[i]
+            i = best
+        end
     end
-    local b = q.items[t]
-    deleteat!(q.items, t)
-    return b
+    return top
 end
 
 """    pq_empty(q) -> Bool"""
@@ -426,8 +622,13 @@ end
 
 """    get_block_numbered(mf, n) -> Union{Int,Nothing}
 
-The block numbered `n`, nothing past the last (LLVM's MachineFunction::getBlockNumbered)."""
-@quarantine pin"precedent(llvm: llvm/lib/Target/WebAssembly/WebAssemblyCFGSort.cpp:77 maybeUpdateTerminator)" "LLVM's MachineFunction::getBlockNumbered, as maybeUpdateTerminator finds a block's original layout successor by its number; Julia differs: the block is found by its number over the layout's vector" Base.findfirst function get_block_numbered(mf::MachineFunction, n::Int)::Union{Int,Nothing}
+The block numbered `n`, nothing past the last (LLVM's MachineFunction::getBlockNumbered), in O(1) via MBBNumbering."""
+@quarantine pin"precedent(llvm: llvm/lib/Target/WebAssembly/WebAssemblyCFGSort.cpp:77 maybeUpdateTerminator)" "LLVM's MachineFunction::getBlockNumbered, O(1) lookup in MBBNumbering populated by renumber_blocks!" Base.findfirst function get_block_numbered(mf::MachineFunction, n::Int)::Union{Int,Nothing}
+    if 1 <= n <= length(mf.numbered)
+        local b = mf.numbered[n]
+        mf.blocks[b].number == n && return b
+    end
+    layout_sync!(mf)
     local i = findfirst(b -> mf.blocks[b].number == n, mf.layout)
     return i === nothing ? nothing : mf.layout[i]
 end

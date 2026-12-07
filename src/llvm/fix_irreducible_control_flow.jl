@@ -172,7 +172,7 @@ formal(dev/formal/FixIrreducible.tla) Reducible, PathsPreserved: one dispatch bl
     local sorted_entries = get_sorted_entries(mf, entries)
     # the dispatch block and its jump table, indexed by a new register
     local dispatch = create_machine_basic_block!(mf)
-    push!(mf.layout, dispatch)
+    layout_push!(mf, dispatch)
     push!(blocks, dispatch)
     local reg = create_label_register!(mf)
     local table = MachineInstr(BR_TABLE, MachineOperand[MOImm(reg)], dispatch)
@@ -220,9 +220,9 @@ formal(dev/formal/FixIrreducible.tla) Reducible, PathsPreserved: one dispatch bl
             other_pred !== nothing && other_pred != pred && continue
             local routing = create_machine_basic_block!(mf)
             if is_layout_successor(mf, pred, entry)
-                insert!(mf.layout, something(findfirst(==(entry), mf.layout)), routing)
+                layout_insert_before!(mf, entry, routing)
             else
-                push!(mf.layout, routing)
+                layout_push!(mf, routing)
             end
             push!(blocks, routing)
             push!(mf.blocks[routing].instrs, MachineInstr(CONST_I32, MachineOperand[MOImm(reg), MOImm(indices[entry])], routing))

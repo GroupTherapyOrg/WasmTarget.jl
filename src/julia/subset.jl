@@ -128,39 +128,54 @@ road past it is `Expr(:new)` through `eval`, Julia's counterpart of rust's `tran
         # standalone patches' entry points and the printer the fatal arm calls, KernelNodes.printToConsole's port) or a
         # JS-target program's (JS_ROOTS: the JS patches' entry points)
         local roots = _runtime_roots(world, standalone, exception_mode)
-        local codeinfos, notes, parents = _infer_verified(Any[roots; entry_mis], world, at, trim_patches)
+        # Incremental inference and trim-verification state shared across discovery rounds so each
+        # newly discovered ccallable, must-throw target, or runtime port is inferred and verified once
+        # instead of re-walking and re-verifying the entire closed world on every round.
+        local codeinfos = Any[]
+        local queues = Ref{Union{Nothing,Tuple{Core.Compiler.CompilationQueue,Core.Compiler.CompilationQueue}}}(nothing)
+        local inspected = Base.IdSet{Core.CodeInstance}()
+        local caches = IdDict{Core.MethodInstance,Core.CodeInstance}()
+        local errors = Core.Compiler.TrimVerifier.ErrorList()
+        local parents = Core.Compiler.TrimVerifier.ParentMap()
+        local verified = Base.IdSet{Core.CodeInstance}()
+        local notes = TrimError[]
+        local step!(new_items::Vector{Any}) = _infer_verified(new_items, world, at, trim_patches;
+            codeinfos = codeinfos, queues = queues, inspected = inspected, caches = caches,
+            errors = errors, parents = parents, verified = verified, notes = notes)
+        step!(Any[roots; entry_mis])
         # the ccallables the entries reach, queued beside them as juliac queues each, so the verifier judges
         # each declared signature and return (CCallableMissing); the inference's cache answers the rest
-        local ccallables = _reached_ccallables(codeinfos)
-        isempty(ccallables) || ((codeinfos, notes, parents) = _infer_verified(Any[roots; entry_mis; ccallables], world, at, trim_patches))
+        local cc_seen = Base.IdSet{Method}()
+        local cc_from = 1
+        local ccallables = _reached_ccallables(codeinfos, cc_from, cc_seen)
+        cc_from = length(codeinfos) + 1
+        isempty(ccallables) || step!(ccallables)
         # must-throw unresolved calls (Compiler/src/verifytrim.jl:254-256 downgrades an unresolved :call whose
         # result is Union{} to a warning): where one method covers the call's argument types at `world` (e.g. an
         # abstract argument on a throwing method Julia's inliner neither inlines nor normalizes to a compileable
         # signature), queue its MethodInstance so Julia's inference and trim verifier judge its body; where no
         # method matches, the call is Julia's MethodError (Core.throw_methoderror, as inlining.jl:610 emits)
-        local must_throw = Any[]
         local must_throw_seen = Base.IdSet{Core.MethodInstance}()
+        local mt_from = 1
         while true
-            local added = false
-            for mt in _must_throw_targets(codeinfos, world)
+            local new_mt = Any[]
+            for mt in _must_throw_targets(codeinfos, world, mt_from)
                 mt in must_throw_seen && continue
                 push!(must_throw_seen, mt)
-                push!(must_throw, mt)
-                added = true
+                push!(new_mt, mt)
             end
-            added || break
-            codeinfos, notes, parents = _infer_verified(Any[roots; entry_mis; ccallables; must_throw], world, at, trim_patches)
-            local more_cc = _reached_ccallables(codeinfos)
-            if length(more_cc) > length(ccallables)
-                ccallables = more_cc
-                codeinfos, notes, parents = _infer_verified(Any[roots; entry_mis; ccallables; must_throw], world, at, trim_patches)
-            end
+            mt_from = length(codeinfos) + 1
+            isempty(new_mt) && break
+            step!(new_mt)
+            local more_cc = _reached_ccallables(codeinfos, cc_from, cc_seen)
+            cc_from = length(codeinfos) + 1
+            isempty(more_cc) || step!(more_cc)
         end
         # the runtime ports the program's foreign calls reach (reached_runtime_ports), queued after the entries as their
         # ccallables are, so the closed world holds a port where, and only where, the program reaches it
         local reached = reached_runtime_ports(codeinfos, world)
         local ports = Any[something(_entry_specialization(only(methods(f)).sig, world)) for f in reached]
-        isempty(ports) || ((codeinfos, notes, parents) = _infer_verified(Any[roots; entry_mis; ccallables; must_throw; ports], world, at, trim_patches))
+        isempty(ports) || step!(ports)
         _rewrite_must_throw_calls!(codeinfos, world, trim_patches)
         _check_export_names(resolved, codeinfos, at)
         # the runtime's initializers, inferred at the program's world by this constructor too, the one place a
@@ -190,8 +205,8 @@ end
 # compiled code apart from WasmTarget's. Its leaves are the methods of the table of the functions the
 # code generator lowers at their call (LOWERED_PRIMITIVES, src/julia/lowered.jl): no body of one is
 # inferred into the closed world.
-@quarantine pin"julia/Compiler/src/typeinfer.jl:1534 typeinf_ext_toplevel" "the closed world is inferred by Julia's trim entry over WasmTarget's interpreter, a package of its own, its leaves the functions the code generator lowers at their call" WasmTarget.infer_closed_world _trim_infer(queue::Vector{Any}, world::UInt, trim_patches::Bool = true)::Vector{Any} =
-    infer_closed_world(queue, world; leaves = Core.Method[p.method for p in LOWERED_PRIMITIVES], trim_patches = trim_patches)
+@quarantine pin"julia/Compiler/src/typeinfer.jl:1534 typeinf_ext_toplevel" "the closed world is inferred by Julia's trim entry over WasmTarget's interpreter, a package of its own, its leaves the functions the code generator lowers at their call" WasmTarget.infer_closed_world _trim_infer(queue::Vector{Any}, world::UInt, trim_patches::Bool = true; codeinfos::Vector{Any} = Any[], queues::Union{Nothing,Base.RefValue{Union{Nothing,Tuple{Core.Compiler.CompilationQueue,Core.Compiler.CompilationQueue}}}} = nothing)::Vector{Any} =
+    infer_closed_world(queue, world; leaves = Core.Method[p.method for p in LOWERED_PRIMITIVES], trim_patches = trim_patches, codeinfos = codeinfos, queues = queues)
 
 # Julia's inference of one runtime initializer's closed world at `world`, as juliac's trim infers each module of the
 # init list as an entrypoint (julia/src/precompile.c:98 jl_write_compiler_output), unverified (TRIM_NO: Base's
@@ -214,14 +229,11 @@ end
 # ccallable's svec by Julia's check of its declared return against inference (CCallableMissing), as
 # 1.12 and 1.13 write it. Julia's reads the world counter again (verifytrim.jl:301); this one judges
 # `this_world`, check_subset's, the world the closed world was inferred at (ClosedWorld.world).
-@quarantine pin"precedent(julia: Compiler/src/verifytrim.jl:300 get_verify_typeinf_trim)" "Julia's trim verifier resolves a callee among native CodeInstances alone; the closed world's are WasmTarget's" Core.Compiler.TrimVerifier.verify_codeinstance! function _verify_trim(codeinfos::Vector{Any}, this_world::UInt, at::String, trim_patches::Bool = true)::Tuple{Core.Compiler.TrimVerifier.ErrorList,Core.Compiler.TrimVerifier.ParentMap}
+@quarantine pin"precedent(julia: Compiler/src/verifytrim.jl:300 get_verify_typeinf_trim)" "Julia's trim verifier resolves a callee among native CodeInstances alone; the closed world's are WasmTarget's" Core.Compiler.TrimVerifier.verify_codeinstance! function _verify_trim(codeinfos::Vector{Any}, this_world::UInt, at::String, trim_patches::Bool = true; from::Int = 1, inspected::Base.IdSet{Core.CodeInstance} = Base.IdSet{Core.CodeInstance}(), caches::IdDict{Core.MethodInstance,Core.CodeInstance} = IdDict{Core.MethodInstance,Core.CodeInstance}(), errors::Core.Compiler.TrimVerifier.ErrorList = Core.Compiler.TrimVerifier.ErrorList(), parents::Core.Compiler.TrimVerifier.ParentMap = Core.Compiler.TrimVerifier.ParentMap(), verified::Base.IdSet{Core.CodeInstance} = Base.IdSet{Core.CodeInstance}())::Tuple{Core.Compiler.TrimVerifier.ErrorList,Core.Compiler.TrimVerifier.ParentMap}
     local interp = Core.Compiler.NativeInterpreter(this_world)
     local owner = WasmCacheOwner(trim_patches)
-    local inspected = Base.IdSet{Core.CodeInstance}()
-    local caches = IdDict{Core.MethodInstance,Core.CodeInstance}()
-    local errors = Core.Compiler.TrimVerifier.ErrorList()
-    local parents = Core.Compiler.TrimVerifier.ParentMap()
-    for item in codeinfos
+    for i in from:length(codeinfos)
+        local item = codeinfos[i]
         item isa Core.CodeInstance || continue
         push!(inspected, item)
         if item.owner === owner && item.min_world <= this_world <= item.max_world
@@ -229,9 +241,11 @@ end
             mi === item.def && (caches[mi] = item)
         end
     end
-    for i in 1:length(codeinfos)
+    for i in from:length(codeinfos)
         local item = codeinfos[i]
         if item isa Core.CodeInstance
+            item in verified && continue
+            push!(verified, item)
             local src = codeinfos[i + 1]
             src isa Core.CodeInfo ||
                 reject!(Internal("src/julia/subset.jl: the closed world's CodeInstance at $i is followed by a $(typeof(src)), not its CodeInfo"), at)
@@ -284,10 +298,10 @@ end
 # WasmTarget compiles one entry as an executable does, and exports the ccallables that entry reaches,
 # dart2wasm's precedent: TFA keeps a wasm:export member the program's libraries declare, and the
 # program here is what the entry reaches (A54S2)
-@quarantine pin"julia/Compiler/src/typeinfer.jl:1451 compile!" "a ccallable is queued for Julia's trim inference as its Method's svec(rettype, signature)" Core.Method function _reached_ccallables(codeinfos::Vector{Any})::Vector{Any}
+@quarantine pin"julia/Compiler/src/typeinfer.jl:1451 compile!" "a ccallable is queued for Julia's trim inference as its Method's svec(rettype, signature)" Core.Method function _reached_ccallables(codeinfos::Vector{Any}, from::Int = 1, seen::Base.IdSet{Method} = Base.IdSet{Method}())::Vector{Any}
     local out = Any[]
-    local seen = Base.IdSet{Method}()
-    for x in codeinfos
+    for i in from:length(codeinfos)
+        local x = codeinfos[i]
         x isa Core.CodeInstance && x.def isa Core.MethodInstance || continue
         local m = x.def.def
         m isa Method && isdefined(m, :ccallable) && !(m in seen) || continue
@@ -679,11 +693,14 @@ end
 
 # The closed world Julia infers for `queue` and its verifier's verdict: the inferred items, the
 # warnings and the parents; an error rejects as OutsideSubset, located at `at`
-@quarantine pin"precedent(julia: Compiler/src/verifytrim.jl:361 verify_typeinf_trim)" "the verifier judges what Julia's trim inference returned, errors fatal and warnings notes, as juliac" Base.push! function _infer_verified(queue::Vector{Any}, world::UInt, at::String, trim_patches::Bool = true)::Tuple{Vector{Any},Vector{TrimError},Core.Compiler.TrimVerifier.ParentMap}
-    local codeinfos = _trim_infer(queue, world, trim_patches)
-    local errors, parents = _verify_trim(codeinfos, world, at, trim_patches)
-    local fatal = TrimError[]; local notes = TrimError[]
-    for (warn, cause) in errors
+@quarantine pin"precedent(julia: Compiler/src/verifytrim.jl:361 verify_typeinf_trim)" "the verifier judges what Julia's trim inference returned, errors fatal and warnings notes, as juliac" Base.push! function _infer_verified(queue::Vector{Any}, world::UInt, at::String, trim_patches::Bool = true; codeinfos::Vector{Any} = Any[], queues::Union{Nothing,Base.RefValue{Union{Nothing,Tuple{Core.Compiler.CompilationQueue,Core.Compiler.CompilationQueue}}}} = nothing, inspected::Base.IdSet{Core.CodeInstance} = Base.IdSet{Core.CodeInstance}(), caches::IdDict{Core.MethodInstance,Core.CodeInstance} = IdDict{Core.MethodInstance,Core.CodeInstance}(), errors::Core.Compiler.TrimVerifier.ErrorList = Core.Compiler.TrimVerifier.ErrorList(), parents::Core.Compiler.TrimVerifier.ParentMap = Core.Compiler.TrimVerifier.ParentMap(), verified::Base.IdSet{Core.CodeInstance} = Base.IdSet{Core.CodeInstance}(), notes::Vector{TrimError} = TrimError[])::Tuple{Vector{Any},Vector{TrimError},Core.Compiler.TrimVerifier.ParentMap}
+    local from = length(codeinfos) + 1
+    local err_from = length(errors) + 1
+    codeinfos = _trim_infer(queue, world, trim_patches; codeinfos = codeinfos, queues = queues)
+    errors, parents = _verify_trim(codeinfos, world, at, trim_patches; from = from, inspected = inspected, caches = caches, errors = errors, parents = parents, verified = verified)
+    local fatal = TrimError[]
+    for idx in err_from:length(errors)
+        local warn, cause = errors[idx]
         push!(warn ? notes : fatal, _trim_error(cause, parents, at))
     end
     if !isempty(fatal)
@@ -812,10 +829,10 @@ end
 
 # The MethodInstances of every must-throw unresolved call in `codeinfos` whose unique covering method can be
 # specialized at `world` (_must_throw_resolution), in body order, deduplicated.
-@quarantine pin"julia/src/gf.c:4207 jl_apply_generic" "collects the MethodInstances of single-method must-throw calls left unresolved by Julia's inliner, so check_subset infers and trim-verifies them alongside the entry" Core.MethodInstance function _must_throw_targets(codeinfos::Vector{Any}, world::UInt)::Vector{Core.MethodInstance}
+@quarantine pin"julia/src/gf.c:4207 jl_apply_generic" "collects the MethodInstances of single-method must-throw calls left unresolved by Julia's inliner, so check_subset infers and trim-verifies them alongside the entry" Core.MethodInstance function _must_throw_targets(codeinfos::Vector{Any}, world::UInt, from::Int = 1)::Vector{Core.MethodInstance}
     local out = Core.MethodInstance[]
     local seen = Base.IdSet{Core.MethodInstance}()
-    local i = 1
+    local i = from
     while i <= length(codeinfos)
         local item = codeinfos[i]
         if !(item isa Core.CodeInstance)

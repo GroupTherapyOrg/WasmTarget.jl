@@ -9,12 +9,7 @@
 
 Moves block `b` to just after `new_before` in the layout."""
 @parity "llvm/lib/CodeGen/MachineBasicBlock.cpp:707 MachineBasicBlock::moveAfter" function move_after(mf::MachineFunction, b::Int, new_before::Int)::Nothing
-    local i = findfirst(==(b), mf.layout)
-    i === nothing || deleteat!(mf.layout, i)
-    local j = findfirst(==(new_before), mf.layout)
-    j === nothing && reject!(Internal("src/llvm/machine_basic_block.jl move_after: block $new_before is not in the layout"), "MachineBasicBlock.moveAfter")
-    insert!(mf.layout, j + 1, b)
-    return nothing
+    return layout_move_after!(mf, b, new_before)
 end
 
 """
@@ -149,6 +144,5 @@ end
 
 Whether `s` follows `b` in the layout."""
 @parity "llvm/lib/CodeGen/MachineBasicBlock.cpp:994 MachineBasicBlock::isLayoutSuccessor" function is_layout_successor(mf::MachineFunction, b::Int, s::Int)::Bool
-    local i = findfirst(==(b), mf.layout)
-    return i !== nothing && i < length(mf.layout) && mf.layout[i + 1] == s
+    return 1 <= b <= length(mf.layout_in) && mf.layout_in[b] && mf.layout_next[b] == s
 end

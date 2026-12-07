@@ -211,13 +211,19 @@ end
 # already compiled into a package image (WasmTarget compiles every body to wasm). A call the optimizer
 # left to a bare MethodInstance (`_resolve_invokes!`) is inferred and walked too, until none is left;
 # a call of a leaf (`leaves`, WasmInterpreter's) is resolved and never walked.
-@quarantine pin"julia/Compiler/src/typeinfer.jl:1534 typeinf_ext_toplevel" "the closed world is inferred by Julia's trim entry over WasmTarget's interpreter; the entry builds a NativeInterpreter" Core.Compiler.compile! function infer_closed_world(queue::Vector{Any}, world::UInt; leaves::Vector{Method} = Method[], trim_patches::Bool = true)::Vector{Any}
-    local inf_params = Core.Compiler.InferenceParams(; force_enable_inference = true)
-    local invokelatest_queue = Core.Compiler.CompilationQueue(; interp = WasmInterpreter(Base.get_world_counter(); inf_params, leaves, trim_patches))
-    local workqueue = Core.Compiler.CompilationQueue(; interp = WasmInterpreter(world; inf_params, leaves, trim_patches))
-    local codeinfos = Any[]
+@quarantine pin"julia/Compiler/src/typeinfer.jl:1534 typeinf_ext_toplevel" "the closed world is inferred by Julia's trim entry over WasmTarget's interpreter; the entry builds a NativeInterpreter" Core.Compiler.compile! function infer_closed_world(queue::Vector{Any}, world::UInt; leaves::Vector{Method} = Method[], trim_patches::Bool = true, codeinfos::Vector{Any} = Any[], queues::Union{Nothing,Base.RefValue{Union{Nothing,Tuple{Core.Compiler.CompilationQueue,Core.Compiler.CompilationQueue}}}} = nothing)::Vector{Any}
+    local workqueue::Core.Compiler.CompilationQueue
+    local invokelatest_queue::Core.Compiler.CompilationQueue
+    if queues !== nothing && queues[] !== nothing
+        workqueue, invokelatest_queue = something(queues[])
+    else
+        local inf_params = Core.Compiler.InferenceParams(; force_enable_inference = true)
+        invokelatest_queue = Core.Compiler.CompilationQueue(; interp = WasmInterpreter(Base.get_world_counter(); inf_params, leaves, trim_patches))
+        workqueue = Core.Compiler.CompilationQueue(; interp = WasmInterpreter(world; inf_params, leaves, trim_patches))
+        queues !== nothing && (queues[] = (workqueue, invokelatest_queue))
+    end
+    local walked = length(codeinfos)
     foreach(item -> push!(workqueue, item), queue)
-    local walked = 0
     while !isempty(workqueue)
         @static if VERSION >= v"1.13-"
             Core.Compiler.compile!(codeinfos, workqueue; invokelatest_queue, external_linkage = false)

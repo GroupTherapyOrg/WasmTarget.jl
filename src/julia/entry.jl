@@ -27,7 +27,7 @@ Typed compile configuration for `compile(entries; config)`:
 - `pre_image_hooks`: zero-arg hooks invoked before world capture
 - `exception_mode`: `:values` (default), `:control`, or `:none`
 - `ir_cache`: cache world-independent CFG and stackifier layouts across compiles (default `false`)
-- `strip_names`: strip Wasm custom `name` section during `wasm-opt` (default `true`)
+- `strip_names`: omit Wasm custom `name` section (default `true`, honored with or without `optimize`)
 - `unsafe_traps_never_happen`: pass Binaryen `--traps-never-happen` in `:values`/`:control` modes (default `false`, always stripped in `:none`)
 """
 @quarantine pin"dart2wasm/lib/compiler_options.dart:35 WasmCompilerOptions" "typed user-facing compile options carried into ClosedWorld and Dart2Wasm.compile, as dart's WasmCompilerOptions holds compiler configuration (dart2wasm/lib/compiler_options.dart:35 WasmCompilerOptions); exception_mode follows formal(dev/formal/ExceptionMode.tla) ValuesExact, ControlNoPayload, TrapPreserved, NoneNoCatch, NoExcStackOutsideValues, NoEHInNone" Core.Symbol struct Config

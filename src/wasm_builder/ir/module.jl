@@ -97,7 +97,7 @@ end
 @parity "wasm_builder/lib/src/ir/module.dart:94 Module.extraCustomSections" WasmBuilder.extra_custom_sections(m::Module)::Vector{WasmBuilder.ExtraCustomSection} = m._extra_custom_sections[]
 
 """Serialize a module to its binary representation."""
-@parity "wasm_builder/lib/src/ir/module.dart:98 Module.serialize" function WasmBuilder.serialize(s::WasmBuilder.Serializer, m::Module)::Nothing
+@parity "wasm_builder/lib/src/ir/module.dart:98 Module.serialize" function WasmBuilder.serialize(s::WasmBuilder.Serializer, m::Module; strip_names::Bool = false)::Nothing
     wp = WasmBuilder.watch_points(m)
     if !isempty(wp)
         WasmBuilder.Serializer_trace_enabled[] = true
@@ -117,7 +117,7 @@ end
     WasmBuilder.serialize(s, WasmBuilder.DataCountSection(WasmBuilder.data_segments(m).defined, wp))
     WasmBuilder.serialize(s, WasmBuilder.CodeSection(WasmBuilder.functions(m).defined, wp))
     WasmBuilder.serialize(s, WasmBuilder.DataSection(WasmBuilder.data_segments(m).defined, wp))
-    WasmBuilder.serialize(s, WasmBuilder.NameSection(WasmBuilder.module_name(m), WasmBuilder.functions(m), WasmBuilder.types(m).recursion_groups, WasmBuilder.globals(m), wp))
+    strip_names || WasmBuilder.serialize(s, WasmBuilder.NameSection(WasmBuilder.module_name(m), WasmBuilder.functions(m), WasmBuilder.types(m).recursion_groups, WasmBuilder.globals(m), wp))
     WasmBuilder.serialize(s, WasmBuilder.BinaryenRemovableIfUnusedSection(WasmBuilder.functions(m)))
     WasmBuilder.serialize(s, WasmBuilder.BinaryenInlineHintSection(WasmBuilder.functions(m)))
     WasmBuilder.serialize(s, WasmBuilder.BinaryenJSCalledSection(WasmBuilder.functions(m)))

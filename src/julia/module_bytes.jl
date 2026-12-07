@@ -22,9 +22,9 @@ constructor, so the struct's two inner constructors are its only methods, checke
 @quarantine pin"pkg/dart2wasm/lib/compile.dart:572 _runCodegenPhase" "a module's bytes come from the serializer alone, as dart's codegen phase writes serializer.data after module.serialize (pkg/dart2wasm/lib/compile.dart:572 _runCodegenPhase), or from wasm-opt's rewrite of them; Julia differs: a Vector{UInt8} is made anywhere, so the bytes are a newtype whose two inner constructors are the serializer's and wasm-opt's" Core.DataType struct ModuleBytes
     bytes::Vector{UInt8}
     # the serializer's: dart's `module.serialize(serializer)` then `serializer.data` (compile.dart:627-630)
-    function ModuleBytes(module_::AbstractModule)
+    function ModuleBytes(module_::AbstractModule; strip_names::Bool = false)
         local serializer = WasmBuilder.Serializer()
-        WasmBuilder.serialize(serializer, module_)
+        WasmBuilder.serialize(serializer, module_; strip_names = strip_names)
         return new(WasmBuilder.data(serializer))
     end
     # wasm-opt's: its rewrite of a module's bytes, which wasm-opt validates on the way in and out

@@ -323,7 +323,7 @@ held by the file name dart writes it to (io_util.dart's writeJsRuntime and write
     for (module_metadata, module_) in modules
         module_metadata.skip_emit && continue
         # dart's serializer.data after module.serialize: a ModuleBytes, the serializer's alone (src/julia/module_bytes.jl)
-        wasm_files[module_metadata.module_name] = ModuleBytes(module_)
+        wasm_files[module_metadata.module_name] = ModuleBytes(module_; strip_names = options.strip_wasm)
     end
     local js_files = LinkedHashMap{String,String}()
     if !options.translator_options.standalone
