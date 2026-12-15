@@ -442,7 +442,7 @@ flagged.
 end
 @quarantine pin"precedent(julia: Compiler/src/ssair/ir.jl:94 compute_basic_blocks)" "world-independent CodeInstance -> (ir_hash, CFG, handler_at, exception_at) cache used when Config.ir_cache == true; GlobalRef bindings are always resolved freshly at the current world (dev/MARCH.md 2.4)" Base.WeakKeyDict const _CFG_CACHE::WeakKeyDict{Core.CodeInstance,Tuple{UInt64,Core.Compiler.CFG,Vector{Int},Vector{Int}}} = WeakKeyDict{Core.CodeInstance,Tuple{UInt64,Core.Compiler.CFG,Vector{Int},Vector{Int}}}()
 
-@quarantine pin"precedent(julia: Compiler/src/ssair/ir.jl:94 compute_basic_blocks)" "Julia's IR is a CFG compute_basic_blocks reads from its optimized statements, read here once; optionally reuses world-independent CFG/trycatch tables keyed by (CodeInstance, ir_hash) when use_cache == true" Core.Compiler.compute_basic_blocks function nir_code(code::Vector{Any}, ssaflags::Vector{UInt32}, bindings::NirBindings, at::String; ci::Union{Nothing,Core.CodeInstance} = nothing, use_cache::Bool = false, ir_hash::UInt64 = UInt64(0))::Tuple{Vector{NirStmt},Core.Compiler.CFG,NirHandlers}
+@quarantine pin"precedent(julia: Compiler/src/ssair/ir.jl:94 compute_basic_blocks)" "Julia's IR is a CFG compute_basic_blocks reads from its optimized statements, read here once; optionally reuses world-independent CFG/trycatch tables keyed by (CodeInstance, ir_hash) when use_cache == true" Core.Compiler.compute_basic_blocks function nir_code(code::Vector{Any}, ssaflags::Vector{UInt32}, bindings::NirBindings, at::String; ci::Union{Nothing,Core.CodeInstance} = nothing, types::Union{Nothing,Vector{Type}} = nothing, use_cache::Bool = false, ir_hash::UInt64 = UInt64(0))::Tuple{Vector{NirStmt},Core.Compiler.CFG,NirHandlers}
     length(ssaflags) == length(code) || reject!(Internal("src/julia/nir.jl nir_code: $(length(ssaflags)) flags for $(length(code)) statements"), at)
     local cfg::Core.Compiler.CFG
     local handler_at::Vector{Int}
@@ -487,9 +487,189 @@ end
     local nothrow = BitVector([code[i] isa Core.ReturnNode || Meta.isexpr(code[i], :leave) ||
                                (ssaflags[i] & Core.Compiler.IR_FLAG_NOTHROW != 0 && !may_throw_pointer(stmts[i]))
                                for i in eachindex(code)])
+    _nir_fold_compute_sparams!(stmts, nothrow, ci, types)
     cfg, handler_at, exception_at = _nir_simplify_const_branches!(stmts, cfg, handler_at, exception_at, nothrow, at)
     _nir_dce_dead_type_exprs!(stmts, nothrow, at)
     return stmts, cfg, NirHandlers(handler_at, exception_at, nothrow)
+end
+
+# Substitute folded SSA values with compile-time constants across one NIR statement.
+# One @exhaustive match over the closed NirStmt sum, mirroring nir_operands.
+@quarantine pin"julia/Compiler/src/ssair/ir.jl:643 userefs" "substitutes folded SSA uses across a NIR statement, mirroring Julia's userefs walk over a statement's operands" Base.Dict function _nir_subst_stmt(st::NirStmt, subs::Dict{Int,NirConst})::NirStmt
+    local sub(v::NirValue)::NirValue = v isa NirSSA ? get(subs, v.id, v) : v
+    local sub_opt(v::Union{Nothing,NirValue})::Union{Nothing,NirValue} = v === nothing ? nothing : sub(v)
+    local sub_vec(vs::Vector{NirValue})::Vector{NirValue} = begin
+        local changed = false
+        for v in vs
+            if v isa NirSSA && haskey(subs, v.id)
+                changed = true
+                break
+            end
+        end
+        changed || return vs
+        return NirValue[sub(v) for v in vs]
+    end
+    @exhaustive st::NirStmt begin
+        (x::NirCall) => let a = sub_vec(x.args); a === x.args ? x : NirCall(a) end
+        (x::NirInvoke) => let a = sub_vec(x.args); a === x.args ? x : NirInvoke(x.target, a) end
+        (x::NirNew) => let a = sub_vec(x.args); a === x.args ? x : NirNew(a) end
+        (x::NirForeignCall) => let a = sub_vec(x.args); a === x.args ? x : NirForeignCall(a) end
+        (x::NirBoundscheck) => let a = sub_vec(x.args); a === x.args ? x : NirBoundscheck(a) end
+        (x::NirGCPreserveBegin) => let a = sub_vec(x.args); a === x.args ? x : NirGCPreserveBegin(a) end
+        (x::NirGCPreserveEnd) => let a = sub_vec(x.args); a === x.args ? x : NirGCPreserveEnd(a) end
+        (x::NirLeave) => let a = sub_vec(x.args); a === x.args ? x : NirLeave(a) end
+        (x::NirPopException) => let a = sub_vec(x.args); a === x.args ? x : NirPopException(a) end
+        (x::NirTheException) => let a = sub_vec(x.args); a === x.args ? x : NirTheException(a) end
+        (x::NirLoopInfo) => let a = sub_vec(x.args); a === x.args ? x : NirLoopInfo(a) end
+        (x::NirThrowUndefIfNot) => let a = sub_vec(x.args); a === x.args ? x : NirThrowUndefIfNot(a) end
+        (x::NirCFunction) => let a = sub_vec(x.args); a === x.args ? x : NirCFunction(a) end
+        (x::NirInvokeModify) => let a = sub_vec(x.args); a === x.args ? x : NirInvokeModify(x.target, a) end
+        (x::NirGoto) => x
+        (x::NirGotoIfNot) => let c = sub(x.cond); c === x.cond ? x : NirGotoIfNot(c, x.dest) end
+        (x::NirReturn) => let v = sub(x.val); v === x.val ? x : NirReturn(v) end
+        (x::NirUnreachable) => x
+        (x::NirPhi) => begin
+            local changed = false
+            for v in x.values
+                if v isa NirSSA && haskey(subs, v.id)
+                    changed = true
+                    break
+                end
+            end
+            changed || return x
+            NirPhi(x.edges, Union{Nothing,NirValue}[sub_opt(v) for v in x.values])
+        end
+        (x::NirPi) => let v = sub(x.val); v === x.val ? x : NirPi(v, x.typ) end
+        (x::NirEnter) => let s = sub_opt(x.scope); s === x.scope ? x : NirEnter(x.catch_dest, s) end
+        (x::NirUpsilon) => let v = sub_opt(x.val); v === x.val ? x : NirUpsilon(v) end
+        (x::NirPhiC) => let vs = sub_vec(x.values); vs === x.values ? x : NirPhiC(vs) end
+        (x::NirNothing) => x
+        (x::NirGlobalRead) => x
+    end
+end
+
+# Exact compile-time folding of Core._compute_sparams(m, args...) and Core._svec_ref(sv, i) emitted by
+# Julia's inliner when a signature has an unbound static parameter that fails to fold during abstract
+# interpretation (julia/src/builtins.c:2087 jl_f__compute_sparams, :2108 jl_f__svec_ref).
+# Semantics: jl_f__compute_sparams forms tt = jl_inst_arg_tuple_type(args...) and returns env from
+# jl_type_intersection_env(tt, m->sig, &env). Whenever m is a constant Method and every argument has
+# an exact runtime Core.Typeof (or a small finite union of exact types whose intersections all produce
+# the identical env by ===), folding to that env and propagating into Core._svec_ref is exact and
+# eliminates the host Core.Method literal before closed-world class collection.
+@quarantine pin"julia/src/builtins.c:2087 jl_f__compute_sparams" "folds Core._compute_sparams(m, args...) via jl_type_intersection_with_env when every argument's exact runtime Core.Typeof is statically determined (julia/src/builtins.c:2087 jl_f__compute_sparams) and propagates constant Core._svec_ref indexing (julia/src/builtins.c:2108 jl_f__svec_ref)" Core._compute_sparams function _nir_fold_compute_sparams!(stmts::Vector{NirStmt}, nothrow::BitVector, ci::Union{Nothing,Core.CodeInstance}, types::Union{Nothing,Vector{Type}})::Nothing
+    local const_val(v::NirValue)::Union{Nothing,Some} = begin
+        v isa NirConst && return Some(v.c.val)
+        v isa NirGlobal && nir_binding_is_constant(v.binding) && return Some(v.binding.value)
+        return nothing
+    end
+    local has_compute_sparams = false
+    for st in stmts
+        if st isa NirCall && !isempty(st.args)
+            local f_opt = const_val(st.args[1])
+            if f_opt !== nothing && something(f_opt) === Core._compute_sparams
+                has_compute_sparams = true
+                break
+            end
+        end
+    end
+    has_compute_sparams || return nothing
+    local exact_typeof_members(v::NirValue)::Union{Nothing,Vector{Type}} = begin
+        local cv = const_val(v)
+        cv !== nothing && return Type[Core.Typeof(something(cv))]
+        (ci === nothing || types === nothing) && return nothing
+        local T::Type
+        if v isa NirSSA
+            1 <= v.id <= length(types) || return nothing
+            T = types[v.id]
+        elseif v isa NirArgument
+            T = nir_argument_type(ci.def, v)
+        else
+            return nothing
+        end
+        T === Union{} && return nothing
+        local ms = Base.uniontypes(T)
+        isempty(ms) && return nothing
+        local out = Type[]
+        for u in ms
+            if Core.Compiler.isconstType(u)
+                push!(out, u)
+            elseif u === Core.TypeofBottom
+                push!(out, Type{Union{}})
+            elseif u isa DataType && isconcretetype(u) && !Base.iskindtype(u)
+                push!(out, u)
+            else
+                return nothing
+            end
+        end
+        return out
+    end
+    local eval_compute_sparams(m::Method, args::Vector{NirValue})::Union{Nothing,Core.SimpleVector} = begin
+        local n = length(args) - 2
+        n >= 1 || return nothing
+        local choices = Vector{Vector{Type}}(undef, n)
+        local total = 1
+        for j in 1:n
+            local cs = exact_typeof_members(args[j + 2])
+            cs === nothing && return nothing
+            total *= length(cs)
+            total <= 16 || return nothing
+            choices[j] = cs
+        end
+        local chosen = Vector{Type}(undef, n)
+        local first_env::Union{Nothing,Core.SimpleVector} = nothing
+        for comb in 0:(total - 1)
+            local rem = comb
+            for j in n:-1:1
+                local cs = choices[j]
+                local len = length(cs)
+                chosen[j] = cs[(rem % len) + 1]
+                rem ÷= len
+            end
+            local tt = Tuple{chosen...}
+            local pair = ccall(:jl_type_intersection_with_env, Any, (Any, Any), tt, m.sig)::Core.SimpleVector
+            local env = pair[2]::Core.SimpleVector
+            if first_env === nothing
+                first_env = env
+            elseif !(env === first_env)
+                return nothing
+            end
+        end
+        return first_env
+    end
+    while true
+        local subs = Dict{Int,NirConst}()
+        for k in eachindex(stmts)
+            local st = stmts[k]
+            st isa NirCall && !isempty(st.args) || continue
+            local f_opt = const_val(st.args[1])
+            f_opt === nothing && continue
+            local f = something(f_opt)
+            if f === Core._compute_sparams && length(st.args) >= 3
+                local m_opt = const_val(st.args[2])
+                m_opt !== nothing && something(m_opt) isa Method || continue
+                local env = eval_compute_sparams(something(m_opt)::Method, st.args)
+                env === nothing && continue
+                subs[k] = NirConst(Core.Const(env))
+                stmts[k] = NirNothing()
+                nothrow[k] = true
+            elseif f === Core._svec_ref && length(st.args) == 3
+                local sv_opt = const_val(st.args[2])
+                local idx_opt = const_val(st.args[3])
+                (sv_opt !== nothing && idx_opt !== nothing) || continue
+                local sv = something(sv_opt)
+                local idx = something(idx_opt)
+                (sv isa Core.SimpleVector && idx isa Int && 1 <= idx <= length(sv)) || continue
+                subs[k] = NirConst(Core.Const(sv[idx]))
+                stmts[k] = NirNothing()
+                nothrow[k] = true
+            end
+        end
+        isempty(subs) && break
+        for i in eachindex(stmts)
+            stmts[i] = _nir_subst_stmt(stmts[i], subs)
+        end
+    end
+    return nothing
 end
 
 # Exact constant-branch folding and unreachable basic-block pruning on NIR before machine lowering.
@@ -545,6 +725,21 @@ end
                 f === Core.Intrinsics.or_int && return a | b
                 f === Core.Intrinsics.xor_int && return xor(a, b)
                 return a === b
+            elseif f === Core.isa && length(st.args) == 3
+                local b_val = st.args[3]
+                local T_opt = b_val isa NirConst ? Some(b_val.c.val) :
+                    (b_val isa NirGlobal && nir_binding_is_constant(b_val.binding) ? Some(b_val.binding.value) : nothing)
+                if T_opt !== nothing && something(T_opt) isa Type
+                    local a_val = st.args[2]
+                    if a_val isa NirConst
+                        return a_val.c.val isa something(T_opt)
+                    elseif a_val isa NirGlobal && nir_binding_is_constant(a_val.binding)
+                        return a_val.binding.value isa something(T_opt)
+                    elseif a_val isa NirSSA
+                        local bv = get(known, a_val.id, nothing)
+                        bv isa Bool && return bv isa something(T_opt)
+                    end
+                end
             end
         elseif st isa NirPhi && !isempty(st.values)
             local first_v = st.values[1]
@@ -1138,8 +1333,9 @@ counterpart of rust's `transmute`.
             # body is never collected (nir_intrinsified)
             nir_intrinsified(ci.def) && !(ci.def in entry_mis) && continue
             local ir_hash = world.ir_cache ? _ir_structure_hash(src.code, src.ssaflags) : UInt64(0)
-            local stmts, cfg, handlers = nir_code(src.code, src.ssaflags, bindings, at; ci = ci, use_cache = world.ir_cache, ir_hash = ir_hash)
-            push!(bodies, NirBody(ci, stmts, _nir_types(ci, src, at), cfg, handlers, ir_hash))
+            local types = _nir_types(ci, src, at)
+            local stmts, cfg, handlers = nir_code(src.code, src.ssaflags, bindings, at; ci = ci, types = types, use_cache = world.ir_cache, ir_hash = ir_hash)
+            push!(bodies, NirBody(ci, stmts, types, cfg, handlers, ir_hash))
         end
         for (emi, _) in world.entries
             any(b -> b.ci.def === emi, bodies) ||

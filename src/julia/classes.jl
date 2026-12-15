@@ -98,7 +98,30 @@ class's two halves) has no wasm representation and is Unquarantined; a class wit
 the closed world, is Internal (a register class's too: its box is its class's). The one source of the
 fact: visitInstanceConstant rejects with it, and type_value_unmade reads it.
 """
+# Host compiler, method-table, and scheduler runtime object types that cannot be serialized as WasmGC
+# constants (julia/src/staticdata.c:1112 refuses Task; trimmed images strip compiler/reflection graphs).
+# One source of truth: read by both _meet_constant! (before walking fields) and constant_unmade.
+@quarantine pin"julia/src/staticdata.c:1105 jl_queue_for_serialization_" "Julia's image writer refuses host runtime objects such as Task (julia/src/staticdata.c:1112) and strips compiler/reflection graphs under trim; WasmGC carries no host compiler or scheduler runtime, so constant instances of these types are rejected before walking their object graphs" Core.Method const HOST_RUNTIME_CONSTANT_TYPES::Tuple{Vararg{DataType}} = (
+    Core.Method,
+    Core.MethodInstance,
+    Core.CodeInstance,
+    Core.CodeInfo,
+    Core.MethodTable,
+    Core.MethodCache,
+    Core.TypeMapEntry,
+    Core.TypeMapLevel,
+    Core.DebugInfo,
+    Task,
+)
+
+@quarantine pin"julia/src/staticdata.c:1105 jl_queue_for_serialization_" "one source of the host compiler and scheduler types that cannot be serialized as WasmGC constants: read by both _meet_constant! (before walking fields) and constant_unmade" Core.DataType function host_runtime_constant_unmade(cls::DataType)::Union{Rejection,Nothing}
+    cls in HOST_RUNTIME_CONSTANT_TYPES || return nothing
+    return Unquarantined("src/julia/classes.jl host_runtime_constant_unmade: a constant of host runtime type $cls cannot be serialized into a WasmGC module")
+end
+
 @quarantine pin"dart2wasm/lib/constants.dart:908 ConstantCreator.visitInstanceConstant" "dart2wasm/lib/constants.dart:908 ConstantCreator.visitInstanceConstant makes an instance constant of its class's info; a Julia primitive type with no builtin type and no integer register has none but a 128-bit integer's" Base.isprimitivetype function constant_unmade(translator, cls::DataType)::Union{Rejection,Nothing}
+    local host_unmade = host_runtime_constant_unmade(cls)
+    host_unmade === nothing || return host_unmade
     haskey(translator.builtin_types[], cls) && return nothing
     isprimitivetype(cls) && !type_expand_integer(cls) && !managed_pointer(cls) && !register_constant_class(translator, cls) &&
         return Unquarantined("src/constants.jl visitInstanceConstant: a constant of the primitive type $cls, with no wasm representation")
@@ -568,13 +591,13 @@ formal(dev/formal/TypeParamClasses.tla) ParamsClosed, NothingExtra, Terminates: 
         va === nothing || _meet_value!(out, seen, va.packed, at)
         va !== nothing && va.at_entry && !isconcretetype(va.packed) && _meet_tuple_record!(out, seen, va.packed, at)
         foreach(t -> _meet_value!(out, seen, t, at), b.types)
-        for st in b.stmts
+        for (stmt_idx, st) in enumerate(b.stmts)
             for v in nir_value_operands(st)
                 # a literal, or a constant binding's value, is a constant constants.jl instantiates:
                 # its object graph (_meet_constant!)
-                v isa NirConst && _meet_constant!(out, seen, objs, v.c.val, at)
+                v isa NirConst && _meet_constant!(out, seen, objs, v.c.val, at; mi = b.ci.def, stmt_idx = stmt_idx)
                 v isa NirGlobal && (_meet_value!(out, seen, nir_value_type(b, v), at);
-                                    _meet_constant!(out, seen, objs, nir_binding_value(v.binding, at).c.val, at))
+                                    _meet_constant!(out, seen, objs, nir_binding_value(v.binding, at).c.val, at; mi = b.ci.def, stmt_idx = stmt_idx))
             end
             # a binding read as a statement of its own (Kernel's StaticGet) starts at its value, the
             # constant its lazy initializer instantiates (StaticFieldInitializerCodeGenerator): its
@@ -583,7 +606,7 @@ formal(dev/formal/TypeParamClasses.tla) ParamsClosed, NothingExtra, Terminates: 
             # raises (nir_binding_initializer, the one list)
             if st isa NirGlobalRead
                 for c in nir_binding_initializer(st.binding, at)
-                    _meet_constant!(out, seen, objs, c, at)
+                    _meet_constant!(out, seen, objs, c, at; mi = b.ci.def, stmt_idx = stmt_idx)
                 end
             end
             # a tuple's class is its operands' (nir_tuple_type), which the statement's widened type
@@ -633,7 +656,9 @@ formal(dev/formal/TypeParamClasses.tla) ParamsClosed, NothingExtra, Terminates: 
                     for bd in pairs
                         _meet_constant!(out, seen, objs, bd.ref.mod, at)
                         _meet_constant!(out, seen, objs, bd.ref.name, at)
-                        foreach(c -> _meet_constant!(out, seen, objs, c, at), nir_binding_initializer(bd, at))
+                        for c in nir_binding_initializer(bd, at)
+                            _meet_constant!(out, seen, objs, c, at; mi = b.ci.def, stmt_idx = stmt_idx)
+                        end
                     end
                 end
             end
@@ -858,51 +883,70 @@ end
 # a Set.identity of the constants met, record_class_generator.dart:773; kernel's
 # VisitOnceConstantVisitor.visitConstant, visitor.dart:1546, the same rule). Julia's differs: a constant
 # is no canonical node, so an immutable value is met by === (its NirConst key), a mutable one by identity.
-@quarantine pin"pkg/dart2wasm/lib/record_class_generator.dart:773 _RecordVisitor.defaultConstantReference" "a constant's object graph is walked once per object, as dart2wasm's record class collection visits each constant's children once (pkg/dart2wasm/lib/record_class_generator.dart:773 _RecordVisitor.defaultConstantReference); a Julia constant is keyed by === where dart's canonical node is keyed by identity" Base.Set function _meet_constant!(out::Vector{DataType}, seen::Base.IdSet{DataType}, objs::Set{NirConst}, @nospecialize(v), at::String)::Nothing
-    if !isbits(v)
-        local key = NirConst(Core.Const(v))
-        key in objs && return nothing
-        push!(objs, key)
-    end
-    local t = typeof(v)
-    _meet_value!(out, seen, Core.Typeof(v), at)
-    if t === Core.SimpleVector
-        foreach(x -> _meet_constant!(out, seen, objs, x, at), v)
-    elseif t <: Core.GenericMemory
-        # a memory's length and its elements, the values its data array holds (_memory_instance_fields;
-        # Julia's `ptr`, a host address, is not one), each element written; its data owner, a constant's
-        # `nothing` (src/constants.jl)
-        _meet_value!(out, seen, Int, at)
-        foreach(k -> isassigned(v, k) && _meet_constant!(out, seen, objs, v[k], at), eachindex(v))
-    elseif t <: Core.GenericMemoryRef
-        # a reference's index and its memory (_memoryref_instance_fields; Julia's address is not one)
-        _meet_value!(out, seen, Int, at)
-        _meet_constant!(out, seen, objs, v.mem, at)
-    elseif Base.iskindtype(t)
-        for f in _kind_instance_fields(t, at)
-            f.index > 0 && isdefined(v, f.index) && _meet_constant!(out, seen, objs, getfield(v, f.index), at)
+@quarantine pin"pkg/dart2wasm/lib/record_class_generator.dart:773 _RecordVisitor.defaultConstantReference" "a constant's object graph is walked once per object with an explicit worklist, as dart2wasm's record class collection visits each constant's children once (pkg/dart2wasm/lib/record_class_generator.dart:773 _RecordVisitor.defaultConstantReference); a Julia constant is keyed by === where dart's canonical node is keyed by identity" Base.Set function _meet_constant!(out::Vector{DataType}, seen::Base.IdSet{DataType}, objs::Set{NirConst}, @nospecialize(v), at::String; mi::Union{Nothing,Core.MethodInstance} = nothing, stmt_idx::Int = 0)::Nothing
+    local work = Any[v]
+    while !isempty(work)
+        local cur = pop!(work)
+        if !isbits(cur)
+            local key = NirConst(Core.Const(cur))
+            key in objs && continue
+            push!(objs, key)
         end
-    elseif t === Core.TypeName
-        # a TypeName's type caches are queued, never recursed into (julia/src/staticdata.c:863-867, "don't recurse
-        # into several fields"), and pruned to the types reached otherwise (typename_cache_pruned): each cache is a
-        # SimpleVector whose kept entries are type values the walk meets by their own reach, never by the cache
-        for i in 1:fieldcount(t)
-            isdefined(v, i) || continue
-            fieldname(t, i) in TYPENAME_CACHES ? _meet_value!(out, seen, Core.SimpleVector, at) :
-                _meet_constant!(out, seen, objs, getfield(v, i), at)
+        local t = typeof(cur)
+        local host_unmade = host_runtime_constant_unmade(t)
+        if host_unmade !== nothing
+            local loc = mi === nothing ? at : "$(mi) statement $stmt_idx"
+            reject!(host_unmade, loc)
         end
-    elseif t === BigInt
-        # a BigInt's fields, its `d` relocated to a copy of its limbs (bigint_constant_field, Julia's image writer's
-        # arm, julia/src/staticdata.c:1728): the pointer's class, and the Memory{Limb} holding the copy with its
-        # length, as the memory arm above meets a memory's
-        for i in 1:fieldcount(t)
-            _meet_constant!(out, seen, objs, getfield(v, i), at)
-        end
-        _meet_value!(out, seen, Memory{Base.GMP.Limb}, at)
-        _meet_value!(out, seen, Int, at)
-    elseif !isprimitivetype(t)
-        for i in 1:fieldcount(t)
-            isdefined(v, i) && _meet_constant!(out, seen, objs, getfield(v, i), at)
+        _meet_value!(out, seen, Core.Typeof(cur), at)
+        if t === Core.SimpleVector
+            for i in length(cur):-1:1
+                push!(work, cur[i])
+            end
+        elseif t <: Core.GenericMemory
+            # a memory's length and its elements, the values its data array holds (_memory_instance_fields;
+            # Julia's `ptr`, a host address, is not one), each element written; its data owner, a constant's
+            # `nothing` (src/constants.jl)
+            _meet_value!(out, seen, Int, at)
+            for k in length(cur):-1:1
+                isassigned(cur, k) && push!(work, cur[k])
+            end
+        elseif t <: Core.GenericMemoryRef
+            # a reference's index and its memory (_memoryref_instance_fields; Julia's address is not one)
+            _meet_value!(out, seen, Int, at)
+            push!(work, cur.mem)
+        elseif Base.iskindtype(t)
+            local kfields = _kind_instance_fields(t, at)
+            for i in length(kfields):-1:1
+                local f = kfields[i]
+                f.index > 0 && isdefined(cur, f.index) && push!(work, getfield(cur, f.index))
+            end
+        elseif t === Core.TypeName
+            # a TypeName's type caches are queued, never recursed into (julia/src/staticdata.c:863-867, "don't recurse
+            # into several fields"), and pruned to the types reached otherwise (typename_cache_pruned): each cache is a
+            # SimpleVector whose kept entries are type values the walk meets by their own reach, never by the cache
+            for i in fieldcount(t):-1:1
+                isdefined(cur, i) || continue
+                if fieldname(t, i) in TYPENAME_CACHES
+                    _meet_value!(out, seen, Core.SimpleVector, at)
+                else
+                    push!(work, getfield(cur, i))
+                end
+            end
+        elseif t === BigInt
+            # a BigInt's fields, its `d` relocated to a copy of its limbs (bigint_constant_field, Julia's image writer's
+            # arm, julia/src/staticdata.c:1728): the pointer's class, and the Memory{Limb} holding the copy with its
+            # length, as the memory arm above meets a memory's
+            _meet_value!(out, seen, Memory{Base.GMP.Limb}, at)
+            _meet_value!(out, seen, Int, at)
+            for i in fieldcount(t):-1:1
+                push!(work, getfield(cur, i))
+            end
+        elseif !isprimitivetype(t)
+            for i in fieldcount(t):-1:1
+                (t, fieldname(t, i)) in TRIM_RESET_FIELDS && continue
+                isdefined(cur, i) && push!(work, getfield(cur, i))
+            end
         end
     end
     return nothing
@@ -1012,11 +1056,15 @@ end
     isconcretetype(t) || return nothing
     if Base.iskindtype(t)
         # a kind's instance takes dart's runtime type layout, its fields' classes met as Julia's are
-        foreach(f -> _meet_value!(out, seen, f.type, at), _kind_instance_fields(t, at))
+        for f in _kind_instance_fields(t, at)
+            _meet_value!(out, seen, f.type, at)
+        end
     elseif t === Symbol || t === Module
         # a symbol holds its name, a String, and a module its name, a Symbol, outside Julia's fields
         # (_symbol_instance_fields, _module_instance_fields)
-        foreach(f -> _meet_value!(out, seen, f.type, at), class_instance_fields(t, at))
+        for f in class_instance_fields(t, at)
+            _meet_value!(out, seen, f.type, at)
+        end
     elseif t <: Core.GenericMemory
         # a memory holds its length and its elements, each a value of its element type when the
         # elements are boxed (_memory_instance_fields), and its data owner, a byte memory's a String among them
@@ -1026,9 +1074,13 @@ end
         e isa Union && _meet_value!(out, seen, e, at)
     elseif t <: Core.GenericMemoryRef
         # a memory reference holds its offset and its memory (_memoryref_instance_fields)
-        foreach(f -> _meet_value!(out, seen, f.type, at), class_instance_fields(t, at))
+        for f in class_instance_fields(t, at)
+            _meet_value!(out, seen, f.type, at)
+        end
     else
-        foreach(i -> _meet_value!(out, seen, class_field_type(t, i), at), 1:fieldcount(t))
+        for i in 1:fieldcount(t)
+            _meet_value!(out, seen, class_field_type(t, i), at)
+        end
     end
     return nothing
 end
