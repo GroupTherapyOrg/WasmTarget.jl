@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.8.2](https://github.com/GroupTherapyOrg/WasmTarget.jl/compare/v0.8.1...v0.8.2) (2026-12-15)
+
+### Bug Fixes
+
+* **Compile-time `Core._compute_sparams` folding ([#132](https://github.com/GroupTherapyOrg/WasmTarget.jl/issues/132)):** Fold statically resolvable `Core._compute_sparams(m, args...)` and constant `Core._svec_ref(sv, i)` in NIR (`src/julia/nir.jl`) via `jl_type_intersection_with_env` when every argument has an exact runtime `Core.Typeof` (or a small finite union yielding the identical `env`), and evaluate constant `Core.isa` in `_nir_simplify_const_branches!` so inlined parametric constructors with keyword outer constructors compile cleanly and prune dead parameter checks.
+* **Host-runtime constant walk guards & iterative traversal (`src/julia/classes.jl`):** Reject unresolvable host compiler, method-table, and scheduler constants (`Core.Method`, `Core.MethodInstance`, `Core.CodeInstance`, `Core.CodeInfo`, `Core.MethodTable`, `Core.MethodCache`, `Core.TypeMapEntry`, `Core.TypeMapLevel`, `Core.DebugInfo`, `Task`) before field traversal via a shared `host_runtime_constant_unmade` guard with `MethodInstance` and statement provenance. Skip `TRIM_RESET_FIELDS` (`Core.Binding.backedges`) in `_meet_constant!`, convert `_meet_constant!` to an iterative worklist to prevent stack overflow on deep constant chains, and replace `foreach` closures in `_meet_constant!` and `_meet_class!` with plain loops.
+
 ## [0.8.1](https://github.com/GroupTherapyOrg/WasmTarget.jl/compare/v0.8.0...v0.8.1) (2026-12-07)
 
 ### Highlights
