@@ -197,10 +197,14 @@ end
         ]
         local bytes = W.compile(entries; config = Config(; optimize = true, opt_level = :O3, exception_mode = :none))
         local binaryen = Base.require(W._BINARYEN_JLL)
-        local wat = mktemp() do path, io
-            write(io, bytes)
-            flush(io)
-            read(`$(Base.invokelatest(getfield(binaryen, :wasmopt))) -all --print $path`, String)
+        local wasm_opt = Base.invokelatest(getfield(binaryen, :wasmopt))::Cmd
+        local wat = mktempdir() do dir
+            local wasm_path = joinpath(dir, "mod.wasm")
+            write(wasm_path, bytes)
+            # Pin BINARYEN_CORES=1 to avoid the Windows MinGW libbinaryen.dll
+            # DLL_PROCESS_DETACH ThreadPool deadlock (see src/julia/wasm_opt.jl).
+            local cmd = addenv(`$wasm_opt -all --print $wasm_path`, "BINARYEN_CORES" => "1")
+            read(pipeline(cmd; stdin = devnull), String)
         end
         @test occursin("(array (mut v128))", wat)
         @test occursin("f32x4.add", wat)
