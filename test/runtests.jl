@@ -66,6 +66,11 @@ if _wt_qa("parity_ratchet.jl")
     println("WT_QA_TIME\t", round(time() - _wt_ratchet_t0; digits = 3), "\tparity_ratchet.jl")
 end
 
+# optional Reactant.jl weakdep integration suite (Lux, NNlib, Enzyme, Tsit5, Adam, WebGPU)
+if get(ENV, "WT_REACTANT_TEST", "") == "1"
+    _wt_qa_include("reactant_suite.jl")
+end
+
 # WT_QA_ONLY: a name that is no QA family fails the run
 if !isempty(_WT_QA_ONLY)
     let unknown = sort([n for n in _WT_QA_ONLY if !(n in _WT_QA_SEEN)])
