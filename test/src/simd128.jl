@@ -100,16 +100,21 @@ function test_v128_constants(idx::Int32)::Float32
 end
 
 function run_node_batch(bytes::Vector{UInt8}, js_exprs::Vector{String})::Vector{String}
-    local b64 = base64encode(bytes)
     local body = join(["console.log(String($ex));" for ex in js_exprs], "\n")
-    local script = """
-    const bytes = Buffer.from("$b64", "base64");
-    const { instance } = await WebAssembly.instantiate(bytes, {});
-    const e = instance.exports;
-    $body
-    """
     local node = WTChild.node_binary()
-    local out = strip(read(`$node --input-type=module -e $script`, String))
+    local out = mktempdir() do dir
+        local wasm_path = joinpath(dir, "mod.wasm")
+        local js_path = joinpath(dir, "run.mjs")
+        write(wasm_path, bytes)
+        write(js_path, """
+        import fs from "node:fs";
+        const bytes = fs.readFileSync(process.argv[2]);
+        const { instance } = await WebAssembly.instantiate(bytes, {});
+        const e = instance.exports;
+        $body
+        """)
+        strip(read(`$node $js_path $wasm_path`, String))
+    end
     return String.(split(out, '\n'))
 end
 
