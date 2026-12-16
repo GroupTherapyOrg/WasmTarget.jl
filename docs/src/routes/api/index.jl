@@ -51,6 +51,8 @@ let WT_API_FILTER_JS = """<script data-therapy-rerun>(function(){
 
         sections = [
             ("compilation", "Compilation"),
+            ("reactant-webgpu", "Reactant & WebGPU"),
+            ("simd128", "SIMD128 Vectors"),
             ("interop", "Host Interop"),
             ("overlays", "Overlays & Extensions"),
             ("diagnostics", "Diagnostics & Provenance"),
@@ -83,7 +85,7 @@ let WT_API_FILTER_JS = """<script data-therapy-rerun>(function(){
                     Span(
                         :id => "wt-api-filter-count",
                         :class => "text-xs font-mono wt-muted shrink-0",
-                        "20 symbols",
+                        "27 symbols",
                     ),
                     RawHtml(WT_API_FILTER_JS),
                 ),
@@ -199,6 +201,142 @@ end""",
                             " age, and allowed ",
                             c("host_modules"),
                             ".",
+                        ],
+                    ),
+                ),
+
+                # Reactant & WebGPU Bridge (Optional Weak Dependency)
+                Section(
+                    Symbol("data-api-section") => "",
+                    :id => "reactant-webgpu",
+                    :class => "space-y-2 pt-4",
+                    H2(:class => h2_cls, "Reactant & WebGPU"),
+                    api_entry(
+                        "WasmTarget.lower_reactant(f, args...; backend = :wasm_simd, bake = ())",
+                        "Function",
+                        [
+                            "Available when ",
+                            c("Reactant.jl"),
+                            " is loaded (via the optional ",
+                            c("WasmTargetReactantExt"),
+                            " extension). Traces ",
+                            c("f(args...)"),
+                            " to StableHLO MLIR and lowers it to pure trimmable Julia for ",
+                            c(":wasm_gc"),
+                            " (scalar) or ",
+                            c(":wasm_simd"),
+                            " (packed ",
+                            c("WasmV128"),
+                            " Lane-wise Float32 microkernels), or lowers it into WGSL WebGPU compute shaders for ",
+                            c(":webgpu"),
+                            ". Pass 1-based argument indices in ",
+                            c("bake"),
+                            " to fold trained model weights directly into module constants.",
+                        ],
+                        """using Reactant, Lux, WasmTarget
+
+lowered = WasmTarget.lower_reactant(infer, x_sample, ps; backend = :wasm_simd, bake = (2,))
+# lowered.julia_source contains pure WasmGC + SIMD128 Julia code""",
+                    ),
+                    api_entry(
+                        "WasmTarget.compile_reactant(f, args...; backend = :wasm_simd, bake = (), config = Config(exception_mode = :none, opt_level = :O3))",
+                        "Function",
+                        [
+                            "End-to-end compilation from ",
+                            c("Reactant.jl"),
+                            "-traced Julia (including ",
+                            c("Lux.jl"),
+                            ", ",
+                            c("NNlib.jl"),
+                            ", ",
+                            c("Enzyme.jl"),
+                            " reverse-mode and nested differentiation, ",
+                            c("OrdinaryDiffEqTsit5"),
+                            ", and ",
+                            c("Optimisers.jl"),
+                            ") directly to a ",
+                            c("NamedTuple"),
+                            " holding validated WasmGC bytes and ES module glue, or a minimal WasmGC orchestrator plus tiled WGSL compute shaders when ",
+                            c("backend = :webgpu"),
+                            ".",
+                        ],
+                        """# WasmGC + SIMD128 binary + ES module wrapper
+art = WasmTarget.compile_reactant(infer, x_batch, ps; backend = :wasm_simd, bake = (2,))
+
+# Browser WebGPU (tiled 16x16 WGSL GEMM + Conv2D + WasmGC orchestrator)
+gpu = WasmTarget.compile_reactant(infer, x_batch, ps; backend = :webgpu, bake = (2,))""",
+                    ),
+                ),
+
+                # SIMD128 Vector Primitives
+                Section(
+                    Symbol("data-api-section") => "",
+                    :id => "simd128",
+                    :class => "space-y-2 pt-4",
+                    H2(:class => h2_cls, "SIMD128 Vectors"),
+                    api_entry(
+                        "WasmTarget.WasmV128",
+                        "Struct",
+                        [
+                            "128-bit value type (",
+                            c("v128"),
+                            " in WebAssembly SIMD128) holding four ",
+                            c("Float32"),
+                            " lanes, two ",
+                            c("Float64"),
+                            " lanes, or four ",
+                            c("Int32"),
+                            " lanes with bit-exact native Julia CPU fallback and direct unboxed Wasm ",
+                            c("v128"),
+                            " lowering inside registers and ",
+                            c("Vector{WasmV128}"),
+                            " arrays.",
+                        ],
+                    ),
+                    api_entry(
+                        "WasmTarget.wasm_f32x4(a, b, c, d) / wasm_f32x4_splat(x) / wasm_f32x4_extract(v, lane) / wasm_f32x4_replace(v, lane, x)",
+                        "Function",
+                        [
+                            "Constructs and unpacks Lane-wise ",
+                            c("Float32"),
+                            " SIMD vectors, lowering to ",
+                            c("f32x4.splat"),
+                            ", ",
+                            c("f32x4.replace_lane"),
+                            ", and ",
+                            c("f32x4.extract_lane"),
+                            ".",
+                        ],
+                    ),
+                    api_entry(
+                        "WasmTarget.wasm_f32x4_{add,sub,mul,div,min,max,abs,neg,sqrt,ceil,floor,sum}",
+                        "Function",
+                        [
+                            "Lane-wise ",
+                            c("f32x4"),
+                            " arithmetic plus horizontal reduction (",
+                            c("wasm_f32x4_sum"),
+                            "), lowering directly to WebAssembly SIMD128 vector instructions.",
+                        ],
+                    ),
+                    api_entry(
+                        "WasmTarget.wasm_f64x2_{splat,add,sub,mul,div,min,max,abs,neg,sqrt,sum}",
+                        "Function",
+                        [
+                            "2-wide ",
+                            c("Float64"),
+                            " SIMD128 vector arithmetic and horizontal sum.",
+                        ],
+                    ),
+                    api_entry(
+                        "WasmTarget.wasm_f32x4_{eq,ne,lt,gt,le,ge} / wasm_v128_{and,or,xor,not,bitselect}",
+                        "Function",
+                        [
+                            "Lane-wise ",
+                            c("f32x4"),
+                            " comparisons and 128-bit bitwise vector operations including ",
+                            c("v128.bitselect"),
+                            " masks.",
                         ],
                     ),
                 ),

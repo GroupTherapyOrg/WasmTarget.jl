@@ -109,6 +109,12 @@
                                 Td(subset()),
                             ),
                             Tr(
+                                Td(c("Reactant.jl"), ", ", c("Lux.jl"), ", ", c("Enzyme.jl"), ", ", c("Optimisers.jl")),
+                                Td("Optional weakdep bridge (665+ ported tests): Lux MLP, CNN, BatchNorm, ResNet, Attention, NNlib Conv/Pool/Softmax, Enzyme reverse and nested AD, SciML Tsit5 UDE and PINN live training to :wasm_gc, :wasm_simd, and :webgpu"),
+                                Td("Dynamic shapes, distributed sharding collectives, host-side file I/O"),
+                                Td(subset()),
+                            ),
+                            Tr(
                                 Td(c("SciML"), " (10 benchmark workloads)"),
                                 Td("OrdinaryDiffEq (Tsit5, Vern7, Rodas5P), host-lowered MTK ODEs, LinearSolve (LU, QR, GMRES), NonlinearSolve (Newton, TrustRegion)"),
                                 Td("Callbacks/events, SDE/DDE/DAE/BVP/Jump solvers, sparse Jacobians, in-Wasm symbolic MTK"),

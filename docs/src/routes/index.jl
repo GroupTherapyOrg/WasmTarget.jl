@@ -2,21 +2,21 @@
 
 let ECOSYSTEM_TRACKS = [
         (
-            tag = "SciML & Automatic Differentiation",
-            title = "Selected ODE, linear, and nonlinear solvers",
-            body = "Tested workloads cover OrdinaryDiffEq (Tsit5, Vern7, stiff Rodas5P), host-lowered ModelingToolkit ODEs, LinearSolve (LU, QR, GMRES), NonlinearSolve (NewtonRaphson, TrustRegion), and ForwardDiff with zero C BLAS or LAPACK libraries. Callbacks, SDEs, and in-Wasm symbolic lowering remain unverified.",
-            href = "/support/#sciml-data",
+            tag = "SciML, Lux & Reactant",
+            title = "Differential equations, neural networks, and automatic differentiation",
+            body = "Tested workloads cover OrdinaryDiffEq (Tsit5, Vern7, stiff Rodas5P), LinearSolve, NonlinearSolve, ForwardDiff, and the optional Reactant.jl extension for Lux.jl models, NNlib convolutions, Enzyme reverse-mode differentiation, and Optimisers.jl targeting WasmGC, SIMD128, and WebGPU.",
+            href = "/ecosystem/",
         ),
         (
             tag = "Image & Signal Processing",
             title = "Tested Images.jl kernels and pure-Julia FFTL",
-            body = "Tested workloads cover spatial filtering, bilinear resize, morphology, Canny edges, Otsu thresholding, SSIM, ColorTypes conversions, and pure-Julia FFTL 1D/2D/3D FFT, rFFT, and DCT without FFTW. Disk image codecs (PNG/JPEG) and GPU arrays are outside scope.",
+            body = "Tested workloads cover spatial filtering, bilinear resize, morphology, Canny edges, Otsu thresholding, SSIM, ColorTypes conversions, and pure-Julia FFTL 1D, 2D, and 3D FFT, rFFT, and DCT without FFTW.",
             href = "/support/#images-signal",
         ),
         (
             tag = "Standard Libraries & Browser Stack",
-            title = "Tested stdlib subsets plus reactive web and plotting",
-            body = "Pure-Julia overlays cover dense real LinearAlgebra, SparseMatrixCSC multiply, Statistics, Xoshiro RNG, @sprintf, TOML.parse, and folded Logging alongside Therapy.jl islands, WasmMakie.jl Canvas2D plots, and Snapshot.jl notebooks.",
+            title = "Tested standard libraries plus reactive web and plotting",
+            body = "Pure-Julia overlays cover dense real LinearAlgebra, SparseMatrixCSC multiply, Statistics, Xoshiro random number generation, @sprintf, TOML.parse, and folded Logging alongside Therapy.jl islands, WasmMakie.jl Canvas2D plots, and Snapshot.jl notebooks.",
             href = "/ecosystem/",
         ),
     ],
@@ -24,7 +24,7 @@ let ECOSYSTEM_TRACKS = [
         (
             num = "01",
             title = "Static Verification & Exact Provenance",
-            summary = "Infers each entry point at a fixed world age and checks static dispatch before emitting code. Rejections pinpoint the exact abstract type, non-const global, tainted foldable helper, or unported foreign call with full source frames.",
+            summary = "Infers each entry point at a fixed world age and checks static dispatch before emitting code. Rejections pinpoint the exact abstract type, non-constant global, tainted helper, or unported foreign call with full source frames.",
             href = "/architecture/",
         ),
         (
@@ -35,66 +35,86 @@ let ECOSYSTEM_TRACKS = [
         ),
         (
             num = "03",
-            title = "Multi-Entry Modules, Exception Modes & IR Caching",
-            summary = "Compile multiple entry points into one module with typed Config options, choose :values, :control, or :none exception handling to cut binary size by 60% to 98%, and reuse cached IR across builds.",
+            title = "WasmGC, SIMD128 & WebGPU from One Pipeline",
+            summary = "Compile scalar WasmGC structs, 128-bit SIMD vector kernels (WasmV128), and Reactant-traced WGSL WebGPU compute shaders directly from plain Julia with optional parameter baking and Binaryen optimization.",
             href = "/api/",
         ),
         (
             num = "04",
             title = "Formally Checked & Differentially Verified",
-            summary = "Core compiler invariants are backed by TLA+ formal specifications checked with TLC, construction-locked Charter checks, Supposition.jl fuzzing, and bit-exact differential tests against native Julia.",
+            summary = "Core compiler invariants are backed by TLA+ formal specifications checked with TLC, construction-locked Charter checks, Supposition.jl fuzzing, and differential tests verified compared with native Julia.",
             href = "/architecture/#verification",
         ),
     ],
-    JULIA_SNIPPET = """using WasmTarget, OrdinaryDiffEqTsit5
+    REACTANT_JULIA_SNIPPET = """using Reactant, Lux, Enzyme, OrdinaryDiffEqTsit5, Optimisers, WasmTarget
 
-function lorenz_final(rho::Float64)::Float64
-    function lorenz!(du, u, p, t)
-        du[1] = 10.0 * (u[2] - u[1])
-        du[2] = u[1] * (rho - u[3]) - u[2]
-        du[3] = u[1] * u[2] - (8.0 / 3.0) * u[3]
-        return nothing
-    end
-    prob = ODEProblem(lorenz!, [1.0, 0.0, 0.0], (0.0, 1.0))
-    sol = solve(prob, Tsit5(); reltol = 1e-6, abstol = 1e-8)
-    return sol.u[end][1]
+nn = Lux.Chain(Lux.Dense(1 => 8, tanh), Lux.Dense(8 => 1))
+ps0, st0 = Lux.setup(Xoshiro(42), nn)
+st_nn = Lux.testmode(st0)
+
+function ude_rhs(u, p, t)
+    force, _ = nn(u[1:1, :], p.nn, st_nn)
+    zeta, w0 = sum(p.zeta), sum(p.w0)
+    return vcat(u[2:2, :], (-2.0f0 * zeta * w0) .* u[2:2, :] .+ force)
 end
 
-# Zero C libraries, zero JSPI, bit-exact against native Julia
-cfg = WasmTarget.Config(; exception_mode = :none, ir_cache = true)
-bytes = WasmTarget.compile(
-    [WasmTarget.Entry(lorenz_final, (Float64,))];
-    config = cfg,
+function ude_loss(p_nn, u_batch, y_next, zeta, w0)
+    prob = ODEProblem(ude_rhs, u_batch, (0.0f0, 0.15f0), (nn = p_nn, zeta = zeta, w0 = w0))
+    integ = init(prob, Tsit5(); dt = 0.15f0, adaptive = false, dense = false,
+                 calck = false, save_everystep = false, unstable_check = (dt,u,p,t) -> false)
+    step!(integ, 0.15f0, true)
+    return sum(abs2, integ.u .- y_next) / Float32(length(y_next))
+end
+
+function train_step(ps, opt_s, u_b, y_n, zeta, w0)
+    dp = Enzyme.make_zero(ps)
+    _, loss = Enzyme.autodiff(
+        Enzyme.set_runtime_activity(Enzyme.ReverseWithPrimal), ude_loss,
+        Enzyme.Active, Enzyme.Duplicated(ps, dp),
+        Enzyme.Const(u_b), Enzyme.Const(y_n), Enzyme.Const(zeta), Enzyme.Const(w0),
+    )
+    opt_new, ps_new = Optimisers.update(_rebuild_opt(opt_s), ps, dp)
+    return (loss, ps_new, _extract_opt(opt_new))
+end
+
+# Direct compilation to 31.7 KB WasmGC + SIMD128 (or backend = :webgpu for WGSL)
+art = WasmTarget.compile_reactant(
+    train_step, ps0, opt_s0, u_batch, y_next, Float32[0.12f0], Float32[3.0f0];
+    backend = :wasm_simd,
 )""",
-    WAT_SNIPPET = """;; Typed WasmGC structs & arrays, no custom GC runtime
-(type \$Body (struct
-  (field \$mass f64)
-  (field \$vx   f64)
-  (field \$vy   f64)))
+    WEBGPU_SNIPPET = """using Reactant, Lux, WasmTarget
 
-(type \$BodyArr (array (mut (ref null \$Body))))
+# Same Lux model compiles to scalar WasmGC, SIMD128, or browser WebGPU
+cnn = Lux.Chain(
+    Lux.Conv((3, 3), 3 => 16, relu; pad = 1),
+    Lux.MaxPool((2, 2)),
+    Lux.Conv((3, 3), 16 => 32, relu; pad = 1),
+    Lux.MaxPool((2, 2)),
+    Lux.FlattenLayer(),
+    Lux.Dense(512 => 10),
+)
+ps, st = Lux.setup(Xoshiro(1), cnn)
+st_test = Lux.testmode(st)
+infer(x, p) = first(cnn(x, p, st_test))
 
-(func (export "lorenz_final") (param \$rho f64) (result f64)
-  ;; Pure-Julia Tsit5 tableau, adaptive step control, and
-  ;; WasmGC Array{Float64, 1} state managed natively by
-  ;; V8, SpiderMonkey, or JavaScriptCore.
-  ;; Zero linear-memory allocator, zero libjulia, zero JSPI.
-  ...)
+# Bake trained weights and emit WasmGC + 128-bit SIMD (f32x4)
+wasm_art = WasmTarget.compile_reactant(infer, x_batch, ps; backend = :wasm_simd, bake = (2,))
 
-;; Early rejection when a dynamic type slips in:
-;; Provenance (origin of abstract type):
-;;   - non-const global `Main.my_param` :: Any at %3 (@ app.jl:12)
-;;   - unspecialized Type parameter `T` (use `::Type{T} where {T}`)"""
+# Or emit a 227-byte WasmGC orchestrator + tiled WGSL WebGPU compute shaders
+gpu_art = WasmTarget.compile_reactant(infer, x_batch, ps; backend = :webgpu, bake = (2,))
+# Measured on Apple M4 Metal-3: 0.40 ms GPU compute vs 0.77 ms native Julia CPU"""
 
     () -> begin
+        c(s) = Code(:class => "wt-code", s)
+
         Div(
             :class => "space-y-20 sm:space-y-24",
-            # Calm, architectural hero: clean typography, plain prose lede, 3 actions
+            # Calm, architectural hero
             Section(
                 :class => "max-w-3xl space-y-6 pt-4 sm:pt-8",
                 P(
                     :class => "wt-eyebrow",
-                    "Pure Julia compiler for WebAssembly GC",
+                    "Pure Julia compiler for WebAssembly GC, SIMD128, and WebGPU",
                 ),
                 H1(
                     :class => "wt-display text-4xl sm:text-6xl lg:text-[4rem]",
@@ -103,7 +123,7 @@ bytes = WasmTarget.compile(
                 ),
                 P(
                     :class => "wt-lede max-w-2xl",
-                    "Compile statically typed, trim-verified Julia, from selected SciML solvers and image kernels to reactive browser components, into standalone WebAssembly GC modules. Pure Julia with no LLVM WebAssembly backend, no custom garbage collector, and differential verification against native Julia.",
+                    "Compile statically typed Julia, from SciML differential equation solvers and Reactant-traced Lux neural networks to image kernels and reactive web apps, into standalone WebAssembly GC, 128-bit SIMD, and WebGPU modules. Pure Julia with no LLVM WebAssembly backend, no custom garbage collector, and differential verification compared with native Julia.",
                 ),
                 Div(
                     :class => "flex flex-wrap items-center gap-3 pt-2",
@@ -113,19 +133,156 @@ bytes = WasmTarget.compile(
                         "Get Started",
                     ),
                     A(
-                        :href => docs_href("/support/"),
-                        :class => "wt-btn",
-                        "Ecosystem Support",
-                    ),
-                    A(
                         :href => docs_href("/showcase/"),
                         :class => "wt-btn",
                         "Live Showcase",
                     ),
                     A(
+                        :href => docs_href("/support/"),
+                        :class => "wt-btn",
+                        "Ecosystem Support",
+                    ),
+                    A(
                         :href => docs_href("/api/"),
                         :class => "wt-btn",
                         "API Reference",
+                    ),
+                ),
+            ),
+
+            # INITIAL VIEW OF WASMTARGET.JL IN ACTION: Live real-time SciML UDE training
+            Section(
+                :class => "wt-divider pt-12 space-y-6",
+                Div(
+                    :class => "space-y-2 max-w-3xl",
+                    P(:class => "wt-eyebrow", "Live in Your Browser · Real-Time SciML Training"),
+                    H2(
+                        :class => "wt-title text-2xl sm:text-3xl",
+                        "Watch an untrained Lux neural network learn nonlinear physics live",
+                    ),
+                    P(
+                        :class => "wt-body text-[15px] m-0",
+                        "Right below, a ",
+                        c("Lux.jl"),
+                        " neural network starts from untrained weights and learns the hidden restoring force of a large-amplitude damped pendulum directly inside your browser. Each training step runs ",
+                        c("OrdinaryDiffEqTsit5.Tsit5()"),
+                        " inside the multiple-shooting loss, differentiates through all seven Runge-Kutta stages with ",
+                        c("Enzyme.jl"),
+                        ", and updates parameters with ",
+                        c("Optimisers.Adam()"),
+                        ". ",
+                        c("Reactant.jl"),
+                        " traces the whole training step into StableHLO, and ",
+                        c("WasmTarget.jl"),
+                        " compiles that graph into a 31.7 KB WebAssembly GC and SIMD128 kernel running inside this ",
+                        c("Therapy.jl"),
+                        " island with live ",
+                        c("WasmMakie"),
+                        " plots. Adjust ",
+                        c("w0"),
+                        " or ",
+                        c("zeta"),
+                        " to solve a new pendulum and watch the neural network re-learn the physics from scratch. ",
+                        A(
+                            :href => docs_href("/showcase/"),
+                            :class => "wt-link",
+                            "Explore all live demos, including 3D Lorenz, ImageFiltering, and FFTL",
+                        ),
+                        ".",
+                    ),
+                ),
+                LiveSciMLUDE(),
+            ),
+
+            # Lux -> Reactant -> WasmTarget -> WasmGC / SIMD128 / WebGPU code + verified benchmarks
+            Section(
+                :class => "wt-divider pt-14 space-y-8",
+                Div(
+                    :class => "space-y-2 max-w-3xl",
+                    P(:class => "wt-eyebrow", "Optional Reactant.jl Extension"),
+                    H2(
+                        :class => "wt-title text-2xl sm:text-3xl",
+                        "Plain Julia from Lux and SciML to WasmGC, SIMD128, and WebGPU",
+                    ),
+                    P(
+                        :class => "wt-body text-[15px] m-0",
+                        "When ",
+                        c("Reactant.jl"),
+                        " is loaded alongside ",
+                        c("WasmTarget.jl"),
+                        ", ",
+                        c("WasmTarget.compile_reactant"),
+                        " lowers traced StableHLO programs into three backends from the same Julia function: scalar ",
+                        c(":wasm_gc"),
+                        ", packed 128-bit vector ",
+                        c(":wasm_simd"),
+                        ", and browser ",
+                        c(":webgpu"),
+                        " with tiled WGSL compute shaders and a minimal WasmGC orchestrator.",
+                    ),
+                ),
+                Div(
+                    :class => "grid grid-cols-1 lg:grid-cols-2 gap-4",
+                    CodePanel("SciML UDE Training Step", "sciml_ude_train.jl", REACTANT_JULIA_SNIPPET; lang = "julia"),
+                    CodePanel("Same Lux Model to SIMD128 or WebGPU", "lux_cnn_webgpu.jl", WEBGPU_SNIPPET; lang = "julia"),
+                ),
+                Div(
+                    :class => "space-y-3",
+                    P(
+                        :class => "wt-body text-[14.5px] m-0 max-w-3xl",
+                        "Verified latency and numerical accuracy measured on Apple M4 (Node.js WasmGC + SIMD128 and Chromium WebGPU on Metal-3), compared with native ",
+                        c("Lux.jl"),
+                        " on CPU:",
+                    ),
+                    Div(
+                        :class => "wt-table-wrap",
+                        Table(
+                            :class => "wt-table",
+                            Thead(
+                                Tr(
+                                    Th("Workload"),
+                                    Th("Native Julia CPU"),
+                                    Th(":wasm_gc"),
+                                    Th(":wasm_simd"),
+                                    Th(":webgpu (Metal-3)"),
+                                    Th("Max Diff"),
+                                ),
+                            ),
+                            Tbody(
+                                Tr(
+                                    Td("Lux MLP (16 -> 64 -> 64 -> 8, batch 1)"),
+                                    Td("0.92 us"),
+                                    Td("18.46 us (39.2 KB)"),
+                                    Td("8.63 us (2.14x)"),
+                                    Td("0.30 ms"),
+                                    Td("1.49e-7"),
+                                ),
+                                Tr(
+                                    Td("Batched Lux MLP (64 -> 256 -> 256 -> 32, batch 256)"),
+                                    Td("0.282 ms"),
+                                    Td("23.11 ms (382 KB)"),
+                                    Td("3.64 ms (6.36x)"),
+                                    Td("0.60 ms compute (38.3x)"),
+                                    Td("5.96e-7"),
+                                ),
+                                Tr(
+                                    Td("Lux 2D CNN (16x16x3 -> Conv/Pool -> Dense 10, batch 8)"),
+                                    Td("0.772 ms"),
+                                    Td("1.95 ms (55.6 KB)"),
+                                    Td("1.91 ms (79.5 KB)"),
+                                    Td("0.40 ms compute (1.9x CPU)"),
+                                    Td("2.86e-6"),
+                                ),
+                                Tr(
+                                    Td("SciML UDE Step (Lux + Tsit5 + Enzyme + Adam)"),
+                                    Td("Compiled via Reactant"),
+                                    Td("Verified exact"),
+                                    Td("79.0 us/step (31.7 KB)"),
+                                    Td("12,658 steps/s in Wasm"),
+                                    Td("457x loss drop"),
+                                ),
+                            ),
+                        ),
                     ),
                 ),
             ),
@@ -142,7 +299,7 @@ bytes = WasmTarget.compile(
                     ),
                     P(
                         :class => "wt-body text-[15px] m-0",
-                        "Tested package workloads compile through pure-Julia method overlays without mutating Base or bundling C libraries. The support matrix tracks both the exact kernels verified bit-for-bit against native Julia and what remains unverified. ",
+                        "Tested package workloads compile through pure-Julia method overlays without mutating Base or bundling C libraries. The support matrix tracks both the exact kernels verified compared with native Julia and what remains unverified. ",
                         A(
                             :href => docs_href("/support/"),
                             :class => "wt-link",
@@ -167,50 +324,6 @@ bytes = WasmTarget.compile(
                         for t in ECOSYSTEM_TRACKS
                     ]...,
                 ),
-            ),
-
-            # Side-by-side Julia -> WasmGC spotlight
-            Section(
-                :class => "wt-divider pt-14 space-y-6",
-                Div(
-                    :class => "space-y-2 max-w-2xl",
-                    H2(
-                        :class => "wt-title text-2xl sm:text-3xl",
-                        "Idiomatic Julia in. Validated WasmGC out.",
-                    ),
-                    P(
-                        :class => "wt-body text-[15px] m-0",
-                        "Julia structs, arrays, tuples, cyclic constants, and closures compile straight to WebAssembly GC heap types. When code falls outside the static subset, provenance tracing names the exact origin before code generation begins.",
-                    ),
-                ),
-                Div(
-                    :class => "grid grid-cols-1 lg:grid-cols-2 gap-4",
-                    CodePanel("Julia Source", "lorenz_sciml.jl", JULIA_SNIPPET; lang = "julia"),
-                    CodePanel("WasmGC Output & Provenance", "wasm-opt -Os", WAT_SNIPPET; lang = "text"),
-                ),
-            ),
-
-            # Live compiled WasmGC + WasmMakie interactive spotlight
-            Section(
-                :class => "wt-divider pt-14 space-y-6",
-                Div(
-                    :class => "space-y-2 max-w-2xl",
-                    H2(
-                        :class => "wt-title text-2xl sm:text-3xl",
-                        "Live 3D numerical simulation in WebAssembly",
-                    ),
-                    P(
-                        :class => "wt-body text-[15px] m-0",
-                        "Adjust sigma, rho, or t_end below. Unmodified OrdinaryDiffEqTsit5.Tsit5() and StaticArrays solve the Lorenz system live inside WebAssembly GC and draw both the 3D Axis3 attractor and 2D time series to Canvas2D via WasmMakie. ",
-                        A(
-                            :href => docs_href("/showcase/"),
-                            :class => "wt-link",
-                            "Explore all live demos, including ImageFiltering, ImageBinarization, and FFTL",
-                        ),
-                        ".",
-                    ),
-                ),
-                LorenzExplorer(),
             ),
 
             # Compilation Pipeline overview

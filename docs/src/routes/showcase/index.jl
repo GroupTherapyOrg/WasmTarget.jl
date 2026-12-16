@@ -1,6 +1,42 @@
 # Interactive Live WasmGC Showcase
 
 function ShowcasePage()
+    SCIML_UDE_SRC = """using Reactant, Lux, Enzyme, OrdinaryDiffEqTsit5, Optimisers, WasmTarget
+
+nn = Lux.Chain(Lux.Dense(1 => 8, tanh), Lux.Dense(8 => 1))
+ps0, st0 = Lux.setup(Xoshiro(42), nn)
+st_nn = Lux.testmode(st0)
+
+function ude_rhs(u, p, t)
+    force, _ = nn(u[1:1, :], p.nn, st_nn)
+    zeta, w0 = sum(p.zeta), sum(p.w0)
+    return vcat(u[2:2, :], (-2.0f0 * zeta * w0) .* u[2:2, :] .+ force)
+end
+
+function ude_shooting_loss(p_nn, u_batch, y_next, zeta_arr, w0_arr)
+    prob = ODEProblem(ude_rhs, u_batch, (0.0f0, 0.15f0), (nn = p_nn, zeta = zeta_arr, w0 = w0_arr))
+    integ = init(prob, Tsit5(); dt = 0.15f0, adaptive = false, dense = false,
+                 calck = false, save_everystep = false, unstable_check = (dt, u, p, t) -> false)
+    step!(integ, 0.15f0, true)
+    return sum(abs2, integ.u .- y_next) / Float32(length(y_next))
+end
+
+function ude_train_step(ps, opt_s, u_b, y_n, zeta_arr, w0_arr)
+    dp = Enzyme.make_zero(ps)
+    _, loss_val = Enzyme.autodiff(
+        Enzyme.set_runtime_activity(Enzyme.ReverseWithPrimal), ude_shooting_loss,
+        Enzyme.Active, Enzyme.Duplicated(ps, dp),
+        Enzyme.Const(u_b), Enzyme.Const(y_n), Enzyme.Const(zeta_arr), Enzyme.Const(w0_arr),
+    )
+    opt_new, ps_new = Optimisers.update(_rebuild_opt(opt_s), ps, dp)
+    return (loss_val, ps_new, _extract_opt(opt_new))
+end
+
+# Lower via Reactant.jl -> WasmTarget.jl WasmGC + SIMD128
+lowered = WasmTarget.lower_reactant(
+    ude_train_step, ps0, opt_st0, u_batch, y_next, Float32[0.12f0], Float32[3.0f0];
+    backend = :wasm_simd,
+)"""
     LORENZ_SRC = """using OrdinaryDiffEqTsit5
 using StaticArrays
 import WasmMakie as WM
@@ -303,6 +339,7 @@ end"""
         c(s) = Code(:class => "wt-code", s)
 
         sections = [
+            ("sciml-ude", "Live SciML UDE Training (Lux + Tsit5 + Enzyme + Reactant)"),
             ("lorenz", "3D Lorenz ODE (OrdinaryDiffEqTsit5)"),
             ("image-studio", "Image Studio (ImageFiltering + ImageBinarization)"),
             ("wave-spectrum", "Spectrum Lab (FFTL.rfft)"),
@@ -339,7 +376,38 @@ end"""
                     ),
                 ),
 
-                # 01 OrdinaryDiffEqTsit5 + StaticArrays Lorenz Attractor
+                # 01 Live SciML Universal Differential Equation (Lux + Tsit5 + Enzyme + Adam via Reactant)
+                Section(
+                    :class => sec_cls,
+                    Div(
+                        :class => "space-y-1.5",
+                        H2(:id => "sciml-ude", :class => h2_cls, "Live SciML Universal Differential Equation Training"),
+                        P(
+                            :class => "wt-body text-[15px] max-w-2xl",
+                            "Starts with an untrained ",
+                            c("Lux.jl"),
+                            " neural network and trains it live in WebAssembly GC and SIMD128 using a Reactant-lowered kernel that runs ",
+                            c("OrdinaryDiffEqTsit5.Tsit5()"),
+                            " inside the multiple-shooting loss, differentiates through all seven stages with ",
+                            c("Enzyme.jl"),
+                            ", and updates weights with ",
+                            c("Optimisers.Adam()"),
+                            ". Changing ",
+                            c("w0"),
+                            " or ",
+                            c("zeta"),
+                            " re-solves the nonlinear pendulum live in WebAssembly and restarts training from scratch.",
+                        ),
+                    ),
+                    LiveSciMLUDE(),
+                    Details(
+                        :class => "wt-source",
+                        Summary("View SciML + Reactant source"),
+                        CodeBlock(SCIML_UDE_SRC; lang = "julia", scroll = true),
+                    ),
+                ),
+
+                # 02 OrdinaryDiffEqTsit5 + StaticArrays Lorenz Attractor
                 Section(
                     :class => sec_cls,
                     Div(
