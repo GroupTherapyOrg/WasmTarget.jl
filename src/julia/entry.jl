@@ -113,9 +113,36 @@ untouched. Wraps `Base.Experimental.@overlay WasmTarget.EXT_METHOD_TABLE def`.
 @quarantine pin"julia/base/experimental.jl:363 overlay" "a public macro wrapping Base.Experimental.@overlay over WasmTarget.EXT_METHOD_TABLE so user packages and extensions can register Wasm-only method overlays while keeping native CPU methods and core METHOD_TABLE untouched (D57)" Base.Experimental.var"@overlay" macro wasm_overlay(def)
     return Base.Experimental.var"@overlay"(__source__, __module__, GlobalRef(@__MODULE__, :EXT_METHOD_TABLE), def)
 end
+"""
+    lower_reactant(f, args...; backend = :wasm_simd, kwargs...)
+
+Trace `f(args...)` through `Reactant.Compiler.code_hlo` and lower the optimized StableHLO MLIR module
+into pure trimmable Julia (and optional WGSL compute shaders for `backend = :webgpu`).
+Requires `Reactant.jl` to be loaded (`using Reactant`), which activates `WasmTargetReactantExt`.
+"""
+@quarantine pin"precedent(dart: pkg/dart2wasm/lib/compile.dart:216 compile)" "package-extension entry delegating to WasmTargetReactantExt when Reactant.jl is loaded without method overwriting" Base.get_extension function lower_reactant(@nospecialize(f), args...; kwargs...)::NamedTuple
+    local ext = Base.get_extension(@__MODULE__, :WasmTargetReactantExt)
+    ext === nothing && error("WasmTarget.lower_reactant requires Reactant.jl to be loaded (`using Reactant`) to activate WasmTargetReactantExt.")
+    return Base.invokelatest(getfield(ext, :_lower_reactant), f, args...; kwargs...)::NamedTuple
+end
+
+"""
+    compile_reactant(f, args...; backend = :wasm_simd, config = Config(exception_mode = :none, opt_level = :O3), kwargs...)
+
+Trace `f(args...)` with `Reactant.jl`, lower the optimized StableHLO graph for `backend`
+(`:wasm_gc`, `:wasm_simd`, or `:webgpu`), and compile directly to a WasmGC module (or WebGPU bundle).
+Requires `Reactant.jl` to be loaded (`using Reactant`), which activates `WasmTargetReactantExt`.
+"""
+@quarantine pin"precedent(dart: pkg/dart2wasm/lib/compile.dart:216 compile)" "package-extension compile entry delegating to WasmTargetReactantExt when Reactant.jl is loaded without method overwriting" Base.get_extension function compile_reactant(@nospecialize(f), args...; kwargs...)::NamedTuple
+    local ext = Base.get_extension(@__MODULE__, :WasmTargetReactantExt)
+    ext === nothing && error("WasmTarget.compile_reactant requires Reactant.jl to be loaded (`using Reactant`) to activate WasmTargetReactantExt.")
+    return Base.invokelatest(getfield(ext, :_compile_reactant), f, args...; kwargs...)::NamedTuple
+end
+
 export Entry, Config, @wasm_overlay
 public compile, compile_world, check_subset, ClosedWorld, clear_ir_cache!,
-       WasmExternRef, WasmArray, ImmutableWasmArray, to_js_string, from_js_string,
+       lower_reactant, compile_reactant,
+       WasmExternRef, WasmArray, ImmutableWasmArray, WasmV128, to_js_string, from_js_string,
        linear_mem_byte_length, linear_mem_ensure!,
        linear_mem_store_f32!, linear_mem_load_f32,
        linear_mem_store_f64!, linear_mem_load_f64,
@@ -125,5 +152,16 @@ public compile, compile_world, check_subset, ClosedWorld, clear_ir_cache!,
        linear_mem_store_u8!, linear_mem_load_u8,
        linear_mem_fill_u8!,
        linear_mem_copy_f32!, linear_mem_copy_i32!, linear_mem_copy_u8!,
+       wasm_f32x4, wasm_f32x4_splat, wasm_f32x4_extract, wasm_f32x4_replace,
+       wasm_f32x4_add, wasm_f32x4_sub, wasm_f32x4_mul, wasm_f32x4_div,
+       wasm_f32x4_min, wasm_f32x4_max, wasm_f32x4_abs, wasm_f32x4_neg,
+       wasm_f32x4_sqrt, wasm_f32x4_ceil, wasm_f32x4_floor,
+       wasm_f32x4_eq, wasm_f32x4_ne, wasm_f32x4_lt, wasm_f32x4_gt, wasm_f32x4_le, wasm_f32x4_ge,
+       wasm_f32x4_sum,
+       wasm_f64x2, wasm_f64x2_splat, wasm_f64x2_extract, wasm_f64x2_replace,
+       wasm_f64x2_add, wasm_f64x2_sub, wasm_f64x2_mul, wasm_f64x2_div,
+       wasm_f64x2_min, wasm_f64x2_max, wasm_f64x2_abs, wasm_f64x2_neg, wasm_f64x2_sqrt,
+       wasm_f64x2_sum,
+       wasm_v128_and, wasm_v128_or, wasm_v128_xor, wasm_v128_not, wasm_v128_bitselect,
        EXT_METHOD_TABLE, RejectionError, Rejection, OutsideSubset, ProgramError,
        InvalidModule, Internal, Unported, Unquarantined

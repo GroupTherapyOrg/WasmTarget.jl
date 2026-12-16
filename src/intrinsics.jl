@@ -1432,6 +1432,9 @@ end
 @parity "dart2wasm/lib/intrinsics.dart:1194 Intrinsifier.generateStaticIntrinsic" generate_static_intrinsic(self::Intrinsifier, ::Val{:linear_memory}, p::LoweredPrimitive, target::Core.MethodInstance, args::Vector{NirValue})::WasmBuilder.IR.ValueType =
     generate_static_intrinsic(self, Val(:linear_memory), p.op::Symbol, args)
 
+@parity "dart2wasm/lib/intrinsics.dart:1194 Intrinsifier.generateStaticIntrinsic" generate_static_intrinsic(self::Intrinsifier, ::Val{:simd}, p::LoweredPrimitive, target::Core.MethodInstance, args::Vector{NirValue})::WasmBuilder.IR.ValueType =
+    generate_static_intrinsic(self, Val(:simd), p.op::Symbol, args)
+
 @parity "dart2wasm/lib/intrinsics.dart:1194 Intrinsifier.generateStaticIntrinsic" generate_static_intrinsic(self::Intrinsifier, ::Val{:static_getter}, p::LoweredPrimitive, target::Core.MethodInstance, args::Vector{NirValue})::WasmBuilder.IR.ValueType =
     something(generate_static_getter_intrinsic(self, target))
 
@@ -2816,7 +2819,7 @@ end
         local done = WasmBuilder.if_(b, WasmBuilder.IR.ValueType[], WasmBuilder.IR.ValueType[mem_type])
         instantiate_constant(code_gen, NirConst(Core.Const(M.instance)), mem_type)
         WasmBuilder.else_(b)
-        local fill() = if (!isprimitivetype(E) || managed_pointer(E) || type_expand_integer(E)) && isbitstype(E)
+        local fill() = if E !== WasmV128 && (!isprimitivetype(E) || managed_pointer(E) || type_expand_integer(E)) && isbitstype(E)
             local zero = Base.issingletontype(E) ? E.instance : reinterpret(E, zeros(UInt8, sizeof(E)))[1]
             instantiate_constant(code_gen, NirConst(Core.Const(zero)), WasmBuilder.unpacked(storage))
             WasmBuilder.local_get(b, n)
@@ -4570,6 +4573,157 @@ end
     reject!(Internal("src/intrinsics.jl generateStaticIntrinsic: a pointer query $op"), at)
 end
 
+# Wasm SIMD128 primitives (src/julia/simd.jl): lower each primitive directly to its WasmBuilder
+# SIMD128 instruction over WasmBuilder.IR.NumType_v128 (dart2wasm/lib/intrinsics.dart:2080-2370).
+@parity "dart2wasm/lib/intrinsics.dart:1194 Intrinsifier.generateStaticIntrinsic" function generate_static_intrinsic(self::Intrinsifier, ::Val{:simd}, op::Symbol, args::Vector{NirValue})::WasmBuilder.IR.ValueType
+    local code_gen = self.code_gen
+    local b = code_gen.b[]
+    local at = "$(julia_text(code_gen.enclosing_member)): simd $op"
+    local v128 = WasmBuilder.IR.NumType_v128
+    local f32 = WasmBuilder.IR.NumType_f32
+    local f64 = WasmBuilder.IR.NumType_f64
+    local lane_const(arg::NirValue, nlanes::Int) = begin
+        local lane = extract_int_value(arg)
+        lane === nothing && reject!(ProgramError("src/intrinsics.jl: SIMD lane index for $op must be a compile-time integer constant"), at)
+        (lane < 0 || lane >= nlanes) && reject!(ProgramError("src/intrinsics.jl: SIMD lane index $lane out of bounds 0:$(nlanes - 1) for $op"), at)
+        Int(lane)
+    end
+    if op === :f32x4
+        translate_expression(code_gen, args[1], f32)
+        WasmBuilder.f32x4_splat(b)
+        translate_expression(code_gen, args[2], f32)
+        WasmBuilder.f32x4_replace_lane(b, 1)
+        translate_expression(code_gen, args[3], f32)
+        WasmBuilder.f32x4_replace_lane(b, 2)
+        translate_expression(code_gen, args[4], f32)
+        WasmBuilder.f32x4_replace_lane(b, 3)
+        return v128
+    elseif op === :f32x4_splat
+        translate_expression(code_gen, args[1], f32)
+        WasmBuilder.f32x4_splat(b)
+        return v128
+    elseif op === :f32x4_extract
+        local lane = lane_const(args[2], 4)
+        translate_expression(code_gen, args[1], v128)
+        WasmBuilder.f32x4_extract_lane(b, lane)
+        return f32
+    elseif op === :f32x4_replace
+        local lane = lane_const(args[2], 4)
+        translate_expression(code_gen, args[1], v128)
+        translate_expression(code_gen, args[3], f32)
+        WasmBuilder.f32x4_replace_lane(b, lane)
+        return v128
+    elseif op === :f32x4_add
+        translate_expression(code_gen, args[1], v128); translate_expression(code_gen, args[2], v128)
+        WasmBuilder.f32x4_add(b); return v128
+    elseif op === :f32x4_sub
+        translate_expression(code_gen, args[1], v128); translate_expression(code_gen, args[2], v128)
+        WasmBuilder.f32x4_sub(b); return v128
+    elseif op === :f32x4_mul
+        translate_expression(code_gen, args[1], v128); translate_expression(code_gen, args[2], v128)
+        WasmBuilder.f32x4_mul(b); return v128
+    elseif op === :f32x4_div
+        translate_expression(code_gen, args[1], v128); translate_expression(code_gen, args[2], v128)
+        WasmBuilder.f32x4_div(b); return v128
+    elseif op === :f32x4_min
+        translate_expression(code_gen, args[1], v128); translate_expression(code_gen, args[2], v128)
+        WasmBuilder.f32x4_min(b); return v128
+    elseif op === :f32x4_max
+        translate_expression(code_gen, args[1], v128); translate_expression(code_gen, args[2], v128)
+        WasmBuilder.f32x4_max(b); return v128
+    elseif op === :f32x4_abs
+        translate_expression(code_gen, args[1], v128); WasmBuilder.f32x4_abs(b); return v128
+    elseif op === :f32x4_neg
+        translate_expression(code_gen, args[1], v128); WasmBuilder.f32x4_neg(b); return v128
+    elseif op === :f32x4_sqrt
+        translate_expression(code_gen, args[1], v128); WasmBuilder.f32x4_sqrt(b); return v128
+    elseif op === :f32x4_ceil
+        translate_expression(code_gen, args[1], v128); WasmBuilder.f32x4_ceil(b); return v128
+    elseif op === :f32x4_floor
+        translate_expression(code_gen, args[1], v128); WasmBuilder.f32x4_floor(b); return v128
+    elseif op === :f32x4_eq
+        translate_expression(code_gen, args[1], v128); translate_expression(code_gen, args[2], v128)
+        WasmBuilder.f32x4_eq(b); return v128
+    elseif op === :f32x4_ne
+        translate_expression(code_gen, args[1], v128); translate_expression(code_gen, args[2], v128)
+        WasmBuilder.f32x4_ne(b); return v128
+    elseif op === :f32x4_lt
+        translate_expression(code_gen, args[1], v128); translate_expression(code_gen, args[2], v128)
+        WasmBuilder.f32x4_lt(b); return v128
+    elseif op === :f32x4_gt
+        translate_expression(code_gen, args[1], v128); translate_expression(code_gen, args[2], v128)
+        WasmBuilder.f32x4_gt(b); return v128
+    elseif op === :f32x4_le
+        translate_expression(code_gen, args[1], v128); translate_expression(code_gen, args[2], v128)
+        WasmBuilder.f32x4_le(b); return v128
+    elseif op === :f32x4_ge
+        translate_expression(code_gen, args[1], v128); translate_expression(code_gen, args[2], v128)
+        WasmBuilder.f32x4_ge(b); return v128
+    elseif op === :f64x2
+        translate_expression(code_gen, args[1], f64)
+        WasmBuilder.f64x2_splat(b)
+        translate_expression(code_gen, args[2], f64)
+        WasmBuilder.f64x2_replace_lane(b, 1)
+        return v128
+    elseif op === :f64x2_splat
+        translate_expression(code_gen, args[1], f64)
+        WasmBuilder.f64x2_splat(b)
+        return v128
+    elseif op === :f64x2_extract
+        local lane = lane_const(args[2], 2)
+        translate_expression(code_gen, args[1], v128)
+        WasmBuilder.f64x2_extract_lane(b, lane)
+        return f64
+    elseif op === :f64x2_replace
+        local lane = lane_const(args[2], 2)
+        translate_expression(code_gen, args[1], v128)
+        translate_expression(code_gen, args[3], f64)
+        WasmBuilder.f64x2_replace_lane(b, lane)
+        return v128
+    elseif op === :f64x2_add
+        translate_expression(code_gen, args[1], v128); translate_expression(code_gen, args[2], v128)
+        WasmBuilder.f64x2_add(b); return v128
+    elseif op === :f64x2_sub
+        translate_expression(code_gen, args[1], v128); translate_expression(code_gen, args[2], v128)
+        WasmBuilder.f64x2_sub(b); return v128
+    elseif op === :f64x2_mul
+        translate_expression(code_gen, args[1], v128); translate_expression(code_gen, args[2], v128)
+        WasmBuilder.f64x2_mul(b); return v128
+    elseif op === :f64x2_div
+        translate_expression(code_gen, args[1], v128); translate_expression(code_gen, args[2], v128)
+        WasmBuilder.f64x2_div(b); return v128
+    elseif op === :f64x2_min
+        translate_expression(code_gen, args[1], v128); translate_expression(code_gen, args[2], v128)
+        WasmBuilder.f64x2_min(b); return v128
+    elseif op === :f64x2_max
+        translate_expression(code_gen, args[1], v128); translate_expression(code_gen, args[2], v128)
+        WasmBuilder.f64x2_max(b); return v128
+    elseif op === :f64x2_abs
+        translate_expression(code_gen, args[1], v128); WasmBuilder.f64x2_abs(b); return v128
+    elseif op === :f64x2_neg
+        translate_expression(code_gen, args[1], v128); WasmBuilder.f64x2_neg(b); return v128
+    elseif op === :f64x2_sqrt
+        translate_expression(code_gen, args[1], v128); WasmBuilder.f64x2_sqrt(b); return v128
+    elseif op === :v128_and
+        translate_expression(code_gen, args[1], v128); translate_expression(code_gen, args[2], v128)
+        WasmBuilder.v128_and(b); return v128
+    elseif op === :v128_or
+        translate_expression(code_gen, args[1], v128); translate_expression(code_gen, args[2], v128)
+        WasmBuilder.v128_or(b); return v128
+    elseif op === :v128_xor
+        translate_expression(code_gen, args[1], v128); translate_expression(code_gen, args[2], v128)
+        WasmBuilder.v128_xor(b); return v128
+    elseif op === :v128_not
+        translate_expression(code_gen, args[1], v128); WasmBuilder.v128_not(b); return v128
+    elseif op === :v128_bitselect
+        translate_expression(code_gen, args[1], v128)
+        translate_expression(code_gen, args[2], v128)
+        translate_expression(code_gen, args[3], v128)
+        WasmBuilder.v128_bitselect(b); return v128
+    end
+    reject!(Internal("src/intrinsics.jl generateStaticIntrinsic: unknown simd op $op"), at)
+end
+
 # Module linear memory staging primitives (src/julia/linear_memory.jl): lazily defines one 64 KiB
 # linear memory on the main module (exported as "memory") on first use so modules not touching linear
 # memory emit zero memory section overhead, and lowers each primitive directly to Wasm memory ops.
@@ -5756,6 +5910,7 @@ end
         isbitstype(FT) || return false
         sizeof(FT) == 0 && return true
         managed_pointer(FT) && return false
+        FT === WasmV128 && return false
         if type_expand_integer(FT)
             local flist = class_instance_fields(FT, at)
             length(flist) == 2 || return false

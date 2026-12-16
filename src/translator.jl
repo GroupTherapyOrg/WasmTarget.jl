@@ -321,6 +321,7 @@ the translator holds each collaborator.
                 Float32 => WasmBuilder.IR.NumType_f32, Float64 => WasmBuilder.IR.NumType_f64,
                 WasmI8 => WasmBuilder.IR.PackedType_i8, WasmI16 => WasmBuilder.IR.PackedType_i16, WasmI32 => WasmBuilder.IR.NumType_i32, WasmI64 => WasmBuilder.IR.NumType_i64,
                 WasmF32 => WasmBuilder.IR.NumType_f32, WasmF64 => WasmBuilder.IR.NumType_f64,
+                WasmV128 => WasmBuilder.IR.NumType_v128,
                 WasmExternRef => WasmBuilder.IR.RefType_extern(; nullable = false),
                 WasmEqRef => WasmBuilder.IR.RefType_eq(; nullable = false))),
             Late{Dict{WasmBuilder.IR.ValueType,DataType}}(late"dart2wasm/lib/translator.dart:374 Translator.boxedClasses"),
@@ -2180,6 +2181,8 @@ heap type's dummy for a non-nullable one; any other type rejects, located, where
         WasmBuilder.f32_const(b, 0.0)
     elseif type_ === WasmBuilder.IR.NumType_f64
         WasmBuilder.f64_const(b, 0.0)
+    elseif type_ === WasmBuilder.IR.NumType_v128
+        WasmBuilder.v128_const_i64x2(b, 0, 0)
     elseif type_ isa WasmBuilder.IR.RefType
         local heap_type = type_.heap_type
         if type_.nullable

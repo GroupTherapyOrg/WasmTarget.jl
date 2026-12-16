@@ -273,8 +273,24 @@ packed storage type is named apart from it.
     WasmI16(args...) = reject!(Internal("src/julia/wasm_array.jl: WasmI16 has no Julia value; it names a packed array's element type"), "WasmI16")
 end
 
+"""
+    WasmV128
+
+dart:_wasm's 128-bit Wasm SIMD128 register (`sdk/lib/_wasm/wasm_types.dart:296`, `class WasmV128`),
+mapped to `WasmBuilder.IR.NumType_v128` (`v128`), never boxed. Natively holds four `UInt32` lane
+words (`isbitstype`, 16 bytes) so every SIMD128 primitive executes natively in Julia with exact
+bit-for-bit IEEE-754 parity against Wasm SIMD128, and `Vector{WasmV128}` lowers directly to a
+WasmGC `(array (mut v128))`.
+"""
+@quarantine pin"sdk/lib/_wasm/wasm_types.dart:296 WasmV128" "dart:_wasm's WasmV128 (sdk/lib/_wasm/wasm_types.dart:296 WasmV128), the unboxed 128-bit Wasm SIMD128 value type; Julia holds four UInt32 lane words natively so native Julia execution and Wasm SIMD128 execution produce bit-identical answers" Core.UInt32 struct WasmV128
+    l0::UInt32
+    l1::UInt32
+    l2::UInt32
+    l3::UInt32
+end
+
 # dart:_wasm's storage classes this file defines, each never boxed (translateStorageType)
-@quarantine pin"dart2wasm/lib/translator.dart:1067 Translator.translateStorageType" "dart:_wasm's storage classes, the wasm types translateStorageType gives unboxed; Julia differs: the classes are the structs this file defines, collected in a tuple where dart's translator matches each class it knows" Core.Tuple const WASM_STORAGE_TYPES::Tuple{Vararg{DataType}} = (WasmI8, WasmI16, WasmI32, WasmI64, WasmF32, WasmF64)
+@quarantine pin"dart2wasm/lib/translator.dart:1067 Translator.translateStorageType" "dart:_wasm's storage classes, the wasm types translateStorageType gives unboxed; Julia differs: the classes are the structs this file defines, collected in a tuple where dart's translator matches each class it knows" Core.Tuple const WASM_STORAGE_TYPES::Tuple{Vararg{DataType}} = (WasmI8, WasmI16, WasmI32, WasmI64, WasmF32, WasmF64, WasmV128)
 
 # a dart:_wasm operation's native body: no wasm array exists natively, so the body raises, loud, and
 # its value is hidden from inference (compilerbarrier) so Julia never folds a wasm array's operation;

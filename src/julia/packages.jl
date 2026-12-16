@@ -153,7 +153,7 @@ import ..@closed, ..@exhaustive, ..@late_str, ..@parity, ..@quarantine, ..Abstra
        ..TupleRecordArray, ..TypeFlowMetadata, ..UNREACHABLE, ..UnionFind, ..Unquarantined,
        ..WASM_OPCODE_CATCH, ..WASM_OPCODE_CATCH_ALL_REF, ..WASM_STORAGE_TYPES, ..WasmArray,
        ..WasmArrayLiteral, ..WasmEqRef, ..WasmExternRef, ..WasmF32, ..WasmF64, ..WasmI16,
-       ..WasmI32, ..WasmI64, ..WasmI8, .._holds_back, .._jl_symbol, .._jt_show,
+       ..WasmI32, ..WasmI64, ..WasmI8, ..WasmV128, .._holds_back, .._jl_symbol, .._jt_show,
        .._runtime_written_holder, .._unowned_memory, ..applicable_cache, ..applies_tuple,
        ..apply_type_cache, ..apply_type_operands, ..atomic_access_plain, ..bigint_constant_field,
        ..boxed_record_class, ..build_nir, ..cached_stackify, ..cfunction_pointer,

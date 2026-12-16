@@ -672,6 +672,10 @@ rule keeps) is rejected, located.
     local translator = self.constants.translator
     local b = self.b
     local v = constant.c.val
+    if v isa WasmV128
+        WasmBuilder.v128_const_i32x4(b, Int(reinterpret(Int32, v.l0)), Int(reinterpret(Int32, v.l1)), Int(reinterpret(Int32, v.l2)), Int(reinterpret(Int32, v.l3)))
+        return WasmBuilder.IR.NumType_v128
+    end
     local cls = typeof(v)
     register_constant_class(translator, cls) || return default_constant(self, constant)
     local num_type = translate_type(translator, cls)
@@ -726,7 +730,7 @@ end
 @parity "dart2wasm/lib/constants.dart:793 ConstantCreator.ensureConstant" function ensure_constant(self::ConstantCreator, constant::Union{NirConst,DummyValueConstant})::Union{ConstantInfo,Nothing}
     # Value types do not have identity and as such we don't need a unique box
     # for them. They are lazily created at instantiation time.
-    constant isa NirConst && constant.c.val isa Union{Base.BitInteger64,Char,Float32,Float64} && return nothing
+    constant isa NirConst && constant.c.val isa Union{Base.BitInteger64,Char,Float32,Float64,WasmV128} && return nothing
 
     # To properly canonicalize type literal constants, we normalize the type before
     # canonicalization: Julia's types are normal already (its type constructors canonicalize
@@ -1195,7 +1199,8 @@ end
     local is_i64 = field_type == WasmBuilder.IR.NumType_i64
     local is_f32 = field_type == WasmBuilder.IR.NumType_f32
     local is_f64 = field_type == WasmBuilder.IR.NumType_f64
-    local use_data_segment = too_large_for_array_new_fixed && (is_i8 || is_i16 || is_i32 || is_i64 || is_f32 || is_f64)
+    local is_v128 = field_type == WasmBuilder.IR.NumType_v128
+    local use_data_segment = too_large_for_array_new_fixed && (is_i8 || is_i16 || is_i32 || is_i64 || is_f32 || is_f64 || is_v128)
 
     local child_constants = ConstantInfo[]
     if !use_data_segment
@@ -1302,6 +1307,18 @@ end
                         else
                             reject!(Unquarantined("src/constants.jl _makeWasmArrayLiteral: an entry of $(typeof(v)) in a data-initialized f32 array, no float of its storage's width"), at)
                         end
+                    end
+                    bytes = Vector{UInt8}(reinterpret(UInt8, buf))
+                elseif is_v128
+                    local buf = Vector{UInt32}(undef, 4 * n)
+                    for k in 1:n
+                        local v = elements[k].c.val
+                        v isa WasmV128 || reject!(Unquarantined("src/constants.jl _makeWasmArrayLiteral: an entry of $(typeof(v)) in a data-initialized v128 array, expected WasmV128"), at)
+                        local base = 4 * (k - 1)
+                        buf[base + 1] = htol(v.l0)
+                        buf[base + 2] = htol(v.l1)
+                        buf[base + 3] = htol(v.l2)
+                        buf[base + 4] = htol(v.l3)
                     end
                     bytes = Vector{UInt8}(reinterpret(UInt8, buf))
                 else # is_f64

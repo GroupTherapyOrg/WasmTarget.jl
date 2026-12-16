@@ -1741,6 +1741,8 @@ the 16 bytes does: no write through one element reaches another.
 @quarantine pin"julia/src/genericmemory.c:55 _new_genericmemory_" "a Memory's element storage is Julia's layout of its element type, julia/src/genericmemory.c:55 _new_genericmemory_'s element size: inline bits by size, else a reference" Base.isprimitivetype function _memory_element_storage(@nospecialize(T), at::String)::Type
     # a pointer is a managed pointer, its class's struct (managed_pointer), held by reference
     managed_pointer(T) && return Union{T,Nothing}
+    # WasmV128 (sdk/lib/_wasm/wasm_types.dart:296) stores unboxed as v128 in a WasmArray
+    T === WasmV128 && return WasmV128
     # a 128-bit integer is its class's struct of two i64 halves (type_expand_integer), held by reference
     type_expand_integer(T) && return Union{T,Nothing}
     if T isa DataType && isprimitivetype(T)

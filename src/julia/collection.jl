@@ -20,37 +20,62 @@ types.dart:246 calls to form the rec groups.
     low_links = IdDict{T,Int}()
     on_stack = IdDict{T,Nothing}()
 
-    function strong_connect(vertex::T)
-        indices[vertex] = index
-        low_links[vertex] = index
+    # Iterative Tarjan traversal matching recursive DFS visit & finish order exactly,
+    # avoiding Julia call-stack overflow on large straight-line CFGs.
+    call_vertices = T[]
+    call_succs = Vector{T}[]
+    call_pos = Int[]
+
+    for (root, _) in graph
+        haskey(indices, root) && continue
+        indices[root] = index
+        low_links[root] = index
         index += 1
+        push!(stack, root)
+        on_stack[root] = nothing
+        push!(call_vertices, root)
+        push!(call_succs, collect(T, graph[root]))
+        push!(call_pos, 1)
 
-        push!(stack, vertex)
-        on_stack[vertex] = nothing
-
-        for successor in graph[vertex]
-            if !haskey(indices, successor)
-                strong_connect(successor)
-                low_links[vertex] = min(low_links[vertex], low_links[successor])
-            elseif haskey(on_stack, successor)
-                low_links[vertex] = min(low_links[vertex], low_links[successor])
+        while !isempty(call_vertices)
+            v = call_vertices[end]
+            succs = call_succs[end]
+            pos = call_pos[end]
+            if pos <= length(succs)
+                call_pos[end] = pos + 1
+                successor = succs[pos]
+                if !haskey(indices, successor)
+                    indices[successor] = index
+                    low_links[successor] = index
+                    index += 1
+                    push!(stack, successor)
+                    on_stack[successor] = nothing
+                    push!(call_vertices, successor)
+                    push!(call_succs, collect(T, graph[successor]))
+                    push!(call_pos, 1)
+                elseif haskey(on_stack, successor)
+                    low_links[v] = min(low_links[v], low_links[successor])
+                end
+            else
+                pop!(call_vertices)
+                pop!(call_succs)
+                pop!(call_pos)
+                if !isempty(call_vertices)
+                    parent = call_vertices[end]
+                    low_links[parent] = min(low_links[parent], low_links[v])
+                end
+                if low_links[v] == indices[v]
+                    component = LinkedHashSet{T}()
+                    while true
+                        neighbor = pop!(stack)
+                        delete!(on_stack, neighbor)
+                        push!(component, neighbor)
+                        neighbor === v && break
+                    end
+                    push!(result, component)
+                end
             end
         end
-
-        if low_links[vertex] == indices[vertex]
-            component = LinkedHashSet{T}()
-            while true
-                neighbor = pop!(stack)
-                delete!(on_stack, neighbor)
-                push!(component, neighbor)
-                neighbor === vertex && break
-            end
-            push!(result, component)
-        end
-    end
-
-    for (vertex, _) in graph
-        haskey(indices, vertex) || strong_connect(vertex)
     end
 
     # Tarjan's algorithm produces a reverse topological sort; reversed, a topological sort.
