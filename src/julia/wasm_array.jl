@@ -716,6 +716,17 @@ end
 
 
 """
+    known_constant(x) -> Bool
+
+Whether `x` is a constant where inference meets this call, which the call then is too: LLVM's `llvm.is.constant`, by which a function
+that Julia folds for a constant argument has another body for one only run time knows. A method that asks is written
+`@constprop :aggressive`, and returns one type either way. Natively always true: nothing is slower there for being folded late.
+"""
+@quarantine pin"julia/Compiler/src/abstractinterpretation.jl:2653 abstract_call_known" "whether an argument is a constant of the program, which WasmTarget's inference answers as Julia's answers the calls it knows" Core.compilerbarrier @noinline function known_constant(@nospecialize(x))::Bool
+    return Core.compilerbarrier(:const, true)::Bool
+end
+
+"""
     to_js_string(s::String) -> WasmExternRef
 
 Convert a Julia UTF-8 `String` into a host JS string (`WasmExternRef`) via `wasm:js-string.fromCharCodeArray`

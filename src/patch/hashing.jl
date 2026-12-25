@@ -17,3 +17,12 @@ using Base: @assume_effects
         return memhash_seed(s, h % UInt32) + h
     end
 end
+
+# a SubString's hash is its text's, the same runtime call over the bytes of its String it names (the C function by the name Julia
+# 1.12 gives it, Base's constant `memhash`)
+@static if VERSION < v"1.13-"
+    @quarantine pin"julia/base/strings/substring.jl:138 hash" "Base's hash of a SubString calls the runtime's hash through a pointer; WasmGC reads its String's bytes" Base.hash @consistent_overlay METHOD_TABLE function Base.hash(s::SubString{String}, h::UInt)::UInt
+        h += Base.memhash_seed
+        return memhash_seed(s, h % UInt32) + h
+    end
+end

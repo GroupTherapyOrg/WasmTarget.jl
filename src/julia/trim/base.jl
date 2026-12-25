@@ -90,6 +90,48 @@ end
     return ccall((:clock_now, "julia"), Float64, ())
 end
 
+@quarantine pin"julia/base/libc.jl:187 TimeVal" "Base's TimeVal is ccall(:jl_gettimeofday), the OS's time of day; a wasm module reads its host's" Base.Libc.TimeVal @overlay TRIM_METHOD_TABLE function Base.Libc.TimeVal()::Base.Libc.TimeVal
+    local microseconds = round(Int64, Base.Libc.time() * 1.0e6)
+    return Base.Libc.TimeVal(fld(microseconds, 1_000_000), mod(microseconds, 1_000_000))
+end
+
+# How far the host's local time is ahead of UTC at a moment, in seconds, as dart's DateTime asks it
+# (sdk/lib/_internal/wasm/standalone/date_patch_patch.dart:25 _timeZoneOffsetInSecondsForClampedSeconds), the moment held to
+# those JavaScript's Date can name
+@quarantine pin"sdk/lib/_internal/wasm/standalone/embedder.dart:406 timeZoneOffsetInSecondsForClampedSeconds" "C's localtime reads the OS's time zone; a wasm module asks its host, by dart's import" Base.clamp function _local_offset(seconds::Int64)::Int64
+    return Int64(ccall((:timeZoneOffsetInSecondsForClampedSeconds, "dart"), Int32, (Int64,), clamp(seconds, -8_640_000_000_000, 8_640_000_000_000)))
+end
+# C's localtime_r: the calendar's arithmetic is musl's __secs_to_tm (src/time/__secs_to_tm.c), over the 400-year cycle that starts
+# on 1 March 2000, its months from March. The host tells how far local time is from UTC and not whether that is daylight saving: it is
+# where the year's January or July is less far
+@quarantine pin"julia/base/libc.jl:237 strftime" "the TmStruct of a time, by which strftime takes it apart (its method is in the type's own body, :220), is ccall(:localtime_r), the OS's calendar and time zone; a wasm module computes the one and asks its host for the other" Base.Libc.TmStruct @overlay TRIM_METHOD_TABLE function Base.Libc.TmStruct(t::Real)::Base.Libc.TmStruct
+    local utc = Int64(floor(t))
+    local offset = _local_offset(utc)
+    local days, second = fldmod(utc + offset, 86400)
+    local cycles, day = fldmod(days - 11017, 146097)
+    local century = min(day ÷ 36524, 3)
+    day -= century * 36524
+    local fours = min(day ÷ 1461, 24)
+    day -= fours * 1461
+    local years = min(day ÷ 365, 3)
+    day -= years * 365
+    local leap = years == 0 && (fours != 0 || century == 0)
+    local yday = day + 59 + leap
+    yday >= 365 + leap && (yday -= 365 + leap)
+    local year = years + 4fours + 100century + 400cycles + 100
+    local month = 0
+    for n in (31, 30, 31, 30, 31, 31, 30, 31, 30, 31, 31)
+        day < n && break
+        day -= n
+        month += 1
+    end
+    month += 2
+    month >= 12 && (month -= 12; year += 1)
+    local january = utc - yday * 86400
+    return Base.Libc.TmStruct(second % 60, second ÷ 60 % 60, second ÷ 3600, day + 1, month, year, mod(days + 4, 7), yday,
+        offset > min(_local_offset(january), _local_offset(january + 181 * 86400)))
+end
+
 @quarantine pin"julia/base/boot.jl:750 io_pointer" "io_pointer names libuv's stream of standard output or standard error; a wasm module's host names it by its file descriptor, 1 or 2" Core.CoreSTDOUT @inline _core_fd(io::Union{Core.CoreSTDERR, Core.CoreSTDOUT})::Int32 =
     io isa Core.CoreSTDOUT ? Int32(1) : Int32(2)
 

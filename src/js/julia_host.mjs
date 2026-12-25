@@ -47,6 +47,14 @@ const dartHost = (print) => ({
     const frames = String(trace).split('\n');
     return frames.slice(1 + frames.findIndex((l) => l.indexOf('stackTraceGetCurrent') > 0)).join('\n');
   },
+  // how far local time is ahead of UTC at a moment, in seconds: getTimezoneOffset gives whole minutes, which local time was not
+  // before a place kept standard time
+  timeZoneOffsetInSecondsForClampedSeconds: (seconds) => {
+    const at = new Date(Number(seconds) * 1000), utc = new Date(0);
+    utc.setUTCFullYear(at.getFullYear(), at.getMonth(), at.getDate());
+    utc.setUTCHours(at.getHours(), at.getMinutes(), at.getSeconds());
+    return (utc - at) / 1000;
+  },
   // Julia's WeakRef, and what a program registers with `finalizer`, kept for as long as the object lives
   weakRefCreate: (object) => new WeakRef(object),
   weakRefGet: (ref) => ref.deref() ?? null,

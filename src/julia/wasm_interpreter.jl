@@ -474,6 +474,7 @@ end
     return found <: rt ? found : rt
 end
 
+# whether a value is a constant of the program (known_constant, src/julia/wasm_array.jl) is what inference holds of it; and
 # where a log record was made is a path the program writes, which its module names by the file alone (src/patch/logging.jl): the
 # name is a constant of the program, so the path, one of the machine that compiles, is not in the module
 @quarantine pin"julia/Compiler/src/abstractinterpretation.jl:2653 abstract_call_known" "the name of a source file the program writes is a constant, as Julia's inference answers the calls it knows" Core.Compiler.abstract_call_known function Core.Compiler.abstract_call_known(interp::WasmInterpreter, @nospecialize(f), arginfo::Core.Compiler.ArgInfo,
@@ -481,6 +482,9 @@ end
     local argtypes = arginfo.argtypes
     if f === Base.fixup_stdlib_path && length(argtypes) == 2 && argtypes[2] isa Core.Const && argtypes[2].val isa String
         return Core.Compiler.Future{Core.Compiler.CallMeta}(Core.Compiler.CallMeta(Core.Const(PACKAGE.source_file_name(argtypes[2].val)), Union{}, Core.Compiler.EFFECTS_TOTAL, Core.Compiler.MethodResultPure()))
+    end
+    if f === PACKAGE.known_constant && length(argtypes) == 2
+        return Core.Compiler.Future{Core.Compiler.CallMeta}(Core.Compiler.CallMeta(Core.Const(argtypes[2] isa Core.Const), Union{}, Core.Compiler.EFFECTS_TOTAL, Core.Compiler.MethodResultPure()))
     end
     return @invoke Core.Compiler.abstract_call_known(interp::Core.Compiler.AbstractInterpreter, f::Any, arginfo::Core.Compiler.ArgInfo,
                                                      si::Core.Compiler.StmtInfo, sv::Core.Compiler.AbsIntState, max_methods::Int)
