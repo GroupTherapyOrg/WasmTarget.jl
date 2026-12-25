@@ -1,4 +1,4 @@
-# C's memcpy and memmove over managed pointers (src/patch/pointer.jl, src/julia/wasm_array.jl wasm_pointer_copy!,
+# C's memcpy, memmove and memcmp over managed pointers (src/patch/pointer.jl, src/julia/wasm_array.jl wasm_pointer_copy!,
 # src/intrinsics.jl pointer_copy): one array.copy between two data arrays of one storage from each offset's element.
 # Against native Julia: a byte copy between two vectors, an overlapping move within one Int64 vector in each
 # direction, a copy from a later element, and a copy of no bytes; and the walk of the bytes where no array.copy does it: between arrays
@@ -22,6 +22,10 @@ function overlap(k::Int64)::Int64
     local r = 0
     for x in v; r = r * 10 + x; end
     return r
+end
+function compared(x::Int64)::Int64
+    local a = [1, 2, x]; local b = [1, 2, 5]
+    return GC.@preserve a b 10 * sign(Base.memcmp(pointer(a), pointer(b), 24)) + Base.memcmp(pointer(a), pointer(b), 16)
 end
 function none(x::Int64)::Int64
     local a = Int64[x]; local b = Int64[7]
@@ -47,6 +51,7 @@ end
     queue_native!("bytes", W.compile(C.bytes, (Int64,); optimize = false), C.bytes, [(9,), (200,)])
     queue_native!("overlap", W.compile(C.overlap, (Int64,); optimize = false), C.overlap, [(1,), (0,)])
     queue_native!("none", W.compile(C.none, (Int64,); optimize = false), C.none, [(5,)])
+    queue_native!("compared", W.compile(C.compared, (Int64,); optimize = false), C.compared, [(3,), (5,), (-1,)])
     queue_native!("storages", W.compile(C.storages, (Int64,); optimize = false), C.storages, [(3,), (-9,)])
     queue_native!("within", W.compile(C.within, (Int64,); optimize = false), C.within, [(1,), (0,)])
 end

@@ -100,3 +100,13 @@ end
     return Ptr{Cvoid}(dst)
 end
 
+# C's memcmp and memset the same way: the bytes read, or written, through the managed pointers
+@quarantine pin"julia/base/cmem.jl:54 memcmp" "Base's memcmp is the C library's through a ccall no host supplies; over managed pointers it reads the bytes, the first two that differ deciding, by a sign alone, as C promises no more" Base.memcmp @overlay METHOD_TABLE function Base.memcmp(a::Ptr, b::Ptr, n::Integer)::Int
+    Base.@_terminates_globally_meta
+    local (x, y) = Ptr{UInt8}(a), Ptr{UInt8}(b)
+    for i in 1:Int(n)
+        local (c, d) = unsafe_load(x, i), unsafe_load(y, i)
+        c == d || return c < d ? -1 : 1
+    end
+    return 0
+end
