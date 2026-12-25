@@ -31,6 +31,28 @@ for it consults.
 @quarantine pin"julia/src/datatype.c:54 jl_new_method_table" "layered extension and user @wasm_overlay method table (ext/ and user packages), keeping METHOD_TABLE strictly src/patch/ (D57)" Base.Experimental.var"@MethodTable" Base.Experimental.@MethodTable EXT_METHOD_TABLE
 
 """
+    FlowAnswers
+
+What the type flow of a closed world (src/julia/type_flow.jl) found where Julia's inference answers `Any`, handed back to
+a second inference of the same program: the type each run-time call returns, by the call's signature (`calls`), and the
+type held by each array's elements (`elements`, by the declared element type) and by each field (`fields`, by its owner
+and index). `bodies` are the bodies the flow read: a call's answer holds in those the program may run (answers_calls). dart writes these types onto its Kernel tree (_setInferredType), which its code generator reads; here they
+are read where Julia infers, so every type that follows from one narrows too. They are assumptions of the second
+inference: answers_hold (src/julia/type_flow.jl) checks each against what that inference's own closed world does. A field
+is also checked as the inference meets each store to it (`missed`), since Julia's optimizer removes an object no other
+body sees along with its stores (sroa_pass!), and the closed world it leaves no longer shows them.
+"""
+@quarantine pin"pkg/vm/lib/transformations/type_flow/transformer.dart:564 AnnotateKernel._setInferredType" "dart's transformer writes the types its analysis found onto the program for its later phases; Julia differs: its later phase is Julia's inference, which reads them" Core.DataType mutable struct FlowAnswers
+    const calls::Vector{Pair{Type,Type}}
+    const elements::IdDict{Type,Type}
+    const fields::Dict{Tuple{Core.DataType,Int},Type}
+    # what the second inference saw stored in a field past its answer (note_store!)
+    const missed::Dict{Tuple{Core.DataType,Int},Type}
+    const bodies::Base.IdSet{Core.MethodInstance}
+    FlowAnswers() = new(Pair{Type,Type}[], IdDict{Type,Type}(), Dict{Tuple{Core.DataType,Int},Type}(), Dict{Tuple{Core.DataType,Int},Type}(), Base.IdSet{Core.MethodInstance}())
+end
+
+"""
     WasmCacheOwner(trim::Bool = true)
 
 The cache owner `WasmInterpreter` caches its inferred `CodeInstance`s under: parameterized by `trim`
@@ -41,7 +63,42 @@ precedent(julia: GPUCompiler.jl's GPUCompilerCacheToken, the cache_owner of its 
 """
 @quarantine pin"julia/Compiler/src/types.jl:380 NativeInterpreter" "Julia's integrated code cache is partitioned by an interpreter's cache owner (NativeInterpreter uses owner nothing; WasmInterpreter uses WasmCacheOwner(trim) to keep trim_patches=true and trim_patches=false caches strictly isolated)" Core.DataType struct WasmCacheOwner
     trim::Bool
-    WasmCacheOwner(trim::Bool = true) = new(trim)
+    # the assumptions code was inferred under, each its own owner, or nothing for the code every compile shares
+    answers::Union{Nothing,FlowAnswers}
+    WasmCacheOwner(trim::Bool = true, answers::Union{Nothing,FlowAnswers} = nothing) = new(trim, answers)
+end
+
+# the code an inference under FlowAnswers reads: its own, kept with the interpreter and gone with it, then the code every
+# compile shares where no answer could change it (answers_may_change), so only the bodies the answers bear on are
+# inferred again. Julia's compiler reads and writes an interpreter's code through code_cache alone
+@quarantine pin"julia/Compiler/src/cicache.jl:10 InternalCodeCache" "an inference under one program's assumptions keeps its code apart from the shared cache and reads the shared code they cannot change" Core.Compiler.InternalCodeCache struct LayeredCodeCache
+    shared::Core.Compiler.InternalCodeCache
+    own::IdDict{Core.MethodInstance,Core.CodeInstance}
+end
+
+# whether a shared body may differ under an answer: one whose effects are all unknown may hold a run-time call (the
+# effects Julia gives a call it cannot infer), and one that returns no concrete type may return what one, or an untyped
+# read, gave it. Any other body returns the same type to its callers; at worst it keeps a wider type inside
+@quarantine pin"julia/Compiler/src/effects.jl:180 EFFECTS_UNKNOWN" "a body holding a call Julia could not infer has the unknown effects of that call" Core.Compiler.decode_effects function answers_may_change(ci::Core.CodeInstance)::Bool
+    local e = Core.Compiler.decode_effects(ci.ipo_purity_bits)
+    local unknown = !Core.Compiler.is_consistent(e) && !Core.Compiler.is_effect_free(e) && !Core.Compiler.is_nothrow(e) && !Core.Compiler.is_terminates(e)
+    local rt = Core.Compiler.widenconst(ci.rettype)
+    return unknown || !(rt === Union{} || Base.isdispatchelem(rt) || rt isa Union && all(Base.isdispatchelem, Base.uniontypes(rt)))
+end
+
+@quarantine pin"julia/Compiler/src/cicache.jl:70 get" "a layered cache answers its own code, then the shared code no answer could change" Core.Compiler.get function Core.Compiler.get(view::Core.Compiler.WorldView{LayeredCodeCache}, mi::Core.MethodInstance, default::Nothing)::Union{Nothing,Core.CodeInstance}
+    local own = get(view.cache.own, mi, nothing)
+    own === nothing || return own
+    local ci = Core.Compiler.get(Core.Compiler.WorldView(view.cache.shared, view.worlds), mi, nothing)
+    return ci === nothing || answers_may_change(ci) ? nothing : ci
+end
+@quarantine pin"julia/Compiler/src/cicache.jl:66 haskey" "a layered cache holds what its get answers" Core.Compiler.haskey Core.Compiler.haskey(view::Core.Compiler.WorldView{LayeredCodeCache}, mi::Core.MethodInstance)::Bool =
+    Core.Compiler.get(view, mi, nothing) !== nothing
+@quarantine pin"julia/Compiler/src/cicache.jl:78 getindex" "a layered cache's code for a method instance it holds" Core.Compiler.getindex Core.Compiler.getindex(view::Core.Compiler.WorldView{LayeredCodeCache}, mi::Core.MethodInstance)::Core.CodeInstance =
+    Core.Compiler.get(view, mi, nothing)::Core.CodeInstance
+@quarantine pin"julia/Compiler/src/cicache.jl:84 setindex!" "code inferred under assumptions goes to the layer of its own, never the shared cache" Core.Compiler.setindex! function Core.Compiler.setindex!(view::Core.Compiler.WorldView{LayeredCodeCache}, ci::Core.CodeInstance, mi::Core.MethodInstance)::Core.Compiler.WorldView{LayeredCodeCache}
+    view.cache.own[mi] = ci
+    return view
 end
 
 """
@@ -125,10 +182,13 @@ precedent(julia: GPUCompiler.jl's GPUInterpreter, Core.Compiler.NativeInterprete
     opt_params::Core.Compiler.OptimizationParams
     leaves::Vector{Method}
     trim_patches::Bool
-    WasmInterpreter(world::UInt; inf_params::Core.Compiler.InferenceParams, leaves::Vector{Method} = Method[], trim_patches::Bool = true) =
+    # what an earlier type flow of this program found (FlowAnswers), and the code inferred under it
+    answers::Union{Nothing,FlowAnswers}
+    own::IdDict{Core.MethodInstance,Core.CodeInstance}
+    WasmInterpreter(world::UInt; inf_params::Core.Compiler.InferenceParams, leaves::Vector{Method} = Method[], trim_patches::Bool = true, answers::Union{Nothing,FlowAnswers} = nothing) =
         new(world, Core.Compiler.CachedMethodTable(WasmMethodTable(world, trim_patches)),
             Core.Compiler.InferenceResult[], IdDict{Core.CodeInstance,Core.CodeInfo}(), inf_params,
-            Core.Compiler.OptimizationParams(), leaves, trim_patches)
+            Core.Compiler.OptimizationParams(), leaves, trim_patches, answers, IdDict{Core.MethodInstance,Core.CodeInstance}())
 end
 
 # the AbstractInterpreter interface, each answer NativeInterpreter's but the method table and the owner
@@ -138,7 +198,11 @@ end
 @quarantine pin"julia/Compiler/src/types.jl:418 get_inference_cache" "an AbstractInterpreter keeps its local inference cache" Core.Compiler.get_inference_cache Core.Compiler.get_inference_cache(interp::WasmInterpreter)::Vector{Core.Compiler.InferenceResult} = interp.inf_cache
 @quarantine pin"julia/Compiler/src/types.jl:464 codegen_cache" "an AbstractInterpreter keeps the sources it infers for codegen; Compiler.compile! reads them" Core.Compiler.codegen_cache Core.Compiler.codegen_cache(interp::WasmInterpreter)::IdDict{Core.CodeInstance,Core.CodeInfo} = interp.codegen
 @quarantine pin"julia/Compiler/src/types.jl:451 method_table" "the overlay is applied by the interpreter's method table, GPUInterpreter's method_table" Core.Compiler.method_table Core.Compiler.method_table(interp::WasmInterpreter)::Core.Compiler.CachedMethodTable{WasmMethodTable} = interp.method_table
-@quarantine pin"julia/Compiler/src/types.jl:419 cache_owner" "the overlaid code is cached under its own owner, GPUInterpreter's cache_owner, isolated by trim_patches" Core.Compiler.cache_owner Core.Compiler.cache_owner(interp::WasmInterpreter)::WasmCacheOwner = WasmCacheOwner(interp.trim_patches)
+@quarantine pin"julia/Compiler/src/types.jl:419 cache_owner" "the overlaid code is cached under its own owner, GPUInterpreter's cache_owner, isolated by trim_patches" Core.Compiler.cache_owner Core.Compiler.cache_owner(interp::WasmInterpreter)::WasmCacheOwner = WasmCacheOwner(interp.trim_patches, interp.answers)
+@quarantine pin"julia/Compiler/src/types.jl:495 code_cache" "an AbstractInterpreter answers the cache its code is read from: the owner's, or under FlowAnswers the layered one" Core.Compiler.code_cache function Core.Compiler.code_cache(interp::WasmInterpreter)::Union{Core.Compiler.WorldView{Core.Compiler.InternalCodeCache},Core.Compiler.WorldView{LayeredCodeCache}}
+    local shared = Core.Compiler.InternalCodeCache(WasmCacheOwner(interp.trim_patches))
+    return Core.Compiler.WorldView(interp.answers === nothing ? shared : LayeredCodeCache(shared, interp.own), Core.Compiler.WorldRange(interp.world))
+end
 @quarantine pin"julia/Compiler/src/types.jl:489 infer_compilation_signature" "NativeInterpreter infers each call's compilation signature too, as the closed world needs" Core.Compiler.infer_compilation_signature Core.Compiler.infer_compilation_signature(::WasmInterpreter)::Bool = true
 
 # Julia 1.13 keeps a NativeInterpreter's trees when the runtime asks it to (its flag); 1.12 discards them
@@ -165,6 +229,56 @@ end
     return true
 end
 
+# Julia compiles a varargs method for a few arguments and shares one body, on a Vararg{Any} of unknown length, among the
+# longer calls (gf.c:51 get_max_varargs), so that a session does not compile one for each length it meets. A closed world
+# holds only the calls its program makes, and a body that knows how many arguments it has needs no splat of run-time
+# length: a call only that limit widens invokes the body for its own arguments. So it is with a parameter marked
+# `@nospecialize`, or a function a method only hands on: Julia shares one body among all it may be, whose calls on it are
+# found as the program runs, and a module's body is the one for the type it is given (GPUCompiler's optimization_params asks
+# the same of its every call, compilesig_invokes = false). A parameter given a type keeps Julia's one body for every type, and
+# WasmTarget's own runtime the one body each of its functions is written to have.
+@quarantine pin"julia/Compiler/src/ssair/inlining.jl:770 compileable_specialization" "Julia widens an invoke of a varargs method to limit how much a session compiles, a limit a closed world has by what its program calls" Core.Compiler.compileable_specialization function Core.Compiler.compileable_specialization(code::Union{Core.MethodInstance,Core.CodeInstance}, effects::Core.Compiler.Effects,
+                                    et::Core.Compiler.InliningEdgeTracker, @nospecialize(info::Core.Compiler.CallInfo), state::Core.Compiler.InliningState{WasmInterpreter})::Union{Nothing,Core.Compiler.InvokeCase}
+    local julias() = @invoke Core.Compiler.compileable_specialization(code::Union{Core.MethodInstance,Core.CodeInstance}, effects::Core.Compiler.Effects,
+                                                                      et::Core.Compiler.InliningEdgeTracker, info::Core.Compiler.CallInfo, state::Core.Compiler.InliningState)
+    local mi = code isa Core.CodeInstance ? Core.Compiler.get_ci_mi(code) : code
+    local method = mi.def::Method
+    (any(m -> m === method, state.interp.leaves) || Base.isvatuple(mi.specTypes) || any(t -> t isa TypeVar, mi.sparam_vals)) && return julias()
+    local widened = Core.Compiler.get_compileable_sig(method, mi.specTypes, mi.sparam_vals)
+    widened isa DataType && widened !== mi.specTypes || return julias()
+    local exact, shared = (mi.specTypes::DataType).parameters, widened.parameters
+    local declared = Base.isvatuple(widened) ? length(shared) - 1 : length(shared)
+    local runtime = Base.moduleroot(method.module) === PACKAGE && !isdefined(method, :external_mt)
+    local kept = Any[k > declared || !runtime && isconcretetype(exact[k]) && !(exact[k] <: Type) ? exact[k] : shared[k] for k in 1:length(exact)]
+    # the types a mark hides are all this keeps, so where it keeps none the body is Julia's
+    kept == Any[shared...] && return julias()
+    if kept != Any[exact...]
+        runtime && return julias()
+        local sig = Tuple{kept...}
+        local env = ccall(:jl_type_intersection_with_env, Any, (Any, Any), sig, method.sig)::Core.SimpleVector
+        any(t -> t isa TypeVar, env[2]) && return julias()
+        mi = Core.Compiler.specialize_method(method, sig, env[2])::Core.MethodInstance
+    end
+    local found = get(Core.Compiler.code_cache(state), mi, nothing)
+    local target = found isa Core.CodeInstance ? found : mi
+    Core.Compiler.add_inlining_edge!(et, target)
+    return Core.Compiler.InvokeCase(target, effects, info)
+end
+
+# Julia 1.12's pass that replaces a local object by the values of its fields decides that the object goes nowhere else by counting its
+# uses, less one for each link through which a use sees it (a PiNode, a phi's edge). It leaves out the uses found dead and still takes
+# one off for a dead link, so an object with one is one use short: handed to a function that reads it, it is taken for one that is not,
+# and the stores to it are removed. Native Julia 1.12.7 compiles a wrong answer so (test/src/sroa_dead_link.jl). A dead link is left out
+# here as a dead use is there (julia/Compiler/src/ssair/passes.jl:1564).
+@quarantine pin"julia/Compiler/src/ssair/passes.jl:1743 sroa_mutables!" "Julia's pass counts a dead link to an object among its uses, and may remove stores another function reads" Core.Compiler.sroa_mutables! function Core.Compiler.sroa_mutables!(ir::Core.Compiler.IRCode, defuses::IdDict{Int,Tuple{Core.Compiler.SPCSet,Core.Compiler.SSADefUse}}, used_ssas::Vector{Int}, lazydomtree::Core.Compiler.LazyDomtree, inlining::Core.Compiler.InliningState{WasmInterpreter})::Nothing
+    for (_, (links, _)) in defuses
+        filter!(link -> ir[Core.SSAValue(link)][:stmt] !== nothing, links)
+    end
+    @invoke Core.Compiler.sroa_mutables!(ir::Core.Compiler.IRCode, defuses::IdDict{Int,Tuple{Core.Compiler.SPCSet,Core.Compiler.SSADefUse}}, used_ssas::Vector{Int},
+                                         lazydomtree::Core.Compiler.LazyDomtree, inlining::Union{Nothing,Core.Compiler.InliningState})
+    return nothing
+end
+
 # A leaf of the closed world: a method WasmTarget's code generator lowers at its call, so no body of it is
 # compiled into wasm and nothing its native body reaches belongs in the closed world. This interpreter
 # treats its call as Julia's inference treats a call it does not walk into, a builtin (abstract_call_builtin,
@@ -189,12 +303,164 @@ end
     return Core.Compiler.return_cached_result(interp, method, native, caller, edgecycle, edgelimited)
 end
 
+# `stdout` and `stderr` are the program's standard streams, Core's (julia/base/coreio.jl:39, the value each is
+# declared with), which a wasm module writes through its host. In the session that compiles, each holds that session's
+# own terminal or pipe, a libuv handle opened by Base's __init__ (base/libuv.jl:149 reinit_stdio), which no compiled
+# program can hold; a wasm module starts as Julia does before that __init__ runs. No program assigns either (redirect_stdout
+# moves an OS file descriptor), which visit_static_set rejects, located, so a read of one is its constant
+@quarantine pin"julia/Compiler/src/abstractinterpretation.jl:3736 abstract_eval_globalref" "Base.stdout and Base.stderr hold the compiling session's libuv streams; a wasm module's are Core's, written through its host" Core.Compiler.abstract_eval_globalref function Core.Compiler.abstract_eval_globalref(interp::WasmInterpreter, g::GlobalRef, saw_latestworld::Bool, sv::Core.Compiler.AbsIntState)::Core.Compiler.RTEffects
+    local ret = @invoke Core.Compiler.abstract_eval_globalref(interp::Core.Compiler.AbstractInterpreter, g::GlobalRef, saw_latestworld::Bool, sv::Core.Compiler.AbsIntState)
+    (g.name === :stdout || g.name === :stderr) && Base.binding_module(g.mod, g.name) === Base || return ret
+    return Core.Compiler.RTEffects(Core.Compiler.Const(g.name === :stdout ? Core.stdout : Core.stderr), Union{}, Core.Compiler.EFFECTS_TOTAL)
+end
+
+# a call Julia has too many methods for, or cannot match, answers `Any`; under FlowAnswers it answers the types the
+# calls it may be were found to return. Its effects stay unknown: which method runs is still a run-time matter
+@quarantine pin"julia/Compiler/src/abstractinterpretation.jl:110 abstract_call_gf_by_type" "a call Julia's inference gives up on returns what the program's type flow found it to return, dart's inferred type of a dynamic call" Core.Compiler.abstract_call_gf_by_type function Core.Compiler.abstract_call_gf_by_type(interp::WasmInterpreter, @nospecialize(func), arginfo::Core.Compiler.ArgInfo, si::Core.Compiler.StmtInfo,
+                                                 @nospecialize(atype), sv::Core.Compiler.AbsIntState, max_methods::Int)::Core.Compiler.Future{Core.Compiler.CallMeta}
+    local call = @invoke Core.Compiler.abstract_call_gf_by_type(interp::Core.Compiler.AbstractInterpreter, func::Any, arginfo::Core.Compiler.ArgInfo, si::Core.Compiler.StmtInfo,
+                                                                atype::Any, sv::Core.Compiler.AbsIntState, max_methods::Int)
+    interp.answers !== nothing && Core.Compiler.isready(call) || return call
+    local meta = call[]
+    meta.rt === Any && meta.info isa Core.Compiler.NoCallInfo && answers_calls(interp, sv) || return call
+    local rt = answer_call(interp.answers, atype)
+    return rt === Any ? call : Core.Compiler.Future(Core.Compiler.CallMeta(rt, meta.exct, meta.effects, meta.info))
+end
+
+# whether the body under inference is one the program may run, whose run-time calls the type flow has seen: one of its own
+# bodies, or one of arguments of known types. Inference also reads a method for arguments of unknown types, to learn what
+# a run-time call returns. No call enters that body, so the flow saw none of its calls, and another call's answer is not theirs
+@quarantine pin"julia/Compiler/src/inferencestate.jl:911 frame_instance" "the body a call is inferred in, by its method instance" Core.Compiler.frame_instance function answers_calls(interp::WasmInterpreter, sv::Union{Core.Compiler.AbsIntState,Nothing})::Bool
+    interp.answers !== nothing && sv !== nothing || return false
+    local mi = Core.Compiler.frame_instance(sv)
+    return Base.isdispatchtuple(mi.specTypes) || mi in interp.answers.bodies
+end
+
+# `return_type` under FlowAnswers is Julia's own answer, inferred under none: a program shows it, as the element type of an
+# array made from no element (base/array.jl:783 collect), so what the type flow found must not narrow it
+@quarantine pin"julia/Compiler/src/typeinfer.jl:1579 return_type" "a body that asks for the return type of a signature, which inference answers" Core.Compiler.return_type function asked_return_type(::Type{T})::Type where {T<:Tuple}
+    return Core.Compiler.return_type(T)
+end
+@quarantine pin"julia/Compiler/src/tfuncs.jl:3058 return_type_tfunc" "a return type a program asks for is what Julia infers, whatever the program's type flow found" Core.Compiler.return_type_tfunc function Core.Compiler.return_type_tfunc(interp::WasmInterpreter, argtypes::Vector{Any}, si::Core.Compiler.StmtInfo,
+                                          sv::Core.Compiler.AbsIntState)::Core.Compiler.Future{Core.Compiler.CallMeta}
+    local own = @invoke Core.Compiler.return_type_tfunc(interp::Core.Compiler.AbstractInterpreter, argtypes::Vector{Any}, si::Core.Compiler.StmtInfo, sv::Core.Compiler.AbsIntState)
+    interp.answers !== nothing && 2 <= length(argtypes) <= 3 || return own
+    # the signature asked about, as Julia's method reads it: a constant tuple type, after the function where one is given
+    local asked = Core.Compiler.widenslotwrapper(argtypes[end])
+    local types = asked isa Core.Const ? asked.val : Core.Compiler.isType(asked) && !Base.has_free_typevars(asked) ? asked.parameters[1] : nothing
+    types isa DataType && types <: Tuple || return own
+    if length(argtypes) == 3
+        local f = Core.Compiler.widenslotwrapper(argtypes[2])
+        types = Tuple{f isa Core.Const ? Core.Typeof(f.val) : Core.Compiler.widenconst(f),types.parameters...}
+    end
+    Base.has_free_typevars(types) && return own
+    local plain = WasmInterpreter(interp.world; inf_params = interp.inf_params, trim_patches = interp.trim_patches)
+    local mi = Core.Compiler.specialize_method(only(methods(asked_return_type)), Tuple{typeof(asked_return_type),Type{types}}, Core.svec(types))
+    local ci = Core.Compiler.typeinf_ext(plain, mi, Core.Compiler.SOURCE_MODE_NOT_REQUIRED)
+    ci isa Core.CodeInstance || return own
+    local rt = isdefined(ci, :rettype_const) ? Core.Const(ci.rettype_const) : ci.rettype
+    return Core.Compiler.Future{Core.Compiler.CallMeta}(own, interp, sv) do call, _, _
+        call.rt === Type ? call : Core.Compiler.CallMeta(rt, call.exct, call.effects, call.info)
+    end
+end
+
+# what the calls a signature may be were found to return, together; Any where none was seen, or where they only throw
+@quarantine pin"pkg/vm/lib/transformations/type_flow/transformer.dart:564 AnnotateKernel._setInferredType" "the type found for a call, looked up by its signature; Julia differs: a second inference meets the same call under another signature" Base.typeintersect function answer_call(answers::FlowAnswers, @nospecialize(atype))::Type
+    local rt = Union{}
+    for (sig, found) in answers.calls
+        typeintersect(sig, atype) === Union{} || (rt = Union{rt, found})
+    end
+    return rt === Union{} || length(Base.uniontypes(rt)) > MAX_ANSWER_TYPES ? Any : rt
+end
+# a wider union costs Julia's inference more than it saves: its own limit for the types a call is split over
+@quarantine pin"julia/Compiler/src/types.jl:199 InferenceParams" "the number of types Julia's inference splits a union of (max_union_splitting)" Core.Int const MAX_ANSWER_TYPES = Core.Int(4)
+
+# a store to a field whose answer does not hold it, `T` the type stored: kept, and widen_answers infers again with it.
+# `owner` and `name` are what inference knows of the object and the field, every answered field they may name checked
+@quarantine pin"pkg/vm/lib/transformations/type_flow/analysis.dart:1251 _FieldValue.setValue" "a field's value is the union of every value stored to it; Julia differs: a store is met by inference, before its optimizer may remove it" Base.typeintersect function note_store!(answers::FlowAnswers, @nospecialize(owner), @nospecialize(name), @nospecialize(T))::Nothing
+    for ((O, k), found) in answers.fields
+        typeintersect(O, owner) === Union{} && continue
+        name === nothing || name === k || name === fieldname(O, k) || continue
+        T <: found || (answers.missed[(O, k)] = Union{get(answers.missed, (O, k), Union{}), T})
+    end
+    return nothing
+end
+
+# an object made with a field's value stores it there
+@quarantine pin"julia/Compiler/src/abstractinterpretation.jl:3083 abstract_eval_new" "the values an object is made with are stores to its fields, met before the optimizer may remove the object" Core.Compiler.abstract_eval_new function Core.Compiler.abstract_eval_new(interp::WasmInterpreter, e::Expr, sstate::Core.Compiler.StatementState,
+                                          sv::Core.Compiler.AbsIntState)::Core.Compiler.RTEffects
+    local made = @invoke Core.Compiler.abstract_eval_new(interp::Core.Compiler.AbstractInterpreter, e::Expr, sstate::Core.Compiler.StatementState, sv::Core.Compiler.AbsIntState)
+    local owner = interp.answers === nothing ? Union{} : Core.Compiler.widenconst(made.rt)
+    owner === Union{} && return made
+    for i in 2:length(e.args)
+        note_store!(interp.answers, owner, i - 1, Core.Compiler.widenconst(Core.Compiler.abstract_eval_value(interp, e.args[i], sstate, sv)))
+    end
+    return made
+end
+
+# an object made of a tuple's values: which value a field takes is the tuple's
+@quarantine pin"julia/Compiler/src/abstractinterpretation.jl:3155 abstract_eval_splatnew" "the tuple an object is made of stores its values to the object's fields" Core.Compiler.abstract_eval_splatnew function Core.Compiler.abstract_eval_splatnew(interp::WasmInterpreter, e::Expr, sstate::Core.Compiler.StatementState,
+                                               sv::Core.Compiler.AbsIntState)::Core.Compiler.RTEffects
+    local made = @invoke Core.Compiler.abstract_eval_splatnew(interp::Core.Compiler.AbstractInterpreter, e::Expr, sstate::Core.Compiler.StatementState, sv::Core.Compiler.AbsIntState)
+    local owner = interp.answers === nothing ? Union{} : Core.Compiler.widenconst(made.rt)
+    owner === Union{} || note_store!(interp.answers, owner, nothing, Any)
+    return made
+end
+
+# a read of an untyped field or of an array of an untyped element answers what the program was found to store there
+@quarantine pin"julia/Compiler/src/tfuncs.jl:2759 builtin_tfunction" "an untyped read returns what the program's type flow found stored, dart's inferred type of a field" Core.Compiler.builtin_tfunction function Core.Compiler.builtin_tfunction(interp::WasmInterpreter, @nospecialize(f), argtypes::Vector{Any},
+                                          sv::Union{Core.Compiler.AbsIntState,Nothing})::Any
+    local rt = @invoke Core.Compiler.builtin_tfunction(interp::Core.Compiler.AbstractInterpreter, f::Any, argtypes::Vector{Any}, sv::Union{Core.Compiler.AbsIntState,Nothing})
+    interp.answers !== nothing && f === Core.setfield! && length(argtypes) >= 3 &&
+        note_store!(interp.answers, Core.Compiler.widenconst(argtypes[1]), argtypes[2] isa Core.Const ? argtypes[2].val : nothing, Core.Compiler.widenconst(argtypes[3]))
+    answers_calls(interp, sv) && rt === Any && f === Core.invokelatest && !isempty(argtypes) &&
+        return answer_call(interp.answers, Core.Compiler.argtypes_to_type(argtypes))
+    if answers_calls(interp, sv) && rt === Any && f === Core.getfield && length(argtypes) >= 2 && argtypes[2] isa Core.Const && argtypes[2].val isa Int &&
+            reads_open_field(Core.Compiler.widenconst(argtypes[1]), argtypes[2].val)
+        return answer_call(interp.answers, Tuple{typeof(field_at),Core.Compiler.widenconst(argtypes[1]),Val{argtypes[2].val}})
+    end
+    if answers_calls(interp, sv) && rt === Any && f === Core.getfield && length(argtypes) >= 2 &&
+            names_field(Core.Compiler.widenconst(argtypes[2])) && !(argtypes[2] isa Core.Const) && reads_open_field(Core.Compiler.widenconst(argtypes[1]), 0)
+        return answer_call(interp.answers, Tuple{typeof(field_at),Core.Compiler.widenconst(argtypes[1]),Core.Compiler.widenconst(argtypes[2])})
+    end
+    interp.answers !== nothing && rt isa Type && (f === Core.getfield || f === Core.memoryrefget) && length(argtypes) >= 2 || return rt
+    Base.isdispatchelem(rt) && return rt
+    local owner = Core.Compiler.widenconst(argtypes[1])
+    owner isa DataType || return rt
+    local found = if f === Core.memoryrefget
+        owner <: GenericMemoryRef && !(owner.parameters[2] isa TypeVar) ? get(interp.answers.elements, owner.parameters[2], Any) : Any
+    else
+        local field = argtypes[2]
+        local name = field isa Core.Const ? field.val : nothing
+        local k = !isconcretetype(owner) ? 0 : name isa Int ? name : name isa Symbol ? Base.fieldindex(owner, name, false) : 0
+        get(interp.answers.fields, (owner, k), Any)
+    end
+    return found <: rt ? found : rt
+end
+
+# where a log record was made is a path the program writes, which its module names by the file alone (src/patch/logging.jl): the
+# name is a constant of the program, so the path, one of the machine that compiles, is not in the module
+@quarantine pin"julia/Compiler/src/abstractinterpretation.jl:2653 abstract_call_known" "the name of a source file the program writes is a constant, as Julia's inference answers the calls it knows" Core.Compiler.abstract_call_known function Core.Compiler.abstract_call_known(interp::WasmInterpreter, @nospecialize(f), arginfo::Core.Compiler.ArgInfo,
+                                            si::Core.Compiler.StmtInfo, sv::Core.Compiler.AbsIntState, max_methods::Int)::Core.Compiler.Future{Core.Compiler.CallMeta}
+    local argtypes = arginfo.argtypes
+    if f === Base.fixup_stdlib_path && length(argtypes) == 2 && argtypes[2] isa Core.Const && argtypes[2].val isa String
+        return Core.Compiler.Future{Core.Compiler.CallMeta}(Core.Compiler.CallMeta(Core.Const(PACKAGE.source_file_name(argtypes[2].val)), Union{}, Core.Compiler.EFFECTS_TOTAL, Core.Compiler.MethodResultPure()))
+    end
+    return @invoke Core.Compiler.abstract_call_known(interp::Core.Compiler.AbstractInterpreter, f::Any, arginfo::Core.Compiler.ArgInfo,
+                                                     si::Core.Compiler.StmtInfo, sv::Core.Compiler.AbsIntState, max_methods::Int)
+end
+
 # a leaf's call is never constant-propagated into its body (const-prop and semi-concrete evaluation would infer
 # the body over this interpreter); concrete evaluation, the native method run, comes first and stays Julia's
+# A method written `@constprop :aggressive` takes a constant String too: Julia's heuristic asks for a constant of an
+# immutable type (abstractlattice.jl:178 is_const_prop_profitable_arg), which it counts a String out of, though no program
+# changes one, and a MIME type named by a String is a type made at run time without it (src/patch/multimedia.jl)
 @quarantine pin"julia/Compiler/src/abstractinterpretation.jl:1036 maybe_get_const_prop_profitable" "a leaf's call is never constant-propagated into its body over this interpreter" Core.Compiler.maybe_get_const_prop_profitable function Core.Compiler.maybe_get_const_prop_profitable(interp::WasmInterpreter, result::Core.Compiler.MethodCallResult, @nospecialize(f),
                                                        arginfo::Core.Compiler.ArgInfo, si::Core.Compiler.StmtInfo,
                                                        match::Core.MethodMatch, sv::Core.Compiler.AbsIntState)::Union{Nothing,Core.MethodInstance}
     any(m -> m === match.method, interp.leaves) && return nothing
+    Core.Compiler.is_aggressive_constprop(match.method) && any(a -> a isa Core.Const && a.val isa String, arginfo.argtypes) &&
+        Core.Compiler.const_prop_rettype_heuristic(interp, result, si, sv, true) && return Core.Compiler.specialize_method(match)
     return @invoke Core.Compiler.maybe_get_const_prop_profitable(interp::Core.Compiler.AbstractInterpreter, result::Core.Compiler.MethodCallResult, f::Any,
                                                                  arginfo::Core.Compiler.ArgInfo, si::Core.Compiler.StmtInfo,
                                                                  match::Core.MethodMatch, sv::Core.Compiler.AbsIntState)
@@ -211,15 +477,15 @@ end
 # already compiled into a package image (WasmTarget compiles every body to wasm). A call the optimizer
 # left to a bare MethodInstance (`_resolve_invokes!`) is inferred and walked too, until none is left;
 # a call of a leaf (`leaves`, WasmInterpreter's) is resolved and never walked.
-@quarantine pin"julia/Compiler/src/typeinfer.jl:1534 typeinf_ext_toplevel" "the closed world is inferred by Julia's trim entry over WasmTarget's interpreter; the entry builds a NativeInterpreter" Core.Compiler.compile! function infer_closed_world(queue::Vector{Any}, world::UInt; leaves::Vector{Method} = Method[], trim_patches::Bool = true, codeinfos::Vector{Any} = Any[], queues::Union{Nothing,Base.RefValue{Union{Nothing,Tuple{Core.Compiler.CompilationQueue,Core.Compiler.CompilationQueue}}}} = nothing)::Vector{Any}
+@quarantine pin"julia/Compiler/src/typeinfer.jl:1534 typeinf_ext_toplevel" "the closed world is inferred by Julia's trim entry over WasmTarget's interpreter; the entry builds a NativeInterpreter" Core.Compiler.compile! function infer_closed_world(queue::Vector{Any}, world::UInt; leaves::Vector{Method} = Method[], trim_patches::Bool = true, codeinfos::Vector{Any} = Any[], queues::Union{Nothing,Base.RefValue{Union{Nothing,Tuple{Core.Compiler.CompilationQueue,Core.Compiler.CompilationQueue}}}} = nothing, answers::Union{Nothing,FlowAnswers} = nothing)::Vector{Any}
     local workqueue::Core.Compiler.CompilationQueue
     local invokelatest_queue::Core.Compiler.CompilationQueue
     if queues !== nothing && queues[] !== nothing
         workqueue, invokelatest_queue = something(queues[])
     else
         local inf_params = Core.Compiler.InferenceParams(; force_enable_inference = true)
-        invokelatest_queue = Core.Compiler.CompilationQueue(; interp = WasmInterpreter(Base.get_world_counter(); inf_params, leaves, trim_patches))
-        workqueue = Core.Compiler.CompilationQueue(; interp = WasmInterpreter(world; inf_params, leaves, trim_patches))
+        invokelatest_queue = Core.Compiler.CompilationQueue(; interp = WasmInterpreter(Base.get_world_counter(); inf_params, leaves, trim_patches, answers))
+        workqueue = Core.Compiler.CompilationQueue(; interp = WasmInterpreter(world; inf_params, leaves, trim_patches, answers))
         queues !== nothing && (queues[] = (workqueue, invokelatest_queue))
     end
     local walked = length(codeinfos)
@@ -234,16 +500,473 @@ end
         end
         local from = walked + 1
         walked = length(codeinfos)
+        _type_arguments!(codeinfos, from)
+        _open_builtins!(codeinfos, from, workqueue.interp.world, workqueue.interp.trim_patches)
+        # every call of such a body is now one to resolve by the types that reach it, so none enters it
+        for i in length(codeinfos)-1:-1:from
+            codeinfos[i] isa Core.CodeInstance && codeinfos[i + 1] isa Core.CodeInfo && called_by_types(Core.Compiler.get_ci_mi(codeinfos[i])) && deleteat!(codeinfos, i:i+1)
+        end
+        walked = length(codeinfos)
         _resolve_invokes!(codeinfos, from, workqueue)
     end
     return codeinfos
 end
 
+# the field at a position, of a value whose type only run time knows: a method, so each type it may be gets its own body
+@quarantine pin"julia/src/codegen.cpp:4064 emit_builtin_call" "a field read by its position from a value of unknown type, which Julia's codegen leaves to its runtime (jl_f_getfield)" Core.getfield function field_at(x::X, ::Val{K})::Any where {X,K}
+    return getfield(x, K)
+end
+@quarantine pin"julia/src/codegen.cpp:4064 emit_builtin_call" "a field read by a position or a name only run time knows, from a value of unknown type" Core.getfield function field_at(x::X, k::Union{Int64,Symbol})::Any where {X}
+    return getfield(x, k)
+end
+# whether a value of static type `T` names a field to getfield
+@quarantine pin"julia/src/codegen.cpp:4064 emit_builtin_call" "whether a value's static type is that of a field's position or its name" Core.Symbol names_field(@nospecialize(T))::Bool = T === Int64 || T === Symbol
+
+# The builtins that read and write a field or an element as one step (`@atomicswap`, `@atomicreplace`, `@atomiconce`, an
+# unresolved `@atomic x.f op= v`), Julia's runtime functions written in Julia. A module runs one thread, and a task
+# switches only where it calls the scheduler, so nothing comes between the read and the write and each is a plain one
+# (atomic_access_plain, src/julia/nir.jl). The field and the memory orders are constants of the call, so every check
+# below is decided when it is compiled, in the order Julia's codegen makes them (emit_f_opfield, emit_f_opmemory)
+
+# an order's rank in jl_memory_order, -1 where it is no order of such an access
+@quarantine pin"julia/src/builtins.c:967 jl_get_atomic_order" "the ordering of Julia's memory orders, which a failure order must not exceed" Core.Symbol function atomic_rank(order::Symbol, loading::Bool, storing::Bool)::Int
+    order === :not_atomic && return 0
+    order === :unordered && (loading ⊻ storing) && return 1
+    order === :monotonic && (loading || storing) && return 2
+    order === :acquire && loading && return 4
+    order === :release && storing && return 5
+    order === :acquire_release && loading && storing && return 6
+    return order === :sequentially_consistent ? 7 : -1
+end
+
+@quarantine pin"julia/src/rtutils.c:181 jl_atomic_error" "an access whose memory order does not fit raises Julia's error" Core.ConcurrencyViolationError function check_exchange_orders(name::Symbol, what::Symbol, atomic::Bool, order::Symbol, fail::Union{Symbol,Nothing})::Nothing
+    local o = atomic_rank(order, true, true)
+    (o == 0) == atomic && throw(ConcurrencyViolationError(atomic ? "$name: atomic $what cannot be written non-atomically" : "$name: non-atomic $what cannot be written atomically"))
+    fail === nothing || (atomic_rank(fail, true, false) == 0) == atomic &&
+        throw(ConcurrencyViolationError(atomic ? "$name: atomic $what cannot be accessed non-atomically" : "$name: non-atomic $what cannot be accessed atomically"))
+    return nothing
+end
+
+@quarantine pin"julia/src/builtins.c:986 jl_get_atomic_order_checked" "an order that is none of an access's, or a failure order past the success order, is refused first" Core.ConcurrencyViolationError function check_exchange_valid(order::Symbol, fail::Union{Symbol,Nothing})::Nothing
+    local o = atomic_rank(order, true, true)
+    local p = fail === nothing ? min(o, 0) : atomic_rank(fail, true, false)
+    o < 0 || p < 0 || p > o ? throw(ConcurrencyViolationError("invalid atomic ordering")) : nothing
+end
+
+# the checks of a field's exchange: `v` the value to be stored, or nothing given where the operation makes it
+@quarantine pin"julia/src/builtins.c:994 get_checked_fieldindex" "the field an exchange writes: one its type has, mutable and of the value's type" Base.fieldindex function check_exchange_field(name::Symbol, x::X, ::Val{F}, ::Val{O}, ::Val{P}, v::Some)::Nothing where {X,F,O,P}
+    check_exchange_valid(O, P)
+    local k = F isa Symbol ? Base.fieldindex(X, F, false) : F
+    if !(1 <= k <= fieldcount(X))
+        ismutabletype(X) || error("$name: immutable struct of type $(nameof(X)) cannot be changed")
+        getfield(x, F)
+    end
+    something(v) isa fieldtype(X, k) || throw(TypeError(name, "", fieldtype(X, k), something(v)))
+    check_exchange_orders(name, :field, Base.isfieldatomic(X, k), O, P)
+    ismutabletype(X) || error("$name: immutable struct of type $(nameof(X)) cannot be changed")
+    Base.isconst(X, k) && error("$name: const field .$(fieldname(X, k)) of type $(nameof(X)) cannot be changed")
+    return nothing
+end
+
+@quarantine pin"julia/src/datatype.c:1864 set_nth_field" "the plain write an exchange ends with, in the order its field takes" Core.setfield! function store_field(x::X, ::Val{F}, v)::Nothing where {X,F}
+    Base.isfieldatomic(X, F) ? setfield!(x, F, v, :sequentially_consistent) : setfield!(x, F, v)
+    return nothing
+end
+@quarantine pin"julia/src/datatype.c:1808 jl_get_nth_field" "the plain read an exchange starts with, in the order its field takes" Core.getfield function load_field(x::X, ::Val{F})::Any where {X,F}
+    return Base.isfieldatomic(X, F) ? getfield(x, F, :sequentially_consistent) : getfield(x, F)
+end
+
+@quarantine pin"julia/src/builtins.c:1081 jl_f_swapfield" "a field's exchange, its value written and the one before it returned" Core.UndefRefError function swap_field(x::X, f::Val{F}, v, o::Val{O})::Any where {X,F,O}
+    check_exchange_field(:swapfield!, x, f, o, Val(nothing), Some(v))
+    if !isdefined(x, F)
+        store_field(x, f, v)
+        throw(UndefRefError())
+    end
+    local old = load_field(x, f)
+    store_field(x, f, v)
+    return old
+end
+
+@eval begin
+@quarantine pin"julia/src/builtins.c:1119 jl_f_replacefield" "a field written where it holds what was expected, and what it held" Core.NamedTuple function replace_field(x::X, f::Val{F}, expected, v, o::Val{O}, p::Val{P})::Any where {X,F,O,P}
+    check_exchange_field(:replacefield!, x, f, o, p, Some(v))
+    local old = load_field(x, f)
+    local success = old === expected
+    success && store_field(x, f, v)
+    return $(Expr(:new, :(NamedTuple{(:old, :success),Tuple{fieldtype(X, F),Bool}}), :old, :success))
+end
+end
+
+@quarantine pin"julia/src/builtins.c:1149 jl_f_setfieldonce" "a field written where it holds nothing yet" Core.isdefined function set_field_once(x::X, f::Val{F}, v, o::Val{O}, p::Val{P})::Bool where {X,F,O,P}
+    check_exchange_field(:setfieldonce!, x, f, o, p, Some(v))
+    isdefined(x, F) && return false
+    store_field(x, f, v)
+    return true
+end
+
+# the operation may itself write the field, or yield to a task that does; it then runs again on what the field holds
+@quarantine pin"julia/src/builtins.c:1100 jl_f_modifyfield" "a field rewritten by an operation on what it holds, both values returned" Core.Pair function modify_field(x::X, f::Val{F}, op, v, o::Val{O})::Any where {X,F,O}
+    local T = fieldtype(X, F)
+    while true
+        local old = load_field(x, f)
+        local new = op(old, v)
+        check_exchange_field(:modifyfield!, x, f, o, Val(nothing), Some(new))
+        if load_field(x, f) === old
+            store_field(x, f, new)
+            return Pair{T,T}(old, new)
+        end
+    end
+end
+
+# the same of an element, through its reference
+@quarantine pin"julia/src/codegen.cpp:3876 emit_f_opmemory" "the checks of an element's exchange: its memory's kind and its element type" Core.GenericMemoryRef function check_exchange_element(name::Symbol, ::GenericMemoryRef{K,T}, ::Val{O}, ::Val{P}, v::Some)::Nothing where {K,T,O,P}
+    check_exchange_valid(O, P)
+    check_exchange_orders(name, :memory, K === :atomic, O, P)
+    something(v) isa T || throw(TypeError(name, "", T, something(v)))
+    return nothing
+end
+
+@quarantine pin"julia/src/builtins.c:1858 jl_f_memoryrefswap" "an element's exchange, its value written and the one before it returned" Core.memoryrefset! function swap_element(r::GenericMemoryRef{K,T}, v, o::Val{O})::Any where {K,T,O}
+    check_exchange_element(:memoryrefswap!, r, o, Val(nothing), Some(v))
+    local plain = K === :atomic ? :sequentially_consistent : :not_atomic
+    if !Core.memoryref_isassigned(r, plain, true)
+        Core.memoryrefset!(r, v, plain, true)
+        throw(UndefRefError())
+    end
+    local old = Core.memoryrefget(r, plain, true)
+    Core.memoryrefset!(r, v, plain, true)
+    return old
+end
+
+@eval begin
+@quarantine pin"julia/src/builtins.c:1908 jl_f_memoryrefreplace" "an element written where it holds what was expected, and what it held" Core.memoryrefset! function replace_element(r::GenericMemoryRef{K,T}, expected, v, o::Val{O}, p::Val{P})::Any where {K,T,O,P}
+    check_exchange_element(:memoryrefreplace!, r, o, p, Some(v))
+    local plain = K === :atomic ? :sequentially_consistent : :not_atomic
+    local old = Core.memoryrefget(r, plain, true)
+    local success = old === expected
+    success && Core.memoryrefset!(r, v, plain, true)
+    return $(Expr(:new, :(NamedTuple{(:old, :success),Tuple{T,Bool}}), :old, :success))
+end
+end
+
+@quarantine pin"julia/src/builtins.c:1942 jl_f_memoryrefsetonce" "an element written where it holds nothing yet" Core.memoryref_isassigned function set_element_once(r::GenericMemoryRef{K,T}, v, o::Val{O}, p::Val{P})::Bool where {K,T,O,P}
+    check_exchange_element(:memoryrefsetonce!, r, o, p, Some(v))
+    local plain = K === :atomic ? :sequentially_consistent : :not_atomic
+    Core.memoryref_isassigned(r, plain, true) && return false
+    Core.memoryrefset!(r, v, plain, true)
+    return true
+end
+
+@quarantine pin"julia/src/builtins.c:1883 jl_f_memoryrefmodify" "an element rewritten by an operation on what it holds, both values returned" Core.memoryrefget function modify_element(r::GenericMemoryRef{K,T}, op, v, o::Val{O})::Any where {K,T,O}
+    local plain = K === :atomic ? :sequentially_consistent : :not_atomic
+    while true
+        local old = Core.memoryrefget(r, plain, true)
+        local new = op(old, v)
+        check_exchange_element(:memoryrefmodify!, r, o, Val(nothing), Some(new))
+        if Core.memoryrefget(r, plain, true) === old
+            Core.memoryrefset!(r, new, plain, true)
+            return Pair{T,T}(old, new)
+        end
+    end
+end
+
+# an exchange's call of its port: the field and the memory orders, constants of the call, as the port's Vals, an order
+# not given not_atomic and a failure order not given none; nothing where only run time knows one. The call of a
+# port whose arguments' types are all known is that specialization's; any other is resolved by type flow
+@quarantine pin"julia/src/codegen.cpp:3728 emit_f_opfield" "an exchange of a field or an element is the call of its port" Base.isdispatchtuple function exchange_call(@nospecialize(f), args::Vector{Any}, value::Function, world::UInt)::Union{Expr,Nothing}
+    local n = length(args)
+    local constant(i::Int, default::Symbol) = i > n ? Val(default) : (c = value(args[i]); c isa Core.Const && (c.val isa Symbol || c.val isa Int) ? Val(c.val) : nothing)
+    local order(i::Int) = constant(i, :not_atomic)
+    local fail(i::Int) = i > n ? Val(nothing) : order(i)
+    local call = if f === Core.swapfield!
+        Any[swap_field, args[1], constant(2, :_), args[3], order(4)]
+    elseif f === Core.replacefield!
+        Any[replace_field, args[1], constant(2, :_), args[3], args[4], order(5), fail(6)]
+    elseif f === Core.setfieldonce!
+        Any[set_field_once, args[1], constant(2, :_), args[3], order(4), fail(5)]
+    elseif f === Core.modifyfield!
+        Any[modify_field, args[1], constant(2, :_), args[3], args[4], order(5)]
+    elseif f === Core.memoryrefswap!
+        Any[swap_element, args[1], args[2], order(3)]
+    elseif f === Core.memoryrefreplace!
+        Any[replace_element, args[1], args[2], args[3], order(4), fail(5)]
+    elseif f === Core.memoryrefsetonce!
+        Any[set_element_once, args[1], args[2], order(3), fail(4)]
+    else
+        Any[modify_element, args[1], args[2], args[3], order(4)]
+    end
+    any(isnothing, call) && return nothing
+    local sig = Tuple{Any[a isa Union{Val,Function} ? typeof(a) : Core.Compiler.widenconst(value(a)) for a in call]...}
+    Base.isdispatchtuple(sig) || return Expr(:call, call...)
+    return Expr(:invoke, Core.Compiler.specialize_method(Base._which(sig; world = world)), call...)
+end
+@quarantine pin"julia/src/builtins.c:2493 jl_init_primitives" "the builtins that exchange a field or an element, and how many arguments each takes at least" Core.swapfield! const EXCHANGES = Core.Tuple((
+    Core.swapfield! => 3, Core.replacefield! => 4, Core.setfieldonce! => 3, Core.modifyfield! => 4,
+    Core.memoryrefswap! => 4, Core.memoryrefreplace! => 6, Core.memoryrefsetonce! => 5, Core.memoryrefmodify! => 5))
+
+include("apply_iterate.jl")
+
+# A type's names. A module holds no TypeName, and `nameof(T)` or `typeof(f).name.singletonname` of a type only run time
+# knows is a read of one name through it: the name is the type's text in that mode (src/julia/runtime/jltypes.jl jl_type_text)
+@quarantine pin"julia/base/runtime_internals.jl:21 parentmodule" "the package, whose runtime functions are defined after this module" Base.parentmodule const PACKAGE = parentmodule(parentmodule(@__MODULE__))
+@quarantine pin"julia/base/runtime_internals.jl:386 nameof" "a type's name read from the table of the types' texts, a module holding no TypeName" Base.Symbol @noinline function type_symbol(@nospecialize(t::Type), ::Val{M})::Symbol where {M}
+    return Symbol(PACKAGE.jl_type_text(t::DataType, M))
+end
+@quarantine pin"julia/base/Base_compiler.jl:54 getproperty" "x.f is getproperty(x, :f), a type's or a TypeName's its getfield, the call where inference left x open" Base.getproperty reads_property(@nospecialize(f))::Bool =
+    f === Core.getfield || f === Base.getproperty
+# the other facts of a TypeName, each its port (src/julia/runtime/jltypes.jl) and its type
+@quarantine pin"julia/src/julia.h:547 jl_typename_t" "the fields of a TypeName a program reads of a type only run time knows" Core.SimpleVector function typename_read(@nospecialize(field))::Union{Tuple{Function,Type},Nothing}
+    field === :flags && return (PACKAGE.jl_typename_flags, UInt8)
+    field === :n_uninitialized && return (PACKAGE.jl_typename_n_uninitialized, Int32)
+    field === :names && return (PACKAGE.jl_typename_names, Core.SimpleVector)
+    return field === :module ? (PACKAGE.jl_typename_module, Module) : nothing
+end
+# the type, one only run time knows, that the TypeName `arg` was read of; nothing where it is anything else
+@quarantine pin"julia/src/julia.h:547 jl_typename_t" "the type a TypeName was read of" Core.PiNode function type_of_name(@nospecialize(arg), value::Function, made::Function)::Union{Some{Any},Nothing}
+    local from = made(arg)
+    # inference names a TypeName by a check of the field's value, where it left the type itself open
+    from isa Core.PiNode && from.typ === Core.TypeName && (from = made(from.val))
+    Meta.isexpr(from, :call) && length(from.args) >= 3 && reads_property(Core.Compiler.singleton_type(value(from.args[1]))) || return nothing
+    local key, t = value(from.args[3]), value(from.args[2])
+    key isa Core.Const && key.val === :name && !(t isa Core.Const) && Core.Compiler.widenconst(t) <: Type || return nothing
+    return Some{Any}(from.args[2])
+end
+
+@quarantine pin"julia/base/runtime_internals.jl:386 nameof" "a read through the TypeName of a type only run time knows, and that type" Core.Compiler.specialize_method function type_name_call(args::Vector{Any}, value::Function, made::Function, world::UInt)::Union{Pair{Expr,Type},Nothing}
+    local field = value(args[2])
+    field isa Core.Const && (field.val === :name || field.val === :singletonname || typename_read(field.val) !== nothing) || return nothing
+    local from = type_of_name(args[1], value, made)
+    from === nothing && return nothing
+    local t = something(from)
+    local fact = typename_read(field.val)
+    if fact !== nothing
+        local read, T = fact
+        # a type's own field is read only where it is a DataType, the one kind with a name
+        Core.Compiler.widenconst(value(t)) <: DataType || return nothing
+        return Expr(:invoke, Core.Compiler.specialize_method(Base._which(Tuple{typeof(read),DataType}; world = world)), read, t) => T
+    end
+    local mode = Val(field.val === :name ? 3 : 4)
+    return Expr(:invoke, Core.Compiler.specialize_method(Base._which(Tuple{typeof(type_symbol),Type,typeof(mode)}; world = world)), type_symbol, t, mode) => Symbol
+end
+
+# Julia's functions of types alone: `typejoin` and those over it, and whether an array's elements show their type
+# (base/arrayshow.jl:556 typeinfo_implicit), each a constant for each types it is given. Julia marks
+# their arguments `@nospecialize` and runs one body over the types as the program runs, a walk of its type system; in a closed program
+# each is a run-time call like another, resolved for each types that reach it, its body for them the constant
+@quarantine pin"julia/base/promotion.jl:24 typejoin" "Julia's joins of types, pure functions of them" Base.typejoin joins_types(m::Method)::Bool =
+    m.module === Base && m.name in (nameof(Base.typejoin), nameof(Base.promote_typejoin), nameof(Base.typesplit), nameof(Base.typeinfo_implicit))
+
+# whether a body is one Julia shares among all the types it is given, whose every call is resolved here for each type that reaches it:
+# a function of types alone, or `similar(array, S)`, which makes an array of a type worked out as the program runs. A closed
+# program's arrays are each of a type it knows
+@quarantine pin"julia/base/array.jl:372 similar" "a body Julia shares among the types it is given, called for each of them" Base.similar function called_by_types(mi::Core.MethodInstance)::Bool
+    mi.def isa Method && !isdispatchtuple(mi.specTypes) || return false
+    return joins_types(mi.def) || mi.def.module === Base && mi.def.name === nameof(similar) &&
+        any(T -> T === Type || T === DataType, (Base.unwrap_unionall(mi.specTypes)::DataType).parameters)
+end
+
+# `a.name === b.name`, whether two types are of one name, where only run time knows either: the types' own test, or a
+# table of the types of the one name the program names
+@quarantine pin"julia/src/julia.h:547 jl_typename_t" "two types are of one name where their TypeNames are one" Core.TypeName function same_name_call(args::Vector{Any}, value::Function, made::Function, world::UInt)::Union{Pair{Expr,Type},Nothing}
+    local from = map(a -> Core.Compiler.widenconst(value(a)) === Core.TypeName ? type_of_name(a, value, made) : nothing, args)
+    all(isnothing, from) && return nothing
+    if !any(isnothing, from)
+        local a, b = map(something, from)
+        all(x -> Core.Compiler.widenconst(value(x)) <: DataType, (a, b)) || return nothing
+        return Expr(:invoke, Core.Compiler.specialize_method(Base._which(Tuple{typeof(PACKAGE.jl_datatype_same_name),DataType,DataType}; world = world)), PACKAGE.jl_datatype_same_name, a, b) => Bool
+    end
+    local k = findfirst(!isnothing, from)::Int
+    local t, name = something(from[k]), value(args[3 - k])
+    name isa Core.Const && Core.Compiler.widenconst(value(t)) <: DataType || return nothing
+    return Expr(:invoke, Core.Compiler.specialize_method(Base._which(Tuple{typeof(PACKAGE.jl_typename_is),DataType,Core.TypeName}; world = world)), PACKAGE.jl_typename_is, t, name.val) => Bool
+end
+
+# the statements that read a TypeName and nothing but it, from `id` on: its checks, none of whose values is read; nothing
+# where some other statement reads it
+@quarantine pin"julia/Compiler/src/ssair/ir.jl:643 userefs" "the statements that use a value" Core.Compiler.userefs function record_reads(code::Vector{Any}, id::Int)::Union{Nothing,Vector{Int}}
+    local out = Int[id]
+    for (pc, st) in enumerate(code)
+        any(use -> use[] === Core.SSAValue(id), Core.Compiler.userefs(st)) || continue
+        local check = Meta.isexpr(st, :call) && length(st.args) == 3 && st.args[1] isa GlobalRef && st.args[1].name === :typeassert
+        local read = st isa Core.PiNode || check ? record_reads(code, pc) : nothing
+        read === nothing && return nothing
+        append!(out, read)
+    end
+    return out
+end
+
+# Builtins that are calls in a closed program, written as the calls they are before the verifier reads a body, so
+# Julia's run-time dispatch of them is resolved with every other by type flow (src/julia/type_flow.jl).
+# `invokelatest(f, args...)` calls f by the methods defined when it runs. A compiled program defines none, so its latest
+# world is the one it was compiled at, and the call is f(args...), as WasmCodegen.jl compiles it (src/patches.jl,
+# DIRECT_INVOKELATEST), and so is `invoke_in_world(world, f, args...)`. `getfield(x, 1)` of an x inference left open reads the first field of whatever type x has, a
+# different one for each: field_at's body for that type. An exchange of a field or an element is its port's call, and so is
+# a splat whose length only run time knows
+@quarantine pin"julia/base/reflection.jl:1289 invokelatest_gr" "a closed program's latest world is its own, so a call at the latest world is a call" Core.invokelatest function _open_builtins!(codeinfos::Vector{Any}, from::Int, world::UInt, trim::Bool)::Nothing
+    for i in from:length(codeinfos)-1
+        codeinfos[i] isa Core.CodeInstance && codeinfos[i + 1] isa Core.CodeInfo || continue
+        local src = codeinfos[i + 1]::Core.CodeInfo
+        local sp = Core.Compiler.sptypes_from_meth_instance(Core.Compiler.get_ci_mi(codeinfos[i]))
+        local body = src
+        local records = Set{Int}()
+        # whether the body is one of WasmTarget's own runtime functions, which hold what the program's values are made of
+        local own = Core.Compiler.get_ci_mi(codeinfos[i]).def
+        local of_runtime = own isa Method && Base.moduleroot(own.module) === PACKAGE && !isdefined(own, :external_mt)
+        for pc in eachindex(src.code)
+            local st = src.code[pc]
+            local e = Meta.isexpr(st, :(=)) ? st.args[2] : st
+            # an element's modify whose operation Julia's optimizer resolved, the call its target of (invoke_modify)
+            Meta.isexpr(e, :invoke_modify) && Core.Compiler.singleton_type(Core.Compiler.argextype(e.args[2], src, sp)) === Core.memoryrefmodify! &&
+                (e = Expr(:call, e.args[2:end]...))
+            if Meta.isexpr(e, :invoke)
+                local callee = e.args[1] isa Core.CodeInstance ? Core.Compiler.get_ci_mi(e.args[1]) : e.args[1]
+                local answered = callee.def === only(methods(method_count)) ? method_count : callee.def === only(methods(function_text)) ? function_text : nothing
+                local joins = answered === nothing && called_by_types(callee)
+                joins || answered !== nothing && !isdispatchtuple(callee.specTypes) || continue
+                body === src && (body = copy(src))
+                local asked = joins ? Expr(:call, e.args[2:end]...) : Expr(:call, answered, e.args[3])
+                body.code[pc] = Meta.isexpr(st, :(=)) ? Expr(:(=), st.args[1], asked) : asked
+                continue
+            end
+            if Meta.isexpr(e, :new) && e.args[1] isa Core.SSAValue
+                # an object of a type applied to a Bool (flag_type_call): of one of two types, each made where the flag is its own
+                local applied = src.code[e.args[1].id]
+                local either = Meta.isexpr(applied, :call) && Core.Compiler.singleton_type(Core.Compiler.argextype(applied.args[1], src, sp)) === Core.apply_type ?
+                    flag_type_call(applied.args[2:end], a -> Core.Compiler.argextype(a, src, sp)) : nothing
+                either === nothing && continue
+                body === src && (body = copy(src))
+                local one = Expr(:call, new_of_flag, either.args[2:4]..., e.args[2:end]...)
+                body.code[pc] = Meta.isexpr(st, :(=)) ? Expr(:(=), st.args[1], one) : one
+                continue
+            end
+            Meta.isexpr(e, :call) || continue
+            local f = Core.Compiler.singleton_type(Core.Compiler.argextype(e.args[1], src, sp))
+            if f === Core.current_scope
+                body === src && (body = copy(src))
+                local read = Expr(:invoke, Core.Compiler.specialize_method(Base._which(Tuple{typeof(PACKAGE.jl_f_current_scope)}; world = world)), PACKAGE.jl_f_current_scope)
+                body.code[pc] = Meta.isexpr(st, :(=)) ? Expr(:(=), st.args[1], read) : read
+                continue
+            end
+            length(e.args) >= 2 || continue
+            local named = nothing
+            local call = if f === Core.invoke_in_world && length(e.args) >= 3
+                Expr(:call, e.args[3:end]...)
+            elseif f === Core.invokelatest
+                Expr(:call, e.args[2:end]...)
+            elseif reads_property(f) && length(e.args) >= 3 &&
+                    (named = type_name_call(e.args[2:end], a -> Core.Compiler.argextype(a, src, sp), a -> a isa Core.SSAValue ? src.code[a.id] : nothing, world)) !== nothing
+                first(named)
+            elseif f === Core.:(===) && length(e.args) == 3 &&
+                    (named = same_name_call(e.args[2:end], a -> Core.Compiler.argextype(a, src, sp), a -> a isa Core.SSAValue ? src.code[a.id] : nothing, world)) !== nothing
+                first(named)
+            elseif (f === Core.getfield || f === Core.setfield!) && length(e.args) >= 3 && !of_runtime &&
+                    Core.Compiler.widenconst(Core.Compiler.argextype(e.args[2], src, sp)) === WeakRef
+                # a WeakRef's one field holds the host's reference: read and written as `w.value` is (src/patch/gcutils.jl)
+                local port = f === Core.getfield ? PACKAGE.jl_weakref_value : PACKAGE.jl_weakref_set!
+                Expr(:call, port, e.args[2], (f === Core.getfield ? () : (e.args[4],))...)
+            elseif f === Core.getfield && length(e.args) >= 3
+                local k = Core.Compiler.argextype(e.args[3], src, sp)
+                local owner = Core.Compiler.widenconst(Core.Compiler.argextype(e.args[2], src, sp))
+                if k isa Core.Const && k.val isa Int
+                    reads_open_field(owner, k.val) || continue
+                    Expr(:call, field_at, e.args[2], Val(k.val))
+                else
+                    !(k isa Core.Const) && names_field(Core.Compiler.widenconst(k)) && reads_open_field(owner, 0) || continue
+                    Expr(:call, field_at, e.args[2], e.args[3])
+                end
+            elseif f === Core.fieldtype && length(e.args) == 3
+                local owner, at = Core.Compiler.argextype(e.args[2], src, sp), Core.Compiler.widenconst(Core.Compiler.argextype(e.args[3], src, sp))
+                # a field the program writes of a type it writes is the code generator's; any other is looked up as it runs
+                local written = (owner isa Core.Const || Core.Compiler.isconstType(Core.Compiler.widenconst(owner))) && Core.Compiler.argextype(e.args[3], src, sp) isa Core.Const
+                at === Int && !written || continue
+                Expr(:invoke, Core.Compiler.specialize_method(Base._which(Tuple{typeof(PACKAGE.jl_get_fieldtype),Any,Int64}; world = world)), PACKAGE.jl_get_fieldtype, e.args[2:3]...)
+            elseif f === Core.apply_type && length(e.args) >= 3
+                flag_type_call(e.args[2:end], a -> Core.Compiler.argextype(a, src, sp))
+            elseif f === Core._svec_ref && length(e.args) == 3
+                parameter_call(e.args[2:end], a -> Core.Compiler.argextype(a, src, sp), a -> a isa Core.SSAValue ? src.code[a.id] : nothing)
+            elseif f === Core.invoke && length(e.args) >= 3
+                invoke_call(e.args[2:end], a -> Core.Compiler.argextype(a, src, sp), trim, world)
+            elseif f === Core._apply_iterate && length(e.args) >= 4
+                local call = splat_call(e.args[2:end], a -> Core.Compiler.argextype(a, src, sp), a -> a isa Core.SSAValue ? src.code[a.id] : nothing, trim, world)
+                # open even in the method made for it: no type was found, and the splat stays the verifier's error
+                call !== nothing && call.args[1] === apply_open && Core.Compiler.get_ci_mi(codeinfos[i]).def === only(methods(apply_open)) ? nothing : call
+            else
+                local least = findfirst(x -> first(x) === f, EXCHANGES)
+                least === nothing || length(e.args) - 1 < last(EXCHANGES[least]) ? nothing :
+                    exchange_call(f, e.args[2:end], a -> Core.Compiler.argextype(a, src, sp), world)
+            end
+            call === nothing && continue
+            body === src && (body = copy(src))
+            body.code[pc] = Meta.isexpr(st, :(=)) ? Expr(:(=), st.args[1], call) : call
+            named === nothing && continue
+            body.ssavaluetypes[pc] = last(named)
+            for a in e.args[2:end]
+                a isa Core.SSAValue && Core.Compiler.widenconst(Core.Compiler.argextype(a, src, sp)) in (Core.TypeName, Any) || continue
+                push!(records, src.code[a.id] isa Core.PiNode ? src.code[a.id].val.id : a.id)
+            end
+        end
+        # a TypeName read only for the names now read without it is read no more
+        for id in Iterators.flatten(Iterators.filter(!isnothing, Any[record_reads(body.code, r) for r in records]))
+            body.code[id] = nothing
+            body.ssavaluetypes[id] = Nothing
+        end
+        # nor static parameters each of which is now read by a call of its own
+        for pc in eachindex(body.code)
+            body !== src && Meta.isexpr(body.code[pc], :call) && Core.Compiler.singleton_type(Core.Compiler.argextype(body.code[pc].args[1], src, sp)) === Core._compute_sparams || continue
+            any(st -> any(use -> use[] === Core.SSAValue(pc), Core.Compiler.userefs(st)), body.code) && continue
+            body.code[pc] = nothing
+            body.ssavaluetypes[pc] = Nothing
+        end
+        codeinfos[i + 1] = body
+    end
+    return nothing
+end
+
+# `invoke(f, Tuple{...}, args...)` left open by an argument's type names its method all the same: the call of that method's
+# body for the arguments' static types
+@quarantine pin"julia/src/builtins.c:1606 jl_f_invoke" "a call of a method named by its signature" Core.Compiler.findsup function invoke_call(args::Vector{Any}, value::Function, trim::Bool, world::UInt)::Union{Expr,Nothing}
+    local f, given = value(args[1]), value(args[2])
+    local F = f isa Core.Const ? Core.Typeof(f.val) : Core.Compiler.widenconst(f)
+    local T = given isa Core.Const ? given.val : Base.isType(given) ? given.parameters[1] : nothing
+    T isa DataType && T <: Tuple && (isconcretetype(F) || Base.isType(F)) || return nothing
+    local named = Core.Compiler.findsup(Tuple{F,T.parameters...}, WasmMethodTable(world, trim))[1]
+    named === nothing && return nothing
+    local sig = Tuple{F,(Core.Compiler.widenconst(value(a)) for a in args[3:end])...}
+    sig <: named.method.sig || return nothing
+    local env = ccall(:jl_type_intersection_with_env, Any, (Any, Any), sig, named.method.sig)::Core.SimpleVector
+    any(t -> t isa TypeVar, env[2]) && return nothing
+    return Expr(:invoke, Core.Compiler.specialize_method(named.method, sig, env[2])::Core.MethodInstance, args[1], args[3:end]...)
+end
+
+# whether a position names a different field for each type a value of static type `T` may have; a tuple's fields have
+# positions alone, which its record holds whatever its type. `k` is 0 for a position or a name only run time knows; a Union of types with one name at the position is one read
+@quarantine pin"julia/src/codegen.cpp:4064 emit_builtin_call" "whether a value's static type leaves the field at a position open" Base.uniontypes function reads_open_field(@nospecialize(T), k::Int)::Bool
+    local owners = Any[S for S in Base.uniontypes(T) if !(S <: Tuple) && !Base.isType(S)]
+    all(isconcretetype, owners) || return true
+    k == 0 && return length(owners) > 1
+    return length(unique!(Symbol[fieldname(S, k) for S in owners if 1 <= k <= fieldcount(S)])) > 1
+end
+
+# a body Julia read back from its cache holds no slottypes, which a body just inferred does, so what a reader of an
+# argument's type sees would turn on what was compiled before. Each such body's copy is given its arguments' types as
+# inference starts them (matching_cache_argtypes); a slot that is no argument is Any, as inline_ir's reader takes it
+@quarantine pin"julia/Compiler/src/inferenceresult.jl:3 matching_cache_argtypes" "a specialization's argument types as inference starts them, for a body read back from the cache without them" Core.Compiler.matching_cache_argtypes function _type_arguments!(codeinfos::Vector{Any}, from::Int)::Nothing
+    for i in from:length(codeinfos)-1
+        codeinfos[i] isa Core.CodeInstance && codeinfos[i + 1] isa Core.CodeInfo || continue
+        local src = codeinfos[i + 1]::Core.CodeInfo
+        src.slottypes === nothing || continue
+        local given = Core.Compiler.matching_cache_argtypes(Core.Compiler.fallback_lattice, Core.Compiler.get_ci_mi(codeinfos[i]))
+        local typed = copy(src)
+        typed.slottypes = Any[k <= length(given) ? given[k] : Any for k in eachindex(src.slotnames)]
+        codeinfos[i + 1] = typed
+    end
+    return nothing
+end
+
 # CompilerCaching.jl's resolve_invoke_targets (GPUCompiler's closed-world walk): Julia's inliner leaves
 # a call as an :invoke of a bare MethodInstance where the compileable specialization had no
 # CodeInstance cached when its caller was optimized, so whether a body holds one depends on what an
-# earlier inference happened to cache. Each such call whose specialization a native ABI can call (a
-# dispatch tuple, its static parameters resolved) is inferred by the queue's interpreter, the statement
+# earlier inference happened to cache. Each such call whose static parameters are resolved is inferred by the queue's interpreter, the statement
 # rewritten in a copy of the body to invoke the CodeInstance, and the CodeInstance queued to be walked.
 # A call of a leaf (the interpreter's `leaves`, never inferred over it, typeinf_edge above) is rewritten to
 # invoke the native CodeInstance its answer came from, and never queued: the leaf has no body in the
@@ -270,8 +993,9 @@ end
             (Meta.isexpr(rhs, :invoke) || Meta.isexpr(rhs, :invoke_modify)) && rhs.args[1] isa Core.MethodInstance || continue
             local callee = rhs.args[1]::Core.MethodInstance
             local leaf = any(m -> m === callee.def, interp.leaves)
-            leaf || callee.def isa Method && Base.isdispatchtuple(callee.specTypes) &&
-                !any(sp -> sp isa TypeVar || sp isa Core.SimpleVector || Core.Compiler.isvarargtype(sp), callee.sparam_vals) || continue
+            leaf || callee.def isa Method &&
+                !any(sp -> sp isa Core.SimpleVector || Core.Compiler.isvarargtype(sp), callee.sparam_vals) &&
+                !reads_open_parameter(Core.MethodMatch(callee.specTypes, callee.sparam_vals, callee.def, true), interp.world) || continue
             local ci = leaf ? Core.Compiler.typeinf_ext(Core.Compiler.NativeInterpreter(interp.world), callee, Core.Compiler.SOURCE_MODE_NOT_REQUIRED) :
                               Core.Compiler.typeinf_ext(interp, callee, Core.Compiler.SOURCE_MODE_GET_SOURCE)
             ci isa Core.CodeInstance || continue

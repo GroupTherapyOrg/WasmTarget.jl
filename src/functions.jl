@@ -185,8 +185,8 @@ unused where Julia's effects prove it (hasWasmPureFunctionPragma).
     local function_ = WasmBuilder.define(module_.functions[], ftype, get_function_name(self, target))
     function_.is_pure = is_pure
     function_.inline_hint = inline_hint
-    if export_name !== nothing && !nir_reads_exception_stack(translator.component)
-        # a program that never reads Julia's exception stack: the host calls the function itself
+    if export_name !== nothing && !nir_reads_exception_stack(translator.component) && !nir_enters_scope(translator.component)
+        # a program that never reads Julia's exception stack or enters a dynamic scope: the host calls the function itself
         function_.is_js_called = true
         WasmBuilder.var"export"(module_.exports, export_name, function_)
     elseif export_name !== nothing
@@ -200,17 +200,23 @@ unused where Julia's effects prove it (hasWasmPureFunctionPragma).
         # call after a trap starts where the trap left the stack (dev/formal/TaskExcStack.tla, ESCAPES).
         # The module's own calls call the function itself, so a call from inside a catch keeps the
         # caller's stack
-        local state = get_function(self, nir_runtime_member(translator.component, jl_excstack_state, "$target"))
-        local restore = get_function(self, nir_runtime_member(translator.component, jl_restore_excstack, "$target"))
-        state.type.inputs == WasmBuilder.IR.ValueType[] && state.type.outputs == WasmBuilder.IR.ValueType[WasmBuilder.IR.NumType_i64] &&
-            restore.type.inputs == WasmBuilder.IR.ValueType[WasmBuilder.IR.NumType_i64] ||
-            reject!(Internal("dart2wasm/lib/functions.dart:90 FunctionCollector.getFunction: jl_excstack_state $(state.type) and jl_restore_excstack $(restore.type), not () -> i64 and (i64) -> ()"), "get_function")
+        # The task's dynamic scope is saved and restored so too, as JL_TRY's handler does (julia/src/rtutils.c:268)
+        local kept = Tuple{Function,Function}[]
+        nir_reads_exception_stack(translator.component) && push!(kept, (jl_excstack_state, jl_restore_excstack))
+        nir_enters_scope(translator.component) && push!(kept, (jl_f_current_scope, jl_set_scope))
+        local ports = [(get_function(self, nir_runtime_member(translator.component, r, "$target")), get_function(self, nir_runtime_member(translator.component, w, "$target"))) for (r, w) in kept]
+        for (read, write) in ports
+            isempty(read.type.inputs) && length(read.type.outputs) == 1 && write.type.inputs == read.type.outputs && isempty(write.type.outputs) ||
+                reject!(Internal("dart2wasm/lib/functions.dart:90 FunctionCollector.getFunction: a state's reader $(read.type) and writer $(write.type), not () -> t and (t) -> ()"), "get_function: $target")
+        end
         local entry = WasmBuilder.define(module_.functions[], ftype, "$export_name (export)")
         entry.is_js_called = true
         local b = WasmBuilder.body(entry)
-        local depth = WasmBuilder.add_local(b, WasmBuilder.IR.NumType_i64)
-        call_function(translator, state, b)
-        WasmBuilder.local_set(b, depth)
+        local before = [WasmBuilder.add_local(b, only(read.type.outputs)) for (read, _) in ports]
+        for (l, (read, _)) in zip(before, ports)
+            call_function(translator, read, b)
+            WasmBuilder.local_set(b, l)
+        end
         local escaped = WasmBuilder.block(b, WasmBuilder.IR.ValueType[], WasmBuilder.IR.ValueType[WasmBuilder.IR.RefType_exn(; nullable = true)])
         WasmBuilder.try_table(b, WasmBuilder.TryTableCatch[WasmBuilder.CatchAllRef(escaped)], WasmBuilder.IR.ValueType[], ftype.outputs)
         foreach(l -> WasmBuilder.local_get(b, l), WasmBuilder.locals(entry)[1:length(ftype.inputs)])
@@ -218,8 +224,10 @@ unused where Julia's effects prove it (hasWasmPureFunctionPragma).
         WasmBuilder.var"end"(b)
         WasmBuilder.return_(b)
         WasmBuilder.var"end"(b)
-        WasmBuilder.local_get(b, depth)
-        call_function(translator, restore, b)
+        for (l, (_, write)) in zip(before, ports)
+            WasmBuilder.local_get(b, l)
+            call_function(translator, write, b)
+        end
         WasmBuilder.throw_ref(b)
         WasmBuilder.var"end"(b)
         WasmBuilder.var"export"(module_.exports, export_name, entry)

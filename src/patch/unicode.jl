@@ -113,14 +113,15 @@ end
 # foreigncall the port above: ccall converts the character to the UInt32 C takes by
 # Base.cconvert (its code point; a malformed Char throws Base's error there, as natively), whose bits C reads
 # as a utf8proc_int32_t, and reads C's utf8proc_int32_t result as a UInt32, the same bits
-@quarantine pin"julia/base/strings/unicode.jl:267 textwidth" "Base's textwidth of a Char is a utf8proc_charwidth foreigncall into libjulia's utf8proc; a wasm module has no libjulia, so utf8proc's lookup over its pinned tables" Base.Unicode.textwidth @consistent_overlay METHOD_TABLE function Base.Unicode.textwidth(c::Char)::Int
+@quarantine pin"julia/base/strings/unicode.jl:267 textwidth" "Base's textwidth of a Char is a utf8proc_charwidth foreigncall into libjulia's utf8proc; a wasm module has no libjulia, so the sets of characters of each width, by utf8proc's tables" Base.Unicode.textwidth @consistent_overlay METHOD_TABLE function Base.Unicode.textwidth(c::Char)::Int
     u = reinterpret(UInt32, c)
     b = bswap(u) # from isascii(c)
     b < 0x7f && return Int(b >= 0x20) # ASCII fast path
     # We can't know a priori how terminals will render invalid UTF8 chars,
     # so we conservatively decide a width of 1.
     (Base.ismalformed(c) || Base.is_overlong_enc(u)) && return 1
-    Int(utf8proc_charwidth(reinterpret(Int32, Base.cconvert(UInt32, c))))
+    local wc = Base.cconvert(UInt32, c)
+    return in_runs(wc, WIDE_RUNS) ? 2 : in_runs(wc, ZERO_WIDTH_RUNS) ? 0 : 1
 end
 
 # Base's bodies of lowercase, uppercase and titlecase (julia/base/strings/unicode.jl:308, :329, :354) are
@@ -631,7 +632,7 @@ end
     local i = 0
     while i < n
         local wc, j = u8_nextchar(op, i)
-        jl_op_suffix_char(wc) && break
+        in_runs(wc, OP_SUFFIX_RUNS) && break
         i = j
     end
     i < n || return op
@@ -793,10 +794,99 @@ end
     return Cint(0)
 end
 
-# Base's own bodies (julia/base/show.jl:1542, :1543), each ccall the port above: ccall converts the character
-# to the UInt32 C takes by Base.cconvert (its code point; a malformed Char throws Base's error there, as natively)
-@quarantine pin"julia/base/show.jl:1542 is_id_start_char" "Base's is_id_start_char is a jl_id_start_char foreigncall into libjulia's flisp extensions; a wasm module has no libjulia, so the port of jl_id_start_char" Base.is_id_start_char @consistent_overlay METHOD_TABLE Base.is_id_start_char(c::AbstractChar)::Bool =
-    jl_id_start_char(Base.cconvert(UInt32, c)) != 0
+# The two sets of characters as a module holds them: utf8proc's tables, which answer everything about a character, are some 100 KB,
+# and to print a name asks only this of one. Each set is the lengths of the runs in it and out of it, one byte each, in turn; a run
+# past a byte starts a stretch, whose place in the bytes and whose sum so far are its header, so a search reads one stretch.
+# precedent(rust: library/core/src/unicode/unicode_data.rs skip_search, its tables made by src/tools/unicode-table-generator's
+# skiplist.rs emit_skiplist, 11 bits of a header the place and 21 the sum). Julia's differs: the headers lie in a String, four
+# bytes each, lowest first, as the lengths lie in one.
+@quarantine pin"julia/src/flisp/julia_extensions.c:139 jl_id_char" "a set of characters as run lengths, which answers for a character without utf8proc's tables" Core.String struct CharacterRuns
+    headers::String
+    lengths::String
+end
 
-@quarantine pin"julia/base/show.jl:1543 is_id_char" "Base's is_id_char is a jl_id_char foreigncall into libjulia's flisp extensions; a wasm module has no libjulia, so the port of jl_id_char" Base.is_id_char @consistent_overlay METHOD_TABLE Base.is_id_char(c::AbstractChar)::Bool =
-    jl_id_char(Base.cconvert(UInt32, c)) != 0
+# the runs of the characters `in_set` holds of
+@quarantine pin"julia/src/flisp/julia_extensions.c:139 jl_id_char" "the run lengths of a set of characters, made as WasmTarget is compiled from the port that answers for each" Base.push! function character_runs(in_set::F)::CharacterRuns where {F}
+    local points = UInt32[]
+    local inside = false
+    for c in UInt32(0):UInt32(0x10ffff)
+        in_set(c) == inside || (push!(points, c); inside = !inside)
+    end
+    inside && push!(points, UInt32(0x110000))
+    # the last run ends past every character, by more than a byte holds, so that the last stretch has a header
+    local headers, lengths = UInt8[], UInt8[]
+    local sum, start = UInt32(0), 0
+    for d in diff(UInt32[0; points; 0x110100])
+        sum += d
+        d <= 0xff && (push!(lengths, d % UInt8); continue)
+        start < 1 << 11 || throw(ArgumentError("a set of characters of too many runs for a header"))
+        append!(headers, reinterpret(UInt8, UInt32[htol(UInt32(start) << 21 | sum)]))
+        push!(lengths, 0x00)
+        start = length(lengths)
+    end
+    return CharacterRuns(String(headers), String(lengths))
+end
+
+@quarantine pin"julia/src/flisp/julia_extensions.c:139 jl_id_char" "whether a set of characters holds one, found in its run lengths" Base.codeunit function in_runs(wc::UInt32, set::CharacterRuns)::Bool
+    wc > 0x10ffff && return false
+    local header(k::Int) = UInt32(codeunit(set.headers, 4k + 1)) | UInt32(codeunit(set.headers, 4k + 2)) << 8 |
+        UInt32(codeunit(set.headers, 4k + 3)) << 16 | UInt32(codeunit(set.headers, 4k + 4)) << 24
+    # the first stretch that ends past the character, for most text the first of all
+    local low, high = 0, wc < header(0) & 0x1fffff ? 0 : ncodeunits(set.headers) >> 2
+    while low < high
+        local mid = (low + high) >> 1
+        header(mid) & 0x1fffff <= wc ? (low = mid + 1) : (high = mid)
+    end
+    local at = (header(low) >> 21) % Int
+    local stop = 4 * (low + 1) < ncodeunits(set.headers) ? (header(low + 1) >> 21) % Int : ncodeunits(set.lengths)
+    local left = wc - (low == 0 ? UInt32(0) : header(low - 1) & 0x1fffff)
+    local sum = UInt32(0)
+    while at < stop - 1
+        sum += codeunit(set.lengths, at + 1)
+        sum > left && break
+        at += 1
+    end
+    return isodd(at)
+end
+
+@quarantine pin"julia/src/flisp/julia_extensions.c:127 jl_id_start_char" "the characters that may start an identifier" Core.UInt32 const ID_START_RUNS = character_runs((wc::UInt32) -> jl_id_start_char(wc) != 0)
+@quarantine pin"julia/src/flisp/julia_extensions.c:139 jl_id_char" "the characters that may continue an identifier" Core.UInt32 const ID_RUNS = character_runs((wc::UInt32) -> jl_id_char(wc) != 0)
+
+# Base's own bodies (julia/base/show.jl:1542, :1543), each ccall the set its C answers from: ccall converts the character
+# to the UInt32 C takes by Base.cconvert (its code point; a malformed Char throws Base's error there, as natively)
+@quarantine pin"julia/base/show.jl:1542 is_id_start_char" "Base's is_id_start_char is a jl_id_start_char foreigncall into libjulia's flisp extensions; a wasm module has no libjulia, so the set jl_id_start_char answers from" Base.is_id_start_char @consistent_overlay METHOD_TABLE Base.is_id_start_char(c::AbstractChar)::Bool =
+    in_runs(Base.cconvert(UInt32, c), ID_START_RUNS)
+
+@quarantine pin"julia/base/show.jl:1543 is_id_char" "Base's is_id_char is a jl_id_char foreigncall into libjulia's flisp extensions; a wasm module has no libjulia, so the set jl_id_char answers from" Base.is_id_char @consistent_overlay METHOD_TABLE Base.is_id_char(c::AbstractChar)::Bool =
+    in_runs(Base.cconvert(UInt32, c), ID_RUNS)
+
+# Base's predicates of a character's category, each a set of its own; Base answers false for a malformed character, whose category is
+# none (julia/base/strings/unicode.jl:362 category_code)
+@quarantine pin"julia/base/strings/unicode.jl:604 isprint" "the characters that print, by utf8proc's category" Core.UInt32 const PRINT_RUNS =
+    character_runs((wc::UInt32) -> Base.Unicode.UTF8PROC_CATEGORY_LU <= utf8proc_category(reinterpret(Int32, wc)) <= Base.Unicode.UTF8PROC_CATEGORY_ZS)
+@quarantine pin"julia/base/strings/unicode.jl:604 isprint" "Base's isprint reads the category libjulia's utf8proc holds; a module holds the set itself" Base.Unicode.isprint @consistent_overlay METHOD_TABLE Base.Unicode.isprint(c::AbstractChar)::Bool =
+    !Base.ismalformed(c) && in_runs(UInt32(c), PRINT_RUNS)
+@quarantine pin"julia/base/strings/unicode.jl:488 isletter" "the characters that are letters, by utf8proc's category" Core.UInt32 const LETTER_RUNS =
+    character_runs((wc::UInt32) -> Base.Unicode.UTF8PROC_CATEGORY_LU <= utf8proc_category(reinterpret(Int32, wc)) <= Base.Unicode.UTF8PROC_CATEGORY_LO)
+@quarantine pin"julia/base/strings/unicode.jl:488 isletter" "Base's isletter reads the category libjulia's utf8proc holds; a module holds the set itself" Base.Unicode.isletter @consistent_overlay METHOD_TABLE Base.Unicode.isletter(c::AbstractChar)::Bool =
+    !Base.ismalformed(c) && in_runs(UInt32(c), LETTER_RUNS)
+@quarantine pin"julia/base/strings/unicode.jl:515 isnumeric" "the characters that are numeric, by utf8proc's category" Core.UInt32 const NUMERIC_RUNS =
+    character_runs((wc::UInt32) -> Base.Unicode.UTF8PROC_CATEGORY_ND <= utf8proc_category(reinterpret(Int32, wc)) <= Base.Unicode.UTF8PROC_CATEGORY_NO)
+@quarantine pin"julia/base/strings/unicode.jl:515 isnumeric" "Base's isnumeric reads the category libjulia's utf8proc holds; a module holds the set itself" Base.Unicode.isnumeric @consistent_overlay METHOD_TABLE Base.Unicode.isnumeric(c::AbstractChar)::Bool =
+    !Base.ismalformed(c) && in_runs(UInt32(c), NUMERIC_RUNS)
+@quarantine pin"julia/base/strings/unicode.jl:560 ispunct" "the characters that are punctuation, by utf8proc's category" Core.UInt32 const PUNCT_RUNS =
+    character_runs((wc::UInt32) -> Base.Unicode.UTF8PROC_CATEGORY_PC <= utf8proc_category(reinterpret(Int32, wc)) <= Base.Unicode.UTF8PROC_CATEGORY_PO)
+@quarantine pin"julia/base/strings/unicode.jl:560 ispunct" "Base's ispunct reads the category libjulia's utf8proc holds; a module holds the set itself" Base.Unicode.ispunct @consistent_overlay METHOD_TABLE Base.Unicode.ispunct(c::AbstractChar)::Bool =
+    !Base.ismalformed(c) && in_runs(UInt32(c), PUNCT_RUNS)
+@quarantine pin"julia/base/strings/unicode.jl:586 isspace" "the characters of category Zs" Core.UInt32 const SPACE_RUNS =
+    character_runs((wc::UInt32) -> utf8proc_category(reinterpret(Int32, wc)) == Base.Unicode.UTF8PROC_CATEGORY_ZS)
+@quarantine pin"julia/base/strings/unicode.jl:586 isspace" "Base's isspace reads the category libjulia's utf8proc holds; a module holds the set itself" Base.Unicode.isspace @consistent_overlay METHOD_TABLE Base.Unicode.isspace(c::AbstractChar)::Bool =
+    c == ' ' || '\t' <= c <= '\r' || c == '\u85' || '\ua0' <= c && !Base.ismalformed(c) && in_runs(UInt32(c), SPACE_RUNS)
+
+# the characters two columns wide and those of none, every other one (utf8proc.c:431 utf8proc_charwidth)
+@quarantine pin"julia/base/strings/unicode.jl:267 textwidth" "the characters two columns wide, by utf8proc's width of each" Core.UInt32 const WIDE_RUNS =
+    character_runs((wc::UInt32) -> utf8proc_charwidth(reinterpret(Int32, wc)) == 2)
+@quarantine pin"julia/base/strings/unicode.jl:267 textwidth" "the characters of no width, by utf8proc's width of each" Core.UInt32 const ZERO_WIDTH_RUNS =
+    character_runs((wc::UInt32) -> utf8proc_charwidth(reinterpret(Int32, wc)) == 0)
+
+@quarantine pin"julia/src/flisp/julia_extensions.c:163 jl_op_suffix_char" "the characters that may follow an operator as part of it" Core.UInt32 const OP_SUFFIX_RUNS = character_runs((wc::UInt32) -> jl_op_suffix_char(wc))

@@ -8,15 +8,16 @@
 """
     ModuleBytes(module_)
     ModuleBytes(input, flags, at)
+    ModuleBytes(input, functions, exports, features, strip_names, at)
 
-A wasm module's bytes, made in one of two ways alone: the serializer's encoding of a built module
-(`module_`, an `IR.Module`, each of its Instructions its builder's verified emission, K7.1), or wasm-opt's
+A wasm module's bytes, made in one of three ways alone: the serializer's encoding of a built module
+(`module_`, an `IR.Module`, each of its Instructions its builder's verified emission, K7.1), wasm-opt's
 rewrite of another ModuleBytes with `flags` (`run_wasm_opt`, which rejects, located at `at`, a module
-wasm-opt refuses). `bytes` is the encoding.
+wasm-opt refuses), or the link of one with the C functions it imports (`run_wasm_link`). `bytes` is the encoding.
 
 precedent(rust: a newtype with a private constructor, the value made by its module's functions alone;
 dart: the `Uint8List` `Serializer.data` returns after `Module.serialize`). Julia differs: it has no private
-constructor, so the struct's two inner constructors are its only methods, checked when the package loads
+constructor, so the struct's three inner constructors are its only methods, checked when the package loads
 (`construction_check(Val(:ModuleBytes))`), and a `Vector`'s elements stay writable, a limit of the language.
 """
 @quarantine pin"pkg/dart2wasm/lib/compile.dart:572 _runCodegenPhase" "a module's bytes come from the serializer alone, as dart's codegen phase writes serializer.data after module.serialize (pkg/dart2wasm/lib/compile.dart:572 _runCodegenPhase), or from wasm-opt's rewrite of them; Julia differs: a Vector{UInt8} is made anywhere, so the bytes are a newtype whose two inner constructors are the serializer's and wasm-opt's" Core.DataType struct ModuleBytes
@@ -29,23 +30,28 @@ constructor, so the struct's two inner constructors are its only methods, checke
     end
     # wasm-opt's: its rewrite of a module's bytes, which wasm-opt validates on the way in and out
     ModuleBytes(input::ModuleBytes, flags::Vector{String}, at::String) = new(run_wasm_opt(input.bytes, flags, at))
+    # the linker's: the program with the C functions it imports merged in (src/julia/wasm_link.jl), which wasm-merge and
+    # wasm-metadce validate on the way in and out
+    ModuleBytes(input::ModuleBytes, functions::Vector{String}, exports::Vector{String}, features::Vector{String}, strip_names::Bool, at::String) =
+        new(run_wasm_link(input.bytes, functions, exports, features, strip_names, at))
 end
 
 """
     module_bytes_faults(T, file, holders) -> Vector{String}
 
-The faults of the bytes' newtype `T` (`ModuleBytes`): `T` has exactly its two constructor methods, both
-defined in `file`, the serializer's taking an `AbstractModule` and wasm-opt's taking a `T`, the flags and
-the location; and each of `holders`, a type and its field, holds `LinkedHashMap{String,T}`.
+The faults of the bytes' newtype `T` (`ModuleBytes`): `T` has exactly its three constructor methods, all
+defined in `file`, the serializer's taking an `AbstractModule`, wasm-opt's taking a `T`, the flags and
+the location, and the linker's a `T`, its C functions, exports and features; and each of `holders`, a type and its field, holds `LinkedHashMap{String,T}`.
 """
 @quarantine pin"pkg/dart2wasm/lib/compile.dart:711 _runOptPhase" "the bytes the codegen and opt phases hold are made by the serializer or by wasm-opt alone (pkg/dart2wasm/lib/compile.dart:711 _runOptPhase replaces each module with wasm-opt's output); Julia differs: it has no private constructor, so the load reads the newtype's method table and its holders' field types" Base.methods function module_bytes_faults(T::DataType, file::String, holders::Vector{Tuple{DataType,Symbol}})::Vector{String}
     local out = String[]
-    local want = Set{Any}([Tuple{Type{T},AbstractModule}, Tuple{Type{T},T,Vector{String},String}])
+    local want = Set{Any}([Tuple{Type{T},AbstractModule}, Tuple{Type{T},T,Vector{String},String},
+                          Tuple{Type{T},T,Vector{String},Vector{String},Vector{String},Bool,String}])
     local ms = collect(methods(T))
-    length(ms) == 2 || push!(out, "$(nameof(T)) has $(length(ms)) constructor methods, where its two are the serializer's and wasm-opt's")
+    length(ms) == 3 || push!(out, "$(nameof(T)) has $(length(ms)) constructor methods, where its three are the serializer's, wasm-opt's and the linker's")
     for m in ms
         normpath(string(m.file)) == normpath(file) || push!(out, "$(nameof(T)) has a constructor at $(m.file):$(m.line), outside $(basename(file))")
-        m.sig in want || push!(out, "$(nameof(T)) has the constructor $(m.sig), neither the serializer's nor wasm-opt's")
+        m.sig in want || push!(out, "$(nameof(T)) has the constructor $(m.sig), none of the serializer's, wasm-opt's and the linker's")
     end
     for (H, f) in holders
         local ft = fieldtype(H, f)

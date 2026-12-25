@@ -909,7 +909,7 @@ value classes (WasmI32 and the rest) are Julia's primitive values, never an inst
 class stores no type arguments (its parameters are bound), so the type-argument slots dart fills are
 none.
 A field Julia holds no value in (`#undef`) holds the null, its set flag false where it keeps one. A
-`Module`, whose data Julia holds outside its fields, gives its one field its name, as `nameof` reads it.
+`Module`, whose data Julia holds outside its fields, gives its two fields its name and its parent, as `nameof` and `parentmodule` read them.
 """
 @parity "dart2wasm/lib/constants.dart:908 ConstantCreator.visitInstanceConstant" function visit_instance_constant(self::ConstantCreator, constant::NirConst)::Union{ConstantInfo,Nothing}
     local at = "dart2wasm/lib/constants.dart:908 ConstantCreator.visitInstanceConstant"
@@ -1053,11 +1053,12 @@ A field Julia holds no value in (`#undef`) holds the null, its set flag false wh
             field.name == "base" ? nothing : field.name == "offset" ? raw :
                 reject!(Internal("$at: the field $(field.name) of the pointer $cls, neither its base nor its offset"), at)
         elseif field.index == 0 && cls === Module
-            # a module's one field, its name (src/julia/classes.jl _module_instance_fields), the value
-            # Julia holds in jl_module_t's name (julia.h:808) and reads with `nameof` (module.c
-            # jl_module_name), as dart reads a field's value from the constant's fieldValues
-            field.name == "name" || reject!(Internal("$at: the Module field $(field.name), not classes.jl's name"), at)
-            nameof(v)
+            # a module's two fields (src/julia/classes.jl _module_instance_fields), the values Julia holds in
+            # jl_module_t's name and parent (julia.h:808-809) and reads with `nameof` and `parentmodule` (module.c
+            # jl_module_name, jl_module_parent), a root's parent `nothing`, as dart reads a field's value from the
+            # constant's fieldValues
+            field.name == "name" ? nameof(v) : field.name == "parent" ? module_parent_field(v) :
+                reject!(Internal("$at: the Module field $(field.name), not classes.jl's name or parent"), at)
         elseif field.index == 0 && haskey(owner, field)
             # a field's set flag (src/julia/classes.jl class_is_set_field): whether Julia holds a value in it
             isdefined(v, owner[field].index)
@@ -1079,6 +1080,8 @@ A field Julia holds no value in (`#undef`) holds the null, its set flag false wh
             # a BigInt, foreign data Julia's image writer writes by its own arm (julia/src/staticdata.c:1728): nw limbs
             # copied into constant data, alloc nw, d relocated to them (src/julia/classes.jl bigint_constant_field)
             bigint_constant_field(self.constants._constant_accessor[].statics, v, field.index, at)
+        elseif cls === BigFloat && field.index != 0
+            bigfloat_constant_limbs(self.constants._constant_accessor[].statics, v)
         elseif (owner_of = memory_owner(v, field.name)) !== nothing
             # a memory's owner's field (src/julia/classes.jl MEMORY_OWNERS, the one table): an Array's size's elements
             # from its ref's offset, a Dict's filled slots; the rest of its memory (a capacity tail after sizehint!, a
@@ -1087,6 +1090,10 @@ A field Julia holds no value in (`#undef`) holds the null, its set flag false wh
         elseif field.index != 0 && (cls, Symbol(field.name)) in TRIM_RESET_FIELDS
             # a field Julia's trimmed image writer resets (src/julia/classes.jl TRIM_RESET_FIELDS, julia/src/staticdata.c:841-842)
             nothing
+        elseif field.index != 0 && (cls, Symbol(field.name)) in REMADE_POINTER_FIELDS
+            # a handle its type makes again where it is null (src/julia/classes.jl REMADE_POINTER_FIELDS), reset as Julia's
+            # serializer resets every mutable's Ptr field (julia/src/staticdata.c:1774)
+            fieldtype(cls, field.index)(C_NULL)
         elseif field.runtime_written && field.index != 0 && isdefined(v, field.index) && _holds_back(getfield(v, field.index), v)
             # a const field Julia's runtime writes after allocation whose value holds this object (a Binding's globalref,
             # its GlobalRef holding the binding, julia/src/module.c:769-780): null at the allocation, its value built
@@ -1142,8 +1149,10 @@ A field Julia holds no value in (`#undef`) holds the null, its set flag false wh
     # an object whose identity the program reads keeps the compiling process's id of the object it stands for, as
     # Julia's image does (src/julia/runtime/hashing.jl image_slot!): its header's identity hash slot -k, IMAGE_IDS's k
     local image = isprimitivetype(cls) ? nothing : image_slot!(statics, translator.component, key_object, at)
+    # the generator holds no class, which would make it a function of its own for each class of constant
+    local primitive = isprimitivetype(cls)
     return create_constant(self, constant, child_constants, type_, function (_::ConstantInfo, b::WasmBuilder.InstructionsBuilder, _::Bool)
-        if isprimitivetype(cls)
+        if primitive
             WasmBuilder.i32_const(b, class_id(info))
         elseif image === nothing
             push_object_header_fields(b, translator, info)
@@ -1153,7 +1162,7 @@ A field Julia holds no value in (`#undef`) holds the null, its set flag false wh
         end
         for i in first_field:field_count - 1
             local sub_constant = sub_constants[i + 1]
-            sub_constant === nothing && reject!(Internal("$at: the field $i of $cls has no constant"), at)
+            sub_constant === nothing && reject!(Internal("$at: the field $i of $(typeof(constant.c.val)) has no constant"), at)
             instantiate_constant(self.constants, b, sub_constant, WasmBuilder.unpacked(info.struct_.fields[i + 1].type))
         end
         WasmBuilder.struct_new(b, info.struct_)
@@ -1974,6 +1983,8 @@ parameters, a dummy value's heap type, or the constant's text.
         # name is valid UTF-8 as the name section requires
         local units = transcode(UInt16, value)
         value = length(units) > 30 ? transcode(String, units[1:30]) * "<...>" : transcode(String, units)
+        # a lone surrogate, which no UTF-8 holds, is written as dart's encoder writes it, the replacement character
+        isvalid(value) || (value = map(c -> isvalid(c) ? c : '\ufffd', value))
         return "$prefix\"$value\""
     end
     v isa Union{Bool,Base.BitInteger64,Char,Float32,Float64} && return "$prefix$v"

@@ -673,6 +673,10 @@ end
     return nothing
 end
 
+# the texts of the methods whose bodies are being compiled: each statement's site names its own, and a method's never changes
+@quarantine pin"julia/base/lock.jl:950 OncePerTask" "a text made once is kept for the task that compiles, never in the package's image" Base.OncePerTask const METHOD_TEXTS =
+    Base.OncePerTask{IdDict{Core.MethodInstance,String}}(IdDict{Core.MethodInstance,String})
+
 """
     julia_text(x) -> String
 
@@ -683,6 +687,9 @@ Any other value is Base's `string`, which reads no binding.
 """
 @quarantine pin"precedent(julia: base/show.jl:1380 show_mi)" "a MethodInstance's text is \"MethodInstance for \" and its signature's call; a type's its show" Core.MethodInstance function julia_text(@nospecialize(x))::String
     if x isa Core.MethodInstance
+        local texts = METHOD_TEXTS()
+        local known = get(texts, x, nothing)
+        known === nothing || return known
         local def = x.def
         def isa Method || reject!(Internal("src/julia/show.jl julia_text: a MethodInstance of a $(typeof(def)), no method's"), "julia_text")
         isdefined(def, :generator) && x === def.generator &&
@@ -690,7 +697,7 @@ Any other value is Base's `string`, which reads no binding.
         local io = IOBuffer()
         print(io, "MethodInstance for ")
         _jt_show_tuple_as_call(io, def.name, x.specTypes)
-        return String(take!(io))
+        return texts[x] = String(take!(io))
     end
     x isa Union{Type,TypeVar,Core.TypeofVararg,Module} && return sprint(_jt_show, x)
     return string(x)

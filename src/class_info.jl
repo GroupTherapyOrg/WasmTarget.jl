@@ -161,7 +161,8 @@ an is check pick one class for one tuple.
             else
                 push!(get!(() -> DataType[], subclasses, super_class), cls)
             end
-            local sups = get!(() -> class_supertypes(cls, world), supertypes, cls)
+            haskey(supertypes, cls) || (supertypes[cls] = class_supertypes(cls, world))
+            local sups = supertypes[cls]
             for interface in class_implemented_types(sups, chain, cls, world)
                 push!(get!(() -> DataType[], implementors, interface), cls)
             end

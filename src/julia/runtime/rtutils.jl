@@ -1,10 +1,16 @@
+# One slot of Julia's exception stack, a backtrace or an exception: a type of its own, so what the program throws is
+# told from what its own Any arrays hold (src/julia/type_flow.jl keeps one set of types per element type)
+@quarantine pin"julia/src/julia_internal.h:1534 _jl_excstack_t" "a slot of Julia's exception stack has its own C type, never a boxed array's element" Core.Any struct jl_excstack_slot_t
+    value::Any
+end
+
 # Julia's exception stack (julia/src/julia_internal.h:1534 _jl_excstack_t): its top's index, the size
 # of its buffer and the buffer, each entry two slots, the backtrace and then the exception (Julia's: the
 # backtrace's raw frames, their count and the exception)
 @quarantine pin"julia/src/julia_internal.h:1534 _jl_excstack_t" "Julia's task holds a stack of the exceptions thrown and not yet handled, its entries in one growable buffer" Core.Memory mutable struct jl_excstack_t
     top::Int
     reserved_size::Int
-    raw::Memory{Any}
+    raw::Memory{jl_excstack_slot_t}
 end
 
 # the task's exception stack (julia/src/julia_threads.h:284, jl_task_t's `excstack`), none until its
@@ -59,7 +65,7 @@ end
 # constructor, whose world is jl_get_tls_world_age's (julia/base/boot.jl UndefVarError). dart raises a
 # late local read before its write in dart code (sdk/lib/_internal/wasm/common/error_utils.dart:188
 # _throwLateErrorLocalNI, LateError.localNI); Julia's error is its runtime's
-@quarantine pin"julia/src/rtutils.c:142 jl_undefined_var_error" "julia/src/rtutils.c:142 jl_undefined_var_error raises UndefVarError with the variable, the task's world age and the scope" Core.UndefVarError @noinline jl_undefined_var_error(var::Symbol, @nospecialize(scope::Any))::Union{} =
+@quarantine pin"julia/src/rtutils.c:142 jl_undefined_var_error" "julia/src/rtutils.c:142 jl_undefined_var_error raises UndefVarError with the variable, the task's world age and the scope" Core.UndefVarError @noinline jl_undefined_var_error(var::Symbol, @nospecialize(scope::Union{Module,Symbol}))::Union{} =
     Runtime.Error__throw_with_current_stack_trace(UndefVarError(var, scope))
 
 # jl_bounds_error_int, raised with the indexed value and the integer index where a bounds check fails
@@ -81,10 +87,10 @@ end
 
 # jl_method_error (julia/src/gf.c:3057), raised by the builtin throw_methoderror (builtins.c:604) where
 # Julia's inference proved no method matches a call: MethodError of the function and its arguments'
-# tuple (jl_f_tuple). Julia records the task's world age; a compiled program runs in no session's world,
-# so the error carries Base's own default, MethodError's two-argument constructor's
+# tuple (jl_f_tuple). Julia records the task's world age, by which its message tells such an error from one a program
+# makes itself (MethodError's two-argument constructor's, typemax(UInt)); a module has one world, its first
 @quarantine pin"julia/src/gf.c:3057 jl_method_error" "julia/src/gf.c:3057 jl_method_error raises MethodError with the function and the tuple of its arguments" Core.MethodError @noinline throw_method_error(@nospecialize(f::Any), @nospecialize(args::Tuple))::Union{} =
-    Runtime.Error__throw_with_current_stack_trace(MethodError(f, args))
+    Runtime.Error__throw_with_current_stack_trace(MethodError(f, args, UInt(1)))
 
 # Julia's egal of two values of any classes, which Julia's codegen calls for `===` where it cannot
 # compare its operands inline (julia/src/codegen.cpp:3379 emit_box_compare: the pointers, then the
@@ -309,7 +315,7 @@ end
 @quarantine pin"julia/src/rtutils.c:386 jl_reserve_excstack" "Julia's task holds its exception stack in a buffer reserved to the size a push needs" Core.Memory @noinline function jl_reserve_excstack(reserved_size::Int)::Nothing
     local s = jl_current_task_excstack[]
     s !== nothing && s.reserved_size >= reserved_size && return nothing
-    local new_s = jl_excstack_t(0, reserved_size, Memory{Any}(undef, reserved_size))
+    local new_s = jl_excstack_t(0, reserved_size, Memory{jl_excstack_slot_t}(undef, reserved_size))
     s === nothing || jl_copy_excstack(new_s, s)
     jl_current_task_excstack[] = new_s
     return nothing
@@ -319,8 +325,8 @@ end
 @quarantine pin"julia/src/rtutils.c:402 jl_push_excstack" "every throw pushes its exception and backtrace on the task's exception stack (julia/src/task.c:756 throw_internal)" Core.Nothing @noinline function jl_push_excstack(@nospecialize(exception::Any), @nospecialize(bt::Any))::Nothing
     jl_reserve_excstack(jl_excstack_state() + 2)
     local s = jl_current_task_excstack[]::jl_excstack_t
-    @inbounds s.raw[s.top + 1] = bt
-    @inbounds s.raw[s.top + 2] = exception
+    @inbounds s.raw[s.top + 1] = jl_excstack_slot_t(bt)
+    @inbounds s.raw[s.top + 2] = jl_excstack_slot_t(exception)
     s.top += 2
     return nothing
 end
@@ -340,12 +346,12 @@ end
 
 # jl_excstack_exception: the exception of the entry whose top is `itr`
 @quarantine pin"julia/src/julia_internal.h:1549 jl_excstack_exception" "an entry's exception is its last slot" Core.Int @noinline jl_excstack_exception(s::jl_excstack_t, itr::Int)::Any =
-    @inbounds s.raw[itr]
+    @inbounds s.raw[itr].value
 
 # jl_excstack_bt_data, of the top's entry: the backtrace its throw recorded, the slot below its exception
 @quarantine pin"julia/src/julia_internal.h:1558 jl_excstack_bt_data" "an entry's backtrace lies below its exception" Core.Any @noinline function jl_excstack_bt_data()::Any
     local s = jl_current_task_excstack[]::jl_excstack_t
-    return @inbounds s.raw[s.top - 1]
+    return @inbounds s.raw[s.top - 1].value
 end
 
 # jl_current_exception: the top's exception, `nothing` where the stack is empty, which Julia's
@@ -369,44 +375,11 @@ end
 @quarantine pin"julia/src/task.c:810 jl_rethrow_other" "Julia's rethrow(e) overwrites the exception on the top of the task's exception stack and raises it, or ErrorException where it is empty" Core.ErrorException @noinline function jl_rethrow_other(@nospecialize(e::Any))::Any
     local s = jl_current_task_excstack[]
     (s === nothing || s.top == 0) && Runtime.Error__throw_with_current_stack_trace(ErrorException("rethrow(exc) not allowed outside a catch block"))
-    @inbounds s.raw[s.top] = e
+    @inbounds s.raw[s.top] = jl_excstack_slot_t(e)
     return e
 end
 
 # ---- end of Julia's runtime ----
-
-# Julia's registration of a finalizer, which the builtin Core.finalizer makes (julia/src/builtins.c:2078
-# jl_f_finalizer calls jl_gc_add_finalizer_ with the object and the function, ignoring the two operands
-# Julia's inlining pass may append): julia/src/gc-common.c:423 jl_gc_add_finalizer_ appends the object and
-# then the function to the thread's finalizer list (ptls_finalizers), arraylist_push's growth Base's push!. In a
-# closed world exactly where a statement of the program calls the builtin (src/julia/subset.jl reached_runtime_ports),
-# never a root of every program: its push! would enter every closed world
-@quarantine pin"julia/src/builtins.c:2078 jl_f_finalizer" "the builtin Core.finalizer registers an object's finalizer, julia/src/gc-common.c:423 jl_gc_add_finalizer_ appending the object and its finalizer to the thread's finalizer list" Base.push! @noinline function jl_gc_add_finalizer_(@nospecialize(v::Any), @nospecialize(f::Any))::Nothing
-    push!(ptls_finalizers, v)
-    push!(ptls_finalizers, f)
-    return nothing
-end
-
-# Julia's thread state, Core.getptls's foreign call (julia/base/boot.jl:486, `ccall(:jl_get_ptls_states, Ptr{Cvoid}, ())`):
-# julia/src/threading.c:52 jl_get_ptls_states answers the current task's ptls, the address of its jl_tls_states_t. A
-# module runs one thread, and the one field of its state a program reaches is its finalizer list (ptls_finalizers, the
-# list jl_gc_add_ptr_finalizer appends to), so its address is that list's: the managed pointer whose base is the list
-# itself (jl_value_ptr's, src/julia/classes.jl object_pointer_base). In a closed world exactly where a statement of the
-# program calls it (src/julia/subset.jl reached_runtime_ports)
-@quarantine pin"julia/src/threading.c:52 jl_get_ptls_states" "Core.getptls's foreign call answers the address of the current thread's state (julia/src/julia_threads.h:219 jl_tls_states_t), whose finalizer list a module's one thread holds as ptls_finalizers; its address is that list's" Base.pointer_from_objref @noinline jl_get_ptls_states()::Ptr{Cvoid} = pointer_from_objref(ptls_finalizers)
-
-# A C function registered as a finalizer (julia/base/gcutils.jl:90 finalizer of a Ptr{Cvoid}, BigInt's
-# `finalizer(cglobal((:__gmpz_clear, libgmp)), b)`, julia/base/gmp.jl:71): julia/src/gc-common.c:451
-# jl_gc_add_ptr_finalizer appends the object, tagged by its low bit as one whose finalizer is a C function, and the
-# function's address to the thread's list (jl_gc_add_finalizer_). Here the thread's list is ptls_finalizers, the state
-# jl_get_ptls_states's pointer is to, and the tag is the entry's function itself: a Ptr, a C function's address (the
-# port's, src/intrinsics.jl Val(:cglobal_port)), where a Julia finalizer's is a Julia object. No entry runs
-# (ptls_finalizers)
-@quarantine pin"julia/src/gc-common.c:451 jl_gc_add_ptr_finalizer" "julia/src/gc-common.c:451 jl_gc_add_ptr_finalizer appends an object tagged as having a C finalizer and that function's address to the thread's finalizer list; WasmTarget's list holds the object and the Ptr, its class the tag" Base.push! @noinline function jl_gc_add_ptr_finalizer(ptls::Ptr{Cvoid}, @nospecialize(v::Any), f::Ptr{Cvoid})::Nothing
-    push!(ptls_finalizers, v)
-    push!(ptls_finalizers, f)
-    return nothing
-end
 
 # Julia's symbol table (julia/src/symbol.c:19 `static _Atomic(jl_sym_t*) symtab = NULL`): the root of the
 # binary tree of every symbol, ordered by hash and then by name (symtab_lookup), none before the first
@@ -481,6 +454,27 @@ end
     return s
 end
 
+# the C library's strlen, which Base calls for a Symbol's name (julia/base/io.jl:886): the bytes before the NUL
+@quarantine pin"julia/base/io.jl:884 write" "Base's write of a Symbol asks the C library's strlen of its name; WasmGC reads the bytes through the managed pointer" Base.unsafe_load function strlen(p::Cstring)::Csize_t
+    local bytes = convert(Ptr{UInt8}, p)
+    local n = 0
+    while unsafe_load(bytes, n + 1) != 0x00
+        n += 1
+    end
+    return Csize_t(n)
+end
+
+# the C library's strcmp, by which Base orders two Symbols (julia/base/strings/basic.jl:365): the difference of the first bytes that differ
+@quarantine pin"julia/base/strings/basic.jl:368 isless" "Base orders Symbols by the C library's strcmp of their names; WasmGC reads the bytes through the managed pointers" Base.unsafe_load function strcmp(a::Cstring, b::Cstring)::Cint
+    local x, y = convert(Ptr{UInt8}, a), convert(Ptr{UInt8}, b)
+    local n = 1
+    while true
+        local c, d = unsafe_load(x, n), unsafe_load(y, n)
+        (c != d || c == 0x00) && return Cint(c) - Cint(d)
+        n += 1
+    end
+end
+
 # jl_cstr_to_string (julia/src/array.c:315): the String of the bytes at `p` up to their NUL, strlen's count
 # (each byte read through the pointer until a 0) given to jl_pchar_to_string
 @quarantine pin"julia/src/array.c:315 jl_cstr_to_string" "Julia's jl_cstr_to_string copies the NUL-terminated bytes at the pointer, strlen's count, into a String (jl_pchar_to_string)" Base.unsafe_load function jl_cstr_to_string(p::Ptr{UInt8})::String
@@ -508,21 +502,6 @@ end
     return _jl_symbol(jl_pchar_to_string(str, len))
 end
 
-"""
-The thread's finalizer list (julia/src/julia_threads.h:195 jl_tls_states_t.finalizers, an arraylist_t of
-void*): each registered object followed by its finalizer, appended by jl_gc_add_finalizer_. Julia's
-collector moves an entry whose object is unreachable to the list it runs (gc-stock.c:2891
-sweep_finalizer_list, schedule_finalization), finalize(x) runs an object's entries now (gc-common.c:479
-jl_finalize_th) and the exit hook runs every entry (gc-common.c:403 jl_gc_run_all_finalizers). Julia
-differs: one list, a wasm module running one thread; and nothing in a module runs an entry: a WasmGC
-collector gives no object back to code once unreachable, and the host's registry dart's Finalizer rests on
-(sdk/lib/_internal/wasm/js_common/weak_patch.dart:128 _FinalizationRegistryWrapper, JS's
-FinalizationRegistry) calls its callback with a token, never the object Julia's finalizer takes, so the
-list holds each object and its finalizer and none runs; jl_finalize_th, a foreign call, rejects where a
-program makes it. Natively Julia's own list holds the entries, so this one is never appended.
-"""
-@quarantine pin"julia/src/julia_threads.h:219 jl_tls_states_t" "julia/src/julia_threads.h:195 jl_tls_states_t.finalizers, the thread's list of each registered object and its finalizer" Base.Vector const ptls_finalizers = Vector{Any}()
-
 # Julia's test of a value's kind by its type tag (julia.h:136 jl_typetagis, as jl_is_datatype and
 # jl_is_uniontype read it): the value's class id against the classes under `K` (getConcreteClassIdRange,
 # a kind's one class, or every kind for Type), the intrinsifier's class-id range check. The runtime's
@@ -530,6 +509,42 @@ program makes it. Natively Julia's own list holds the entries, so this one is ne
 # tests by ClassID.getID. Natively no tag exists, so the body raises
 @quarantine pin"julia/src/julia.h:136 jl_typetagis" "julia/src/julia.h:136 jl_typetagis tests a value's type tag" Core.Bool @noinline (jl_typetagis(@nospecialize(x::Any), ::Type{K})::Bool) where {K} =
     _wasm_only(Bool)
+
+# A module's name and parent, which Julia holds in its jl_module_t: the fields of a Module's class, read by the
+# intrinsifier (src/intrinsics.jl, the module_field arm). A root module, its own parent, holds `nothing` there
+@quarantine pin"julia/src/module.c:2018 jl_module_name" "a module's name lies outside Julia's fields, in WasmTarget's Module class" Base.nameof @noinline module_name_field(m::Module)::Symbol =
+    nameof(m)
+
+@quarantine pin"julia/src/module.c:2019 jl_module_parent" "a module's parent lies outside Julia's fields, in WasmTarget's Module class" Base.parentmodule @noinline module_parent_field(m::Module)::Union{Nothing,Module} =
+    parentmodule(m) === m ? nothing : parentmodule(m)
+
+# the foreign calls jl_module_name and jl_module_parent, Base's nameof and parentmodule of a module only run time knows
+@quarantine pin"julia/src/module.c:2018 jl_module_name" "Julia's runtime reads a module's name" Core.Module jl_module_name(m::Module)::Symbol =
+    module_name_field(m)
+
+@quarantine pin"julia/src/module.c:2019 jl_module_parent" "Julia's runtime reads a module's parent, a root's itself" Core.Module function jl_module_parent(m::Module)::Module
+    local p = module_parent_field(m)
+    return p === nothing ? m : p
+end
+
+# the DataType one type implies, or nothing (the foreign call jl_argument_datatype, which fieldnames and fieldcount of a
+# type only run time knows make): itself, a variable's bound's, a UnionAll's body's, or a Union's where its members' have
+# one name
+@quarantine pin"julia/src/rtutils.c:678 jl_argument_datatype" "Julia's runtime finds the DataType a type implies" Core.DataType function jl_argument_datatype(@nospecialize(t::Any))::Union{Nothing,DataType}
+    if t isa DataType
+        return t
+    elseif t isa TypeVar
+        return jl_argument_datatype(t.ub)
+    elseif t isa UnionAll
+        return jl_argument_datatype(t.body)
+    elseif t isa Union
+        local a = jl_argument_datatype(t.a)
+        a === nothing && return nothing
+        local b = jl_argument_datatype(t.b)
+        return b === nothing || !jl_datatype_same_name(a, b) ? nothing : a
+    end
+    return nothing
+end
 
 # Julia's test of whether a DataType is a tuple type (julia.h:1837 jl_is_tuple_type, its name the tuple's
 # type name): the class the type value denotes, its classId, against the tuple classes of the closed
@@ -545,55 +560,190 @@ program makes it. Natively Julia's own list holds the entries, so this one is ne
     _wasm_only(Bool)
 
 """
-    run_time_type_test!(translator, at)
+    open_type(T) -> Bool
 
-Records a type test against a type value only run time knows (types.dart's `_isSubtype`/`_asSubtype`
-of a value, src/runtime/common/type.jl), at `at`, and on the first one registers the link-time check
-of the program's type values (`check_run_time_type_values`).
+Whether neither the class table nor a tuple's fields decide a test against the type `T`: a UnionAll or a type of a free
+type variable, which Julia decides by its environment (julia/src/subtype.c:1419 subtype), a tuple type with a Vararg
+field (:1348 subtype_tuple), and the `Type{X}` of one. A Union is decided by its members, a tuple type by its fields.
 """
-@quarantine pin"pkg/dart2wasm/lib/constants.dart:1860 _ConstantAccessor.loadConstant" "dart patches a read once every use is known, in a linking action (pkg/dart2wasm/lib/constants.dart:1860 _ConstantAccessor.loadConstant); a run-time type test is checked against the program's type values once every function is generated" Base.isempty function run_time_type_test!(translator, at::String)::Nothing
-    local tests = translator.types[].rtt[].run_time_type_tests
-    isempty(tests) && push!(translator.linking_actions, () -> check_run_time_type_values(translator))
-    push!(tests, at)
-    return nothing
+@quarantine pin"julia/src/subtype.c:1419 subtype" "Julia decides a UnionAll by its environment and a Vararg by its length, where dart's class table and record rule decide every type" Base.has_free_typevars function open_type(@nospecialize(T))::Bool
+    (T isa UnionAll || T isa TypeVar) && return true
+    T isa DataType || return false
+    Base.has_free_typevars(T) && return true
+    Base.isType(T) && return open_type(T.parameters[1])
+    return T <: Tuple && any(p -> p isa Core.TypeofVararg, T.parameters)
 end
 
 """
-    run_time_type_gap(T) -> Union{Nothing,Rejection}
+    OpenTypeTables(held, rows, bits)
 
-Why the runtime's type test cannot decide `T`, or `nothing` where it can: it decides a class's
-DataType by the class table, Any (dart's _TopType), Union{} (dart's _BottomType) and a Union by its
-members, a Type{X} by the value itself (jl_isa's `jl_types_equal`, subtype.c:2523). A UnionAll or a free
-TypeVar, which Julia's subtype decides by its environment (julia/src/subtype.c:1419), is Julia's own,
-with no dart kind: Unquarantined. A tuple type, dart's record type,
-is decided field by field (_RecordType._checkInstance, the record rule), so its fields' types must be:
-a Vararg field, a length only run time knows, is Julia's own, Unquarantined. The one
-reading the code generator's general arm (types.jl, a constant type) and the link-time walk (a type only
-run time knows) share.
+Julia's own `<:` and `isa` between each open type of the module (open_type) and every type value it holds, asked when
+the module is compiled. A type value's number is its class id, or for one that is no DataType its place in `held` past
+the class ids. `rows` holds, per number, its type's place among the open types (-1 for one that is not open), then per
+open type its four answers: the word of `bits` where the types below it start, then the type values that are instances
+of it, then the types above it, each a bit per number, and how a tuple is tested (open_type_tuples). Equal rows of bits
+are stored once.
 """
-@quarantine pin"julia/src/subtype.c:2511 jl_isa" "julia/src/subtype.c:2511 jl_isa decides a UnionAll by its environment, which the runtime does not port" Base.has_free_typevars function run_time_type_gap(@nospecialize(T::Type))::Union{Nothing,Rejection}
-    (T isa UnionAll || Base.has_free_typevars(T)) &&
-        return Unquarantined("src/julia/runtime/rtutils.jl run_time_type_gap: the type $T, a UnionAll or a free TypeVar, which a run-time type test cannot decide (julia/src/subtype.c:1419, its environment)")
-    if T isa Union
-        for m in Base.uniontypes(T)
-            local g = run_time_type_gap(m)
-            g === nothing || return g
-        end
-        return nothing
+@quarantine pin"julia/src/subtype.c:1419 subtype" "Julia decides a UnionAll by its environment; WasmCodegen (src/reflection.jl finish_type_isa!) answers whether a type object is of a type from a table over the module's types, each entry Julia's answer when it compiles" Core.SimpleVector struct OpenTypeTables
+    held::Core.SimpleVector
+    rows::Vector{Int32}
+    bits::Vector{UInt32}
+end
+
+"""
+    open_type_tuples(S) -> Int32
+
+How a tuple held in an open slot, whose type is its fields', is tested against the open type `S`: 0 where no tuple is of
+it, 1 where every tuple is, 2 by the tuple's type, 3 field by field (a tuple type with a Vararg and no variable).
+"""
+@quarantine pin"julia/src/subtype.c:2511 jl_isa" "Julia tests a tuple by its type, whose fields a WasmTarget record holds" Base.typeintersect function open_type_tuples(@nospecialize(S::Type))::Int32
+    Base.has_free_typevars(S) && return Int32(2)
+    Tuple <: S && return Int32(1)
+    typeintersect(S, Tuple) === Union{} && return Int32(0)
+    return S isa DataType ? Int32(3) : Int32(2)
+end
+
+# the tables of the module's open types (OpenTypeTables), over its classes by their ids and the type values of the
+# other kinds its constants hold (src/julia/classes.jl closed_world_classes, `named`)
+@quarantine pin"julia/src/subtype.c:1419 subtype" "Julia decides a UnionAll by its environment; WasmCodegen (src/reflection.jl finish_type_isa!) fills a type's table with Julia's answer for each type object of the module once they are all known" Core.svec function open_type_tables(translator)::OpenTypeTables
+    local numbering = translator.class_id_numbering[]
+    local named = Any[]
+    closed_world_classes(translator.component, "src/julia/runtime/rtutils.jl open_type_tables"; named = named)
+    local held = Any[T for T in named if T isa Type]
+    push!(held, Union{})
+    local first_held = numbering.max_class_id + 1
+    local types = Vector{Any}(nothing, first_held + length(held))
+    for (cls, id) in numbering.class_ids
+        types[id + 1] = cls
     end
-    if T isa DataType && T <: Tuple
-        # a tuple type, dart's record type: decided field by field (_RecordType._checkInstance, and the
-        # type-level record rule, type.dart:1322), each field's type in turn; a Vararg field, a length
-        # only run time knows, has no dart counterpart (Julia's subtype_tuple, subtype.c:1348)
-        for p in T.parameters
-            p isa Core.TypeofVararg &&
-                return Unquarantined("src/julia/runtime/rtutils.jl run_time_type_gap: the tuple type $T, its Vararg field a length only run time knows (julia/src/subtype.c:1348 subtype_tuple)")
-            p isa Type || return Unquarantined("src/julia/runtime/rtutils.jl run_time_type_gap: the tuple type $T, its field $p no type")
-            local g = run_time_type_gap(p)
-            g === nothing || return g
+    copyto!(types, first_held + 1, held, 1, length(held))
+    local words = cld(length(types), 32)
+    local bits = UInt32[]
+    local stored = Dict{Vector{UInt32},Int32}()
+    local row(answer::Function)::Int32 = begin
+        local line = zeros(UInt32, words)
+        for (k, T) in enumerate(types)
+            T isa Type && answer(T) && (line[(k - 1) >> 5 + 1] |= UInt32(1) << ((k - 1) & 31))
+        end
+        get!(stored, line) do
+            append!(bits, line)
+            Int32(length(bits) - words)
         end
     end
-    return nothing
+    local rows = fill(Int32(-1), length(types))
+    local open = 0
+    for (k, S) in enumerate(types)
+        S isa Type && open_type(S) || continue
+        rows[k] = open
+        open += 1
+        push!(rows, row(T -> T <: S), row(T -> T isa S), row(T -> S <: T), open_type_tuples(S))
+    end
+    return OpenTypeTables(Core.svec(held...), rows, bits)
+end
+
+# the module's tables of its open types (OpenTypeTables), read by the intrinsifier; natively no module exists, so each
+# body raises
+@quarantine pin"julia/src/subtype.c:1419 subtype" "the type values of the module that are no class, numbered past its classes" Core.SimpleVector @noinline held_types()::Core.SimpleVector =
+    _wasm_only(Core.SimpleVector)
+
+@quarantine pin"julia/src/subtype.c:1419 subtype" "where each open type's answers stand" WasmTarget.WasmArray @noinline open_type_rows()::WasmArray{WasmI32} =
+    _wasm_only(WasmArray{WasmI32})
+
+@quarantine pin"julia/src/subtype.c:1419 subtype" "Julia's answers for each open type, a bit per type value" WasmTarget.WasmArray @noinline open_type_bits()::WasmArray{WasmI32} =
+    _wasm_only(WasmArray{WasmI32})
+
+# a type value's number in the tables, -1 for a type the program made as it ran, which no table holds
+@quarantine pin"julia/src/subtype.c:1419 subtype" "Julia decides a UnionAll by its environment; WasmCodegen (src/reflection.jl finish_type_isa!) numbers the module's type objects and finds an object's number as it runs" Core.DataType function type_number(t::Type)::Int32
+    jl_typetagis(t, DataType) && return Runtime._InterfaceType_class_id(Runtime.unsafe_cast(DataType, t))
+    local held = held_types()
+    local n = length(held)
+    for i in 1:n
+        Runtime.unsafe_cast(Type, held[i]) === t && return Int32(first_open_row() - n + i - 1)
+    end
+    return Int32(-1)
+end
+
+# where the open types' answers start in open_type_rows, past the entry of each number
+@quarantine pin"julia/src/subtype.c:1419 subtype" "the number of type values the tables hold" Core.Int32 @noinline first_open_row()::Int32 =
+    _wasm_only(Int32)
+
+"""
+    open_type_row(t) -> Int32
+
+Where the open type `t`'s answers stand in open_type_rows, or -1 where `t` is not open. A UnionAll the program made as it
+ran is in no table: loud, never an answer.
+"""
+@quarantine pin"julia/src/subtype.c:1419 subtype" "Julia decides a UnionAll by its environment; a module holds Julia's answer for each it was compiled with" Core.UnionAll function open_type_row(t::Type)::Int32
+    local n = type_number(t)
+    if n < Int32(0)
+        jl_typetagis(t, UnionAll) && throw_unnumbered_type()
+        return Int32(-1)
+    end
+    local k = Runtime.wasm_array_read(open_type_rows(), Int(n))
+    return k < Int32(0) ? k : first_open_row() + k * Int32(4)
+end
+
+@quarantine pin"julia/src/subtype.c:1419 subtype" "a type made as the program runs is in no table of the module" Core.ErrorException @noinline throw_unnumbered_type()::Union{} =
+    Runtime.Error__throw_with_current_stack_trace(ErrorException("WasmTarget: a type test of a UnionAll the program made as it ran, which only Julia's subtype can decide"))
+
+# the answer of the row at `row` for the type value of number `n`: `question` 0 whether it is below the row's type, 1
+# whether it is an instance of it, 2 whether it is above it
+@quarantine pin"julia/src/subtype.c:1419 subtype" "Julia decides a UnionAll by its environment; WasmCodegen (src/reflection.jl finish_type_isa!) reads whether a type object is of a type from that type's row of the table" Base.Int function open_type_answer(row::Int32, question::Int32, n::Int32)::Bool
+    n < Int32(0) && throw_unnumbered_type()
+    local word = Runtime.wasm_array_read(open_type_rows(), Int(row + question)) + (n >> 5)
+    return (Runtime.wasm_array_read(open_type_bits(), Int(word)) >> (n & Int32(31))) & Int32(1) == Int32(1)
+end
+
+"""
+    open_subtype(s, t) -> Int32
+
+Julia's `s <: t` where either is open (open_type), 1 or 0, from the module's tables; -1 where neither is, or where one is a
+Union the tables do not number, which its members decide.
+"""
+@quarantine pin"julia/src/subtype.c:1419 subtype" "Julia decides a UnionAll by its environment; a module holds Julia's answer for each it was compiled with" Core.Int32 function open_subtype(s::Type, t::Type)::Int32
+    local above = open_type_row(t)
+    local below = open_type_row(s)
+    if above >= Int32(0)
+        local n = type_number(s)
+        n < Int32(0) && return Int32(-1)
+        return open_type_answer(above, Int32(0), n) ? Int32(1) : Int32(0)
+    elseif below >= Int32(0)
+        local n = type_number(t)
+        n < Int32(0) && return Int32(-1)
+        return open_type_answer(below, Int32(2), n) ? Int32(1) : Int32(0)
+    end
+    return Int32(-1)
+end
+
+"""
+    open_isa(o, t, row) -> Bool
+
+Whether `o` is of the open type `t`, whose answers stand at `row`: a type value by the instances' bits, any other value
+by its class's, a tuple as open_type_tuples says.
+"""
+@quarantine pin"julia/src/subtype.c:2511 jl_isa" "Julia tests a value by its type; a module holds Julia's answer for each class it was compiled with" Core.typeof function open_isa(@nospecialize(o::Any), t::Type, row::Int32)::Bool
+    jl_typetagis(o, Type) && return open_type_answer(row, Int32(1), type_number(Runtime.unsafe_cast(Type, o)))
+    local id = Runtime.ClassID_get_id(o)
+    Runtime._is_record_class_id(id) || return open_type_answer(row, Int32(0), id)
+    local how = Runtime.wasm_array_read(open_type_rows(), Int(row + Int32(3)))
+    how == Int32(0) && return false
+    how == Int32(1) && return true
+    how == Int32(2) && return open_type_answer(row, Int32(0), Runtime._InterfaceType_class_id(typeof(o)))
+    return vararg_tuple_isa(Runtime.unsafe_cast(Tuple, o), Runtime.unsafe_cast(DataType, t).parameters)
+end
+
+# whether the tuple `o` is of the tuple type of the parameters `ps`, whose last is a Vararg: each field by its type
+# (jl_subtype_typeof), those from the last place on by the Vararg's element type
+@quarantine pin"julia/src/subtype.c:1348 subtype_tuple" "Julia tests a tuple's fields by their types, those past the last parameter by the Vararg's element type" Core.TypeofVararg function vararg_tuple_isa(@nospecialize(o::Tuple), ps::Core.SimpleVector)::Bool
+    local last = length(ps)
+    local va = Runtime.unsafe_cast(Core.TypeofVararg, ps[last])
+    local rest = isdefined(va, :T) ? Runtime.unsafe_cast(Type, va.T) : Any
+    local n = nfields(o)
+    n >= last - 1 || return false
+    for i in 1:n
+        jl_subtype_typeof(getfield(o, i, false), i < last ? Runtime.unsafe_cast(Type, ps[i]) : rest) || return false
+    end
+    return true
 end
 
 """
@@ -635,84 +785,16 @@ end
 """
     run_time_type_value!(code_gen, value, fname)
 
-Pushes a type only run time knows for the runtime's type test: records the test (run_time_type_test!,
-the link-time check), then the value checked a type as Julia's isa and typeassert check it
+Pushes a type only run time knows for the runtime's type test: the value checked a type as Julia's isa and typeassert check it
 (jl_typechk_type, JL_TYPECHK naming `fname`). The type's own value where dart's makeType builds a type
 from the type parameters in scope (types.dart:349).
 """
 @quarantine pin"julia/src/builtins.c:581 jl_f_isa" "julia/src/builtins.c:581 jl_f_isa checks its type argument (JL_TYPECHK); dart's makeType builds a type from its parameters in scope (pkg/dart2wasm/lib/types.dart:349 Types.makeType)" Base.string function run_time_type_value!(code_gen, value::NirValue, fname::Symbol)::Nothing
     local t = code_gen.translator
     local at = "$(julia_text(code_gen.enclosing_member))"
-    run_time_type_test!(t, at)
     Dart2Wasm.instantiate_constant(code_gen, NirConst(Core.Const(fname)), Dart2Wasm.translate_type(t, Symbol))
     Dart2Wasm.translate_expression(code_gen, value, t.top_type[])
     Dart2Wasm.call(code_gen, nir_runtime_member(t.component, jl_typechk_type, at))
-    return nothing
-end
-
-"""
-    check_run_time_type_values(translator)
-
-A run-time type test decides by the kinds the runtime ports (type.dart's `_checkInstance`: a class's
-DataType by the class table, a tuple type field by field, Any, a Union by its members, Union{}), so
-every type value the program holds must be one of those: each literal operand of the program's own
-bodies (WasmTarget's runtime aside) and each binding they read (a NirGlobal operand, a GlobalRef
-statement, its value at compile time), and every value those hold, their elements and fields. What the
-runtime cannot decide (run_time_type_gap, the one reading) rejects at the first run-time test: a
-UnionAll or a free TypeVar (julia/src/subtype.c:1419, its environment) and a tuple type with a Vararg
-field (subtype.c:1348), each Julia's own, Unquarantined. A program's type value is a literal or one of
-them found at run time: typeof's entry of the table of each class's type value, or an entry of an apply_type
-statement's cache, which run_time_type_gap checks at its statement (src/julia/classes.jl apply_type_cache).
-An apply_type operand compile time knows is that cache's key, never a run-time value, so the walk passes
-over it as over the type an isa or a typeassert names as a literal.
-"""
-@quarantine pin"julia/src/subtype.c:2511 jl_isa" "julia/src/subtype.c:2511 jl_isa decides a UnionAll by subtyping with an environment, which the runtime does not port; dart patches what every use needs once every use is known (pkg/dart2wasm/lib/constants.dart:1860 _ConstantAccessor.loadConstant)" Base.IdSet function check_run_time_type_values(translator)::Nothing
-    local at = first(translator.types[].rtt[].run_time_type_tests)
-    local seen = Base.IdSet{Any}()
-    local visit(@nospecialize(v)) = begin
-        (v isa Union{Module,Function,Symbol,String,Number,Nothing} || v in seen) && return
-        push!(seen, v)
-        if v isa Type
-            local gap = run_time_type_gap(v)
-            gap === nothing || reject!(gap, "$at: a run-time type test where the program holds the type $v")
-        elseif v isa Tuple
-            for x in v
-                visit(x)
-            end
-        elseif v isa Union{Core.SimpleVector,AbstractArray}
-            # an element left #undef (a Dict's empty slot, julia/base/dict.jl) holds no value: reading
-            # it is Julia's UndefRefError, so only the assigned ones are visited
-            for i in (v isa Core.SimpleVector ? (1:length(v)) : eachindex(v))
-                isassigned(v, i) && visit(v[i])
-            end
-        elseif isstructtype(typeof(v))
-            for i in 1:nfields(v)
-                isdefined(v, i) && visit(getfield(v, i))
-            end
-        end
-    end
-    for body in translator.component
-        local m = body.ci.def.def
-        m isa Method && (parentmodule(m) === Runtime || m.module === @__MODULE__) && continue
-        for st in body.stmts, x in nir_operands(st)
-            # the type an isa or a typeassert names as a literal is the static test's (types.jl
-            # emitIsTest, emitAsCheck), never a value a run-time test meets
-            st isa NirCall && (nir_callee(st) === Core.isa || nir_callee(st) === Core.typeassert) &&
-                length(st.args) == 3 && x === st.args[3] && continue
-            # an operand of apply_type compile time knows (nir_compile_time_operand: a closure's or a
-            # parametric struct's UnionAll, `Foo` of `Foo{T}`) is a key of the statement's cache, never
-            # emitted (src/intrinsics.jl, the run_time_type arm): no run-time value holds it, and each type
-            # the statement answers is checked at the statement (src/julia/classes.jl apply_type_cache)
-            st isa NirCall && nir_callee(st) === Core.apply_type && nir_compile_time_operand(x, at) !== nothing && continue
-            x isa NirConst && visit(x.c.val)
-            # a binding's value, the other place a program's value comes from at compile time
-            # (src/julia/classes.jl meets each)
-            x isa NirGlobal && x.binding.defined && visit(x.binding.value)
-        end
-        for st in body.stmts
-            st isa NirGlobalRead && st.binding.defined && visit(st.binding.value)
-        end
-    end
     return nothing
 end
 
@@ -744,6 +826,18 @@ end
 # the standalone embedder's module, which every import of dart's standalone embedder library names
 # (`@pragma("wasm:import", "dart.<name>")`), its functions the embedder's own
 @quarantine pin"sdk/lib/_internal/wasm/standalone/embedder.dart:238 stackTraceGetCurrent" "dart's standalone embedder library names its imports' module (sdk/lib/_internal/wasm/standalone/embedder.dart:238 stackTraceGetCurrent); WasmTarget's host imports read the same name" Core.String const STANDALONE_EMBEDDER_MODULE::Core.String = "dart"
+
+# the module of what Julia's own runtime takes from its host, which dart's embedder library has no twin of: a byte
+# written to standard output or standard error (`write_byte(fd: i32, byte: i32)`, libuv's jl_uv_putb), the monotonic
+# clock (`hrtime() -> i64`, nanoseconds) and the time of day (`clock_now() -> f64`, seconds since the Unix epoch). The
+# names and signatures are JuliaWASM/WasmCodegen.jl's `:js` host interface (its src/host.jl HOST_PRIMITIVES and
+# js/julia.mjs at 11757379, MIT; LEDGER D59 admits it), so one host file serves modules of both compilers. A module
+# imports each only where its program reaches it, so a host that supplies none fails at instantiation, naming it
+@quarantine pin"julia/src/jl_uv.c:760 jl_uv_putb" "Julia's runtime writes its standard streams through libuv and reads its clocks from the OS; a wasm module takes each from its host" Core.String const JULIA_HOST_MODULE::Core.String = "julia"
+
+# the module of the host's stack switches (src/julia/runtime/task.jl), WasmCodegen.jl's js/julia_task.mjs
+@quarantine pin"julia/src/task.c:665 jl_switch" "Julia's runtime switches C stacks itself; a wasm module's stacks are its host's to switch" Core.String const JULIA_TASK_MODULE::Core.String = "julia_task"
+@quarantine pin"julia/src/jl_uv.c:384 jl_process_events" "libuv waits in the kernel for its next event; a wasm module waits in its host" Core.String const JULIA_EVENT_MODULE::Core.String = "julia_event"
 
 # the library a port's foreign call names for dart's inline JS (`JS<T>(code, ...)` of dart:_js_helper):
 # the runtime's internal interop module, whose name the interop namer gives at the import
@@ -852,8 +946,8 @@ runtime generator instantiates it for a program with no interop methods and no s
 variable empty but the internal imports' module name, a hole `#`, the runtime's own, never a program's
 host library), the JS string builtins' module, which the engine or the runtime's polyfill supplies
 (the generator's JS_POLYFILL_IMPORT, JS_STRING_BUILTINS_MODULE), and the standalone embedder's module
-(STANDALONE_EMBEDDER_MODULE), which a module compiled without JavaScript imports from. Read once
-(HOST_MODULES).
+(STANDALONE_EMBEDDER_MODULE), which a module compiled without JavaScript imports from, and Julia's own
+runtime's (JULIA_HOST_MODULE). Read once (HOST_MODULES).
 """
 @quarantine pin"pkg/dart2wasm/lib/js/runtime_blob.dart:5 jsRuntimeBlobTemplate" "Julia's foreign call names a library; the host's libraries are the import object dart's runtime blob declares (its baseImports in pkg/dart2wasm/lib/js/runtime_blob.dart:5 jsRuntimeBlobTemplate), read by dart's own JS parser from the template's one statement declaring it, found by that declaration's text: the template is a module with a class, no program the mini parser takes whole, so the statement is not read as its parseVariableDeclarationList reads one (pkg/js_ast/lib/src/builder.dart:1142 MiniJsParser.parseVariableDeclarationList)" Base.findfirst function host_modules()::Vector{String}
     local template = Dart2Wasm.js_runtime_blob_template[]
@@ -866,7 +960,7 @@ host library), the JS string builtins' module, which the engine or the runtime's
     local parser = MiniJsParser(text[last(at)+1:end])
     js_expect_category!(parser, :lbrace)
     local out = String[name for name in js_parse_object_initializer!(parser) if name !== nothing]
-    push!(out, JS_STRING_BUILTINS_MODULE, STANDALONE_EMBEDDER_MODULE)
+    push!(out, JS_STRING_BUILTINS_MODULE, STANDALONE_EMBEDDER_MODULE, JULIA_HOST_MODULE, JULIA_TASK_MODULE, JULIA_EVENT_MODULE)
     return out
 end
 
@@ -939,7 +1033,7 @@ wasm import cannot take, rejects here, located.
     local sym = node.args[1]
     sym isa NirConst && sym.c.val isa Tuple{Union{Symbol,String},Union{Symbol,String}} || return nothing
     local item, lib = String(sym.c.val[1]), String(sym.c.val[2])
-    lib in HOST_MODULES[] || lib in extra_host_modules || lib == JS_INTEROP_LIBRARY || return nothing
+    lib in HOST_MODULES[] || lib in extra_host_modules || lib == JS_INTEROP_LIBRARY || lib == WASM_LIBRARY || return nothing
     # inline JS is the runtime's own (dart:_js_helper, an internal library no program imports): a call to
     # the interop module written outside Runtime's ports is the program's error, located
     local site, site_name = "", ""
@@ -998,7 +1092,7 @@ function it calls (nir_libjulia_func), or the `(name, library)` of a library Jul
     local libjulia = nir_libjulia_func(node)
     libjulia === nothing || return libjulia
     local name = node.args[1]
-    return name isa NirConst && name.c.val isa Tuple{Symbol,String} ? name.c.val : nothing
+    return name isa NirConst ? library_function(name.c.val) : nothing
 end
 
 @quarantine pin"julia/src/ccall.cpp:1419 emit_ccall" "pre-codegen scan of all NirForeignCall statements in a NirWorld, rejecting every unported C/JLL foreign call at once with exact file:line provenance before Translator starts" WasmTarget.NirWorld function verify_nir_foreign_calls(world::NirWorld, standalone::Bool, standalone_module::String)::Nothing

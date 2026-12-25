@@ -462,8 +462,14 @@ end
     end
     if !hit
         local info = Core.Compiler.compute_trycatch(code)
-        handler_at = info === nothing ? zeros(Int, length(code)) :
-            Int[h == 0 ? 0 : info.handlers[h].enter_idx for (h, _) in info.handler_at]
+        # a region with a scope and no catch (catch_dest 0) handles nothing: its statements' handler is the one around it
+        local catching(h::Int) = begin
+            while h != 0 && code[info.handlers[h].enter_idx].catch_dest == 0
+                h = info.handler_at[info.handlers[h].enter_idx][1]
+            end
+            h == 0 ? 0 : info.handlers[h].enter_idx
+        end
+        handler_at = info === nothing ? zeros(Int, length(code)) : Int[catching(h) for (h, _) in info.handler_at]
         exception_at = info === nothing ? zeros(Int, length(code)) :
             Int[e == 0 ? 0 : info.handlers[e].enter_idx for (_, e) in info.handler_at]
         cfg = Core.Compiler.compute_basic_blocks(code)
@@ -1478,7 +1484,8 @@ end
 
 Every reader of where a statement was written, by what it reads (C1, K1.6): Julia's functions over a debuginfo, and
 the fields that hold one (`debuginfo`, `codelocs`, `linetable`), each => the WasmTarget functions whose methods read
-it, exactly. Julia's trim verifier's frames are read by `nir_statement_frames` alone; every other row has no reader.
+it, exactly. Julia's trim verifier's frames are read by `nir_statement_frames` alone; `inflate_owned_ir!` hands a body's
+debuginfo back to Julia's inliner with its owner and reads no location from it; every other row has no reader.
 A method that reads a row's callee or field and is not its row's is a second reader, and a row's reader that no
 longer reads it is a stale row; both refuse the load (`construction_check(::Val{:one_location_reader})`): the table
 is exact, never a floor (D20).
@@ -1493,7 +1500,7 @@ is exact, never a floor (D20).
     Base.IRShow.debuginfo_firstline => (),
     Base.IRShow.DILineInfoPrinter => (),
     Core.Compiler.getdebugidx => (),
-    :debuginfo => (),
+    :debuginfo => (inflate_owned_ir!,),
     :codelocs => (),
     :linetable => (),
 )
@@ -1658,6 +1665,12 @@ the packed tuple (NirVarargPacking).
     return Type[ps[1:va.first-1]..., va.packed]
 end
 
+# the callee of a body, its argument 1, where its type alone says which value it is: a singleton's instance, a Type{T}'s T
+@quarantine pin"julia/Compiler/src/typeutils.jl:9 isconstType" "a function or a type called is a value its own type names, which no body takes as a parameter" Core.Compiler.isconstType function nir_known_callee(mi::Core.MethodInstance)::Union{NirConst,Nothing}
+    local T = nir_argument_type(mi, NirArgument(1))
+    return Base.issingletontype(T) ? NirConst(Core.Const(T.instance)) : Core.Compiler.isconstType(T) ? NirConst(Core.Const(T.parameters[1])) : nothing
+end
+
 """
     nir_argument_type(mi, a) -> Type
 
@@ -1696,8 +1709,16 @@ treats as a constant (`Core.Compiler.isconstType`). The one source every receive
 The binding `ref` at `bindings`' world: read the first time a conversion to NIR meets it (NirBinding's one constructor), the same
 NirBinding every later time.
 """
-@quarantine pin"precedent(julia: Compiler/src/abstractinterpretation.jl:3736 abstract_eval_globalref)" "a binding's facts are read once per world, as Julia's inference resolves a GlobalRef's binding partition once at its world" Base.get! nir_binding!(bindings::NirBindings, ref::GlobalRef)::NirBinding =
-    get!(() -> NirBinding(bindings.world, ref), bindings.table, ref)
+# the binding a read of `stdout` or `stderr` reads: Base's holds the compiling session's own terminal or pipe, a libuv
+# handle Base's __init__ opened, so it is the stream Base declares it with (julia/base/coreio.jl:39), Core's constant,
+# which inference reads too (src/julia/wasm_interpreter.jl abstract_eval_globalref); any other binding is itself
+@quarantine pin"julia/base/boot.jl:750 io_pointer" "Base.stdout and Base.stderr hold the compiling session's libuv streams; a wasm module's are Core's, written through its host" Base.binding_module nir_stream_ref(ref::GlobalRef)::GlobalRef =
+    (ref.name === :stdout || ref.name === :stderr) && Base.binding_module(ref.mod, ref.name) === Base ? GlobalRef(Core, ref.name) : ref
+
+@quarantine pin"precedent(julia: Compiler/src/abstractinterpretation.jl:3736 abstract_eval_globalref)" "a binding's facts are read once per world, as Julia's inference resolves a GlobalRef's binding partition once at its world" Base.get! function nir_binding!(bindings::NirBindings, ref::GlobalRef)::NirBinding
+    local r = nir_stream_ref(ref)
+    return get!(() -> NirBinding(bindings.world, r), bindings.table, r)
+end
 
 """
     nir_binding(world, ref) -> NirBinding
@@ -1910,7 +1931,8 @@ end
     end
     local collect_refs!(x, init::Function) = begin
         if x isa GlobalRef
-            haskey(touched, x) || (touched[x] = init)
+            local ref = nir_stream_ref(x)
+            haskey(touched, ref) || (touched[ref] = init)
         elseif x isa Expr
             # an assignment of a global is setglobal!(module, :name, value) in Julia's optimized IR, a read
             # by getglobal: the binding they name
@@ -2138,6 +2160,9 @@ end
     return nothing
 end
 
+# whether a program enters a dynamic scope: it holds the ports a scope region's enter reaches (libjulia_ports)
+@quarantine pin"julia/src/codegen.cpp:6818 get_scope_field" "a program with no scope region never reads a task's scope, so saves and restores none" Core.current_scope nir_enters_scope(world::NirWorld)::Bool =
+    !isempty(libjulia_ports(Core.current_scope)) && any(b -> b.ci.def.def in methods(jl_set_scope), world)
 @quarantine pin"julia/src/task.c:801 jl_rethrow" "only a catch or a rethrow in :values mode reads Julia's task exception stack; a program with neither (or in :control/:none mode, formal(dev/formal/ExceptionMode.tla) NoExcStackOutsideValues) never observes it" Base.rethrow function nir_reads_exception_stack(world::NirWorld)::Bool
     world.exception_mode === :values || return false
     for b in world, st in b.stmts
@@ -2179,9 +2204,7 @@ end
 An operand's value where compile time knows it, Julia's Const of it: a literal, or a constant binding's
 value at the program's world (nir_binding_value, abstract_eval_globalref's Const); `nothing` where only
 run time knows it. The one reading of such an operand: the apply_type, applicable and jl_types_equal arms
-key their caches by it (src/intrinsics.jl Val(:cache_operands)) and emit no such operand, so the link-time check of the program's type
-values (check_run_time_type_values) passes over an apply_type operand it answers, one no run-time
-value holds.
+key their caches by it (src/intrinsics.jl Val(:cache_operands)) and emit no such operand.
 """
 @quarantine pin"precedent(julia: Compiler/src/abstractinterpretation.jl:3736 abstract_eval_globalref)" "an operand's value is known at compile time where Julia's inference holds its Const: a literal, or a constant binding's value at the program's world (NirBinding)" Base.Some function nir_compile_time_operand(a::NirValue, at::String)::Union{Some{Any},Nothing}
     a isa NirConst && return Some{Any}(a.c.val)

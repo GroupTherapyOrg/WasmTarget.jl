@@ -261,9 +261,15 @@ its class hierarchy. dart's maps iterate in insertion order, and so the rows do:
     type_row_displacement_subst_table::Late{NirConst}
     canonical_substitution_table::Late{NirConst}
     type_names::Late{NirConst}
-    # Julia's: where each type test against a type value only run time knows stands (rtutils.jl
-    # run_time_type_test!), checked at link time against the program's type values
-    run_time_type_tests::Vector{String}
+    # Julia's: its own answers for the types neither the class table nor a tuple's fields decide (src/julia/runtime/
+    # rtutils.jl open_type_tables), made where a test first reads them
+    open_type_tables::Late{OpenTypeTables}
+    # Julia's: where each type value's text lies among the constants' bytes, a start and a length for each kind of text
+    # asked for (src/intrinsics.jl's type_text), and where each text starts
+    type_text_spans::Dict{Vector{Int64},Vector{Int32}}
+    type_text_starts::Dict{String,Int32}
+    # Julia's: each module's one function that reports a gap at run time (src/julia/fatal_stop.jl), its texts beside the types'
+    fatal_stops::Dict{WasmBuilder.ModuleBuilder,WasmBuilder.IR.BaseFunction}
     _requires_substitution_for_subclasses::Dict{Int,Bool}
     # the struct's one constructor, tagged, with dart's field initializers; dart's constructor at
     # :1217, which builds the rules and the tables, is its outer function
@@ -278,8 +284,9 @@ its class hierarchy. dart's maps iterate in insertion order, and so the rows do:
             Late{NirConst}(late"dart2wasm/lib/types.dart:1207 RuntimeTypeInformation.typeRowDisplacementSubstTable"),
             Late{NirConst}(late"dart2wasm/lib/types.dart:1208 RuntimeTypeInformation.canonicalSubstitutionTable"),
             Late{NirConst}(late"dart2wasm/lib/types.dart:1209 RuntimeTypeInformation.typeNames"),
-            String[],
-            Dict{Int,Bool}())
+            Late{OpenTypeTables}(late"dart2wasm/lib/types.dart:1206 RuntimeTypeInformation.typeRowDisplacementTable", () -> open_type_tables(translator)),
+            Dict{Vector{Int64},Vector{Int32}}(), Dict{String,Int32}(),
+            Dict{WasmBuilder.ModuleBuilder,WasmBuilder.IR.BaseFunction}(), Dict{Int,Bool}())
 end
 
 """
@@ -525,7 +532,7 @@ class id passed (`is_interface_class_type`, src/julia/classes.jl). Any other typ
 tested type is a constant. Any other test needs dart's runtime subtype check, `_isSubtype` of the
 runtime library at the pin, not ported: it rejects there, Unported, located.
 """
-@parity "dart2wasm/lib/types.dart:434 Types.emitIsTest" function emit_is_test(self::Types, code_gen::AstCodeGenerator, tested_against_type::Union{Type,NirValue}, operand_type::Type;
+@parity "dart2wasm/lib/types.dart:434 Types.emitIsTest" function emit_is_test(self::Types, code_gen::AstCodeGenerator, @nospecialize(tested_against_type::Union{Type,NirValue}), @nospecialize(operand_type::Type);
         location::Union{String,Nothing} = nothing)::Nothing
     local at = "dart2wasm/lib/types.dart:434 Types.emitIsTest"
     local b = code_gen.b[]
@@ -576,10 +583,7 @@ runtime library at the pin, not ported: it rejects there, Unported, located.
             WasmBuilder.i32_eqz(b)
         end
     else
-        # dart's general arm (types.dart:497): makeType and _isSubtype, for a type the runtime's type test
-        # decides (src/julia/runtime/rtutils.jl run_time_type_gap, the one reading), else located
-        local gap = run_time_type_gap(tested_against_type)
-        gap === nothing || reject!(gap, "$at: a test against $tested_against_type")
+        # dart's general arm (types.dart:497): makeType and _isSubtype
         make_type(self, code_gen, tested_against_type)
         call(code_gen, is_subtype(self.translator))
     end
@@ -606,7 +610,7 @@ its class id (`is_interface_class_type`, src/julia/classes.jl), and the checked 
 dart calls `_asSubtype` for any other constant type; its constant-type arm here rejects, Unported (a
 type only run time knows takes the code generator's own call of `_asSubtype`).
 """
-@parity "dart2wasm/lib/types.dart:527 Types.emitAsCheck" function emit_as_check(self::Types, code_gen::AstCodeGenerator, tested_against_type::Union{Type,NirValue}, operand_type::Type,
+@parity "dart2wasm/lib/types.dart:527 Types.emitAsCheck" function emit_as_check(self::Types, code_gen::AstCodeGenerator, @nospecialize(tested_against_type::Union{Type,NirValue}), @nospecialize(operand_type::Type),
         boxed_operand_type::WasmBuilder.IR.RefType; location::Union{String,Nothing} = nothing)::WasmBuilder.IR.ValueType
     local at = "dart2wasm/lib/types.dart:527 Types.emitAsCheck"
     local b = code_gen.b[]
@@ -652,10 +656,7 @@ type only run time knows takes the code generator's own call of `_asSubtype`).
         unmade === nothing || reject!(Unquarantined("src/julia/classes.jl type_value_unmade: an as check against $tested_against_type, whose type value has no constant ($(something(unmade)))"), "$at")
         outputs_to_drop = call(code_gen, as_interface_subtype0(self.translator))
     else
-        # dart's general arm (types.dart:586): makeType and _asSubtype, for a type the runtime's type test
-        # decides (src/julia/runtime/rtutils.jl run_time_type_gap, the one reading), else located
-        local gap = run_time_type_gap(tested_against_type)
-        gap === nothing || reject!(gap, "$at: a check against $tested_against_type")
+        # dart's general arm (types.dart:586): makeType and _asSubtype
         make_type(self, code_gen, tested_against_type)
         outputs_to_drop = call(code_gen, as_subtype(self.translator))
     end

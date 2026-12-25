@@ -920,7 +920,7 @@ end
 # `statement` — a statement node's SSA index, which visitBlock passes down as it visits statements by
 # index, naming a field access's call site (FieldAccessSite) where dart names a TreeNode
 @parity "dart2wasm/lib/code_generator.dart:665 AstCodeGenerator.translateExpression" @nospecializeinfer function translate_expression(self::AstCodeGenerator, @nospecialize(node::Union{NirValue,NirStmt}), @nospecialize(expected_type::WasmBuilder.IR.ValueType);
-        value_type::Union{Type,Nothing} = nothing, statement::Union{Int,Nothing} = nothing)::WasmBuilder.IR.ValueType
+        @nospecialize(value_type::Union{Type,Nothing} = nothing), statement::Union{Int,Nothing} = nothing)::WasmBuilder.IR.ValueType
     try
         # the builder's stack before the visit, against which the visitor's returned type is checked (K4.3);
         # a code generator given no builder emits nothing, its first read of `b` rejecting
@@ -932,9 +932,10 @@ end
             # the callee read as a value: `this` where it carries fields; a singleton callee is no parameter
             # (_initializeThis), its value its type's one instance, as Julia's codegen gives an argument that is
             # not actually passed (julia/src/codegen.cpp:8688 get_specsig_arg's ghostValue, :2221: the ghost
-            # type's value): a MethodError's function, a call's own callee passed on
-            (a::NirArgument) => a.n == 1 ? (self.this_local === nothing && Base.issingletontype(nir_argument_type(self.enclosing_member::Core.MethodInstance, a)) ?
-                                             translate_expression(self, NirConst(Core.Const(nir_argument_type(self.enclosing_member::Core.MethodInstance, a).instance)), expected_type) :
+            # type's value): a MethodError's function, a call's own callee passed on; a constructor's callee, whose type
+            # is Type{T}, is T itself (a keyword constructor passes it to its body)
+            (a::NirArgument) => a.n == 1 ? (self.this_local === nothing && nir_known_callee(self.enclosing_member::Core.MethodInstance) !== nothing ?
+                                             translate_expression(self, something(nir_known_callee(self.enclosing_member::Core.MethodInstance)), expected_type) :
                                              visit_this_expression(self, a, expected_type)) :
                                   visit_variable_get(self, a, expected_type)
             (c::NirConst) => let v = c.c.val
@@ -1178,8 +1179,9 @@ map.
                 call(self, nir_runtime_member(self.translator.component, throw_undef_ref_error, "$(julia_text(self.enclosing_member)): $at"))
             else
                 translate_expression(self, name, translate_type(self.translator, Symbol))
-                translate_expression(self, NirConst(Core.Const(:local)), self.translator.top_type[])
-                call(self, nir_runtime_member(self.translator.component, jl_undefined_var_error, "$(julia_text(self.enclosing_member)): $at"))
+                local raiser = nir_runtime_member(self.translator.component, jl_undefined_var_error, "$(julia_text(self.enclosing_member)): $at")
+                translate_expression(self, NirConst(Core.Const(:local)), signature_for_direct_call(self.translator, raiser).inputs[2])
+                call(self, raiser)
             end
             WasmBuilder.unreachable(b)
             WasmBuilder.var"end"(b)
@@ -1282,6 +1284,23 @@ end
             push!(get!(() -> Int[], upsilon_phics, v.id), p)
         end
     end
+    # Julia's dynamic scopes, in a program that enters one (nir_enters_scope): the task's scope before each region of this
+    # body, by its enter's statement, put back where the region is left (julia/src/codegen.cpp:6221) and first in its catch
+    # (julia/src/rtutils.c:268 jl_enter_handler saves it, jl_eh_restore_state restores it)
+    local scoped = nir_enters_scope(self.translator.component)
+    local scope_before = Dict{Int,WasmBuilder.IR.Local}()
+    local caught = Dict{Int,Int}(st.catch_dest => k for (k, st) in enumerate(node.stmts) if scoped && st isa NirEnter && st.catch_dest != 0)
+    local save_scope!(k::Int, scope::Union{Nothing,NirValue}) = begin
+        local port = nir_runtime_member(self.translator.component, scope === nothing ? jl_f_current_scope : jl_enter_scope, at)
+        scope === nothing || translate_expression(self, scope, only(signature_for_direct_call(self.translator, port).inputs))
+        local held = only(call(self, port))
+        scope_before[k] = add_local(self, held)
+        WasmBuilder.local_set(b, scope_before[k])
+    end
+    local restore_scope!(k::Int) = begin
+        WasmBuilder.local_get(b, scope_before[k])
+        foreach(_ -> WasmBuilder.drop(b), call(self, nir_runtime_member(self.translator.component, jl_set_scope, at)))
+    end
     local label_reg(r::Int) = get!(() -> add_local(self, WasmBuilder.IR.NumType_i32), registers, r)
     local imm(mi::MachineInstr, k::Int) = (mi.operands[k]::MOImm).imm
     local label_at(d::Int) = (d < length(labels) || reject!(Internal("src/code_generator.jl visit_block: depth $d past the open labels"), at); labels[end - d])
@@ -1350,6 +1369,7 @@ end
         elseif op == STMTS
             for k in imm(mi, 1):imm(mi, 2)
                 local st = node.stmts[k]
+                haskey(caught, k) && restore_scope!(caught[k])
                 if st isa NirPhi
                     # the PHI's destination, a copy of its incoming register
                     local dest = add_local(self, incoming_reg(k).type)
@@ -1390,6 +1410,13 @@ end
                     end
                 else
                     translate_statement(self, st, k in self.used ? NirSSA(k) : nothing; statement = k)
+                    if scoped && st isa NirEnter
+                        save_scope!(k, st.scope)
+                    elseif scoped && st isa NirLeave
+                        # the outermost region left, its last, whose scope before it is the one left with
+                        local left = Int[a.id for a in st.args if a isa NirSSA]
+                        any(e -> (node.stmts[e]::NirEnter).scope !== nothing, left) && restore_scope!(last(left))
+                    end
                 end
             end
         elseif op == COPY
@@ -1820,10 +1847,6 @@ end
             return expected_type
         end
     end
-    # a call of the runtime's run-time subtype tests themselves: the program's type values checked at
-    # link time, as for a type test (src/julia/runtime/rtutils.jl run_time_type_test!)
-    target.def isa Method && target.def.module === Runtime && target.def.name in (:_is_type_subtype, :_TypeUniverse_is_subtype, :_is_subtype, :_as_subtype, :_Type__check_instance) &&
-        run_time_type_test!(self.translator, "$(julia_text(self.enclosing_member))")
     _visit_arguments(self, node, signature_for_direct_call(self.translator, target), param_info_for_direct_call(self.translator, target), 0)
     return output_or_void(self.translator, call(self, target))
 end
@@ -2087,6 +2110,9 @@ end
     local mod, name = node.args[2], node.args[3]
     mod isa NirConst && mod.c.val isa Module && name isa NirConst && name.c.val isa Symbol ||
         reject!(Unquarantined("src/julia: a setglobal! of a binding named at run time ($mod, $name)"), "$(julia_text(self.enclosing_member))")
+    # the standard streams are the host's (src/julia/wasm_interpreter.jl abstract_eval_globalref reads each as a constant)
+    name.c.val in (:stdout, :stderr) && Base.binding_module(mod.c.val, name.c.val) === Base &&
+        reject!(Unquarantined("src/julia: an assignment of Base.$(name.c.val) (redirect_$(name.c.val)), which a wasm module's host holds; write to an IOBuffer instead"), "$(julia_text(self.enclosing_member))")
     local b = self.b[]
     local preserved = expected_type != void_marker(self)
     local reference = FieldReference(GlobalRef(mod.c.val, name.c.val), FieldReferenceKind_setter)
@@ -3409,7 +3435,15 @@ checked: a disagreement rejects as `Internal`.
     local record_shape = RecordShape_from_type(receiver_type)
     local fields = class_instance_fields(receiver_type, at)
     local i = index.c.val
-    1 <= i <= length(fields) || reject!(Internal("$at: the field $i of $receiver_type, which has $(length(fields))"), "$(julia_text(self.enclosing_member))")
+    if !(1 <= i <= length(fields))
+        # no field: Julia's BoundsError of the tuple and the position (julia/src/cgutils.cpp:1987 emit_bounds_check)
+        local b, top = self.b[], self.translator.top_type[]
+        translate_expression(self, receiver, top)
+        WasmBuilder.i64_const(b, i)
+        call(self, nir_runtime_member(self.translator.component, throw_bounds_error, "$(julia_text(self.enclosing_member)): the field $i of $receiver_type"))
+        WasmBuilder.unreachable(b)
+        return expected_type
+    end
     self.translator.field_index[fields[i]] == get_positional_index(record_shape, i - 1) ||
         reject!(Internal("$at: the shape's index of field $i of $receiver_type disagrees with its class layout"), "$(julia_text(self.enclosing_member))")
     return _direct_get(self, fields[i], receiver)
@@ -3753,8 +3787,9 @@ writes nothing.
     if !binding.defined
         # late_lowering.dart:271's `throw LateError.fieldNI(name)`: Julia's jl_undefined_var_error(name, module)
         translate_expression(self, NirConst(Core.Const(init[1])), translate_type(translator, Symbol))
-        translate_expression(self, NirConst(Core.Const(init[2])), translator.top_type[])
-        call(self, nir_runtime_member(translator.component, jl_undefined_var_error, "$(field) initializer"))
+        local raiser = nir_runtime_member(translator.component, jl_undefined_var_error, "$(field) initializer")
+        translate_expression(self, NirConst(Core.Const(init[2])), signature_for_direct_call(translator, raiser).inputs[2])
+        call(self, raiser)
         WasmBuilder.unreachable(b)
         WasmBuilder.var"end"(b)
         return nothing
@@ -4096,7 +4131,7 @@ end
 end
 
 # formal(dev/formal/ClassIdSearch.tla) Routes, Misses, AreaSound, Depth: each leaf's range inside its search area
-@parity "dart2wasm/lib/code_generator.dart:5729 MacroAssembler._binaryClassIdSearch" function _binary_class_id_search(self::WasmBuilder.InstructionsBuilder, ranges::Vector{NamedTuple{(:range, :value), Tuple{Range, T}}}, outputs::Vector{WasmBuilder.IR.ValueType}, match::Function, miss::Union{Nothing,Function})::Nothing where {T}
+@parity "dart2wasm/lib/code_generator.dart:5729 MacroAssembler._binaryClassIdSearch" function _binary_class_id_search(self::WasmBuilder.InstructionsBuilder, ranges::Vector{NamedTuple{(:range, :value), Tuple{Range, T}}}, outputs::Vector{WasmBuilder.IR.ValueType}, @nospecialize(match::Function), @nospecialize(miss::Union{Nothing,Function}))::Nothing where {T}
     local at = "dart2wasm/lib/code_generator.dart:5729 MacroAssembler._binaryClassIdSearch"
     isempty(ranges) && miss === nothing && reject!(Internal("$at: no range and no miss"), at)
     if miss !== nothing && isempty(ranges)
@@ -4168,7 +4203,7 @@ end
 end
 
 # formal(dev/formal/ClassIdSearch.tla) Routes, Misses, Depth: `(id - start) <u length`, unsigned
-@parity "dart2wasm/lib/code_generator.dart:5805 MacroAssembler._linearClassIdSearch" function _linear_class_id_search(self::WasmBuilder.InstructionsBuilder, ranges::Vector{NamedTuple{(:range, :value), Tuple{Range, T}}}, outputs::Vector{WasmBuilder.IR.ValueType}, match::Function, miss::Union{Nothing,Function})::Nothing where {T}
+@parity "dart2wasm/lib/code_generator.dart:5805 MacroAssembler._linearClassIdSearch" function _linear_class_id_search(self::WasmBuilder.InstructionsBuilder, ranges::Vector{NamedTuple{(:range, :value), Tuple{Range, T}}}, outputs::Vector{WasmBuilder.IR.ValueType}, @nospecialize(match::Function), @nospecialize(miss::Union{Nothing,Function}))::Nothing where {T}
     local at = "dart2wasm/lib/code_generator.dart:5805 MacroAssembler._linearClassIdSearch"
     isempty(ranges) && miss === nothing && reject!(Internal("$at: no range and no miss"), at)
     if miss !== nothing && isempty(ranges)

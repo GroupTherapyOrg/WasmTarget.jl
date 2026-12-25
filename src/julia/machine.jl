@@ -226,16 +226,16 @@ formal(dev/formal/CFGStackifyEH.tla) PadsOnlyUnwound, UnwindEdgesExact: an EH pa
     local catch_block(enter::Int) = begin
         local e = stmts[enter]
         e isa NirEnter || reject!(Internal("src/julia/machine.jl machine_function: statement $enter, a handler, is no EnterNode"), at)
-        e.catch_dest == 0 && reject!(Unquarantined("src/julia/machine.jl: an EnterNode with no catch, a scope region (ScopedValues)"), "$at: statement $enter")
+        e.catch_dest == 0 && reject!(Internal("src/julia/machine.jl machine_function: statement $enter, a scope region with no catch, as a handler"), at)
         Core.Compiler.block_for_inst(jcfg, e.catch_dest) + 1
     end
-    local eh_pads = Set{Int}(catch_block(i) for i in eachindex(stmts) if stmts[i] isa NirEnter)
+    local eh_pads = Set{Int}(catch_block(i) for i in eachindex(stmts) if stmts[i] isa NirEnter && stmts[i].catch_dest != 0)
     # the EnterNode's own edge to its catch block goes: an EH pad is reached only by unwinding
     for b in 2:n
         local r = bbs[b].stmts
         isempty(r) && continue
         local last_ = stmts[last(r)]
-        last_ isa NirEnter || continue
+        last_ isa NirEnter && last_.catch_dest != 0 || continue
         local pad = catch_block(last(r))
         filter!(!=(pad), bbs[b].succs)
         filter!(!=(b), bbs[pad].preds)

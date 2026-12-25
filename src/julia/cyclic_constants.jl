@@ -126,8 +126,12 @@ end
             nothing
         elseif cls === BigInt && field.index != 0
             nothing
+        elseif cls === BigFloat && field.index != 0
+            bigfloat_constant_limbs(statics, v)
         elseif (local owner_of = memory_owner(v, field.name)) !== nothing
             owner_of(statics, v, field.name, at)
+        elseif field.index != 0 && (cls, Symbol(field.name)) in REMADE_POINTER_FIELDS
+            fieldtype(cls, field.index)(C_NULL)
         elseif field.index != 0 && (cls, Symbol(field.name)) in TRIM_RESET_FIELDS
             nothing
         elseif field.index != 0 && isdefined(v, field.index)
@@ -335,8 +339,12 @@ end
                     Base.memoryrefoffset(v) - 1
                 elseif cls === BigInt && field.index != 0
                     bigint_constant_field(statics, v, field.index, at)
+                elseif cls === BigFloat && field.index != 0
+                    bigfloat_constant_limbs(statics, v)
                 elseif (local owner_of = memory_owner(v, field.name)) !== nothing
                     owner_of(statics, v, field.name, at)
+                elseif field.index != 0 && (cls, Symbol(field.name)) in REMADE_POINTER_FIELDS
+                    fieldtype(cls, field.index)(C_NULL)
                 elseif field.index != 0 && (cls, Symbol(field.name)) in TRIM_RESET_FIELDS
                     nothing
                 elseif field.index == 0 && haskey(owner_flags, field)

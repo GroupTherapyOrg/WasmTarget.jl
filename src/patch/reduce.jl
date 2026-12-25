@@ -39,3 +39,26 @@ end
 @quarantine pin"julia/base/reduce.jl:364 mapreduce_empty" "julia/base/reduce.jl:364 mapreduce_empty leaves op and T untyped, widening op to ::Function under trim verification; specializing op::OP and ::Type{T} keeps reduce_empty(op, T) concrete" Base.mapreduce_empty @consistent_overlay METHOD_TABLE @inline function Base.mapreduce_empty(f::typeof(abs2), op::OP, ::Type{T})::Any where {OP, T}
     return abs2(Base.reduce_empty(op, T))
 end
+
+# a fold over a tuple. Base wraps the tuple in a Generator and at once unwraps it into the reducing function
+# (_xfadjoint_unwrap); the Generator's type holds the tuple's, which for a varargs tuple of open length only run time knows,
+# so the function it unwraps to is made here directly
+@quarantine pin"julia/base/reduce.jl:34 mapfoldl_impl" "Base's fold makes a Generator only to take it apart, whose type a tuple of open length would leave open" Base.mapfoldl_impl @overlay METHOD_TABLE function Base.mapfoldl_impl(f::F, op::OP, nt, itr::Tuple)::Any where {F,OP}
+    local bottom = Base.BottomRF(op)
+    return Base.foldl_impl(f === identity ? bottom : Base.MappingRF(f, bottom), nt, itr)
+end
+
+# past 32 elements Base folds a tuple as any iterator, over an Iterators.Rest of it, whose type holds the tuple's as the
+# Generator's does; the loop is the same over the tuple and its state
+@quarantine pin"julia/base/reduce.jl:59 _foldl_impl" "Base's fold of a long tuple makes an Iterators.Rest, whose type a tuple of open length would leave open" Base._foldl_impl @overlay METHOD_TABLE function Base._foldl_impl(op, init, itr::Union{Tuple,NamedTuple})::Any
+    length(itr) <= 32 && return Base.afoldl(op, init, itr...)
+    local y = iterate(itr)
+    y === nothing && return init
+    local v = op(init, y[1])
+    y = iterate(itr, y[2])
+    while y !== nothing
+        v = op(v, y[1])
+        y = iterate(itr, y[2])
+    end
+    return v
+end

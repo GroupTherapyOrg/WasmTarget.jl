@@ -199,6 +199,73 @@ formal(dev/formal/DataTypeEgal.tla): NameTable: two classes' table indices are e
 @quarantine pin"julia/src/builtins.c:167 egal_types" "Julia compares two DataTypes' TypeNames; a WasmTarget DataType value holds its class id, the closed world's table maps each class id to its TypeName's index" Core.DataType @noinline jl_datatype_same_name(a::DataType, b::DataType)::Bool =
     a.name === b.name
 
+"""
+    jl_type_text(x, mode) -> String
+
+What Julia's `show` writes for the type `x`: natively that. In a module (src/intrinsics.jl, the type_text arm) the text
+Julia's own `show` gave when the module was compiled: a constant for a type the program names, and for a DataType only
+run time knows the closed world's table of the type values' texts, indexed by the class id a DataType value holds, as
+dart prints a type from its table of class names. Julia's differs in what the table holds: the whole text, since show
+finds an alias (`Vector{Int64}`) by reading every name of every module the type mentions, which a module does not carry.
+A Union or UnionAll only run time knows is found among the program's constants by identity; one made as it runs is
+the fatal arm. `mode` is what the stream says
+of `:compact`, the key the text turns on: 0 where it has none, 1 where it is true, 2 where it is false. The modes past
+those are the type's names, which a module holds as text too: 3 its TypeName's `name`, 4 its `singletonname`, 5 the type
+as a message writes it in a call's place (julia/base/show.jl:2552 show_signature_function), 6 its name with its module, 7 and 8 its name, or a TypeName's, as
+Base.show_type_name writes it, `:compact` not true and true.
+"""
+@quarantine pin"dart2wasm/lib/types.dart:1424 RuntimeTypeInformation._getTypeNames" "dart prints a type from a table of its classes' names; Julia's text also turns on the aliases of every module the type mentions, so the table holds the text Julia's show writes" Base.show @noinline function jl_type_text(@nospecialize(x::Union{Type,Core.TypeName}), mode::Int64)::String
+    mode == 0 && return sprint(Base.show, x)
+    mode <= 2 && return sprint(Base.show, x; context = :compact => (mode == 1))
+    local d = Base.unwrap_unionall(x)
+    if mode == 5
+        local parens = x isa UnionAll && !(d isa DataType && x === d.name.wrapper)
+        return string(parens ? "(" : "", x, parens ? ")" : "")
+    end
+    mode >= 7 && return sprint(Base.show_type_name, d isa Core.TypeName ? d : (d::DataType).name; context = :compact => (mode == 8))
+    d isa DataType || return ""
+    return mode == 3 ? String(d.name.name) : mode == 4 ? String(d.name.singletonname) : string(d.name.module, '.', d.name.name)
+end
+
+# whether the DataType `t` is of the TypeName `name`, a constant of the program: its class among the classes of that name
+# (src/intrinsics.jl, the typename_is arm)
+@quarantine pin"julia/src/julia.h:547 jl_typename_t" "Julia reads a type's TypeName; a module holds each type's class" Core.TypeName @noinline jl_typename_is(t::DataType, name::Core.TypeName)::Bool =
+    getfield(t, :name) === name
+
+# What a TypeName says of the types it names, for a type only run time knows: a module holds no TypeName, whose record
+# reaches every type of its name, so each fact is a table over the module's types, read by the class id a DataType value
+# holds (src/intrinsics.jl, the typename_field arm); natively the field itself
+@quarantine pin"julia/src/julia.h:547 jl_typename_t" "Julia reads a type's flags through its TypeName" Core.TypeName @noinline jl_typename_flags(t::DataType)::UInt8 =
+    getfield(getfield(t, :name)::Core.TypeName, :flags)
+@quarantine pin"julia/src/julia.h:547 jl_typename_t" "Julia reads a type's n_uninitialized through its TypeName" Core.TypeName @noinline jl_typename_n_uninitialized(t::DataType)::Int32 =
+    getfield(getfield(t, :name)::Core.TypeName, :n_uninitialized)
+@quarantine pin"julia/src/julia.h:547 jl_typename_t" "Julia reads a type's names through its TypeName" Core.TypeName @noinline jl_typename_names(t::DataType)::Core.SimpleVector =
+    getfield(getfield(t, :name)::Core.TypeName, :names)
+@quarantine pin"julia/src/julia.h:547 jl_typename_t" "Julia reads a type's module through its TypeName" Core.TypeName @noinline jl_typename_module(t::DataType)::Module =
+    getfield(getfield(t, :name)::Core.TypeName, :module)
+
+# `fieldtype` of a type and a position only run time knows (src/julia/wasm_interpreter.jl _open_builtins!): the type is a
+# DataType the closed world lists, its fields' types its own `types`, a tuple's its parameters, the last of which may
+# stand for every field past it. A Union or a UnionAll, whose answer is a new type, is refused
+# a field's type as get_fieldtype reads it; a type variable, of a type whose parameters are free, is refused
+@quarantine pin"julia/src/builtins.c:1179 get_fieldtype" "a field's type is a type or a variable, which only a type with free parameters holds" Core.throw function field_type(@nospecialize(T::Any))::Type
+    T isa Type || throw(ArgumentError("WasmTarget does not answer fieldtype of a Union or a type with free parameters made at run time"))
+    return T
+end
+@quarantine pin"julia/src/builtins.c:1179 get_fieldtype" "a field's type of a type only run time knows" Core.throw @noinline function jl_get_fieldtype(@nospecialize(t::Any), i::Int64)::Type
+    t isa Type || jl_type_error(:fieldtype, DataType, t)
+    t isa DataType || throw(ArgumentError("WasmTarget does not answer fieldtype of a Union or a type with free parameters made at run time"))
+    local tuple = jl_is_tuple_type(t)
+    local types = tuple ? t.parameters : t.types
+    local n = length(types)
+    if tuple && n > 0 && i >= n
+        local last = types[n]
+        last isa Core.TypeofVararg && return isdefined(last, :T) ? field_type(last.T) : Any
+    end
+    1 <= i <= n || throw(BoundsError(t, i))
+    return field_type(types[i])
+end
+
 # Julia's `body where v` (julia/src/jltypes.c:907 jl_type_unionall), the foreign call Julia's inliner makes of every
 # UnionAll(v, t) whose v is a TypeVar (Compiler/src/ssair/inlining.jl:1745), which the code generator calls for it
 # (src/intrinsics.jl), arm for arm: a value that is neither a type nor a type variable, Julia's TypeError("UnionAll",
@@ -242,8 +309,8 @@ DataType value holds (src/intrinsics.jl, the type_identity_premise arm), as jl_d
 # identity premise (types_equal_identity_premise, read by the class id the DataType value holds,
 # jl_type_identity_premise), and Union{}, a singleton, equal to itself alone. Any other pair is Julia's mutual
 # subtyping, of which its remaining code is "an interleaved version of jl_subtype(a, b) && jl_subtype(b, a)"
-# (subtype.c:2364), the run-time subtype walk (jl_subtype above); no UnionAll, free type variable or Vararg tuple is
-# among the program's type values (run_time_type_test!, which the types_equal arm registers). The answer is the
+# (subtype.c:2364), the run-time subtype walk (jl_subtype above), which reads a UnionAll's from the module's
+# tables of Julia's own answers (src/julia/runtime/rtutils.jl open_subtype). The answer is the
 # declared Cint.
 # In a closed world where a statement of the program is the foreign call jl_types_equal (src/julia/subset.jl
 # reached_runtime_ports), which the types_equal arm calls where no key splits the operands
@@ -341,9 +408,8 @@ end
     JlStEnv(Lunions, Runions)
 
 A subtype walk's environment (julia/src/subtype.c:119 jl_stenv_t), its sides' union decisions: `Lunions` the left's,
-`Runions` the right's. Julia's holds the type variables' bindings too, which no type value of a closed world needs:
-a UnionAll or a free type variable beside a run-time subtype test is rejected at link time
-(src/julia/runtime/rtutils.jl run_time_type_gap).
+`Runions` the right's. Julia's holds the type variables' bindings too, which this walk never needs:
+a UnionAll's answers are Julia's own, from the module's tables (src/julia/runtime/rtutils.jl open_subtype).
 """
 @quarantine pin"julia/src/subtype.c:119 jl_stenv_t" "Julia's subtype walk carries its two sides' union decisions in its environment, where dart's isSubtype carries its type parameters' environments" WasmTarget.JlUnionState struct JlStEnv
     Lunions::JlUnionState
