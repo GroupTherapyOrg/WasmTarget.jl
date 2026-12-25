@@ -631,6 +631,12 @@ formal(dev/formal/TypeParamClasses.tla) ParamsClosed, NothingExtra, Terminates: 
                 local folds = apply_type_folds(apply_type_operands(b, st.args[2:end], at))
                 folds isa String || foreach(((_, r),) -> r isa Type && _meet_value!(out, seen, Type{r}, at), folds)
             end
+            # a typeassert tests against the type its operand's own type names (src/code_generator.jl visit_as_expression), which its
+            # TypeError holds: the constant is that one, whose variables Julia's type cache may name otherwise than the operand's does
+            if st isa NirCall && nir_callee(st) === Core.typeassert && length(st.args) == 3
+                local tested = nir_value_type(b, st.args[3])
+                Base.isType(tested) && tested.parameters[1] isa Type && _meet_constant!(out, seen, objs, tested.parameters[1], at; mi = b.ci.def, stmt_idx = stmt_idx)
+            end
             # a tuple whose length only run time knows, Core.tuple(v...) (julia/src/builtins.c:661
             # jl_f__apply_iterate then :946 jl_f_tuple): the record of its run-time arity where the world has
             # one, else the array class (src/intrinsics.jl's apply_iterate arm), or the empty tuple

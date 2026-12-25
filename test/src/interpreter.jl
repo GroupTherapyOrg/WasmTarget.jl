@@ -24,7 +24,7 @@ f_sum(n::Int64) = (s = 0; for i in 1:n; s += i * i; end; s)
     @test sort!(filter(n -> !startswith(string(n), '#'), names(WI; all = true))) ==
           sort!([:WasmInterpreter, :METHOD_TABLE, :TRIM_METHOD_TABLE, :EXT_METHOD_TABLE, :WasmCacheOwner, :WasmMethodTable, :infer_closed_world, :_resolve_invokes!, :eval, :include,
                  # a run-time call's types, fed back into inference (src/julia/type_flow.jl)
-                 :FlowAnswers, :LayeredCodeCache, :MAX_ANSWER_TYPES, :answer_call, :answers_calls, :asked_return_type, :answers_may_change, :field_at, :names_field, :note_store!, :atomic_rank, :check_exchange_orders, :check_exchange_valid, :check_exchange_field, :store_field, :load_field, :swap_field, :replace_field, :set_field_once, :modify_field, :check_exchange_element, :swap_element, :replace_element, :set_element_once, :modify_element, :exchange_call, :invoke_call, :EXCHANGES, :gather_segment, :segment_eltype, :fill_segments!, :apply_segments, :signature_of_count, :arity_cases, :varargs_match, :arguments_isa, :reads_open_parameter, :apply_args_source, :apply_args, :trailing_arguments, :enter_varargs_source, :enter_varargs, :segment_parameters, :apply_open, :apply_listed, :listed_arguments, :as_segment, :PACKAGE, :type_symbol, :type_name_call, :type_of_name, :same_name_call, :typename_read, :reads_property, :record_reads, :signature_mark, :marked_signature, :method_count, :constant_source, :static_parameter, :static_parameter_of, :parameter_call, :called_by_types, :new_of_flag, :new_of_flag_source, :joins_types, :flag_type_call, :function_text, :function_text_of, :splat_call, :reads_open_field,
+                 :FlowAnswers, :LayeredCodeCache, :MAX_ANSWER_TYPES, :answer_call, :answers_calls, :asked_return_type, :answers_may_change, :field_at, :names_field, :note_store!, :atomic_rank, :check_exchange_orders, :check_exchange_valid, :check_exchange_field, :store_field, :load_field, :swap_field, :replace_field, :set_field_once, :modify_field, :check_exchange_element, :swap_element, :replace_element, :set_element_once, :modify_element, :exchange_call, :invoke_call, :EXCHANGES, :gather_segment, :segment_eltype, :fill_segments!, :apply_segments, :signature_of_count, :arity_cases, :varargs_match, :arguments_isa, :reads_open_parameter, :apply_args_source, :apply_args, :trailing_arguments, :enter_varargs_source, :enter_varargs, :segment_parameters, :apply_open, :apply_listed, :listed_arguments, :as_segment, :PACKAGE, :type_symbol, :type_name_call, :type_of_name, :same_name_call, :typename_read, :reads_property, :record_reads, :signature_mark, :marked_signature, :method_count, :constant_source, :static_parameter, :static_parameter_of, :parameter_call, :stands_in, :whole_type, :joined_as_array, :join_arrays, :called_by_types, :new_of_flag, :new_of_flag_source, :joins_types, :flag_type_call, :function_text, :function_text_of, :splat_call, :reads_open_field,
                  :_type_arguments!, :_open_builtins!])
 end
 
@@ -91,6 +91,15 @@ _c1_entry_semi(y::Int64)::Bool = _c1_mid_semi_div(5, y) == 50
     local ir_b = first(Core.Compiler.typeinf_ircode(interp, only(Base._methods_by_ftype(Tuple{typeof(_c1_entry_semi), Int64}, -1, world)), nothing))
     # Must NOT fold _c1_ov_loop(5) == 50 to `return true` (native 50 vs overlay 500)
     @test !any(st -> st === Core.ReturnNode(true), ir_b.stmts.stmt)
+end
+
+@testset "a call whose answer turns on types its signature does not give only stands in for one" begin
+    local m = only(methods(WI.static_parameter))
+    local asked = (typeof(WI.static_parameter), Val{1}, Type{Tuple{typeof(eltype),Type{<:AbstractArray{E}}} where E}, typeof(eltype))
+    @test WI.stands_in(m, Tuple{asked..., DataType})
+    @test !WI.stands_in(m, Tuple{asked..., Type{Vector{Int}}})
+    @test WI.stands_in(which(typejoin, (Any, Any)), Tuple{typeof(typejoin), DataType, Type{Int}})
+    @test !WI.stands_in(which(length, (Vector{Any},)), Tuple{typeof(length), Vector})
 end
 
 end

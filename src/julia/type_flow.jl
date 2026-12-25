@@ -672,10 +672,11 @@ end
         end
         push!(operands, flow_sorted(flow, s))
     end
-    # many type values one method takes are one case, of their kind
+    # many type values one method takes are one case, of their kind, but where the method's answer is each type's own
+    local one_case(types) = (found = flow_match(Tuple{types...}, table); found !== nothing && !any(p -> stands_in(last(p).method, last(p).spec_types), found))
     if any(o -> count(Base.isType, o) > MAX_TYPES_PER_CASE, operands)
         local kinds = Vector{Any}[unique!(Any[Base.isType(T) ? typeof(T.parameters[1]) : T for T in o]) for o in operands]
-        prod(length, kinds; init = 1) <= MAX_CASES_PER_CALL && all(types -> flow_match(Tuple{types...}, table) !== nothing, Iterators.product(kinds...)) && (operands = kinds)
+        prod(length, kinds; init = 1) <= MAX_CASES_PER_CALL && all(one_case, Iterators.product(kinds...)) && (operands = kinds)
     end
     if prod(length, operands; init = 1) > MAX_CASES_PER_CALL
         flow_lost!(flow, "a call with $(join(length.(operands), " x ")) type combinations in $(Core.Compiler.get_ci_mi(ci).def)")

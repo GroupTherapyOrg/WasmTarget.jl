@@ -145,7 +145,7 @@ end
     @test Cases.c_inlined_never(1) == 2
     local chain = only(WTChild.run_cases([WTChild.compiled_case("c_inlined_never(1)", W.compile, Cases.c_inlined_never, (Int64(1),))]))
     @test chain.outcome === :unported
-    local here = @__FILE__
+    local here = basename(@__FILE__)
     @test occursin("(at run time, h_typeof [inlined] at $here:$(Cases.H_TYPEOF_LINE), c_inlined_never at $here:$(Cases.C_INLINED_NEVER_LINE), statement %", chain.why)
     # the rows of the lookup: the world's concrete tuple types of the arity among the table's entries, in its order; a
     # Type{X} element, or one the table holds no entry of, is the type of no tuple of the world

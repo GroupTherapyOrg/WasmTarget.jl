@@ -99,12 +99,12 @@ const SAMPLE = sort!(unique!(vcat(Int64[0, 9, 0x20, 0x41, 0x61, 0x7f, 0xa0, 0xaa
     @test length(results) == length(runs) && all(r -> r.ok, results)
 end
 
-# isletter's module reads utf8proc's own stage-2 table, never a foreigncall into libjulia: translated as
+# category_code's module reads utf8proc's own stage-2 table, never a foreigncall into libjulia: translated as
 # WasmTarget.compile translates (standalone), its one data segment is that table's 46,592 entries, little-endian
 # (constants.dart's data-initialised i16 array, src/constants.jl _make_wasm_array_literal)
-@testset "isletter's module holds utf8proc's stage-2 table as its data segment" begin
+@testset "category_code's module holds utf8proc's stage-2 table as its data segment" begin
     local D = WasmTarget.Dart2Wasm
-    local t = D.Translator(WasmTarget.build_nir(WasmTarget.check_subset(UnicodeCases.letter, (Int64,), "unicode", Base.get_world_counter()), "unicode"),
+    local t = D.Translator(WasmTarget.build_nir(WasmTarget.check_subset(UnicodeCases.cat, (Int64,), "unicode", Base.get_world_counter()), "unicode"),
         D.build_module_output_data(D.DefaultModuleStrategy(D.WasmCompilerOptions_default_options())), D.TranslatorOptions(; standalone = true))
     D.translate(t, nothing)
     local seg = only(values(t.constants[]._byte_segments))

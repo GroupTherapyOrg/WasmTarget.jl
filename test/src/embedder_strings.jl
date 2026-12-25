@@ -1,7 +1,7 @@
 # dart's standalone embedder library's string imports (src/runtime/standalone/embedder.jl): stringFromCharCodeArray
 # and stringFromAsciiBytes, a host string of a wasm array's code units, each the embedder's own function. A standalone
 # module calling each runs under dart's test runner's embedder (pkg/test_runner/lib/src/browser.dart:441
-# dartEmbedder, its string functions through dart's standalone array helper, read from test/runner.jl's own text); the
+# dartEmbedder, its string functions through dart's standalone array helper, read from src/js/julia_host.mjs's own text); the
 # oracle is Julia's own transcode(UInt16, ...) of the same text, the code units the host string must hold.
 
 module EmbedderStringsTest
@@ -45,7 +45,7 @@ end
 end
 
 @testset "standalone/embedder.dart: stringFromCharCodeArray and stringFromAsciiBytes, the embedder's host string of the units" begin
-    local helper = match(r"Buffer\.from\(\s*'([A-Za-z0-9+/=]+)', 'base64'\)", read(joinpath(@__DIR__, "..", "runner.jl"), String)).captures[1]
+    local helper = match(r"ARRAY_HELPER =\s*'([A-Za-z0-9+/=]+)'", read(joinpath(pkgdir(WasmTarget), "src", "js", "julia_host.mjs"), String)).captures[1]
     local units(v) = join(Int.(v), ",")
     for (f, import_, want) in ((Cases.char_codes, "stringFromCharCodeArray", units(transcode(UInt16, Cases.TEXT)[2:end])),
                                (Cases.ascii_bytes, "stringFromAsciiBytes", units(transcode(UInt16, Cases.ASCII)[7:11])))

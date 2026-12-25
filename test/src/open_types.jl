@@ -29,6 +29,23 @@ a11(n::Int64) = string(map(typeof, Any[n, 2.0, "s"]), " ", DataType[Int64, Float
 a12(n::Int64) = string(Array[[n], [2.0]], " ", Symbol[], " ", AbstractString["a"], " ", Vector{Int64}[[n]], " ", Set([Int64]))
 # the fields of a type only run time knows
 a13(n::Int64) = (T = n > 1 ? Pair{Int64,Float64} : Tuple{Int64,Int64}; string([fieldtype(T, i) for i in 1:2]))
+# a type written with `<:` and a dimension the code computes, asserted and tested
+a14(n::Int64) = string(Base.inferencebarrier(Any[n, [1], [1.0]][n + 1])::(AbstractArray{<:Real, ndims([n])}) isa Vector{Int64})
+a15(n::Int64) = (x = Any[n, [1], [1.0]][n]; T = AbstractArray{<:Real, ndims([n])}; string(x isa T))
+a16(n::Int64) = try; string(Base.inferencebarrier(Any[n, "s"][n])::(AbstractArray{<:Any, ndims([n])})); catch e; string(typeof(e)); end
+end
+
+module Joins
+# arrays splatted into a join, as many as the program has
+b1(n::Int64) = (xs = [[n, 2], [3, 4]]; m = hcat(xs...); string(size(m), sum(m), m))
+b2(n::Int64) = (xs = [[i, n] for i in 1:n]; string(vcat(xs...), hcat(xs...), hcat([7, 7], xs...)))
+b3(n::Int64) = (xs = [ones(2, n), fill(2.0, 2, n)]; string(vcat(xs...), hcat(xs...)))
+b4(n::Int64) = (xs = Vector{Int64}[]; string(n, vcat(xs...), hcat(xs...)))
+# arrays that do not fit, in Julia's words
+b5(n::Int64) = (xs = [[1, 2], fill(3, n)]; try; string(hcat(xs...)); catch e; sprint(showerror, e); end)
+b6(n::Int64) = (xs = Vector[[1, 2], fill(3.0, n)]; try; string(hcat(xs...)); catch e; sprint(showerror, e); end)
+b7(n::Int64) = (xs = [ones(2, n), ones(n, 2)]; try; string(hcat(xs...)); catch e; sprint(showerror, e); end)
+b8(n::Int64) = (xs = [ones(n, 2), ones(2, n)]; try; string(vcat(xs...)); catch e; sprint(showerror, e); end)
 end
 
 module Flags
@@ -48,6 +65,10 @@ end
 
 @testset "element types a program works out as it runs are native Julia's" begin
     texts_match(ElementTypes; inputs = 1:2)
+end
+
+@testset "arrays splatted into hcat and vcat join as native Julia joins them" begin
+    texts_match(Joins; inputs = 1:3)
 end
 
 @testset "a type whose parameter is a Bool only run time knows" begin

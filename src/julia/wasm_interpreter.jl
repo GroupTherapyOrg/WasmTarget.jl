@@ -756,6 +756,11 @@ end
 @quarantine pin"julia/base/promotion.jl:24 typejoin" "Julia's joins of types, pure functions of them" Base.typejoin joins_types(m::Method)::Bool =
     m.module === Base && m.name in (nameof(Base.typejoin), nameof(Base.promote_typejoin), nameof(Base.typesplit), nameof(Base.typeinfo_implicit))
 
+# whether a call of `m` has its answer only from the types of its arguments, and `S`, its signature, does not give them: the
+# interpreter's body for it stands in until type flow has found them (InferenceState, src/julia/apply_iterate.jl), and answers nothing
+@quarantine pin"julia/Compiler/src/verifytrim.jl:169 verify_codeinstance!" "a call with no body to run, which the trim verifier names an unresolved call" Base.isdispatchtuple stands_in(m::Method, S::Type)::Bool =
+    !isdispatchtuple(S) && (joins_types(m) || any(f -> m === only(methods(f)), (method_count, function_text, static_parameter)))
+
 # whether a body is one Julia shares among all the types it is given, whose every call is resolved here for each type that reaches it:
 # a function of types alone, or `similar(array, S)`, which makes an array of a type worked out as the program runs. A closed
 # program's arrays are each of a type it knows
@@ -809,12 +814,22 @@ end
         local sp = Core.Compiler.sptypes_from_meth_instance(Core.Compiler.get_ci_mi(codeinfos[i]))
         local body = src
         local records = Set{Int}()
+        local parts = Int[]
         # whether the body is one of WasmTarget's own runtime functions, which hold what the program's values are made of
         local own = Core.Compiler.get_ci_mi(codeinfos[i]).def
         local of_runtime = own isa Method && Base.moduleroot(own.module) === PACKAGE && !isdefined(own, :external_mt)
         for pc in eachindex(src.code)
             local st = src.code[pc]
             local e = Meta.isexpr(st, :(=)) ? st.args[2] : st
+            # a constant binding's read, which Julia's optimized code can type Any (`const A = Set()`, passed to a function it inlines
+            # and collected there: code_typed shows it): of its value's type
+            if st isa GlobalRef && (src.ssavaluetypes::Vector{Any})[pc] === Any
+                local T = Core.Compiler.widenconst(Core.Compiler.argextype(st, src, sp))
+                T === Any && continue
+                body === src && (body = copy(src))
+                body.ssavaluetypes[pc] = T
+                continue
+            end
             # an element's modify whose operation Julia's optimizer resolved, the call its target of (invoke_modify)
             Meta.isexpr(e, :invoke_modify) && Core.Compiler.singleton_type(Core.Compiler.argextype(e.args[2], src, sp)) === Core.memoryrefmodify! &&
                 (e = Expr(:call, e.args[2:end]...))
@@ -826,6 +841,15 @@ end
                 body === src && (body = copy(src))
                 local asked = joins ? Expr(:call, e.args[2:end]...) : Expr(:call, answered, e.args[3])
                 body.code[pc] = Meta.isexpr(st, :(=)) ? Expr(:(=), st.args[1], asked) : asked
+                continue
+            end
+            if Meta.isexpr(e, :foreigncall) && e.args[1] isa QuoteNode && e.args[1].value === :jl_type_unionall
+                local whole = whole_type(e.args[6:7], a -> Core.Compiler.argextype(a, src, sp), a -> a isa Core.SSAValue ? src.code[a.id] : nothing)
+                whole === nothing && continue
+                body === src && (body = copy(src))
+                body.code[pc] = Meta.isexpr(st, :(=)) ? Expr(:(=), st.args[1], QuoteNode(whole)) : Core.PiNode(QuoteNode(whole), Type{whole})
+                body.ssavaluetypes[pc] = Type{whole}
+                append!(parts, Int[a.id for a in e.args[6:7] if a isa Core.SSAValue])
                 continue
             end
             if Meta.isexpr(e, :new) && e.args[1] isa Core.SSAValue
@@ -909,6 +933,14 @@ end
         for id in Iterators.flatten(Iterators.filter(!isnothing, Any[record_reads(body.code, r) for r in records]))
             body.code[id] = nothing
             body.ssavaluetypes[id] = Nothing
+        end
+        # nor the variable and the body of a type now a constant, the body first, which reads the variable
+        for pc in sort!(unique!(parts); rev = true)
+            local made = body.code[pc]
+            Meta.isexpr(made, :call) && Core.Compiler.singleton_type(Core.Compiler.argextype(made.args[1], src, sp)) in (Core.apply_type, Core._typevar) || continue
+            any(st -> any(use -> use[] === Core.SSAValue(pc), Core.Compiler.userefs(st)), body.code) && continue
+            body.code[pc] = nothing
+            body.ssavaluetypes[pc] = Nothing
         end
         # nor static parameters each of which is now read by a call of its own
         for pc in eachindex(body.code)

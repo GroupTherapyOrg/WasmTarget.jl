@@ -968,7 +968,7 @@ const DART_CASES = Dict{String,Symbol}(
     # tests/language/set_literals/
     "dart_set_literals/big_set_literal" => :rejects,
     "dart_set_literals/const_big_set_literal" => :rejects,
-    "dart_set_literals/const_set_literal" => :outside,
+    "dart_set_literals/const_set_literal" => :unread,
     "dart_set_literals/set_literal" => :compiled,
     # tests/language/cascade/
     "dart_cascade/cascade2" => :compiled,
@@ -1010,7 +1010,7 @@ const DART_CASES = Dict{String,Symbol}(
     "dart_null/method" => :rejects,
     "dart_null/no_such_method" => :rejects,
     "dart_null/null2" => :compiled,
-    "dart_null/null" => :outside,
+    "dart_null/null" => :unread,
     "dart_null/to_string2" => :compiled,
     "dart_null/to_string" => :rejects,
     # tests/language/null_aware/

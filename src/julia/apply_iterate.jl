@@ -170,6 +170,19 @@ end
     return Expr(:call, Core.ifelse, args[only(flag)], QuoteNode(made(true)), QuoteNode(made(false)))
 end
 
+# a type written with `where` or `<:`, from its variable and its body, where all it is made of is known (`AbstractArray{<:T,ndims(x)}`,
+# `T` and `x`'s type known): a constant, which Julia still makes from a new variable each time
+@quarantine pin"julia/src/jltypes.c:907 jl_type_unionall" "a UnionAll of constants, made when the program is compiled" Core.UnionAll function whole_type(args::Vector{Any}, value::Function, made::Function)::Union{UnionAll,Nothing}
+    local variable, body = made(args[1]), made(args[2])
+    all(e -> Meta.isexpr(e, :call), (variable, body)) && value(variable.args[1]) === Core.Const(Core._typevar) && value(body.args[1]) === Core.Const(Core.apply_type) || return nothing
+    local bounds = Any[value(a) for a in variable.args[2:end]]
+    local operands = Any[a === args[1] ? nothing : value(a) for a in body.args[2:end]]
+    all(T -> T === nothing || T isa Core.Const, Any[bounds; operands]) || return nothing
+    local v = TypeVar((b.val for b in bounds)...)
+    local whole = UnionAll(v, Core.apply_type((T === nothing ? v : T.val for T in operands)...))
+    return whole isa UnionAll ? whole : nothing
+end
+
 # an object of one of two types, by a flag, of the fields given: the interpreter's body, one `new` of each
 @quarantine pin"julia/src/datatype.c:1627 jl_new_structv" "an object of a type a Bool of the running program chooses" Core.throw function new_of_flag(flag::Bool, on::Type{A}, off::Type{B}, fields::Vararg{Any,N})::Union{A,B} where {A,B,N}
     throw(MethodError(new_of_flag, (flag, on, off, fields...)))
@@ -201,7 +214,31 @@ end
     return made
 end
 
+# whether a splat's call is `hcat` or `vcat` of arrays, every one of them
+@quarantine pin"julia/base/abstractarray.jl:1772 reduce" "a call Base also makes of an array of arrays" Base.hcat joined_as_array(S::Type)::Bool =
+    S.parameters[1] in (typeof(Base.hcat), typeof(Base.vcat)) && all(P -> Base.unwrapva(P) <: VecOrMat, S.parameters[2:end])
+# the join itself: Base's of an array of arrays, whose answer is that of the join of as many arguments. Its check of their sizes writes
+# them as an array where the other writes a tuple, so arrays that do not fit are refused here, in the other's words
+@quarantine pin"julia/base/abstractarray.jl:1772 reduce" "Base's join of an array of arrays, the answer of the join of as many arguments" Base.reduce function join_arrays(f::F, args::Memory{E})::Array where {F<:Union{typeof(hcat),typeof(vcat)},E}
+    length(args) == 0 && return f()
+    local across = f isa typeof(hcat)
+    if across || !(E <: Vector)
+        for i in 2:length(args)
+            size(args[i], across ? 1 : 2) == size(args[1], across ? 1 : 2) && continue
+            across && E <: Vector && throw(DimensionMismatch(isconcretetype(E) ? "vectors must have same lengths" :
+                string("mismatch in dimension 1 (expected ", length(args[1]), " got ", length(args[i]), ")")))
+            local sizes = join([string(size(x, across ? 1 : 2)) for x in args], ", ")
+            throw(DimensionMismatch(string("number of ", across ? "rows" : "columns", " of each array must match (got (", sizes, "))")))
+        end
+    end
+    return reduce(f, args)
+end
+
 @quarantine pin"julia/src/gf.c:4207 jl_apply_generic" "the body that calls by how many arguments there are" Base.generated_body_to_codeinfo function apply_args_source(S::Type, table::WasmMethodTable)::Core.CodeInfo
+    # Base joins an array of arrays as it joins as many arguments (abstractarray.jl:1772 reduce), and so without a tuple of a length
+    # only run time knows
+    joined_as_array(S) && return Base.generated_body_to_codeinfo(Expr(:lambda, Any[:apply_args, :s, :f, :args], Expr(:var"scope-block",
+        Expr(:block, :(return join_arrays(f, args))))), @__MODULE__, false)
     local cases, longer = arity_cases(S, table)::Tuple
     local arg(n::Int, i::Int) = :($(GlobalRef(Core, :typeassert))(args[$i], $(signature_of_count(S, n).parameters[i + 1])))
     local body = Expr(:block, :(n = length(args)))
@@ -377,7 +414,7 @@ statement an argument is the result of: Julia's inliner gathers the arguments be
         return Expr(:invoke, Core.Compiler.specialize_method(Base._which(listed_sig; world = world))::Core.MethodInstance, listed...)
     end
     local S = Tuple{ps..., Vararg{Union{open...}}}
-    arity_cases(S, WasmMethodTable(world, trim)) === nothing && return nothing
+    joined_as_array(S) || arity_cases(S, WasmMethodTable(world, trim)) !== nothing || return nothing
     local E = Union{ps[2:end]..., open...}
     local call = Any[apply_segments, signature_mark(S), Val(E), Val(Tuple(layout)), args[2], operands...]
     local sig = Tuple{typeof(apply_segments),typeof(call[2]),Val{E},typeof(call[4]),F,type_of.(call[6:end])...}

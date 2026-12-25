@@ -90,6 +90,10 @@
 @quarantine pin"julia/src/datatype.c:1627 jl_new_structv" "an object of a type a Bool of the running program chooses" WasmInterpreterPackage.new_of_flag const new_of_flag = WasmInterpreterPackage.new_of_flag
 @quarantine pin"julia/src/datatype.c:1627 jl_new_structv" "one `new` of each of two types" WasmInterpreterPackage.new_of_flag_source const new_of_flag_source = WasmInterpreterPackage.new_of_flag_source
 @quarantine pin"julia/base/array.jl:372 similar" "a body Julia shares among the types it is given, called for each of them" WasmInterpreterPackage.called_by_types const called_by_types = WasmInterpreterPackage.called_by_types
+@quarantine pin"julia/base/abstractarray.jl:1772 reduce" "whether a splat's call is one Base also makes of an array of arrays" WasmInterpreterPackage.joined_as_array const joined_as_array = WasmInterpreterPackage.joined_as_array
+@quarantine pin"julia/base/abstractarray.jl:1772 reduce" "Base's join of an array of arrays" WasmInterpreterPackage.join_arrays const join_arrays = WasmInterpreterPackage.join_arrays
+@quarantine pin"julia/src/jltypes.c:907 jl_type_unionall" "a UnionAll of constants, made when the program is compiled" WasmInterpreterPackage.whole_type const whole_type = WasmInterpreterPackage.whole_type
+@quarantine pin"julia/Compiler/src/verifytrim.jl:169 verify_codeinstance!" "a call with no body to run" WasmInterpreterPackage.stands_in const stands_in = WasmInterpreterPackage.stands_in
 @quarantine pin"julia/base/promotion.jl:24 typejoin" "Julia's joins of types, pure functions of them" WasmInterpreterPackage.joins_types const joins_types = WasmInterpreterPackage.joins_types
 @quarantine pin"julia/src/builtins.c:2087 jl_f__compute_sparams" "a static parameter of a method, by the types of a call's arguments" WasmInterpreterPackage.static_parameter const static_parameter = WasmInterpreterPackage.static_parameter
 @quarantine pin"julia/src/builtins.c:2087 jl_f__compute_sparams" "the environment of a method's signature met with the arguments' types" WasmInterpreterPackage.static_parameter_of const static_parameter_of = WasmInterpreterPackage.static_parameter_of

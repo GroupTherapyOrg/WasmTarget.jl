@@ -213,6 +213,14 @@ road past it is `Expr(:new)` through `eval`, Julia's counterpart of rust's `tran
         local codeinfos, notes, parents, open, flow, reached = grown
         isempty(open) && flow.lost !== nothing || rewrite_open_calls!(flow, codeinfos)
         _rewrite_must_throw_calls!(codeinfos, world, trim_patches)
+        # no call of a body that only stands in for an answer is left to run
+        for (_, ci, src) in flow_bodies(codeinfos), e in src.code
+            Meta.isexpr(e, :(=)) && (e = e.args[2])
+            Meta.isexpr(e, :invoke) || continue
+            local called = e.args[1] isa Core.CodeInstance ? Core.Compiler.get_ci_mi(e.args[1]) : e.args[1]::Core.MethodInstance
+            called.def isa Method && stands_in(called.def, called.specTypes) &&
+                reject!(Unquarantined("src/julia/subset.jl check_subset: a call of $(called.def.name) in $(Core.Compiler.get_ci_mi(ci).def), whose answer turns on types the type flow did not find$(flow.lost === nothing ? "" : " ($(flow.lost))")"), at)
+        end
         _check_export_names(resolved, codeinfos, at)
         # the runtime's initializers, inferred at the program's world by this constructor too, the one place a
         # program's inference runs (K1.1): the analysis nir_binding_value reads (runtime_init_bindings), memoised
