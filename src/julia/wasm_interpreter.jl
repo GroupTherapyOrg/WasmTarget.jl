@@ -40,7 +40,8 @@ and index). `bodies` are the bodies the flow read: a call's answer holds in thos
 are read where Julia infers, so every type that follows from one narrows too. They are assumptions of the second
 inference: answers_hold (src/julia/type_flow.jl) checks each against what that inference's own closed world does. A field
 is also checked as the inference meets each store to it (`missed`), since Julia's optimizer removes an object no other
-body sees along with its stores (sroa_pass!), and the closed world it leaves no longer shows them.
+body sees along with its stores (sroa_pass!), and the closed world it leaves no longer shows them. `counted` assumes
+nothing: a splat it names is called for each number of its arguments up to a bound, and past it stops (COUNTED_ARGUMENTS).
 """
 @quarantine pin"pkg/vm/lib/transformations/type_flow/transformer.dart:564 AnnotateKernel._setInferredType" "dart's transformer writes the types its analysis found onto the program for its later phases; Julia differs: its later phase is Julia's inference, which reads them" Core.DataType mutable struct FlowAnswers
     const calls::Vector{Pair{Type,Type}}
@@ -49,7 +50,9 @@ body sees along with its stores (sroa_pass!), and the closed world it leaves no 
     # what the second inference saw stored in a field past its answer (note_store!)
     const missed::Dict{Tuple{Core.DataType,Int},Type}
     const bodies::Base.IdSet{Core.MethodInstance}
-    FlowAnswers() = new(Pair{Type,Type}[], IdDict{Type,Type}(), Dict{Tuple{Core.DataType,Int},Type}(), Dict{Tuple{Core.DataType,Int},Type}(), Base.IdSet{Core.MethodInstance}())
+    # the signatures of the splats called for each number of arguments, and whether the answer's type turns on it (counted_splats)
+    const counted::IdDict{Type,Bool}
+    FlowAnswers(counted::IdDict{Type,Bool}) = new(Pair{Type,Type}[], IdDict{Type,Type}(), Dict{Tuple{Core.DataType,Int},Type}(), Dict{Tuple{Core.DataType,Int},Type}(), Base.IdSet{Core.MethodInstance}(), counted)
 end
 
 """
@@ -386,6 +389,39 @@ end
     return nothing
 end
 
+# whether a type leaves the length of a tuple in it open, whose value's own type has it: Zip{<:Tuple{Vararg{T}}}
+@quarantine pin"julia/src/jltypes.c:109 has_free_typevars" "whether a type holds a tuple of a length only run time knows, a walk of its parts" Base.isvatuple function unsized(@nospecialize(T))::Bool
+    T isa UnionAll && return unsized(T.var.ub) || unsized(T.body)
+    T isa Union && return unsized(T.a) || unsized(T.b)
+    T isa DataType || return false
+    return T <: Tuple && Base.isvatuple(T) || any(p -> p isa Type && unsized(p), T.parameters)
+end
+
+# the answer of a splat called for each number of its arguments, where its type turns on that number, is one of several types;
+# inference, which reads the splat's method once for every number, would give their common supertype and one body to each call on it
+@quarantine pin"julia/Compiler/src/abstractinterpretation.jl:1726 abstract_apply" "a splat counted by its arguments answers a type only run time knows, as the call of its port does (counted_args_source)" Core.Compiler.abstract_apply function Core.Compiler.abstract_apply(interp::WasmInterpreter, argtypes::Vector{Any}, si::Core.Compiler.StmtInfo,
+                                       sv::Core.Compiler.AbsIntState, max_methods::Int)::Core.Compiler.Future
+    local call = @invoke Core.Compiler.abstract_apply(interp::Core.Compiler.AbstractInterpreter, argtypes::Vector{Any}, si::Core.Compiler.StmtInfo, sv::Core.Compiler.AbsIntState, max_methods::Int)
+    interp.answers !== nothing && !isempty(interp.answers.counted) && length(argtypes) >= 3 || return call
+    local f = argtypes[3]
+    local F = f isa Core.Const ? Core.Typeof(f.val) : Core.Compiler.widenconst(f)
+    # a tuple made by its length, by its values' types too: any other stays one tuple of any length
+    local tuple_of() = begin
+        local ps = Any[]
+        for a in argtypes[4:end]
+            local of = segment_parameters(Core.Compiler.widenconst(a))
+            of === nothing && return Union{}
+            append!(ps, of)
+        end
+        local k = findfirst(p -> p isa Core.TypeofVararg, ps)
+        k === nothing ? Union{} : Tuple{F,ps[1:k-1]...,Vararg{Union{(Base.unwrapva(p) for p in ps[k:end])...}}}
+    end
+    (F === typeof(Core.tuple) ? haskey(interp.answers.counted, tuple_of()) : any(((S, apart),) -> apart && S.parameters[1] === F, collect(interp.answers.counted))) || return call
+    return Core.Compiler.Future{Core.Compiler.CallMeta}(call, interp, sv) do meta, _, _
+        unsized(Core.Compiler.widenconst(meta.rt)) ? Core.Compiler.CallMeta(Any, meta.exct, meta.effects, meta.info) : meta
+    end
+end
+
 # an object made with a field's value stores it there
 @quarantine pin"julia/Compiler/src/abstractinterpretation.jl:3083 abstract_eval_new" "the values an object is made with are stores to its fields, met before the optimizer may remove the object" Core.Compiler.abstract_eval_new function Core.Compiler.abstract_eval_new(interp::WasmInterpreter, e::Expr, sstate::Core.Compiler.StatementState,
                                           sv::Core.Compiler.AbsIntState)::Core.Compiler.RTEffects
@@ -501,7 +537,7 @@ end
         local from = walked + 1
         walked = length(codeinfos)
         _type_arguments!(codeinfos, from)
-        _open_builtins!(codeinfos, from, workqueue.interp.world, workqueue.interp.trim_patches)
+        _open_builtins!(codeinfos, from, workqueue.interp.world, workqueue.interp.trim_patches, workqueue.interp.answers)
         # every call of such a body is now one to resolve by the types that reach it, so none enters it
         for i in length(codeinfos)-1:-1:from
             codeinfos[i] isa Core.CodeInstance && codeinfos[i + 1] isa Core.CodeInfo && called_by_types(Core.Compiler.get_ci_mi(codeinfos[i])) && deleteat!(codeinfos, i:i+1)
@@ -807,7 +843,7 @@ end
 # DIRECT_INVOKELATEST), and so is `invoke_in_world(world, f, args...)`. `getfield(x, 1)` of an x inference left open reads the first field of whatever type x has, a
 # different one for each: field_at's body for that type. An exchange of a field or an element is its port's call, and so is
 # a splat whose length only run time knows
-@quarantine pin"julia/base/reflection.jl:1289 invokelatest_gr" "a closed program's latest world is its own, so a call at the latest world is a call" Core.invokelatest function _open_builtins!(codeinfos::Vector{Any}, from::Int, world::UInt, trim::Bool)::Nothing
+@quarantine pin"julia/base/reflection.jl:1289 invokelatest_gr" "a closed program's latest world is its own, so a call at the latest world is a call" Core.invokelatest function _open_builtins!(codeinfos::Vector{Any}, from::Int, world::UInt, trim::Bool, answers::Union{Nothing,FlowAnswers})::Nothing
     for i in from:length(codeinfos)-1
         codeinfos[i] isa Core.CodeInstance && codeinfos[i + 1] isa Core.CodeInfo || continue
         local src = codeinfos[i + 1]::Core.CodeInfo
@@ -872,6 +908,15 @@ end
                 continue
             end
             length(e.args) >= 2 || continue
+            if answers !== nothing && !isempty(answers.counted) && !(Core.Compiler.widenconst(Core.Compiler.argextype(e.args[1], src, sp)) <: Core.Builtin)
+                # a call whose method turns on the length of a tuple it is given (counted_splats)
+                local sig = Core.Compiler.argtypes_to_type(Any[Core.Compiler.argextype(a, src, sp) for a in e.args])
+                if haskey(answers.counted, sig)
+                    body === src && (body = copy(src))
+                    body.code[pc] = Meta.isexpr(st, :(=)) ? Expr(:(=), st.args[1], sized_call_of(e.args, sig, world)) : sized_call_of(e.args, sig, world)
+                    continue
+                end
+            end
             local named = nothing
             local call = if f === Core.invoke_in_world && length(e.args) >= 3
                 Expr(:call, e.args[3:end]...)
@@ -911,7 +956,7 @@ end
             elseif f === Core.invoke && length(e.args) >= 3
                 invoke_call(e.args[2:end], a -> Core.Compiler.argextype(a, src, sp), trim, world)
             elseif f === Core._apply_iterate && length(e.args) >= 4
-                local call = splat_call(e.args[2:end], a -> Core.Compiler.argextype(a, src, sp), a -> a isa Core.SSAValue ? src.code[a.id] : nothing, trim, world)
+                local call = splat_call(e.args[2:end], a -> Core.Compiler.argextype(a, src, sp), a -> a isa Core.SSAValue ? src.code[a.id] : nothing, world, S -> answers !== nothing && haskey(answers.counted, S))
                 # open even in the method made for it: no type was found, and the splat stays the verifier's error
                 call !== nothing && call.args[1] === apply_open && Core.Compiler.get_ci_mi(codeinfos[i]).def === only(methods(apply_open)) ? nothing : call
             else

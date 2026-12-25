@@ -4215,10 +4215,12 @@ end
     local t = translator(self)
     local b = code_gen.b[]
     local at = "$(julia_text(code_gen.enclosing_member)): Julia's throw_methoderror"
+    local types = Any[dart_type_of(self, a) for a in args[2:end]]
+    # an argument whose own statement throws: control never comes here
+    Union{} in types && (WasmBuilder.unreachable(b); return t.top_type[])
     local callee = add_local(code_gen, t.top_type[])
     translate_expression(code_gen, args[1], t.top_type[])
     WasmBuilder.local_set(b, callee)
-    local types = Any[dart_type_of(self, a) for a in args[2:end]]
     local values = WasmBuilder.IR.Local[]
     for (a, T) in zip(args[2:end], types)
         local w = translate_type(t, T)

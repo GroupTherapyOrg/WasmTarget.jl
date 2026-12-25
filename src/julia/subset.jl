@@ -133,7 +133,12 @@ road past it is `Expr(:new)` through `eval`, Julia's counterpart of rust's `tran
         # instead of re-walking and re-verifying the entire closed world on every round.
         # whether an entry returns a value inference could not type, which its caller could then only hold, never read
         local untyped(codeinfos::Vector{Any}) = any(c -> c isa Core.CodeInstance && c.def in entry_mis && !flow_known(Core.Compiler.widenconst(c.rettype)), codeinfos)
-        # The closed world, grown to its fixpoint under what an earlier type flow of it found (`answers`), or under nothing
+        # The splats called for each number of their arguments, as the program is found to need that number in a type: none at
+        # first, so that every other splat takes any number, and then the world is grown again
+        local counted = IdDict{Type,Bool}()
+        local more_counted!(flow::TypeFlow, codeinfos::Vector{Any})::Bool = (n = length(counted); merge!(counted, counted_splats(flow, codeinfos, counted)); length(counted) > n)
+        # The closed world, grown to its fixpoint under what an earlier type flow of it found (`answers`), or under nothing;
+        # nothing where it needs more splats counted
         local grow(answers::Union{Nothing,FlowAnswers}) = begin
             local codeinfos = Any[]
             local queues = Ref{Union{Nothing,Tuple{Core.Compiler.CompilationQueue,Core.Compiler.CompilationQueue}}}(nothing)
@@ -190,21 +195,26 @@ road past it is `Expr(:new)` through `eval`, Julia's counterpart of rust's `tran
                 reached = reached_runtime_ports(codeinfos, world)
                 isempty(ports) || step!(ports)
                 isempty(open) && !untyped(codeinfos) && !holds_open_throw(codeinfos, table) || resolve_open_calls!(flow, codeinfos, step!) || isempty(open) ||
+                    (more_counted!(flow, codeinfos) && return nothing) ||
                     reject!(OutsideSubset(open, _bodies_by_instance(codeinfos), parents), "$at (its run-time calls could not be resolved: $(something(flow.lost)))")
                 length(codeinfos) == held && break
             end
             return (; codeinfos, notes, parents, open, flow, reached)
         end
         local grown = grow(nothing)
+        while grown === nothing
+            grown = grow(FlowAnswers(copy(counted)))
+        end
         # a program with run-time calls, or an untyped answer, is inferred again under the types its type flow found, so what follows from a call's
         # result or an untyped read is typed too (unboxed, and its own calls static). The second world stands only where
         # every type it assumed covers what its own type flow finds; otherwise the first does, which assumed nothing. A store
         # its inference met past an answer (widen_answers) widens it for the next, up to ANSWER_ROUNDS
         if grown.flow.lost === nothing && (!isempty(grown.open) || untyped(grown.codeinfos))
-            local answers = flow_answers(grown.flow, grown.codeinfos)
+            local answers = flow_answers(grown.flow, grown.codeinfos, copy(counted))
             for _ in 1:ANSWER_ROUNDS
                 answers === nothing && break
                 local narrowed = grow(answers)
+                narrowed === nothing && break
                 local wider = widen_answers(answers)
                 wider === nothing && answers_hold(answers, narrowed.flow, narrowed.codeinfos) && (grown = narrowed)
                 answers = wider

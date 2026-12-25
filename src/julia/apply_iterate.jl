@@ -110,10 +110,12 @@ end
 # whether a static parameter is open that the method's code reads: `N` of a `Vararg{Any,N}` written to have a method
 # specialized on each length, and seldom read, is the number of arguments, which only run time knows
 @quarantine pin"julia/base/meta.jl:325 partially_inline!" "a static parameter with no value yet, which the lowered code names by its position" Core.TypeVar function reads_open_parameter(m::Core.MethodMatch, world::UInt)::Bool
-    any(t -> t isa TypeVar, m.sparams) || return false
+    # the number of arguments left open is bound to a bare Vararg, which is no value of the program's either
+    local unbound(@nospecialize(t)) = t isa Union{TypeVar,Core.TypeofVararg}
+    any(unbound, m.sparams) || return false
     local source = Core.Compiler.retrieve_code_info(Core.Compiler.specialize_method(m), world)
     source isa Core.CodeInfo || return true
-    local reads(@nospecialize(x)) = Meta.isexpr(x, :static_parameter) ? m.sparams[x.args[1]] isa TypeVar : x isa Expr ? any(reads, x.args) :
+    local reads(@nospecialize(x)) = Meta.isexpr(x, :static_parameter) ? unbound(m.sparams[x.args[1]]) : x isa Expr ? any(reads, x.args) :
         x isa Core.ReturnNode ? isdefined(x, :val) && reads(x.val) : x isa Core.GotoIfNot ? reads(x.cond) : x isa Core.EnterNode && isdefined(x, :scope) && reads(x.scope)
     return any(reads, source.code)
 end
@@ -234,12 +236,43 @@ end
     return reduce(f, args)
 end
 
-@quarantine pin"julia/src/gf.c:4207 jl_apply_generic" "the body that calls by how many arguments there are" Base.generated_body_to_codeinfo function apply_args_source(S::Type, table::WasmMethodTable)::Core.CodeInfo
+# A program may need the number of a splat's arguments in a type: zip(xs...) is a Zip{NTuple{N,...}}, zeros(dims...) an
+# Array{Float64,N}. Julia makes such a type, and compiles the code for it, as it runs. A module's code is made before, for
+# each number up to this one past the arguments the call lists, the length Base writes ntuple out to; more end the program
+@quarantine pin"julia/base/ntuple.jl:17 ntuple" "the number of arguments a call is written out for, Base's own for a tuple's length" Core.Int const COUNTED_ARGUMENTS = Core.Int(10)
+@quarantine pin"julia/src/task.c:727 jl_no_exc_handler" "a splat of more arguments than the module has code for ends the program, seen by no catch: Julia would compile the code then" Base.C_NULL @noinline function past_counted_arguments()::Union{}
+    ccall(:jl_no_exc_handler, Union{}, (Any, Ptr{Cvoid}), "WasmTarget: a call of more than 10 values whose types turn on their number, for which the module has no code", C_NULL)
+end
+@quarantine pin"julia/src/gf.c:4207 jl_apply_generic" "the body that calls by how many arguments there are, each number its own call" Base.generated_body_to_codeinfo function counted_args_source(S::Type, table::WasmMethodTable, apart::Bool)::Core.CodeInfo
+    local least = length(S.parameters) - 2
+    local arg(n::Int, i::Int) = :($(GlobalRef(Core, :typeassert))(args[$i], $(signature_of_count(S, n).parameters[i + 1])))
+    local body = Expr(:block, :(n = length(args)))
+    local none = Expr(:block)
+    # Where the answers' type turns on the number, inference would make one body of a call that takes one, on the types' common
+    # supertype: kept from it, the call is type flow's, a body for each
+    local answer(call::Expr) = apart ? :($(GlobalRef(Core, :compilerbarrier))(:type, $call)) : call
+    # a function of one value is that value, a builtin's call a statement of its own (Core.tuple)
+    local called = Base.issingletontype(S.parameters[1]) ? QuoteNode(S.parameters[1].instance) : :f
+    for n in least:least+COUNTED_ARGUMENTS
+        if isempty(Core.Compiler.findall(signature_of_count(S, n), table; limit = typemax(Int32) % Int).matches)
+            push!(none.args, :(n === $n && return throw(MethodError(f, $(GlobalRef(Core, :_apply_iterate))($(GlobalRef(Base, :iterate)), $(GlobalRef(Core, :tuple)), args), $(UInt(1))))))
+        else
+            push!(body.args, :(n === $n && return $(answer(:($called($((arg(n, i) for i in 1:n)...)))))))
+        end
+    end
+    append!(body.args, none.args)
+    push!(body.args, :(return past_counted_arguments()))
+    return Base.generated_body_to_codeinfo(Expr(:lambda, Any[:apply_args, :s, :f, :args], Expr(:var"scope-block", body)), @__MODULE__, false)
+end
+
+@quarantine pin"julia/src/gf.c:4207 jl_apply_generic" "the body that calls by how many arguments there are" Base.generated_body_to_codeinfo function apply_args_source(S::Type, table::WasmMethodTable, counted::Union{Nothing,Bool})::Core.CodeInfo
     # Base joins an array of arrays as it joins as many arguments (abstractarray.jl:1772 reduce), and so without a tuple of a length
     # only run time knows
     joined_as_array(S) && return Base.generated_body_to_codeinfo(Expr(:lambda, Any[:apply_args, :s, :f, :args], Expr(:var"scope-block",
         Expr(:block, :(return join_arrays(f, args))))), @__MODULE__, false)
-    local cases, longer = arity_cases(S, table)::Tuple
+    local found = counted === nothing ? arity_cases(S, table) : nothing
+    found === nothing && return counted_args_source(S, table, something(counted, true))
+    local cases, longer = found
     local arg(n::Int, i::Int) = :($(GlobalRef(Core, :typeassert))(args[$i], $(signature_of_count(S, n).parameters[i + 1])))
     local body = Expr(:block, :(n = length(args)))
     for n in cases
@@ -253,6 +286,29 @@ end
     end
     push!(body.args, :(return throw(MethodError(f, $(GlobalRef(Core, :_apply_iterate))($(GlobalRef(Base, :iterate)), $(GlobalRef(Core, :tuple)), args), $(UInt(1))))))
     return Base.generated_body_to_codeinfo(Expr(:lambda, Any[:apply_args, :s, :f, :args], Expr(:var"scope-block", body)), @__MODULE__, false)
+end
+
+# a call given a tuple of a length only run time knows, whose method turns on it: a call for each length, of the tuple that long
+@quarantine pin"julia/src/gf.c:4207 jl_apply_generic" "the values of a tuple of a known length" Base.ntuple function sized_tuple(t::Tuple, ::Val{N})::Tuple where {N}
+    return ntuple(i -> t[i], Val(N))
+end
+@quarantine pin"julia/src/gf.c:4207 jl_apply_generic" "the call Julia dispatches on a tuple's own type, its length among it" Base.Cartesian.var"@nexprs" function sized_call(at::Val{K}, f::F, given::Vararg{Any,N})::Any where {K,F,N}
+    local before, after = ntuple(i -> given[i], Val(K - 1)), ntuple(i -> given[K + i], Val(N - K))
+    local t = given[K]::Tuple
+    local n = length(t)
+    Base.Cartesian.@nexprs 11 i -> (n === i - 1 && return f(before..., sized_tuple(t, Val(i - 1)), after...))
+    return past_counted_arguments()
+end
+# which operand of a call of signature `S` is a tuple of open length, the first of them
+@quarantine pin"julia/src/gf.c:4207 jl_apply_generic" "the argument a call's method turns on the length of" Base.isvatuple function sized_operand(S::Type)::Union{Nothing,Int}
+    S isa DataType || return nothing
+    local k = findfirst(T -> T isa DataType && T <: Tuple && Base.isvatuple(T), collect(Any, S.parameters)[2:end])
+    return k
+end
+@quarantine pin"julia/src/gf.c:4207 jl_apply_generic" "an open call as the calls of each length" Core.Compiler.specialize_method function sized_call_of(args::Vector{Any}, S::Type, world::UInt)::Expr
+    local K = Val(sized_operand(S)::Int)
+    local sig = Tuple{typeof(sized_call),typeof(K),S.parameters...}
+    return Expr(:invoke, Core.Compiler.specialize_method(Base._which(sig; world = world))::Core.MethodInstance, sized_call, K, args...)
 end
 
 # the arguments past the first `k`, the tuple a varargs method's body reads
@@ -286,7 +342,7 @@ end
     # a static parameter still open is read nowhere (reads_open_parameter), and is given no value
     local known = Vector{Any}(undef, length(match.sparams))
     for i in eachindex(known)
-        match.sparams[i] isa TypeVar || (known[i] = match.sparams[i])
+        match.sparams[i] isa Union{TypeVar,Core.TypeofVararg} || (known[i] = match.sparams[i])
     end
     append!(code, Base.Meta.partially_inline!(made.code, Any[], method.sig, known, own, before, :propagate))
     made.code = code
@@ -328,7 +384,7 @@ end
     local asked = mi.specTypes.parameters[2]
     local table = WasmMethodTable(interp.world, interp.trim_patches)
     local source = called === new_of_flag ? new_of_flag_source((mi.specTypes.parameters[k].parameters[1] for k in 3:4)..., length(mi.specTypes.parameters) - 4) :
-        called === apply_args ? apply_args_source(marked_signature(asked), table) : called === enter_varargs ? enter_varargs_source(marked_signature(asked), table) :
+        called === apply_args ? apply_args_source(marked_signature(asked), table, interp.answers === nothing ? nothing : get(interp.answers.counted, marked_signature(asked), nothing)) : called === enter_varargs ? enter_varargs_source(marked_signature(asked), table) :
         called === static_parameter ? constant_source(known ? static_parameter_of(mi.specTypes.parameters) : nothing, Any, Any[:at, :sig, :args], true) :
         called === function_text ? constant_source(known ? Some(function_text_of(asked, interp.world)) : nothing, Union{Nothing,String}) :
         constant_source(known ? Some(length(Base._methods_by_ftype(Tuple{asked,Vararg{Any}}, nothing, -1, interp.world)::Vector)) : nothing, Int)
@@ -371,19 +427,19 @@ end
 end
 
 """
-    splat_call(args, value, made, trim, world) -> Union{Expr,Nothing}
+    splat_call(args, value, made, world, tuples) -> Union{Expr,Nothing}
 
 A splat of run-time length as the call of its port, from `Core._apply_iterate`'s arguments; where the function's type or a
-segment's is open, the call of `apply_open`, resolved by type flow; nothing where its longer calls divide among varargs
-methods by more than their arguments' types. `made` gives the
+segment's is open, the call of `apply_open`, resolved by type flow. A splat into a tuple is a statement of its own, but for
+those whose signature `tuples` answers yes to, made for each length (counted_splats). `made` gives the
 statement an argument is the result of: Julia's inliner gathers the arguments beside a splat as a `Core.svec`
 (inlining.jl:691 rewrite_apply_exprargs!), whose operands are they.
 """
-@quarantine pin"julia/src/builtins.c:661 jl_f__apply_iterate" "a splat of run-time length is the call of its port" Core.svec function splat_call(args::Vector{Any}, value::Function, made::Function, trim::Bool, world::UInt)::Union{Expr,Nothing}
+@quarantine pin"julia/src/builtins.c:661 jl_f__apply_iterate" "a splat of run-time length is the call of its port" Core.svec function splat_call(args::Vector{Any}, value::Function, made::Function, world::UInt, tuples::Function)::Union{Expr,Nothing}
     value(args[1]) === Core.Const(Base.iterate) || Core.Compiler.singleton_type(value(args[1])) === Base.iterate || return nothing
     local given = value(args[2])
     local F = given isa Core.Const ? Core.Typeof(given.val) : Core.Compiler.widenconst(given)
-    F isa DataType && F <: Core.Builtin && isconcretetype(F) && return nothing
+    F isa DataType && F <: Core.Builtin && F !== typeof(Core.tuple) && isconcretetype(F) && return nothing
     local type_of(@nospecialize(a)) = (t = value(a); t isa Core.Const ? Core.Typeof(t.val) : Core.Compiler.widenconst(t))
     local listed_in(@nospecialize(a)) = (from = made(a); Meta.isexpr(from, :call) && length(from.args) > 1 && Core.Compiler.singleton_type(value(from.args[1])) === Core.svec ? from.args[2:end] : nothing)
     local opened() = begin
@@ -396,12 +452,13 @@ statement an argument is the result of: Julia's inliner gathers the arguments be
         Expr(:call, apply_open, Tuple(kinds), args[2], segments...)
     end
     isconcretetype(F) || Base.isType(F) || return opened()
+    local into_tuple = F === typeof(Core.tuple)
     local ps, open, layout, operands = Any[F], Any[], Bool[], Any[]
     for a in args[3:end]
         local plain = listed_in(a)
         local listed = plain !== nothing
         local of = listed ? Any[type_of(x) for x in plain] : segment_parameters(Core.Compiler.widenconst(value(a)))
-        of === nothing && return opened()
+        of === nothing && return into_tuple ? nothing : opened()
         append!(operands, listed ? plain : Any[a])
         append!(layout, listed ? fill(false, length(of)) : [true])
         for p in of
@@ -409,12 +466,13 @@ statement an argument is the result of: Julia's inliner gathers the arguments be
         end
     end
     if isempty(open)
+        into_tuple && return nothing
         local listed = Any[apply_listed, Val(Tuple(layout)), args[2], operands...]
         local listed_sig = Tuple{typeof(apply_listed),typeof(listed[2]),F,type_of.(listed[4:end])...}
         return Expr(:invoke, Core.Compiler.specialize_method(Base._which(listed_sig; world = world))::Core.MethodInstance, listed...)
     end
     local S = Tuple{ps..., Vararg{Union{open...}}}
-    joined_as_array(S) || arity_cases(S, WasmMethodTable(world, trim)) !== nothing || return nothing
+    into_tuple && !tuples(S) && return nothing
     local E = Union{ps[2:end]..., open...}
     local call = Any[apply_segments, signature_mark(S), Val(E), Val(Tuple(layout)), args[2], operands...]
     local sig = Tuple{typeof(apply_segments),typeof(call[2]),Val{E},typeof(call[4]),F,type_of.(call[6:end])...}

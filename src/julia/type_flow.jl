@@ -59,6 +59,7 @@ by each method instance and by each open call (an _Invocation's result), and pas
 abstract; `blurred`, the owners a write it could not follow may have changed, each with where; `asked`,
 the slots, parameters and results read, one nothing visible fills being unknown; `given`, the types of the objects a host
 may pass an entry point;
+`lengths`, the signatures of the open calls whose method turns on the length of a tuple, one of their arguments;
 `lost`, why an open call could not be resolved.
 """
 @quarantine pin"pkg/vm/lib/transformations/type_flow/analysis.dart:2008 TypeFlowAnalysis" "dart's TypeFlowAnalysis holds the values of fields and invocations between passes; Julia differs: its bodies are inferred CodeInfos, whose concrete statement types are the answer already" Core.MethodInstance mutable struct TypeFlow
@@ -71,12 +72,13 @@ may pass an entry point;
     scanned::Base.IdSet{Any}
     reached::Base.IdSet{Core.MethodInstance}
     blurred::Vector{Pair{Type,String}}
+    lengths::Base.IdSet{Type}
     lost::Union{Nothing,String}
     changed::Bool
     texts::IdDict{DataType,String}
     given::Base.IdSet{DataType}
     TypeFlow(world::UInt, trim_patches::Bool, entries::Vector{Any}) = new(world, trim_patches, Dict{FlowSlot,FlowSet}(),
-        Dict{Union{Core.MethodInstance,Tuple{Core.CodeInstance,Int}},FlowSet}(), Dict{Tuple{Core.MethodInstance,Int},FlowSet}(), Set{Union{Core.MethodInstance,Tuple{Core.MethodInstance,Int},FlowSlot}}(), Base.IdSet{Any}(), Base.IdSet{Core.MethodInstance}(), Pair{Type,String}[], nothing, false, IdDict{DataType,String}(), flow_given(entries))
+        Dict{Union{Core.MethodInstance,Tuple{Core.CodeInstance,Int}},FlowSet}(), Dict{Tuple{Core.MethodInstance,Int},FlowSet}(), Set{Union{Core.MethodInstance,Tuple{Core.MethodInstance,Int},FlowSlot}}(), Base.IdSet{Any}(), Base.IdSet{Core.MethodInstance}(), Pair{Type,String}[], Base.IdSet{Type}(), nothing, false, IdDict{DataType,String}(), flow_given(entries))
 end
 
 # a set's types in one order, their texts', so that a program compiles to the same module each time; each text is made once
@@ -685,6 +687,7 @@ end
     for types in Iterators.product(operands...)
         local sig = Tuple{types...}
         local matches = flow_match(sig, table)
+        matches === nothing && sized_operand(flow_signature(e, src, sp)) !== nothing && push!(flow.lengths, flow_signature(e, src, sp))
         matches === nothing && (flow_lost!(flow, "a run-time call $(sig) in $(Core.Compiler.get_ci_mi(ci)), whose method turns on a type or a length only run time knows"); continue)
         local covered = false
         for p in matches
@@ -877,14 +880,72 @@ end
     Core.Compiler.argtypes_to_type(Any[Core.Compiler.argextype(a, src, sp) for a in e.args])
 
 """
-    flow_answers(flow, codeinfos) -> Union{FlowAnswers,Nothing}
+    counted_splats(flow, codeinfos, counted) -> IdDict{Type,Bool}
+
+The signatures of the calls Julia compiles for each length they meet: an open call whose method turns on the length of a
+tuple it is given (`flow.lengths`), and the splats whose number of arguments the program needs in a type: a splat's varargs method that returns
+a type its arguments' number is part of, or in which, or in a method it hands them to, a call is given a value of such a type. Each is
+then called for each number of arguments (counted_args_source). Where `counted` has them all, the splats into tuples. Beside each, whether it is its answer's type that turns on the number.
+"""
+@quarantine pin"julia/src/gf.c:4207 jl_apply_generic" "the splats whose calls Julia compiles for each number of arguments they meet" Core.Compiler.singleton_type function counted_splats(flow::TypeFlow, codeinfos::Vector{Any}, counted::IdDict{Type,Bool})::IdDict{Type,Bool}
+    local table = WasmMethodTable(flow.world, flow.trim_patches)
+    local bodies = Dict{Core.MethodInstance,Tuple{Core.CodeInstance,Core.CodeInfo}}()
+    for (_, ci, src) in flow_bodies(codeinfos)
+        bodies[Core.Compiler.get_ci_mi(ci)] = (ci, src)
+    end
+    local enters(mi::Core.MethodInstance, f::Function) = mi.def isa Method && Core.Compiler.singleton_type((Base.unwrap_unionall(mi.specTypes)::DataType).parameters[1]) === f
+    local open_type(@nospecialize(T)) = !flow_known(T) && unsized(T)
+    local apart = Ref(false)
+    local function turns(mi::Core.MethodInstance, seen::Base.IdSet{Core.MethodInstance})::Bool
+        mi in seen && return false
+        push!(seen, mi)
+        local found = get(bodies, mi, nothing)
+        found === nothing && return false
+        local ci, src = found
+        open_type(Core.Compiler.widenconst(ci.rettype)) && return (apart[] = true)
+        local sp = Core.Compiler.sptypes_from_meth_instance(mi)
+        for pc in eachindex(src.code)
+            local e = flow_rhs(src.code[pc])
+            flow_is_open(table, e, src, sp, pc) && any(a -> unsized(flow_type(a, src, sp)), e.args[2:end]) && return true
+            Meta.isexpr(e, :invoke) || continue
+            local called = e.args[1] isa Core.CodeInstance ? Core.Compiler.get_ci_mi(e.args[1]) : e.args[1]::Core.MethodInstance
+            (enters(called, enter_varargs) || unsized(Base.unwrap_unionall(called.specTypes))) && turns(called, seen) && return true
+        end
+        return false
+    end
+    local out = IdDict{Type,Bool}()
+    for mi in keys(bodies)
+        enters(mi, apply_segments) || enters(mi, apply_args) || continue
+        apart[] = false
+        turns(mi, Base.IdSet{Core.MethodInstance}()) && (out[marked_signature(mi.specTypes.parameters[2])] = apart[])
+    end
+    for sig in flow.lengths
+        out[sig] = false
+    end
+    all(S -> haskey(counted, S), keys(out)) || return out
+    # the length is in a type by no call seen here, a type made of a tuple's own (t .+ 1): the tuples the program splats into being
+    # are then made by their lengths
+    for (mi, (_, src)) in bodies
+        mi.def isa Method && parentmodule(mi.def) === parentmodule(apply_args) && continue
+        local sp = Core.Compiler.sptypes_from_meth_instance(mi)
+        for pc in eachindex(src.code)
+            local e = flow_rhs(src.code[pc])
+            Meta.isexpr(e, :call) && length(e.args) >= 4 && Core.Compiler.singleton_type(flow_type(e.args[1], src, sp)) === Core._apply_iterate || continue
+            splat_call(e.args[2:end], a -> Core.Compiler.argextype(a, src, sp), a -> a isa Core.SSAValue ? src.code[a.id] : nothing, flow.world, S -> (S.parameters[1] === typeof(Core.tuple) && (out[S] = true); false))
+        end
+    end
+    return out
+end
+
+"""
+    flow_answers(flow, codeinfos, counted) -> Union{FlowAnswers,Nothing}
 
 What a finished analysis found where inference answered `Any`: what each open call returns, and what each untyped array
 element or field holds. Nothing where no answer is narrower than `Any`.
 """
-@quarantine pin"pkg/vm/lib/transformations/type_flow/transformer.dart:564 AnnotateKernel._setInferredType" "the types the analysis found, kept for the later phase" Base.push! function flow_answers(flow::TypeFlow, codeinfos::Vector{Any})::Union{FlowAnswers,Nothing}
+@quarantine pin"pkg/vm/lib/transformations/type_flow/transformer.dart:564 AnnotateKernel._setInferredType" "the types the analysis found, kept for the later phase" Base.push! function flow_answers(flow::TypeFlow, codeinfos::Vector{Any}, counted::IdDict{Type,Bool})::Union{FlowAnswers,Nothing}
     local table = WasmMethodTable(flow.world, flow.trim_patches)
-    local answers = FlowAnswers()
+    local answers = FlowAnswers(counted)
     for (_, ci, src) in flow_bodies(codeinfos)
         push!(answers.bodies, Core.Compiler.get_ci_mi(ci))
         local sp = Core.Compiler.sptypes_from_meth_instance(Core.Compiler.get_ci_mi(ci))
@@ -940,7 +1001,7 @@ field past Julia's own limit on a union's types is no longer assumed, so each fi
 """
 @quarantine pin"pkg/vm/lib/transformations/type_flow/analysis.dart:1251 _FieldValue.setValue" "a field whose value grew is read again by what depended on it; Julia differs: the program is inferred again whole" Base.copy! function widen_answers(answers::FlowAnswers)::Union{FlowAnswers,Nothing}
     isempty(answers.missed) && return nothing
-    local wider = FlowAnswers()
+    local wider = FlowAnswers(answers.counted)
     copy!(wider.calls, answers.calls)
     copy!(wider.elements, answers.elements)
     union!(wider.bodies, answers.bodies)

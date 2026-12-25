@@ -2036,10 +2036,21 @@ code generator's static type of an expression (dartTypeOf) and the closed world'
 # a literal's type is its value's own, read with no body (a static field's initializer, a constant)
 @quarantine pin"julia/Compiler/src/typelattice.jl:688 widenconst" "a literal's type is its value's type, as Julia's widenconst of a Const gives its value's type; Julia differs: the literal is read with no body, a static field's initializer or a constant, and a Type value is its own type object's type, Core.Typeof" Core.Typeof nir_const_type(c::NirConst)::Type = Core.Typeof(c.c.val)
 
+# a tuple type of any length is written two ways, NTuple{N,T} where N and Tuple{Vararg{T}}, one type by Julia's `==`: the second
+# here, a DataType, whose elements are read by its parameters
+@quarantine pin"julia/src/jltypes.c:2019 normalize_unionalls" "the one form of a tuple type of any length, whose two are equal" Base.unwrapva function nir_tuple_of_any_length(@nospecialize(T))::Type
+    T isa UnionAll && T.body isa DataType && T.body <: Tuple && T.var.lb === Union{} && T.var.ub === Any && !isempty(T.body.parameters) || return T
+    local ps = T.body.parameters
+    local last_ = ps[end]
+    last_ isa Core.TypeofVararg && isdefined(last_, :N) && last_.N === T.var || return T
+    any(p -> Base.has_typevar(p, T.var), Any[ps[1:end-1]..., Base.unwrapva(last_)]) && return T
+    return Tuple{ps[1:end-1]...,Vararg{Base.unwrapva(last_)}}
+end
+
 @quarantine pin"precedent(julia: Compiler/src/abstractinterpretation.jl:3736 abstract_eval_globalref)" "a Julia operand's type is its statement's inferred type, its argument's specialization or its value's type, a constant binding's its value's or a mutable binding's declared type at the program's world (NirBinding)" Core.Typeof function nir_value_type(body::NirBody, v::NirValue)::Type
     @exhaustive v::NirValue begin
-        (s::NirSSA) => body.types[s.id]
-        (a::NirArgument) => nir_argument_type(body.ci.def, a)
+        (s::NirSSA) => nir_tuple_of_any_length(body.types[s.id])
+        (a::NirArgument) => nir_tuple_of_any_length(nir_argument_type(body.ci.def, a))
         (c::NirConst) => nir_const_type(c)
         (g::NirGlobal) => nir_binding_is_constant(g.binding) ? Core.Typeof(g.binding.value) : g.binding.type
     end

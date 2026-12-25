@@ -19,7 +19,7 @@ right or it is rejected with its reason and its line.
 
 | # | Clause | Work | Exit |
 |---|---|---|---|
-| 3.1 | C6 | Splats of unknown length into methods that make a type of the tuple (`zip(xs...)`, `hypot(v...)`); a type flow slot for each `Core.Box` | the language group of ordinary programs matches native |
+| 3.1 | C6 | The type of a tuple of unknown length, made as the program runs (`typeof(Tuple(v))`); a type flow slot for each `Core.Box` | the language group of ordinary programs matches native |
 | 3.2 | C6 | `eval` and `Meta.parse`: JuliaSyntax and JuliaLowering compiled by WasmTarget, then a port of `julia/src/interpreter.c` | a page evaluates typed Julia code |
 | 3.3 | C6 | The standard library: LAPACK, SuiteSparse and DSFMT linked as PCRE2 and GMP are; Dates formats, DelimitedFiles, Serialization, Markdown | the stdlib group matches native |
 | 3.4 | C6 | Struct elements held inline in arrays, after WasmCodegen.jl's `layout.jl` | the array benchmarks are faster, no corpus case worse |
