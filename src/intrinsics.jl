@@ -4906,6 +4906,34 @@ end
         end
         WasmBuilder.local_get(b, extent)
         return WasmBuilder.IR.NumType_i64
+    elseif op === :one_storage
+        local (downer, doff) = generate_static_intrinsic(self, Val(:pointer_parts), args[1], at)
+        local (sowner, soff) = generate_static_intrinsic(self, Val(:pointer_parts), args[2], at)
+        local db = generate_static_intrinsic(self, Val(:pointer_data), downer, at)
+        local sb = generate_static_intrinsic(self, Val(:pointer_data), sowner, at)
+        local n = add_local(self.code_gen, WasmBuilder.IR.NumType_i64)
+        translate_expression(self.code_gen, args[3], WasmBuilder.IR.NumType_i64)
+        WasmBuilder.local_set(b, n)
+        WasmBuilder.i32_const(b, 0)
+        for (a, size, _) in generate_static_intrinsic(self, Val(:pointer_byte_views), at)
+            local ref = WasmBuilder.IR.RefType_def(a; nullable = false)
+            WasmBuilder.local_get(b, db)
+            WasmBuilder.ref_test(b, ref)
+            WasmBuilder.local_get(b, sb)
+            WasmBuilder.ref_test(b, ref)
+            WasmBuilder.i32_and(b)
+            # no bit of the offsets or the count below an element's size, a power of two
+            for (k, v) in enumerate((doff, soff, n))
+                WasmBuilder.local_get(b, v)
+                k > 1 && WasmBuilder.i64_or(b)
+            end
+            WasmBuilder.i64_const(b, Int64(size - 1))
+            WasmBuilder.i64_and(b)
+            WasmBuilder.i64_eqz(b)
+            WasmBuilder.i32_and(b)
+            WasmBuilder.i32_or(b)
+        end
+        return WasmBuilder.IR.NumType_i32
     elseif op === :copy
         return generate_static_intrinsic(self, Val(:pointer_copy), args, at)
     end

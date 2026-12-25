@@ -21,7 +21,7 @@ right or it is rejected with its reason and its line.
 |---|---|---|---|
 | 3.1 | C6 | The type of a tuple of unknown length, made as the program runs (`typeof(Tuple(v))`); a type flow slot for each `Core.Box` | the language group of ordinary programs matches native |
 | 3.2 | C6 | `eval` and `Meta.parse`: JuliaSyntax and JuliaLowering compiled by WasmTarget, then a port of `julia/src/interpreter.c` | a page evaluates typed Julia code |
-| 3.3 | C6 | The standard library: SuiteSparse and DSFMT linked as OpenBLAS is, whose LAPACK then takes the place of the hand-written ports; Dates formats, DelimitedFiles, Serialization, Markdown | the stdlib group matches native |
+| 3.3 | C6 | The standard library: SuiteSparse linked as OpenBLAS is, whose LAPACK then takes the place of the hand-written ports; Dates formats, DelimitedFiles, Serialization, Markdown | the stdlib group matches native |
 | 3.4 | C6 | Struct elements held inline in arrays, after WasmCodegen.jl's `layout.jl` | the array benchmarks are faster, no corpus case worse |
 | 3.5 | C6 | Data, SciML and symbolics packages, each run here against native Julia; Reactant through a bridge | each package's group matches native |
 | 3.6 | C6 | Julia's own inference compiled by WasmTarget, new code loaded into a running page | a method defined in the page runs compiled |

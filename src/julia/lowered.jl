@@ -49,6 +49,7 @@ each row here has a native one, Julia's evaluation of it, so the row names the f
     LoweredPrimitive(wasm_pointer_offset, :pointer_query, :offset, Core.UInt),
     LoweredPrimitive(wasm_pointer_extent, :pointer_query, :extent, Core.Int),
     LoweredPrimitive(wasm_pointer_copy!, :pointer_query, :copy, Core.Nothing),
+    LoweredPrimitive(wasm_pointer_one_storage, :pointer_query, :one_storage, Core.Bool),
     # module linear memory staging primitives (src/julia/linear_memory.jl), the linear_memory arm
     LoweredPrimitive(linear_mem_byte_length, :linear_memory, :byte_length, Core.Int32),
     LoweredPrimitive(linear_mem_ensure!, :linear_memory, :ensure, Core.Int32),

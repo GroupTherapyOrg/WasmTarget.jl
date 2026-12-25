@@ -209,6 +209,9 @@ for a field never set.
 """
 @quarantine pin"julia/src/builtins.c:412 immut_id_" "julia/src/builtins.c:412 immut_id_ hashes a value's bits block or mixes each field's id into the seed" Base.datatype_nfields function immut_id_(x::T, h::UInt64)::UInt64 where {T}
     sizeof(T) == 0 && return ~h
+    # a MemoryRef's first field is an address into its Memory's data, which a WasmGC array has none of: the element's place in the
+    # Memory stands for it, beside the Memory's own id, so that two references have one id where Julia's are one
+    T <: GenericMemoryRef && return bitmix(bitmix(h, int64hash(UInt64(Core.memoryrefoffset(x)))), jl_object_id(x.mem))
     local nf = Int(Base.datatype_nfields(T))
     if nf == 0 || (!Base.datatype_haspadding(T) && Base.datatype_isbitsegal(T) && Base.datatype_pointerfree(T))
         return xor(bits_hash(x), h)

@@ -17,8 +17,6 @@ void blas_memory_free(void *p) { for (int k = 0; k < 4; k++) if (held[k].p == p)
 void *blas_memory_alloc_nolock(int unused) { return blas_memory_alloc(unused); }
 void blas_memory_free_nolock(void *p) { blas_memory_free(p); }
 int blas_get_cpu_number(void) { return 1; }
-// C's exit writes what its files still hold and asks the system to end the process; a module has neither, and stops
-_Noreturn void exit(int unused) { __builtin_trap(); }
 // the line xerbla.c prints where a routine refuses an argument, kept for the program to print (c_blas_refusal)
 static char line[80];
 int BLASFUNC(xerbla)(char *name, blasint *info, int length) {

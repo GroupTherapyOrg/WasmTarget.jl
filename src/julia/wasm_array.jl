@@ -687,6 +687,16 @@ nothing of the object it is in, so always -1, hidden from inference as wasm_poin
 @quarantine pin"precedent(dart: sdk/lib/_internal/wasm/common/typed_data.dart:94 ByteDataBase.lengthInBytes)" "the bytes of the data array a pointer points into, as dart's byte buffer reads its length from its data array; Julia differs: natively a Ptr is an address, which says nothing of the object it is in" Core.compilerbarrier @noinline wasm_pointer_extent(p::Ptr)::Int = Core.compilerbarrier(:const, -1)
 
 """
+    wasm_pointer_one_storage(dst, src, n) -> Bool
+
+Whether `n` bytes at `src` copy to `dst` by one `array.copy`: both point into data arrays of one storage, on whole elements, and `n`
+is a number of them, the test dart's typed lists make before they copy so (sdk/lib/_internal/wasm/common/typed_data.dart:2459
+WasmI8ArrayBase._trySetRangeFastPath, whose `false` sends the copy to the walk of the elements). Julia's differs: natively every
+copy is C's memmove, so always true, hidden from inference as wasm_pointer_based's answer is.
+"""
+@quarantine pin"sdk/lib/_internal/wasm/common/typed_data.dart:2459 WasmI8ArrayBase._trySetRangeFastPath" "whether two pointers' bytes copy by one array.copy, as dart's typed lists ask before they walk the elements; Julia differs: natively every copy is C's memmove" Core.compilerbarrier @noinline wasm_pointer_one_storage(dst::Ptr{Cvoid}, src::Ptr{Cvoid}, n::UInt)::Bool = Core.compilerbarrier(:const, true)
+
+"""
     wasm_pointer_copy!(dst, src, n) -> Nothing
 
 Copies `n` bytes from the pointer `src` to the pointer `dst`, the ranges possibly overlapping: C's memmove

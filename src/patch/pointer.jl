@@ -55,20 +55,48 @@ end
     return UInt(x) - UInt(y)
 end
 
+# the copy of `n` bytes C's memmove makes, over managed pointers: one array.copy where both are in arrays of one storage, on whole
+# elements, else a walk, as dart's typed lists copy (sdk/lib/_internal/wasm/common/typed_data.dart:2459 _trySetRangeFastPath, then
+# setRange's elements): eight bytes at a time where both arrays differ and both offsets allow it, and from the end where one array's
+# bytes move up over themselves. An object that is no array has no bytes to walk: wasm_pointer_copy! ends the program, located
+@quarantine pin"julia/base/cmem.jl:26 memmove" "Base's memmove is the C library's through a ccall no host supplies; over managed pointers it copies the data arrays their bases own" Base.unsafe_store! function _memmove_managed(dst::Ptr{Cvoid}, src::Ptr{Cvoid}, n::UInt)::Nothing
+    if n == 0 || wasm_pointer_one_storage(dst, src, n) || wasm_pointer_extent(dst) < 0 || wasm_pointer_extent(src) < 0
+        wasm_pointer_copy!(dst, src, n)
+        return nothing
+    end
+    local (d, s) = Ptr{UInt8}(dst), Ptr{UInt8}(src)
+    local (to, from) = wasm_pointer_offset(dst), wasm_pointer_offset(src)
+    local same = wasm_pointer_same_base(dst, src)
+    if same && to > from
+        for i in n:-1:UInt(1)
+            Base.unsafe_store!(d, unsafe_load(s, i), i)
+        end
+        return nothing
+    end
+    local words = !same && (to | from) & 0x07 == 0 ? n >> 3 : UInt(0)
+    for i in UInt(1):words
+        Base.unsafe_store!(Ptr{UInt64}(dst), unsafe_load(Ptr{UInt64}(src), i), i)
+    end
+    for i in (words<<3)+1:n
+        Base.unsafe_store!(d, unsafe_load(s, i), i)
+    end
+    return nothing
+end
+
 # C's memcpy and memmove by overlay: Base calls the C library's through a ccall (julia/base/cmem.jl:12 memcpy, :26
 # memmove), which no host supplies, and over managed pointers the bytes are the data arrays their bases own: each is
-# replaced by the copy between those arrays (src/julia/wasm_array.jl wasm_pointer_copy!), returning `dst` as C's
+# replaced by the copy between those arrays (_memmove_managed), returning `dst` as C's
 # do. The overlays are consistent: natively the copy is C's memmove, which memcpy's answer is wherever memcpy's is
 # defined (the ranges apart).
 @quarantine pin"julia/base/cmem.jl:12 memcpy" "Base's memcpy is the C library's through a ccall no host supplies; over managed pointers it copies the data arrays their bases own" Base.memcpy @consistent_overlay METHOD_TABLE function Base.memcpy(dst::Ptr, src::Ptr, n::Integer)::Ptr{Cvoid}
     Base.@_terminates_globally_meta
-    wasm_pointer_copy!(Ptr{Cvoid}(dst), Ptr{Cvoid}(src), n % Csize_t)
+    _memmove_managed(Ptr{Cvoid}(dst), Ptr{Cvoid}(src), n % Csize_t)
     return Ptr{Cvoid}(dst)
 end
 
 @quarantine pin"julia/base/cmem.jl:26 memmove" "Base's memmove is the C library's through a ccall no host supplies; over managed pointers it copies the data arrays their bases own" Base.memmove @consistent_overlay METHOD_TABLE function Base.memmove(dst::Ptr, src::Ptr, n::Integer)::Ptr{Cvoid}
     Base.@_terminates_globally_meta
-    wasm_pointer_copy!(Ptr{Cvoid}(dst), Ptr{Cvoid}(src), n % Csize_t)
+    _memmove_managed(Ptr{Cvoid}(dst), Ptr{Cvoid}(src), n % Csize_t)
     return Ptr{Cvoid}(dst)
 end
 

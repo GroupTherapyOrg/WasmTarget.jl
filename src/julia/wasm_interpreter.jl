@@ -888,11 +888,13 @@ end
                 append!(parts, Int[a.id for a in e.args[6:7] if a isa Core.SSAValue])
                 continue
             end
-            if Meta.isexpr(e, :foreigncall) && Meta.isexpr(e.args[1], :call, 3)
+            if Meta.isexpr(e, :foreigncall) && (Meta.isexpr(e.args[1], :call, 3) || e.args[1] isa QuoteNode && e.args[1].value isa Symbol)
                 # a function of a library the program links, by the call that copies its operands (linked_call)
-                local names = Any[Core.Compiler.argextype(a, src, sp) for a in e.args[1].args[2:3]]
-                all(n -> n isa Core.Const && n.val isa Union{Symbol,String}, names) && PACKAGE.libjulia_func((Symbol(names[1].val), String(names[2].val))) === nothing || continue
-                local routine = linked_function(names[1].val, names[2].val)
+                local names = e.args[1] isa QuoteNode ? Any[Core.Const(e.args[1].value), Core.Const(nothing)] : Any[Core.Compiler.argextype(a, src, sp) for a in e.args[1].args[2:3]]
+                names[1] isa Core.Const && names[1].val isa Union{Symbol,String} && names[2] isa Core.Const && names[2].val isa Union{Symbol,String,Nothing} || continue
+                local (called, library) = names[1].val, names[2].val
+                PACKAGE.libjulia_func(library === nothing ? Symbol(called) : (Symbol(called), String(library))) === nothing || continue
+                local routine = linked_function(called, library)
                 routine === nothing && continue
                 body === src && (body = copy(src))
                 local linked = Expr(:call, linked_call, Val(routine), e.args[2], Tuple{e.args[3]...}, e.args[6:5+length(e.args[3])]...)

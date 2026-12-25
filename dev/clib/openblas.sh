@@ -42,6 +42,7 @@ END
 chmod +x "$B/bin/cc" "$B/bin/ar"
 make -C "$O" -j"$JOBS" libs netlib CC="$B/bin/cc" HOSTCC="$CLANG" AR="$B/bin/ar" RANLIB=true TARGET=RISCV64_GENERIC NOFORTRAN=1 C_LAPACK=1 \
   NO_SHARED=1 NO_LAPACKE=1 USE_THREAD=0 USE_OPENMP=0 INTERFACE64=1 > "$work/openblas.log" 2>&1
+$WASM -c "$here/exit.c" -o "$B/obj/wt_exit.o"
 $WASM -DMAX_CPU_NUMBER=1 -DVERSION='"0.3.29"' -DF_INTERFACE_GFORT -DUSE64BITINT -I"$O" -c "$here/blas.c" -o "$B/obj/wt_blas.o"
 rm -f "$B"/obj/{memory,xerbla,cblas_xerbla,openblas_env,openblas_set_num_threads,parameter}.o
 

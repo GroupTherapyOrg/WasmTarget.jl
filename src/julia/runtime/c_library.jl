@@ -120,6 +120,9 @@ end
     for i in 1:div(n, step)
         c_store(a + (((i - 1) * step) % UInt32), unsafe_load(whole, i))
     end
+    for i in n-rem(n, step):n-1
+        c_store8(a + (i % UInt32), UInt32(unsafe_load(Ptr{UInt8}(whole), i + 1)))
+    end
     return a + at
 end
 @quarantine pin"julia/src/ccall.cpp:1419 emit_ccall" "what a library wrote where a pointer points" Core.Ptr @noinline function c_result(c::COperands, k::Int, p::Ptr{T})::Nothing where {T}
@@ -130,8 +133,19 @@ end
     for i in 1:div(n, step)
         unsafe_store!(whole, c_load(p, a + (((i - 1) * step) % UInt32)), i)
     end
+    for i in n-rem(n, step):n-1
+        unsafe_store!(Ptr{UInt8}(whole), c_load8(a + (i % UInt32)) % UInt8, i + 1)
+    end
     c_free(a)
     return nothing
+end
+# a pointer to values of no declared type, C's `void *`: the words of the array it is into
+@quarantine pin"julia/src/ccall.cpp:1419 emit_ccall" "the address a library is given for an untyped pointer" Core.Ptr @noinline function c_operand(c::COperands, k::Int, p::Ptr{Cvoid})::UInt32
+    wasm_pointer_based(p) && wasm_pointer_extent(p) < 0 && throw(ArgumentError("a Ptr{Cvoid} to an object that is no array, whose size a library's call needs"))
+    return c_operand(c, k, Ptr{UInt32}(p))
+end
+@quarantine pin"julia/src/ccall.cpp:1419 emit_ccall" "what a library wrote where an untyped pointer points" Core.Ptr @noinline function c_result(c::COperands, k::Int, p::Ptr{Cvoid})::Nothing
+    return c_result(c, k, Ptr{UInt32}(p))
 end
 # the line OpenBLAS prints where a routine refuses an argument (driver/others/xerbla.c), which dev/clib/blas.c keeps
 @quarantine pin"julia/src/ccall.cpp:1419 emit_ccall" "a routine's refusal of an argument, on standard output as OpenBLAS prints it" Core.write @noinline function c_blas_refusal()::Nothing

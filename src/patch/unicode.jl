@@ -890,3 +890,16 @@ end
     character_runs((wc::UInt32) -> utf8proc_charwidth(reinterpret(Int32, wc)) == 0)
 
 @quarantine pin"julia/src/flisp/julia_extensions.c:163 jl_op_suffix_char" "the characters that may follow an operator as part of it" Core.UInt32 const OP_SUFFIX_RUNS = character_runs((wc::UInt32) -> jl_op_suffix_char(wc))
+
+# utf8proc_decompose_custom calls a function of Julia's for each code point before it decomposes it (utf8proc.c:582
+# utf8proc_decompose_custom). A module gives the library no function to call, so the text is mapped first and decomposed after,
+# the same two steps; a text that is no UTF-8 is refused before any is mapped
+@quarantine pin"julia/base/strings/unicode.jl:151 utf8proc_custom_func" "the text whose code points are what a function gives for each of another's" Base.Unicode.utf8proc_custom_func function _utf8proc_mapped(text::String, f::F)::String where {F}
+    return isvalid(text) ? map(c -> Char(Base.Unicode.utf8proc_custom_func(UInt32(c), f)), text) : text
+end
+@quarantine pin"julia/base/strings/unicode.jl:160 utf8proc_decompose" "Base hands utf8proc a C function pointer that calls the program's own on each code point; a wasm module's library takes none, so the text is mapped and then decomposed" Base.Unicode.utf8proc_decompose @consistent_overlay METHOD_TABLE function Base.Unicode.utf8proc_decompose(str, options, buffer, nwords, chartransform::F)::Int where {F}
+    local text = chartransform === identity ? str : _utf8proc_mapped(String(str), chartransform)
+    local ret = ccall(:utf8proc_decompose, Int, (Ptr{UInt8}, Int, Ptr{UInt8}, Int, Cint), text, sizeof(text), buffer, nwords, options)
+    ret < 0 && Base.Unicode.utf8proc_error(ret)
+    return ret
+end

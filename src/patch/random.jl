@@ -186,3 +186,26 @@ end
 @quarantine pin"julia/stdlib/Random/src/XoshiroSimd.jl:168 xoshiro_bulk" "5-arg default-f entry for julia/stdlib/Random/src/XoshiroSimd.jl:168 xoshiro_bulk routing to pure-Julia N-lane _xoshiro_bulk_simd and xoshiro_bulk_nosimd" Random.XoshiroSimd.xoshiro_bulk @consistent_overlay METHOD_TABLE @inline function Random.XoshiroSimd.xoshiro_bulk(rng::Union{Random.TaskLocalRNG, Random.Xoshiro}, dst::Ptr{UInt8}, len::Int, T::Union{Type{UInt8}, Type{Bool}, Type{Float16}, Type{Float32}, Type{Float64}}, ::Val{N})::Nothing where {N}
     return Random.XoshiroSimd.xoshiro_bulk(rng, dst, len, T, Val(N), Random.XoshiroSimd._id)
 end
+
+# MersenneTwister fills its cache by dSFMT, which writes sixteen bytes at a time and so asks for an array aligned to them. In a module
+# it writes its own copy (src/julia/runtime/c_library.jl), aligned by its malloc, and the array has no address to ask
+@quarantine pin"julia/stdlib/Random/src/DSFMT.jl:83 dsfmt_fill_array_close1_open2!" "Random asserts the array's address is a multiple of 16 before dSFMT fills it; a wasm module's array has no address, and the copy dSFMT fills is aligned" Random.DSFMT.dsfmt_fill_array_close1_open2! @consistent_overlay METHOD_TABLE function Random.DSFMT.dsfmt_fill_array_close1_open2!(s::Random.DSFMT.DSFMT_state, A::Ptr{Float64}, n::Int)::Nothing
+    @assert Random.DSFMT.dsfmt_min_array_size <= n && iseven(n)
+    ccall((:dsfmt_fill_array_close1_open2, :libdSFMT), Cvoid, (Ptr{Cvoid}, Ptr{Float64}, Int), s.val, A, n)
+    return nothing
+end
+@quarantine pin"julia/stdlib/Random/src/DSFMT.jl:92 dsfmt_fill_array_close_open!" "Random asserts the array's address is a multiple of 16 before dSFMT fills it; a wasm module's array has no address, and the copy dSFMT fills is aligned" Random.DSFMT.dsfmt_fill_array_close_open! @consistent_overlay METHOD_TABLE function Random.DSFMT.dsfmt_fill_array_close_open!(s::Random.DSFMT.DSFMT_state, A::Ptr{Float64}, n::Int)::Nothing
+    @assert Random.DSFMT.dsfmt_min_array_size <= n && iseven(n)
+    ccall((:dsfmt_fill_array_close_open, :libdSFMT), Cvoid, (Ptr{Cvoid}, Ptr{Float64}, Int), s.val, A, n)
+    return nothing
+end
+@quarantine pin"julia/stdlib/Random/src/RNGs.jl:566 rand!" "Random shifts what dSFMT writes by how far the array's address is from a multiple of 16; a wasm module's array has no address, and stands at one" Random.rand! @consistent_overlay METHOD_TABLE function Random.rand!(r::Random.MersenneTwister, A::Random.UnsafeView{Float64}, I::Random.SamplerTrivial{<:Random.FloatInterval_64})::Random.UnsafeView{Float64}
+    local n = length(A)
+    local n2 = (n - 2) ÷ 2 * 2
+    n2 < Random.DSFMT.dsfmt_get_min_array_size() && return Random._rand_max383!(r, A, I[])
+    Random.fill_array!(r, A.ptr, n2, I[])
+    for i in n2+1:n
+        A[i] = rand(r, I[])
+    end
+    return A
+end
