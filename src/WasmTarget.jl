@@ -86,6 +86,9 @@ include_patch(PATCH_FILES...)
 
 # layered juliac --trim overlays in TRIM_METHOD_TABLE (D58, active when Config.trim_patches == true)
 include("julia/trim/base.jl")
+# the programs the package image compiles (this file, at its end), defined before the checks read every definition
+import PrecompileTools
+include("julia/workload.jl")
 
 # The load-time checks that need every definition to exist, so the package does not load otherwise:
 # the file map, the anchors and the quarantine (src/julia/parity.jl), no abstract type that is
@@ -146,6 +149,8 @@ _pin_sdk() === nothing || construction_check(Val(:check_dart_exports))
 # the package image holds the compiler's own native code, so a session's first compile runs it, not Julia's code
 # generator: a workload as PrecompileTools runs one, over a program that prints a number, dispatches at run time and
 # catches an error, the paths most programs take. optimize = false: wasm-opt is a process, with no code to save
-include("julia/workload.jl")
+PrecompileTools.@compile_workload begin
+    compile(Entry[Entry(_workload, (Int64,)), Entry(_workload_arrays, (Int64,))]; config = Config(; optimize = false))
+end
 
 end # module

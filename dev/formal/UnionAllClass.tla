@@ -15,9 +15,7 @@
 (* supertype template and whether it passes its argument on or fixes one  *)
 (* (struct Q{T} <: Abs{Int}). Julia's subtyping of a class with a free     *)
 (* variable reads that variable as any type (`Vector <: Array{T,1}` holds),*)
-(* JuliaSub below. Init picks every parametric template as U, and every    *)
-(* Union of two or three (AbstractVecOrMat), the walk starting at any      *)
-(* member: the class that holds them all is on every member's chain.       *)
+(* JuliaSub below. Init picks every parametric template as U.              *)
 (*                                                                          *)
 (* Claims, at the walk's end:                                              *)
 (*   IsClass   the class met has no free variable: a class a value has     *)
@@ -29,7 +27,7 @@
 (* alone (NoFreeCheck), stops at the body itself, a class no value has:    *)
 (* IsClass fails.                                                          *)
 (***************************************************************************)
-EXTENDS FiniteSets, Naturals
+EXTENDS FiniteSets
 
 CONSTANTS NoFreeCheck
 
@@ -59,16 +57,13 @@ Anc(c) == IF c.n = "Any" THEN {c} ELSE {c} \cup Anc(Sup(c))
 Under(i, d) == d \in Anc(i)
 
 Templates == {n \in Names : Param[n]}
-\* U's instances: of each template of its body
-Inst(u) == {[n |-> m, a |-> x] : m \in u, x \in Args}
-Body(m) == [n |-> m, a |-> "T"]
+Inst(u) == {[n |-> u, a |-> x] : x \in Args}
+Body(u) == [n |-> u, a |-> "T"]
 HasFree(c) == c.a = "T"
 HoldsEvery(u, c) == \A i \in Inst(u) : Under(i, c)
 \* Julia's subtyping with a free variable on the right: the variable read as any type
 Subst(c, x) == IF c.a = "T" THEN [c EXCEPT !.a = x] ELSE c
 JuliaSub(u, c) == \A i \in Inst(u) : \E x \in Args : Under(i, Subst(c, x))
-\* one template, or a Union of two or three
-Bodies == {u \in SUBSET Templates : u # {} /\ Cardinality(u) < 4}
 
 Continue(u, c) == IF NoFreeCheck THEN ~JuliaSub(u, c)
                   ELSE HasFree(c) \/ ~HoldsEvery(u, c)
@@ -76,8 +71,8 @@ Continue(u, c) == IF NoFreeCheck THEN ~JuliaSub(u, c)
 VARIABLES u, c, done
 vars == <<u, c, done>>
 
-Init == /\ u \in Bodies
-        /\ \E m \in u : c = Body(m)
+Init == /\ u \in Templates
+        /\ c = Body(u)
         /\ done = FALSE
 
 Step == /\ ~done
@@ -88,7 +83,7 @@ Stop == done /\ UNCHANGED vars
 Next == Step \/ Stop
 Spec == Init /\ [][Next]_vars /\ WF_vars(Step)
 
-TypeOK == u \in Bodies /\ c \in Classes /\ done \in BOOLEAN
+TypeOK == u \in Templates /\ c \in Classes /\ done \in BOOLEAN
 
 IsClass  == done => ~HasFree(c)
 HoldsAll == done => HoldsEvery(u, c)

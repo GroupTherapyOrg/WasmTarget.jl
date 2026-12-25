@@ -278,7 +278,7 @@ end
 """
 The function forwarding a dynamic call of `shape` to `target`, made on first request and queued.
 `target` is a dynamic selector's (DynamicSelector.targets), the member _lookupTarget answers for the
-Kernel table's DynamicInvocation row, a NoCounterpart (D32): no call is written; the code is dart's.
+Kernel table's DynamicInvocation row, a NoCounterpart (D61): no call is written; the code is dart's.
 """
 @parity "dart2wasm/lib/functions.dart:202 FunctionCollector.getDynamicForwarder" function get_dynamic_forwarder(self::FunctionCollector, target::NoCounterpart, @nospecialize(shape::CallShape))::WasmBuilder.IR.BaseFunction
     local forwarders = get!(() -> LinkedHashMap{CallShape,WasmBuilder.IR.BaseFunction}(), self._dynamic_forwarder_functions, target)
@@ -297,7 +297,7 @@ end
 
 """
 The function creating an Invocation for a call of `shape`, made on first request in the main module.
-`shape` is a dynamic call's, Kernel's DynamicInvocation, whose row is NoCounterpart (D32): no call is
+`shape` is a dynamic call's, Kernel's DynamicInvocation, whose row is NoCounterpart (D61): no call is
 written; the code is dart's.
 """
 @parity "dart2wasm/lib/functions.dart:221 FunctionCollector.getInvocationCreatorStub" function get_invocation_creator_stub(self::FunctionCollector, shape::NoCounterpart)::WasmBuilder.IR.BaseFunction
@@ -474,7 +474,7 @@ end
 end
 
 # `target` is a dynamic selector's, the member _lookupTarget answers for the Kernel table's DynamicInvocation row, a
-# NoCounterpart (D32): no call is written; the code is dart's
+# NoCounterpart (D61): no call is written; the code is dart's
 @parity "dart2wasm/lib/functions.dart:431 FunctionCollector.recordClassDynamicTargetUse" function record_class_dynamic_target_use(self::FunctionCollector, class_id::Int64, shape::CallShape, target::NoCounterpart)::Nothing
     if class_id in self._allocated_classes
         get_dynamic_forwarder(self, target, shape)
@@ -649,7 +649,7 @@ end
 
 # dart's signature returns an Invocation, noSuchMethod's argument record (translator.dart:309's
 # invocationType). A Julia program has no noSuchMethod: a call with no method is a MethodError, and a
-# dynamic call one Julia's trim verifier refuses (D32), so `shape`, a dynamic call's, is the Kernel
+# dynamic call one Julia's trim verifier refuses (D61), so `shape`, a dynamic call's, is the Kernel
 # table's DynamicInvocation row, a NoCounterpart, and no call is written
 @parity "dart2wasm/lib/functions.dart:875 makeInvocationCreatorSignature" make_invocation_creator_signature(translator::Translator, shape::NoCounterpart)::Union{} =
     no_counterpart_rejection("DynamicInvocation", "dart2wasm/lib/functions.dart:875 makeInvocationCreatorSignature", "make_invocation_creator_signature")

@@ -1051,7 +1051,8 @@ formal(dev/formal/UnionAllClass.tla) IsClass, HoldsAll, Nearest, Ends: the class
     # a class with a free variable of U's is no class a value has, and Julia's subtyping reads that variable
     # as any type (`Vector <: Array{T,1}` holds), so the free-variable test is what moves the walk on; the
     # first class free of them already holds U whole, the subtype test a guard of that claim
-    # (formal(dev/formal/UnionAllClass.tla): IsClass, HoldsAll, Nearest)
+    # (formal(dev/formal/UnionAllClass.tla): IsClass, HoldsAll, Nearest; a Union's body,
+    # formal(dev/formal/UnionBodyClass.tla): IsClass, HoldsAll, Nearest)
     while Base.has_free_typevars(c) || !(U <: c)
         c = supertype(c)
     end

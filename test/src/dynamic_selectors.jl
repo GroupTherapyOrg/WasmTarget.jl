@@ -39,14 +39,14 @@ rejected(f, kind) = (e = caught(f); e isa WasmTarget.RejectionError && e.rejecti
     @test isempty(ddt2.dynamic_selectors[])
 
     # a dispatcher's code generator is made only for a dynamic call, which Julia's trim verifier admits none of
-    # (D32): it holds a field of type Union{} and its constructors take the caller's shape as a NoCounterpart, so no
+    # (D61): it holds a field of type Union{} and its constructors take the caller's shape as a NoCounterpart, so no
     # generator exists and none of its methods can be called
     @test fieldtype(DD._DynamicDispatcherCodeGenerator, :_never) === Union{}
     @test all(m -> WasmTarget.NoCounterpart in Base.unwrap_unionall(m.sig).parameters, methods(DD._DynamicDispatcherCodeGenerator))
     @test !hasmethod(DD._DynamicDispatcherCodeGenerator, Tuple{typeof(t),DD.MethodCallShape,W.FunctionBuilder})
 end
 
-@testset "kernel_nodes.dart: functionTypeClass is DataType's class; the runtime members no Julia program reaches, Internal, each naming dart's readers (D32)" begin
+@testset "kernel_nodes.dart: functionTypeClass is DataType's class; the runtime members no Julia program reaches, Internal, each naming dart's readers (D61)" begin
     local data = DD.build_module_output_data(DD.DefaultModuleStrategy(DD.WasmCompilerOptions_default_options()))
     local t = DD.Translator(WasmTarget.build_nir(WasmTarget.check_subset(Cases.k, (Cases.Holder,), "dynamic_selectors", Base.get_world_counter()), "test"), data, DD.TranslatorOptions())
     # a function type's value is a DataType's: the one class every reader of translator.functionTypeClass takes,
@@ -60,7 +60,7 @@ end
                                (DD.check_closure_type, "kernel_nodes.dart:753 KernelNodes.checkClosureType", ("translator.dart:3411", "dynamic_dispatchers.dart:649")))
         local e = caught(() -> f(t))
         @test e isa WasmTarget.RejectionError && e.rejection isa WasmTarget.Internal &&
-              occursin(site, e.rejection.site) && occursin("(D32)", e.rejection.site) && all(r -> occursin(r, e.rejection.site), readers)
+              occursin(site, e.rejection.site) && occursin("(D61)", e.rejection.site) && all(r -> occursin(r, e.rejection.site), readers)
     end
     # the Symbols field is read as a field: dart's symbols.getterSymbolFromName
     @test DD.getter_symbol_from_name(t.symbols, :x) === :x && DD.setter_symbol_from_name(t.symbols, :x) === Symbol("x=")

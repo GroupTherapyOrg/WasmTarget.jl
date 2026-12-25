@@ -1,4 +1,4 @@
-# The strict subset (dev/MARCH.md 1.A7; ledger D32): WasmTarget compiles exactly what Julia's own trim
+# The strict subset (ledger D61): once type flow has resolved what run time decides, WasmTarget compiles exactly what Julia's own trim
 # verifier accepts over Julia's unmodified Base, and never re-guesses it; outside it, a located
 # rejection. It is strictly smaller than what `juliac --trim=safe` compiles: juliac verifies after
 # patching Base and the stdlibs (juliac/juliac-trim-base.jl, juliac-trim-stdlib.jl: depwarn, stdio and

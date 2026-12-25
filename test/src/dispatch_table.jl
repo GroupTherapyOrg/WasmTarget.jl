@@ -66,7 +66,7 @@ struct Holder; s::S; end
 k(h::Holder) = area(h.s)
 end
 
-@testset "dispatch_table.dart, dynamic_dispatch_table.dart: empty by the trim verifier's subset (D32)" begin
+@testset "dispatch_table.dart, dynamic_dispatch_table.dart: empty, no call left to run time (D61)" begin
     local W = WasmTarget
     local data = DD.build_module_output_data(DD.DefaultModuleStrategy(DD.WasmCompilerOptions_default_options()))
     # an abstract receiver: Julia union-splits the call into isa tests and invokes, so no NIR
@@ -143,7 +143,7 @@ end
     # an entry of the class ids table: the constant i31 reference of the class id
     local ce = DD.build_integer_expression(DD.main_module(t), 7)
     @test ce isa W.WasmBuilder.InstructionsBuilder
-    # _lookupTarget: a dynamic selector is a dynamic call's, which Julia's subset has none of (D32), so the
+    # _lookupTarget: a dynamic selector is a dynamic call's, which the verifier leaves none of (D61), so the
     # selector it takes is the Kernel table's NoCounterpart, which no value inhabits: a DynamicSelector cannot
     # be passed, and NoCounterpart has no value to pass
     local ddt = DD.DynamicDispatchTable(t)

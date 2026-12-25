@@ -131,10 +131,11 @@ with the per-clause status. A clause is never closed by argument.
   forward declaration of a cyclic owner, an abstract type standing for IR.Module, ModuleBuilder,
   InstructionsBuilder, Closures, Lambda or DispatchTable, has that one subtype and no other,
   checked at load over every loaded module).
-- **C6 · Correct or loud, and located.** WasmTarget compiles the trim-verified subset Julia's own
-  verifier defines (with optional layered `TRIM_METHOD_TABLE` overlays enabled by default in v0.8.0
-  and `EXT_METHOD_TABLE` package extensions, never mutating Base). Inside it, every program's
-  answer is native Julia's; outside it, a rejection
+- **C6 · Correct or loud, and located.** WasmTarget compiles ordinary Julia as a closed program
+  (Dale, 2026-12-24): a call or a type that only run time knows is resolved for every type the
+  program's own type flow finds, and Julia's verifier judges what is left (with layered
+  `TRIM_METHOD_TABLE` overlays and `EXT_METHOD_TABLE` package extensions, never mutating Base).
+  Every program it compiles answers as native Julia does; one it cannot compile gets a rejection
   located at its statement with the inline chain innermost-first. No silent value, default,
   substitution or fabricated result; a path the program cannot take at compile time ends at a
   located run-time fatal, never a plausible value.

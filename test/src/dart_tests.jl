@@ -21,7 +21,7 @@
 # compiles, and every fact of its answer the runner reads equals native's; a fact the runner cannot read yet (a
 # type test/runner.jl does not marshal, or a reader WasmTarget rejects as Unported or Unquarantined) is the
 # runner's own gap, named, never WT's; once every fact reads it fails until re-recorded :compiled. A case recorded :outside stands outside the strict subset by
-# Julia's verifier (D32), and must keep rejecting as OutsideSubset. A failing case prints its outcome, the
+# Julia's verifier (D61), and must keep rejecting as OutsideSubset. A failing case prints its outcome, the
 # rejection's own text among it (A51E9). Native Julia's answer does not depend on
 # WasmTarget's code, so it runs for each case whose group text or record the change adds or edits against
 # CHECK_BASE (dev/check.sh's base, origin/wt2 by default; HEAD~1 under dev/ship.sh), proving a new or edited
@@ -93,7 +93,7 @@ const DART_NATIVE_DUE = let base_c = _dart_group_texts(_dart_at_base("test/smoke
 end
 
 
-# a case outside the strict subset (D32): Julia's verifier's verdict, recorded by the kind of each error
+# a case outside the strict subset (D61): Julia's verifier's verdict, recorded by the kind of each error
 # it reports (WasmTarget.TrimErrorKind), which names no line of the corpus and no printed operand type
 # (those vary with what inference cached before, `n::Int64` after a native run and `n::Any` before one)
 const _Outside = Tuple{Symbol,Vector{WasmTarget.TrimErrorKind}}
@@ -968,7 +968,7 @@ const DART_CASES = Dict{String,Symbol}(
     # tests/language/set_literals/
     "dart_set_literals/big_set_literal" => :rejects,
     "dart_set_literals/const_big_set_literal" => :rejects,
-    "dart_set_literals/const_set_literal" => :unread,
+    "dart_set_literals/const_set_literal" => :compiled,
     "dart_set_literals/set_literal" => :compiled,
     # tests/language/cascade/
     "dart_cascade/cascade2" => :compiled,
@@ -1010,7 +1010,7 @@ const DART_CASES = Dict{String,Symbol}(
     "dart_null/method" => :rejects,
     "dart_null/no_such_method" => :rejects,
     "dart_null/null2" => :compiled,
-    "dart_null/null" => :unread,
+    "dart_null/null" => :compiled,
     "dart_null/to_string2" => :compiled,
     "dart_null/to_string" => :rejects,
     # tests/language/null_aware/
@@ -1187,7 +1187,7 @@ function _dart_breaks(today::Symbol, got)::String
         # compiles; its facts are judged after the runs, a runner gap admitted only here
         got === :compiled || return "recorded :unread, now: $(_dart_said(got))"
     elseif today === :outside
-        # Julia's verifier's verdict (D32): the program stands outside the strict subset, a fact of the
+        # Julia's verifier's verdict (D61): the program stands outside the strict subset, a fact of the
         # program and of Julia, never of a lane's progress
         got isa _Outside || return "recorded :outside, now: $(_dart_said(got))"
     elseif today === :wt_bug

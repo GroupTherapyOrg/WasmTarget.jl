@@ -4,9 +4,7 @@
 using Random, SHA   # seeded streams, as the full suite loads them
 using LinearAlgebra: Diagonal, Symmetric   # struct_by_structure: array-interface structs
 
-# ---- the strict subset (dev/MARCH.md 1.A7): Julia's trim verifier decides --------------------------
-# a call whose target inference cannot resolve is outside the subset: the compile rejects it with
-# OutsideSubset, Julia's own CallMissing text, and the ladder reads LOUD-OUTSIDE
+# ---- a call whose target inference cannot resolve: the program's type flow finds it (dev/LEDGER.md D61) ----
 _g("subset", Any[
     ("dynamic_dispatch", (x::Int64) -> Base.inferencebarrier(x) + 1, Int64(5)),
 ])
@@ -22763,8 +22761,9 @@ _g("dart_if_null", Any[
 const _SetLNum = Union{Int64,Float64}
 _setl_set_context(s::Set{T}) where {T} = s
 _setl_iterable_context(s) = s
-# checkSet: whether the value is a Set{T}, and its elements in iteration order
+# checkSet: whether the value is a Set{T}, and its elements in iteration order, a symbol by its name
 _setl_check(::Type{T}, o) where {T} = _dw_facts(o isa Set{T}, collect(o))
+_setl_check(::Type{Symbol}, o) = _dw_facts(o isa Set{Symbol}, map(String, collect(o)))
 
 # big_set_literal and const_big_set_literal: walk the set with iterate as dart walks its Iterator, for i from 0 to
 # 9999 when n == 1: the set's length, each current, and whether iteration ends after the last

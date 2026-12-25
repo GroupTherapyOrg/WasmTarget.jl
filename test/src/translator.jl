@@ -565,7 +565,7 @@ end
     local fn = D.get_existing_function(t.functions[], mi)
     @test fn !== nothing && fn.is_js_called && fn.type.inputs == [IR.NumType_i32] && fn.type.outputs == [IR.NumType_i32]
     @test D.get_export_name(t.functions[], mi) == "f"
-    # its code generated: the queue drained; the dispatch tables empty (D32)
+    # its code generated: the queue drained; the dispatch tables empty (D61)
     @test D.is_empty(t.compilation_queue[]) && isempty(t.dispatch_table[]._table[])
     local s = B.Serializer(); B.serialize(s, m)
     @test length(B.data(s)) > 8 && B.data(s)[1:4] == UInt8[0x00, 0x61, 0x73, 0x6d]

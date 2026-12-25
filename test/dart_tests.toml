@@ -42,7 +42,7 @@ reason = "the deserializer and printer are outside WT's scope (the pin table hol
 ["pkg/dart2wasm/test/self_compile_test.dart"]
 kind = "not_portable"
 what = "dart2wasm compiles itself and the wasm compiler's output equals the VM's"
-reason = "self-hosting: WT is a Julia package compiling Julia programs to a frozen module, never itself; reflection and eval are outside its scope (dev/PARITY_MASTER.md)"
+reason = "self-hosting: WT is a Julia package compiling Julia programs to a frozen module, never itself yet; eval is outside its scope today (dev/PARITY_MASTER.md)"
 
 ["pkg/dart2wasm/test/record_use_test.dart"]
 kind = "not_portable"
@@ -62,57 +62,57 @@ reason = "dart's kernel pipeline and its dill files; WT's front end is Julia's o
 ["pkg/dart2wasm/test/dry_run/dry_run_test.dart"]
 kind = "not_portable"
 what = "the dry-run mode's diagnostics for programs importing dart:html, dart:js, dart:ffi or misusing JS interop types: dry_run_test.dart"
-reason = "diagnostics of dart's front end over dart libraries; WT's rejections are Julia's verifier's and its own located ones (D32, D9)"
+reason = "diagnostics of dart's front end over dart libraries; WT's rejections are its own located ones (D9)"
 
 ["pkg/dart2wasm/test/dry_run/testcases/avoid_double_and_int_checks.dart"]
 kind = "not_portable"
 what = "the dry-run mode's diagnostics for programs importing dart:html, dart:js, dart:ffi or misusing JS interop types: testcases/avoid_double_and_int_checks.dart"
-reason = "diagnostics of dart's front end over dart libraries; WT's rejections are Julia's verifier's and its own located ones (D32, D9)"
+reason = "diagnostics of dart's front end over dart libraries; WT's rejections are its own located ones (D9)"
 
 ["pkg/dart2wasm/test/dry_run/testcases/import_ffi.dart"]
 kind = "not_portable"
 what = "the dry-run mode's diagnostics for programs importing dart:html, dart:js, dart:ffi or misusing JS interop types: testcases/import_ffi.dart"
-reason = "diagnostics of dart's front end over dart libraries; WT's rejections are Julia's verifier's and its own located ones (D32, D9)"
+reason = "diagnostics of dart's front end over dart libraries; WT's rejections are its own located ones (D9)"
 
 ["pkg/dart2wasm/test/dry_run/testcases/import_ffi_with_flag.dart"]
 kind = "not_portable"
 what = "the dry-run mode's diagnostics for programs importing dart:html, dart:js, dart:ffi or misusing JS interop types: testcases/import_ffi_with_flag.dart"
-reason = "diagnostics of dart's front end over dart libraries; WT's rejections are Julia's verifier's and its own located ones (D32, D9)"
+reason = "diagnostics of dart's front end over dart libraries; WT's rejections are its own located ones (D9)"
 
 ["pkg/dart2wasm/test/dry_run/testcases/import_html.dart"]
 kind = "not_portable"
 what = "the dry-run mode's diagnostics for programs importing dart:html, dart:js, dart:ffi or misusing JS interop types: testcases/import_html.dart"
-reason = "diagnostics of dart's front end over dart libraries; WT's rejections are Julia's verifier's and its own located ones (D32, D9)"
+reason = "diagnostics of dart's front end over dart libraries; WT's rejections are its own located ones (D9)"
 
 ["pkg/dart2wasm/test/dry_run/testcases/import_js.dart"]
 kind = "not_portable"
 what = "the dry-run mode's diagnostics for programs importing dart:html, dart:js, dart:ffi or misusing JS interop types: testcases/import_js.dart"
-reason = "diagnostics of dart's front end over dart libraries; WT's rejections are Julia's verifier's and its own located ones (D32, D9)"
+reason = "diagnostics of dart's front end over dart libraries; WT's rejections are its own located ones (D9)"
 
 ["pkg/dart2wasm/test/dry_run/testcases/import_jsutil.dart"]
 kind = "not_portable"
 what = "the dry-run mode's diagnostics for programs importing dart:html, dart:js, dart:ffi or misusing JS interop types: testcases/import_jsutil.dart"
-reason = "diagnostics of dart's front end over dart libraries; WT's rejections are Julia's verifier's and its own located ones (D32, D9)"
+reason = "diagnostics of dart's front end over dart libraries; WT's rejections are its own located ones (D9)"
 
 ["pkg/dart2wasm/test/dry_run/testcases/import_packagejs.dart"]
 kind = "not_portable"
 what = "the dry-run mode's diagnostics for programs importing dart:html, dart:js, dart:ffi or misusing JS interop types: testcases/import_packagejs.dart"
-reason = "diagnostics of dart's front end over dart libraries; WT's rejections are Julia's verifier's and its own located ones (D32, D9)"
+reason = "diagnostics of dart's front end over dart libraries; WT's rejections are its own located ones (D9)"
 
 ["pkg/dart2wasm/test/dry_run/testcases/invalid_js_interop.dart"]
 kind = "not_portable"
 what = "the dry-run mode's diagnostics for programs importing dart:html, dart:js, dart:ffi or misusing JS interop types: testcases/invalid_js_interop.dart"
-reason = "diagnostics of dart's front end over dart libraries; WT's rejections are Julia's verifier's and its own located ones (D32, D9)"
+reason = "diagnostics of dart's front end over dart libraries; WT's rejections are its own located ones (D9)"
 
 ["pkg/dart2wasm/test/dry_run/testcases/invalid_runtime_check_with_js_interop_types.dart"]
 kind = "not_portable"
 what = "the dry-run mode's diagnostics for programs importing dart:html, dart:js, dart:ffi or misusing JS interop types: testcases/invalid_runtime_check_with_js_interop_types.dart"
-reason = "diagnostics of dart's front end over dart libraries; WT's rejections are Julia's verifier's and its own located ones (D32, D9)"
+reason = "diagnostics of dart's front end over dart libraries; WT's rejections are its own located ones (D9)"
 
 ["pkg/dart2wasm/test/dry_run/testcases/valid_interop_import.dart"]
 kind = "not_portable"
 what = "the dry-run mode's diagnostics for programs importing dart:html, dart:js, dart:ffi or misusing JS interop types: testcases/valid_interop_import.dart"
-reason = "diagnostics of dart's front end over dart libraries; WT's rejections are Julia's verifier's and its own located ones (D32, D9)"
+reason = "diagnostics of dart's front end over dart libraries; WT's rejections are its own located ones (D9)"
 
 ["pkg/dart2wasm/test/deferred_loading/"]
 kind = "not_portable"
@@ -171,24 +171,24 @@ what = "a getter whose static type is covariant in a class type parameter gets a
 reason = "dart's covariant generics; Julia's parametric types are invariant, so no such check exists"
 
 ["pkg/dart2wasm/test/ir_tests/dyn_closure.dart"]
-kind = "not_portable"
+kind = "behavior"
 what = "closures called from a dynamic call site get a vtable entry per positional-argument count"
-reason = "a call whose target inference cannot resolve is outside Julia's strict subset (D32): a Julia closure is called directly or by union split, so no Julia program reaches the dynamic-call vtable"
+cases = []
 
 ["pkg/dart2wasm/test/ir_tests/dyn_closure_function_apply.dart"]
-kind = "not_portable"
+kind = "behavior"
 what = "Function.apply with runtime positional lists selects closure vtable entries"
-reason = "a call through a runtime argument list is a dynamic call outside Julia's strict subset (D32)"
+cases = []
 
 ["pkg/dart2wasm/test/ir_tests/dyn_closure_function_apply_named.dart"]
-kind = "not_portable"
+kind = "behavior"
 what = "Function.apply with a runtime named-argument map selects closure vtable entries"
-reason = "a runtime map of keyword arguments is a dynamic call outside Julia's strict subset (D32)"
+cases = []
 
 ["pkg/dart2wasm/test/ir_tests/dynamic_call.dart"]
-kind = "not_portable"
+kind = "behavior"
 what = "dynamic calls of toString with named arguments go through a dynamic dispatcher"
-reason = "a call on an untyped receiver is outside Julia's strict subset (D32)"
+cases = []
 
 ["pkg/dart2wasm/test/ir_tests/globals.dart"]
 kind = "structural"
@@ -373,12 +373,12 @@ cases = ["dart_web_wasm/assertion_failure_message"]
 ["tests/web/wasm/async_switch_no_await_test.dart"]
 kind = "not_portable"
 what = "a labelled continue between switch cases inside an async main with no await"
-reason = "async functions (dev/PARITY_MASTER.md scopes out async and tasks), and Julia has no switch with case labels"
+reason = "dart's async functions have no Julia form (dev/PARITY_MASTER.md), and Julia has no switch with case labels"
 
 ["tests/web/wasm/asyncstar_desugaring_test.dart"]
 kind = "not_portable"
 what = "async* desugaring keeps user Completer values apart from its own"
-reason = "async* streams; dev/PARITY_MASTER.md scopes out async and tasks"
+reason = "async* streams; dart's async functions have no Julia form (dev/PARITY_MASTER.md); Julia's tasks are tested by test/src/tasks.jl"
 
 ["tests/web/wasm/boxed_value_tearoff_test.dart"]
 kind = "behavior"
@@ -393,7 +393,7 @@ reason = "JS interop; WT's host contract is its own import set (1.F)"
 ["tests/web/wasm/capture_type_and_this_test.dart"]
 kind = "not_portable"
 what = "an async closure and a sync* closure in a generic constructor capture T and this through a context chain"
-reason = "async and sync* functions (dev/PARITY_MASTER.md scopes out async and tasks); a closure capturing a type parameter is ported by constructor_test's port"
+reason = "dart's async and sync* functions have no Julia form (dev/PARITY_MASTER.md); a closure capturing a type parameter is ported by constructor_test's port"
 
 ["tests/web/wasm/closure_hash_code_test.dart"]
 kind = "behavior"
@@ -498,7 +498,7 @@ reason = "a dart2wasm option; Julia's show methods are the program's"
 ["tests/web/wasm/dynamic_calls_test.dart"]
 kind = "not_portable"
 what = "dynamic method, getter, setter and tear-off calls, noSuchMethod and argument shape errors on objects of a deferred library"
-reason = "dynamic calls are outside Julia's strict subset (D32), noSuchMethod is dart's, and deferred loading is out of scope"
+reason = "noSuchMethod is dart's, and deferred loading is out of scope"
 
 ["tests/web/wasm/externs_assert_error_test.dart"]
 kind = "not_portable"
@@ -588,7 +588,7 @@ reason = "dart's implements and inherited members with covariant checks; a Julia
 ["tests/web/wasm/function_apply_minify_test.dart"]
 kind = "not_portable"
 what = "under --minify a runtime Symbol does not match a named parameter in Function.apply"
-reason = "a dart2wasm option and dart's runtime Symbol maps of named arguments, a dynamic call outside Julia's strict subset (D32)"
+reason = "a dart2wasm option and dart's runtime Symbol maps of named arguments"
 
 ["tests/web/wasm/inlining_test.dart"]
 kind = "behavior"
@@ -598,7 +598,7 @@ cases = ["dart_web_wasm/inlining"]
 ["tests/web/wasm/issue_54406_test.dart"]
 kind = "not_portable"
 what = "a while loop whose condition holds a let expression inside an async function"
-reason = "async functions; dev/PARITY_MASTER.md scopes out async and tasks"
+reason = "dart's async functions have no Julia form (dev/PARITY_MASTER.md); Julia's tasks are tested by test/src/tasks.jl"
 
 ["tests/web/wasm/issue_54926_test.dart"]
 kind = "behavior"
@@ -720,7 +720,7 @@ cases = ["dart_web_wasm/regress_62273"]
 ["tests/web/wasm/regress_63264_test.dart"]
 kind = "not_portable"
 what = "a closure in a sync* generator after a loop variable's scope"
-reason = "sync* generators; Julia has no resumable functions in WT's scope (dev/PARITY_MASTER.md scopes out tasks)"
+reason = "sync* generators, resumable functions as dart's async ones are, have no Julia form (dev/PARITY_MASTER.md)"
 
 ["tests/web/wasm/regress_63454_test.dart"]
 kind = "behavior"
@@ -730,7 +730,7 @@ cases = ["dart_web_wasm/regress_63454"]
 ["tests/web/wasm/regress_63735_test.dart"]
 kind = "not_portable"
 what = "a dynamic tear-off on a JS-backed ByteBuffer throws NoSuchMethodError"
-reason = "JS interop and dynamic calls outside Julia's strict subset (D32)"
+reason = "JS interop, and a tear-off of a method off a JS object"
 
 ["tests/web/wasm/regress_63747_test.dart"]
 kind = "behavior"
@@ -831,17 +831,17 @@ reason = "dart:_wasm exposes wasm types to user code; a Julia program has no was
 ["tests/web/wasm/while_condition_let_in_async_test.dart"]
 kind = "not_portable"
 what = "a while loop with a null-aware assignment inside an async main"
-reason = "async functions; dev/PARITY_MASTER.md scopes out async and tasks"
+reason = "dart's async functions have no Julia form (dev/PARITY_MASTER.md); Julia's tasks are tested by test/src/tasks.jl"
 
 ["tests/web/wasm/closures/dynamic_call_nsm_test.dart"]
 kind = "not_portable"
 what = "dynamic closure, field and method calls reaching noSuchMethod with their arguments"
-reason = "dynamic calls are outside Julia's strict subset (D32) and noSuchMethod is dart's"
+reason = "noSuchMethod is dart's; Julia has none"
 
 ["tests/web/wasm/closures/dynamic_call_via_field_test.dart"]
-kind = "not_portable"
+kind = "behavior"
 what = "a dynamic call of a generic closure getter with a named argument registers the name combination"
-reason = "dynamic calls are outside Julia's strict subset (D32)"
+cases = []
 
 ["tests/web/wasm/closures/function_apply_test.dart"]
 kind = "behavior"
@@ -849,9 +849,9 @@ what = "functions with an optional positional default applied to 1 and 2 argumen
 cases = ["dart_web_wasm/function_apply"]
 
 ["tests/web/wasm/closures/large_name_combination_test.dart"]
-kind = "not_portable"
+kind = "behavior"
 what = "a dynamic closure call with many combinations of 16 named arguments"
-reason = "dynamic calls are outside Julia's strict subset (D32); Julia resolves keyword calls statically"
+cases = []
 
 ["tests/web/wasm/simd/simd_const_error_test.dart"]
 kind = "not_portable"
@@ -1012,7 +1012,7 @@ cases = ["dart_assert/initializer"]
 
 ["tests/language/assert/message_test.dart"]
 kind = "behavior"
-what = "a passing assert never evaluates its message, any value is a message, the condition or the message may throw, and a failing assert evaluates its message after its condition; dart's assert is Julia's @assert, always on in Julia; Julia's message is string(m), so the messages are the Strings 42, empty, nothing and 2 where dart's are the int 42, the empty String, null and the int 2; the file's asyncTests, await in the condition and the message, are not ported: async and tasks are outside WT's scope (dev/PARITY_MASTER.md)"
+what = "a passing assert never evaluates its message, any value is a message, the condition or the message may throw, and a failing assert evaluates its message after its condition; dart's assert is Julia's @assert, always on in Julia; Julia's message is string(m), so the messages are the Strings 42, empty, nothing and 2 where dart's are the int 42, the empty String, null and the int 2; the file's asyncTests, await in the condition and the message, are not ported: dart's async functions have no Julia form (dev/PARITY_MASTER.md); Julia's tasks are tested by test/src/tasks.jl"
 cases = ["dart_assert/message"]
 
 ["tests/language/assert/trailing_comma_error_test.dart"]
@@ -1063,22 +1063,22 @@ reason = "static error test: main's one statement is an ASSIGNMENT_TO_FUNCTION c
 ["tests/language/async/"]
 kind = "not_portable"
 what = "async functions, await and Futures"
-reason = "async and tasks are outside WT's scope (dev/PARITY_MASTER.md)"
+reason = "dart's async functions have no Julia form (dev/PARITY_MASTER.md); Julia's tasks are tested by test/src/tasks.jl"
 
 ["tests/language/async_nested/"]
 kind = "not_portable"
 what = "nested async functions and awaits"
-reason = "async and tasks are outside WT's scope (dev/PARITY_MASTER.md)"
+reason = "dart's async functions have no Julia form (dev/PARITY_MASTER.md); Julia's tasks are tested by test/src/tasks.jl"
 
 ["tests/language/async_star/"]
 kind = "not_portable"
 what = "async* streams"
-reason = "async and tasks are outside WT's scope (dev/PARITY_MASTER.md)"
+reason = "dart's async functions have no Julia form (dev/PARITY_MASTER.md); Julia's tasks are tested by test/src/tasks.jl"
 
 ["tests/language/await/"]
 kind = "not_portable"
 what = "await expressions"
-reason = "async and tasks are outside WT's scope (dev/PARITY_MASTER.md)"
+reason = "dart's async functions have no Julia form (dev/PARITY_MASTER.md); Julia's tasks are tested by test/src/tasks.jl"
 
 ["tests/language/bool/bool_test.dart"]
 kind = "behavior"
@@ -3348,12 +3348,12 @@ cases = []
 ["tests/language/covariant_override/runtime_check_test.dart"]
 kind = "not_portable"
 what = "a run-time test of dart covariant overrides: runtime check test"
-reason = "a covariant parameter override checked at a dynamic call, and a tear-off's structural function type; Julia has no covariant keyword or structural function types, and a call on a value typed dynamic is outside the strict subset (D32)"
+reason = "a covariant parameter override checked at a dynamic call, and a tear-off's structural function type; Julia has no covariant keyword or structural function types"
 
 ["tests/language/covariant_override/tear_off_type_test.dart"]
 kind = "not_portable"
 what = "a run-time test of dart covariant overrides: tear off type test"
-reason = "a covariant parameter override checked at a dynamic call, and a tear-off's structural function type; Julia has no covariant keyword or structural function types, and a call on a value typed dynamic is outside the strict subset (D32)"
+reason = "a covariant parameter override checked at a dynamic call, and a tear-off's structural function type; Julia has no covariant keyword or structural function types"
 
 ["tests/language/deferred/"]
 kind = "not_portable"
@@ -6463,12 +6463,12 @@ reason = "dart private field promotion, a static flow analysis rule checked by e
 ["tests/language/inference_update_2/field_of_dynamic_test.dart"]
 kind = "not_portable"
 what = "a private field read through dynamic, a nonexistent method on a branch not taken"
-reason = "a dynamic call on a value typed dynamic, outside the strict subset Julia's verifier defines (D32), on a branch never taken; it asserts nothing"
+reason = "a dynamic call on a branch never taken; it asserts nothing"
 
 ["tests/language/inference_update_2/field_of_dynamic_with_nsm_test.dart"]
 kind = "not_portable"
 what = "a private field read through dynamic on a class with noSuchMethod"
-reason = "a dynamic call and noSuchMethod; Julia has no noSuchMethod and its verifier puts a call on a value typed Any outside the strict subset (D32)"
+reason = "noSuchMethod is dart's; Julia has none"
 
 ["tests/language/inference_update_2/field_promotion_and_no_such_method_abstract_field_test.dart"]
 kind = "not_portable"
@@ -10188,47 +10188,47 @@ cases = ["dart_nnbd/type_promotion_while_condition_true"]
 ["tests/language/no_such_method/dispatcher_test.dart"]
 kind = "not_portable"
 what = "a run-time test of dart noSuchMethod: dispatcher test"
-reason = "dart noSuchMethod, a class's handler of calls it has no member for, and the NoSuchMethodError of a dynamic call; Julia has no noSuchMethod, and a call on a value typed Any is outside the strict subset Julia's verifier defines (D32)"
+reason = "dart noSuchMethod, a class's handler of calls it has no member for, and the NoSuchMethodError of a dynamic call; Julia has no noSuchMethod, and its call that fits no method raises a MethodError, which the runtime's own tests cover (test/src/run_time_calls.jl)"
 
 ["tests/language/no_such_method/empty_selector_test.dart"]
 kind = "not_portable"
 what = "a run-time test of dart noSuchMethod: empty selector test"
-reason = "dart noSuchMethod, a class's handler of calls it has no member for, and the NoSuchMethodError of a dynamic call; Julia has no noSuchMethod, and a call on a value typed Any is outside the strict subset Julia's verifier defines (D32)"
+reason = "dart noSuchMethod, a class's handler of calls it has no member for, and the NoSuchMethodError of a dynamic call; Julia has no noSuchMethod, and its call that fits no method raises a MethodError, which the runtime's own tests cover (test/src/run_time_calls.jl)"
 
 ["tests/language/no_such_method/many_overridden_test.dart"]
 kind = "not_portable"
 what = "a run-time test of dart noSuchMethod: many overridden test"
-reason = "dart noSuchMethod, a class's handler of calls it has no member for, and the NoSuchMethodError of a dynamic call; Julia has no noSuchMethod, and a call on a value typed Any is outside the strict subset Julia's verifier defines (D32)"
+reason = "dart noSuchMethod, a class's handler of calls it has no member for, and the NoSuchMethodError of a dynamic call; Julia has no noSuchMethod, and its call that fits no method raises a MethodError, which the runtime's own tests cover (test/src/run_time_calls.jl)"
 
 ["tests/language/no_such_method/megamorphic_test.dart"]
 kind = "not_portable"
 what = "a run-time test of dart noSuchMethod: megamorphic test"
-reason = "dart noSuchMethod, a class's handler of calls it has no member for, and the NoSuchMethodError of a dynamic call; Julia has no noSuchMethod, and a call on a value typed Any is outside the strict subset Julia's verifier defines (D32)"
+reason = "dart noSuchMethod, a class's handler of calls it has no member for, and the NoSuchMethodError of a dynamic call; Julia has no noSuchMethod, and its call that fits no method raises a MethodError, which the runtime's own tests cover (test/src/run_time_calls.jl)"
 
 ["tests/language/no_such_method/mock_test.dart"]
 kind = "not_portable"
 what = "a run-time test of dart noSuchMethod: mock test"
-reason = "dart noSuchMethod, a class's handler of calls it has no member for, and the NoSuchMethodError of a dynamic call; Julia has no noSuchMethod, and a call on a value typed Any is outside the strict subset Julia's verifier defines (D32)"
+reason = "dart noSuchMethod, a class's handler of calls it has no member for, and the NoSuchMethodError of a dynamic call; Julia has no noSuchMethod, and its call that fits no method raises a MethodError, which the runtime's own tests cover (test/src/run_time_calls.jl)"
 
 ["tests/language/no_such_method/native_test.dart"]
 kind = "not_portable"
 what = "a run-time test of dart noSuchMethod: native test"
-reason = "dart noSuchMethod, a class's handler of calls it has no member for, and the NoSuchMethodError of a dynamic call; Julia has no noSuchMethod, and a call on a value typed Any is outside the strict subset Julia's verifier defines (D32)"
+reason = "dart noSuchMethod, a class's handler of calls it has no member for, and the NoSuchMethodError of a dynamic call; Julia has no noSuchMethod, and its call that fits no method raises a MethodError, which the runtime's own tests cover (test/src/run_time_calls.jl)"
 
 ["tests/language/no_such_method/no_such_method2_test.dart"]
 kind = "not_portable"
 what = "a run-time test of dart noSuchMethod: no such method2 test"
-reason = "dart noSuchMethod, a class's handler of calls it has no member for, and the NoSuchMethodError of a dynamic call; Julia has no noSuchMethod, and a call on a value typed Any is outside the strict subset Julia's verifier defines (D32)"
+reason = "dart noSuchMethod, a class's handler of calls it has no member for, and the NoSuchMethodError of a dynamic call; Julia has no noSuchMethod, and its call that fits no method raises a MethodError, which the runtime's own tests cover (test/src/run_time_calls.jl)"
 
 ["tests/language/no_such_method/no_such_method3_test.dart"]
 kind = "not_portable"
 what = "a run-time test of dart noSuchMethod: no such method3 test"
-reason = "dart noSuchMethod, a class's handler of calls it has no member for, and the NoSuchMethodError of a dynamic call; Julia has no noSuchMethod, and a call on a value typed Any is outside the strict subset Julia's verifier defines (D32)"
+reason = "dart noSuchMethod, a class's handler of calls it has no member for, and the NoSuchMethodError of a dynamic call; Julia has no noSuchMethod, and its call that fits no method raises a MethodError, which the runtime's own tests cover (test/src/run_time_calls.jl)"
 
 ["tests/language/no_such_method/no_such_method4_test.dart"]
 kind = "not_portable"
 what = "a run-time test of dart noSuchMethod: no such method4 test"
-reason = "dart noSuchMethod, a class's handler of calls it has no member for, and the NoSuchMethodError of a dynamic call; Julia has no noSuchMethod, and a call on a value typed Any is outside the strict subset Julia's verifier defines (D32)"
+reason = "dart noSuchMethod, a class's handler of calls it has no member for, and the NoSuchMethodError of a dynamic call; Julia has no noSuchMethod, and its call that fits no method raises a MethodError, which the runtime's own tests cover (test/src/run_time_calls.jl)"
 
 ["tests/language/no_such_method/no_such_method_private_setter_lib.dart"]
 kind = "helper"
@@ -10238,17 +10238,17 @@ what = "a library of dart noSuchMethod: no such method private setter lib"
 ["tests/language/no_such_method/no_such_method_test.dart"]
 kind = "not_portable"
 what = "a run-time test of dart noSuchMethod: no such method test"
-reason = "dart noSuchMethod, a class's handler of calls it has no member for, and the NoSuchMethodError of a dynamic call; Julia has no noSuchMethod, and a call on a value typed Any is outside the strict subset Julia's verifier defines (D32)"
+reason = "dart noSuchMethod, a class's handler of calls it has no member for, and the NoSuchMethodError of a dynamic call; Julia has no noSuchMethod, and its call that fits no method raises a MethodError, which the runtime's own tests cover (test/src/run_time_calls.jl)"
 
 ["tests/language/no_such_method/nsm4_test.dart"]
 kind = "not_portable"
 what = "a run-time test of dart noSuchMethod: nsm4 test"
-reason = "dart noSuchMethod, a class's handler of calls it has no member for, and the NoSuchMethodError of a dynamic call; Julia has no noSuchMethod, and a call on a value typed Any is outside the strict subset Julia's verifier defines (D32)"
+reason = "dart noSuchMethod, a class's handler of calls it has no member for, and the NoSuchMethodError of a dynamic call; Julia has no noSuchMethod, and its call that fits no method raises a MethodError, which the runtime's own tests cover (test/src/run_time_calls.jl)"
 
 ["tests/language/no_such_method/nsm5_test.dart"]
 kind = "not_portable"
 what = "a static error test of dart noSuchMethod: nsm5 test"
-reason = "dart noSuchMethod, a class's handler of calls it has no member for, and the NoSuchMethodError of a dynamic call; Julia has no noSuchMethod, and a call on a value typed Any is outside the strict subset Julia's verifier defines (D32)"
+reason = "dart noSuchMethod, a class's handler of calls it has no member for, and the NoSuchMethodError of a dynamic call; Julia has no noSuchMethod, and its call that fits no method raises a MethodError, which the runtime's own tests cover (test/src/run_time_calls.jl)"
 
 ["tests/language/no_such_method/overridden.dart"]
 kind = "helper"
@@ -10258,27 +10258,27 @@ what = "a library of dart noSuchMethod: overridden"
 ["tests/language/no_such_method/overridden_no_such_method_test.dart"]
 kind = "not_portable"
 what = "a run-time test of dart noSuchMethod: overridden no such method test"
-reason = "dart noSuchMethod, a class's handler of calls it has no member for, and the NoSuchMethodError of a dynamic call; Julia has no noSuchMethod, and a call on a value typed Any is outside the strict subset Julia's verifier defines (D32)"
+reason = "dart noSuchMethod, a class's handler of calls it has no member for, and the NoSuchMethodError of a dynamic call; Julia has no noSuchMethod, and its call that fits no method raises a MethodError, which the runtime's own tests cover (test/src/run_time_calls.jl)"
 
 ["tests/language/no_such_method/private_setter_test.dart"]
 kind = "not_portable"
 what = "a run-time test of dart noSuchMethod: private setter test"
-reason = "dart noSuchMethod, a class's handler of calls it has no member for, and the NoSuchMethodError of a dynamic call; Julia has no noSuchMethod, and a call on a value typed Any is outside the strict subset Julia's verifier defines (D32)"
+reason = "dart noSuchMethod, a class's handler of calls it has no member for, and the NoSuchMethodError of a dynamic call; Julia has no noSuchMethod, and its call that fits no method raises a MethodError, which the runtime's own tests cover (test/src/run_time_calls.jl)"
 
 ["tests/language/no_such_method/simple_type_arguments_test.dart"]
 kind = "not_portable"
 what = "a run-time test of dart noSuchMethod: simple type arguments test"
-reason = "dart noSuchMethod, a class's handler of calls it has no member for, and the NoSuchMethodError of a dynamic call; Julia has no noSuchMethod, and a call on a value typed Any is outside the strict subset Julia's verifier defines (D32)"
+reason = "dart noSuchMethod, a class's handler of calls it has no member for, and the NoSuchMethodError of a dynamic call; Julia has no noSuchMethod, and its call that fits no method raises a MethodError, which the runtime's own tests cover (test/src/run_time_calls.jl)"
 
 ["tests/language/no_such_method/subtype_test.dart"]
 kind = "not_portable"
 what = "a run-time test of dart noSuchMethod: subtype test"
-reason = "dart noSuchMethod, a class's handler of calls it has no member for, and the NoSuchMethodError of a dynamic call; Julia has no noSuchMethod, and a call on a value typed Any is outside the strict subset Julia's verifier defines (D32)"
+reason = "dart noSuchMethod, a class's handler of calls it has no member for, and the NoSuchMethodError of a dynamic call; Julia has no noSuchMethod, and its call that fits no method raises a MethodError, which the runtime's own tests cover (test/src/run_time_calls.jl)"
 
 ["tests/language/no_such_method/tearoff_fta_test.dart"]
 kind = "not_portable"
 what = "a run-time test of dart noSuchMethod: tearoff fta test"
-reason = "dart noSuchMethod, a class's handler of calls it has no member for, and the NoSuchMethodError of a dynamic call; Julia has no noSuchMethod, and a call on a value typed Any is outside the strict subset Julia's verifier defines (D32)"
+reason = "dart noSuchMethod, a class's handler of calls it has no member for, and the NoSuchMethodError of a dynamic call; Julia has no noSuchMethod, and its call that fits no method raises a MethodError, which the runtime's own tests cover (test/src/run_time_calls.jl)"
 
 ["tests/language/nonfunction_type_aliases/aliased_cyclic_superclass_error_test.dart"]
 kind = "not_portable"
@@ -10733,22 +10733,22 @@ reason = "it asserts nothing at run time: main only declares and uses the alias,
 ["tests/language/nosuchmethod_forwarding/abstract_override_with_different_type_test.dart"]
 kind = "not_portable"
 what = "a run-time test of dart noSuchMethod forwarders: abstract override with different type test"
-reason = "dart noSuchMethod, a class's handler of calls it has no member for, and the NoSuchMethodError of a dynamic call; Julia has no noSuchMethod, and a call on a value typed Any is outside the strict subset Julia's verifier defines (D32)"
+reason = "dart noSuchMethod, a class's handler of calls it has no member for, and the NoSuchMethodError of a dynamic call; Julia has no noSuchMethod, and its call that fits no method raises a MethodError, which the runtime's own tests cover (test/src/run_time_calls.jl)"
 
 ["tests/language/nosuchmethod_forwarding/nosuchmethod_forwarding_arguments_test.dart"]
 kind = "not_portable"
 what = "a run-time test of dart noSuchMethod forwarders: nosuchmethod forwarding arguments test"
-reason = "dart noSuchMethod, a class's handler of calls it has no member for, and the NoSuchMethodError of a dynamic call; Julia has no noSuchMethod, and a call on a value typed Any is outside the strict subset Julia's verifier defines (D32)"
+reason = "dart noSuchMethod, a class's handler of calls it has no member for, and the NoSuchMethodError of a dynamic call; Julia has no noSuchMethod, and its call that fits no method raises a MethodError, which the runtime's own tests cover (test/src/run_time_calls.jl)"
 
 ["tests/language/nosuchmethod_forwarding/nosuchmethod_forwarding_partial_instantiation_test.dart"]
 kind = "not_portable"
 what = "a run-time test of dart noSuchMethod forwarders: nosuchmethod forwarding partial instantiation test"
-reason = "dart noSuchMethod, a class's handler of calls it has no member for, and the NoSuchMethodError of a dynamic call; Julia has no noSuchMethod, and a call on a value typed Any is outside the strict subset Julia's verifier defines (D32)"
+reason = "dart noSuchMethod, a class's handler of calls it has no member for, and the NoSuchMethodError of a dynamic call; Julia has no noSuchMethod, and its call that fits no method raises a MethodError, which the runtime's own tests cover (test/src/run_time_calls.jl)"
 
 ["tests/language/nosuchmethod_forwarding/nosuchmethod_forwarding_test.dart"]
 kind = "not_portable"
 what = "a static error test of dart noSuchMethod forwarders: nosuchmethod forwarding test"
-reason = "dart noSuchMethod, a class's handler of calls it has no member for, and the NoSuchMethodError of a dynamic call; Julia has no noSuchMethod, and a call on a value typed Any is outside the strict subset Julia's verifier defines (D32)"
+reason = "dart noSuchMethod, a class's handler of calls it has no member for, and the NoSuchMethodError of a dynamic call; Julia has no noSuchMethod, and its call that fits no method raises a MethodError, which the runtime's own tests cover (test/src/run_time_calls.jl)"
 
 ["tests/language/null/access_error_test.dart"]
 kind = "behavior"
@@ -13408,12 +13408,12 @@ reason = "deferred loading; dev/PARITY_MASTER.md scopes WT to one frozen closed-
 ["tests/language/regress/regress22445_test.dart"]
 kind = "not_portable"
 what = "an await of an error inside a catch and a finally"
-reason = "async and tasks are outside WT's scope (dev/PARITY_MASTER.md)"
+reason = "dart's async functions have no Julia form (dev/PARITY_MASTER.md); Julia's tasks are tested by test/src/tasks.jl"
 
 ["tests/language/regress/regress22579_test.dart"]
 kind = "not_portable"
 what = "a throw after an awaited try"
-reason = "async and tasks are outside WT's scope (dev/PARITY_MASTER.md)"
+reason = "dart's async functions have no Julia form (dev/PARITY_MASTER.md); Julia's tasks are tested by test/src/tasks.jl"
 
 ["tests/language/regress/regress22700_test.dart"]
 kind = "behavior"
@@ -13428,7 +13428,7 @@ cases = ["dart_regress/regress22719"]
 ["tests/language/regress/regress22728_test.dart"]
 kind = "not_portable"
 what = "an assert of an awaited false"
-reason = "async and tasks are outside WT's scope (dev/PARITY_MASTER.md)"
+reason = "dart's async functions have no Julia form (dev/PARITY_MASTER.md); Julia's tasks are tested by test/src/tasks.jl"
 
 ["tests/language/regress/regress22777_test.dart"]
 kind = "behavior"
@@ -13493,7 +13493,7 @@ reason = "static error test: NOT_INSTANTIATED_BOUND compile-time error, so dart 
 ["tests/language/regress/regress23244_test.dart"]
 kind = "not_portable"
 what = "enum values sent between isolates"
-reason = "isolates and their ports are threads and tasks, outside WT's scope (dev/PARITY_MASTER.md)"
+reason = "isolates and their ports are threads, outside WT's scope (dev/PARITY_MASTER.md)"
 
 ["tests/language/regress/regress23408_lib.dart"]
 kind = "helper"
@@ -13513,12 +13513,12 @@ reason = "static error test: TYPE_ANNOTATION_DEFERRED_CLASS compile-time error, 
 ["tests/language/regress/regress23498_test.dart"]
 kind = "not_portable"
 what = "errors rethrown from nested catches of an awaited error"
-reason = "async and tasks are outside WT's scope (dev/PARITY_MASTER.md)"
+reason = "dart's async functions have no Julia form (dev/PARITY_MASTER.md); Julia's tasks are tested by test/src/tasks.jl"
 
 ["tests/language/regress/regress23500_test.dart"]
 kind = "not_portable"
 what = "an await for and an await inside nested try blocks"
-reason = "async and tasks are outside WT's scope (dev/PARITY_MASTER.md)"
+reason = "dart's async functions have no Julia form (dev/PARITY_MASTER.md); Julia's tasks are tested by test/src/tasks.jl"
 
 ["tests/language/regress/regress23537_test.dart"]
 kind = "behavior"
@@ -13538,7 +13538,7 @@ cases = ["dart_regress/regress23746"]
 ["tests/language/regress/regress23996_test.dart"]
 kind = "not_portable"
 what = "an await for loop pausing and resuming its stream"
-reason = "async and tasks are outside WT's scope (dev/PARITY_MASTER.md)"
+reason = "dart's async functions have no Julia form (dev/PARITY_MASTER.md); Julia's tasks are tested by test/src/tasks.jl"
 
 ["tests/language/regress/regress24283_test.dart"]
 kind = "behavior"
@@ -13553,7 +13553,7 @@ reason = "dart's structural function types; a Julia function has no function typ
 ["tests/language/regress/regress24935_test.dart"]
 kind = "not_portable"
 what = "a labelled continue out of nested await for loops"
-reason = "async and tasks are outside WT's scope (dev/PARITY_MASTER.md)"
+reason = "dart's async functions have no Julia form (dev/PARITY_MASTER.md); Julia's tasks are tested by test/src/tasks.jl"
 
 ["tests/language/regress/regress25122_test.dart"]
 kind = "not_portable"
@@ -13613,7 +13613,7 @@ reason = "main calls a function returning null and asserts nothing"
 ["tests/language/regress/regress25620_test.dart"]
 kind = "not_portable"
 what = "a typedef of a Future-returning function"
-reason = "async and tasks are outside WT's scope (dev/PARITY_MASTER.md); main is empty"
+reason = "dart's async functions have no Julia form (dev/PARITY_MASTER.md); Julia's tasks are tested by test/src/tasks.jl; main is empty"
 
 ["tests/language/regress/regress25935_test.dart"]
 kind = "not_portable"
@@ -13628,7 +13628,7 @@ reason = "static error test: RETURN_OF_INVALID_TYPE compile-time error, so dart 
 ["tests/language/regress/regress26175_test.dart"]
 kind = "not_portable"
 what = "reads and writes sequenced around awaited futures in string interpolation"
-reason = "async and tasks are outside WT's scope (dev/PARITY_MASTER.md)"
+reason = "dart's async functions have no Julia form (dev/PARITY_MASTER.md); Julia's tasks are tested by test/src/tasks.jl"
 
 ["tests/language/regress/regress26230_legacy_test.dart"]
 kind = "not_portable"
@@ -13668,7 +13668,7 @@ reason = "main prints the instance and asserts nothing"
 ["tests/language/regress/regress26668_test.dart"]
 kind = "not_portable"
 what = "an async method returning null as Future<T?>"
-reason = "async and tasks are outside WT's scope (dev/PARITY_MASTER.md)"
+reason = "dart's async functions have no Julia form (dev/PARITY_MASTER.md); Julia's tasks are tested by test/src/tasks.jl"
 
 ["tests/language/regress/regress26855_runtime_test.dart"]
 kind = "not_portable"
@@ -13683,7 +13683,7 @@ reason = "static error test: FIELD_INITIALIZER_OUTSIDE_CONSTRUCTOR compile-time 
 ["tests/language/regress/regress26948_test.dart"]
 kind = "not_portable"
 what = "a closure in the finally of an async function after an await"
-reason = "async and tasks are outside WT's scope (dev/PARITY_MASTER.md)"
+reason = "dart's async functions have no Julia form (dev/PARITY_MASTER.md); Julia's tasks are tested by test/src/tasks.jl"
 
 ["tests/language/regress/regress27164_test.dart"]
 kind = "behavior"
@@ -13763,7 +13763,7 @@ reason = "dart's == on lists is the identity of canonicalized constants, and the
 ["tests/language/regress/regress28498_test.dart"]
 kind = "not_portable"
 what = "an assert of awaited values"
-reason = "async and tasks are outside WT's scope (dev/PARITY_MASTER.md)"
+reason = "dart's async functions have no Julia form (dev/PARITY_MASTER.md); Julia's tasks are tested by test/src/tasks.jl"
 
 ["tests/language/regress/regress28610_test.dart"]
 kind = "behavior"
@@ -13823,7 +13823,7 @@ reason = "noSuchMethod, dart's handler for a missing member; a Julia call with n
 ["tests/language/regress/regress30339_test.dart"]
 kind = "not_portable"
 what = "a dynamic String returned from Future<int> async functions"
-reason = "async and tasks are outside WT's scope (dev/PARITY_MASTER.md)"
+reason = "dart's async functions have no Julia form (dev/PARITY_MASTER.md); Julia's tasks are tested by test/src/tasks.jl"
 
 ["tests/language/regress/regress30516_test.dart"]
 kind = "not_portable"
@@ -14178,7 +14178,7 @@ reason = "main prints types and asserts nothing"
 ["tests/language/regress/regress33392_test.dart"]
 kind = "not_portable"
 what = "a method taking FutureOr<T> called with T"
-reason = "the parameter is FutureOr<T>, dart's async union with no Julia meaning (async is outside WT's scope)"
+reason = "the parameter is FutureOr<T>, dart's async union with no Julia meaning (dev/PARITY_MASTER.md, async)"
 
 ["tests/language/regress/regress33479_runtime_test.dart"]
 kind = "not_portable"
@@ -14198,7 +14198,7 @@ reason = "dart's structural function types; a Julia function has no function typ
 ["tests/language/regress/regress34091.dart"]
 kind = "not_portable"
 what = "a stack trace sent from an isolate spawned from a data URI"
-reason = "isolates and their ports are threads and tasks, outside WT's scope (dev/PARITY_MASTER.md)"
+reason = "isolates and their ports are threads, outside WT's scope (dev/PARITY_MASTER.md)"
 
 ["tests/language/regress/regress34147_test.dart"]
 kind = "behavior"
@@ -14238,7 +14238,7 @@ reason = "main constructs the class and asserts nothing"
 ["tests/language/regress/regress34482_test.dart"]
 kind = "not_portable"
 what = "a Future assigned through FutureOr casts"
-reason = "async and tasks are outside WT's scope (dev/PARITY_MASTER.md)"
+reason = "dart's async functions have no Julia form (dev/PARITY_MASTER.md); Julia's tasks are tested by test/src/tasks.jl"
 
 ["tests/language/regress/regress34488_legacy_test.dart"]
 kind = "not_portable"
@@ -14308,12 +14308,12 @@ reason = "main is empty"
 ["tests/language/regress/regress34877_legacy_test.dart"]
 kind = "not_portable"
 what = "the 2.19 twin of regress34877_test: an await for loop in a mixed-in method"
-reason = "async and tasks are outside WT's scope (dev/PARITY_MASTER.md)"
+reason = "dart's async functions have no Julia form (dev/PARITY_MASTER.md); Julia's tasks are tested by test/src/tasks.jl"
 
 ["tests/language/regress/regress34877_test.dart"]
 kind = "not_portable"
 what = "an await for loop in a mixed-in method"
-reason = "async and tasks are outside WT's scope (dev/PARITY_MASTER.md)"
+reason = "dart's async functions have no Julia form (dev/PARITY_MASTER.md); Julia's tasks are tested by test/src/tasks.jl"
 
 ["tests/language/regress/regress34896_test.dart"]
 kind = "not_portable"
@@ -14543,7 +14543,7 @@ cases = ["dart_regress/regress47166"]
 ["tests/language/regress/regress47566_test.dart"]
 kind = "not_portable"
 what = "a switch after an await returning from an async function"
-reason = "async and tasks are outside WT's scope (dev/PARITY_MASTER.md)"
+reason = "dart's async functions have no Julia form (dev/PARITY_MASTER.md); Julia's tasks are tested by test/src/tasks.jl"
 
 ["tests/language/regress/regress48304_test.dart"]
 kind = "not_portable"
@@ -15038,7 +15038,7 @@ cases = []
 ["tests/language/stack_trace/custom_await_test.dart"]
 kind = "not_portable"
 what = "an async main awaits a Future.error carrying a custom StackTrace and checks the trace it catches"
-reason = "async and tasks are outside WT's scope (dev/PARITY_MASTER.md)"
+reason = "dart's async functions have no Julia form (dev/PARITY_MASTER.md); Julia's tasks are tested by test/src/tasks.jl"
 
 ["tests/language/stack_trace/demangle_ctors_test.dart"]
 kind = "not_portable"
@@ -15968,7 +15968,7 @@ cases = ["dart_switch/type_compare"]
 ["tests/language/symbol/conflict_test.dart"]
 kind = "not_portable"
 what = "a class's noSuchMethod sees each dynamic member access's name, none of the one- and two-character symbols"
-reason = "dynamic calls are outside Julia's strict subset (D32) and noSuchMethod is dart's"
+reason = "noSuchMethod is dart's; Julia has none"
 
 ["tests/language/symbol/literal_runtime_1_test.dart"]
 kind = "behavior"
@@ -15988,7 +15988,7 @@ cases = ["dart_symbol/literal_identical", "dart_symbol/literal_switch", "dart_sy
 ["tests/language/sync_star/"]
 kind = "not_portable"
 what = "sync* generators"
-reason = "resumable functions; dev/PARITY_MASTER.md scopes out tasks"
+reason = "sync* functions, resumable as dart's async ones are, have no Julia form (dev/PARITY_MASTER.md)"
 
 ["tests/language/syntax/"]
 kind = "behavior"
@@ -16718,7 +16718,7 @@ reason = "static error test: each dynamic<int> is a compile-time error (Expected
 ["tests/language/unsorted/invocation_mirror2_test.dart"]
 kind = "not_portable"
 what = "noSuchMethod's Invocation for a setter call on a dynamic receiver"
-reason = "noSuchMethod and its Invocation are dart's, and dynamic calls are outside the strict subset (D32)"
+reason = "noSuchMethod and its Invocation are dart's"
 
 ["tests/language/unsorted/invocation_mirror_empty_arguments_test.dart"]
 kind = "not_portable"
@@ -16728,7 +16728,7 @@ reason = "noSuchMethod and its Invocation are dart's"
 ["tests/language/unsorted/invocation_mirror_test.dart"]
 kind = "not_portable"
 what = "noSuchMethod's Invocation for every kind of dynamic call, and Function.apply"
-reason = "noSuchMethod and its Invocation are dart's, and dynamic calls are outside the strict subset (D32)"
+reason = "noSuchMethod and its Invocation are dart's"
 
 ["tests/language/unsorted/js_properties_test.dart"]
 kind = "behavior"
@@ -17305,12 +17305,12 @@ cases = []
 ["tests/language/await_type_error_test.dart"]
 kind = "not_portable"
 what = "await on a value of a wrong static type"
-reason = "async and tasks are outside WT's scope (dev/PARITY_MASTER.md)"
+reason = "dart's async functions have no Julia form (dev/PARITY_MASTER.md); Julia's tasks are tested by test/src/tasks.jl"
 
 ["tests/language/await_type_test.dart"]
 kind = "not_portable"
 what = "the static type of await expressions"
-reason = "async and tasks are outside WT's scope (dev/PARITY_MASTER.md)"
+reason = "dart's async functions have no Julia form (dev/PARITY_MASTER.md); Julia's tasks are tested by test/src/tasks.jl"
 
 ["tests/language/covariant_field_implicit_setter_test.dart"]
 kind = "not_portable"
@@ -17385,7 +17385,7 @@ reason = "static diagnostics over a dart pragma"
 ["tests/language/static_weak_reference_function_apply_test.dart"]
 kind = "not_portable"
 what = "Function.apply of a weak tear-off reference"
-reason = "a dart pragma, and a dynamic call outside Julia's strict subset (D32)"
+reason = "a dart pragma (weak-tearoff-reference), which Julia has no counterpart of"
 
 ["tests/language/dynamic_type_helper.dart"]
 kind = "helper"

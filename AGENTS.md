@@ -39,7 +39,6 @@ L206 generates this list from the ledger: every requirement an agent must honour
 - **D29** Redraw the project map after every landing, audit and red closure matrix.
 - **D30** Work in the plan's order: one source of truth and strict by construction come first.
 - **D31** Run one Julia at a time; in the climb, a check with the climb's other Julia stopped.
-- **D32** WT compiles the strict subset Julia's verifier defines; outside it, a located rejection.
 - **D38** Each lock calls its own <name>_negatives_missed(), run by the ratchet stage in every gate.
 - **D39** Start a lane with bash dev/lane.sh start <name>; develop in its live Kaimon session.
 - **D40** The rebuild always has a lane porting compiler src; a status leads with src progress.
@@ -61,6 +60,7 @@ L206 generates this list from the ledger: every requirement an agent must honour
 - **D58** Default trim_patches = true via layered TRIM_METHOD_TABLE, never mutating Base.
 - **D59** Port v0.8.0+ features from pinned precedents, formal-first, with zero Base mutation.
 - **D60** Ship full SciML and full Images.jl pure-WasmGC suites in v0.8.0 without C JLLs or JSPI.
+- **D61** WT compiles all of Julia; what it cannot yet, it rejects at its statement, located.
 <!-- ledger:end -->
 
 ## How to work

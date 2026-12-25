@@ -14,7 +14,7 @@ both(n::Int64)::Int64 = (print(stderr, 'é', 1.5); print("no newline ∀"); n)
 values(n::Int64)::Int64 = (println([1, n], " ", (n, 2.5), " ", :sym, " ", nothing, true, 0x1f); show("q\n"); println(); println(Float32(n)); n)
 loop(n::Int64)::Int64 = (for i in 1:n; print(i, i < n ? ", " : "\n"); end; n)
 monotonic(n::Int64)::Int64 = (a = time_ns(); b = time_ns(); a > 0 && b >= a ? n : 0)
-now(n::Int64)::Int64 = 1.7e9 < time() < 4e9 ? n : 0
+wall(n::Int64)::Int64 = 1.7e9 < time() < 4e9 ? n : 0
 silent(n::Int64)::Int64 = n + 1
 redirected(n::Int64)::Int64 = (redirect_stdout(devnull); n)
 end
@@ -52,7 +52,7 @@ end
 end
 
 @testset "the clocks are the host's" begin
-    local ticks, day = wasm_streams(C.monotonic), wasm_streams(C.now)
+    local ticks, day = wasm_streams(C.monotonic), wasm_streams(C.wall)
     @test ticks[1] == "3" && ticks[4] == "hrtime"
     @test day[1] == "3" && day[4] == "clock_now"
 end

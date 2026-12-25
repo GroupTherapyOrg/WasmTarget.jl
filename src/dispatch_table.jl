@@ -11,7 +11,7 @@ synthesize a null return or emit unreachable, its member's name, its targets (ch
 or normal), the references its parameter info is computed from, and its target set.
 
 A Julia member is a MethodInstance (src/julia/kernel.jl). Julia's trim verifier leaves no call
-unresolved (ledger D32), so DispatchTable.build makes no selector, and the table is empty by Julia's
+unresolved (ledger D61), so DispatchTable.build makes no selector, and the table is empty by Julia's
 answer. If the subset ever admitted dynamic calls, the same code would fill it.
 """
 @parity "dart2wasm/lib/dispatch_table.dart:30 SelectorInfo" mutable struct SelectorInfo
@@ -84,7 +84,7 @@ it, by class id, packed into one wasm table an instance call indexes by its rece
 
 A Julia member is no instance member: Julia dispatches on every argument and a method belongs to
 its generic function, not to a class, so no class contributes a selector; and Julia's trim
-verifier, whose subset WasmTarget compiles (ledger D32), rejects every unresolved call but a
+verifier, which reads a program after its type flow resolved its run-time calls (ledger D61), rejects every unresolved call but a
 must-throw one (a call Julia proved throws, Julia's MethodError where no method matches, else the matched method's own exception, visitStaticInvocation), leaving each call resolved (an
 invoke) or split by Julia into isa tests and invokes. So the table this builds is
 empty by Julia's answer. If the subset ever admitted a dynamic call, the same code would fill it.
