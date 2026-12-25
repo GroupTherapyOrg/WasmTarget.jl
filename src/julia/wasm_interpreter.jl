@@ -888,6 +888,17 @@ end
                 append!(parts, Int[a.id for a in e.args[6:7] if a isa Core.SSAValue])
                 continue
             end
+            if Meta.isexpr(e, :foreigncall) && Meta.isexpr(e.args[1], :call, 3)
+                # a function of a library the program links, by the call that copies its operands (linked_call)
+                local names = Any[Core.Compiler.argextype(a, src, sp) for a in e.args[1].args[2:3]]
+                all(n -> n isa Core.Const && n.val isa Union{Symbol,String}, names) && PACKAGE.libjulia_func((Symbol(names[1].val), String(names[2].val))) === nothing || continue
+                local routine = linked_function(names[1].val, names[2].val)
+                routine === nothing && continue
+                body === src && (body = copy(src))
+                local linked = Expr(:call, linked_call, Val(routine), e.args[2], Tuple{e.args[3]...}, e.args[6:5+length(e.args[3])]...)
+                body.code[pc] = Meta.isexpr(st, :(=)) ? Expr(:(=), st.args[1], linked) : linked
+                continue
+            end
             if Meta.isexpr(e, :new) && e.args[1] isa Core.SSAValue
                 # an object of a type applied to a Bool (flag_type_call): of one of two types, each made where the flag is its own
                 local applied = src.code[e.args[1].id]

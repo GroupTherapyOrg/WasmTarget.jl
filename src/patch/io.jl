@@ -78,7 +78,7 @@ end
 end
 
 @quarantine pin"julia/base/strings/io.jl:140 print_to_string" "julia/base/strings/io.jl:140 print_to_string(xs...) is an unbound vararg whose specialization limit Julia 1.13 dropped to max_args = 1 (from 1.12's 10), widening 2+-arg string(a, b, ...) to Tuple{T1, Vararg{Any}} and failing TrimVerifier; a length-bound Vararg{Any, N} specializes every argument statically for any arity N (julia/src/gf.c:1236)" Base.print_to_string @consistent_overlay METHOD_TABLE function Base.print_to_string(xs::Vararg{Any,N})::String where {N}
-    N == 0 && return ""
+    isempty(xs) && return ""
     local siz = _sizehint_args(0, xs...)
     local s = IOBuffer(sizehint = siz)
     _print_args(s, xs...)
@@ -90,7 +90,7 @@ end
 end
 
 @quarantine pin"julia/base/strings/io.jl:157 string_with_env" "julia/base/strings/io.jl:157 string_with_env(env, xs...) is an unbound vararg with max_args = 2, widening 2+-arg calls to Vararg{Any}; a length-bound Vararg{Any, N} specializes every argument statically for any arity N (julia/src/gf.c:1236)" Base.string_with_env @consistent_overlay METHOD_TABLE function Base.string_with_env(env, xs::Vararg{Any,N})::String where {N}
-    N == 0 && return ""
+    isempty(xs) && return ""
     local siz = _sizehint_args(0, xs...)
     local s = IOBuffer(sizehint = siz)
     local env_io = IOContext(s, env)

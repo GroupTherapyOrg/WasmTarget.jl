@@ -136,7 +136,16 @@ road past it is `Expr(:new)` through `eval`, Julia's counterpart of rust's `tran
         # The splats called for each number of their arguments, as the program is found to need that number in a type: none at
         # first, so that every other splat takes any number, and then the world is grown again
         local counted = IdDict{Type,Bool}()
-        local more_counted!(flow::TypeFlow, codeinfos::Vector{Any})::Bool = (n = length(counted); merge!(counted, counted_splats(flow, codeinfos, counted)); length(counted) > n)
+        # Where the last splats left are counted, those into tuples, and the program is refused all the same, its refusal is the one it
+        # had before: that says what the program does, where the counted calls are WasmTarget's own
+        local refusal = Ref{Any}(nothing)
+        local more_counted!(flow::TypeFlow, codeinfos::Vector{Any}, refused::Function)::Bool = begin
+            local more = counted_splats(flow, codeinfos, counted)
+            all(S -> haskey(counted, S), keys(more)) && return false
+            refusal[] === nothing && any(S -> S.parameters[1] === typeof(Core.tuple) && !haskey(counted, S), keys(more)) && (refusal[] = refused())
+            merge!(counted, more)
+            return true
+        end
         # The closed world, grown to its fixpoint under what an earlier type flow of it found (`answers`), or under nothing;
         # nothing where it needs more splats counted
         local grow(answers::Union{Nothing,FlowAnswers}) = begin
@@ -195,8 +204,11 @@ road past it is `Expr(:new)` through `eval`, Julia's counterpart of rust's `tran
                 reached = reached_runtime_ports(codeinfos, world)
                 isempty(ports) || step!(ports)
                 isempty(open) && !untyped(codeinfos) && !holds_open_throw(codeinfos, table) || resolve_open_calls!(flow, codeinfos, step!) || isempty(open) ||
-                    (more_counted!(flow, codeinfos) && return nothing) ||
-                    reject!(OutsideSubset(open, _bodies_by_instance(codeinfos), parents), "$at (its run-time calls could not be resolved: $(something(flow.lost)))")
+                    (more_counted!(flow, codeinfos, () -> (OutsideSubset(open, _bodies_by_instance(codeinfos), parents), something(flow.lost))) && return nothing) ||
+                    begin
+                        local why, lost = something(refusal[], (OutsideSubset(open, _bodies_by_instance(codeinfos), parents), something(flow.lost)))
+                        reject!(why, "$at (its run-time calls could not be resolved: $lost)")
+                    end
                 length(codeinfos) == held && break
             end
             return (; codeinfos, notes, parents, open, flow, reached)

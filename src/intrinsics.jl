@@ -4884,6 +4884,28 @@ end
         local (_, offset) = generate_static_intrinsic(self, Val(:pointer_parts), args[1], at)
         WasmBuilder.local_get(b, offset)
         return WasmBuilder.IR.NumType_i64
+    elseif op === :extent
+        local (base, _) = generate_static_intrinsic(self, Val(:pointer_parts), args[1], at)
+        local data = generate_static_intrinsic(self, Val(:pointer_data), base, at)
+        local extent = add_local(self.code_gen, WasmBuilder.IR.NumType_i64)
+        WasmBuilder.i64_const(b, -1)
+        WasmBuilder.local_set(b, extent)
+        for (a, size, _) in generate_static_intrinsic(self, Val(:pointer_byte_views), at)
+            local ref = WasmBuilder.IR.RefType_def(a; nullable = false)
+            WasmBuilder.local_get(b, data)
+            WasmBuilder.ref_test(b, ref)
+            WasmBuilder.if_(b)
+            WasmBuilder.local_get(b, data)
+            WasmBuilder.ref_cast(b, ref)
+            WasmBuilder.array_len(b)
+            WasmBuilder.i64_extend_i32_u(b)
+            WasmBuilder.i64_const(b, Int64(size))
+            WasmBuilder.i64_mul(b)
+            WasmBuilder.local_set(b, extent)
+            WasmBuilder.var"end"(b)
+        end
+        WasmBuilder.local_get(b, extent)
+        return WasmBuilder.IR.NumType_i64
     elseif op === :copy
         return generate_static_intrinsic(self, Val(:pointer_copy), args, at)
     end

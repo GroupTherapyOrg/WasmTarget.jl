@@ -8,14 +8,22 @@
 | GMP | 6.3.0 | `BigInt` | LGPL v3 or later (`LICENSE.gmp`, `LICENSE.gpl3`) |
 | MPFR | 4.2.2 | `BigFloat` | LGPL v3 or later (`LICENSE.mpfr`, `LICENSE.gpl3`) |
 
-It also holds the parts of wasi-libc (MIT) and of LLVM's compiler-rt (Apache 2.0 with LLVM exceptions) that they use.
+`openblas.a` holds the routines of OpenBLAS and LAPACK that Julia's LinearAlgebra calls. `openblas.txt` lists each one with its WebAssembly type.
+
+| Library | Version | Used for | Licence |
+|---|---|---|---|
+| OpenBLAS | 0.3.29 | `LinearAlgebra` | BSD (`LICENSE.openblas`) |
+| LAPACK | the one in OpenBLAS | `eigen`, `schur`, `exp` of a matrix and others | BSD (`LICENSE.lapack`) |
+
+Both files also hold the parts of wasi-libc (MIT) and of LLVM's compiler-rt (Apache 2.0 with LLVM exceptions) that these libraries use.
 
 A module that uses `BigInt` or `BigFloat` contains LGPL code. If you share one, the LGPL asks that people can swap in their own build of the library.
 
-To rebuild `julia_c.o`, or build it from changed sources:
+To rebuild them, or build them from changed sources:
 
 ```
 CLANG=<a clang with a wasm32 target> LLD=<julia>/libexec/julia/lld bash dev/clib/build.sh <work folder>
+CLANG=<the same clang> LLD=<the same lld> bash dev/clib/openblas.sh <the same work folder>
 ```
 
-The script downloads each release and checks its checksum.
+The scripts download each release and check its checksum.

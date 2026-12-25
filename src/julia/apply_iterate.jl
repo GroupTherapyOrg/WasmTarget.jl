@@ -185,6 +185,60 @@ end
     return whole isa UnionAll ? whole : nothing
 end
 
+# A foreign call of a library a program links, for which no port is written: OpenBLAS and its LAPACK, whose few hundred
+# routines all take pointers and numbers. The call's body copies what each pointer points into to the library's memory, calls the
+# function the link puts there (src/julia/wasm_link.jl), and copies it back (src/julia/runtime/c_library.jl). The library is
+# built with the integers Julia's own is, so a number crosses as it is
+@quarantine pin"julia/src/ccall.cpp:1419 emit_ccall" "a call of a linked library's function: the interpreter's body, which copies its operands" Core.throw function linked_call(f::Val{F}, r::Type{R}, declared::Type{A}, args::Vararg{Any,N})::R where {F,R,A,N}
+    throw(MethodError(linked_call, (f, r, declared, args...)))
+end
+# the functions of OpenBLAS's archive and the wasm type of each, a letter for each parameter and, after `>`, for the result, as
+# the archive's build read them (dev/clib/signatures.jl): wasm imports a function by its exact type, which C's declaration has and
+# Julia's need not (a Cvoid for the int some of LAPACK's return)
+@quarantine pin"julia/src/ccall.cpp:1419 emit_ccall" "the functions a linked library has, by their C names" Base.include_dependency const LINKED_FUNCTIONS = let path = joinpath(@__DIR__, "..", "lib", "openblas.txt")
+    include_dependency(path; track_content = true)
+    Dict{Symbol,String}(Symbol(name) => type for (name, type) in split.(eachline(path)))
+end
+# a function Julia calls in such a library, by its C name: without the suffix the build of 64-bit integers has (`dgemm_64_`)
+@quarantine pin"julia/src/ccall.cpp:1419 emit_ccall" "whether a foreign call is of a library a program links, and its function there" Base.replace function linked_function(name::Union{Symbol,String}, library::Union{Symbol,String})::Union{Nothing,Symbol}
+    any(l -> occursin(l, String(library)), ("libblastrampoline", "libopenblas")) || return nothing
+    local f = Symbol(replace(String(name), r"64_$" => ""))
+    return haskey(LINKED_FUNCTIONS, f) ? f : nothing
+end
+@quarantine pin"julia/src/ccall.cpp:1419 emit_ccall" "the body of a call of a linked library's function" Base.generated_body_to_codeinfo function linked_call_source(name::Symbol, R::Type, A::DataType, runtime::Module)::Core.CodeInfo
+    local of_c(T::Type) = T <: Ptr || T <: Ref || T === Cstring ? UInt32 : T
+    local letter(T::Type) = T === Float64 ? "d" : T === Float32 ? "f" : sizeof(T) == 8 ? "l" : "i"
+    local body, after = Expr(:block), Expr(:block)
+    local types, values = Any[], Any[]
+    # Fortran passes every argument by its address: a number beside them is the length of a text, which C's LAPACK does not take
+    local fortran = !startswith(String(name), "cblas_")
+    push!(body.args, :(operands = $(GlobalRef(runtime, :COperands))($(length(A.parameters)))))
+    for (k, T) in enumerate(A.parameters)
+        if of_c(T) === T
+            fortran && continue
+            push!(values, :(args[$k]))
+        else
+            local a = Symbol(:a, k)
+            push!(body.args, :($a = $(GlobalRef(runtime, :c_operand))(operands, $k, args[$k])))
+            push!(after.args, :($(GlobalRef(runtime, :c_result))(operands, $k, args[$k])))
+            push!(values, a)
+        end
+        push!(types, of_c(T))
+    end
+    local takes, gives = split(LINKED_FUNCTIONS[name], '>')
+    join(letter.(types)) == takes && (R === Nothing || letter(of_c(R)) == gives) ||
+        error("WasmTarget: $name called as a function of $(A.parameters...) giving $R, where the library's own takes and gives $takes>$gives")
+    local result = R === Nothing ? (; d = Float64, f = Float32, l = Int64, i = Int32, var"" = Nothing)[Symbol(gives)] : of_c(R)
+    push!(body.args, :(answer = $(Expr(:call, :ccall, Expr(:tuple, QuoteNode(name), "julia_c"), result, Expr(:tuple, types...), values...))))
+    append!(body.args, after.args)
+    push!(body.args, :($(GlobalRef(runtime, :c_blas_refusal))()))
+    push!(body.args, :(return $(R === Nothing ? nothing : R <: Ptr ? :($R($UInt(answer))) : :answer)))
+    local source = Base.generated_body_to_codeinfo(Expr(:lambda, Any[:linked_call, :f, :r, :declared, :args], Expr(:var"scope-block", body)), @__MODULE__, true)
+    # the call's types read, as Julia reads them in a body a generated function gives (julia/src/method.c:743)
+    ccall(:jl_resolve_definition_effects_in_ir, Cvoid, (Any, Any, Any, Ptr{Cvoid}, Cint), source.code, @__MODULE__, Core.svec(), C_NULL, 1)
+    return source
+end
+
 # an object of one of two types, by a flag, of the fields given: the interpreter's body, one `new` of each
 @quarantine pin"julia/src/datatype.c:1627 jl_new_structv" "an object of a type a Bool of the running program chooses" Core.throw function new_of_flag(flag::Bool, on::Type{A}, off::Type{B}, fields::Vararg{Any,N})::Union{A,B} where {A,B,N}
     throw(MethodError(new_of_flag, (flag, on, off, fields...)))
@@ -372,7 +426,7 @@ end
         join.parent = mi
         return Core.Compiler.InferenceState(result, join, cache_mode, interp)
     end
-    called === apply_args || called === enter_varargs || called === method_count || called === function_text || called === static_parameter || called === new_of_flag ||
+    called === apply_args || called === enter_varargs || called === method_count || called === function_text || called === static_parameter || called === new_of_flag || called === linked_call ||
         return @invoke Core.Compiler.InferenceState(result::Core.Compiler.InferenceResult, cache_mode::UInt8, interp::Core.Compiler.AbstractInterpreter)
     # splat_call gives the call every type it needs; without them the method's own body, a throw, would stand for the call.
     # method_count or function_text of a value of unknown type is one of its answers, and the call one for type flow to resolve (_open_builtins!)
@@ -383,7 +437,8 @@ end
         return @invoke Core.Compiler.InferenceState(result::Core.Compiler.InferenceResult, cache_mode::UInt8, interp::Core.Compiler.AbstractInterpreter)
     local asked = mi.specTypes.parameters[2]
     local table = WasmMethodTable(interp.world, interp.trim_patches)
-    local source = called === new_of_flag ? new_of_flag_source((mi.specTypes.parameters[k].parameters[1] for k in 3:4)..., length(mi.specTypes.parameters) - 4) :
+    local source = called === linked_call ? linked_call_source(asked.parameters[1], (mi.specTypes.parameters[k].parameters[1] for k in 3:4)..., PACKAGE) :
+        called === new_of_flag ? new_of_flag_source((mi.specTypes.parameters[k].parameters[1] for k in 3:4)..., length(mi.specTypes.parameters) - 4) :
         called === apply_args ? apply_args_source(marked_signature(asked), table, interp.answers === nothing ? nothing : get(interp.answers.counted, marked_signature(asked), nothing)) : called === enter_varargs ? enter_varargs_source(marked_signature(asked), table) :
         called === static_parameter ? constant_source(known ? static_parameter_of(mi.specTypes.parameters) : nothing, Any, Any[:at, :sig, :args], true) :
         called === function_text ? constant_source(known ? Some(function_text_of(asked, interp.world)) : nothing, Union{Nothing,String}) :

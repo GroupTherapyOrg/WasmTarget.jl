@@ -677,6 +677,16 @@ as dart's byte view holds the index of its first byte in its buffer's data array
 @quarantine pin"precedent(dart: sdk/lib/_internal/wasm/common/typed_data.dart:93 ByteDataBase.offsetInBytes)" "a pointer's byte offset from its base's first element, as dart's byte view holds its offsetInBytes into its buffer's data array; Julia differs: natively a Ptr's address is its offset in the one address space, UInt of it" Core.Ptr @noinline wasm_pointer_offset(p::Ptr)::UInt = UInt(p)
 
 """
+    wasm_pointer_extent(p) -> Int
+
+How many bytes the data array the pointer `p` points into holds, or -1 where its base is no array (an object of its own, or
+none): dart's byte view of a buffer knows as many, its data array's length times its element's size
+(sdk/lib/_internal/wasm/common/typed_data.dart:94 ByteDataBase.lengthInBytes). Julia's differs: natively an address says
+nothing of the object it is in, so always -1, hidden from inference as wasm_pointer_based's answer is.
+"""
+@quarantine pin"precedent(dart: sdk/lib/_internal/wasm/common/typed_data.dart:94 ByteDataBase.lengthInBytes)" "the bytes of the data array a pointer points into, as dart's byte buffer reads its length from its data array; Julia differs: natively a Ptr is an address, which says nothing of the object it is in" Core.compilerbarrier @noinline wasm_pointer_extent(p::Ptr)::Int = Core.compilerbarrier(:const, -1)
+
+"""
     wasm_pointer_copy!(dst, src, n) -> Nothing
 
 Copies `n` bytes from the pointer `src` to the pointer `dst`, the ranges possibly overlapping: C's memmove

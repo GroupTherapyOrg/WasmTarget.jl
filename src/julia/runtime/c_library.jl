@@ -70,3 +70,77 @@ end
     c_store8(a + (n % UInt32), UInt32(0))
     return a
 end
+
+# The operands of a call of a linked library no port is written for (src/julia/apply_iterate.jl linked_call). Each pointer's
+# data is copied into the library's memory before the call and out of it after, as Emscripten's ccall copies an array it is given
+# (src/lib/libccall.js, its `array`). Two pointers into one array, a matrix's and one of its columns', are two addresses in
+# one copy, as they are in Julia's process; the first of them holds the copy.
+@quarantine pin"julia/src/ccall.cpp:1419 emit_ccall" "the pointers a call is given and the copies of what they point into" Core.Ptr struct COperands
+    pointers::Memory{Ptr{Cvoid}}
+    copies::Memory{UInt32}
+end
+@quarantine pin"julia/src/ccall.cpp:1419 emit_ccall" "room for the operands of a call" Core.Memory function COperands(n::Int)::COperands
+    return COperands(Memory{Ptr{Cvoid}}(undef, n), fill!(Memory{UInt32}(undef, n), UInt32(0)))
+end
+@quarantine pin"julia/src/ccall.cpp:1419 emit_ccall" "a value in the C libraries' memory" Base.reinterpret @inline function c_store(a::UInt32, v::T)::Nothing where {T}
+    return sizeof(T) == 8 ? c_store64(a, reinterpret(UInt64, v)) : sizeof(T) == 4 ? c_store32(a, reinterpret(UInt32, v)) :
+        c_store8(a, UInt32(reinterpret(UInt8, v)))
+end
+@quarantine pin"julia/src/ccall.cpp:1419 emit_ccall" "a complex number in the C libraries' memory, its real part first" Base.real @inline function c_store(a::UInt32, v::Complex{T})::Nothing where {T}
+    c_store(a, real(v))
+    return c_store(a + (sizeof(T) % UInt32), imag(v))
+end
+@quarantine pin"julia/src/ccall.cpp:1419 emit_ccall" "a value of the C libraries' memory, of the type a pointer is to" Base.reinterpret @inline function c_load(as::Ptr{T}, a::UInt32)::T where {T}
+    return sizeof(T) == 8 ? reinterpret(T, c_load64(a)) : sizeof(T) == 4 ? reinterpret(T, c_load32(a)) : reinterpret(T, c_load8(a) % UInt8)
+end
+@quarantine pin"julia/src/ccall.cpp:1419 emit_ccall" "a complex number of the C libraries' memory, its real part first" Base.complex @inline function c_load(as::Ptr{Complex{T}}, a::UInt32)::Complex{T} where {T}
+    return complex(c_load(Ptr{T}(as), a), c_load(Ptr{T}(as), a + (sizeof(T) % UInt32)))
+end
+# the first byte of what a pointer points into, and how many it holds: an array's, or those of the one value of a Ref
+@quarantine pin"julia/src/ccall.cpp:1419 emit_ccall" "what a pointer points into, whole" Core.Ptr function c_whole(p::Ptr{T})::Tuple{Ptr{T},Int} where {T}
+    local n = wasm_pointer_extent(p)
+    n < 0 && return (p, sizeof(T))
+    return (p - wasm_pointer_offset(p), n)
+end
+# the address a call is given for a pointer: into the copy of its data, made here unless an earlier pointer's holds it. A
+# pointer to nothing (C_NULL, or an address the library itself returned) is its own number
+@quarantine pin"julia/src/ccall.cpp:1419 emit_ccall" "the address a library is given for a pointer" Core.Ptr @noinline function c_operand(c::COperands, k::Int, p::Ptr{T})::UInt32 where {T}
+    c.pointers[k] = Ptr{Cvoid}(p)
+    wasm_pointer_based(p) || return wasm_pointer_offset(p) % UInt32
+    local whole, n = c_whole(p)
+    local at = (UInt(p - whole) % UInt32)
+    for j in 1:k-1
+        c.copies[j] != 0 && wasm_pointer_same_base(c.pointers[j], p) && return c.copies[j] + at
+    end
+    # C's malloc(0) may answer 0, which says the copy is another's
+    local a = c_malloc(max(n, 8) % UInt32)
+    a == 0 && throw(OutOfMemoryError())
+    c.copies[k] = a
+    local step = sizeof(T)
+    for i in 1:div(n, step)
+        c_store(a + (((i - 1) * step) % UInt32), unsafe_load(whole, i))
+    end
+    return a + at
+end
+@quarantine pin"julia/src/ccall.cpp:1419 emit_ccall" "what a library wrote where a pointer points" Core.Ptr @noinline function c_result(c::COperands, k::Int, p::Ptr{T})::Nothing where {T}
+    local a = c.copies[k]
+    a == 0 && return nothing
+    local whole, n = c_whole(p)
+    local step = sizeof(T)
+    for i in 1:div(n, step)
+        unsafe_store!(whole, c_load(p, a + (((i - 1) * step) % UInt32)), i)
+    end
+    c_free(a)
+    return nothing
+end
+# the line OpenBLAS prints where a routine refuses an argument (driver/others/xerbla.c), which dev/clib/blas.c keeps
+@quarantine pin"julia/src/ccall.cpp:1419 emit_ccall" "a routine's refusal of an argument, on standard output as OpenBLAS prints it" Core.write @noinline function c_blas_refusal()::Nothing
+    local a = ccall((:wt_blas_refusal, "julia_c"), UInt32, ())
+    a == 0 && return nothing
+    while true
+        local c = c_load8(a) % UInt8
+        c == 0x00 && return nothing
+        Core.write(Core.stdout, c)
+        a += UInt32(1)
+    end
+end

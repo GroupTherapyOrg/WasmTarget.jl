@@ -96,6 +96,10 @@
 @quarantine pin"julia/base/essentials.jl:1040 Val" "the signature a mark holds" WasmInterpreterPackage.marked_signature const marked_signature = WasmInterpreterPackage.marked_signature
 @quarantine pin"julia/base/runtime_internals.jl:1363 methods" "how many methods an object has, which the session's method tables say when the program is compiled" WasmInterpreterPackage.method_count const method_count = WasmInterpreterPackage.method_count
 @quarantine pin"julia/src/datatype.c:1627 jl_new_structv" "an object of a type a Bool of the running program chooses" WasmInterpreterPackage.new_of_flag const new_of_flag = WasmInterpreterPackage.new_of_flag
+@quarantine pin"julia/src/ccall.cpp:1419 emit_ccall" "a call of a linked library's function" WasmInterpreterPackage.linked_call const linked_call = WasmInterpreterPackage.linked_call
+@quarantine pin"julia/src/ccall.cpp:1419 emit_ccall" "the functions of a linked library, and the wasm type of each" WasmInterpreterPackage.LINKED_FUNCTIONS const LINKED_FUNCTIONS = WasmInterpreterPackage.LINKED_FUNCTIONS
+@quarantine pin"julia/src/ccall.cpp:1419 emit_ccall" "a linked library's function by the name Julia calls it" WasmInterpreterPackage.linked_function const linked_function = WasmInterpreterPackage.linked_function
+@quarantine pin"julia/src/ccall.cpp:1419 emit_ccall" "the body of a call of a linked library's function" WasmInterpreterPackage.linked_call_source const linked_call_source = WasmInterpreterPackage.linked_call_source
 @quarantine pin"julia/src/datatype.c:1627 jl_new_structv" "one `new` of each of two types" WasmInterpreterPackage.new_of_flag_source const new_of_flag_source = WasmInterpreterPackage.new_of_flag_source
 @quarantine pin"julia/base/array.jl:372 similar" "a body Julia shares among the types it is given, called for each of them" WasmInterpreterPackage.called_by_types const called_by_types = WasmInterpreterPackage.called_by_types
 @quarantine pin"julia/base/abstractarray.jl:1772 reduce" "whether a splat's call is one Base also makes of an array of arrays" WasmInterpreterPackage.joined_as_array const joined_as_array = WasmInterpreterPackage.joined_as_array
