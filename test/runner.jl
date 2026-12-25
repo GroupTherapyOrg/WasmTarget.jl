@@ -130,7 +130,8 @@ const sec = (id, body) => Buffer.concat([Buffer.from([id, ...leb(body.length)]),
 // (an f32 as i32 bits, an f64 as i64 bits) and returning its result as one (a float's bits, a reference's ref.is_null)
 function wrap(b, entry) {
   const s = sections(b);
-  const fe = (s[7] ? exportsOf(b, s[7]) : []).filter(x => x.kind === 0);
+  // (a module with tasks also exports the entry its host starts a task by)
+  const fe = (s[7] ? exportsOf(b, s[7]) : []).filter(x => x.kind === 0 && x.name !== 'jl_task_entry');
   const name = entry === '-' ? (fe.length === 1 ? fe[0].name : null) : entry;
   const e = name === null ? undefined : fe.find(x => x.name === name);
   if (e === undefined) return {gap: 'no entry: the module exports the functions [' + fe.map(x => x.name).join(', ') + ']'};
@@ -154,34 +155,12 @@ function wrap(b, entry) {
     sec(7, [1, ...str('call'), 0x00, 1]), sec(10, [1, ...leb(body.length), ...body])]);
   return {wmod: new WebAssembly.Module(w), name, params, res};
 }
-// the standalone embedder's `dart` imports a module may take, dart's own test runner's
-// (pkg/test_runner/lib/src/browser.dart:441 dartEmbedder, given as {dart: dartEmbedder} at :695): those
-// the runtime's ports import, each as dart's runner writes it
-// dart's standalone array helper (browser.dart:427 _wasmStandaloneArrayHelper, instantiated at :437 with the JS string
-// builtins): JS reads no WasmGC array, so the embedder's string functions call it
-const helper = new WebAssembly.Instance(new WebAssembly.Module(Buffer.from(
-  'AGFzbQEAAAABOQledwFeeAFebwFgA2MAf38BZG9gA29jAH8Bf2ADZAF/fwFkb2ADZAB/fwFkb2ADb2QAfwBgAAFkAgJHAg53YXNtOmpzLXN0cmluZxFmcm9tQ2hhckNvZGVBcnJheQADDndhc206anMtc3RyaW5nEWludG9DaGFyQ29kZUFycmF5AAQDBQQFBgcIB2AEFHN0cmluZ0Zyb21Bc2NpaUJ5dGVzAAIXc3RyaW5nRnJvbUNoYXJDb2RlQXJyYXkAAxVzdHJpbmdUb0NoYXJDb2RlQXJyYXkABBNlbXB0eUV4dGVyblJlZkFycmF5AAUKagRGAgF/AWQAIAIhA0EAIAL7BgAhBAJAA0AgA0F/aiEDIANBAEgNASAEIAMgACADIAFq+w0B+w4ADAALAAsgBEEAIAT7DxAACw0AIAAgASABIAJqEAALCwAgACABIAIQARoLBwBBAPsHAgs=', 'base64'), {builtins: ['js-string']}), {});
-// the lines a call's module prints through the embedder (browser.dart:651 print), kept for the call, never written
-// to the wire as they come: a WasmTarget gap deferred to run time prints its rejection's text, then traps
+// the lines a call's module prints through the embedder (`dart.print`), kept for the call, never written to the wire as they
+// come: a WasmTarget gap deferred to run time prints its rejection's text, then traps
 let printed = [];
-const dartEmbedder = {
-  // browser.dart:462-465
-  stringFromAsciiBytes: (chars, start, length) => helper.exports.stringFromAsciiBytes(chars, start, length),
-  // browser.dart:651-657
-  print: (line) => { printed.push(String(line)); },
-  // browser.dart:509-519
-  stackTraceGetCurrent: () => new Error().stack,
-  stackTraceToString: (trace) => {
-    const stackString = trace.toString();
-    const frames = stackString.split('\n');
-    // Format of stack traces is:
-    //   1. stackTraceGetCurrent (from this embedder object)
-    //   2. module0.StackTrace.current <noInline>
-    //   3. The callsite we care about.
-    const drop = 1 + frames.findIndex((l) => l.indexOf('stackTraceGetCurrent') > 0);
-    return frames.slice(drop).join('\n');
-  },
-};
+// what a module takes from its host (`dart`, `julia`, `julia_task`, `julia_event`): WasmTarget's host file, which its users
+// run too. A module with tasks is called as Julia's root task, its answer awaited
+const HOST = {write: () => {}, print: (line) => { printed.push(line); }};
 const text = (e) => String(e && e.message || e).replace(/\s+/g, ' ');
 const out = (l) => process.stdout.write(l + '\n');
 const b64 = new Map(), mods = new Map();
@@ -190,18 +169,20 @@ const b64 = new Map(), mods = new Map();
 // a failed call), or a kept call of another module or entry, ends it, so the next kept call runs in a fresh instance
 let kept = null;
 (async () => {
+  const {makeJuliaHost} = await import(require('url').pathToFileURL(process.argv[3]).href);
   for (const line of lines) {
     const f = line.split(' ');
     if (f[0] === 'm') { b64.set(f[1], f[2]); continue; }
     const [, id, entry_, ...args] = f;
     const keep = entry_.startsWith('keep:'), entry = keep ? entry_.slice(5) : entry_;
-    let m = mods.get(id), inst, call, ok = false;
+    let m = mods.get(id), inst, call, host, ok = false;
     try {
       if (m === undefined) {
         m = {bytes: Buffer.from(b64.get(id), 'base64'), wraps: new Map()};
         try { m.mod = await WebAssembly.compile(m.bytes); } catch (e) { m.err = 'the module does not compile: ' + text(e); }
         if (m.mod) {
-          const missing = WebAssembly.Module.imports(m.mod).filter(i => !(i.module === 'dart' && i.kind === 'function' && i.name in dartEmbedder));
+          const given = makeJuliaHost(m.mod, HOST).imports;
+          const missing = WebAssembly.Module.imports(m.mod).filter(i => !(i.kind === 'function' && i.module in given && i.name in given[i.module]));
           if (missing.length > 0) m.gap = 'the module imports ' + missing.map(i => i.module + '.' + i.name).join(', ') + ', which the runner does not provide';
         }
         mods.set(id, m);
@@ -215,15 +196,17 @@ let kept = null;
       const kinds = args.map(a => a.split(':')[0]);
       if (kinds.join(',') !== w.params.join(',')) { out('err the call passes (' + kinds.join(', ') + ') to an export of (' + w.params.join(', ') + ')'); continue; }
       const vals = args.map(a => { const [t, v] = a.split(':'); return t === 'i32' || t === 'f32' ? Number(BigInt.asIntN(32, BigInt('0x' + v))) : BigInt.asIntN(64, BigInt('0x' + v)); });
-      if (keep && kept !== null && kept.id === id && kept.entry === entry) ({inst, call} = kept);
+      if (keep && kept !== null && kept.id === id && kept.entry === entry) ({inst, call, host} = kept);
       else {   // a fresh instance a call, a kept call's the first of its run: no state survives it
-        inst = new WebAssembly.Instance(m.mod, {dart: dartEmbedder});
+        host = makeJuliaHost(m.mod, HOST);
+        inst = new WebAssembly.Instance(m.mod, host.imports);
+        host.bind(inst);
         call = new WebAssembly.Instance(w.wmod, {m: {f: inst.exports[w.name]}}).exports.call;
-        kept = keep ? {id, entry, inst, call} : kept;
+        kept = keep ? {id, entry, inst, call, host} : kept;
       }
       printed = [];
       const t0 = performance.now();
-      const r = call(...vals);
+      const r = host.tasks ? await host.call(call, ...vals) : call(...vals);
       const ms = (performance.now() - t0).toFixed(1);
       if (w.res === 'void') out('ret void - ' + ms);
       else if (w.res === 'ref') out('ret ' + (r === 1 ? 'null' : 'ref') + ' - ' + ms);
@@ -245,6 +228,7 @@ let kept = null;
         else out((e instanceof WebAssembly.RuntimeError ? 'err trap: ' : 'err ') + text(e));
       }
     } finally {
+      if (host && !(keep && ok)) host.shutdown();
       if (keep && !ok) kept = null;   // a kept call that did not return: the next one starts a fresh instance
     }
   }
@@ -298,7 +282,7 @@ function run_lines(calls::AbstractVector; run_budget::Float64 = RUN_BUDGET, node
                 end
             end
             local out, err = Pipe(), IOBuffer()
-            local proc = run(pipeline(`$node $js $inp`; stdout = out, stderr = err); wait = false)
+            local proc = run(pipeline(`$node $js $inp $(joinpath(ROOT, "src", "js", "julia_host.mjs"))`; stdout = out, stderr = err); wait = false)
             close(out.in)
             local got, t_last = String[], Ref(time())
             local reader = @async for l in eachline(out)

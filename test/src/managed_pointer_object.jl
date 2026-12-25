@@ -105,13 +105,18 @@ end
     end
 end
 
-@testset "jl_value_ptr of no object of its own, or its object back: rejected at compile time, located" begin
+@testset "jl_value_ptr of no object of its own: rejected at compile time, located" begin
     for (f, why) in ((P.immutable_ptr, "jl_value_ptr of a value that may be a Tuple{Int64, Int64}"),
-                     (P.string_ptr, "jl_value_ptr of a value that may be a String"),
-                     (P.back, "unsafe_pointer_to_objref"))
+                     (P.string_ptr, "jl_value_ptr of a value that may be a String"))
         local e = rejection(() -> W.compile(f, (Int64,); optimize = false))
         e === nothing || occursin(why, sprint(showerror, e)) || println(f, ": ", sprint(showerror, e))
         @test e !== nothing && occursin(why, sprint(showerror, e))
+    end
+end
+
+@testset "an object's own pointer answers the object back (unsafe_pointer_to_objref)" begin
+    for r in WTChild.run_cases([WTChild.compiled_case("back", W.compile, P.back, (Int64(3),))])
+        @test r.ok || (@info r.label r.why; false)
     end
 end
 

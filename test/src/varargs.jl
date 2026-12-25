@@ -15,14 +15,15 @@ isdefined(Main, :WTChild) || Base.include(Main, joinpath(@__DIR__, "..", "run_ch
 const WTChild = Main.WTChild
 
 module Cases
-# Julia leaves a varargs call's count open unless the method names it (Vararg{T,N} where N)
-@noinline g(a::Int, xs::Int...) = a + length(xs) + xs[1]
+# a closed world compiles a varargs method for each count its program calls (src/julia/wasm_interpreter.jl
+# compileable_specialization), one that asks not to be specialized on its trailing arguments too
+@noinline g(a::Int, @nospecialize(xs...)) = a + length(xs) + (xs[1]::Int)
 @noinline gn(a::Int, xs::Vararg{Int,N}) where {N} = a + N + xs[1] * xs[2]
 h(x::Int) = g(x, 2, 3) + gn(x, 2, 3)
 # a fixed count: gn's tail packed at its entry into the Tuple{Int,Int} its body reads
 fixed(x::Int) = gn(x, x + 1, 3)
-# an open count: g's tail packed by the call into the Tuple{Int,Int} passed as its one parameter
-open_count(x::Int) = g(x, 2, 3)
+# g asks not to be specialized on its tail, which it reads by a position
+marked(x::Int) = g(x, 2, 3)
 cat3(a::String, b::String, c::String) = string(a, b, c)
 # string(a, b, c) read back as numbers: its length and its bytes at both ends
 function cat3_read(n::Int64)::Int64
@@ -42,14 +43,12 @@ rejection(f) = try; f(); nothing; catch e; e isa W.RejectionError ? e : rethrow(
     @test gp.first == 3 && gp.packed === Tuple{Int,Int} && gp.at_entry
     @test W.nir_parameter_types(gn) == Type[typeof(Cases.gn), Int, Int, Int]
     @test W.nir_argument_type(gn, W.NirArgument(3)) === Tuple{Int,Int} && W.nir_method_nargs(gn) == 3
-    # g leaves its count open: its trailing arguments one packed parameter, Julia's tuple type
+    # so is one of g, whose mark asks for no specialization: a closed world compiles g for the arguments its program gives
     local g = only(b.ci.def for b in hw if b.ci.def.def.name === :g)
-    local gt = W.nir_parameter_types(g)
-    @test length(gt) == 3 && gt[2] === Int && Base.isvatuple(gt[3]) && !W.nir_vararg_packing(g).at_entry
-    # string(a, b, c) calls Base._string of an open count: the packed parameter Julia's own tuple type
-    local cw = world_of(Cases.cat3, (String, String, String))
-    local open = [b.ci.def for b in cw if (local p = W.nir_vararg_packing(b.ci.def); p !== nothing && !p.at_entry)]
-    @test !isempty(open)
+    @test W.nir_parameter_types(g) == Type[typeof(Cases.g), Int, Int, Int] && W.nir_vararg_packing(g).at_entry
+    @test all(b -> (local p = W.nir_vararg_packing(b.ci.def); p === nothing || p.at_entry), hw)
+    # Julia's own body of an open count takes its trailing arguments as one packed parameter, Julia's own tuple type
+    local open = [Core.Compiler.specialize_method(only(methods(Cases.g)), Tuple{typeof(Cases.g),Int,Vararg{Any}}, Core.svec())]
     for mi in open
         local m = mi.def::Method
         local p = W.nir_vararg_packing(mi)
@@ -70,12 +69,8 @@ end
     end
 end
 
-@testset "varargs: an open count packs at the call and its body reads the tuple, answering as native Julia" begin
-    # the call packs the operands' concrete tuple; the body reads the abstract Tuple{Vararg{Int}} by
-    # nfields and a position, each a class-id switch over the records of the arities it admits (the
-    # concrete tuple boxed into its record where it flows into the open parameter), as Julia's codegen
-    # reads the value's own type (emit_datatype_nfields, emit_bounds_check)
-    for (f, args) in ((Cases.open_count, [(1,), (0,), (-9,)]), (Cases.cat3_read, [(Int64(0),), (Int64(1),), (Int64(2),)]))
+@testset "varargs: a tail marked @nospecialize, read by a position or splatted on, answers as native Julia" begin
+    for (f, args) in ((Cases.marked, [(1,), (0,), (-9,)]), (Cases.cat3_read, [(Int64(0),), (Int64(1),), (Int64(2),)]))
         local bytes = W.compile(f, (Int64,))
         for r in WTChild.run_cases([WTChild.RunCase("$(nameof(f))$(a)", bytes, a, f(a...)) for a in args])
             @test r.ok || (@info r.label r.why; false)

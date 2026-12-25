@@ -70,11 +70,12 @@ _classes(f, at) = W.closed_world_classes(W.build_nir(W.check_subset(f, at, "clas
     # binds no T, a class every instance is under
     @test W.unionall_class(ClassesCases.Boxed, "classes") === ClassesCases.Shape
     @test all(T -> T <: W.unionall_class(ClassesCases.Boxed, "classes"), (ClassesCases.Boxed{Int}, ClassesCases.Boxed{String}))
-    # a body that is no class rejects, located, directly and where the walk meets a value of it
-    local e = try; W.unionall_class(Union{Vector{T},Set{T}} where T, "classes"); nothing; catch x; x; end
-    @test e isa W.RejectionError && e.rejection isa W.Unquarantined && occursin("src/julia/classes.jl", e.rejection.row)
-    local ew = try; _classes(ClassesCases.f_odd, (ClassesCases.HoldsOdd,)); nothing; catch x; x; end
-    @test ew isa W.RejectionError && ew.rejection isa W.Unquarantined && occursin("is no class", ew.rejection.row)
+    # a Union's: the nearest class that holds every member's instances, from whichever member
+    @test W.unionall_class(Union{Vector{T},Set{T}} where T, "classes") === Any
+    @test W.unionall_class(Union{ClassesCases.Boxed{T},ClassesCases.Hue} where T, "classes") === Any
+    @test W.unionall_class(Union{T,ClassesCases.Boxed{T}} where T<:ClassesCases.Shape, "classes") === ClassesCases.Shape
+    @test W.unionall_class(Union{ClassesCases.Boxed{T},ClassesCases.Boxed{Vector{T}}} where T, "classes") === ClassesCases.Shape
+    @test _classes(ClassesCases.f_odd, (ClassesCases.HoldsOdd,)) isa Vector{DataType}
 end
 
 module ClassesTypeValueCases
@@ -174,19 +175,19 @@ module ModuleCases
 pick(x::Int) = x > 0 ? Base : Core
 end
 
-@testset "a Module's class is its name, one Symbol, Julia's jl_module_t's leading field" begin
-    # Julia holds a module's data outside its fields; its class's one field is the name, a Symbol at
-    # index 0, and a closed world meeting Module meets Symbol and String with it
+@testset "a Module's class is its name and its parent, Julia's jl_module_t's leading fields" begin
+    # Julia holds a module's data outside its fields; its class's fields are the name, a Symbol, and the parent, each
+    # at index 0, and a closed world meeting Module meets Symbol and String with it
     @test fieldcount(Module) == 0 && nameof(ModuleCases) === :ModuleCases
-    @test W.class_instance_fields(Module, "classes") == [W.ClassField(Module, 0, "name", Symbol, false)]
+    @test W.class_instance_fields(Module, "classes") == [W.ClassField(Module, 0, "name", Symbol, false), W.ClassField(Module, 0, "parent", Union{Nothing,Module}, false)]
     local cs = _classes(ModuleCases.te, (Int,))
     @test TypeError in cs && GlobalRef in cs && Module in cs && Symbol in cs && String in cs
-    # class_info.dart's collector lays the class out: its struct, the object header and then the name
+    # class_info.dart's collector lays the class out: its struct, the object header, the name and then the parent
     local D = W.Dart2Wasm
     local t = D.Translator(W.build_nir(W.check_subset(ModuleCases.pick, (Int,), "classes", Base.get_world_counter()), "classes"),
         D.build_module_output_data(D.DefaultModuleStrategy(D.WasmCompilerOptions_default_options())), D.TranslatorOptions())
     D._init_modules(t, nothing)
     collect(D.ClassInfoCollector(t))
     local mod_info = t.class_info[Module]
-    @test t.field_index[only(W.class_instance_fields(Module, "classes"))] == length(mod_info.struct_.fields) - 1
+    @test [t.field_index[f] for f in W.class_instance_fields(Module, "classes")] == length(mod_info.struct_.fields) .- [2, 1]
 end

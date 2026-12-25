@@ -132,10 +132,6 @@ end
     D.setup_parameters_for_normal_entry(g, g.member)
     @test D.visit_record_index_get(g, get1, IR.NumType_i64) == IR.NumType_i64
     @test String[B.name(i) for i in g.b[]._instructions] == ["local.get", "struct.get"]
-    # an index past the tuple's fields rejects at its own check
-    local past = W.NirCall(W.NirValue[get1.args[1], get1.args[2], W.NirConst(Core.Const(3))])
-    local e3 = try; D.visit_record_index_get(g, past, IR.NumType_i64); nothing; catch x; x; end
-    @test e3 isa W.RejectionError && e3.rejection isa W.Internal && occursin("which has 2", e3.rejection.site)
 end
 
 # tuples and Julia's bounds-check flag, each program run against native Julia (test/runner.jl)
@@ -157,16 +153,18 @@ idxin(x::Int64) = pickin((x, 2.5))
 @noinline Base.@constprop :none nt(t::NamedTuple{(:b, :a), Tuple{Int64, Int64}}) = t.a - t.b
 named(x::Int64) = nt((b = x, a = Int64(10)))
 mk(x::Int64, y::Float64) = (x, y)
+# an index past the tuple's fields, a constant: Julia's BoundsError, caught
+past(x::Int64) = try; getfield((x, 2.5), 3); catch e; e isa BoundsError ? e.i::Int64 + length(e.a) : -1; end
 @testset "code_generator.dart: tuples and Julia's bounds-check flag, run against native" begin
     # Julia's answers: the flag is the @boundscheck block's guard, its value the compiling process's
     @test plain(1) == 101 && inb(1) == (Base.JLOptions().check_bounds == 1 ? 101 : 1) && Base.JLOptions().check_bounds in (0, 1)
     local cases = WTChild.RunCase[]
-    for (f, args) in ((plain, (Int64(1),)), (inb, (Int64(1),)), (idx, (Int64(7),)), (idxin, (Int64(7),)), (named, (Int64(3),)), (mk, (Int64(4), 1.5)))
+    for (f, args) in ((plain, (Int64(1),)), (inb, (Int64(1),)), (idx, (Int64(7),)), (idxin, (Int64(7),)), (named, (Int64(3),)), (past, (Int64(3),)), (mk, (Int64(4), 1.5)))
         append!(cases, first(WTChild.answer_cases(string(nameof(f)), WasmTarget.compile, f, args)))
     end
     local results = WTChild.run_cases(cases)
     foreach(r -> r.ok || println(r.label, ": ", r.why), results)
-    @test length(results) >= 7 && all(r -> r.ok, results)
+    @test length(results) >= 8 && all(r -> r.ok, results)
 end
 end
 

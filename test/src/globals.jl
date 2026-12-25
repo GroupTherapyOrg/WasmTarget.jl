@@ -133,12 +133,13 @@ end
     local v = WasmTarget.nir_binding_value(WasmTarget.nir_binding(nw, GlobalRef(InitTwice, :seen)), "test")
     @test v.c.val === InitTwice.seen
     # host state, by the closed world of the runtime's initializers (runtime_init_bindings, Julia's trim
-    # over juliac's init list): (a) a binding no const holds that one touches (stdout, Sys.CPU_THREADS),
+    # over juliac's init list): (a) a binding no const holds that one touches (Sys.CPU_THREADS; stdout is
+    # the host's, src/julia/trim/base.jl),
     # (b) a const object one passes to a call Julia's effects infer may write (DEPOT_PATH): rejected,
     # located, naming the initializer; a const table they only read (base36digits, powers_of_ten), and a
     # const free of mutation, start at their session value, as a juliac image holds them
     @test WasmTarget.runtime_initializers() == Function[Base.__init__, Base.GMP.__init__, Base.MPFR.__init__, Base.Sys.__init__]
-    for (ref, init, how) in ((GlobalRef(Base, :stdout), "Base.__init__", "sets or reads"), (GlobalRef(Base, :DEPOT_PATH), "Base.__init__", "mutates"),
+    for (ref, init, how) in ((GlobalRef(Base, :DEPOT_PATH), "Base.__init__", "mutates"),
                              (GlobalRef(Base.Sys, :CPU_THREADS), "Base.Sys.__init__", "sets or reads"))
         local e = _rejection(() -> WasmTarget.nir_binding_value(bound(ref), "test"))
         @test e isa WasmTarget.Unquarantined && occursin("$init (the runtime's) $how", e.row)

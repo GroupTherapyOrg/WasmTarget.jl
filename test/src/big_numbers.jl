@@ -1,0 +1,51 @@
+# BigInt, Rational{BigInt} and BigFloat answer as native Julia: Base's own methods over GMP and MPFR themselves, or Julia ports of
+# GMP's one-pass functions (src/julia/runtime/gmp.jl, mpfr.jl, libgmp_libmpfr.jl).
+module BigNumbersTest
+using Test, WasmTarget
+const W = WasmTarget
+include(joinpath(@__DIR__, "..", "programs.jl"))
+
+module Texts
+using Printf
+function b1(n::Int)
+    a = big(n); s = string(a + 1, " ", a - 100, " ", a * a, " ", -a, " ", a * 3, " ", 5 - a); s
+end
+function b2(n::Int)
+    f = factorial(big(n)); string(f, " ", ndigits(f), " ", f ÷ 12345, " ", f % 1000003, " ", mod(-f, 97), " ", fld(-f, 7), " ", cld(f + 1, 7))
+end
+function b3(n::Int)
+    a, b = big(1), big(1); for _ in 1:n; a, b = b, a + b; end; string(a, " ", gcd(a, b), " ", lcm(a, big(360)), " ", isqrt(a))
+end
+function b4(n::Int)
+    x = big(3)^(n * 40); y = big(7)^(n * 30); z = x * y; string(z == y * x, " ", hash(z) == hash(y * x), " ", sizeof(z) > 0, " ", divrem(z, x)[1] == y, " ", z >> 1000, " ", (big(1) << 200) + n)
+end
+function b5(n::Int)
+    x = big(n)^3 - 5; string(x & 255, " ", x | 1024, " ", xor(x, big(77)), " ", ~x, " ", count_ones(x), " ", trailing_zeros(x), " ", iseven(x), " ", powermod(x, 65537, big(10)^30), " ", gcdx(x, big(1234567)), " ", invmod(big(3), big(n * 3 + 1)))
+end
+function b6(n::Int)
+    r = big(n) // 6 + big(1) // 3; string(r, " ", r^5, " ", numerator(r * 7 // 9), " ", inv(r), " ", r < 100, " ", r == big(n) // 6, " ", Float64(r), " ", sum(1 // big(k) for k in 1:20))
+end
+b7(n::Int) = string(parse(BigInt, "123456789012345678901234567890") * n, " ", big"999999999999999999999999" + n, " ", tryparse(BigInt, "12x"), " ", string(big(n)^20, base = 16), " ", digits(big(n)^4)[1:3], " ", BigInt(2.0^80), " ", Float64(big(n)^30), " ", Int(big(n)), " ", big(n) < 3.5, " ", big(n) == n)
+b8(n::Int) = string(try Int(big(2)^70) catch e; sprint(showerror, e) end, " | ", try div(big(1), big(0)) catch e; sprint(showerror, e) end, " | ", try big(2)^(big(2)^70) catch e; sprint(showerror, e) end, " | ", try parse(BigInt, "") catch e; sprint(showerror, e) end, " | ", repr([big(1), big(n)]), " ", prod(big.(1:n)), " ", binomial(big(n + 60), 30), " ", minimum([big(5), big(n)]))
+function f1(n::Int)
+    x = big(n) / 3.0; string(BigFloat(n) / 3, " ", x, " ", sqrt(BigFloat(n)), " ", BigFloat(2)^100, " ", BigFloat("0.1"), " ", big"1.5" * n)
+end
+f2(n::Int) = string(BigFloat(pi), " ", exp(BigFloat(1)), " ", log(BigFloat(n)), " ", sin(BigFloat(n)), " ", cos(BigFloat(n)), " ", atan(BigFloat(1), BigFloat(n)), " ", sinh(BigFloat(1)), " ", cbrt(BigFloat(n)))
+f3(n::Int) = setprecision(BigFloat, 512) do; x = BigFloat(n); string(precision(x), " ", sqrt(x), " ", hypot(x, x), " ", eps(BigFloat), " ", nextfloat(x), " ", prevfloat(x)); end
+function f4(n::Int)
+    x = BigFloat(n) / 7; string(floor(x), " ", round(x; digits = 5), " ", trunc(Int, x), " ", ceil(BigInt, x), " ", modf(x), " ", frexp(x), " ", x < 3, " ", x == x, " ", isnan(x), " ", Float64(x), " ", Float32(x), " ", rem(x, 1), " ", BigInt(floor(x * 10^20)), " ", exponent(x), " ", significand(x), " ", ldexp(x, 5))
+end
+function f5(n::Int)
+    x = BigFloat(n); s = zero(x); for k in 1:50; s += 1 / x^k; end; string(s, " ", sincos(x), " ", sum([x, x / 3, 1 / x]), " ", x - 1.5, " ", 2 - x, " ", 3 * x, " ", x / 4, " ", big(3) * x, " ", fma(x, x, x), " ", max(x, 2), " ", BigFloat(1 // 3), " ", typemax(BigFloat), " ", -BigFloat(0), " ", BigFloat(NaN))
+end
+f6(n::Int) = string(parse(BigFloat, "1e-400"), " ", tryparse(BigFloat, "zz"), " ", repr(BigFloat(n) / 3), " ", [BigFloat(1) / n, BigFloat(2)], " ", hash(BigFloat(n)) == hash(n), " ", rationalize(BigInt, BigFloat(n) / 8), " ", BigFloat(n)^big(3), " ", BigFloat(n)^0.5, " ", log2(BigFloat(8)), " ", sind(BigFloat(30)), " ", setrounding(() -> string(BigFloat(1) / 3), BigFloat, RoundUp), " ", complex(BigFloat(n), 1)^2)
+f7(n::Int) = string(BigFloat(2.1), " ", convert(BigFloat, 1 // n), " ", factorial(big(20)) / BigFloat(3), " ", try sqrt(BigFloat(-n)) catch e; sprint(showerror, e) end, " ", try Int(BigFloat(1.5)) catch e; sprint(showerror, e) end, " ", BigFloat(n) in 1:10, " ", collect(BigFloat(0):BigFloat(1) / 4:1), " ", big(2.0)^-3, " ", BigFloat(n) ÷ 3)
+f8(n::Int) = string(@sprintf("%.40f", BigFloat(n) / 3), " ", @sprintf("%10.3e|%g", BigFloat(n)^50, BigFloat(n) / 7), " ", @sprintf("%d", big(n)^30))
+b9(n::Int) = (e(f) = try string(f()) catch x; sprint(showerror, x) end; join(String[e(() -> isqrt(big(-n))), e(() -> powermod(big(2), -1, big(n - 1))), e(() -> powermod(big(3), -1, big(n * 7))), e(() -> invmod(big(2), big(n - 5))), e(() -> powermod(big(2), 3, big(n - 5))), e(() -> mod(big(3), big(n - 5))), e(() -> fld(big(3), big(n - 5))), e(() -> cld(big(-3), big(n - 5))), e(() -> divrem(big(-3), big(n - 5))), e(() -> rem(big(-3), big(n - 5))), e(() -> big(n) // 0), e(() -> (big(3) // 2) / (n - 5)), e(() -> big(0) // big(n - 5)), e(() -> divrem(big(-17), big(n))), e(() -> fldmod(big(-17), big(n)))], " | "))
+end
+
+@testset "big numbers answer as native Julia" begin
+    texts_match(Texts; inputs = (5, 7))
+end
+
+end # module

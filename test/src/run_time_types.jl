@@ -1,0 +1,71 @@
+# What Julia answers about a type only run time knows: `isa`, `<:`, `==` and `::` against every kind of type, a UnionAll, a
+# Vararg tuple and a `Type{X}` among them (src/julia/runtime/rtutils.jl OpenTypeTables), and what reflection reads of one:
+# its names, its fields, its flags, its supertype, and a module's name and parent. Each program's text, by its hash, in Wasm
+# against native Julia.
+module RunTimeTypesTest
+using Test, WasmTarget
+const W = WasmTarget
+
+include(joinpath(@__DIR__, "..", "programs.jl"))
+
+h(s::String) = (v = 0; for c in codeunits(s); v = (31v + c) % 1_000_000_007; end; v)
+
+module Tests
+using ..RunTimeTypesTest: h
+struct P{T}; x::T; end
+const VALUES = Any[1, 2.5, "s", :a, nothing, [1, 2], [1.0], ["a"], Any[1], Dict(1 => 2), P(1), P("x"), (1, 2), (1, 2.0), (), (1, (2, 3)), ("a", 1, 2),
+    Int, Vector, Vector{Int}, Real, Union{Int,String}, Tuple{Int,Vararg{Int}}, 1:3, true, Type{Int}, Set([1])]
+const TYPES = Any[Vector, Array, AbstractArray, AbstractVector{<:Real}, Vector{<:Number}, Tuple, Tuple{Vararg{Int}}, Tuple{Int,Vararg}, Tuple{T,T} where T,
+    Type, Type{<:Real}, Type{Vector}, Union{Vector,Int}, Union{Nothing,AbstractDict}, P, P{<:Integer}, Union{T,Nothing} where T<:Number, NTuple{2},
+    NTuple{N,Int} where N, Int, Any, Union{}, DataType, Tuple{Any,Tuple}, AbstractRange, Dict{Int}]
+bits(f) = (s = ""; for a in f; s *= a ? "1" : "0"; end; h(s))
+# every value of a third of the values against every type
+function a1(n::Int64)::Int64
+    local s = ""
+    for k in n:3:length(VALUES), T in TYPES
+        s *= VALUES[k] isa (T::Type) ? "1" : "0"
+    end
+    return h(s)
+end
+function a2(n::Int64)::Int64
+    local s = ""
+    for k in n:3:length(TYPES), T in TYPES
+        s *= (TYPES[k]::Type) <: (T::Type) ? "1" : "0"
+        s *= (TYPES[k]::Type) == (T::Type) ? "1" : "0"
+    end
+    return h(s)
+end
+function a3(n::Int64)::Int64
+    local s = ""
+    for T in TYPES
+        s *= try
+            VALUES[5n]::(T::Type)
+            "1"
+        catch e
+            e isa TypeError ? "0" : "?"
+        end
+    end
+    return h(s)
+end
+end
+
+module Reflection
+using ..RunTimeTypesTest: h
+a1(n::Int64)::Int64 = (T = Any[Int, Float64, Real][n]; h(string(supertype(T))))
+a2(n::Int64)::Int64 = (T = Any[Int, Float64, Real][n]; h(string(isabstracttype(T), isconcretetype(T), T <: Number)))
+a3(n::Int64)::Int64 = (T = Any[Int, Float64, 1:2][n]; h(T isa Type ? string(nameof(T), parentmodule(T)) : "a value"))
+a4(n::Int64)::Int64 = (T = Any[Pair{Int,Int}, Complex{Int}, Int][n]; h(string(fieldnames(T), fieldcount(T))))
+a5(n::Int64)::Int64 = (T = Any[Pair{Int,Int}, Ref{Int}, Vector{Int}][n]; h(string(ismutabletype(T), isstructtype(T), isprimitivetype(T), isbitstype(T))))
+a6(n::Int64)::Int64 = h(string(eltype(Any[[1], [2.0], ["a"]][n]), typeof(Any[1, n, 2.0][n])))
+a7(n::Int64)::Int64 = (m = Any[Core, Base.Iterators, Reflection][n]; h(string(nameof(m), parentmodule(m), m)))
+a8(n::Int64)::Int64 = (T = Any[Pair, Vector, Union{Vector{Int},Matrix{Int}}][n]; h(string(Base.argument_datatype(T) === nothing)))
+a9(n::Int64)::Int64 = (T = Any[(a = 1,), Dict(1 => 2), 3][n]; U = Any[Dict("a" => 1), 1, (b = 2,)][n]; h(string(typeof(T).name === typeof(U).name, typeof(T).name === Base.typename(NamedTuple))))
+end
+
+@testset "a type only run time knows: isa, <:, == and :: against every kind of type, as native Julia" begin
+    programs_match(Tests)
+end
+@testset "a type only run time knows: its names, fields, flags and supertype, as native Julia" begin
+    programs_match(Reflection)
+end
+end

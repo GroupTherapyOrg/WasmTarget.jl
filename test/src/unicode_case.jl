@@ -55,7 +55,8 @@ overlay(f, sig) = only(filter(m -> m.sig == sig, Base.MethodList(W.METHOD_TABLE)
     local world = Base.get_world_counter()
     for (f, A) in ((lowercase, AbstractChar), (uppercase, AbstractChar), (titlecase, AbstractChar), (textwidth, Char),
                    (islowercase, AbstractChar), (isuppercase, AbstractChar), (Base.is_id_start_char, AbstractChar),
-                   (Base.is_id_char, AbstractChar))
+                   (Base.is_id_char, AbstractChar), (isprint, AbstractChar), (isletter, AbstractChar), (isnumeric, AbstractChar),
+                   (ispunct, AbstractChar), (isspace, AbstractChar))
         # Base's methods a call of f on any A may reach, each covered by an overlay of f whose signature it is
         local base = [m.method for m in Base._methods_by_ftype(Tuple{typeof(f),A}, -1, world)]
         local ours = filter(m -> m.sig <: Tuple{typeof(f),Any}, Base.MethodList(W.METHOD_TABLE).ms)
@@ -73,7 +74,8 @@ end
                 islowercase => overlay(islowercase, Tuple{typeof(islowercase),AbstractChar}),
                 isuppercase => overlay(isuppercase, Tuple{typeof(isuppercase),AbstractChar}),
                 Base.is_id_start_char => overlay(Base.is_id_start_char, Tuple{typeof(Base.is_id_start_char),AbstractChar}),
-                Base.is_id_char => overlay(Base.is_id_char, Tuple{typeof(Base.is_id_char),AbstractChar}))
+                Base.is_id_char => overlay(Base.is_id_char, Tuple{typeof(Base.is_id_char),AbstractChar}),
+                (f => overlay(f, Tuple{typeof(f),AbstractChar}) for f in (isprint, isletter, isnumeric, ispunct, isspace))...)
     for (f, m) in ms
         local bad = UInt32[]
         for u in UInt32(0):UInt32(0x10ffff)

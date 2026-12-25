@@ -1,5 +1,5 @@
 # dart2wasm's dynamic_dispatchers.dart, ported (src/dynamic_dispatchers.jl): the dispatchers are empty
-# by Julia's answer, since Julia's trim verifier rejects every call it cannot resolve statically.
+# since type flow resolves every call Julia left open (src/julia/type_flow.jl) before a body is generated.
 module DynamicDispatchersTest
 
 using Test
@@ -17,9 +17,9 @@ dynamic_call(xs::Vector{Any}) = length(xs[1])
     # no dispatcher until a dynamic call asks for one
     local d = D.DynamicDispatchers(DispatcherNodes(), W.ModuleBuilder("m", nothing))
     @test isempty(d._dispatchers)
-    # and none ever does: Julia's trim verifier rejects the dynamic call, located, before any NIR exists
-    local e = try; WasmTarget.check_subset(dynamic_call, (Vector{Any},), "dynamic_dispatchers", Base.get_world_counter()); nothing; catch x; x; end
-    @test e isa WasmTarget.RejectionError && e.rejection isa WasmTarget.OutsideSubset
+    # and none ever does: type flow resolves a call Julia left open to the methods its values reach, before any NIR exists
+    local world = WasmTarget.build_nir(WasmTarget.check_subset(dynamic_call, (Vector{Any},), "dynamic_dispatchers", Base.get_world_counter()), "dynamic_dispatchers")
+    @test !any(st -> st isa WasmTarget.NirCall && WasmTarget.nir_callee(st) === length, Iterators.flatten(b.stmts for b in world))
 end
 
 end

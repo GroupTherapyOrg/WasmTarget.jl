@@ -167,21 +167,24 @@ struct A <: S; side::Int; tag::Int; end
 struct B <: S; side::Int; tag::Int; end
 struct C <: S; tag::Int; end
 struct Holder; s::S; end
+# the receiver through a global declared an S: type flow gives a field of a Holder the types stored in it, and a global's
+# declared type stays
+global held::S = A(0, 0)
 # a field read on a receiver Julia left abstract (S): a call of the field's getter selector
-@noinline read_side(h::Holder) = h.s.side
-@noinline read_tag(h::Holder) = h.s.tag
+@noinline read_side(h::Holder) = (global held = h.s; held.side)
+@noinline read_tag(h::Holder) = (global held = h.s; held.tag)
 two(n::Int) = (read_side(Holder(n > 0 ? A(n, 1) : B(n, 2))), read_tag(Holder(n > 1 ? A(n, 3) : B(n, 4))))
 # C, which a read of `side` on an S may reach, has no field `side`: Julia's FieldError
 missing_side(n::Int) = read_side(Holder(n > 0 ? A(n, 1) : C(n)))
-# a field read by position on an S: Julia's getfield reads each class's field there, `side` in A and B
-@noinline read_first(h::Holder) = getfield(h.s, 1)
-@noinline read_second(h::Holder) = getfield(h.s, 2)
-first_of(n::Int) = read_first(Holder(n > 0 ? A(n, 1) : B(n + 7, 2)))
-# its value narrowed back to Int, an answer the runner reads
-first_int(n::Int) = (r = first_of(n); r isa Int ? r : -1)
+# a field read by position on one of two types: Julia's getfield reads each class's field there, `side` in A and B
+global either::Union{A,B} = A(0, 0)
+global uneven::Union{A,C} = A(0, 0)
+first_of(n::Int) = (global either = n > 0 ? A(n, 1) : B(n + 7, 2); getfield(either, 1))
 # position 1 is `tag` in C, `side` in A; position 2 is past C's one field
-first_mixed(n::Int) = read_first(Holder(n > 0 ? A(n, 1) : C(n)))
-second_short(n::Int) = read_second(Holder(n > 0 ? A(n, 1) : C(n)))
+first_mixed(n::Int) = (global uneven = n > 0 ? A(n, 1) : C(n - 5); getfield(uneven, 1))
+second_short(n::Int) = (global uneven = n > 0 ? A(n, 1) : C(n); getfield(uneven, 2))
+# the same reads on an S, any type at all: a method's run-time call, each type's own body
+first_open(n::Int) = (global held = n > 0 ? A(n, 1) : C(n - 5); getfield(held, 1)::Int)
 # a MemoryRef's ptr_or_offset read through a Union receiver: Julia's element address, which the index
 # WasmTarget holds is not, for an Int64 and a Float64 memory alike; a union element's is the offset
 union_ref_ptr(n::Int) = (x = n > 0 ? Core.memoryref(Memory{Int64}(undef, 1)) : Core.memoryref(Memory{Float64}(undef, 1)); Int(UInt(getfield(x, :ptr_or_offset))))
@@ -285,9 +288,12 @@ end
     DD.build(t3.dispatch_table[])
     local s3 = DD.selector_for_target(t3.dispatch_table[], getter(F.B, "side"))
     @test s3.name == "side" && t3.dispatch_table[]._table[][t3.class_id_numbering[].class_ids[F.B] + DD.targets(s3; unchecked = false).offset + 1] === getter(F.B, "side")
-    # a position naming different fields in different classes: located
-    local em = try; (tm = numbered(F.first_mixed); W.field_selector_calls(tm.component, admitted(tm))); nothing; catch x; x; end
-    @test em isa W.RejectionError && em.rejection isa W.Unquarantined && occursin("side, tag", em.rejection.row)
+    # a position naming different fields in different classes, or on a receiver of any type, is no selector's: each
+    # type reads its own field (field_at, src/julia/wasm_interpreter.jl)
+    for f in (F.first_mixed, F.first_open)
+        local tm = numbered(f)
+        @test isempty(W.field_selector_calls(tm.component, admitted(tm)))
+    end
     # a position past a class's fields: that class raises Julia's BoundsError at the site (classes_without_field),
     # so the selector admits only the classes holding the field (test/src/field_bounds.jl runs it)
     local ts = numbered(F.second_short)
@@ -302,9 +308,11 @@ end
     # the compile calls through the table (_virtualCall): first_of's read by position, run by node,
     # answers as native Julia
     isdefined(Main, :WTChild) || Base.include(Main, joinpath(@__DIR__, "..", "run_child.jl"))
-    local fb = W.compile(F.first_int, (Int,); optimize = false)
-    for r in Main.WTChild.run_cases([Main.WTChild.RunCase("first_int($n)", fb, (n,), Main.WTChild.native_answer(F.first_int, (n,))) for n in (3, -2)])
-        @test r.ok || (@info r.label r.why; false)
+    for f in (F.first_of, F.first_mixed, F.first_open)
+        local fb = W.compile(f, (Int,); optimize = false)
+        for r in Main.WTChild.run_cases([Main.WTChild.RunCase("$f($n)", fb, (n,), Main.WTChild.native_answer(f, (n,))) for n in (3, -2)])
+            @test r.ok || (@info r.label r.why; false)
+        end
     end
     # the abstract receiver's ptr_or_offset: each MemoryRef class's element address by the switch, another class's
     # FieldError raised at the site, as native Julia (cleanup B.md:5)

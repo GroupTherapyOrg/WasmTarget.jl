@@ -378,11 +378,11 @@ end
 end
 
 # a value behind a reference, compiled by WasmTarget and run (test/verdict.jl's Value, bind): a case whose rettype Julia
-# infers `Any` (a Core.Box's read, as one_type_reader's box_write_* cases are) reads passed by its value; and a module
+# infers `Any` and type flow leaves open (an Int64 or a Float64) reads passed by its value; and a module
 # whose reference holds another class than native's (a boxed Int32 7, native Int64 7) reads wrong, never passed
-_runner_box(n::Int64) = (x = n; w = @noinline(y -> (x = y; nothing)); w(n + 1); x)
+_runner_box(n::Int64) = (x = Any[n + 1, 2.5]; x[1 + (n > 100)])
 _runner_i64_7(n::Int64) = n + Int64(4)
-_runner_box_i32(n::Int64) = (x = Any[Int32(n + 4)]; x[1])
+_runner_box_i32(n::Int64) = (x = Any[Int32(n + 4), 2.5]; x[1 + (n > 100)])
 @testset "a value behind a reference is read by its value; another class behind it is wrong" begin
     local a = Main.WTOracle.answer_of("", _runner_box, (Int64(3),))
     local cs = Main.WTVerdict.bind(Main.WTOracleRead.Shape(a), (Int64(3),), WasmTarget.compile; a, f = _runner_box)

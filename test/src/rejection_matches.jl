@@ -66,8 +66,10 @@ struct _TrimTestNum <: Number
     x::Int64
 end
 Base.show(io::IO, ::_TrimTestNum) = error("a program's show ran inside the compiler")
-_trim_dyn(x::Int) = Base.inferencebarrier(x) + 1
-_trim_dyn_num(x::Int) = Base.inferencebarrier(x) + _TrimTestNum(7)
+# the function called is a binding whose name only run time knows, a call type flow cannot resolve either
+@noinline _trim_name(x::Int) = x > 0 ? :sin : :cos
+_trim_dyn(x::Int) = getglobal(Base, _trim_name(x))(x)
+_trim_dyn_num(x::Int) = getglobal(Base, _trim_name(x))(_TrimTestNum(7))
 
 @testset "_trim_text: formats CallMissing, CCallableMissing, and EntryText without TrimVerifier.mapssavaluetypes" begin
     local rejection(f, at) = try
@@ -95,7 +97,8 @@ _trim_dyn_num(x::Int) = Base.inferencebarrier(x) + _TrimTestNum(7)
                 IOContext(io, :SOURCE_SLOTNAMES => Base.sourceinfo_slotnames(ci))
             print(ctx, Core.Compiler.TrimVerifier.mapssavaluetypes(ci, rec.sptypes, Core.SSAValue(rec.stmtidx)))
         end
-        @test got == expected
+        # ours writes a program's own names bare, where Base qualifies each (src/julia/reject.jl _trim_print_stmt)
+        @test got == replace(expected, string(@__MODULE__, '.') => "")
     end
 
     # TrimCallMissing with a program's custom Number: prints structurally, never invokes program show

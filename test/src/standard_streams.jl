@@ -1,0 +1,65 @@
+# Standard output, standard error and the clocks, which a wasm module takes from its host
+# (src/julia/runtime/rtutils.jl JULIA_HOST_MODULE, the names and signatures of JuliaWASM/WasmCodegen.jl's js/julia.mjs):
+# the bytes a module writes to each stream are native Julia's, and a program that writes none imports none.
+module StandardStreamsTest
+using Test, WasmTarget
+const W = WasmTarget
+
+module Cases
+core(n::Int64)::Int64 = (println(Core.stdout, "a", n); n)
+line(n::Int64)::Int64 = (println("a", n); n)
+shown(n::Int64)::Int64 = (@show n; n)
+# two streams, a character of several bytes, a line left open
+both(n::Int64)::Int64 = (print(stderr, 'é', 1.5); print("no newline ∀"); n)
+values(n::Int64)::Int64 = (println([1, n], " ", (n, 2.5), " ", :sym, " ", nothing, true, 0x1f); show("q\n"); println(); println(Float32(n)); n)
+loop(n::Int64)::Int64 = (for i in 1:n; print(i, i < n ? ", " : "\n"); end; n)
+monotonic(n::Int64)::Int64 = (a = time_ns(); b = time_ns(); a > 0 && b >= a ? n : 0)
+now(n::Int64)::Int64 = 1.7e9 < time() < 4e9 ? n : 0
+silent(n::Int64)::Int64 = n + 1
+redirected(n::Int64)::Int64 = (redirect_stdout(devnull); n)
+end
+const C = Cases
+
+const HOST = """
+const fs = require('fs'), m = new WebAssembly.Module(fs.readFileSync(process.argv[1]), {builtins: ['js-string'], importedStringConstants: ''});
+const streams = {1: [], 2: []}, dart = new Proxy({}, {get: () => () => '', has: () => true});
+const julia = {write_byte: (fd, b) => { streams[fd].push(b); }, hrtime: () => process.hrtime.bigint(), clock_now: () => Date.now() / 1000};
+const used = WebAssembly.Module.imports(m).filter(i => i.module === 'julia').map(i => i.name).sort().join(',');
+const answer = String(new WebAssembly.Instance(m, {dart, julia}).exports[process.argv[2]](3n));
+console.log([answer, Buffer.from(streams[1]).toString('hex'), Buffer.from(streams[2]).toString('hex'), used].join('|'));"""
+
+function wasm_streams(f)
+    local path = tempname() * ".wasm"
+    write(path, W.compile(f, (Int64,)))
+    local said = readchomp(`node -e $HOST $path $(string(nameof(f)))`)
+    rm(path)
+    return split(said, '|')
+end
+function native_streams(f)
+    local out, err = tempname(), tempname()
+    local answer = open(out, "w") do o; open(err, "w") do e; redirect_stdio(() -> f(Int64(3)); stdout = o, stderr = e); end; end
+    local said = [string(answer), bytes2hex(read(out)), bytes2hex(read(err))]
+    rm(out); rm(err)
+    return said
+end
+
+@testset "the bytes a module writes to each stream are native Julia's" begin
+    for f in (C.core, C.line, C.shown, C.both, C.values, C.loop)
+        local got = wasm_streams(f)
+        @test got[1:3] == native_streams(f) || (@info nameof(f) got; false)
+        @test got[4] == "write_byte"
+    end
+end
+
+@testset "the clocks are the host's" begin
+    local ticks, day = wasm_streams(C.monotonic), wasm_streams(C.now)
+    @test ticks[1] == "3" && ticks[4] == "hrtime"
+    @test day[1] == "3" && day[4] == "clock_now"
+end
+
+@testset "a program that uses none of them imports none, and the streams are not redirected" begin
+    @test wasm_streams(C.silent)[4] == ""
+    @test (try; W.compile(C.redirected, (Int64,)); nothing; catch e; e; end) isa W.RejectionError
+end
+
+end # module
