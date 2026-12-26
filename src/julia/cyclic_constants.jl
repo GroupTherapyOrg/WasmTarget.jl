@@ -135,7 +135,7 @@ end
         elseif field.index != 0 && (cls, Symbol(field.name)) in TRIM_RESET_FIELDS
             nothing
         elseif field.index != 0 && isdefined(v, field.index)
-            local held = getfield(v, field.index)
+            local held = image_field(v, field.index)
             if cls === Core.TypeName && Symbol(field.name) in TYPENAME_CACHES && held isa Core.SimpleVector
                 nothing
             else
@@ -350,7 +350,7 @@ end
                 elseif field.index == 0 && haskey(owner_flags, field)
                     isdefined(v, owner_flags[field].index)
                 elseif field.index != 0 && isdefined(v, field.index)
-                    local held = getfield(v, field.index)
+                    local held = image_field(v, field.index)
                     cls === Core.TypeName && Symbol(field.name) in TYPENAME_CACHES && held isa Core.SimpleVector &&
                         (held = typename_cache_pruned(Base.IdSet{DataType}(e for e in Dart2Wasm.type_value_entries(translator) if e !== nothing), v, Symbol(field.name)))
                     held isa field.type ||

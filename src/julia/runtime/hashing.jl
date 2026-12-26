@@ -151,6 +151,11 @@ end
     return !(Base.allocatedinline(ft) && (!Base.isfieldatomic(T, i) || ft isa DataType))
 end
 
+# the unsigned integer that holds `N` bytes
+@quarantine pin"julia/src/builtins.c:315 bits_hash" "the integer of a primitive value's bits" Core.UInt128 function bits_integer(::Val{N})::Type{<:Unsigned} where {N}
+    return N == 1 ? UInt8 : N == 2 ? UInt16 : N <= 4 ? UInt32 : N <= 8 ? UInt64 : UInt128
+end
+
 # a bits value's bytes stored at byte offset `o` of `m` in its layout: none for a value of no size (a
 # singleton field of a struct occupies no byte of the block bits_hash reads, its jl_field_size 0, so
 # Julia's hash never reads it), a leaf's least significant first (src/patch/reinterpretarray.jl
@@ -162,9 +167,18 @@ end
     elseif x isa Union{Base.BitInteger, Base.IEEEFloat, Bool, Char}
         _packed_store!(m, o, x)
     elseif Int(Base.datatype_nfields(T)) == 0
-        local bytes = reinterpret(NTuple{sizeof(T), UInt8}, x)
-        for k in 1:sizeof(T)
-            @inbounds m[o + k] = bytes[k]
+        if sizeof(T) <= 16
+            # a primitive type of the program's own (`primitive type Kind 16 end`): the integer of its bits
+            local word = sizeof(T) in (1, 2, 4, 8, 16) ? Core.Intrinsics.bitcast(bits_integer(Val(sizeof(T))), x) :
+                Core.Intrinsics.zext_int(bits_integer(Val(sizeof(T))), x)
+            for k in 1:sizeof(T)
+                @inbounds m[o + k] = (word >> (8 * (k - 1))) % UInt8
+            end
+        else
+            local bytes = reinterpret(NTuple{sizeof(T), UInt8}, x)
+            for k in 1:sizeof(T)
+                @inbounds m[o + k] = bytes[k]
+            end
         end
     else
         ntuple(i -> (Base.@constprop :aggressive; bits_store!(m, o + Int(fieldoffset(T, i)), getfield(x, i))), Val(Int(Base.datatype_nfields(T))))
@@ -218,17 +232,13 @@ for a field never set.
     if nf == 0 || (!Base.datatype_haspadding(T) && Base.datatype_isbitsegal(T) && Base.datatype_pointerfree(T))
         return xor(bits_hash(x), h)
     end
-    # each field's id mixed into h in turn, the fields unrolled (Base's ntuple over Val); the
-    # @constprop :aggressive is this port's hint that each call's field index stays a constant (Base's
-    # ntuple carries none), sound because where inference declines it the field's getfield and isdefined
-    # by an index run time knows reject, located, never a value
-    return foldl(bitmix, ntuple(i -> (Base.@constprop :aggressive; immut_field_id(x, i)), Val(nf)); init = h)
+    # each field's id mixed into h in turn, the fields unrolled, each index in its call's type
+    return foldl(bitmix, map(at -> immut_field_id(x, at), ntuple(Val, Val(nf))); init = h)
 end
 
 # the id of field `i` of `x` (immut_id_'s loop body): 0 for a field never set, a reference field's
 # jl_object_id, an inline field's (a union's selected member's) immut_id_ from 0
-@quarantine pin"julia/src/builtins.c:412 immut_id_" "julia/src/builtins.c:412 immut_id_'s loop takes each field's id by whether it is stored as a reference" Base.isdefined @inline function immut_field_id(x::T, i::Int)::UInt64 where {T}
-    Base.@constprop :aggressive
+@quarantine pin"julia/src/builtins.c:412 immut_id_" "julia/src/builtins.c:412 immut_id_'s loop takes each field's id by whether it is stored as a reference" Base.isdefined @inline function immut_field_id(x::T, ::Val{i})::UInt64 where {T,i}
     isdefined(x, i) || return UInt64(0)
     return jl_field_isptr(T, i) ? jl_object_id(getfield(x, i)) : immut_id_(getfield(x, i), UInt64(0))
 end
@@ -446,6 +456,13 @@ carries is no value's.
     return nothing
 end
 
+# a Module's hash, which jl_new_module__ sets: its name's mixed with its parent's, and a module that is its own parent's with the
+# hash of the type Module
+@quarantine pin"julia/src/module.c:497 jl_new_module__" "Julia stores a module's hash as it makes the module; WasmTarget computes it from the names, which decide it" Core.Module function module_hash(m::Module)::UInt64
+    local parent = jl_module_parent(m)
+    return bitmix(wasm_symbol_hash(jl_module_name(m)), parent === m ? datatype_hash(Module) : module_hash(parent))
+end
+
 """
     jl_object_id(x) -> UInt64
 
@@ -455,14 +472,15 @@ Symbol's stored hash (wasm_symbol_hash, the one mk_symbol stored); a String's me
 (jl_object_id_identity: the id an image constant keeps, else int64hash of its serial); an immutable
 value's immut_id_ from its type's hash, the compiling process's folded in (datatype_hash: native
 Julia's in that process, and in every process for a type of a module saved in an image, never for one
-of a module made at run time). A type value's id (its DataType's, TypeName's or kind's hash), a
-Module's and a SimpleVector's are Base's ccall, a located rejection where it is reached.
+of a module made at run time); a Module's the hash made of its names (module_hash). A type value's id (its
+DataType's, TypeName's or kind's hash) and a SimpleVector's are Base's ccall, a located rejection where it is reached.
 """
 @quarantine pin"julia/src/builtins.c:489 jl_object_id_" "julia/src/builtins.c:489 jl_object_id_ answers by the value's type tag: a Symbol's hash, a String's memhash, an immutable's immut_id_" Core.Symbol function jl_object_id(x::T)::UInt64 where {T}
     T === Symbol && return wasm_symbol_hash(x)
     T === String && return memhash_seed(x, 0xedc3b677)
     jl_object_id_identity_arm(T) && return jl_object_id_identity(x)
-    # a type value's id is its own hash, a Module's and a SimpleVector's their own: Base's ccall
+    T === Module && return module_hash(x)
+    # a type value's id is its own hash, a SimpleVector's its own: Base's ccall
     (T <: Type || jl_object_id_by_hash(T)) && return ccall(:jl_object_id, UInt, (Any,), x)
     return immut_id_(x, datatype_hash(T))
 end

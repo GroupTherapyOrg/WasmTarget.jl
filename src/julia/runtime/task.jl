@@ -97,6 +97,9 @@ end
 @quarantine pin"julia/src/task.c:1646 jl_is_task_started" "whether a task has run" Core.Task @noinline jl_is_task_started(t::Task)::Cint = Cint(t.pad02)
 # the host collects garbage between a module's instructions, so there is nowhere a module must stop for it
 @quarantine pin"julia/src/jlapi.c:797 jl_gc_safepoint" "a point where a thread may be stopped for a collection, which a module has none of" Core.Nothing @noinline jl_gc_safepoint()::Nothing = nothing
+# Julia notes the field for an image it is writing and returns at once in a program that runs, as a module's does
+@quarantine pin"julia/src/staticdata.c:2937 jl_set_precompile_field_replace" "a field an image writer sets back, none being written as a module runs" Core.Nothing @noinline jl_set_precompile_field_replace(@nospecialize(val), @nospecialize(field), @nospecialize(newval))::Nothing = nothing
+@quarantine pin"julia/src/precompile.c:19 jl_generating_output" "whether the process writes an image, never as a module runs" Core.Int32 @noinline jl_generating_output()::Cint = Core.Int32(0)
 
 @quarantine pin"julia/src/task.c:1651 jl_get_task_tid" "a task's thread, -1 while it has none" Core.Task @noinline jl_get_task_tid(t::Task)::Int16 = Int16(t.pad00) - Int16(1)
 @quarantine pin"julia/src/task.c:1656 jl_get_task_threadpoolid" "a task's thread pool" Core.Task @noinline jl_get_task_threadpoolid(t::Task)::Int8 = Int8(t.pad01) - Int8(1)

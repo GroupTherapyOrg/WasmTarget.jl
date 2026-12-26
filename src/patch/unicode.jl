@@ -903,3 +903,25 @@ end
     ret < 0 && Base.Unicode.utf8proc_error(ret)
     return ret
 end
+
+# what `show` asks of an operator's name beside _isoperator: Base's own bodies, each ccall the port of the C function it calls. The
+# parser's tables answer, and a name's suffix is stripped where operator-precedence strips it (julia-parser.scm:66
+# maybe-strip-op-suffix); the last table to name an operator gives its precedence, as put! writes over what was there
+@quarantine pin"julia/base/show.jl:1575 is_op_suffix_char" "Base's is_op_suffix_char is a jl_op_suffix_char foreigncall into libjulia's flisp extensions; a module holds the set itself" Base.is_op_suffix_char @consistent_overlay METHOD_TABLE Base.is_op_suffix_char(c::AbstractChar)::Bool =
+    in_runs(Base.cconvert(UInt32, c), OP_SUFFIX_RUNS)
+@quarantine pin"julia/src/julia-parser.scm:107 unary-and-binary-ops" "the femtolisp parser's operators of one value and of two, copied from its define; a wasm module has no libjulia whose parser holds it" Base.vcat const UNARY_AND_BINARY_OPS::Vector{String} =
+    vcat(String["\$", "&", "~"], add_dots(String["+", "-", "⋆", "±", "∓"]))
+@quarantine pin"julia/base/show.jl:1603 isunaryoperator" "Base's isunaryoperator is a jl_is_unary_operator foreigncall into libjulia's flisp parser; a module holds the parser's list" Base.isunaryoperator @consistent_overlay METHOD_TABLE Base.isunaryoperator(s::Symbol)::Bool =
+    wasm_symbol_name(s) in UNARY_OPS
+@quarantine pin"julia/base/show.jl:1604 is_unary_and_binary_operator" "Base's is_unary_and_binary_operator is a jl_is_unary_and_binary_operator foreigncall into libjulia's flisp parser; a module holds the parser's list" Base.is_unary_and_binary_operator @consistent_overlay METHOD_TABLE Base.is_unary_and_binary_operator(s::Symbol)::Bool =
+    wasm_symbol_name(s) in UNARY_AND_BINARY_OPS
+@quarantine pin"julia/src/ast.c:1028 jl_operator_precedence" "an operator's precedence, as libjulia asks the flisp parser's operator-precedence; a wasm module has no libjulia and no flisp to call" Base.in function jl_operator_precedence(sym::String)::Cint
+    local op_ = fl_julia_strip_op_suffix(sym)
+    local op = op_ === sym || op_ in FL_NO_SUFFIX ? sym : op_
+    for k in length(PREC_NAMES):-1:1
+        op in PREC_NAMES[k] && return Cint(k)
+    end
+    return Cint(0)
+end
+@quarantine pin"julia/base/show.jl:1655 operator_precedence" "Base's operator_precedence is a jl_operator_precedence foreigncall into libjulia's flisp parser; a wasm module has no libjulia, so the port over the Symbol's name" Base.operator_precedence @consistent_overlay METHOD_TABLE Base.operator_precedence(s::Symbol)::Int =
+    Int(jl_operator_precedence(wasm_symbol_name(s)))

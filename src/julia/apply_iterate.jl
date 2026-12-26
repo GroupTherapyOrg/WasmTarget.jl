@@ -37,17 +37,30 @@ end
 @quarantine pin"julia/base/essentials.jl:1040 Val" "the signature a mark holds" Base.Val marked_signature(M::Type{<:Val})::Type =
     Tuple{M.parameters[1].parameters[1].parameters...,Vararg{M.parameters[1].parameters[2]}}
 
+# the arguments a splat's call keeps apart, those `L` says nothing of, and the segments of the others
+@quarantine pin"julia/src/builtins.c:661 jl_f__apply_iterate" "the arguments before the first segment, a tuple" Core.tuple kept_arguments(::Val{()})::Tuple{} = Core.tuple()
+@quarantine pin"julia/src/builtins.c:661 jl_f__apply_iterate" "the arguments before the first segment, a tuple" Base.tail function kept_arguments(::Val{L}, x, rest::Vararg{Any,N})::Tuple where {L,N}
+    return first(L) === nothing ? (x, kept_arguments(Val(Base.tail(L)), rest...)...) : Core.tuple()
+end
+@quarantine pin"julia/src/builtins.c:661 jl_f__apply_iterate" "the segments of a splat's call, each argument beside them one of its own" Core.tuple gathered_segments(::Val{()})::Tuple{} = Core.tuple()
+@quarantine pin"julia/src/builtins.c:661 jl_f__apply_iterate" "the segments of a splat's call, each argument beside them one of its own" Base.tail function gathered_segments(::Val{L}, x, rest::Vararg{Any,N})::Tuple where {L,N}
+    first(L) === nothing && return gathered_segments(Val(Base.tail(L)), rest...)
+    return (first(L) ? gather_segment(x) : (x,), gathered_segments(Val(Base.tail(L)), rest...)...)
+end
+
 """
     apply_segments(::Val{S}, ::Val{E}, ::Val{L}, f, given...) -> Any
 
-`f` called with what `given` holds, all gathered into an array of `E`: `L` says of each in turn whether it is a segment,
-whose values are the arguments, or an argument itself. `S` is the call's signature, a trailing Vararg in it.
+`f` called with what `given` holds, gathered into an array of `E`. `L` says of each in turn whether it is a segment, whose values
+are the arguments, or an argument itself; or nothing of the first few, arguments whose types are known, kept apart from the array.
+`S` is the call's signature, a trailing Vararg in it.
 """
-@quarantine pin"julia/src/builtins.c:661 jl_f__apply_iterate" "a splat of run-time length gathers its arguments, then calls" Core.Memory function apply_segments(s::Val{S}, ::Val{E}, ::Val{L}, f::F, given::Vararg{Any,N})::Any where {S,E,L,F,N}
-    local held = ntuple(i -> L[i] ? gather_segment(given[i]) : (given[i],), Val(N))
+@quarantine pin"julia/src/builtins.c:661 jl_f__apply_iterate" "a splat of run-time length gathers its arguments, then calls" Core.Memory function apply_segments(s::Val{S}, ::Val{E}, kinds::Val{L}, f::F, given::Vararg{Any,N})::Any where {S,E,L,F,N}
+    local before = kept_arguments(kinds, given...)
+    local held = gathered_segments(kinds, given...)
     local args = Memory{E}(undef, sum(map(length, held)))
     fill_segments!(args, 0, held...)
-    return apply_args(s, f, args)
+    return apply_args(s, f, before, args)
 end
 
 # the signature of a call of `n` arguments among those `S` stands for, its last parameter the Vararg
@@ -120,13 +133,13 @@ end
     return any(reads, source.code)
 end
 
-# the call of the gathered arguments and the entry of a varargs method with them, functions whose bodies the program's
-# interpreter gives
-@quarantine pin"julia/src/gf.c:4207 jl_apply_generic" "the call of the gathered arguments, by how many they are" Core.Memory function apply_args(s::Val{S}, f::F, args::Memory)::Any where {S,F}
-    throw(MethodError(apply_args, (s, f, args)))
+# the call of the arguments, the first few in a tuple and the rest gathered, and the entry of a varargs method with them, functions
+# whose bodies the program's interpreter gives
+@quarantine pin"julia/src/gf.c:4207 jl_apply_generic" "the call of the gathered arguments, by how many they are" Core.Memory function apply_args(s::Val{S}, f::F, before::B, args::Memory)::Any where {S,F,B<:Tuple}
+    throw(MethodError(apply_args, (s, f, before, args)))
 end
-@quarantine pin"julia/src/gf.c:3586 jl_fptr_args" "a varargs method entered with its arguments in an array" Core.Memory function enter_varargs(s::Val{S}, f::F, args::Memory)::Any where {S,F}
-    throw(MethodError(enter_varargs, (s, f, args)))
+@quarantine pin"julia/src/gf.c:3586 jl_fptr_args" "a varargs method entered with its arguments in an array" Core.Memory function enter_varargs(s::Val{S}, f::F, before::B, args::Memory)::Any where {S,F,B<:Tuple}
+    throw(MethodError(enter_varargs, (s, f, before, args)))
 end
 
 # how many methods can call an `F`, `length(methods(f))`: the interpreter's answer, a constant of the program, Julia's own
@@ -268,6 +281,32 @@ end
     return Base.generated_body_to_codeinfo(Expr(:lambda, Any[:new_of_flag, :flag, :on, :off, :fields], Expr(:var"scope-block", body)), @__MODULE__, true)
 end
 
+# `(; a, b)` and `NamedTuple{names}(values)` of values whose types only run time knows: a call, so that each type has its body
+@quarantine pin"julia/src/datatype.c:1627 jl_new_structv" "a named tuple of the values given" Core.NamedTuple function named_tuple_of(::Val{names}, values::Vararg{Any,N})::NamedTuple where {names,N}
+    return NamedTuple{names}(values)
+end
+@quarantine pin"julia/src/datatype.c:1627 jl_new_structv" "a named tuple of a tuple's values" Core.NamedTuple function named_tuple_from(::Val{names}, values::Tuple)::NamedTuple where {names}
+    return NamedTuple{names}(values)
+end
+# A type applied to constants it does not take, `NamedTuple{(:p, :q), Tuple{Int}}`: the error Julia raises at that statement each
+# time it runs, found by applying it here. Nothing where an operand is not constant or the type is made
+@quarantine pin"julia/src/builtins.c:1547 jl_f_apply_type" "the error of a type application that always raises" Core.apply_type function error_of_applied(operands::Vector{Any})::Union{Nothing,Some{Exception}}
+    all(a -> a isa Core.Const || Core.Compiler.isconstType(a), operands) || return nothing
+    try
+        Core.apply_type(Any[a isa Core.Const ? a.val : a.parameters[1] for a in operands]...)
+        return nothing
+    catch e
+        return e isa Union{TypeError,ErrorException} ? Some{Exception}(e) : nothing
+    end
+end
+# the names of the NamedTuple type a statement makes of a tuple type run time knows, nothing where it makes no such type
+@quarantine pin"julia/src/builtins.c:1547 jl_f_apply_type" "the constant names a NamedTuple type is applied to" Core.NamedTuple function names_of_named_tuple(@nospecialize(made), value::Function)::Union{Nothing,Tuple{Vararg{Symbol}}}
+    Meta.isexpr(made, :call, 4) && Core.Compiler.singleton_type(value(made.args[1])) === Core.apply_type || return nothing
+    local (applied, names, T) = map(value, made.args[2:4])
+    applied isa Core.Const && applied.val === NamedTuple && names isa Core.Const && names.val isa Tuple{Vararg{Symbol}} || return nothing
+    return T isa Core.Const || Core.Compiler.isconstType(Core.Compiler.widenconst(T)) ? nothing : names.val
+end
+
 # the read of a static parameter the inliner left to run time, as that call; nothing where the arguments' types are all known,
 # which the code generator answers (src/julia/nir.jl _nir_fold_compute_sparams!)
 @quarantine pin"julia/Compiler/src/ssair/inlining.jl:321 ir_prepare_inlining!" "the inliner's read of a method's static parameters by the arguments of the call it inlines" Core.Method function parameter_call(args::Vector{Any}, value::Function, made::Function)::Union{Expr,Nothing}
@@ -309,6 +348,33 @@ end
     return reduce(f, args)
 end
 
+# Any[xs...]: a copy of the gathered arguments past the type, its elements of any types, so no tuple of them is made
+@quarantine pin"julia/base/array.jl:420 getindex" "whether a splat's call is a list of elements of any type" Base.getindex listed_as_any(S::Type)::Bool =
+    S.parameters[1] === typeof(Base.getindex) && length(S.parameters) > 2 && S.parameters[2] === Type{Any}
+@quarantine pin"julia/base/array.jl:420 getindex" "a list of elements of any type, from the arguments gathered for it" Core.Memory function list_arguments(before::Tuple, args::Memory)::Vector{Any}
+    local out = Vector{Any}(undef, length(before) + length(args) - 1)
+    local elements = Base.tail(before)
+    fill_segments!(out.ref.mem, 0, elements)
+    for i in 1:length(args)
+        out[length(elements) + i] = args[i]
+    end
+    return out
+end
+
+# Expr(head, xs...): the same, the list its own
+@quarantine pin"julia/src/builtins.c:1670 jl_f__expr" "whether a splat's call makes an Expr" Core.Symbol listed_in_expr(S::Type, P::Int)::Bool = P > 0 && S.parameters[1] === Type{Expr} && S.parameters[2] === Symbol
+@quarantine pin"julia/src/builtins.c:1670 jl_f__expr" "an Expr, its arguments gathered for it" Core.Expr function expr_of_arguments(before::Tuple, args::Memory)::Expr
+    local made = Expr(before[1]::Symbol)
+    made.args = list_arguments(before, args)
+    return made
+end
+
+# the `i`th argument of a call in the body that makes it, the first `P` of them in a tuple
+@quarantine pin"julia/src/gf.c:4207 jl_apply_generic" "an argument of the call, among the first or the gathered" Core.GlobalRef argument_at(i::Int, P::Int)::Expr =
+    i <= P ? :($(GlobalRef(Core, :getfield))(before, $i)) : :(args[$(i - P)])
+@quarantine pin"julia/src/builtins.c:661 jl_f__apply_iterate" "the MethodError of a call by its arguments, all in one tuple" Core.GlobalRef no_method_call()::Expr =
+    :(return throw(MethodError(f, $(GlobalRef(Core, :_apply_iterate))($(GlobalRef(Base, :iterate)), $(GlobalRef(Core, :tuple)), before, args), $(UInt(1)))))
+
 # A program may need the number of a splat's arguments in a type: zip(xs...) is a Zip{NTuple{N,...}}, zeros(dims...) an
 # Array{Float64,N}. Julia makes such a type, and compiles the code for it, as it runs. A module's code is made before, for
 # each number up to this one past the arguments the call lists, the length Base writes ntuple out to; more end the program
@@ -316,10 +382,10 @@ end
 @quarantine pin"julia/src/task.c:727 jl_no_exc_handler" "a splat of more arguments than the module has code for ends the program, seen by no catch: Julia would compile the code then" Base.C_NULL @noinline function past_counted_arguments()::Union{}
     ccall(:jl_no_exc_handler, Union{}, (Any, Ptr{Cvoid}), "WasmTarget: a call of more than 10 values whose types turn on their number, for which the module has no code", C_NULL)
 end
-@quarantine pin"julia/src/gf.c:4207 jl_apply_generic" "the body that calls by how many arguments there are, each number its own call" Base.generated_body_to_codeinfo function counted_args_source(S::Type, table::WasmMethodTable, apart::Bool)::Core.CodeInfo
+@quarantine pin"julia/src/gf.c:4207 jl_apply_generic" "the body that calls by how many arguments there are, each number its own call" Base.generated_body_to_codeinfo function counted_args_source(S::Type, table::WasmMethodTable, apart::Bool, P::Int)::Core.CodeInfo
     local least = length(S.parameters) - 2
-    local arg(n::Int, i::Int) = :($(GlobalRef(Core, :typeassert))(args[$i], $(signature_of_count(S, n).parameters[i + 1])))
-    local body = Expr(:block, :(n = length(args)))
+    local arg(n::Int, i::Int) = :($(GlobalRef(Core, :typeassert))($(argument_at(i, P)), $(signature_of_count(S, n).parameters[i + 1])))
+    local body = Expr(:block, :(n = length(args) + $P))
     local none = Expr(:block)
     # Where the answers' type turns on the number, inference would make one body of a call that takes one, on the types' common
     # supertype: kept from it, the call is type flow's, a body for each
@@ -328,37 +394,44 @@ end
     local called = Base.issingletontype(S.parameters[1]) ? QuoteNode(S.parameters[1].instance) : :f
     for n in least:least+COUNTED_ARGUMENTS
         if isempty(Core.Compiler.findall(signature_of_count(S, n), table; limit = typemax(Int32) % Int).matches)
-            push!(none.args, :(n === $n && return throw(MethodError(f, $(GlobalRef(Core, :_apply_iterate))($(GlobalRef(Base, :iterate)), $(GlobalRef(Core, :tuple)), args), $(UInt(1))))))
+            push!(none.args, :(n === $n && $(no_method_call())))
         else
             push!(body.args, :(n === $n && return $(answer(:($called($((arg(n, i) for i in 1:n)...)))))))
         end
     end
     append!(body.args, none.args)
     push!(body.args, :(return past_counted_arguments()))
-    return Base.generated_body_to_codeinfo(Expr(:lambda, Any[:apply_args, :s, :f, :args], Expr(:var"scope-block", body)), @__MODULE__, false)
+    return Base.generated_body_to_codeinfo(Expr(:lambda, Any[:apply_args, :s, :f, :before, :args], Expr(:var"scope-block", body)), @__MODULE__, false)
 end
 
-@quarantine pin"julia/src/gf.c:4207 jl_apply_generic" "the body that calls by how many arguments there are" Base.generated_body_to_codeinfo function apply_args_source(S::Type, table::WasmMethodTable, counted::Union{Nothing,Bool})::Core.CodeInfo
+@quarantine pin"julia/src/gf.c:4207 jl_apply_generic" "the body that calls by how many arguments there are" Base.generated_body_to_codeinfo function apply_args_source(S::Type, table::WasmMethodTable, counted::Union{Nothing,Bool}, P::Int)::Core.CodeInfo
     # Base joins an array of arrays as it joins as many arguments (abstractarray.jl:1772 reduce), and so without a tuple of a length
     # only run time knows
-    joined_as_array(S) && return Base.generated_body_to_codeinfo(Expr(:lambda, Any[:apply_args, :s, :f, :args], Expr(:var"scope-block",
+    joined_as_array(S) && return Base.generated_body_to_codeinfo(Expr(:lambda, Any[:apply_args, :s, :f, :before, :args], Expr(:var"scope-block",
         Expr(:block, :(return join_arrays(f, args))))), @__MODULE__, false)
+    listed_as_any(S) && return Base.generated_body_to_codeinfo(Expr(:lambda, Any[:apply_args, :s, :f, :before, :args], Expr(:var"scope-block",
+        Expr(:block, :(return list_arguments(before, args))))), @__MODULE__, false)
+    listed_in_expr(S, P) && return Base.generated_body_to_codeinfo(Expr(:lambda, Any[:apply_args, :s, :f, :before, :args], Expr(:var"scope-block",
+        Expr(:block, :(return expr_of_arguments(before, args))))), @__MODULE__, false)
     local found = counted === nothing ? arity_cases(S, table) : nothing
-    found === nothing && return counted_args_source(S, table, something(counted, true))
+    found === nothing && return counted_args_source(S, table, something(counted, true), P)
     local cases, longer = found
-    local arg(n::Int, i::Int) = :($(GlobalRef(Core, :typeassert))(args[$i], $(signature_of_count(S, n).parameters[i + 1])))
-    local body = Expr(:block, :(n = length(args)))
+    local arg(n::Int, i::Int) = :($(GlobalRef(Core, :typeassert))($(argument_at(i, P)), $(signature_of_count(S, n).parameters[i + 1])))
+    local body = Expr(:block, :(n = length(args) + $P))
     for n in cases
         push!(body.args, :(n === $n && return f($((arg(n, i) for i in 1:n)...))))
     end
     for taken in longer
         local ps, given = taken.parameters, signature_of_count(S, length(taken.parameters) - 2).parameters
-        local fits = Any[:(args[$i] isa $(ps[i + 1])) for i in 1:length(given)-1 if !(given[i + 1] <: ps[i + 1])]
-        Base.unwrapva(S.parameters[end]) <: Base.unwrapva(ps[end]) || push!(fits, :(arguments_isa(args, $(length(given)), $(Val(Base.unwrapva(ps[end]))))))
-        push!(body.args, :($(foldl((a, b) -> :($a && $b), fits; init = :(n >= $(length(given) - 1)))) && return enter_varargs($(signature_mark(taken)), f, args)))
+        local fits = Any[:($(argument_at(i, P)) isa $(ps[i + 1])) for i in 1:length(given)-1 if !(given[i + 1] <: ps[i + 1])]
+        for i in length(given):P
+            S.parameters[i + 1] <: Base.unwrapva(ps[end]) || push!(fits, :($(argument_at(i, P)) isa $(Base.unwrapva(ps[end]))))
+        end
+        Base.unwrapva(S.parameters[end]) <: Base.unwrapva(ps[end]) || push!(fits, :(arguments_isa(args, $(max(length(given) - P, 1)), $(Val(Base.unwrapva(ps[end]))))))
+        push!(body.args, :($(foldl((a, b) -> :($a && $b), fits; init = :(n >= $(length(given) - 1)))) && return enter_varargs($(signature_mark(taken)), f, before, args)))
     end
-    push!(body.args, :(return throw(MethodError(f, $(GlobalRef(Core, :_apply_iterate))($(GlobalRef(Base, :iterate)), $(GlobalRef(Core, :tuple)), args), $(UInt(1))))))
-    return Base.generated_body_to_codeinfo(Expr(:lambda, Any[:apply_args, :s, :f, :args], Expr(:var"scope-block", body)), @__MODULE__, false)
+    push!(body.args, no_method_call())
+    return Base.generated_body_to_codeinfo(Expr(:lambda, Any[:apply_args, :s, :f, :before, :args], Expr(:var"scope-block", body)), @__MODULE__, false)
 end
 
 # a call given a tuple of a length only run time knows, whose method turns on it: a call for each length, of the tuple that long
@@ -385,32 +458,34 @@ end
 end
 
 # the arguments past the first `k`, the tuple a varargs method's body reads
-@quarantine pin"julia/src/builtins.c:946 jl_f_tuple" "a varargs method's trailing arguments, one tuple" Core.tuple function trailing_arguments(args::Memory{E}, ::Val{K}, ::Type{B})::Tuple{Vararg{B}} where {E,K,B}
-    K == 0 && E === B && return Core._apply_iterate(iterate, Core.tuple, args)
-    local rest = Memory{B}(undef, length(args) - K)
-    for i in 1:length(rest)
-        rest[i] = args[K + i]::B
+@quarantine pin"julia/src/builtins.c:946 jl_f_tuple" "a varargs method's trailing arguments, one tuple" Core.tuple function trailing_arguments(before::Tuple{Vararg{Any,P}}, args::Memory{E}, ::Val{K}, ::Type{B})::Tuple{Vararg{B}} where {P,E,K,B}
+    K == P && E === B && return Core._apply_iterate(iterate, Core.tuple, args)
+    local rest = Memory{B}(undef, P + length(args) - K)
+    local listed = ntuple(i -> before[K + i], Val(max(P - K, 0)))
+    fill_segments!(rest, 0, listed)
+    for i in length(listed)+1:length(rest)
+        rest[i] = args[K + i - P]::B
     end
     return Core._apply_iterate(iterate, Core.tuple, rest)
 end
 
 # the lowered code of the varargs method, its arguments read from the array first: its slots and statements follow the
 # function's own, and so are renumbered
-@quarantine pin"julia/base/meta.jl:325 partially_inline!" "a varargs method entered with its arguments in an array" Base.Meta.partially_inline! function enter_varargs_source(S::Type, table::WasmMethodTable)::Core.CodeInfo
+@quarantine pin"julia/base/meta.jl:325 partially_inline!" "a varargs method entered with its arguments in an array" Base.Meta.partially_inline! function enter_varargs_source(S::Type, table::WasmMethodTable, P::Int)::Core.CodeInfo
     local match = varargs_match(S, table)::Core.MethodMatch
     local method = match.method
     local made = copy(Core.Compiler.retrieve_code_info(Core.Compiler.specialize_method(match), table.world)::Core.CodeInfo)
     local fixed = Int(method.nargs) - 2
     local code = Any[]
     local put!(@nospecialize(x)) = (push!(code, x); Core.SSAValue(length(code)))
-    local own = 4   # this function's slots: itself, s, f and args
+    local own = 5   # this function's slots: itself, s, f, before and args
     put!(Expr(:(=), Core.SlotNumber(own + 1), Core.SlotNumber(3)))
     for i in 1:fixed
-        local x = put!(Expr(:call, GlobalRef(Base, :getindex), Core.SlotNumber(4), i))
+        local x = put!(i <= P ? Expr(:call, GlobalRef(Core, :getfield), Core.SlotNumber(4), i) : Expr(:call, GlobalRef(Base, :getindex), Core.SlotNumber(5), i - P))
         put!(Expr(:(=), Core.SlotNumber(own + 1 + i), Expr(:call, GlobalRef(Core, :typeassert), x, signature_of_count(S, fixed).parameters[i + 1])))
     end
     local B = Union{(Base.unwrapva(p) for p in S.parameters[min(fixed + 2, end):end])...}
-    put!(Expr(:(=), Core.SlotNumber(own + fixed + 2), Expr(:call, GlobalRef(@__MODULE__, :trailing_arguments), Core.SlotNumber(4), Val(fixed), B)))
+    put!(Expr(:(=), Core.SlotNumber(own + fixed + 2), Expr(:call, GlobalRef(@__MODULE__, :trailing_arguments), Core.SlotNumber(4), Core.SlotNumber(5), Val(fixed), B)))
     local before = length(code)
     # a static parameter still open is read nowhere (reads_open_parameter), and is given no value
     local known = Vector{Any}(undef, length(match.sparams))
@@ -419,7 +494,7 @@ end
     end
     append!(code, Base.Meta.partially_inline!(made.code, Any[], method.sig, known, own, before, :propagate))
     made.code = code
-    made.slotnames = Symbol[:enter_varargs; :s; :f; :args; made.slotnames]
+    made.slotnames = Symbol[:enter_varargs; :s; :f; :before; :args; made.slotnames]
     made.slotflags = UInt8[zeros(UInt8, own); made.slotflags]
     made.ssavaluetypes = length(code)
     made.ssaflags = UInt32[zeros(UInt32, before); made.ssaflags]
@@ -455,10 +530,12 @@ end
     called === static_parameter && known && static_parameter_of(mi.specTypes.parameters) === nothing &&
         return @invoke Core.Compiler.InferenceState(result::Core.Compiler.InferenceResult, cache_mode::UInt8, interp::Core.Compiler.AbstractInterpreter)
     local asked = mi.specTypes.parameters[2]
+    local first_few = called === apply_args || called === enter_varargs ? fieldcount(mi.specTypes.parameters[4]) : 0
     local table = WasmMethodTable(interp.world, interp.trim_patches)
     local source = called === linked_call ? linked_call_source(asked.parameters[1], (mi.specTypes.parameters[k].parameters[1] for k in 3:4)..., PACKAGE) :
         called === new_of_flag ? new_of_flag_source((mi.specTypes.parameters[k].parameters[1] for k in 3:4)..., length(mi.specTypes.parameters) - 4) :
-        called === apply_args ? apply_args_source(marked_signature(asked), table, interp.answers === nothing ? nothing : get(interp.answers.counted, marked_signature(asked), nothing)) : called === enter_varargs ? enter_varargs_source(marked_signature(asked), table) :
+        called === apply_args ? apply_args_source(marked_signature(asked), table, interp.answers === nothing ? nothing : get(interp.answers.counted, marked_signature(asked), nothing), first_few) :
+        called === enter_varargs ? enter_varargs_source(marked_signature(asked), table, first_few) :
         called === static_parameter ? constant_source(known ? static_parameter_of(mi.specTypes.parameters) : nothing, Any, Any[:at, :sig, :args], true) :
         called === function_text ? constant_source(known ? Some(function_text_of(asked, interp.world)) : nothing, Union{Nothing,String}) :
         constant_source(known ? Some(length(Base._methods_by_ftype(Tuple{asked,Vararg{Any}}, nothing, -1, interp.world)::Vector)) : nothing, Int)
@@ -474,8 +551,14 @@ end
     T <: NamedTuple && (T = fieldtype(T, :names) === Union{} ? T : T.parameters[2])
     T <: Tuple && return Any[p isa Core.TypeofVararg ? Vararg{Base.unwrapva(p)} : p for p in T.parameters]
     local E = segment_eltype(T)
-    return E === Union{} ? Any[] : Any[Vararg{E}]
+    # an array with no elements to give; or a value there is no iterating, whose error is raised where it is gathered
+    return E !== Union{} ? Any[Vararg{E}] : T <: Union{Array,GenericMemory} ? Any[] : Any[Vararg{Any}]
 end
+
+# those of a segment inference knows as it does: a tuple that is a constant names each value it holds, a type among them, which the
+# tuple's own type calls a DataType
+@quarantine pin"julia/Compiler/src/abstractinterpretation.jl:1497 precise_container_type" "the types of the arguments a segment gives, a constant's own" Core.Typeof segment_types(@nospecialize(t))::Union{Nothing,Vector{Any}} =
+    t isa Core.Const && t.val isa Tuple ? Any[Core.Typeof(x) for x in t.val] : segment_parameters(Core.Compiler.widenconst(t))
 
 # an operand beside a splat as the segment of itself, a splatted one as it is
 @quarantine pin"julia/Compiler/src/ssair/inlining.jl:691 rewrite_apply_exprargs!" "a splatted operand is a segment as it is" Base.Val @inline function as_segment(kind::Val{true}, x::X)::Any where {X}
@@ -507,7 +590,7 @@ A splat of run-time length as the call of its port, from `Core._apply_iterate`'s
 segment's is open, the call of `apply_open`, resolved by type flow. A splat into a tuple is a statement of its own, but for
 those whose signature `tuples` answers yes to, made for each length (counted_splats). `made` gives the
 statement an argument is the result of: Julia's inliner gathers the arguments beside a splat as a `Core.svec`
-(inlining.jl:691 rewrite_apply_exprargs!), whose operands are they.
+(inlining.jl:691 rewrite_apply_exprargs!), whose operands are they, and lowering as a tuple.
 """
 @quarantine pin"julia/src/builtins.c:661 jl_f__apply_iterate" "a splat of run-time length is the call of its port" Core.svec function splat_call(args::Vector{Any}, value::Function, made::Function, world::UInt, tuples::Function)::Union{Expr,Nothing}
     value(args[1]) === Core.Const(Base.iterate) || Core.Compiler.singleton_type(value(args[1])) === Base.iterate || return nothing
@@ -515,7 +598,18 @@ statement an argument is the result of: Julia's inliner gathers the arguments be
     local F = given isa Core.Const ? Core.Typeof(given.val) : Core.Compiler.widenconst(given)
     F isa DataType && F <: Core.Builtin && F !== typeof(Core.tuple) && isconcretetype(F) && return nothing
     local type_of(@nospecialize(a)) = (t = value(a); t isa Core.Const ? Core.Typeof(t.val) : Core.Compiler.widenconst(t))
-    local listed_in(@nospecialize(a)) = (from = made(a); Meta.isexpr(from, :call) && length(from.args) > 1 && Core.Compiler.singleton_type(value(from.args[1])) === Core.svec ? from.args[2:end] : nothing)
+    local gathers(@nospecialize(g)) = (f = Core.Compiler.singleton_type(value(g)); f === Core.svec || f === Core.tuple)
+    # an element the inliner reads out of a constant tuple, `getfield((Any,), 1)`, is that constant: its type says only DataType
+    local constant_of(@nospecialize(a)) = begin
+        local from = made(a)
+        Meta.isexpr(from, :call) && length(from.args) == 3 && Core.Compiler.singleton_type(value(from.args[1])) === Core.getfield || return a
+        local whole, at = value(from.args[2]), value(from.args[3])
+        whole isa Core.Const && whole.val isa Tuple && at isa Core.Const && at.val isa Int && at.val in eachindex(whole.val) || return a
+        return QuoteNode(whole.val[at.val])
+    end
+    local listed_in(@nospecialize(a)) = (from = made(a); t = value(a);
+        Meta.isexpr(from, :call) && length(from.args) > 1 && gathers(from.args[1]) ? Any[constant_of(x) for x in from.args[2:end]] :
+        t isa Core.Const && t.val isa Tuple && !isempty(t.val) ? Any[QuoteNode(x) for x in t.val] : nothing)
     local opened() = begin
         local kinds, segments = Any[], Any[]
         for a in args[3:end]
@@ -531,8 +625,10 @@ statement an argument is the result of: Julia's inliner gathers the arguments be
     for a in args[3:end]
         local plain = listed_in(a)
         local listed = plain !== nothing
-        local of = listed ? Any[type_of(x) for x in plain] : segment_parameters(Core.Compiler.widenconst(value(a)))
-        of === nothing && return into_tuple ? nothing : opened()
+        local of = listed ? Any[type_of(x) for x in plain] : segment_types(value(a))
+        # one of a few tuples of known lengths: the call of each
+        local either(@nospecialize(T)) = T isa Union && all(U -> U isa DataType && U <: Tuple && isconcretetype(U), Base.uniontypes(T))
+        of === nothing && return into_tuple && !either(Core.Compiler.widenconst(value(a))) ? nothing : opened()
         append!(operands, listed ? plain : Any[a])
         append!(layout, listed ? fill(false, length(of)) : [true])
         for p in of
@@ -547,8 +643,10 @@ statement an argument is the result of: Julia's inliner gathers the arguments be
     end
     local S = Tuple{ps..., Vararg{Union{open...}}}
     into_tuple && !tuples(S) && return nothing
-    local E = Union{ps[2:end]..., open...}
-    local call = Any[apply_segments, signature_mark(S), Val(E), Val(Tuple(layout)), args[2], operands...]
+    # the first arguments of known types stay apart from the array, whose elements' types they would join
+    local P = joined_as_array(S) ? 0 : something(findfirst(k -> layout[k] || !Base.isdispatchelem(ps[k + 1]), eachindex(layout)), length(layout) + 1) - 1
+    local E = Union{ps[P+2:end]..., open...}
+    local call = Any[apply_segments, signature_mark(S), Val(E), Val((ntuple(_ -> nothing, P)..., layout[P+1:end]...)), args[2], operands...]
     local sig = Tuple{typeof(apply_segments),typeof(call[2]),Val{E},typeof(call[4]),F,type_of.(call[6:end])...}
     # a segment may be a tuple of open length itself, or hold values of open type: the port's body is specialized on what
     # is known of it, and reads the rest as it runs

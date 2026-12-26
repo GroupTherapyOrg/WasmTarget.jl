@@ -2040,6 +2040,22 @@ other type has no such rule: a constant holding a host address there is refused.
 @quarantine pin"julia/base/regex.jl:23 Regex" "a Regex's compiled pattern is a pointer of the process that made it, null in a saved image and made again on first use" Base.Regex const REMADE_POINTER_FIELDS =
     ((Regex, :regex),)
 
+# types in the order of their texts, each printed once: a program's classes come from an IdDict, whose order is by address
+@quarantine pin"julia/base/sort.jl:1952 sortperm" "a sort by a costly key, computed once for each value" Base.sortperm classes_by_text(classes::Vector{DataType})::Vector{DataType} = classes[sortperm(map(string, classes))]
+
+"""
+    image_field(v, i) -> Any
+
+The field `i` of a constant as Julia's image writer leaves it: a OncePerProcess and a OncePerThread hold what the process that
+compiles made on first use, which their initializers have the image writer set back (jl_set_precompile_field_replace,
+julia/base/lock.jl:725 and :859), so a module makes its own as the process that loads an image does.
+"""
+@quarantine pin"julia/src/staticdata.c:2937 jl_set_precompile_field_replace" "the fields a once-made value's initializer has the image writer set back" Base.OncePerProcess function image_field(@nospecialize(v), i::Int)::Any
+    v isa Base.OncePerProcess && i <= 2 && return i == 1 ? nothing : Base.PerStateInitial
+    v isa Base.OncePerThread && i <= 2 && return fieldtype(typeof(v), i)()
+    return getfield(v, i)
+end
+
 """
     typename_cache_pruned(held, tn, f) -> Core.SimpleVector
 

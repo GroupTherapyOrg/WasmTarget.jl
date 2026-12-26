@@ -326,7 +326,10 @@ end
     interp.answers !== nothing && Core.Compiler.isready(call) || return call
     local meta = call[]
     meta.rt === Any && meta.info isa Core.Compiler.NoCallInfo && answers_calls(interp, sv) || return call
-    local rt = answer_call(interp.answers, atype)
+    # `x.name` is asked about by its name, as _open_builtins! writes it
+    local (F, given) = (Core.Compiler.singleton_type(arginfo.argtypes[1]), arginfo.argtypes)
+    local rt = answer_call(interp.answers, F === Base.getproperty && length(given) == 3 && names_property(given[3]) ?
+        Tuple{typeof(property_at),Core.Compiler.widenconst(given[2]),Val{given[3].val}} : atype)
     return rt === Any ? call : Core.Compiler.Future(Core.Compiler.CallMeta(rt, meta.exct, meta.effects, meta.info))
 end
 
@@ -559,6 +562,22 @@ end
 @quarantine pin"julia/src/codegen.cpp:4064 emit_builtin_call" "a field read by a position or a name only run time knows, from a value of unknown type" Core.getfield function field_at(x::X, k::Union{Int64,Symbol})::Any where {X}
     return getfield(x, k)
 end
+# `x.name` of a value whose type only run time knows: the name is kept in the call's types, which hold a Symbol's type alone, so the
+# call answers that one property of each type and not any property of any
+@quarantine pin"julia/base/Base_compiler.jl:54 getproperty" "x.f is getproperty(x, :f), of a value of unknown type" Base.getproperty function property_at(x::X, ::Val{K})::Any where {X,K}
+    return Base.getproperty(x, K)
+end
+# A load and a store through a pointer to values of T. What the pointer is into is known only as the program runs, so each tests
+# every kind of memory the program has, and is one function of the module for each T, called wherever Julia's own code has the load
+@quarantine pin"julia/src/intrinsics.cpp:742 emit_pointerref" "a load through a pointer, once for each type loaded" Core.Intrinsics.pointerref @noinline function load_element(p::Ptr{T}, i::Int)::T where {T}
+    return Core.Intrinsics.pointerref(p, i, 1)
+end
+@quarantine pin"julia/src/intrinsics.cpp:817 emit_pointerset" "a store through a pointer, once for each type stored" Core.Intrinsics.pointerset @noinline function store_element(p::Ptr{T}, x::T, i::Int)::Ptr{T} where {T}
+    return Core.Intrinsics.pointerset(p, x, i, 1)
+end
+@quarantine pin"julia/src/intrinsics.cpp:742 emit_pointerref" "whether an access is one of a known plain type at an Int index" Base.isbitstype accessed_by_call(@nospecialize(P), @nospecialize(I))::Bool =
+    P isa DataType && P <: Ptr && isconcretetype(P) && isbitstype(P.parameters[1]) && sizeof(P.parameters[1]) > 0 && I === Int
+@quarantine pin"julia/base/Base_compiler.jl:54 getproperty" "whether what inference knows of a property's name is the name" Core.Const names_property(@nospecialize(name))::Bool = name isa Core.Const && name.val isa Symbol
 # whether a value of static type `T` names a field to getfield
 @quarantine pin"julia/src/codegen.cpp:4064 emit_builtin_call" "whether a value's static type is that of a field's position or its name" Core.Symbol names_field(@nospecialize(T))::Bool = T === Int64 || T === Symbol
 
@@ -905,9 +924,19 @@ end
                 body.code[pc] = Meta.isexpr(st, :(=)) ? Expr(:(=), st.args[1], linked) : linked
                 continue
             end
-            if Meta.isexpr(e, :new) && e.args[1] isa Core.SSAValue
-                # an object of a type applied to a Bool (flag_type_call): of one of two types, each made where the flag is its own
+            if (Meta.isexpr(e, :new) || Meta.isexpr(e, :splatnew)) && e.args[1] isa Core.SSAValue
                 local applied = src.code[e.args[1].id]
+                local names = names_of_named_tuple(applied, a -> Core.Compiler.argextype(a, src, sp))
+                if names !== nothing
+                    # a named tuple of values whose types only run time knows, by the call that names them
+                    body === src && (body = copy(src))
+                    local named_values = Expr(:call, Meta.isexpr(e, :new) ? named_tuple_of : named_tuple_from, Val(names), e.args[2:end]...)
+                    body.code[pc] = Meta.isexpr(st, :(=)) ? Expr(:(=), st.args[1], named_values) : named_values
+                    append!(parts, Int[a.id for a in (e.args[1], applied.args[4]) if a isa Core.SSAValue])
+                    continue
+                end
+                Meta.isexpr(e, :new) || continue
+                # an object of a type applied to a Bool (flag_type_call): of one of two types, each made where the flag is its own
                 local either = Meta.isexpr(applied, :call) && Core.Compiler.singleton_type(Core.Compiler.argextype(applied.args[1], src, sp)) === Core.apply_type ?
                     flag_type_call(applied.args[2:end], a -> Core.Compiler.argextype(a, src, sp)) : nothing
                 either === nothing && continue
@@ -922,6 +951,13 @@ end
                 body === src && (body = copy(src))
                 local read = Expr(:invoke, Core.Compiler.specialize_method(Base._which(Tuple{typeof(PACKAGE.jl_f_current_scope)}; world = world)), PACKAGE.jl_f_current_scope)
                 body.code[pc] = Meta.isexpr(st, :(=)) ? Expr(:(=), st.args[1], read) : read
+                continue
+            end
+            if f === Core.apply_type && (src.ssavaluetypes::Vector{Any})[pc] === Union{}
+                local raised = error_of_applied(Any[Core.Compiler.argextype(a, src, sp) for a in e.args[2:end]])
+                raised === nothing && continue
+                body === src && (body = copy(src))
+                body.code[pc] = Expr(:call, Core.throw, QuoteNode(something(raised)))
                 continue
             end
             length(e.args) >= 2 || continue
@@ -942,6 +978,9 @@ end
             elseif reads_property(f) && length(e.args) >= 3 &&
                     (named = type_name_call(e.args[2:end], a -> Core.Compiler.argextype(a, src, sp), a -> a isa Core.SSAValue ? src.code[a.id] : nothing, world)) !== nothing
                 first(named)
+            elseif f === Base.getproperty && length(e.args) == 3 && !of_runtime &&
+                    names_property(Core.Compiler.argextype(e.args[3], src, sp))
+                Expr(:call, property_at, e.args[2], Val(Core.Compiler.argextype(e.args[3], src, sp).val))
             elseif f === Core.:(===) && length(e.args) == 3 &&
                     (named = same_name_call(e.args[2:end], a -> Core.Compiler.argextype(a, src, sp), a -> a isa Core.SSAValue ? src.code[a.id] : nothing, world)) !== nothing
                 first(named)
@@ -960,6 +999,15 @@ end
                     !(k isa Core.Const) && names_field(Core.Compiler.widenconst(k)) && reads_open_field(owner, 0) || continue
                     Expr(:call, field_at, e.args[2], e.args[3])
                 end
+            elseif f === Core.Intrinsics.pointerref && length(e.args) == 4 && own !== only(methods(load_element)) &&
+                    accessed_by_call(Core.Compiler.widenconst(Core.Compiler.argextype(e.args[2], src, sp)), Core.Compiler.widenconst(Core.Compiler.argextype(e.args[3], src, sp)))
+                local P = Core.Compiler.widenconst(Core.Compiler.argextype(e.args[2], src, sp))
+                Expr(:invoke, Core.Compiler.specialize_method(Base._which(Tuple{typeof(load_element),P,Int}; world = world)), load_element, e.args[2:3]...)
+            elseif f === Core.Intrinsics.pointerset && length(e.args) == 5 && own !== only(methods(store_element)) &&
+                    accessed_by_call(Core.Compiler.widenconst(Core.Compiler.argextype(e.args[2], src, sp)), Core.Compiler.widenconst(Core.Compiler.argextype(e.args[4], src, sp))) &&
+                    Core.Compiler.widenconst(Core.Compiler.argextype(e.args[3], src, sp)) === Core.Compiler.widenconst(Core.Compiler.argextype(e.args[2], src, sp)).parameters[1]
+                local P = Core.Compiler.widenconst(Core.Compiler.argextype(e.args[2], src, sp))
+                Expr(:invoke, Core.Compiler.specialize_method(Base._which(Tuple{typeof(store_element),P,P.parameters[1],Int}; world = world)), store_element, e.args[2:4]...)
             elseif f === Core.fieldtype && length(e.args) == 3
                 local owner, at = Core.Compiler.argextype(e.args[2], src, sp), Core.Compiler.widenconst(Core.Compiler.argextype(e.args[3], src, sp))
                 # a field the program writes of a type it writes is the code generator's; any other is looked up as it runs

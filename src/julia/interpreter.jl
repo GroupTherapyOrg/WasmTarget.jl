@@ -29,6 +29,15 @@
 @quarantine pin"julia/Compiler/src/types.jl:199 InferenceParams" "the number of types a found union may hold" WasmInterpreterPackage.MAX_ANSWER_TYPES const MAX_ANSWER_TYPES = WasmInterpreterPackage.MAX_ANSWER_TYPES
 
 @quarantine pin"julia/src/codegen.cpp:4064 emit_builtin_call" "a field read by its position from a value of unknown type" WasmInterpreterPackage.field_at const field_at = WasmInterpreterPackage.field_at
+@quarantine pin"julia/base/Base_compiler.jl:54 getproperty" "x.f is getproperty(x, :f), of a value of unknown type" WasmInterpreterPackage.property_at const property_at = WasmInterpreterPackage.property_at
+@quarantine pin"julia/src/datatype.c:1627 jl_new_structv" "a named tuple of the values given" WasmInterpreterPackage.named_tuple_of const named_tuple_of = WasmInterpreterPackage.named_tuple_of
+@quarantine pin"julia/src/datatype.c:1627 jl_new_structv" "a named tuple of a tuple's values" WasmInterpreterPackage.named_tuple_from const named_tuple_from = WasmInterpreterPackage.named_tuple_from
+@quarantine pin"julia/src/builtins.c:1547 jl_f_apply_type" "the constant names a NamedTuple type is applied to" WasmInterpreterPackage.names_of_named_tuple const names_of_named_tuple = WasmInterpreterPackage.names_of_named_tuple
+@quarantine pin"julia/src/builtins.c:1547 jl_f_apply_type" "the error of a type application that always raises" WasmInterpreterPackage.error_of_applied const error_of_applied = WasmInterpreterPackage.error_of_applied
+@quarantine pin"julia/src/intrinsics.cpp:742 emit_pointerref" "a load through a pointer, once for each type loaded" WasmInterpreterPackage.load_element const load_element = WasmInterpreterPackage.load_element
+@quarantine pin"julia/src/intrinsics.cpp:817 emit_pointerset" "a store through a pointer, once for each type stored" WasmInterpreterPackage.store_element const store_element = WasmInterpreterPackage.store_element
+@quarantine pin"julia/src/intrinsics.cpp:742 emit_pointerref" "whether an access is one of a known plain type at an Int index" WasmInterpreterPackage.accessed_by_call const accessed_by_call = WasmInterpreterPackage.accessed_by_call
+@quarantine pin"julia/base/Base_compiler.jl:54 getproperty" "whether inference knows a property's name" WasmInterpreterPackage.names_property const names_property = WasmInterpreterPackage.names_property
 
 @quarantine pin"julia/src/codegen.cpp:4064 emit_builtin_call" "whether a value's static type leaves the field at a position open" WasmInterpreterPackage.reads_open_field const reads_open_field = WasmInterpreterPackage.reads_open_field
 
@@ -104,6 +113,15 @@
 @quarantine pin"julia/base/array.jl:372 similar" "a body Julia shares among the types it is given, called for each of them" WasmInterpreterPackage.called_by_types const called_by_types = WasmInterpreterPackage.called_by_types
 @quarantine pin"julia/base/abstractarray.jl:1772 reduce" "whether a splat's call is one Base also makes of an array of arrays" WasmInterpreterPackage.joined_as_array const joined_as_array = WasmInterpreterPackage.joined_as_array
 @quarantine pin"julia/base/abstractarray.jl:1772 reduce" "Base's join of an array of arrays" WasmInterpreterPackage.join_arrays const join_arrays = WasmInterpreterPackage.join_arrays
+@quarantine pin"julia/base/array.jl:420 getindex" "whether a splat's call is a list of elements of any type" WasmInterpreterPackage.listed_as_any const listed_as_any = WasmInterpreterPackage.listed_as_any
+@quarantine pin"julia/base/array.jl:420 getindex" "a list of elements of any type, from the arguments gathered for it" WasmInterpreterPackage.list_arguments const list_arguments = WasmInterpreterPackage.list_arguments
+@quarantine pin"julia/Compiler/src/abstractinterpretation.jl:1497 precise_container_type" "the types of the arguments a segment gives" WasmInterpreterPackage.segment_types const segment_types = WasmInterpreterPackage.segment_types
+@quarantine pin"julia/src/builtins.c:1670 jl_f__expr" "whether a splat's call makes an Expr" WasmInterpreterPackage.listed_in_expr const listed_in_expr = WasmInterpreterPackage.listed_in_expr
+@quarantine pin"julia/src/builtins.c:1670 jl_f__expr" "an Expr, its arguments gathered for it" WasmInterpreterPackage.expr_of_arguments const expr_of_arguments = WasmInterpreterPackage.expr_of_arguments
+@quarantine pin"julia/src/builtins.c:661 jl_f__apply_iterate" "the arguments before the first segment, a tuple" WasmInterpreterPackage.kept_arguments const kept_arguments = WasmInterpreterPackage.kept_arguments
+@quarantine pin"julia/src/builtins.c:661 jl_f__apply_iterate" "the segments of a splat's call" WasmInterpreterPackage.gathered_segments const gathered_segments = WasmInterpreterPackage.gathered_segments
+@quarantine pin"julia/src/gf.c:4207 jl_apply_generic" "an argument of the call, among the first or the gathered" WasmInterpreterPackage.argument_at const argument_at = WasmInterpreterPackage.argument_at
+@quarantine pin"julia/src/builtins.c:661 jl_f__apply_iterate" "the MethodError of a call by its arguments" WasmInterpreterPackage.no_method_call const no_method_call = WasmInterpreterPackage.no_method_call
 @quarantine pin"julia/src/jltypes.c:907 jl_type_unionall" "a UnionAll of constants, made when the program is compiled" WasmInterpreterPackage.whole_type const whole_type = WasmInterpreterPackage.whole_type
 @quarantine pin"julia/Compiler/src/verifytrim.jl:169 verify_codeinstance!" "a call with no body to run" WasmInterpreterPackage.stands_in const stands_in = WasmInterpreterPackage.stands_in
 @quarantine pin"julia/base/promotion.jl:24 typejoin" "Julia's joins of types, pure functions of them" WasmInterpreterPackage.joins_types const joins_types = WasmInterpreterPackage.joins_types

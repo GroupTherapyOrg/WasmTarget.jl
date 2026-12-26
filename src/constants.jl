@@ -1122,7 +1122,7 @@ A field Julia holds no value in (`#undef`) holds the null, its set flag false wh
             # holds there: Julia 1.12's TypeName linearcache a SimpleVector, julia/src/julia.h:534): the class's struct
             # holds that type, so no constant of another is made here; rejected, located, never written into a
             # slot it does not fit
-            local held = getfield(v, field.index)
+            local held = image_field(v, field.index)
             # a TypeName's type caches, pruned to the program's type values as Julia's image writer prunes them
             # (src/julia/classes.jl typename_cache_pruned, julia/src/staticdata.c:3311-3316)
             cls === Core.TypeName && Symbol(field.name) in TYPENAME_CACHES && held isa Core.SimpleVector &&

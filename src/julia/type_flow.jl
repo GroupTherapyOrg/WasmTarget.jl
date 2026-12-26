@@ -196,7 +196,7 @@ end
     Meta.isexpr(st, :(=)) ? st.args[2] : st
 
 # the slots a constant's objects hold: a program reads what its constants were built with
-@quarantine pin"pkg/vm/lib/transformations/type_flow/summary_collector.dart:3156 ConstantAllocationCollector" "a constant's object graph fills the slots it holds, dart's ConstantAllocationCollector" Base.getfield function flow_constant!(flow::TypeFlow, @nospecialize(v))::Nothing
+@quarantine pin"pkg/vm/lib/transformations/type_flow/summary_collector.dart:3156 ConstantAllocationCollector" "a constant's object graph fills the slots it holds, dart's ConstantAllocationCollector" Base.nfields function flow_constant!(flow::TypeFlow, @nospecialize(v))::Nothing
     local todo = Any[v]
     while !isempty(todo)
         local x = pop!(todo)
@@ -217,7 +217,7 @@ end
         else
             for k in 1:nfields(x)
                 isdefined(x, k) || continue
-                local y = getfield(x, k)
+                local y = image_field(x, k)
                 flow_known(fieldtype(typeof(x), k)) || flow_join!(flow, flow.slots, FieldSlot(typeof(x), k), FlowSet([Core.Typeof(y)]))
                 push!(todo, y)
             end
@@ -334,6 +334,12 @@ end
 @quarantine pin"julia/src/builtins.c:661 jl_f__apply_iterate" "the type of a tuple gathered from segments" Core.Tuple function flow_gathered(flow::TypeFlow, ci::Core.CodeInstance, src::Core.CodeInfo, sp::Vector{Core.Compiler.VarState}, e::Expr, seen::BitSet)::Union{Nothing,Type}
     local elements = FlowSet()
     for a in e.args[4:end]
+        # the plain arguments beside a splat, which Julia's inliner gathers in an svec
+        local listed = a isa Core.SSAValue ? flow_rhs(src.code[a.id]) : nothing
+        if Meta.isexpr(listed, :call) && flow_const(listed.args[1], src, sp) === Some{Any}(Core.svec)
+            foreach(value -> flow_of!(elements, flow, ci, src, sp, value, copy(seen)), listed.args[2:end])
+            continue
+        end
         local reach = FlowSet()
         flow_of!(reach, flow, ci, src, sp, a, copy(seen))
         for S in reach
@@ -486,10 +492,13 @@ end
             if f === nothing || !(f.value isa Core.Builtin)
                 union!(from, get!(FlowSet, flow.results, (ci, a.id)))
             elseif f.value === Core.getfield && e.args[2] isa Core.Argument && flow_is_varargs(mi, e.args[2].n)
-                # any argument the varargs parameter gathers, whichever index is read
+                # the argument the varargs parameter gathers at the index read, any of them where only run time knows it
                 local declared = (Base.unwrap_unionall(mi.specTypes)::DataType).parameters
-                for k in e.args[2].n:max(length(declared), maximum(last, keys(flow.params); init = 0))
-                    k < length(declared) || k == length(declared) && !Core.Compiler.isvarargtype(declared[k]) || haskey(flow.params, (mi, k)) || k == e.args[2].n || continue
+                local at = length(e.args) >= 3 ? flow_const(e.args[3], src, sp) : nothing
+                local read = at !== nothing && at.value isa Int && at.value > 0 ? (e.args[2].n + at.value - 1 for _ in 1:1) :
+                    e.args[2].n:max(length(declared), maximum(last, keys(flow.params); init = 0))
+                for k in read
+                    k < length(declared) || k == length(declared) && !Core.Compiler.isvarargtype(declared[k]) || haskey(flow.params, (mi, k)) || k == first(read) || continue
                     k <= length(declared) && flow_known(declared[k]) ? flow_add!(from, declared[k]) : flow_parameter!(from, flow, mi, k)
                 end
             elseif f.value === Core.getfield || f.value === Core.memoryrefget
@@ -599,6 +608,10 @@ end
 @quarantine pin"julia/src/julia.h:508 jl_tvar_t" "Julia declares a variable's bounds, a UnionAll's body and a Union's members Any" Core.TypeVar const KIND_TYPE_FIELDS =
     ((TypeVar, 2), (TypeVar, 3), (UnionAll, 2), (Union, 1), (Union, 2), (Core.TypeofVararg, 1))
 
+# the nodes of Julia's code, which a program makes or its constants hold, never the runtime
+@quarantine pin"julia/src/julia.h:508 jl_tvar_t" "Core declares the nodes of code as it does the runtime's objects" Core.QuoteNode const CODE_NODES =
+    (QuoteNode, LineNumberNode, Core.GotoNode, Core.GotoIfNot, Core.ReturnNode, Core.PiNode, Core.PhiNode, Core.EnterNode)
+
 # at rest, what was read but nothing visible gives: a parameter no call of the closed world passes (a runtime root's, a
 # foreign call's port's), the result of a method with no body in it, and a slot no write fills. Each is unknown, never empty.
 @quarantine pin"pkg/vm/lib/transformations/type_flow/analysis.dart:2008 TypeFlowAnalysis" "the entry points' parameters, which dart's addRawCall seeds with their static types; Julia differs: the runtime's own calls are not in the closed world, so a parameter with no caller is unknown" Base.haskey function flow_close!(flow::TypeFlow, codeinfos::Vector{Any})::Nothing
@@ -619,11 +632,11 @@ end
             # and so does a field of a kind that Julia declares Any: a variable's bounds, a body, a Union's members
             isempty(s) && (key.owner, key.index) in KIND_TYPE_FIELDS && (push!(union!(s, flow_kinds(Type)), TypeVar); flow.changed = true; continue)
             declared <: Type && (union!(s, flow_kinds(declared)); flow.changed = true; continue)
-            # Outside the program's code only the runtime makes objects, of Core's types but a WeakRef, and a host passes only those an
+            # Outside the program's code only the runtime makes objects, of Core's types but a WeakRef, a NamedTuple and the nodes of code (CODE_NODES), and a host passes only those an
             # entry point takes: a field of any
             # other type that no code fills is one of no object, or unset, and each read of it raises (dart's allocated classes,
             # analysis.dart:1654 _ClassHierarchyCache.addAllocatedClass)
-            key isa FieldSlot && !(key.owner <: Tuple) && !(key.owner in flow.given) && (parentmodule(key.owner) !== Core || key.owner === WeakRef) && continue
+            key isa FieldSlot && !(key.owner <: Tuple) && !(key.owner in flow.given) && (parentmodule(key.owner) !== Core || key.owner === WeakRef || key.owner <: NamedTuple || key.owner in CODE_NODES) && continue
             isempty(s) && (flow_unknown!(s, "$what, which no visible code fills"); flow.changed = true)
             continue
         end
@@ -660,11 +673,46 @@ end
     return Core.Compiler.specialize_method(m, Tuple{(shared(k) ? declared.parameters[k] : types[k] for k in eachindex(types))...}, Core.svec())::Core.MethodInstance
 end
 
-# the method each combination of an open call's operand types dispatches to; a combination no method takes is left out,
-# Julia's MethodError at run time
-@quarantine pin"julia/src/gf.c:4207 jl_apply_generic" "the method a call's run-time types select, over the program's overlaid method table" Base.Iterators.product function flow_cases(flow::TypeFlow, ci::Core.CodeInstance, src::Core.CodeInfo, sp::Vector{Core.Compiler.VarState}, e::Expr)::Vector{Pair{DataType,Core.MethodInstance}}
+# what a method declares of its `k`th argument, one its last parameter gathers among them
+@quarantine pin"julia/src/gf.c:1043 jl_compilation_sig" "a method's declared parameter, its varargs one's for each argument that gathers" Base.unwrapva function flow_declared(m::Method, k::Int)::Union{Type,TypeVar}
+    local ps = (Base.unwrap_unionall(m.sig)::DataType).parameters
+    return Base.unwrapva(ps[min(k, length(ps))])
+end
+
+# Where the operands' types have too many combinations, the types of an operand among which no method of the call tells apart: they are
+# one case, `Any`, tried after those of the types that select another method, and the method one body for them all, as Julia compiles
+# one it is asked not to specialize. A method tells no types apart whose parameter there takes each of them and names no static
+# parameter; the same methods for each type, one of them taking the call whatever the other operands, are then chosen among by those
+# alone. Answers the shared types by operand, `operands` left with `Any` for them
+@quarantine pin"julia/src/gf.c:1043 jl_compilation_sig" "a parameter many types reach, on which Julia's heuristics do not specialize either" Core.Compiler.findall function flow_shared!(operands::Vector{Vector{Any}}, table::WasmMethodTable)::Dict{Int,FlowSet}
+    local shared = Dict{Int,FlowSet}()
+    for k in sort(2:length(operands); by = k -> -length(operands[k]))
+        prod(length, operands; init = 1) > MAX_CASES_PER_CALL || break
+        local groups = Pair{Vector{Method},Vector{Any}}[]
+        for t in operands[k]
+            local sig = Tuple{(j == k ? t : Union{operands[j]...} for j in eachindex(operands))...}
+            local found = Core.Compiler.findall(sig, table; limit = typemax(Int32) % Int)
+            found === nothing || found.ambig && continue
+            local ms = Method[m.method for m in found.matches]
+            local alike(m::Method) = (local P = flow_declared(m, k); !Base.has_free_typevars(P) && t <: P)
+            any(m -> sig <: m.sig, ms) && all(alike, ms) || continue
+            local at = findfirst(g -> first(g) == ms, groups)
+            at === nothing ? push!(groups, ms => Any[t]) : push!(last(groups[at]), t)
+        end
+        isempty(groups) && continue
+        local most = last(argmax(g -> length(last(g)), groups))
+        length(most) > 1 || continue
+        shared[k] = union!(FlowSet(), most)
+        operands[k] = Any[Any[t for t in operands[k] if !(t in shared[k])]; Any]
+    end
+    return shared
+end
+
+# the method each combination of an open call's operand types dispatches to, and the types of an operand the case is one body for,
+# where they are several; a combination no method takes is left out, Julia's MethodError at run time
+@quarantine pin"julia/src/gf.c:4207 jl_apply_generic" "the method a call's run-time types select, over the program's overlaid method table" Base.Iterators.product function flow_cases(flow::TypeFlow, ci::Core.CodeInstance, src::Core.CodeInfo, sp::Vector{Core.Compiler.VarState}, e::Expr)::Vector{Tuple{DataType,Core.MethodInstance,Dict{Int,FlowSet}}}
     local table = WasmMethodTable(flow.world, flow.trim_patches)
-    local out = Pair{DataType,Core.MethodInstance}[]
+    local out = Tuple{DataType,Core.MethodInstance,Dict{Int,FlowSet}}[]
     local operands = Vector{Any}[]
     for a in e.args
         local s = FlowSet()
@@ -680,11 +728,24 @@ end
         local kinds = Vector{Any}[unique!(Any[Base.isType(T) ? typeof(T.parameters[1]) : T for T in o]) for o in operands]
         prod(length, kinds; init = 1) <= MAX_CASES_PER_CALL && all(one_case, Iterators.product(kinds...)) && (operands = kinds)
     end
+    local shared = flow_shared!(operands, table)
     if prod(length, operands; init = 1) > MAX_CASES_PER_CALL
         flow_lost!(flow, "a call with $(join(length.(operands), " x ")) type combinations in $(Core.Compiler.get_ci_mi(ci).def)")
         return out
     end
     for types in Iterators.product(operands...)
+        local wide = Dict{Int,FlowSet}(k => shared[k] for k in keys(shared) if types[k] === Any)
+        if !isempty(wide)
+            local one = Tuple{(haskey(wide, k) ? first(wide[k]) : types[k] for k in eachindex(types))...}
+            local found = flow_match(one, table)
+            found !== nothing && length(found) == 1 && first(only(found)) == one ||
+                (flow_lost!(flow, "a run-time call of many types, $(one) among them, in $(Core.Compiler.get_ci_mi(ci)), whose method turns on a type only run time knows"); continue)
+            local match = last(only(found))
+            lowered_primitive(match.method) === nothing || flow_lost!(flow, "a run-time call of $(match.method.name), lowered at its call")
+            push!(out, (Tuple{types...}, Core.Compiler.specialize_method(match.method,
+                Tuple{(haskey(wide, k) ? flow_declared(match.method, k) : match.spec_types.parameters[k] for k in eachindex(types))...}, match.sparams)::Core.MethodInstance, wide))
+            continue
+        end
         local sig = Tuple{types...}
         local matches = flow_match(sig, table)
         matches === nothing && sized_operand(flow_signature(e, src, sp)) !== nothing && push!(flow.lengths, flow_signature(e, src, sp))
@@ -697,9 +758,11 @@ end
             flow_method_error!(flow, FlowSet([types[1]]), FlowSet([flow_owner(Tuple{types[2:end]...})]))
         for (part, match) in matches
             lowered_primitive(match.method) === nothing || flow_lost!(flow, "a run-time call of $(match.method.name), lowered at its call")
-            push!(out, part => flow_specialization(match, operands))
+            push!(out, (part, flow_specialization(match, operands), wide))
         end
     end
+    # the shared cases after those of one type each
+    isempty(shared) || sort!(out; by = c -> length(c[3]))
     return out
 end
 
@@ -776,14 +839,20 @@ end
                     flow_join!(flow, flow.params, (callee, 0), rest === nothing ? (u = FlowSet(); flow_unknown!(u, "the varargs tuple of $(callee.def)"); u) : rest)
                 end
             elseif flow_is_open(table, e, src, sp, pc)
-                for (sig, target) in flow_cases(flow, ci, src, sp, e)
+                for (sig, target, wide) in flow_cases(flow, ci, src, sp, e)
                     flow_join!(flow, flow.results, (ci, pc), get!(FlowSet, flow.results, target))
                     # what the case passes to a parameter the method was not specialized on
                     local declared = (Base.unwrap_unionall(target.specTypes)::DataType).parameters
                     for k in 2:length(sig.parameters)
-                        k <= length(declared) && flow_known(declared[k]) || flow_join!(flow, flow.params, (target, k), FlowSet([sig.parameters[k]]))
+                        k <= length(declared) && flow_known(declared[k]) || flow_join!(flow, flow.params, (target, k), haskey(wide, k) ? wide[k] : FlowSet([sig.parameters[k]]))
                     end
-                    (target, 0) in flow.asked && flow_join!(flow, flow.params, (target, 0), FlowSet([flow_owner(Tuple{sig.parameters[target.def.nargs:end]...})]))
+                    if (target, 0) in flow.asked
+                        local rest = Any[haskey(wide, k) ? collect(Any, wide[k]) : Any[sig.parameters[k]] for k in target.def.nargs:length(sig.parameters)]
+                        local gathered = FlowSet()
+                        prod(length, rest; init = 1) > MAX_CASES_PER_CALL ? flow_unknown!(gathered, "the varargs tuple of $(target.def)") :
+                            union!(gathered, (flow_owner(Tuple{types...})::DataType for types in Iterators.product(rest...)))
+                        flow_join!(flow, flow.params, (target, 0), gathered)
+                    end
                     target in flow.reached || (push!(flow.reached, target); push!(met, target))
                 end
             elseif Meta.isexpr(e, :call)
@@ -816,6 +885,11 @@ end
                     store!(f.value, e, e.args[4])
                 elseif f.value === Core.memoryrefset!
                     store!(f.value, e, e.args[3])
+                elseif f.value === Core._expr
+                    # an Expr keeps its arguments in a Vector{Any} (julia/src/builtins.c:1670 jl_f__expr)
+                    for value in e.args[3:end]
+                        flow_join!(flow, flow.slots, MemorySlot(Memory{Any}), types_of(value))
+                    end
                 elseif f.value === Core.setglobal! && length(e.args) >= 4
                     local owner, name = flow_const(e.args[2], src, sp), flow_const(e.args[3], src, sp)
                     if owner !== nothing && name !== nothing && owner.value isa Module && name.value isa Symbol
@@ -1047,7 +1121,7 @@ Julia's own batch_inline! over a copy of the body.
             flow_is_open(table, e, src, sp, pc) || continue
             local atype = flow_signature(e, src, sp)
             local cases = Core.Compiler.InliningCase[Core.Compiler.InliningCase(sig, Core.Compiler.InvokeCase(caches[target], Core.Compiler.Effects(), Core.Compiler.NoCallInfo()))
-                                                     for (sig, target) in flow_cases(flow, ci, src, sp, e)]
+                                                     for (sig, target, _) in flow_cases(flow, ci, src, sp, e)]
             push!(todo, pc => Core.Compiler.UnionSplit(true, false, atype, cases))
         end
         isempty(todo) && continue

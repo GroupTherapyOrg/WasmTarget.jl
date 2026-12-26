@@ -270,6 +270,8 @@ its class hierarchy. dart's maps iterate in insertion order, and so the rows do:
     type_text_starts::Dict{String,Int32}
     # Julia's: each module's one function that reports a gap at run time (src/julia/fatal_stop.jl), its texts beside the types'
     fatal_stops::Dict{WasmBuilder.ModuleBuilder,WasmBuilder.IR.BaseFunction}
+    # and where each statement that may report one is, by its body, its number and what its arm says of it
+    gap_places::Dict{Tuple{Core.MethodInstance,Int,String},String}
     _requires_substitution_for_subclasses::Dict{Int,Bool}
     # the struct's one constructor, tagged, with dart's field initializers; dart's constructor at
     # :1217, which builds the rules and the tables, is its outer function
@@ -286,7 +288,7 @@ its class hierarchy. dart's maps iterate in insertion order, and so the rows do:
             Late{NirConst}(late"dart2wasm/lib/types.dart:1209 RuntimeTypeInformation.typeNames"),
             Late{OpenTypeTables}(late"dart2wasm/lib/types.dart:1206 RuntimeTypeInformation.typeRowDisplacementTable", () -> open_type_tables(translator)),
             Dict{Vector{Int64},Vector{Int32}}(), Dict{String,Int32}(),
-            Dict{WasmBuilder.ModuleBuilder,WasmBuilder.IR.BaseFunction}(), Dict{Int,Bool}())
+            Dict{WasmBuilder.ModuleBuilder,WasmBuilder.IR.BaseFunction}(), Dict{Tuple{Core.MethodInstance,Int,String},String}(), Dict{Int,Bool}())
 end
 
 """

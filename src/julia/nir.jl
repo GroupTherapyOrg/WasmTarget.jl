@@ -1308,6 +1308,8 @@ counterpart of rust's `transmute`.
     host_modules::Vector{String}
     exception_mode::Symbol
     ir_cache::Bool
+    # each body's caller on the shortest path from an entry, found once, when a place is first named (_rejection_call_chain)
+    callers::Base.RefValue{Union{Nothing,IdDict{Core.MethodInstance,Core.MethodInstance}}}
     # the one constructor is the conversion of a verified world (build_nir's text says what it does): every
     # function of the ClosedWorld, each statement and operand of NIR's sums, rejecting Unquarantined a form
     # outside the census; no constructor takes the fields, so no NirWorld holds bodies no verified world gave.
@@ -1352,7 +1354,8 @@ counterpart of rust's `transmute`.
         if world.exception_mode !== :values
             _verify_exception_mode(bodies, world.exception_mode, world.parents, at)
         end
-        return new(world.entry, world.entries, bodies, bindings.world, bindings, world.ports, world.host_modules, world.exception_mode, world.ir_cache)
+        return new(world.entry, world.entries, bodies, bindings.world, bindings, world.ports, world.host_modules, world.exception_mode, world.ir_cache,
+                   Base.RefValue{Union{Nothing,IdDict{Core.MethodInstance,Core.MethodInstance}}}(nothing))
     end
 end
 
@@ -2172,8 +2175,11 @@ end
 end
 
 # whether a program enters a dynamic scope: it holds the ports a scope region's enter reaches (libjulia_ports)
-@quarantine pin"julia/src/codegen.cpp:6818 get_scope_field" "a program with no scope region never reads a task's scope, so saves and restores none" Core.current_scope nir_enters_scope(world::NirWorld)::Bool =
-    !isempty(libjulia_ports(Core.current_scope)) && any(b -> b.ci.def.def in methods(jl_set_scope), world)
+@quarantine pin"julia/src/codegen.cpp:6818 get_scope_field" "a program with no scope region never reads a task's scope, so saves and restores none" Core.current_scope function nir_enters_scope(world::NirWorld)::Bool
+    isempty(libjulia_ports(Core.current_scope)) && return false
+    local port = only(methods(jl_set_scope))
+    return any(b -> b.ci.def.def === port, world)
+end
 @quarantine pin"julia/src/task.c:801 jl_rethrow" "only a catch or a rethrow in :values mode reads Julia's task exception stack; a program with neither (or in :control/:none mode, formal(dev/formal/ExceptionMode.tla) NoExcStackOutsideValues) never observes it" Base.rethrow function nir_reads_exception_stack(world::NirWorld)::Bool
     world.exception_mode === :values || return false
     for b in world, st in b.stmts
@@ -2440,6 +2446,32 @@ the end, julia/src/llvm-late-gc-lowering.cpp:2010 LateLowerGCFrame::CleanupIR).
     end
 end
 
+# each body's caller on the shortest path of calls from an entry, one walk of the program in the order of its calls
+@quarantine pin"julia/Compiler/src/verifytrim.jl:125 verify_create_stackframes" "the caller of each body, the parents Julia's verifier keeps as it walks" Core.MethodInstance function _entry_callers(component::NirWorld, entry_mis::Vector{Core.MethodInstance})::IdDict{Core.MethodInstance,Core.MethodInstance}
+    local body_by_mi = IdDict{Core.MethodInstance,NirBody}()
+    for b in component.bodies
+        get!(body_by_mi, b.ci.def::Core.MethodInstance, b)
+    end
+    local parent = IdDict{Core.MethodInstance,Core.MethodInstance}()
+    local queue = copy(entry_mis)
+    local visited = Base.IdSet{Core.MethodInstance}(entry_mis)
+    local head = 1
+    while head <= length(queue)
+        local cur = queue[head]
+        head += 1
+        haskey(body_by_mi, cur) || continue
+        for st in body_by_mi[cur].stmts
+            st isa Union{NirInvoke,NirInvokeModify} || continue
+            local callee = st.target isa Core.CodeInstance ? st.target.def : st.target
+            callee isa Core.MethodInstance && !(callee in visited) || continue
+            push!(visited, callee)
+            parent[callee] = cur
+            push!(queue, callee)
+        end
+    end
+    return parent
+end
+
 """
     locate_rejection(member, body, stmt_idx, node, value_type) -> String
 
@@ -2451,46 +2483,9 @@ specializes or invalidates callers (C6, C10).
 @quarantine pin"julia/Compiler/src/verifytrim.jl:125 verify_create_stackframes" "computes shortest entry-to-target NIR call chain via BFS on the rejection slow path (zero compile-time fast-path overhead, C6, C10)" Core.MethodInstance @nospecializeinfer function _rejection_call_chain(component::NirWorld, target::Core.MethodInstance)::String
     local entry_mis = Core.MethodInstance[first(e) for e in component.entries]
     target in entry_mis && return ""
-    local body_by_mi = Base.IdDict{Core.MethodInstance,NirBody}()
-    for b in component.bodies
-        local mi = b.ci.def
-        mi isa Core.MethodInstance && !haskey(body_by_mi, mi) && (body_by_mi[mi] = b)
-    end
-    local parent = Base.IdDict{Core.MethodInstance,Core.MethodInstance}()
-    local queue = Core.MethodInstance[]
-    local visited = Base.IdSet{Core.MethodInstance}()
-    for emi in entry_mis
-        push!(visited, emi)
-        push!(queue, emi)
-    end
-    local head = 1
-    local found = false
-    while head <= length(queue) && !found
-        local cur = queue[head]
-        head += 1
-        local b = get(body_by_mi, cur, nothing)
-        b === nothing && continue
-        for st in b.stmts
-            local callee_mi = nothing
-            if st isa NirInvoke
-                local t = st.target
-                callee_mi = t isa Core.CodeInstance ? t.def : t
-            elseif st isa NirInvokeModify
-                local t = st.target
-                callee_mi = t isa Core.CodeInstance ? t.def : t
-            end
-            callee_mi isa Core.MethodInstance || continue
-            callee_mi in visited && continue
-            push!(visited, callee_mi)
-            parent[callee_mi] = cur
-            if callee_mi === target
-                found = true
-                break
-            end
-            push!(queue, callee_mi)
-        end
-    end
-    found || return ""
+    local known = component.callers[]
+    local parent = known === nothing ? (component.callers[] = _entry_callers(component, entry_mis)) : known
+    haskey(parent, target) || return ""
     local path = Core.MethodInstance[target]
     local cur = target
     while haskey(parent, cur) && length(path) < 64

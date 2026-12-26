@@ -473,6 +473,8 @@ package loads (construction_check(::Val{:RUNTIME_PORTS}), check_runtime_ports).
     :jl_is_task_started => (:library_port, (jl_is_task_started,)),
     :jl_get_task_tid => (:library_port, (jl_get_task_tid,)),
     :jl_gc_safepoint => (:library_port, (jl_gc_safepoint,)),
+    :jl_set_precompile_field_replace => (:library_port, (jl_set_precompile_field_replace,)),
+    :jl_generating_output => (:library_port, (jl_generating_output,)),
     :jl_iolock_begin => (:library_port, (jl_iolock_begin,)),
     :jl_iolock_end => (:library_port, (jl_iolock_end,)),
     :jl_close_uv => (:library_port, (jl_close_uv,)),
@@ -525,6 +527,9 @@ the load checks `RUNTIME_PORTS()` against the runtime's files and the intrinsifi
 """
 @quarantine pin"julia/src/ccall.cpp:1419 emit_ccall" "the one table of runtime ports bound as RUNTIME_PORTS so construction_check(::Val{:RUNTIME_PORTS}) and check_precedents verify its precedent, as Julia keys libjulia's special functions in one table (julia/src/ccall.cpp:1464 is_libjulia_func)" Core.typeof const RUNTIME_PORTS::typeof(runtime_port_rows) = runtime_port_rows
 
+# the table's rows by their keys, made when one is first asked for, after the ports are defined
+@quarantine pin"julia/src/ccall.cpp:1419 emit_ccall" "the rows of the one table, looked up by the function's name" Base.OncePerProcess const PORT_ROWS_BY_KEY = Base.OncePerProcess{IdDict{Any,Any}}(() -> IdDict{Any,Any}(runtime_port_rows()))
+
 """
     libjulia_func(key) -> Union{Nothing,Tuple{Union{Nothing,Symbol},Tuple{Vararg{Function}}}}
 
@@ -536,10 +541,7 @@ builtin: its intrinsic arm and its ports; nothing for a key the table does not h
         local port = get(C_LIBRARY_PORTS, key, nothing)
         return port === nothing ? nothing : (:library_port, (port,))
     end
-    for (k, row) in runtime_port_rows()
-        k === key && return row
-    end
-    return nothing
+    return get(PORT_ROWS_BY_KEY(), key, nothing)
 end
 @quarantine pin"julia/src/builtins.c:2078 jl_f_finalizer" "a builtin's ports are its row of the one table of runtime ports (runtime_port_rows)" Core.Builtin function libjulia_ports(f::Core.Builtin)::Tuple{Vararg{Function}}
     local entry = libjulia_func(f)

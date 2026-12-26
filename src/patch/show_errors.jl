@@ -427,3 +427,22 @@ end
     end
     return nothing
 end
+
+# A FieldError's message with the hints Base registers for it, but for the properties a type's own propertynames may add, which
+# Base asks its inference for
+@quarantine pin"julia/base/errorshow.jl:382 showerror" "Base reads the type's name and fields from the type itself; a module holds their text" Base.showerror @overlay METHOD_TABLE function Base.showerror(io::IO, exc::FieldError)::Nothing
+    local (type, field) = (exc.type, exc.field)
+    print(io, "FieldError: type ", jl_type_text(type, 9), " has no field `", field, "`")
+    if type <: AbstractDict
+        print(io, "\nDid you mean to access dict values using key: `:", field, "` ? Consider using indexing syntax ")
+        printstyled(io, "dict[:", field, "]"; color = :cyan)
+        println(io)
+    end
+    print(io, jl_type_text(type, 10))
+    return nothing
+end
+
+# what the terminal can do, Julia's answer where it finds no description of it: a module has no files, so none of the terminal's
+@quarantine pin"julia/base/terminfo.jl:289 load_terminfo" "a module has no terminal database, whose absence Base answers so" Base.load_terminfo @consistent_overlay METHOD_TABLE Base.load_terminfo(term::String)::Base.TermInfo = Base.TermInfo()
+@quarantine pin"julia/base/terminfo.jl:379 get_have_color" "Base keeps the answer in a global of the session, which a module works out from its own ENV" Base.get_have_color @overlay METHOD_TABLE Base.get_have_color()::Bool = Base.ttyhascolor()
+@quarantine pin"julia/base/terminfo.jl:385 get_have_truecolor" "Base keeps the answer in a global of the session, which a module works out from its own ENV" Base.get_have_truecolor @overlay METHOD_TABLE Base.get_have_truecolor()::Bool = Base.ttyhastruecolor()

@@ -235,6 +235,9 @@ each `(relpath, call_name, first_param_name, reason, pin)`. Checked exactly when
 method declaring `::Any`, and any stale, duplicate, unreasoned, or unpinned row refuses the load (D20).
 """
 @quarantine pin"julia/src/julia-syntax.scm:1175 expand-function-def-" "the exact table of @quarantine methods that genuinely return arbitrary Julia values (Any), enforced at package load by check_typed_returns so no unlisted ::Any return bypasses K4.1 (precedent(typescript: noImplicitAny with an explicit unknown at the boundary))" Core.String const HETEROGENEOUS_RETURNS::Tuple{Vararg{Tuple{String,String,String,String,String}}} = (
+    ("julia/classes.jl", "image_field", "v",
+     "reads a field of a constant of any type, as getfield does",
+     "julia/src/staticdata.c:2937 jl_set_precompile_field_replace"),
     ("julia/construction.jl", "_binding", "code",
      "resolves a lowered operand to the binding value (module, function, type, or constant) it names",
      "julia/Compiler/src/abstractinterpretation.jl:3736 abstract_eval_globalref"),
@@ -250,6 +253,9 @@ method declaring `::Any`, and any stale, duplicate, unreasoned, or unpinned row 
     ("julia/wasm_interpreter.jl", "field_at", "x",
      "answers a field of a value of any type, as the builtin getfield it stands for",
      "julia/src/codegen.cpp:4064 emit_builtin_call"),
+    ("julia/wasm_interpreter.jl", "property_at", "x",
+     "answers a property of a value of any type, as the getproperty it stands for",
+     "julia/base/Base_compiler.jl:54 getproperty"),
     ("julia/wasm_interpreter.jl", "load_field", "x",
      "reads a field of any type for an exchange of it",
      "julia/src/datatype.c:1808 jl_get_nth_field"),
@@ -361,6 +367,8 @@ method declaring `::Any`, and any stale, duplicate, unreasoned, or unpinned row 
      "julia/src/gc-stock.c:360 jl_gc_new_weakref_th"),
     ("julia/runtime/gc.jl", "jl_weakref_value", "w", "the object of a weak reference, of any type",
      "julia/base/boot.jl:504 WeakRef"),
+    ("patch/meta.jl", "Base.JuliaSyntax._internal_node_to_Expr", "source", "a program's text is an Expr, a literal of any type, a Symbol or a QuoteNode, as JuliaSyntax's own answers",
+     "julia/base/meta.jl:195 _parse_string"),
     ("patch/gcutils.jl", "Base.getproperty", "w", "a WeakRef's value is an object of any type",
      "julia/base/boot.jl:504 WeakRef"),
     ("patch/gcutils.jl", "Base.setproperty!", "w", "the object a WeakRef is turned to, of any type, as Base's setproperty! answers",

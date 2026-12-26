@@ -150,6 +150,7 @@ each row here has a native one, Julia's evaluation of it, so the row names the f
     LoweredPrimitive(image_object_id, :image_object_id, nothing, Core.UInt64),
     LoweredPrimitive(module_binding_answers, :module_binding_answers, nothing, Core.UInt32),
     LoweredPrimitive(module_binding_object, :module_binding_object, nothing, Core.Binding),
+    LoweredPrimitive(module_binding_held, :module_binding_held, nothing, Core.Bool),
     LoweredPrimitive(binding_partition_gap, :binding_partition_gap, nothing, Union{}),
 )
 

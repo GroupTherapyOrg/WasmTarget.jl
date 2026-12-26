@@ -766,6 +766,9 @@ end
         f === :jl_module_parent ? (Ref{Module}, Core.svec(Any)) :
         f === :jl_argument_datatype ? (Any, Core.svec(Any)) :
         f === :jl_gc_safepoint || f === :jl_iolock_begin || f === :jl_iolock_end ? (Cvoid, Core.svec()) :
+        # julia/base/lock.jl:725
+        f === :jl_generating_output ? (Cint, Core.svec()) :
+        f === :jl_set_precompile_field_replace ? (Cvoid, Core.svec(Any, Any, Any)) :
         f === :jl_close_uv ? (Cvoid, Core.svec(Ptr{Cvoid})) :
         f === :jl_set_task_tid ? (Cint, Core.svec(Any, Cint)) :
         f === :jl_get_task_threadpoolid ? (Int8, Core.svec(Any)) :
@@ -1027,6 +1030,29 @@ end
     WasmBuilder.local_get(b, lm); WasmBuilder.local_get(b, ls)
     WasmBuilder.call(b, objects)
     return objects.type.outputs[1]
+end
+
+# module_binding_held(m, s) (src/julia/runtime/bindings.jl): whether the table's answers for the pair say it holds the pair's
+# Binding; -1, a pair outside the table, whose every bit is set, is no
+@parity "dart2wasm/lib/intrinsics.dart:1194 Intrinsifier.generateStaticIntrinsic" function generate_static_intrinsic(self::Intrinsifier, ::Val{:module_binding_held}, args::Vector{NirValue})::WasmBuilder.IR.ValueType
+    local t = translator(self)
+    local b = self.code_gen.b[]
+    local table = module_binding_table(t, "$(julia_text(self.code_gen.enclosing_member)): the module binding table")
+    local inputs = table.type.inputs
+    translate_expression(self.code_gen, args[1], inputs[1])
+    translate_expression(self.code_gen, args[2], inputs[2])
+    WasmBuilder.call(b, table)
+    local answers = WasmBuilder.add_local(b, WasmBuilder.IR.NumType_i32)
+    WasmBuilder.local_tee(b, answers)
+    WasmBuilder.i32_const(b, -1)
+    WasmBuilder.i32_ne(b)
+    WasmBuilder.local_get(b, answers)
+    WasmBuilder.i32_const(b, Int(BINDING_ENTRY))
+    WasmBuilder.i32_and(b)
+    WasmBuilder.i32_const(b, 0)
+    WasmBuilder.i32_ne(b)
+    WasmBuilder.i32_and(b)
+    return WasmBuilder.IR.NumType_i32
 end
 
 # module_binding_answers(m, s) (src/julia/runtime/bindings.jl): a call of the module binding table's one function, its
@@ -1605,6 +1631,9 @@ end
 
 @parity "dart2wasm/lib/intrinsics.dart:1194 Intrinsifier.generateStaticIntrinsic" generate_static_intrinsic(self::Intrinsifier, ::Val{:module_binding_object}, p::LoweredPrimitive, target::Core.MethodInstance, args::Vector{NirValue})::WasmBuilder.IR.ValueType =
     generate_static_intrinsic(self, Val(:module_binding_object), args)
+
+@parity "dart2wasm/lib/intrinsics.dart:1194 Intrinsifier.generateStaticIntrinsic" generate_static_intrinsic(self::Intrinsifier, ::Val{:module_binding_held}, p::LoweredPrimitive, target::Core.MethodInstance, args::Vector{NirValue})::WasmBuilder.IR.ValueType =
+    generate_static_intrinsic(self, Val(:module_binding_held), args)
 
 # no partition of the table's Binding covers the world: the fatal arm, located
 @parity "dart2wasm/lib/intrinsics.dart:1194 Intrinsifier.generateStaticIntrinsic" function generate_static_intrinsic(self::Intrinsifier, ::Val{:binding_partition_gap}, p::LoweredPrimitive, target::Core.MethodInstance, args::Vector{NirValue})::WasmBuilder.IR.ValueType
@@ -2958,8 +2987,10 @@ end
     local stmt_idx = cg._source_map_file_offset
     local full_at = if stmt_idx > 0 && !occursin("stmt %", at) && !occursin("at run time,", at)
         local body = cg isa SynchronousProcedureCodeGenerator ? cg.body : nothing
-        local loc = locate_rejection(cg.enclosing_member, body, stmt_idx, nothing, nothing; component = t.component, at = at)
-        isempty(loc) ? at : "$at [$loc]"
+        local place() = (loc = locate_rejection(cg.enclosing_member, body, stmt_idx, nothing, nothing; component = t.component, at = at);
+            isempty(loc) ? at : "$at [$loc]")
+        # a statement has an arm for each kind of memory it may read, each naming the one place
+        cg.enclosing_member isa Core.MethodInstance ? get!(place, t.types[].rtt[].gap_places, (cg.enclosing_member, stmt_idx, at)) : place()
     else
         at
     end
@@ -3957,7 +3988,7 @@ end
 # reference is not null (CreateIsNotNull); an atomic field's test the same, every atomic access plain on wasm without
 # the atomics feature (LLVM's stripAtomics). A field whose position run time gives, no order asked, is within the struct
 # and, for each field that may be undefined, not that one or set (builtins.c:1128 jl_f_isdefined over jl_field_isdefined);
-# one named at run time by a Symbol, a module's or a type's binding return nothing, rejected unported at the call, located.
+# one named by a Symbol so too, by its name's position; a module's or a type's binding returns nothing, rejected unported at the call, located.
 @parity "dart2wasm/lib/intrinsics.dart:1194 Intrinsifier.generateStaticIntrinsic" @nospecializeinfer function generate_static_intrinsic(self::Intrinsifier, ::Val{:isdefined}, @nospecialize(f::Core.Builtin), args::Vector{NirValue})::Union{WasmBuilder.IR.ValueType,Nothing}
     local code_gen = self.code_gen
     local t = translator(self)
@@ -3985,7 +4016,7 @@ end
         end
         return i32
     end
-    if !(fld isa NirConst) && length(args) == 2 && dart_type_of(self, fld) === Int
+    if !(fld isa NirConst) && length(args) == 2 && dart_type_of(self, fld) in (Int, Symbol)
         local i64 = WasmBuilder.IR.NumType_i64
         local optional = Int[k for k in 1:fieldcount(T) if field_may_be_null(T, k)]
         local x = nothing
@@ -3998,7 +4029,26 @@ end
             WasmBuilder.local_set(b, x)
         end
         local at_field = add_local(code_gen, i64)
-        translate_expression(code_gen, fld, i64)
+        if dart_type_of(self, fld) === Int
+            translate_expression(code_gen, fld, i64)
+        else
+            # the position of the field of that name, 0 where none has it: a Symbol is one object for each name
+            # (jl_field_index, julia/src/datatype.c:1781). A tuple's fields have positions alone
+            local name_type = translate_type(t, Symbol)
+            local name = add_local(code_gen, name_type)
+            translate_expression(code_gen, fld, name_type)
+            WasmBuilder.local_set(b, name)
+            WasmBuilder.i64_const(b, 0)
+            for k in (T <: Tuple ? (1:0) : 1:fieldcount(T))
+                WasmBuilder.i64_const(b, k)
+                WasmBuilder.i64_const(b, 0)
+                WasmBuilder.local_get(b, name)
+                translate_expression(code_gen, NirConst(Core.Const(fieldname(T, k))), name_type)
+                WasmBuilder.ref_eq(b)
+                WasmBuilder.select(b, i64)
+                WasmBuilder.i64_or(b)
+            end
+        end
         WasmBuilder.local_tee(b, at_field)
         WasmBuilder.i64_const(b, 1)
         WasmBuilder.i64_sub(b)
@@ -5615,7 +5665,7 @@ end
     # element), its data array once (one array type may serve several), flagged where any keeps set flags
     local boxed_arrays() = begin
         local arrays = Pair{WasmBuilder.IR.ArrayType,Bool}[]
-        for M in sort!([M for M in keys(t.class_info) if M <: GenericMemory && memory_kind_known(M) && !Base.allocatedinline(M.parameters[2])]; by = string)
+        for M in classes_by_text(DataType[M for M in keys(t.class_info) if M <: GenericMemory && isconcretetype(M) && memory_kind_known(M) && !Base.allocatedinline(M.parameters[2])])
             local (a, flagged) = data_array(M)
             local k = findfirst(x -> x.first === a, arrays)
             k === nothing ? push!(arrays, a => flagged) : (arrays[k] = a => (arrays[k].second || flagged))
@@ -5877,6 +5927,8 @@ end
 @parity "dart2wasm/lib/intrinsics.dart:1194 Intrinsifier.generateStaticIntrinsic" function generate_static_intrinsic(self::Intrinsifier, ::Val{:pointer_leaves_compatible}, A::DataType, B::DataType, at::String)::Bool
     A === B && return true
     (isbitstype(A) && isbitstype(B) && sizeof(A) > 0 && sizeof(A) == sizeof(B) && !managed_pointer(A) && !managed_pointer(B)) || return false
+    # a reference has no bytes: one to the host, or of any object
+    any(X -> get(translator(self).builtin_types[], X, nothing) isa WasmBuilder.IR.RefType, (A, B)) && return false
     local la = generate_static_intrinsic(self, Val(:pointer_prim_leaves), A, at)
     local lb = generate_static_intrinsic(self, Val(:pointer_prim_leaves), B, at)
     (la !== nothing && lb !== nothing && length(la) == length(lb)) || return false
@@ -5993,7 +6045,7 @@ end
         end
         return nothing
     end
-    for C in sort!(DataType[C for C in keys(t.class_info) if object_pointer_base(C)]; by = string)
+    for C in classes_by_text(DataType[C for C in keys(t.class_info) if object_pointer_base(C)])
         local hits = Pair{Int,Vector{Tuple{DataType,ClassField}}}[]
         for f in class_instance_fields(C, at)
             1 <= f.index <= fieldcount(C) || continue
@@ -6309,11 +6361,11 @@ end
         local a = (translate_type_of_field(t, fs[findfirst(f -> f.name == "data", fs)])::WasmBuilder.IR.RefType).heap_type::WasmBuilder.IR.ArrayType
         any(x -> x[1] === a, views) || push!(views, (a, sizeof(T), T <: AbstractFloat))
     end
-    for M in sort!(DataType[M for M in keys(t.class_info) if M <: GenericMemory && length(M.parameters) == 3 &&
+    for M in classes_by_text(DataType[M for M in keys(t.class_info) if M <: GenericMemory && length(M.parameters) == 3 &&
                     M.parameters[1] === :not_atomic && M.parameters[3] === Core.CPU &&
                     M.parameters[2] isa DataType && isbitstype(M.parameters[2]) && sizeof(M.parameters[2]) > 0 &&
                     (!isprimitivetype(M.parameters[2]) || type_expand_integer(M.parameters[2])) &&
-                    !managed_pointer(M.parameters[2])]; by = string)
+                    !managed_pointer(M.parameters[2])])
         local E = M.parameters[2]::DataType
         generate_static_intrinsic(self, Val(:pointer_struct_leaves), E, at) === nothing && continue
         local fs = class_instance_fields(M, at)
@@ -7184,8 +7236,8 @@ end
     local data = add_local(code_gen, WasmBuilder.IR.RefType_eq(; nullable = true))
     WasmBuilder.ref_null(b, WasmBuilder.IR.HeapType_none)
     WasmBuilder.local_set(b, data)
-    local owners = sort!(DataType[C for C in keys(t.class_info) if C isa DataType && isconcretetype(C) && (C === String ||
-                                  (C <: GenericMemory && memory_kind_known(C)))]; by = string)
+    local owners = classes_by_text(DataType[C for C in keys(t.class_info) if C isa DataType && isconcretetype(C) && (C === String ||
+                                  (C <: GenericMemory && memory_kind_known(C)))])
     for C in owners
         local info, fs = generate_static_intrinsic(self, Val(:fields_of), C, at)
         local field = generate_static_intrinsic(Val(:field), fs, C === String ? "_data" : "data", at)
@@ -7210,8 +7262,8 @@ end
     local code_gen = self.code_gen
     local b = code_gen.b[]
     local t = translator(self)
-    local owners = sort!(DataType[C for C in keys(t.class_info) if C isa DataType && isconcretetype(C) && C <: GenericMemory &&
-                                  memory_kind_known(C) && any(f -> f.name == "data#isSet", class_instance_fields(C, at))]; by = string)
+    local owners = classes_by_text(DataType[C for C in keys(t.class_info) if C isa DataType && isconcretetype(C) && C <: GenericMemory &&
+                                  memory_kind_known(C) && any(f -> f.name == "data#isSet", class_instance_fields(C, at))])
     isempty(owners) && reject!(Internal("src/intrinsics.jl generateStaticIntrinsic: set flags read where no Memory class keeps them"), at)
     local flag_of(C::DataType) = (translate_type_of_field(t, only(f for f in class_instance_fields(C, at) if f.name == "data#isSet"))::WasmBuilder.IR.RefType).heap_type::WasmBuilder.IR.ArrayType
     local flag_type = flag_of(owners[1])

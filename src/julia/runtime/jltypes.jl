@@ -212,7 +212,8 @@ the fatal arm. `mode` is what the stream says
 of `:compact`, the key the text turns on: 0 where it has none, 1 where it is true, 2 where it is false. The modes past
 those are the type's names, which a module holds as text too: 3 its TypeName's `name`, 4 its `singletonname`, 5 the type
 as a message writes it in a call's place (julia/base/show.jl:2552 show_signature_function), 6 its name with its module, 7 and 8 its name, or a TypeName's, as
-Base.show_type_name writes it, `:compact` not true and true.
+Base.show_type_name writes it, `:compact` not true and true, 9 the type without its parameters, 10 its fields as a FieldError's
+hint lists them (julia/base/errorshow.jl:1122 fielderror_listfields_hint_handler).
 """
 @quarantine pin"dart2wasm/lib/types.dart:1424 RuntimeTypeInformation._getTypeNames" "dart prints a type from a table of its classes' names; Julia's text also turns on the aliases of every module the type mentions, so the table holds the text Julia's show writes" Base.show @noinline function jl_type_text(@nospecialize(x::Union{Type,Core.TypeName}), mode::Int64)::String
     mode == 0 && return sprint(Base.show, x)
@@ -221,6 +222,12 @@ Base.show_type_name writes it, `:compact` not true and true.
     if mode == 5
         local parens = x isa UnionAll && !(d isa DataType && x === d.name.wrapper)
         return string(parens ? "(" : "", x, parens ? ")" : "")
+    end
+    mode == 9 && return d isa DataType ? string(d.name.wrapper) : ""
+    if mode == 10
+        d isa DataType && Base.datatype_fieldcount(d) !== nothing || return ""
+        local names = fieldnames(d)
+        return isempty(names) ? string("; ", d.name.wrapper, " has no fields at all.") : string(", available fields: ", join(map(k -> "`$k`", names), ", "))
     end
     mode >= 7 && return sprint(Base.show_type_name, d isa Core.TypeName ? d : (d::DataType).name; context = :compact => (mode == 8))
     d isa DataType || return ""
