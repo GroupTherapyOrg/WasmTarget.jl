@@ -22,6 +22,9 @@
 @quarantine pin"julia/Compiler/src/typeinfer.jl:1579 return_type" "a body that asks for a signature's return type" WasmInterpreterPackage.asked_return_type const asked_return_type = WasmInterpreterPackage.asked_return_type
 
 @quarantine pin"pkg/vm/lib/transformations/type_flow/analysis.dart:1251 _FieldValue.setValue" "a store checked against the type a field was found to hold" WasmInterpreterPackage.note_store! const note_store! = WasmInterpreterPackage.note_store!
+@quarantine pin"julia/Compiler/src/abstractinterpretation.jl:110 abstract_call_gf_by_type" "a call's inferred result, or what the program's type flow found" WasmInterpreterPackage.answered_call const answered_call = WasmInterpreterPackage.answered_call
+@quarantine pin"pkg/vm/lib/transformations/type_flow/analysis.dart:1251 _FieldValue.setValue" "a call's answer checked against what one caller's constants give it" WasmInterpreterPackage.note_answer! const note_answer! = WasmInterpreterPackage.note_answer!
+@quarantine pin"julia/Compiler/src/inferencestate.jl:911 frame_instance" "whether a call is answered, by the body it is in and its statement" WasmInterpreterPackage.answers_at const answers_at = WasmInterpreterPackage.answers_at
 @quarantine pin"julia/Compiler/src/cicache.jl:10 InternalCodeCache" "the code an inference under assumptions reads: its own, then the shared code they cannot change" WasmInterpreterPackage.LayeredCodeCache const LayeredCodeCache = WasmInterpreterPackage.LayeredCodeCache
 
 @quarantine pin"julia/Compiler/src/effects.jl:180 EFFECTS_UNKNOWN" "whether a shared body may differ under an assumption" WasmInterpreterPackage.answers_may_change const answers_may_change = WasmInterpreterPackage.answers_may_change
@@ -96,6 +99,7 @@
 @quarantine pin"julia/src/builtins.c:661 jl_f__apply_iterate" "a splat of known lengths is the call of its arguments" WasmInterpreterPackage.apply_listed const apply_listed = WasmInterpreterPackage.apply_listed
 @quarantine pin"julia/src/builtins.c:661 jl_f__apply_iterate" "the arguments of a splat of known lengths, each segment's values in its place" WasmInterpreterPackage.listed_arguments const listed_arguments = WasmInterpreterPackage.listed_arguments
 @quarantine pin"julia/Compiler/src/ssair/inlining.jl:691 rewrite_apply_exprargs!" "the inverse of the inliner's gathering of the plain arguments beside a splat" WasmInterpreterPackage.as_segment const as_segment = WasmInterpreterPackage.as_segment
+@quarantine pin"julia/Compiler/src/ssair/inlining.jl:691 rewrite_apply_exprargs!" "the inverse of the inliner's gathering of the plain arguments beside a splat" WasmInterpreterPackage.tuple_segment const tuple_segment = WasmInterpreterPackage.tuple_segment
 @quarantine pin"julia/base/runtime_internals.jl:21 parentmodule" "the package, whose runtime functions are defined after this module" WasmInterpreterPackage.PACKAGE const PACKAGE = WasmInterpreterPackage.PACKAGE
 @quarantine pin"julia/base/runtime_internals.jl:386 nameof" "a type's name read from the table of the types' texts, a module holding no TypeName" WasmInterpreterPackage.type_symbol const type_symbol = WasmInterpreterPackage.type_symbol
 @quarantine pin"julia/base/runtime_internals.jl:386 nameof" "a read of a name through the TypeName of a type only run time knows, and that type" WasmInterpreterPackage.type_name_call const type_name_call = WasmInterpreterPackage.type_name_call
@@ -111,6 +115,8 @@
 @quarantine pin"julia/src/ccall.cpp:1419 emit_ccall" "a call of a linked library's function" WasmInterpreterPackage.linked_call const linked_call = WasmInterpreterPackage.linked_call
 @quarantine pin"julia/src/ccall.cpp:1419 emit_ccall" "the functions of a linked library, and the wasm type of each" WasmInterpreterPackage.LINKED_FUNCTIONS const LINKED_FUNCTIONS = WasmInterpreterPackage.LINKED_FUNCTIONS
 @quarantine pin"julia/src/ccall.cpp:1419 emit_ccall" "a linked library's function by the name Julia calls it" WasmInterpreterPackage.linked_function const linked_function = WasmInterpreterPackage.linked_function
+@quarantine pin"julia/src/ccall.cpp:571 interpret_symbol_arg" "the library of a foreign call Julia computes when the call is first made" WasmInterpreterPackage.named_library const named_library = WasmInterpreterPackage.named_library
+@quarantine pin"julia/src/ccall.cpp:571 interpret_symbol_arg" "the library of a foreign call Julia computes when the call is first made" WasmInterpreterPackage.library_operand const library_operand = WasmInterpreterPackage.library_operand
 @quarantine pin"julia/src/ccall.cpp:1419 emit_ccall" "the body of a call of a linked library's function" WasmInterpreterPackage.linked_call_source const linked_call_source = WasmInterpreterPackage.linked_call_source
 @quarantine pin"julia/src/datatype.c:1627 jl_new_structv" "one `new` of each of two types" WasmInterpreterPackage.new_of_flag_source const new_of_flag_source = WasmInterpreterPackage.new_of_flag_source
 @quarantine pin"julia/base/array.jl:372 similar" "a body Julia shares among the types it is given, called for each of them" WasmInterpreterPackage.called_by_types const called_by_types = WasmInterpreterPackage.called_by_types

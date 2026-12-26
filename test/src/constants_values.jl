@@ -11,9 +11,11 @@ const D = WasmTarget.Dart2Wasm
 const W = WasmTarget.WasmBuilder
 const I = W.IR
 
-# a collaborator's translator: the options the constants' names read, and nothing else
+# a collaborator's translator: the options the constants' names read and the types a program met, none, and nothing else
 struct ConstantsNodes <: D.KernelNodes
     options::D.TranslatorOptions
+    component::@NamedTuple{met_types::Dict{Type,Type}}
+    ConstantsNodes(options::D.TranslatorOptions) = new(options, (; met_types = Dict{Type,Type}()))
 end
 
 _rejection(f) = try; f(); nothing; catch x; x isa WasmTarget.RejectionError ? x.rejection : rethrow(); end

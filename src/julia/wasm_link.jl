@@ -40,7 +40,7 @@ wasm-metadce with the program's own `exports` as its roots, so none of the libra
             reject!(ProgramError("src/julia/wasm_link.jl: the export $(repr(e)) of a program that links a C library, whose name holds a character the linker's list cannot spell"), at)
     end
     local object = joinpath(pkgdir(@__MODULE__)::String, "src", "lib", "julia_c.o")
-    local archives = String[joinpath(dirname(object), a) for a in ("openblas.a", "stdlib.a")]
+    local archives = String[joinpath(dirname(object), a) for a in ("openblas.a", "stdlib.a", "special.a")]
     local names = strip_names ? String[] : String["-g"]
     return mktempdir() do dir
         local program = joinpath(dir, "program.wasm"); local library = joinpath(dir, "library.wasm"); local merged = joinpath(dir, "merged.wasm")

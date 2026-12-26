@@ -230,6 +230,11 @@ end
     mpfr_take(a1, UInt32(0))
     return r
 end
+@quarantine pin"julia/base/mpfr.jl:246 rounding_raw" "libmpfr's mpfr_ai, its own code over copies of its operands" Core.UInt32 @noinline function mpfr_ai(a1::Ptr{BigFloat}, a2::Ptr{BigFloat}, a3::Int32)::Int32
+    local r = ccall((:mpfr_ai, "julia_c"), Int32, (UInt32, UInt32, Int32), mpfr_operand(UInt32(0), a1), mpfr_operand(UInt32(1), a2), a3)
+    mpfr_take(a1, UInt32(0))
+    return r
+end
 @quarantine pin"julia/base/mpfr.jl:246 rounding_raw" "libmpfr's mpfr_asin, its own code over copies of its operands" Core.UInt32 @noinline function mpfr_asin(a1::Ptr{BigFloat}, a2::Ptr{BigFloat}, a3::Int32)::Int32
     local r = ccall((:mpfr_asin, "julia_c"), Int32, (UInt32, UInt32, Int32), mpfr_operand(UInt32(0), a1), mpfr_operand(UInt32(1), a2), a3)
     mpfr_take(a1, UInt32(0))
@@ -267,6 +272,11 @@ end
 end
 @quarantine pin"julia/base/mpfr.jl:246 rounding_raw" "libmpfr's mpfr_atanu, its own code over copies of its operands" Core.UInt32 @noinline function mpfr_atanu(a1::Ptr{BigFloat}, a2::Ptr{BigFloat}, a3::UInt64, a4::Int32)::Int32
     local r = ccall((:mpfr_atanu, "julia_c"), Int32, (UInt32, UInt32, UInt64, Int32), mpfr_operand(UInt32(0), a1), mpfr_operand(UInt32(1), a2), a3, a4)
+    mpfr_take(a1, UInt32(0))
+    return r
+end
+@quarantine pin"julia/base/mpfr.jl:246 rounding_raw" "libmpfr's mpfr_beta, its own code over copies of its operands" Core.UInt32 @noinline function mpfr_beta(a1::Ptr{BigFloat}, a2::Ptr{BigFloat}, a3::Ptr{BigFloat}, a4::Int32)::Int32
+    local r = ccall((:mpfr_beta, "julia_c"), Int32, (UInt32, UInt32, UInt32, Int32), mpfr_operand(UInt32(0), a1), mpfr_operand(UInt32(1), a2), mpfr_operand(UInt32(2), a3), a4)
     mpfr_take(a1, UInt32(0))
     return r
 end
@@ -360,6 +370,11 @@ end
     mpfr_take(a1, UInt32(0))
     return r
 end
+@quarantine pin"julia/base/mpfr.jl:246 rounding_raw" "libmpfr's mpfr_digamma, its own code over copies of its operands" Core.UInt32 @noinline function mpfr_digamma(a1::Ptr{BigFloat}, a2::Ptr{BigFloat}, a3::Int32)::Int32
+    local r = ccall((:mpfr_digamma, "julia_c"), Int32, (UInt32, UInt32, Int32), mpfr_operand(UInt32(0), a1), mpfr_operand(UInt32(1), a2), a3)
+    mpfr_take(a1, UInt32(0))
+    return r
+end
 @quarantine pin"julia/base/mpfr.jl:246 rounding_raw" "libmpfr's mpfr_div, its own code over copies of its operands" Core.UInt32 @noinline function mpfr_div(a1::Ptr{BigFloat}, a2::Ptr{BigFloat}, a3::Ptr{BigFloat}, a4::Int32)::Int32
     local r = ccall((:mpfr_div, "julia_c"), Int32, (UInt32, UInt32, UInt32, Int32), mpfr_operand(UInt32(0), a1), mpfr_operand(UInt32(1), a2), mpfr_operand(UInt32(2), a3), a4)
     mpfr_take(a1, UInt32(0))
@@ -387,10 +402,25 @@ end
 end
 @quarantine pin"julia/base/mpfr.jl:246 rounding_raw" "libmpfr's mpfr_divby0_p, its own code over copies of its operands" Core.Int32 @noinline mpfr_divby0_p()::Int32 =
     ccall((:mpfr_divby0_p, "julia_c"), Int32, ())
+@quarantine pin"julia/base/mpfr.jl:246 rounding_raw" "libmpfr's mpfr_eint, its own code over copies of its operands" Core.UInt32 @noinline function mpfr_eint(a1::Ptr{BigFloat}, a2::Ptr{BigFloat}, a3::Int32)::Int32
+    local r = ccall((:mpfr_eint, "julia_c"), Int32, (UInt32, UInt32, Int32), mpfr_operand(UInt32(0), a1), mpfr_operand(UInt32(1), a2), a3)
+    mpfr_take(a1, UInt32(0))
+    return r
+end
 @quarantine pin"julia/base/mpfr.jl:246 rounding_raw" "libmpfr's mpfr_equal_p, its own code over copies of its operands" Core.UInt32 @noinline mpfr_equal_p(a1::Ptr{BigFloat}, a2::Ptr{BigFloat})::Int32 =
     ccall((:mpfr_equal_p, "julia_c"), Int32, (UInt32, UInt32), mpfr_operand(UInt32(0), a1), mpfr_operand(UInt32(1), a2))
 @quarantine pin"julia/base/mpfr.jl:246 rounding_raw" "libmpfr's mpfr_erangeflag_p, its own code over copies of its operands" Core.Int32 @noinline mpfr_erangeflag_p()::Int32 =
     ccall((:mpfr_erangeflag_p, "julia_c"), Int32, ())
+@quarantine pin"julia/base/mpfr.jl:246 rounding_raw" "libmpfr's mpfr_erf, its own code over copies of its operands" Core.UInt32 @noinline function mpfr_erf(a1::Ptr{BigFloat}, a2::Ptr{BigFloat}, a3::Int32)::Int32
+    local r = ccall((:mpfr_erf, "julia_c"), Int32, (UInt32, UInt32, Int32), mpfr_operand(UInt32(0), a1), mpfr_operand(UInt32(1), a2), a3)
+    mpfr_take(a1, UInt32(0))
+    return r
+end
+@quarantine pin"julia/base/mpfr.jl:246 rounding_raw" "libmpfr's mpfr_erfc, its own code over copies of its operands" Core.UInt32 @noinline function mpfr_erfc(a1::Ptr{BigFloat}, a2::Ptr{BigFloat}, a3::Int32)::Int32
+    local r = ccall((:mpfr_erfc, "julia_c"), Int32, (UInt32, UInt32, Int32), mpfr_operand(UInt32(0), a1), mpfr_operand(UInt32(1), a2), a3)
+    mpfr_take(a1, UInt32(0))
+    return r
+end
 @quarantine pin"julia/base/mpfr.jl:246 rounding_raw" "libmpfr's mpfr_exp, its own code over copies of its operands" Core.UInt32 @noinline function mpfr_exp(a1::Ptr{BigFloat}, a2::Ptr{BigFloat}, a3::Int32)::Int32
     local r = ccall((:mpfr_exp, "julia_c"), Int32, (UInt32, UInt32, Int32), mpfr_operand(UInt32(0), a1), mpfr_operand(UInt32(1), a2), a3)
     mpfr_take(a1, UInt32(0))
@@ -431,6 +461,16 @@ end
     mpfr_take(a1, UInt32(0))
     return r
 end
+@quarantine pin"julia/base/mpfr.jl:246 rounding_raw" "libmpfr's mpfr_gamma, its own code over copies of its operands" Core.UInt32 @noinline function mpfr_gamma(a1::Ptr{BigFloat}, a2::Ptr{BigFloat}, a3::Int32)::Int32
+    local r = ccall((:mpfr_gamma, "julia_c"), Int32, (UInt32, UInt32, Int32), mpfr_operand(UInt32(0), a1), mpfr_operand(UInt32(1), a2), a3)
+    mpfr_take(a1, UInt32(0))
+    return r
+end
+@quarantine pin"julia/base/mpfr.jl:246 rounding_raw" "libmpfr's mpfr_gamma_inc, its own code over copies of its operands" Core.UInt32 @noinline function mpfr_gamma_inc(a1::Ptr{BigFloat}, a2::Ptr{BigFloat}, a3::Ptr{BigFloat}, a4::Int32)::Int32
+    local r = ccall((:mpfr_gamma_inc, "julia_c"), Int32, (UInt32, UInt32, UInt32, Int32), mpfr_operand(UInt32(0), a1), mpfr_operand(UInt32(1), a2), mpfr_operand(UInt32(2), a3), a4)
+    mpfr_take(a1, UInt32(0))
+    return r
+end
 @quarantine pin"julia/base/mpfr.jl:246 rounding_raw" "libmpfr's mpfr_get_emax, its own code over copies of its operands" Core.Int64 @noinline mpfr_get_emax()::Int64 =
     ccall((:mpfr_get_emax, "julia_c"), Int64, ())
 @quarantine pin"julia/base/mpfr.jl:246 rounding_raw" "libmpfr's mpfr_get_emax_max, its own code over copies of its operands" Core.Int64 @noinline mpfr_get_emax_max()::Int64 =
@@ -466,10 +506,36 @@ end
     ccall((:mpfr_inexflag_p, "julia_c"), Int32, ())
 @quarantine pin"julia/base/mpfr.jl:246 rounding_raw" "libmpfr's mpfr_integer_p, its own code over copies of its operands" Core.UInt32 @noinline mpfr_integer_p(a1::Ptr{BigFloat})::Int32 =
     ccall((:mpfr_integer_p, "julia_c"), Int32, (UInt32,), mpfr_operand(UInt32(0), a1))
+@quarantine pin"julia/base/mpfr.jl:246 rounding_raw" "libmpfr's mpfr_j0, its own code over copies of its operands" Core.UInt32 @noinline function mpfr_j0(a1::Ptr{BigFloat}, a2::Ptr{BigFloat}, a3::Int32)::Int32
+    local r = ccall((:mpfr_j0, "julia_c"), Int32, (UInt32, UInt32, Int32), mpfr_operand(UInt32(0), a1), mpfr_operand(UInt32(1), a2), a3)
+    mpfr_take(a1, UInt32(0))
+    return r
+end
+@quarantine pin"julia/base/mpfr.jl:246 rounding_raw" "libmpfr's mpfr_j1, its own code over copies of its operands" Core.UInt32 @noinline function mpfr_j1(a1::Ptr{BigFloat}, a2::Ptr{BigFloat}, a3::Int32)::Int32
+    local r = ccall((:mpfr_j1, "julia_c"), Int32, (UInt32, UInt32, Int32), mpfr_operand(UInt32(0), a1), mpfr_operand(UInt32(1), a2), a3)
+    mpfr_take(a1, UInt32(0))
+    return r
+end
+@quarantine pin"julia/base/mpfr.jl:246 rounding_raw" "libmpfr's mpfr_jn, its own code over copies of its operands" Core.UInt32 @noinline function mpfr_jn(a1::Ptr{BigFloat}, a2::Int64, a3::Ptr{BigFloat}, a4::Int32)::Int32
+    local r = ccall((:mpfr_jn, "julia_c"), Int32, (UInt32, Int64, UInt32, Int32), mpfr_operand(UInt32(0), a1), a2, mpfr_operand(UInt32(2), a3), a4)
+    mpfr_take(a1, UInt32(0))
+    return r
+end
 @quarantine pin"julia/base/mpfr.jl:246 rounding_raw" "libmpfr's mpfr_less_p, its own code over copies of its operands" Core.UInt32 @noinline mpfr_less_p(a1::Ptr{BigFloat}, a2::Ptr{BigFloat})::Int32 =
     ccall((:mpfr_less_p, "julia_c"), Int32, (UInt32, UInt32), mpfr_operand(UInt32(0), a1), mpfr_operand(UInt32(1), a2))
 @quarantine pin"julia/base/mpfr.jl:246 rounding_raw" "libmpfr's mpfr_lessequal_p, its own code over copies of its operands" Core.UInt32 @noinline mpfr_lessequal_p(a1::Ptr{BigFloat}, a2::Ptr{BigFloat})::Int32 =
     ccall((:mpfr_lessequal_p, "julia_c"), Int32, (UInt32, UInt32), mpfr_operand(UInt32(0), a1), mpfr_operand(UInt32(1), a2))
+@quarantine pin"julia/base/mpfr.jl:246 rounding_raw" "libmpfr's mpfr_lgamma, its own code over copies of its operands" Core.UInt32 @noinline function mpfr_lgamma(a1::Ptr{BigFloat}, a2::Ptr{Int32}, a3::Ptr{BigFloat}, a4::Int32)::Int32
+    local r = ccall((:mpfr_lgamma, "julia_c"), Int32, (UInt32, UInt32, UInt32, Int32), mpfr_operand(UInt32(0), a1), c_room(UInt32(1), UInt32(4)), mpfr_operand(UInt32(2), a3), a4)
+    mpfr_take(a1, UInt32(0))
+    unsafe_store!(a2, c_load32(c_room(UInt32(1), UInt32(4))) % Int32)
+    return r
+end
+@quarantine pin"julia/base/mpfr.jl:246 rounding_raw" "libmpfr's mpfr_lngamma, its own code over copies of its operands" Core.UInt32 @noinline function mpfr_lngamma(a1::Ptr{BigFloat}, a2::Ptr{BigFloat}, a3::Int32)::Int32
+    local r = ccall((:mpfr_lngamma, "julia_c"), Int32, (UInt32, UInt32, Int32), mpfr_operand(UInt32(0), a1), mpfr_operand(UInt32(1), a2), a3)
+    mpfr_take(a1, UInt32(0))
+    return r
+end
 @quarantine pin"julia/base/mpfr.jl:246 rounding_raw" "libmpfr's mpfr_log, its own code over copies of its operands" Core.UInt32 @noinline function mpfr_log(a1::Ptr{BigFloat}, a2::Ptr{BigFloat}, a3::Int32)::Int32
     local r = ccall((:mpfr_log, "julia_c"), Int32, (UInt32, UInt32, Int32), mpfr_operand(UInt32(0), a1), mpfr_operand(UInt32(1), a2), a3)
     mpfr_take(a1, UInt32(0))
@@ -727,8 +793,28 @@ end
 end
 @quarantine pin"julia/base/mpfr.jl:246 rounding_raw" "libmpfr's mpfr_underflow_p, its own code over copies of its operands" Core.Int32 @noinline mpfr_underflow_p()::Int32 =
     ccall((:mpfr_underflow_p, "julia_c"), Int32, ())
+@quarantine pin"julia/base/mpfr.jl:246 rounding_raw" "libmpfr's mpfr_y0, its own code over copies of its operands" Core.UInt32 @noinline function mpfr_y0(a1::Ptr{BigFloat}, a2::Ptr{BigFloat}, a3::Int32)::Int32
+    local r = ccall((:mpfr_y0, "julia_c"), Int32, (UInt32, UInt32, Int32), mpfr_operand(UInt32(0), a1), mpfr_operand(UInt32(1), a2), a3)
+    mpfr_take(a1, UInt32(0))
+    return r
+end
+@quarantine pin"julia/base/mpfr.jl:246 rounding_raw" "libmpfr's mpfr_y1, its own code over copies of its operands" Core.UInt32 @noinline function mpfr_y1(a1::Ptr{BigFloat}, a2::Ptr{BigFloat}, a3::Int32)::Int32
+    local r = ccall((:mpfr_y1, "julia_c"), Int32, (UInt32, UInt32, Int32), mpfr_operand(UInt32(0), a1), mpfr_operand(UInt32(1), a2), a3)
+    mpfr_take(a1, UInt32(0))
+    return r
+end
+@quarantine pin"julia/base/mpfr.jl:246 rounding_raw" "libmpfr's mpfr_yn, its own code over copies of its operands" Core.UInt32 @noinline function mpfr_yn(a1::Ptr{BigFloat}, a2::Int64, a3::Ptr{BigFloat}, a4::Int32)::Int32
+    local r = ccall((:mpfr_yn, "julia_c"), Int32, (UInt32, Int64, UInt32, Int32), mpfr_operand(UInt32(0), a1), a2, mpfr_operand(UInt32(2), a3), a4)
+    mpfr_take(a1, UInt32(0))
+    return r
+end
 @quarantine pin"julia/base/mpfr.jl:246 rounding_raw" "libmpfr's mpfr_z_sub, its own code over copies of its operands" Core.UInt32 @noinline function mpfr_z_sub(a1::Ptr{BigFloat}, a2::Ptr{BigInt}, a3::Ptr{BigFloat}, a4::Int32)::Int32
     local r = ccall((:mpfr_z_sub, "julia_c"), Int32, (UInt32, UInt32, UInt32, Int32), mpfr_operand(UInt32(0), a1), mpz_operand(UInt32(1), a2), mpfr_operand(UInt32(2), a3), a4)
+    mpfr_take(a1, UInt32(0))
+    return r
+end
+@quarantine pin"julia/base/mpfr.jl:246 rounding_raw" "libmpfr's mpfr_zeta, its own code over copies of its operands" Core.UInt32 @noinline function mpfr_zeta(a1::Ptr{BigFloat}, a2::Ptr{BigFloat}, a3::Int32)::Int32
+    local r = ccall((:mpfr_zeta, "julia_c"), Int32, (UInt32, UInt32, Int32), mpfr_operand(UInt32(0), a1), mpfr_operand(UInt32(1), a2), a3)
     mpfr_take(a1, UInt32(0))
     return r
 end
@@ -812,6 +898,7 @@ end
     (:mpfr_add_si, Base.MPFR.libmpfr) => mpfr_add_si,
     (:mpfr_add_ui, Base.MPFR.libmpfr) => mpfr_add_ui,
     (:mpfr_add_z, Base.MPFR.libmpfr) => mpfr_add_z,
+    (:mpfr_ai, Base.MPFR.libmpfr) => mpfr_ai,
     (:mpfr_asin, Base.MPFR.libmpfr) => mpfr_asin,
     (:mpfr_asinh, Base.MPFR.libmpfr) => mpfr_asinh,
     (:mpfr_asinu, Base.MPFR.libmpfr) => mpfr_asinu,
@@ -821,6 +908,7 @@ end
     (:mpfr_atan2u, Base.MPFR.libmpfr) => mpfr_atan2u,
     (:mpfr_atanh, Base.MPFR.libmpfr) => mpfr_atanh,
     (:mpfr_atanu, Base.MPFR.libmpfr) => mpfr_atanu,
+    (:mpfr_beta, Base.MPFR.libmpfr) => mpfr_beta,
     (:mpfr_cbrt, Base.MPFR.libmpfr) => mpfr_cbrt,
     (:mpfr_ceil, Base.MPFR.libmpfr) => mpfr_ceil,
     (:mpfr_clear_flags, Base.MPFR.libmpfr) => mpfr_clear_flags,
@@ -843,14 +931,18 @@ end
     (:mpfr_custom_get_size, Base.MPFR.libmpfr) => mpfr_custom_get_size,
     (:mpfr_d_div, Base.MPFR.libmpfr) => mpfr_d_div,
     (:mpfr_d_sub, Base.MPFR.libmpfr) => mpfr_d_sub,
+    (:mpfr_digamma, Base.MPFR.libmpfr) => mpfr_digamma,
     (:mpfr_div, Base.MPFR.libmpfr) => mpfr_div,
     (:mpfr_div_d, Base.MPFR.libmpfr) => mpfr_div_d,
     (:mpfr_div_si, Base.MPFR.libmpfr) => mpfr_div_si,
     (:mpfr_div_ui, Base.MPFR.libmpfr) => mpfr_div_ui,
     (:mpfr_div_z, Base.MPFR.libmpfr) => mpfr_div_z,
     (:mpfr_divby0_p, Base.MPFR.libmpfr) => mpfr_divby0_p,
+    (:mpfr_eint, Base.MPFR.libmpfr) => mpfr_eint,
     (:mpfr_equal_p, Base.MPFR.libmpfr) => mpfr_equal_p,
     (:mpfr_erangeflag_p, Base.MPFR.libmpfr) => mpfr_erangeflag_p,
+    (:mpfr_erf, Base.MPFR.libmpfr) => mpfr_erf,
+    (:mpfr_erfc, Base.MPFR.libmpfr) => mpfr_erfc,
     (:mpfr_exp, Base.MPFR.libmpfr) => mpfr_exp,
     (:mpfr_exp10, Base.MPFR.libmpfr) => mpfr_exp10,
     (:mpfr_exp2, Base.MPFR.libmpfr) => mpfr_exp2,
@@ -861,6 +953,8 @@ end
     (:mpfr_fmod, Base.MPFR.libmpfr) => mpfr_fmod,
     (:mpfr_free_str, Base.MPFR.libmpfr) => mpfr_free_str,
     (:mpfr_frexp, Base.MPFR.libmpfr) => mpfr_frexp,
+    (:mpfr_gamma, Base.MPFR.libmpfr) => mpfr_gamma,
+    (:mpfr_gamma_inc, Base.MPFR.libmpfr) => mpfr_gamma_inc,
     (:mpfr_get_emax, Base.MPFR.libmpfr) => mpfr_get_emax,
     (:mpfr_get_emax_max, Base.MPFR.libmpfr) => mpfr_get_emax_max,
     (:mpfr_get_emax_min, Base.MPFR.libmpfr) => mpfr_get_emax_min,
@@ -877,8 +971,13 @@ end
     (:mpfr_hypot, Base.MPFR.libmpfr) => mpfr_hypot,
     (:mpfr_inexflag_p, Base.MPFR.libmpfr) => mpfr_inexflag_p,
     (:mpfr_integer_p, Base.MPFR.libmpfr) => mpfr_integer_p,
+    (:mpfr_j0, Base.MPFR.libmpfr) => mpfr_j0,
+    (:mpfr_j1, Base.MPFR.libmpfr) => mpfr_j1,
+    (:mpfr_jn, Base.MPFR.libmpfr) => mpfr_jn,
     (:mpfr_less_p, Base.MPFR.libmpfr) => mpfr_less_p,
     (:mpfr_lessequal_p, Base.MPFR.libmpfr) => mpfr_lessequal_p,
+    (:mpfr_lgamma, Base.MPFR.libmpfr) => mpfr_lgamma,
+    (:mpfr_lngamma, Base.MPFR.libmpfr) => mpfr_lngamma,
     (:mpfr_log, Base.MPFR.libmpfr) => mpfr_log,
     (:mpfr_log10, Base.MPFR.libmpfr) => mpfr_log10,
     (:mpfr_log1p, Base.MPFR.libmpfr) => mpfr_log1p,
@@ -935,7 +1034,11 @@ end
     (:mpfr_ui_div, Base.MPFR.libmpfr) => mpfr_ui_div,
     (:mpfr_ui_sub, Base.MPFR.libmpfr) => mpfr_ui_sub,
     (:mpfr_underflow_p, Base.MPFR.libmpfr) => mpfr_underflow_p,
+    (:mpfr_y0, Base.MPFR.libmpfr) => mpfr_y0,
+    (:mpfr_y1, Base.MPFR.libmpfr) => mpfr_y1,
+    (:mpfr_yn, Base.MPFR.libmpfr) => mpfr_yn,
     (:mpfr_z_sub, Base.MPFR.libmpfr) => mpfr_z_sub,
+    (:mpfr_zeta, Base.MPFR.libmpfr) => mpfr_zeta,
     (:pcre2_compile_8, Base.PCRE.PCRE_LIB) => pcre2_compile_8,
     (:pcre2_jit_compile_8, Base.PCRE.PCRE_LIB) => pcre2_jit_compile_8,
     (:pcre2_code_free_8, Base.PCRE.PCRE_LIB) => pcre2_code_free_8,

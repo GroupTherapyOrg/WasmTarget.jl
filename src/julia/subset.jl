@@ -139,6 +139,9 @@ road past it is `Expr(:new)` through `eval`, Julia's counterpart of rust's `tran
         # Where the last splats left are counted, those into tuples, and the program is refused all the same, its refusal is the one it
         # had before: that says what the program does, where the counted calls are WasmTarget's own
         local refusal = Ref{Any}(nothing)
+        # Whether each combination of the types a tuple's values may have is a type of its own: where a method turns on it, and the
+        # program is refused with the one type for them all (flow_tuples)
+        local apart = Ref(false)
         local more_counted!(flow::TypeFlow, codeinfos::Vector{Any}, refused::Function)::Bool = begin
             local more = counted_splats(flow, codeinfos, counted)
             all(S -> haskey(counted, S), keys(more)) && return false
@@ -182,7 +185,7 @@ road past it is `Expr(:new)` through `eval`, Julia's counterpart of rust's `tran
             local reached = Function[]
             # the methods its run-time calls reach (src/julia/type_flow.jl). Each of the three may bring in bodies that need
             # the others (a method a run-time call reaches makes a foreign call, whose port throws), so all run until none does
-            local flow = TypeFlow(world, trim_patches, Any[roots; entry_mis])
+            local flow = TypeFlow(world, trim_patches, Any[roots; entry_mis], apart[])
             local table = WasmMethodTable(world, trim_patches)
             while true
                 local held = length(codeinfos)
@@ -206,6 +209,7 @@ road past it is `Expr(:new)` through `eval`, Julia's counterpart of rust's `tran
                 # under assumptions the analysis always runs, for they are checked against it (answers_hold)
                 answers === nothing && isempty(open) && !untyped(codeinfos) && !holds_open_throw(codeinfos, table) || resolve_open_calls!(flow, codeinfos, step!) || isempty(open) ||
                     (more_counted!(flow, codeinfos, () -> (OutsideSubset(open, _bodies_by_instance(codeinfos), parents), something(flow.lost))) && return nothing) ||
+                    (flow.joined && (apart[] = true) && return nothing) ||
                     begin
                         local why, lost = something(refusal[], (OutsideSubset(open, _bodies_by_instance(codeinfos), parents), something(flow.lost)))
                         reject!(why, "$at (its run-time calls could not be resolved: $lost)")
@@ -467,8 +471,10 @@ package loads (construction_check(::Val{:RUNTIME_PORTS}), check_runtime_ports).
     :jl_module_name => (:library_port, (jl_module_name,)),
     :jl_module_parent => (:library_port, (jl_module_parent,)),
     :jl_argument_datatype => (:library_port, (jl_argument_datatype,)),
+    :jl_field_index => (:library_port, (jl_field_index,)),
     :jl_has_free_typevars => (:library_port, (jl_has_free_typevars,)),
     :jl_get_current_task => (:library_port, (jl_get_current_task,)),
+    :jl_object_id => (:library_port, (jl_object_id_of_type,)),
     :jl_set_next_task => (:library_port, (jl_set_next_task,)),
     :jl_get_next_task => (:library_port, (jl_get_next_task,)),
     :jl_switch => (:library_port, (jl_switch, jl_task_entry)),

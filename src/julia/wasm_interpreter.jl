@@ -40,7 +40,10 @@ and index). `bodies` are the bodies the flow read: a call's answer holds in thos
 are read where Julia infers, so every type that follows from one narrows too. They are assumptions of the second
 inference: answers_hold (src/julia/type_flow.jl) checks each against what that inference's own closed world does. A field
 is also checked as the inference meets each store to it (`missed`), since Julia's optimizer removes an object no other
-body sees along with its stores (sroa_pass!), and the closed world it leaves no longer shows them. `counted` assumes
+body sees along with its stores (sroa_pass!), and the closed world it leaves no longer shows them. So is a call
+(`answered`): Julia infers a body again for one caller's constants (const_prop_call), where it may find the method the body's own
+inference could not, and that call, made only there, the flow never saw. An answer it is found outside of is given no more at that
+call (`outside`, note_answer!), by the inference after (`refused`). `counted` assumes
 nothing: a splat it names is called for each number of its arguments up to a bound, and past it stops (COUNTED_ARGUMENTS).
 """
 @quarantine pin"pkg/vm/lib/transformations/type_flow/transformer.dart:564 AnnotateKernel._setInferredType" "dart's transformer writes the types its analysis found onto the program for its later phases; Julia differs: its later phase is Julia's inference, which reads them" Core.DataType mutable struct FlowAnswers
@@ -50,9 +53,14 @@ nothing: a splat it names is called for each number of its arguments up to a bou
     # what the second inference saw stored in a field past its answer (note_store!)
     const missed::Dict{Tuple{Core.DataType,Int},Type}
     const bodies::Base.IdSet{Core.MethodInstance}
+    # what each call of a body was answered, by its statement, the calls found outside of it, and those given no answer (note_answer!)
+    const answered::Dict{Tuple{Core.MethodInstance,Int},Type}
+    const outside::Set{Tuple{Core.MethodInstance,Int}}
+    const refused::Set{Tuple{Core.MethodInstance,Int}}
     # the signatures of the splats called for each number of arguments, and whether the answer's type turns on it (counted_splats)
     const counted::IdDict{Type,Bool}
-    FlowAnswers(counted::IdDict{Type,Bool}) = new(Pair{Type,Type}[], IdDict{Type,Type}(), Dict{Tuple{Core.DataType,Int},Type}(), Dict{Tuple{Core.DataType,Int},Type}(), Base.IdSet{Core.MethodInstance}(), counted)
+    FlowAnswers(counted::IdDict{Type,Bool}) = new(Pair{Type,Type}[], IdDict{Type,Type}(), Dict{Tuple{Core.DataType,Int},Type}(), Dict{Tuple{Core.DataType,Int},Type}(), Base.IdSet{Core.MethodInstance}(),
+        Dict{Tuple{Core.MethodInstance,Int},Type}(), Set{Tuple{Core.MethodInstance,Int}}(), Set{Tuple{Core.MethodInstance,Int}}(), counted)
 end
 
 """
@@ -323,15 +331,35 @@ end
                                                  @nospecialize(atype), sv::Core.Compiler.AbsIntState, max_methods::Int)::Core.Compiler.Future{Core.Compiler.CallMeta}
     local call = @invoke Core.Compiler.abstract_call_gf_by_type(interp::Core.Compiler.AbstractInterpreter, func::Any, arginfo::Core.Compiler.ArgInfo, si::Core.Compiler.StmtInfo,
                                                                 atype::Any, sv::Core.Compiler.AbsIntState, max_methods::Int)
-    interp.answers !== nothing && Core.Compiler.isready(call) || return call
-    local meta = call[]
-    meta.rt === Any && meta.info isa Core.Compiler.NoCallInfo && answers_calls(interp, sv) || return call
+    interp.answers !== nothing || return call
+    return Core.Compiler.Future{Core.Compiler.CallMeta}(call, interp, sv) do meta, _, _
+        return answered_call(interp, arginfo, atype, sv, meta)
+    end
+end
+@quarantine pin"julia/Compiler/src/abstractinterpretation.jl:110 abstract_call_gf_by_type" "a call's inferred result, or what the program's type flow found where Julia's inference gives up" Core.Compiler.widenconst function answered_call(interp::WasmInterpreter, arginfo::Core.Compiler.ArgInfo, @nospecialize(atype), sv::Core.Compiler.AbsIntState, meta::Core.Compiler.CallMeta)::Core.Compiler.CallMeta
+    meta.rt === Any && meta.info isa Core.Compiler.NoCallInfo && answers_calls(interp, sv) || (note_answer!(interp.answers, sv, Core.Compiler.widenconst(meta.rt), false); return meta)
     # `x.name` is asked about by its name, as _open_builtins! writes it
     local (F, given) = (Core.Compiler.singleton_type(arginfo.argtypes[1]), arginfo.argtypes)
     local rt = answer_call(interp.answers, F === Base.getproperty && length(given) == 3 && names_property(given[3]) ?
         Tuple{typeof(property_at),Core.Compiler.widenconst(given[2]),Val{given[3].val}} : atype)
-    return rt === Any ? call : Core.Compiler.Future(Core.Compiler.CallMeta(rt, meta.exct, meta.effects, meta.info))
+    note_answer!(interp.answers, sv, rt, true)
+    return rt === Any ? meta : Core.Compiler.CallMeta(rt, meta.exct, meta.effects, meta.info)
 end
+
+# what a call of the body under inference answers, `T`: kept where the body is inferred for every caller, and compared with that where it
+# is inferred for one caller's constants. Outside it, the call's answer left out what this caller gets, and is given no more
+@quarantine pin"pkg/vm/lib/transformations/type_flow/analysis.dart:1251 _FieldValue.setValue" "a call's result is the union of what each caller gets; Julia differs: a body inferred for one caller's constants is seen by inference alone" Core.Compiler.frame_instance function note_answer!(answers::FlowAnswers, sv::Core.Compiler.AbsIntState, @nospecialize(T::Type), given::Bool)::Nothing
+    sv isa Core.Compiler.InferenceState || return nothing
+    local at = (Core.Compiler.frame_instance(sv), sv.currpc)
+    if Core.Compiler.is_constproped(sv)
+        haskey(answers.answered, at) && !(T <: answers.answered[at]) && push!(answers.outside, at)
+    elseif given && T !== Any
+        answers.answered[at] = Union{get(answers.answered, at, Union{}), T}
+    end
+    return nothing
+end
+@quarantine pin"julia/Compiler/src/inferencestate.jl:911 frame_instance" "whether a call is answered, by the body it is in and its statement" Base.isdispatchtuple answers_at(answers::FlowAnswers, at::Tuple{Core.MethodInstance,Int})::Bool =
+    !(at in answers.refused) && (Base.isdispatchtuple(first(at).specTypes) || first(at) in answers.bodies)
 
 # whether the body under inference is one the program may run, whose run-time calls the type flow has seen: one of its own
 # bodies, or one of arguments of known types. Inference also reads a method for arguments of unknown types, to learn what
@@ -339,7 +367,9 @@ end
 @quarantine pin"julia/Compiler/src/inferencestate.jl:911 frame_instance" "the body a call is inferred in, by its method instance" Core.Compiler.frame_instance function answers_calls(interp::WasmInterpreter, sv::Union{Core.Compiler.AbsIntState,Nothing})::Bool
     interp.answers !== nothing && sv !== nothing || return false
     local mi = Core.Compiler.frame_instance(sv)
-    return Base.isdispatchtuple(mi.specTypes) || mi in interp.answers.bodies
+    # inferred for one caller's constants, a call still open is one the flow saw, inlined there
+    (Base.isdispatchtuple(mi.specTypes) || mi in interp.answers.bodies) || return false
+    return !(sv isa Core.Compiler.InferenceState) || Core.Compiler.is_constproped(sv) || answers_at(interp.answers, (mi, sv.currpc))
 end
 
 # `return_type` under FlowAnswers is Julia's own answer, inferred under none: a program shows it, as the element type of an
@@ -452,16 +482,22 @@ end
     local rt = @invoke Core.Compiler.builtin_tfunction(interp::Core.Compiler.AbstractInterpreter, f::Any, argtypes::Vector{Any}, sv::Union{Core.Compiler.AbsIntState,Nothing})
     interp.answers !== nothing && f === Core.setfield! && length(argtypes) >= 3 &&
         note_store!(interp.answers, Core.Compiler.widenconst(argtypes[1]), argtypes[2] isa Core.Const ? argtypes[2].val : nothing, Core.Compiler.widenconst(argtypes[3]))
-    answers_calls(interp, sv) && rt === Any && f === Core.invokelatest && !isempty(argtypes) &&
-        return answer_call(interp.answers, Core.Compiler.argtypes_to_type(argtypes))
-    if answers_calls(interp, sv) && rt === Any && f === Core.getfield && length(argtypes) >= 2 && argtypes[2] isa Core.Const && argtypes[2].val isa Int &&
-            reads_open_field(Core.Compiler.widenconst(argtypes[1]), argtypes[2].val)
-        return answer_call(interp.answers, Tuple{typeof(field_at),Core.Compiler.widenconst(argtypes[1]),Val{argtypes[2].val}})
+    if answers_calls(interp, sv) && rt === Any
+        local given(k) = Core.Compiler.widenconst(argtypes[k])
+        local asked = if f === Core.invokelatest && !isempty(argtypes)
+            Core.Compiler.argtypes_to_type(argtypes)
+        elseif f === Core.getfield && length(argtypes) >= 2 && argtypes[2] isa Core.Const && argtypes[2].val isa Int && reads_open_field(given(1), argtypes[2].val)
+            Tuple{typeof(field_at),given(1),Val{argtypes[2].val}}
+        elseif f === Core.getfield && length(argtypes) >= 2 && !(argtypes[2] isa Core.Const) && names_field(given(2)) && reads_open_field(given(1), 0)
+            Tuple{typeof(field_at),given(1),given(2)}
+        end
+        if asked !== nothing
+            local answer = answer_call(interp.answers, asked)
+            note_answer!(interp.answers, sv, answer, true)
+            return answer
+        end
     end
-    if answers_calls(interp, sv) && rt === Any && f === Core.getfield && length(argtypes) >= 2 &&
-            names_field(Core.Compiler.widenconst(argtypes[2])) && !(argtypes[2] isa Core.Const) && reads_open_field(Core.Compiler.widenconst(argtypes[1]), 0)
-        return answer_call(interp.answers, Tuple{typeof(field_at),Core.Compiler.widenconst(argtypes[1]),Core.Compiler.widenconst(argtypes[2])})
-    end
+    interp.answers !== nothing && sv !== nothing && Core.Compiler.is_constproped(sv) && note_answer!(interp.answers, sv, Core.Compiler.widenconst(rt), false)
     interp.answers !== nothing && rt isa Type && (f === Core.getfield || f === Core.memoryrefget) && length(argtypes) >= 2 || return rt
     Base.isdispatchelem(rt) && return rt
     local owner = Core.Compiler.widenconst(argtypes[1])
@@ -955,13 +991,20 @@ end
             end
             if Meta.isexpr(e, :foreigncall) && (Meta.isexpr(e.args[1], :call, 3) || e.args[1] isa QuoteNode && e.args[1].value isa Symbol)
                 # a function of a library the program links, by the call that copies its operands (linked_call)
-                local names = e.args[1] isa QuoteNode ? Any[Core.Const(e.args[1].value), Core.Const(nothing)] : Any[Core.Compiler.argextype(a, src, sp) for a in e.args[1].args[2:3]]
-                names[1] isa Core.Const && names[1].val isa Union{Symbol,String} && names[2] isa Core.Const && names[2].val isa Union{Symbol,String,Nothing} || continue
-                local (called, library) = names[1].val, names[2].val
-                PACKAGE.libjulia_func(library === nothing ? Symbol(called) : (Symbol(called), String(library))) === nothing || continue
-                local routine = linked_function(called, library)
-                routine === nothing && continue
+                local names = e.args[1] isa QuoteNode ? Any[e.args[1].value, nothing] : Any[named_library(a) for a in e.args[1].args[2:3]]
+                names[1] isa Union{Symbol,String} && (names[2] !== nothing || e.args[1] isa QuoteNode) || continue
+                local (called, library) = names
+                local ported = PACKAGE.libjulia_func(library === nothing ? Symbol(called) : (Symbol(called), String(library))) !== nothing
+                local routine = ported ? nothing : linked_function(called, library)
+                # a library named by an expression, `Base.MPFR.libmpfr`, by its name
+                routine === nothing && (library === nothing || !(e.args[1].args[3] isa Expr)) && continue
                 body === src && (body = copy(src))
+                if routine === nothing
+                    e = copy(e)
+                    e.args[1] = Expr(:call, GlobalRef(Core, :tuple), QuoteNode(called), String(library))
+                    body.code[pc] = Meta.isexpr(st, :(=)) ? Expr(:(=), st.args[1], e) : e
+                    continue
+                end
                 local linked = Expr(:call, linked_call, Val(routine), e.args[2], Tuple{e.args[3]...}, e.args[6:5+length(e.args[3])]...)
                 body.code[pc] = Meta.isexpr(st, :(=)) ? Expr(:(=), st.args[1], linked) : linked
                 continue

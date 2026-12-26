@@ -291,6 +291,20 @@ end
 @quarantine pin"julia/src/julia.h:547 jl_typename_t" "Julia reads a type's module through its TypeName" Core.TypeName @noinline jl_typename_module(t::DataType)::Module =
     getfield(getfield(t, :name)::Core.TypeName, :module)
 
+# the names of a type's fields, a named tuple's its first parameter and any other's its TypeName's: a table as those above are
+@quarantine pin"julia/src/julia.h:1504 jl_field_names" "a type's field names, of a type only run time knows" Core.TypeName @noinline jl_field_names(t::DataType)::Core.SimpleVector =
+    t.name === NamedTuple.body.body.name && t.parameters[1] isa Tuple ? Core.svec(t.parameters[1]...) : getfield(getfield(t, :name)::Core.TypeName, :names)
+# the position of a field from 0, -1 where a type has none of the name; a named tuple's names are among jl_field_names'
+@quarantine pin"julia/src/datatype.c:1781 jl_field_index" "a field's position by its name, of a type and a name only run time knows" Core.FieldError @noinline function jl_field_index(@nospecialize(t::Any), @nospecialize(fld::Any), err::Int32)::Int32
+    local st, name = t::DataType, fld::Symbol
+    local fn = jl_field_names(st)
+    for i in 1:length(fn)
+        fn[i] === name && return (i - 1) % Int32
+    end
+    err != 0 && throw(FieldError(st, name))
+    return Int32(-1)
+end
+
 # `fieldtype` of a type and a position only run time knows (src/julia/wasm_interpreter.jl _open_builtins!): the type is a
 # DataType the closed world lists, its fields' types its own `types`, a tuple's its parameters, the last of which may
 # stand for every field past it. A Union or a UnionAll, whose answer is a new type, is refused
@@ -389,9 +403,8 @@ Julia's hash of a type (julia/src/jltypes.c:1779 jl_type_hash, type_hash at :174
 DataType its stored hash (`dt->hash`), and where that is 0 the 0 type_hash returns as it sets `failed`; a type
 variable its upper bound's; a Union the 0 type_hash returns as it sets `failed`. The DataType's stored hash is read
 from the closed world's table by the class id the DataType value holds (jl_datatype_hash_of), the compiling process's
-hash (src/julia/runtime/hashing.jl datatype_hash's reading). Its last arm, jl_object_id of any other value, which
-Union{} alone reaches, is the gap, named (jl_type_hash_gap): Union{}'s object id is a type value's, which the runtime
-does not port (src/julia/runtime/hashing.jl jl_object_id). In a closed world where
+hash (src/julia/runtime/hashing.jl datatype_hash's reading). Its last arm, jl_object_id of any other value, Union{} alone
+reaches (jl_object_id_of_type). In a closed world where
 a statement of the program is the foreign call jl_type_hash (src/julia/subset.jl reached_runtime_ports), which the
 code generator lowers to a call of this port (src/intrinsics.jl, the type_hash arm).
 """
@@ -404,8 +417,8 @@ code generator lowers to a call of this port (src/intrinsics.jl, the type_hash a
     tu === DataType && return UInt(jl_datatype_hash_of(Runtime.unsafe_cast(DataType, uw)))
     tu === TypeVar && return jl_type_hash(Runtime.unsafe_cast(TypeVar, uw).ub)
     tu === Union && return UInt(0)
-    # Union{}, jl_type_hash's last arm, its jl_object_id: the gap, named (jl_type_hash_gap)
-    return jl_type_hash_gap(v)
+    # Union{}, jl_type_hash's last arm, its jl_object_id
+    return jl_object_id_of_type(v)
 end
 
 """
@@ -419,14 +432,37 @@ DataType value holds (src/intrinsics.jl, the datatype_hash_of arm); natively the
     reinterpret(UInt32, getfield(d, :hash))
 
 """
-    jl_type_hash_gap(v) -> UInt
+    jl_object_id_of_type(v) -> UInt
 
-jl_type_hash's last arm (julia/src/jltypes.c:1776, jl_object_id of the value), which Union{} alone reaches: a type
-value's object id, which the runtime does not port (src/julia/runtime/hashing.jl jl_object_id); natively Julia's
-answer, in a module the fatal gap, named.
+The object id of a type, and of a SimpleVector, a type's parameters among them (julia/src/builtins.c:489 jl_object_id_): a DataType's
+is read from the closed world's table by the class id its value holds, the compiling process's answer; a Union's, a UnionAll's and
+Union{}'s that of an immutable (immut_id_), its type's hash mixed with each field's id; a SimpleVector's its elements' in turn
+(:335 hash_svec). The port of the foreign call jl_object_id, which jl_object_id (src/julia/runtime/hashing.jl) and Base make of these.
 """
-@quarantine pin"julia/src/jltypes.c:1779 jl_type_hash" "Julia hashes any other value by its object id, a type value's the runtime does not port: natively Julia's answer, in a module the fatal gap" Core.Type @noinline jl_type_hash_gap(@nospecialize(v::Any))::UInt =
-    ccall(:jl_type_hash, UInt, (Any,), v::Type)
+@quarantine pin"julia/src/builtins.c:489 jl_object_id_" "a type's object id is made of its hash and its parts' ids, a SimpleVector's of its elements'" Core.SimpleVector @noinline function jl_object_id_of_type(@nospecialize(v::Any))::UInt
+    local kind = typeof(v)
+    if kind === DataType
+        local d = Runtime.unsafe_cast(DataType, v)
+        return UInt(jl_object_id_low(d)) | UInt(jl_object_id_high(d)) << 32
+    elseif kind === Union
+        local u = Runtime.unsafe_cast(Union, v)
+        return bitmix(bitmix(datatype_hash(Union), jl_object_id_of_type(u.a)), jl_object_id_of_type(u.b))
+    elseif kind === UnionAll
+        local w = Runtime.unsafe_cast(UnionAll, v)
+        return bitmix(bitmix(datatype_hash(UnionAll), jl_object_id(w.var)), jl_object_id_of_type(w.body))
+    elseif kind === Core.SimpleVector
+        local s = Runtime.unsafe_cast(Core.SimpleVector, v)
+        local h = UInt(0)
+        for i in 1:length(s)
+            h = bitmix(h, jl_object_id(s[i]))
+        end
+        return h
+    end
+    kind === Core.TypeofBottom || jl_error("the object id of a value of the runtime's own")
+    return ~datatype_hash(Core.TypeofBottom)
+end
+@quarantine pin"julia/src/builtins.c:489 jl_object_id_" "the low word of a DataType's object id, of a type only run time knows" Base.objectid @noinline jl_object_id_low(d::DataType)::UInt32 = objectid(d) % UInt32
+@quarantine pin"julia/src/builtins.c:489 jl_object_id_" "the high word of a DataType's object id, of a type only run time knows" Base.objectid @noinline jl_object_id_high(d::DataType)::UInt32 = (objectid(d) >> 32) % UInt32
 
 # ---- Julia's union decisions (julia/src/subtype.c:28-215, :1817-1860) ------------------------------------------------
 # jl_subtype decides each Union it meets at a covariant position (a side's top, a tuple's field, recursively) by one

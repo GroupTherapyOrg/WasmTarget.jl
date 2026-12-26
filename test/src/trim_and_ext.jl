@@ -118,7 +118,8 @@ end
     k == 3 && return (Int64(1), Int64(2), Int64(3))
     return (Int64(1), Int64(2), Int64(3), Int64(4))
 end
-caller_of_abs_callee(k::Int64)::Int64 = sum(callee_returns_abs(k)) + run_time_rank()
+# an array of a run-time rank and a size of the callee's: the call no pass resolves takes the callee's answer itself
+caller_of_abs_callee(k::Int64)::Int64 = sizeof(Array{Int8,RANK[]}(undef, callee_returns_abs(k)))
 # an array whose number of dimensions, and so whose type, only run time knows: no closed world holds its class, so a
 # program with this call keeps the verifier's errors for all its others, which type flow resolves in a program without it
 const RANK = Ref(2)
@@ -161,6 +162,7 @@ Base.@assume_effects :foldable @noinline function foldable_taint_helper(::Type{T
     return acc
 end
 foldable_taint_caller(x::Float64)::Float64 = foldable_taint_helper(Tuple{Float64, Int64}) ? x : 0.0
+foldable_taint_rejected(x::Float64)::Float64 = foldable_taint_caller(x) + run_time_rank()
 
 # a method that asks not to be specialized still knows its arguments' types, and which of them it reads only run time does
 @noinline widened_varargs(@nospecialize(xs...)) = string(xs[RANK[]])
@@ -321,7 +323,7 @@ const TC = TrimCases
     @test !occursin("`T::F where {F}`", ut_msg)
 
     # 10. @assume_effects :foldable tainted by isoverlayed = true
-    local ft_err = try; W.compile(Entry(TC.foldable_taint_caller, (Float64,)); config = Config(; optimize = false)); nothing; catch e; e; end
+    local ft_err = try; W.compile(Entry(TC.foldable_taint_rejected, (Float64,)); config = Config(; optimize = false)); nothing; catch e; e; end
     @test ft_err isa W.RejectionError
     local ft_msg = sprint(showerror, ft_err)
     @test occursin("@assume_effects :foldable", ft_msg)
@@ -334,6 +336,7 @@ const TC = TrimCases
     for r in Main.WTChild.run_cases([Main.WTChild.compiled_case("mixed_hvcat", W.compile, TC.mixed_hvcat_varargs_fn, ());
                                          Main.WTChild.compiled_case("mixed_varargs", W.compile, TC.mixed_varargs_fn, ());
                                          Main.WTChild.compiled_case("unspec_fn_known", W.compile, TC.unspec_fn_known, (0.5,));
+                                         Main.WTChild.compiled_case("foldable_taint", W.compile, TC.foldable_taint_caller, (2.5,));
                                      [Main.WTChild.compiled_case("tuple_slice($k)", W.compile, TC.tuple_slice_origin_fn, (Int64(k),)) for k in (0, 2, 3)]])
         @test r.ok || (@info r.label r.why; false)
     end

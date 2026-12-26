@@ -766,6 +766,8 @@ end
         f === :jl_module_parent ? (Ref{Module}, Core.svec(Any)) :
         f === :jl_argument_datatype ? (Any, Core.svec(Any)) :
         f === :jl_has_free_typevars ? (Cint, Core.svec(Any)) :
+        f === :jl_object_id ? (UInt, Core.svec(Any)) :
+        f === :jl_field_index ? (Cint, Core.svec(Any, Any, Cint)) :
         f === :jl_gc_safepoint || f === :jl_iolock_begin || f === :jl_iolock_end ? (Cvoid, Core.svec()) :
         # julia/base/lock.jl:725
         f === :jl_generating_output ? (Cint, Core.svec()) :
@@ -1642,9 +1644,6 @@ end
     return translator(self).void_marker[]
 end
 
-@parity "dart2wasm/lib/intrinsics.dart:1194 Intrinsifier.generateStaticIntrinsic" generate_static_intrinsic(self::Intrinsifier, ::Val{:type_hash_gap}, p::LoweredPrimitive, target::Core.MethodInstance, args::Vector{NirValue})::WasmBuilder.IR.ValueType =
-    generate_static_intrinsic(self, Val(:type_hash_gap))
-
 # dart's static intrinsics whose member the runtime ports (StaticIntrinsic.fromProcedure), each its arm
 @parity "dart2wasm/lib/intrinsics.dart:1194 Intrinsifier.generateStaticIntrinsic" function generate_static_intrinsic(self::Intrinsifier, ::Val{:static_intrinsic}, p::LoweredPrimitive, target::Core.MethodInstance, args::Vector{NirValue})::WasmBuilder.IR.ValueType
     local intrinsic = something(StaticIntrinsic_from_procedure(target))
@@ -2347,15 +2346,6 @@ end
     return WasmBuilder.IR.NumType_i32
 end
 
-# jl_type_hash's last arm, a type value's object id (src/julia/runtime/jltypes.jl jl_type_hash_gap,
-# julia/src/jltypes.c:1776), which the runtime does not port: the deferred gap, the fatal arm, never a value
-@parity "dart2wasm/lib/intrinsics.dart:1194 Intrinsifier.generateStaticIntrinsic" function generate_static_intrinsic(self::Intrinsifier, ::Val{:type_hash_gap})::WasmBuilder.IR.ValueType
-    generate_static_intrinsic(self, Val(:fatal),
-        Unquarantined("src/julia/runtime/jltypes.jl jl_type_hash_gap: jl_type_hash of Union{}, its jl_object_id, a type value's object id the runtime does not port (julia/src/jltypes.c:1776)"),
-        "$(julia_text(self.code_gen.enclosing_member)) (at run time)")
-    return WasmBuilder.IR.NumType_i64
-end
-
 # whether two DataTypes share their TypeName (src/julia/runtime/jltypes.jl jl_datatype_same_name,
 # julia/src/builtins.c:177 in egal_types): a DataType value holds the id of the class it denotes
 # (_InterfaceType.classId), so the closed world's table of each class's TypeName, an index per distinct TypeName in
@@ -2425,9 +2415,9 @@ end
     local constants = t.constants[]
     local T = p.returns::Type
     local none = T <: Integer ? zero(T) : T === Module ? Core : Core.svec()
-    local values = [e === nothing ? none : getfield(e.name, p.op) for e in type_value_entries(t)]
+    local values = [e === nothing ? none : p.op === :field_names ? jl_field_names(e) : p.op === :object_id_low ? jl_object_id_low(e) : p.op === :object_id_high ? jl_object_id_high(e) : getfield(e.name, p.op) for e in type_value_entries(t)]
     local storage = T <: Integer ? WasmI32 : T
-    local entries = T <: Integer ? NirConst[make_wasm_i32(constants, Int(v)) for v in values] : NirConst[NirConst(Core.Const(v)) for v in values]
+    local entries = T <: Integer ? NirConst[make_wasm_i32(constants, Int(v % Int32)) for v in values] : NirConst[NirConst(Core.Const(v)) for v in values]
     local array_type = array_type_for_dart_type(t, storage; mutable_ = true)
     instantiate_constant(constants, b, make_array_of(constants, storage, entries), WasmBuilder.IR.RefType_def(array_type; nullable = false))
     generate_static_intrinsic(self, Val(:interface_type_class_id), args)

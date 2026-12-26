@@ -147,6 +147,18 @@ end
 @quarantine pin"julia/src/ccall.cpp:1419 emit_ccall" "what a library wrote where an untyped pointer points" Core.Ptr @noinline function c_result(c::COperands, k::Int, p::Ptr{Cvoid})::Nothing
     return c_result(c, k, Ptr{UInt32}(p))
 end
+# a struct a library's function is given or gives by value, at the address clang passes for it on wasm32, and its value read back
+@quarantine pin"julia/src/ccall.cpp:1419 emit_ccall" "a struct passed by value, in the C libraries' memory" Core.UInt32 @noinline function c_struct(v::T)::UInt32 where {T}
+    local a = c_malloc(sizeof(T) % UInt32)
+    a == 0 && throw(OutOfMemoryError())
+    c_store(a, v)
+    return a
+end
+@quarantine pin"julia/src/ccall.cpp:1419 emit_ccall" "a struct a library's function returned, read from the C libraries' memory" Core.UInt32 @noinline function c_struct_out(as::Ptr{T}, a::UInt32)::T where {T}
+    local v = c_load(as, a)
+    c_free(a)
+    return v
+end
 # the line OpenBLAS prints where a routine refuses an argument (driver/others/xerbla.c), which dev/clib/blas.c keeps
 @quarantine pin"julia/src/ccall.cpp:1419 emit_ccall" "a routine's refusal of an argument, on standard output as OpenBLAS prints it" Core.write @noinline function c_blas_refusal()::Nothing
     local a = ccall((:wt_blas_refusal, "julia_c"), UInt32, ())

@@ -182,6 +182,23 @@ end
     return nothing
 end
 
+# a task's exceptions, the last thrown first, in slots of the exception stack's own type (jl_excstack_slot_t). A module records no frame
+# (catch_backtrace), so none has a backtrace. Of a task that ended by an exception, that one alone
+@quarantine pin"julia/src/stackwalk.c:367 jl_get_excstack" "the exceptions a task is handling; Julia differs: an ended task's stack is its own no more, only its last exception" Core.Task @noinline function jl_get_excstack(t::Task)::Vector{jl_excstack_slot_t}
+    local stack = jl_excstack_slot_t[]
+    if t !== jl_get_current_task()
+        t._state === Base.task_state_runnable && jl_error("Inspecting the exception stack of a task which might be running concurrently isn't allowed.")
+        t._isexception && push!(stack, jl_excstack_slot_t(t.result))
+        return stack
+    end
+    local excstack = jl_current_task_excstack[]
+    excstack === nothing && return stack
+    for itr in excstack.top:-2:1
+        push!(stack, jl_excstack_slot_t(jl_excstack_exception(excstack, itr)))
+    end
+    return stack
+end
+
 # no task can run and no event can make one runnable: the program waits forever, which the host reports
 @quarantine pin"julia/src/scheduler.c:365 jl_task_get_next" "a wait nothing can end, where Julia's thread would sleep forever" Core.Int32 @noinline function jl_wait_forever()::Union{}
     ccall((:switch, "julia_task"), Cvoid, (Int32, Int32), jl_stack_id(jl_get_current_task()), Int32(-1))

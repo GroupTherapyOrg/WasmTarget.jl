@@ -199,7 +199,7 @@ end
 end
 
 # A foreign call of a library a program links, for which no port is written: OpenBLAS and its LAPACK, whose few hundred
-# routines all take pointers and numbers, dSFMT and utf8proc. The call's body copies what each pointer points into to the library's
+# routines all take pointers and numbers, dSFMT, utf8proc, openlibm and openspecfun. The call's body copies what each pointer points into to the library's
 # memory, calls the function the link puts there (src/julia/wasm_link.jl), and copies it back (src/julia/runtime/c_library.jl)
 @quarantine pin"julia/src/ccall.cpp:1419 emit_ccall" "a call of a linked library's function: the interpreter's body, which copies its operands" Core.throw function linked_call(f::Val{F}, r::Type{R}, declared::Type{A}, args::Vararg{Any,N})::R where {F,R,A,N}
     throw(MethodError(linked_call, (f, r, declared, args...)))
@@ -208,7 +208,7 @@ end
 # for the result, as the archives' builds read them (dev/clib/signatures.jl): wasm imports a function by its exact type, which C's
 # declaration has and Julia's need not (a Cvoid for the int some of LAPACK's return)
 @quarantine pin"julia/src/ccall.cpp:1419 emit_ccall" "the functions the linked libraries have, by their C names" Base.include_dependency const LINKED_FUNCTIONS = let found = Dict{Symbol,String}()
-    for archive in ("openblas.txt", "stdlib.txt")
+    for archive in ("openblas.txt", "stdlib.txt", "special.txt")
         local path = joinpath(@__DIR__, "..", "lib", archive)
         include_dependency(path; track_content = true)
         for line in eachline(path)
@@ -219,26 +219,57 @@ end
     found
 end
 # a function Julia calls in such a library, by its C name: without the suffix the build of 64-bit integers has (`dgemm_64_`).
-# utf8proc is part of libjulia, whose functions Julia calls by their names alone
+# utf8proc is part of libjulia, whose functions Julia calls by their names alone; openlibm's are named apart from those of the C
+# library a program also links (dev/clib/special.sh)
 @quarantine pin"julia/src/ccall.cpp:1419 emit_ccall" "whether a foreign call is of a library a program links, and its function there" Base.replace function linked_function(name::Union{Symbol,String}, library::Union{Symbol,String,Nothing})::Union{Nothing,Symbol}
     local known = library === nothing ? startswith(String(name), "utf8proc_") :
-        any(l -> occursin(l, String(library)), ("libblastrampoline", "libopenblas", "libdSFMT"))
+        any(l -> occursin(l, String(library)), ("libblastrampoline", "libopenblas", "libdSFMT", "libopenspecfun", "libopenlibm"))
     known || return nothing
-    local f = Symbol(replace(String(name), r"64_$" => ""))
+    local f = library !== nothing && occursin("libopenlibm", String(library)) ? Symbol("openlibm_", name) : Symbol(replace(String(name), r"64_$" => ""))
     return haskey(LINKED_FUNCTIONS, f) ? f : nothing
+end
+# the name or the library a foreign call names, a Symbol or a String; nothing where it is neither. Julia computes a library that is no
+# constant once, when the call is first made (`lib_expr`): a binary package's is a global its `__init__` gives a value, read here
+# as every global a module starts with is, and `Base.MPFR.libmpfr` is a call of getproperty
+@quarantine pin"julia/src/ccall.cpp:571 interpret_symbol_arg" "the library of a foreign call Julia computes when the call is first made" Core.Symbol function named_library(@nospecialize(x))::Union{Nothing,Symbol,String}
+    local v = library_operand(x)
+    return v isa Union{Symbol,String} ? v : nothing
+end
+@quarantine pin"julia/src/ccall.cpp:571 interpret_symbol_arg" "a module, or a name in one, that an expression for a library names" Core.getglobal function library_operand(@nospecialize(x))::Union{Nothing,Symbol,String,Module,Function}
+    x isa QuoteNode && (x = x.value)
+    x isa GlobalRef && (x = isdefinedglobal(x.mod, x.name) ? getglobal(x.mod, x.name) : nothing)
+    if Meta.isexpr(x, :call, 3) && library_operand(x.args[1]) in (getproperty, getglobal, getfield)
+        local m, name = library_operand(x.args[2]), library_operand(x.args[3])
+        x = m isa Module && name isa Symbol && isdefinedglobal(m, name) ? getglobal(m, name) : nothing
+    end
+    return x isa Union{Symbol,String,Module,Function} ? x : nothing
 end
 @quarantine pin"julia/src/ccall.cpp:1419 emit_ccall" "the body of a call of a linked library's function" Base.generated_body_to_codeinfo function linked_call_source(name::Symbol, R::Type, A::DataType, runtime::Module)::Core.CodeInfo
     local of_c(T::Type) = T <: Ptr || T <: Ref || T === Cstring ? UInt32 : T
-    local letter(T::Type) = T === Float64 ? "d" : T === Float32 ? "f" : sizeof(T) == 8 ? "l" : "i"
+    # a struct is passed and returned by its address in the library's memory, as clang does for wasm32
+    local by_address(T::Type) = T <: Complex{<:Union{Float32,Float64}}
+    local letter(T::Type) = by_address(T) ? "i" : T === Float64 ? "d" : T === Float32 ? "f" : sizeof(T) == 8 ? "l" : "i"
     local body, after = Expr(:block), Expr(:block)
     local types, values = Any[], Any[]
     local takes, gives = split(LINKED_FUNCTIONS[name], '>')
     # Fortran, whose names end so, passes every argument by its address: a number beside them is the length of a text, which C's
     # LAPACK does not take
     local fortran = endswith(String(name), "_")
-    push!(body.args, :(operands = $(GlobalRef(runtime, :COperands))($(length(A.parameters)))))
+    any(T -> of_c(T) !== T, A.parameters) && push!(body.args, :(operands = $(GlobalRef(runtime, :COperands))($(length(A.parameters)))))
+    if by_address(R)
+        push!(body.args, :(given = $(GlobalRef(runtime, :c_struct))($(GlobalRef(Base, :zero))($R))))
+        push!(types, UInt32)
+        push!(values, :given)
+    end
     for (k, T) in enumerate(A.parameters)
-        if of_c(T) === T
+        if by_address(T)
+            local a = Symbol(:a, k)
+            push!(body.args, :($a = $(GlobalRef(runtime, :c_struct))(args[$k])))
+            push!(after.args, :($(GlobalRef(runtime, :c_free))($a)))
+            push!(types, UInt32)
+            push!(values, a)
+            continue
+        elseif of_c(T) === T
             fortran && continue
             # C's int, long and size_t are 32 bits here, where Julia declares some of them 64
             if letter(T) == "l" && get(takes, length(values) + 1, ' ') == 'i'
@@ -255,16 +286,17 @@ end
         end
         push!(types, of_c(T))
     end
-    local result = R === Nothing ? (; d = Float64, f = Float32, l = Int64, i = Int32, var"" = Nothing)[Symbol(gives)] :
+    local result = by_address(R) ? Nothing : R === Nothing ? (; d = Float64, f = Float32, l = Int64, i = Int32, var"" = Nothing)[Symbol(gives)] :
         letter(of_c(R)) == "l" && gives == "i" ? (R <: Unsigned ? UInt32 : Int32) : of_c(R)
-    join(letter.(types)) == takes && (R === Nothing || letter(result) == gives) ||
+    join(letter.(types)) == takes && (R === Nothing || (by_address(R) ? "" : letter(result)) == gives) ||
         error("WasmTarget: $name called as a function of $(A.parameters...) giving $R, where the library's own takes and gives $takes>$gives")
     push!(body.args, :(answer = $(Expr(:call, :ccall, Expr(:tuple, QuoteNode(name), "julia_c"), result, Expr(:tuple, types...), values...))))
     append!(body.args, after.args)
     (fortran || startswith(String(name), "cblas_")) && push!(body.args, :($(GlobalRef(runtime, :c_blas_refusal))()))
+    by_address(R) && push!(body.args, :(answer = $(GlobalRef(runtime, :c_struct_out))(Ptr{$R}(0), given)))
     # a text of the library's is copied out, another address of its memory stays a number
     push!(body.args, :(return $(R === Nothing ? nothing : R in (Cstring, Ptr{UInt8}, Ptr{Int8}) ? :($R($(GlobalRef(runtime, :c_string_out))(answer))) :
-        R <: Ptr ? :($R($UInt(answer))) : result === R ? :answer : :($R(answer)))))
+        R <: Ptr ? :($R($UInt(answer))) : result === R || by_address(R) ? :answer : :($R(answer)))))
     local source = Base.generated_body_to_codeinfo(Expr(:lambda, Any[:linked_call, :f, :r, :declared, :args], Expr(:var"scope-block", body)), @__MODULE__, true)
     # the call's types read, as Julia reads them in a body a generated function gives (julia/src/method.c:743)
     ccall(:jl_resolve_definition_effects_in_ir, Cvoid, (Any, Any, Any, Ptr{Cvoid}, Cint), source.code, @__MODULE__, Core.svec(), C_NULL, 1)
@@ -569,8 +601,17 @@ end
     return Core.tuple(x)
 end
 
+# into a tuple, the values of what is no array or tuple are gathered into one first, as jl_f__apply_iterate gathers them by `iterate`
+@quarantine pin"julia/Compiler/src/ssair/inlining.jl:691 rewrite_apply_exprargs!" "the inverse of the inliner's gathering of the plain arguments beside a splat" Core.tuple @inline function tuple_segment(::Val{false}, x::X)::Tuple where {X}
+    return Core.tuple(x)
+end
+@quarantine pin"julia/src/builtins.c:661 jl_f__apply_iterate" "the values a splat gives a tuple, in an array or a tuple" Core.SimpleVector @inline function tuple_segment(::Val{true}, x::X)::Union{Tuple,Array,GenericMemory,Core.SimpleVector} where {X}
+    return gather_segment(x)
+end
+
 # a splat of a function or a segment inference left open: a method, so each type they may have gets its own body
 @quarantine pin"julia/src/builtins.c:661 jl_f__apply_iterate" "a splat Julia's runtime makes of values of unknown type" Core._apply_iterate function apply_open(kinds::K, f::F, segments::Vararg{Any,N})::Any where {K<:Tuple,F,N}
+    F === typeof(Core.tuple) && return Core._apply_iterate(iterate, Core._apply_iterate, (iterate, f), map(tuple_segment, kinds, segments))
     return Core._apply_iterate(iterate, Core._apply_iterate, (iterate, f), map(as_segment, kinds, segments))
 end
 
@@ -627,9 +668,7 @@ statement an argument is the result of: Julia's inliner gathers the arguments be
         local plain = listed_in(a)
         local listed = plain !== nothing
         local of = listed ? Any[type_of(x) for x in plain] : segment_types(value(a))
-        # one of a few tuples, pairs or named tuples, each of a known length: the call of each
-        local either(@nospecialize(T)) = T isa Union && all(U -> U isa DataType && U <: Union{Tuple,Pair,NamedTuple} && isconcretetype(U), Base.uniontypes(T))
-        of === nothing && return into_tuple && !either(Core.Compiler.widenconst(value(a))) ? nothing : opened()
+        of === nothing && return opened()
         append!(operands, listed ? plain : Any[a])
         append!(layout, listed ? fill(false, length(of)) : [true])
         for p in of
@@ -643,7 +682,10 @@ statement an argument is the result of: Julia's inliner gathers the arguments be
         return Expr(:invoke, Core.Compiler.specialize_method(Base._which(listed_sig; world = world))::Core.MethodInstance, listed...)
     end
     local S = Tuple{ps..., Vararg{Union{open...}}}
-    into_tuple && !tuples(S) && return nothing
+    if into_tuple && !tuples(S)
+        # a segment that is iterated to be read, a text, is gathered first
+        return all(a -> listed_in(a) !== nothing || Core.Compiler.widenconst(value(a)) <: Union{Tuple,Array,GenericMemory,Core.SimpleVector}, args[3:end]) ? nothing : opened()
+    end
     # the first arguments of known types stay apart from the array, whose elements' types they would join
     local P = joined_as_array(S) ? 0 : something(findfirst(k -> layout[k] || !Base.isdispatchelem(ps[k + 1]), eachindex(layout)), length(layout) + 1) - 1
     local E = Union{ps[P+2:end]..., open...}

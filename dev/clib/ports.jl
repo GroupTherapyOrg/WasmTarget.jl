@@ -1,5 +1,5 @@
 # Write src/julia/runtime/libgmp_libmpfr.jl: the ports of the libgmp and libmpfr functions Base calls whose operands are numbers alone,
-# read from Base's own methods, each foreign call with the C signature Base declares it by.
+# read from Base's own methods, each foreign call with the C signature Base declares it by, and of those SpecialFunctions.jl calls.
 #   julia --startup-file=no dev/clib/ports.jl [file to write instead]
 # A function that needs more (a text, a pointer to write through, a result bounded first) or takes one pass over its limbs is
 # written by hand in src/julia/runtime/gmp.jl and mpfr.jl; a call that neither file ports is an error here.
@@ -48,6 +48,17 @@ each_method() do m
     foreach(x -> visit(m.module, x), Base.uncompressed_ir(m).code)
 end
 
+# the functions of libmpfr that SpecialFunctions.jl calls (its src/bessel.jl, erf.jl, expint.jl, gamma.jl and gamma_inc.jl), with
+# the signature it declares each by
+let B = Ptr{BigFloat}, m = Int32
+    for f in (:ai, :digamma, :zeta, :gamma, :lngamma, :eint, :erf, :erfc, :j0, :j1, :y0, :y1)
+        get!(calls, Symbol(:mpfr_, f), (Int32, Type[B, B, m]))
+    end
+    foreach(f -> get!(calls, f, (Int32, Type[B, Clong, B, m])), (:mpfr_jn, :mpfr_yn))
+    foreach(f -> get!(calls, f, (Int32, Type[B, B, B, m])), (:mpfr_beta, :mpfr_gamma_inc))
+    get!(calls, :mpfr_lgamma, (Int32, Type[B, Ptr{Int32}, B, m]))
+end
+
 # how many of its first numbers a function writes
 const WRITES = Dict(:__gmpz_tdiv_qr => 2, :__gmpz_gcdext => 3, :mpfr_sin_cos => 2, :mpfr_modf => 2)
 const Z, Q, F = Ptr{BigInt}, Ptr{Base.GMP.MPQ._MPQ}, Ptr{BigFloat}
@@ -64,7 +75,7 @@ const VOID = Set([:mpfr_nextabove, :mpfr_nextbelow])
 const RAISES = Dict{Symbol,String}(:__gmpz_sqrt => "gmp_siz(a2) < 0", :__gmpq_div => "gmp_siz(gmp_num(a3)) == 0",
     :__gmpz_powm => "gmp_siz(a4) == 0 || gmp_siz(a3) < 0 && ccall((:__gmpz_invert, \"julia_c\"), Int32, (UInt32, UInt32, UInt32), mpz_result(UInt32(0)), mpz_operand(UInt32(1), a2), mpz_operand(UInt32(2), a4)) == 0",
     (Symbol("__gmpz_", d, "div_", r) => "gmp_siz(a$(r == "qr" ? 4 : 3)) == 0" for d in "tfc" for r in ("q", "r", "qr"))...)
-jl(T) = T === Z ? "Ptr{BigInt}" : T === F ? "Ptr{BigFloat}" : T === Q ? "Ptr{Base.GMP.MPQ._MPQ}" : T === Nothing ? "Nothing" : string(T)
+jl(T) = T === Z ? "Ptr{BigInt}" : T === F ? "Ptr{BigFloat}" : T === Q ? "Ptr{Base.GMP.MPQ._MPQ}" : T === Nothing ? "Nothing" : T === Ptr{Int32} ? "Ptr{Int32}" : string(T)
 function port(io, f, rt, args)
     out = writes(f, rt, args)
     gmp = startswith(string(f), "__gmpz") || startswith(string(f), "__gmpq")
@@ -83,6 +94,9 @@ function port(io, f, rt, args)
         elseif T === F
             push!(passed, "mpfr_operand($k, a$i)")
             i <= out && push!(taken, "mpfr_take(a$i, $k)")
+        elseif T === Ptr{Int32} # one number the function writes
+            push!(passed, "c_room($k, UInt32(4))")
+            push!(taken, "unsafe_store!(a$i, c_load32(c_room($k, UInt32(4))) % Int32)")
         elseif T in (Int32, Int64, UInt64, Float64)
             push!(passed, "a$i")
         else

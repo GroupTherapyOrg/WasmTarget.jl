@@ -282,6 +282,15 @@ end
 # error's text has none
 @quarantine pin"julia/base/error.jl:133 catch_backtrace" "a module holds no record of Julia's frames" Base.catch_backtrace @overlay METHOD_TABLE Base.catch_backtrace()::Vector{Union{Ptr{Nothing},Base.InterpreterIP}} = Union{Ptr{Nothing},Base.InterpreterIP}[]
 @quarantine pin"julia/base/error.jl:119 backtrace" "a module holds no record of Julia's frames" Base.backtrace @overlay METHOD_TABLE Base.backtrace()::Vector{Union{Ptr{Nothing},Base.InterpreterIP}} = Union{Ptr{Nothing},Base.InterpreterIP}[]
+# Base reads the exceptions and their backtraces out of one array of any values, the array it then makes the answer in: two, so what the
+# type flow finds in the one is not in the other
+@quarantine pin"julia/base/error.jl:160 current_exceptions" "the exceptions being handled, read from the task's own stack, each backtrace empty" Base.current_exceptions @overlay METHOD_TABLE function Base.current_exceptions(task::Task = current_task(); backtrace::Bool = true)::Base.ExceptionStack
+    local formatted = Any[]
+    for slot in Iterators.reverse(jl_get_excstack(task))
+        push!(formatted, (exception = slot.value, backtrace = backtrace ? Union{Ptr{Nothing},Base.InterpreterIP}[] : nothing))
+    end
+    return Base.ExceptionStack(formatted)
+end
 
 @quarantine pin"julia/base/errorshow.jl:815 show_backtrace" "a module holds no record of Julia's frames to print" Base.show_backtrace @overlay METHOD_TABLE Base.show_backtrace(io::IO, t::Vector)::Nothing = nothing
 
