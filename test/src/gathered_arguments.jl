@@ -21,6 +21,22 @@ g1(n::Int64) = joined(n, at(n, 0), at(n, 3), at(n, 5))
 g2(n::Int64) = kinds(at(n, 1), at(n, 2), at(n, 4))
 g3(n::Int64) = inner(at(n, 1), at(n, 6))
 g4(n::Int64) = sized(at(n, 1), at(n, 2))
+# splatted into an array of a type with more than one representation
+const COLS = Any[[1, 2], [2.5], ["a"]]
+g5(n::Int64) = (v = AbstractVector[COLS[1:n]...]; string(length(v), " ", eltype(v), " ", v[end]))
+end
+
+# a tuple of a length and types only run time knows, where a test has found it one element type
+module OneType
+const SAME = Any[[1, 2], [3], [4]]
+const MIXED = Any[[1, 2], [2.5], ["a"]]
+summed(vals...) = (s = 0; if vals isa NTuple; for i in eachindex(vals); s += length(vals[i]); end; end; s)
+counted(vals...) = vals isa NTuple ? nfields(vals) : -1
+t1(n::Int64) = string(summed(SAME[1:n]...), " ", summed(MIXED[1:n]...))
+t2(n::Int64) = string(counted(SAME[1:n]...), " ", counted(MIXED[1:n]...))
+t3(n::Int64) = (t = Core.tuple(SAME[1:n]...); string(t isa NTuple ? length(t) : 0))
+t4(n::Int64) = (v = AbstractVector[SAME[1:n]...]; string(length(v), " ", v[end]))
+t5(n::Int64) = (v = Real[Any[1, 2.5, 3][1:n]...]; string(length(v), " ", v[end]))
 end
 
 module Made
@@ -55,6 +71,9 @@ end
 
 @testset "arguments a method gathers, of any type, as native Julia" begin
     texts_match(Gathered)
+end
+@testset "tuples found to be of one element type, as native Julia" begin
+    texts_match(OneType)
 end
 @testset "objects made of values of any type, as native Julia" begin
     texts_match(Made)

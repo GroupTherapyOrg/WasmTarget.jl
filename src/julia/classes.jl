@@ -2137,9 +2137,10 @@ end
 # the class ids of a type's concrete classes, ClassIdNumbering.getConcreteClassIdRange's ranges read out
 # id by id, and their classes, each id's in the translator's class list (dart's translator.classes,
 # indexed by class id): the one projection of the one reading, which every site taking a type's
-# concrete classes calls
+# concrete classes calls. A tuple type of variables (NTuple, what `x isa NTuple` leaves a value) holds the records of the tuple type
+# that covers it: a record is under no type of a variable, and its fields may be of one type all the same
 @quarantine pin"dart2wasm/lib/class_info.dart:831 ClassIdNumbering.getConcreteClassIdRange" "a type's concrete classes are the ids dart2wasm/lib/class_info.dart:831 ClassIdNumbering.getConcreteClassIdRange answers, each a class of the translator's list" Core.Type concrete_class_ids(t, T::Type)::Vector{Int} =
-    Int[id for r in Dart2Wasm.get_concrete_class_id_range(t.class_id_numbering[], T) for id in r.start:r.end_]
+    Int[id for r in Dart2Wasm.get_concrete_class_id_range(t.class_id_numbering[], T isa UnionAll && T <: Tuple ? covering_tuple(T) : T) for id in r.start:r.end_]
 @quarantine pin"dart2wasm/lib/class_info.dart:831 ClassIdNumbering.getConcreteClassIdRange" "a type's concrete classes are the ids dart2wasm/lib/class_info.dart:831 ClassIdNumbering.getConcreteClassIdRange answers, each a class of the translator's list" Core.DataType concrete_classes(t, T::Type)::Vector{DataType} =
     DataType[t.classes[][id + 1].cls for id in concrete_class_ids(t, T)]
 

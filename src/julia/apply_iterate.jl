@@ -566,7 +566,10 @@ end
         return @invoke Core.Compiler.InferenceState(result::Core.Compiler.InferenceResult, cache_mode::UInt8, interp::Core.Compiler.AbstractInterpreter)
     # splat_call gives the call every type it needs; without them the method's own body, a throw, would stand for the call.
     # method_count or function_text of a value of unknown type is one of its answers, and the call one for type flow to resolve (_open_builtins!)
-    local known = isdispatchtuple(mi.specTypes)
+    # A type with more than one representation (AbstractVector) is a Type in the arguments' tuple, as Julia's inference has it; the signature
+    # beside it says which
+    local known = isdispatchtuple(mi.specTypes) || (called === apply_args || called === enter_varargs) && Base.isvarargtype(last(mi.specTypes.parameters)) === false &&
+        isdispatchtuple(Tuple{mi.specTypes.parameters[1:3]...,Tuple{(T === Type ? DataType : T for T in fieldtypes(mi.specTypes.parameters[4]))...},mi.specTypes.parameters[5:end]...})
     known || called === method_count || called === function_text || called === static_parameter || error("WasmTarget: $(mi.specTypes) inferred without its types")
     # no call has arguments the signature does not take: the method's own body, a throw
     called === static_parameter && known && static_parameter_of(mi.specTypes.parameters) === nothing &&

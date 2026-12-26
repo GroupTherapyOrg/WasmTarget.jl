@@ -117,6 +117,10 @@ end
 # (Compiler/src/types.jl:240 max_union_splitting)
 @quarantine pin"julia/Compiler/src/types.jl:237 InferenceParams" "the combinations of types Julia's inference makes a call apart for, its max_union_splitting" Core.Int64 const MAX_TUPLE_TYPES = Core.Int64(4)
 
+# the combinations of types a call has a body for each of where a call left unresolved ends the program alone, as many as the elements
+# Julia's inference takes a splat apart for
+@quarantine pin"julia/Compiler/src/types.jl:237 InferenceParams" "the tuple types one call is made for in a program that may stop, Julia's max_tuple_splat" Core.Int64 const MAX_STOPPING_CASES = Core.Int64(32)
+
 # how many combinations these types make, counted past every limit but not past what an Int holds
 @quarantine pin"julia/Compiler/src/typeutils.jl:261 switchtupleunion" "the number of a call's combinations of types, compared with the limits above" Core.Int64 function flow_count(parts::AbstractVector)::Int
     local n = 1
@@ -491,7 +495,7 @@ end
     flow_join!(flow, flow.params, (thrower, 2), fs)
     args === nothing && (args = FlowSet(); flow_unknown!(args, isempty(why) ? "the arguments of a call with no method" : why))
     for T in args
-        flow.apart || T <: UnknownFlow || !isconcretetype(T) ? flow_join!(flow, flow.params, (thrower, 3), FlowSet([T])) : push!(get!(FlowSet, flow.refused, fieldcount(T)), T)
+        flow.apart || T <: UnknownFlow || !(T <: Tuple) || unsized(T) ? flow_join!(flow, flow.params, (thrower, 3), FlowSet([T])) : push!(get!(FlowSet, flow.refused, length(T.parameters)), T)
     end
     return nothing
 end
@@ -501,7 +505,7 @@ end
     for L in sort!(collect(keys(flow.refused)))
         local held = flow.refused[L]
         flow_join!(flow, flow.params, (flow_raiser(flow, (), :throw_method_error)::Core.MethodInstance, 3),
-            length(held) <= MAX_TUPLE_TYPES ? held : FlowSet([flow_joined(flow, [union!(FlowSet(), (fieldtype(T, k) for T in held)) for k in 1:L])]))
+            length(held) <= MAX_TUPLE_TYPES ? held : FlowSet([flow_joined(flow, Any[unique!(Any[U for T in held for U in Base.uniontypes(fieldtype(T, k))]) for k in 1:L])]))
     end
     return nothing
 end
@@ -871,7 +875,8 @@ end
 @quarantine pin"julia/src/gf.c:1043 jl_compilation_sig" "a parameter many types reach, on which Julia's heuristics do not specialize either" Core.Compiler.findall function flow_shared!(operands::Vector{Vector{Any}}, flow::TypeFlow, table::WasmMethodTable)::Dict{Int,FlowSet}
     local shared = Dict{Int,FlowSet}()
     local gathered = flow.apart ? Int[] : flow_varargs(operands, table)
-    local many() = flow_count(operands) > MAX_CASES_PER_CALL
+    # a program that may stop holds every package's code its calls could reach: its bodies are shared sooner
+    local many() = flow_count(operands) > (flow.stopping ? MAX_STOPPING_CASES : MAX_CASES_PER_CALL)
     local listed = flow_count(operands[gathered]) > MAX_TUPLE_TYPES
     # every type of an operand, those shared so far among them
     local whole = Any[Union{types...} for types in operands]
@@ -919,20 +924,21 @@ end
 end
 
 # the types a tuple type of several types at some position stands for (flow_tuples), one for each combination of theirs: what a call
-# whose method turns on the tuple's own type is made for. Nothing for any other type, or past the limit
-@quarantine pin"julia/Compiler/src/tfuncs.jl:1992 tuple_tfunc" "a tuple type of unions as the tuple types its values have, at the one call that needs them" Base.Iterators.product function flow_apart(@nospecialize(T))::Union{Nothing,Vector{Any}}
+# whose method turns on the tuple's own type is made for. Nothing for any other type, or past the limit, a lower one where a call left
+# unresolved is a stop of its own (`Config(trim = :unsafe_warn)`): it ends the program there, so the rest need not be refused for it
+@quarantine pin"julia/Compiler/src/tfuncs.jl:1992 tuple_tfunc" "a tuple type of unions as the tuple types its values have, at the one call that needs them" Base.Iterators.product function flow_apart(@nospecialize(T), limit::Int)::Union{Nothing,Vector{Any}}
     T isa DataType && T <: Tuple && !isconcretetype(T) && !Base.isvatuple(T) && !(T <: UnknownFlow) || return nothing
     local parts = Vector{Any}[]
     for p in T.parameters
         local listed = Any[]
         for q in Base.uniontypes(p)
-            local inner = flow_apart(q)
+            local inner = flow_apart(q, limit)
             inner === nothing ? push!(listed, q) : append!(listed, inner)
         end
         all(isconcretetype, listed) || return nothing
         push!(parts, listed)
     end
-    flow_count(parts) > MAX_CASES_PER_CALL && return nothing
+    flow_count(parts) > limit && return nothing
     return append!(Any[], (Tuple{types...} for types in Iterators.product(parts...)))
 end
 
@@ -1008,7 +1014,7 @@ end
         matches === nothing && sized_operand(flow_signature(e, src, sp)) !== nothing && push!(flow.lengths, flow_signature(e, src, sp))
         local covered = false
         if matches === nothing
-            local each = Any[something(flow_apart(T), Any[T]) for T in types]
+            local each = Any[something(flow_apart(T, flow.stopping ? MAX_STOPPING_CASES : MAX_CASES_PER_CALL), Any[T]) for T in types]
             local alone = 1 < flow_count(each) <= MAX_CASES_PER_CALL ? append!(Any[], (flow_match(Tuple{one...}, table) for one in Iterators.product(each...))) : Any[nothing]
             # each combination dispatches by itself, those of no method among them
             any(isnothing, alone) || all(isempty, alone) || (matches = reduce(append!, alone; init = Pair{DataType,Core.MethodMatch}[]))
