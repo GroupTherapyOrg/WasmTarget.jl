@@ -665,8 +665,11 @@ end
 @quarantine pin"julia/src/gf.c:1043 jl_compilation_sig" "a parameter a method asks not to be specialized on, by its bit in the method" Core.Compiler.specialize_method function flow_specialization(match::Core.MethodMatch, operands::Vector{Vector{Any}})::Core.MethodInstance
     local m = match.method
     local declared = m.sig
+    # a function of types alone is a constant for each types, though Julia marks some of them @nospecializeinfer, which
+    # specialize_method answers with the one body they share
+    joins_types(m) && return ccall(:jl_specializations_get_linfo, Ref{Core.MethodInstance}, (Any, Any, Any), m, match.spec_types, match.sparams)
     local own = Core.Compiler.specialize_method(match)
-    declared isa DataType && match.spec_types isa DataType && !m.isva && !joins_types(m) || return own
+    declared isa DataType && match.spec_types isa DataType && !m.isva || return own
     local types = Any[match.spec_types.parameters...]
     local shared(k::Int) = 2 <= k <= 32 && (m.nospecialize >> (k - 2)) & 1 == 1 && length(operands[k]) > 1 && !isconcretetype(declared.parameters[k])
     any(shared, eachindex(types)) || return own
@@ -708,6 +711,23 @@ end
     return shared
 end
 
+# Where the operands' types have too many combinations, the types of an operand no method of the call takes, whatever the other
+# operands (isless of a text and a paragraph): each call of one is Julia's MethodError, as a combination no method takes is, and
+# they are no case
+@quarantine pin"julia/src/gf.c:3057 jl_method_error" "the operand types a call has no method for, told apart before the combinations are made" Core.Compiler.findall function flow_untaken!(operands::Vector{Vector{Any}}, flow::TypeFlow, table::WasmMethodTable)::Nothing
+    for k in 2:length(operands)
+        prod(length, operands; init = 1) > MAX_CASES_PER_CALL || break
+        local untaken(@nospecialize(t)) = (found = Core.Compiler.findall(Tuple{(j == k ? t : Union{operands[j]...} for j in eachindex(operands))...}, table; limit = 8); found !== nothing && isempty(found.matches))
+        local out = Any[t for t in operands[k] if untaken(t)]
+        isempty(out) && continue
+        local args = Vector{Any}[j == k ? out : operands[j] for j in 2:length(operands)]
+        flow_method_error!(flow, FlowSet(operands[1]), prod(length, args; init = 1) > 10 * MAX_CASES_PER_CALL ? nothing :
+            union!(FlowSet(), (flow_owner(Tuple{types...}) for types in Iterators.product(args...))))
+        filter!(t -> !(t in out), operands[k])
+    end
+    return nothing
+end
+
 # the method each combination of an open call's operand types dispatches to, and the types of an operand the case is one body for,
 # where they are several; a combination no method takes is left out, Julia's MethodError at run time
 @quarantine pin"julia/src/gf.c:4207 jl_apply_generic" "the method a call's run-time types select, over the program's overlaid method table" Base.Iterators.product function flow_cases(flow::TypeFlow, ci::Core.CodeInstance, src::Core.CodeInfo, sp::Vector{Core.Compiler.VarState}, e::Expr)::Vector{Tuple{DataType,Core.MethodInstance,Dict{Int,FlowSet}}}
@@ -728,6 +748,7 @@ end
         local kinds = Vector{Any}[unique!(Any[Base.isType(T) ? typeof(T.parameters[1]) : T for T in o]) for o in operands]
         prod(length, kinds; init = 1) <= MAX_CASES_PER_CALL && all(one_case, Iterators.product(kinds...)) && (operands = kinds)
     end
+    flow_untaken!(operands, flow, table)
     local shared = flow_shared!(operands, table)
     if prod(length, operands; init = 1) > MAX_CASES_PER_CALL
         flow_lost!(flow, "a call with $(join(length.(operands), " x ")) type combinations in $(Core.Compiler.get_ci_mi(ci).def)")
@@ -980,7 +1001,14 @@ then called for each number of arguments (counted_args_source). Where `counted` 
         local sp = Core.Compiler.sptypes_from_meth_instance(mi)
         for pc in eachindex(src.code)
             local e = flow_rhs(src.code[pc])
-            flow_is_open(table, e, src, sp, pc) && any(a -> unsized(flow_type(a, src, sp)), e.args[2:end]) && return true
+            if flow_is_open(table, e, src, sp, pc) && any(a -> unsized(flow_type(a, src, sp)), e.args[2:end])
+                # one method takes the call whatever the length: the number turns on it only where it does in that method
+                local sig = Tuple{Any[flow_type(a, src, sp) for a in e.args]...}
+                local taken = flow_match(sig, table)
+                taken !== nothing && length(taken) == 1 && first(only(taken)) == sig || return true
+                any(m -> m.def === last(only(taken)).method && unsized(Base.unwrap_unionall(m.specTypes)) && turns(m, seen), collect(keys(bodies))) && return true
+                continue
+            end
             Meta.isexpr(e, :invoke) || continue
             local called = e.args[1] isa Core.CodeInstance ? Core.Compiler.get_ci_mi(e.args[1]) : e.args[1]::Core.MethodInstance
             (enters(called, enter_varargs) || unsized(Base.unwrap_unionall(called.specTypes))) && turns(called, seen) && return true
@@ -1047,6 +1075,8 @@ results within the answer for its signature and within the type inferred for the
 the assumptions: its first step that would is a call or a write this check has seen.
 """
 @quarantine pin"julia/src/subtype.c:2348 jl_subtype" "the assumptions of the second inference are checked against its own analysis; Julia differs: dart's analysis and its later phases read one program, never inferred again" Core.Compiler.sptypes_from_meth_instance function answers_hold(answers::FlowAnswers, flow::TypeFlow, codeinfos::Vector{Any})::Bool
+    # an analysis that lost a value found nothing to check them against
+    flow.lost === nothing || return false
     local table = WasmMethodTable(flow.world, flow.trim_patches)
     for (_, ci, src) in flow_bodies(codeinfos)
         local sp = Core.Compiler.sptypes_from_meth_instance(Core.Compiler.get_ci_mi(ci))
@@ -1100,6 +1130,68 @@ inflate_ir! leaves out and writing the body back needs. It carries the lines thr
 end
 
 """
+    open_operands(e, known) -> Vector{Tuple{Int,DataType}}
+
+The operands of a call whose values may be of several types by what inference knows, only one of which the call takes there, each with that
+type: for an intrinsic the other operand's, of two alike, or the one of a size the conversion is from; for a method's body the type
+it is compiled for. Julia's inference holds a test of a tuple
+(`(x, y) isa Tuple{Int,Int}`) of the tuple and not of what was put in it, so what the test proved of `y` is not in its type; Julia's
+codegen leaves the call to its runtime, which reads the value's own type and refuses any other.
+"""
+@quarantine pin"julia/src/runtime_intrinsics.c:1032 jl_intrinsic_cvt" "an intrinsic of a value whose type only run time knows reads it as the one type it takes there, and refuses any other" Core.Intrinsics.trunc_int function open_operands(@nospecialize(e), known::Function)::Vector{Tuple{Int,DataType}}
+    local none = Tuple{Int,DataType}[]
+    local type_of(@nospecialize(a)) = (t = known(a); t isa Core.Const ? Core.Typeof(t.val) : Core.Compiler.widenconst(t))
+    if Meta.isexpr(e, :invoke)
+        local mi = flow_target(e.args[1])
+        mi.specTypes isa DataType || return none
+        local takes_at = mi.specTypes.parameters
+        return Tuple{Int,DataType}[(k, takes_at[k - 1]) for k in 3:min(length(e.args), length(takes_at) + 1)
+                                   if isconcretetype(takes_at[k - 1]) && (T = type_of(e.args[k]); T isa Union && takes_at[k - 1] <: T)]
+    end
+    Meta.isexpr(e, :call) && length(e.args) == 3 || return none
+    # an intrinsic is a value and has no type of its own
+    local callee = known(e.args[1])
+    callee isa Core.Const && callee.val isa Core.IntrinsicFunction || return none
+    local f = callee.val
+    local primitive(@nospecialize(T)) = T isa DataType && isconcretetype(T) && isprimitivetype(T)
+    local x, y = type_of(e.args[2]), type_of(e.args[3])
+    if Base.isType(x) && primitive(x.parameters[1])
+        y isa Union || return none
+        local to = sizeof(x.parameters[1])
+        local takes(@nospecialize(T)) = primitive(T) && (f === Core.Intrinsics.trunc_int ? sizeof(T) > to : f === Core.Intrinsics.sext_int || f === Core.Intrinsics.zext_int ? sizeof(T) < to :
+                                                         f === Core.Intrinsics.bitcast ? sizeof(T) == to : false)
+        local from = filter(takes, Base.uniontypes(y))
+        return length(from) == 1 ? [(3, only(from))] : none
+    end
+    f in (Core.Intrinsics.eq_int, Core.Intrinsics.ne_int, Core.Intrinsics.slt_int, Core.Intrinsics.sle_int, Core.Intrinsics.ult_int, Core.Intrinsics.ule_int,
+          Core.Intrinsics.add_int, Core.Intrinsics.sub_int, Core.Intrinsics.mul_int, Core.Intrinsics.and_int, Core.Intrinsics.or_int, Core.Intrinsics.xor_int) || return none
+    x isa Union && primitive(y) && y <: x && return [(2, y)]
+    y isa Union && primitive(x) && x <: y && return [(3, x)]
+    return none
+end
+
+"""
+    assert_open_operands!(ir) -> IRCode
+
+Each such operand by a test of its one type (open_operands).
+"""
+@quarantine pin"julia/src/runtime_intrinsics.c:1032 jl_intrinsic_cvt" "an intrinsic of a value whose type only run time knows reads it as the one type it takes there, and refuses any other" Core.Compiler.insert_node! function assert_open_operands!(ir::Core.Compiler.IRCode)::Core.Compiler.IRCode
+    local asserted = false
+    for pc in 1:length(ir.stmts)
+        local e = ir.stmts[pc][:stmt]
+        local found = open_operands(e, a -> Core.Compiler.argextype(a, ir))
+        isempty(found) && continue
+        e = copy(e)
+        for (k, T) in found
+            e.args[k] = Core.Compiler.insert_node!(ir, pc, Core.Compiler.NewInstruction(Expr(:call, GlobalRef(Core, :typeassert), e.args[k], T), T))
+        end
+        Core.Compiler.setindex!(ir.stmts[pc], e, :stmt)
+        asserted = true
+    end
+    return asserted ? Core.Compiler.compact!(ir) : ir
+end
+
+"""
     rewrite_open_calls!(flow, codeinfos)
 
 Each open call becomes Julia's union split over the methods it reaches, and Core.throw_methoderror past them, by
@@ -1124,9 +1216,11 @@ Julia's own batch_inline! over a copy of the body.
                                                      for (sig, target, _) in flow_cases(flow, ci, src, sp, e)]
             push!(todo, pc => Core.Compiler.UnionSplit(true, false, atype, cases))
         end
-        isempty(todo) && continue
+        isempty(todo) && all(e -> isempty(open_operands(flow_rhs(e), a -> Core.Compiler.argextype(a isa GlobalRef ? nir_stream_ref(a) : a, src, sp))), src.code) && continue
         local body = copy(src)
-        local ir = Core.Compiler.batch_inline!(inflate_owned_ir!(body, mi), todo, false, interp)
+        local ir = inflate_owned_ir!(body, mi)
+        isempty(todo) || (ir = Core.Compiler.batch_inline!(ir, todo, false, interp))
+        ir = assert_open_operands!(ir)
         Core.Compiler.replace_code_newstyle!(body, ir)
         # an inserted invoke carries the open call's type; its own is its method's
         for pc in eachindex(body.code)

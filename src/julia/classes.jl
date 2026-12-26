@@ -632,8 +632,8 @@ formal(dev/formal/TypeParamClasses.tla) ParamsClosed, NothingExtra, Terminates: 
                 folds isa String || foreach(((_, r),) -> r isa Type && _meet_value!(out, seen, Type{r}, at), folds)
             end
             # a typeassert tests against the type its operand's own type names (src/code_generator.jl visit_as_expression), which its
-            # TypeError holds: the constant is that one, whose variables Julia's type cache may name otherwise than the operand's does
-            if st isa NirCall && nir_callee(st) === Core.typeassert && length(st.args) == 3
+            # TypeError holds, and an isa against that of its (visit_is_expression), an operand the walk above passes over as a name: the constant is that one, whose variables Julia's type cache may name otherwise than the operand's does
+            if st isa NirCall && (nir_callee(st) === Core.typeassert || nir_callee(st) === Core.isa) && length(st.args) == 3
                 local tested = nir_value_type(b, st.args[3])
                 Base.isType(tested) && tested.parameters[1] isa Type && _meet_constant!(out, seen, objs, tested.parameters[1], at; mi = b.ci.def, stmt_idx = stmt_idx)
             end
@@ -718,6 +718,9 @@ formal(dev/formal/TypeParamClasses.tla) ParamsClosed, NothingExtra, Terminates: 
         end
     end
     append!(named, Any[k.c.val for k in objs if k.c.val isa Union || k.c.val isa UnionAll || k.c.val isa Core.TypeName])
+    for T in named
+        T isa Type && get!(world.met_types, T, T)
+    end
     return out
 end
 
@@ -2330,6 +2333,9 @@ reads it where dart reads TFA's selector ids. A receiver of a concrete type is a
         local raising = is_setter ? filter(c -> setfield_raise(c, name_op.c.val, order, at) !== nothing, admitted) :
                                     classes_without_field(admitted, name_op.c.val, at)
         admitted = filter(c -> !(c in raising), admitted)
+        # no class left whose field it reads: every value the program makes raises at the site, or none is of the receiver's type,
+        # and the site ends there (visitInstanceGet); a selector would have no member
+        isempty(admitted) && !is_setter && continue
         local name = field_selector_name(name_op.c.val, admitted)
         # a getter selector reads its field in every class it admits (ImplicitFieldAccessorCodeGenerator):
         # a field WasmTarget holds in another form than Julia's rejects at this site, as _directGet's read

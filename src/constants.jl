@@ -420,12 +420,17 @@ end
 """
 dart's switch over Kernel's type kinds, over Julia's: a `DataType` is dart's InterfaceType (`Any`
 among them, dart's `Object?`), `Union{}` dart's Never, and a `Union` or `UnionAll`, which dart has no
-type of, its own kind's instance.
+type of, its own kind's instance: the one the walk of the program's classes met of those equal to it
+(NirWorld.met_types), whose variables' classes are the numbered ones.
 """
 @parity "dart2wasm/lib/constants.dart:365 Constants._lowerTypeConstantImpl" function _lower_type_constant_impl(self::Constants, type_::Type)::NirConst
     type_ isa DataType && return _make_interface_type_constant(self, type_)
     type_ === Union{} && return _make_bottom_type_constant(self, type_)
-    type_ isa Union{Union,UnionAll} && return NirConst(Core.Const(type_))
+    if type_ isa Union{Union,UnionAll}
+        # read by getindex: get gives its default for a value equal to it, the one asked with
+        local met = self.translator.component.met_types
+        return NirConst(Core.Const(haskey(met, type_) ? met[type_] : type_))
+    end
     reject!(Internal("dart2wasm/lib/constants.dart:387 Constants._lowerTypeConstantImpl: Unexpected DartType: $type_"), "Constants._lowerTypeConstantImpl")
 end
 

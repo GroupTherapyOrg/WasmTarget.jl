@@ -513,7 +513,8 @@ end
     if mi.def isa Method && joins_types(mi.def)
         local given = (Base.unwrap_unionall(mi.specTypes)::DataType).parameters[2:end]
         # of types only run time knows, one inference sees only that a type comes of: the call is type flow's to resolve
-        local known = all(T -> T === Core.TypeofBottom || Core.Compiler.isconstType(T), given)
+        # (a Union's Type{T} has more than one representation of T, each with the same answer)
+        local known = all(T -> T === Core.TypeofBottom || Base.isType(T) && !Base.has_free_typevars(T), given)
         local join = constant_source(known ? Some(Base.invoke_in_world(interp.world, called, (T === Core.TypeofBottom ? Union{} : T.parameters[1] for T in given)...)) : nothing,
                                      mi.def.name === nameof(Base.typeinfo_implicit) ? Bool : Type, Any[Symbol(:t, k) for k in 1:mi.def.nargs-1], mi.def.isva)
         join.min_world = join.max_world = interp.world
@@ -548,7 +549,7 @@ end
 @quarantine pin"julia/Compiler/src/abstractinterpretation.jl:1497 precise_container_type" "the types of the arguments a segment gives" Core.TypeofVararg function segment_parameters(@nospecialize(T))::Union{Nothing,Vector{Any}}
     T isa DataType && isconcretetype(T) || T isa DataType && T <: Tuple || return nothing
     T === Core.SimpleVector && return Any[Vararg{Any}]
-    T <: NamedTuple && (T = fieldtype(T, :names) === Union{} ? T : T.parameters[2])
+    T <: NamedTuple && (T = T.parameters[2])
     T <: Tuple && return Any[p isa Core.TypeofVararg ? Vararg{Base.unwrapva(p)} : p for p in T.parameters]
     local E = segment_eltype(T)
     # an array with no elements to give; or a value there is no iterating, whose error is raised where it is gathered
@@ -626,8 +627,8 @@ statement an argument is the result of: Julia's inliner gathers the arguments be
         local plain = listed_in(a)
         local listed = plain !== nothing
         local of = listed ? Any[type_of(x) for x in plain] : segment_types(value(a))
-        # one of a few tuples of known lengths: the call of each
-        local either(@nospecialize(T)) = T isa Union && all(U -> U isa DataType && U <: Tuple && isconcretetype(U), Base.uniontypes(T))
+        # one of a few tuples, pairs or named tuples, each of a known length: the call of each
+        local either(@nospecialize(T)) = T isa Union && all(U -> U isa DataType && U <: Union{Tuple,Pair,NamedTuple} && isconcretetype(U), Base.uniontypes(T))
         of === nothing && return into_tuple && !either(Core.Compiler.widenconst(value(a))) ? nothing : opened()
         append!(operands, listed ? plain : Any[a])
         append!(layout, listed ? fill(false, length(of)) : [true])

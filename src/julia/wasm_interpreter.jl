@@ -477,6 +477,19 @@ end
     return found <: rt ? found : rt
 end
 
+# The type a closure's type holds for a variable it captures, where inference does not know the value's own. Julia makes the closure's
+# type of the value's type as the program runs, a new one for each; here the closure has one type and holds the variable as `Any`, as
+# dart2wasm's contexts hold a variable in one field (pkg/dart2wasm/lib/closures.dart:1411 Capture). It is `Any` and not what inference
+# knows of the value, which the program's second inference narrows (FlowAnswers): the closure's type is then the same in both, and the
+# field's own answer narrows it. Nothing where the value's own type is known, which is Julia's answer
+@quarantine pin"julia/base/boot.jl:352 _typeof_captured_variable" "a captured variable of a type only run time knows is held in one field of one closure type, as dart's contexts hold theirs" Core.Const function captured_type(@nospecialize(held))::Union{Nothing,Some{Type}}
+    held isa Core.Const && return nothing
+    local T = Core.Compiler.widenconst(held)
+    T isa Type && T !== Union{} && !Core.Compiler.isconstType(T) || return nothing
+    isconcretetype(T) && !(T <: Type) && return nothing
+    return Some{Type}(Any)
+end
+
 # whether a value is a constant of the program (known_constant, src/julia/wasm_array.jl) is what inference holds of it; and
 # where a log record was made is a path the program writes, which its module names by the file alone (src/patch/logging.jl): the
 # name is a constant of the program, so the path, one of the machine that compiles, is not in the module
@@ -488,6 +501,10 @@ end
     end
     if f === PACKAGE.known_constant && length(argtypes) == 2
         return Core.Compiler.Future{Core.Compiler.CallMeta}(Core.Compiler.CallMeta(Core.Const(argtypes[2] isa Core.Const), Union{}, Core.Compiler.EFFECTS_TOTAL, Core.Compiler.MethodResultPure()))
+    end
+    if f === Core._typeof_captured_variable && length(argtypes) == 2
+        local T = captured_type(argtypes[2])
+        T === nothing || return Core.Compiler.Future{Core.Compiler.CallMeta}(Core.Compiler.CallMeta(Core.Const(something(T)), Union{}, Core.Compiler.EFFECTS_TOTAL, Core.Compiler.MethodResultPure()))
     end
     return @invoke Core.Compiler.abstract_call_known(interp::Core.Compiler.AbstractInterpreter, f::Any, arginfo::Core.Compiler.ArgInfo,
                                                      si::Core.Compiler.StmtInfo, sv::Core.Compiler.AbsIntState, max_methods::Int)
@@ -577,6 +594,12 @@ end
 end
 @quarantine pin"julia/src/intrinsics.cpp:742 emit_pointerref" "whether an access is one of a known plain type at an Int index" Base.isbitstype accessed_by_call(@nospecialize(P), @nospecialize(I))::Bool =
     P isa DataType && P <: Ptr && isconcretetype(P) && isbitstype(P.parameters[1]) && sizeof(P.parameters[1]) > 0 && I === Int
+# `x.f = v` where the type of `x` or of `v` is one only run time knows: the call by the property's name, which the program writes and a
+# call resolved by its operands' types alone would lose
+@quarantine pin"julia/base/Base_compiler.jl:55 setproperty!" "x.f = v is setproperty!(x, :f, v), of a value of unknown type" Base.setproperty! function set_property_at(x::X, ::Val{K}, v::V)::Any where {X,K,V}
+    return Base.setproperty!(x, K, v)
+end
+
 @quarantine pin"julia/base/Base_compiler.jl:54 getproperty" "whether what inference knows of a property's name is the name" Core.Const names_property(@nospecialize(name))::Bool = name isa Core.Const && name.val isa Symbol
 # whether a value of static type `T` names a field to getfield
 @quarantine pin"julia/src/codegen.cpp:4064 emit_builtin_call" "whether a value's static type is that of a field's position or its name" Core.Symbol names_field(@nospecialize(T))::Bool = T === Int64 || T === Symbol
@@ -859,6 +882,25 @@ end
     return out
 end
 
+# Whether a type made as the program runs is the type of `x` itself: a field's, of a struct whose parameter the statement filled in with
+# `typeof(x)`, as the constructor of a wrapper does (`new{typeof(f)}(f)`), which lowering has test for its type and convert to it. The
+# test is true and the convert answers `x` (convert(::Type{T}, x::T)); by its operands' types alone it would be a call of each type with each other
+@quarantine pin"julia/base/Base_compiler.jl:133 convert" "a value converted to its own type is itself, which the statements that made the type show" Base.unwrap_unionall function to_own_type(@nospecialize(T), @nospecialize(x), value::Function, made::Function)::Bool
+    local calls(@nospecialize(st), f::Core.Builtin, n::Int) = Meta.isexpr(st, :call) && length(st.args) == n && Core.Compiler.singleton_type(value(st.args[1])) === f
+    local field = made(T)
+    calls(field, Core.fieldtype, 3) || return false
+    local at, applied = value(field.args[3]), made(field.args[2])
+    at isa Core.Const && at.val isa Int && Meta.isexpr(applied, :call) && length(applied.args) >= 3 || return false
+    local whole = value(applied.args[2])
+    whole isa Core.Const && whole.val isa UnionAll || return false
+    local parts = Base.unwrap_unionall(whole.val)
+    calls(applied, Core.apply_type, 2 + length(parts.parameters)) && at.val in 1:fieldcount(parts) || return false
+    local k = findfirst(P -> P === fieldtype(parts, at.val), collect(Any, parts.parameters))
+    k === nothing && return false
+    local given = made(applied.args[2 + k])
+    return calls(given, Core.typeof, 2) && given.args[2] == x
+end
+
 # Builtins that are calls in a closed program, written as the calls they are before the verifier reads a body, so
 # Julia's run-time dispatch of them is resolved with every other by type flow (src/julia/type_flow.jl).
 # `invokelatest(f, args...)` calls f by the methods defined when it runs. A compiled program defines none, so its latest
@@ -981,6 +1023,9 @@ end
             elseif f === Base.getproperty && length(e.args) == 3 && !of_runtime &&
                     names_property(Core.Compiler.argextype(e.args[3], src, sp))
                 Expr(:call, property_at, e.args[2], Val(Core.Compiler.argextype(e.args[3], src, sp).val))
+            elseif f === Base.setproperty! && length(e.args) == 4 && !of_runtime &&
+                    names_property(Core.Compiler.argextype(e.args[3], src, sp))
+                Expr(:call, set_property_at, e.args[2], Val(Core.Compiler.argextype(e.args[3], src, sp).val), e.args[4])
             elseif f === Core.:(===) && length(e.args) == 3 &&
                     (named = same_name_call(e.args[2:end], a -> Core.Compiler.argextype(a, src, sp), a -> a isa Core.SSAValue ? src.code[a.id] : nothing, world)) !== nothing
                 first(named)
@@ -1008,6 +1053,10 @@ end
                     Core.Compiler.widenconst(Core.Compiler.argextype(e.args[3], src, sp)) === Core.Compiler.widenconst(Core.Compiler.argextype(e.args[2], src, sp)).parameters[1]
                 local P = Core.Compiler.widenconst(Core.Compiler.argextype(e.args[2], src, sp))
                 Expr(:invoke, Core.Compiler.specialize_method(Base._which(Tuple{typeof(store_element),P,P.parameters[1],Int}; world = world)), store_element, e.args[2:4]...)
+            elseif f === Base.convert && length(e.args) == 3 && to_own_type(e.args[2], e.args[3], a -> Core.Compiler.argextype(a, src, sp), a -> a isa Core.SSAValue ? src.code[a.id] : nothing)
+                Core.PiNode(e.args[3], Core.Compiler.widenconst((src.ssavaluetypes::Vector{Any})[pc]))
+            elseif f === Core.isa && length(e.args) == 3 && to_own_type(e.args[3], e.args[2], a -> Core.Compiler.argextype(a, src, sp), a -> a isa Core.SSAValue ? src.code[a.id] : nothing)
+                Core.PiNode(true, Bool)
             elseif f === Core.fieldtype && length(e.args) == 3
                 local owner, at = Core.Compiler.argextype(e.args[2], src, sp), Core.Compiler.widenconst(Core.Compiler.argextype(e.args[3], src, sp))
                 # a field the program writes of a type it writes is the code generator's; any other is looked up as it runs

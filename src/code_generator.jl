@@ -2203,6 +2203,13 @@ end
         local union_refs = memoryref_union_classes(filter(c -> !(c in without), held_classes), key)
         union_refs === nothing || return generate_static_intrinsic(self.intrinsifier[], Val(:memoryref_union_address), union_refs, receiver)
         statement === nothing && reject!(Internal("$at: a field access on $cls reached with no statement index, its call site unnamed"), "$(julia_text(self.enclosing_member))")
+        # no class is left that holds the field: the raises above took every one, or the program makes no value of the receiver's
+        # type, and the branch that reads it is never taken (field_selector_calls names no selector)
+        if all(c -> c in without, held_classes)
+            isempty(without) && (translate_expression(self, receiver, translate_type(self.translator, cls)); WasmBuilder.drop(self.b[]))
+            WasmBuilder.unreachable(self.b[])
+            return expected_type
+        end
         local reference = SelectorReference(FieldAccessSite(self.enclosing_member::Core.MethodInstance, statement), FieldReferenceKind_getter)
         local result = _virtual_call(self, node, reference, _VirtualCallKind_Get,
             signature -> (translate_expression(self, receiver, signature.inputs[1]); nothing), (signature, param_info) -> nothing;
@@ -3465,7 +3472,13 @@ index is checked against the class layout's.
     local record_shape = RecordShape_from_type(receiver_type)
     local fields = class_instance_fields(receiver_type, at)
     local k = findfirst(f -> f.name == string(name.c.val), fields)
-    k === nothing && reject!(Internal("$at: no field $(name.c.val) in $receiver_type"), "$(julia_text(self.enclosing_member))")
+    if k === nothing
+        # no field of the name: Julia's FieldError of the type and the name (julia/src/rtutils.c:169 jl_has_no_field_error), as a
+        # struct's (visitInstanceGet), which a read of one of a few types, each looked at in turn, compiles for the types without it
+        visit_instance_get(self, receiver_type, name.c.val, receiver, DataType[receiver_type], Tuple{Vector{DataType},Function}[])
+        WasmBuilder.unreachable(self.b[])
+        return expected_type
+    end
     self.translator.field_index[fields[k]] == get_name_index(record_shape, string(name.c.val)) ||
         reject!(Internal("$at: the shape's index of field $(name.c.val) of $receiver_type disagrees with its class layout"), "$(julia_text(self.enclosing_member))")
     return _direct_get(self, fields[k], receiver)

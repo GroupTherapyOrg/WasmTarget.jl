@@ -13,7 +13,7 @@ mutating Base or regressing zero-JSPI browser support, zero-copy `wasm:js-string
 |---|---|---|---|
 | 1.J | - | Julia 1.14 bump with JuliaLowering provenance (`Project.toml` `~1.14`, `_trim_infer` 1.14 arm, `Base.iskindtype`) once 1.14 is installed | subset, classes and smoke green on 1.14 |
 
-## Phase 3: v0.9.0, all of Julia
+## Phase 3: v0.9.0, all of Julia but its compiler
 Each piece is ported from a named source; what has none says why (Dale, 2026-12-24). A program is
 right or it is rejected with its reason and its line.
 
@@ -24,6 +24,11 @@ right or it is rejected with its reason and its line.
 | 3.3 | C6 | The standard library: SuiteSparse linked as OpenBLAS is, whose LAPACK then takes the place of the hand-written ports; Serialization, Markdown | the stdlib group matches native |
 | 3.4 | C6 | Struct elements held inline in arrays, after WasmCodegen.jl's `layout.jl` | the array benchmarks are faster, no corpus case worse |
 | 3.5 | C6 | Data, SciML and symbolics packages, each run here against native Julia; Reactant through a bridge | each package's group matches native |
-| 3.6 | C6 | Julia's own inference compiled by WasmTarget, new code loaded into a running page | a method defined in the page runs compiled |
 | 3.7 | C9 | Docs: short pages, live examples, one table of what is native, bridged and not possible, each row linked to its test | every claim has a test |
 | 3.8 | C10 | Downstream compat, then the 0.9 release, registered when Dale says so | downstream suites green |
+
+## Phase 4: Julia's compiler in the page, right after v0.9.0 (Dale, 2026-12-25)
+
+| # | Clause | Work | Exit |
+|---|---|---|---|
+| 4.1 | C6 | Julia's own inference compiled by WasmTarget, new code loaded into a running page | a method defined in the page runs compiled |

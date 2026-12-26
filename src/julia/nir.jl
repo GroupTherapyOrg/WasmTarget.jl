@@ -1310,6 +1310,9 @@ counterpart of rust's `transmute`.
     ir_cache::Bool
     # each body's caller on the shortest path from an entry, found once, when a place is first named (_rejection_call_chain)
     callers::Base.RefValue{Union{Nothing,IdDict{Core.MethodInstance,Core.MethodInstance}}}
+    # each Union and UnionAll the program's constants hold, by Julia's equality, as the walk of its classes met it (closed_world_classes):
+    # two equal ones may hold type variables of their own, and the classes numbered are of the one met
+    met_types::IdDict{Type,Type}
     # the one constructor is the conversion of a verified world (build_nir's text says what it does): every
     # function of the ClosedWorld, each statement and operand of NIR's sums, rejecting Unquarantined a form
     # outside the census; no constructor takes the fields, so no NirWorld holds bodies no verified world gave.
@@ -1355,7 +1358,7 @@ counterpart of rust's `transmute`.
             _verify_exception_mode(bodies, world.exception_mode, world.parents, at)
         end
         return new(world.entry, world.entries, bodies, bindings.world, bindings, world.ports, world.host_modules, world.exception_mode, world.ir_cache,
-                   Base.RefValue{Union{Nothing,IdDict{Core.MethodInstance,Core.MethodInstance}}}(nothing))
+                   Base.RefValue{Union{Nothing,IdDict{Core.MethodInstance,Core.MethodInstance}}}(nothing), IdDict{Type,Type}())
     end
 end
 

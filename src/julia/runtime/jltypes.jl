@@ -60,6 +60,46 @@ end
 @quarantine pin"julia/src/jltypes.c:273 jl_has_typevar" "Julia's runtime tests whether a type mentions a type variable by jl_has_bound_typevars over the environment holding it alone" Core.TypeVar jl_has_typevar(@nospecialize(t::Any), v::TypeVar)::Bool =
     jl_has_bound_typevars(t, v, false)
 
+# has_free_typevars: whether a variable no UnionAll around it binds occurs in `v`; `env` the variables bound, a chain
+# svec(var, outer) innermost first. A DataType's parameters are walked whatever its hasfreetypevars, as jl_has_bound_typevars does
+@quarantine pin"julia/src/jltypes.c:109 has_free_typevars" "Julia's runtime walks a type's parts for a variable nothing binds" Core.TypeVar function has_free_typevars(@nospecialize(v::Any), env::Union{Nothing,Core.SimpleVector})::Bool
+    while true
+        if jl_typetagis(v, TypeVar)
+            local bound = env
+            while bound !== nothing
+                bound[1] === v && return false
+                bound = bound[2]::Union{Nothing,Core.SimpleVector}
+            end
+            return true
+        end
+        while jl_typetagis(v, UnionAll)
+            local ua = Runtime.unsafe_cast(UnionAll, v)
+            local var = ua.var
+            var.lb !== Union{} && has_free_typevars(var.lb, env) && return true
+            var.ub !== Any && has_free_typevars(var.ub, env) && return true
+            env = Core.svec(var, env)
+            v = ua.body
+        end
+        if jl_typetagis(v, DataType)
+            local ps = Runtime.unsafe_cast(DataType, v).parameters
+            for i in 1:length(ps)
+                has_free_typevars(ps[i], env) && return true
+            end
+            return false
+        elseif jl_typetagis(v, Union)
+            local u = Runtime.unsafe_cast(Union, v)
+            has_free_typevars(u.a, env) && return true
+            v = u.b
+        elseif !jl_typetagis(v, TypeVar) && !jl_typetagis(v, UnionAll)
+            return false
+        end
+    end
+end
+
+# the foreign call Core.Typeof of a value a closure captures makes, where the value may be a type
+@quarantine pin"julia/src/jltypes.c:158 jl_has_free_typevars" "Julia's runtime answers whether a type has a variable nothing binds" Base.Cint jl_has_free_typevars(@nospecialize(v::Any))::Cint =
+    has_free_typevars(v, nothing)
+
 """
     jl_new_unionall(v, body, nullable) -> UnionAll
 

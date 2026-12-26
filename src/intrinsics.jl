@@ -765,6 +765,7 @@ end
         f === :jl_module_name ? (Ref{Symbol}, Core.svec(Any)) :
         f === :jl_module_parent ? (Ref{Module}, Core.svec(Any)) :
         f === :jl_argument_datatype ? (Any, Core.svec(Any)) :
+        f === :jl_has_free_typevars ? (Cint, Core.svec(Any)) :
         f === :jl_gc_safepoint || f === :jl_iolock_begin || f === :jl_iolock_end ? (Cvoid, Core.svec()) :
         # julia/base/lock.jl:725
         f === :jl_generating_output ? (Cint, Core.svec()) :
@@ -782,7 +783,7 @@ end
         f === :jl_in_threaded_region ? (Cint, Core.svec()) :
         f === :jl_process_events ? (Int32, Core.svec()) :
         # a C library's function: its port's own parameters and result, a Ref of Base's the Ptr it converts to
-        key isa Tuple || f === :strlen || f === :strcmp ? (Core.Compiler.return_type(port, port_params), nothing) :
+        key isa Tuple || f in (:strlen, :strcmp, :memchr, :memrchr) ? (Core.Compiler.return_type(port, port_params), nothing) :
         reject!(Unquarantined("src/intrinsics.jl generateStaticIntrinsic: a foreign call of $key, whose port $(nameof(port)) no declaration of Base's is read for"), at)
     local rt, argtypes, cc = node.args[2], node.args[3], node.args[5]
     rt isa NirConst && (rt.c.val === want_rt || want_args === nothing && c_abi_type(rt.c.val) === want_rt) && argtypes isa NirConst &&

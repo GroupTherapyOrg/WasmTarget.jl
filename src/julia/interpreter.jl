@@ -30,9 +30,12 @@
 
 @quarantine pin"julia/src/codegen.cpp:4064 emit_builtin_call" "a field read by its position from a value of unknown type" WasmInterpreterPackage.field_at const field_at = WasmInterpreterPackage.field_at
 @quarantine pin"julia/base/Base_compiler.jl:54 getproperty" "x.f is getproperty(x, :f), of a value of unknown type" WasmInterpreterPackage.property_at const property_at = WasmInterpreterPackage.property_at
+@quarantine pin"julia/base/Base_compiler.jl:55 setproperty!" "x.f = v is setproperty!(x, :f, v), of a value of unknown type" WasmInterpreterPackage.set_property_at const set_property_at = WasmInterpreterPackage.set_property_at
+@quarantine pin"julia/base/Base_compiler.jl:133 convert" "a value converted to its own type is itself" WasmInterpreterPackage.to_own_type const to_own_type = WasmInterpreterPackage.to_own_type
 @quarantine pin"julia/src/datatype.c:1627 jl_new_structv" "a named tuple of the values given" WasmInterpreterPackage.named_tuple_of const named_tuple_of = WasmInterpreterPackage.named_tuple_of
 @quarantine pin"julia/src/datatype.c:1627 jl_new_structv" "a named tuple of a tuple's values" WasmInterpreterPackage.named_tuple_from const named_tuple_from = WasmInterpreterPackage.named_tuple_from
 @quarantine pin"julia/src/builtins.c:1547 jl_f_apply_type" "the constant names a NamedTuple type is applied to" WasmInterpreterPackage.names_of_named_tuple const names_of_named_tuple = WasmInterpreterPackage.names_of_named_tuple
+@quarantine pin"julia/base/boot.jl:352 _typeof_captured_variable" "a captured variable of a type only run time knows is held in one field of one closure type" WasmInterpreterPackage.captured_type const captured_type = WasmInterpreterPackage.captured_type
 @quarantine pin"julia/src/builtins.c:1547 jl_f_apply_type" "the error of a type application that always raises" WasmInterpreterPackage.error_of_applied const error_of_applied = WasmInterpreterPackage.error_of_applied
 @quarantine pin"julia/src/intrinsics.cpp:742 emit_pointerref" "a load through a pointer, once for each type loaded" WasmInterpreterPackage.load_element const load_element = WasmInterpreterPackage.load_element
 @quarantine pin"julia/src/intrinsics.cpp:817 emit_pointerset" "a store through a pointer, once for each type stored" WasmInterpreterPackage.store_element const store_element = WasmInterpreterPackage.store_element

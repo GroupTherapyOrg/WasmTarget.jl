@@ -4257,6 +4257,7 @@ const REACH_ALLOWED = Set([
     # programs that read the clock themselves, compiled and native: time passing is what they test
     "test/src/standard_streams.jl: the clock (time_ns)", "test/src/standard_streams.jl: the clock (time)",
     "test/src/tasks.jl: the clock (time_ns)",
+    "test/src/dates.jl: the clock (now)", "test/src/dates.jl: the clock (time)", "test/src/dates.jl: the clock (today)",
     # a wall bound on the keeper's runner (test/src/runner.jl, the judge builder's file: spec v17 Y5 rewrites it)
     "test/src/runner.jl: the clock (time)"])
 _reach_name(x) = x isa Symbol ? String(x) : x isa GlobalRef ? String(x.name) : x isa Expr && x.head === :. && length(x.args) == 2 && x.args[2] isa QuoteNode ?

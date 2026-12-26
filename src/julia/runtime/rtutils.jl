@@ -464,6 +464,23 @@ end
     return Csize_t(n)
 end
 
+# the C library's memchr and memrchr, by which Base finds a byte in a dense array of them, from its start and from its end
+# (julia/base/strings/search.jl:81, :135): the address of the first, or the last, of the `n` bytes at `p` that is `c`, or NULL
+@quarantine pin"julia/base/strings/search.jl:81 _search" "Base finds a byte of an array by the C library's memchr; WasmGC reads the bytes through the managed pointer" Base.unsafe_load function memchr(p::Ptr{UInt8}, c::Int32, n::Csize_t)::Ptr{UInt8}
+    local wanted = c % UInt8
+    for i in 1:Int(n)
+        unsafe_load(p, i) == wanted && return p + (i - 1)
+    end
+    return Ptr{UInt8}(0)
+end
+@quarantine pin"julia/base/strings/search.jl:135 _rsearch" "Base finds a byte of an array from its end by the C library's memrchr; WasmGC reads the bytes through the managed pointer" Base.unsafe_load function memrchr(p::Ptr{UInt8}, c::Int32, n::Csize_t)::Ptr{UInt8}
+    local wanted = c % UInt8
+    for i in Int(n):-1:1
+        unsafe_load(p, i) == wanted && return p + (i - 1)
+    end
+    return Ptr{UInt8}(0)
+end
+
 # the C library's strcmp, by which Base orders two Symbols (julia/base/strings/basic.jl:365): the difference of the first bytes that differ
 @quarantine pin"julia/base/strings/basic.jl:368 isless" "Base orders Symbols by the C library's strcmp of their names; WasmGC reads the bytes through the managed pointers" Base.unsafe_load function strcmp(a::Cstring, b::Cstring)::Cint
     local x, y = convert(Ptr{UInt8}, a), convert(Ptr{UInt8}, b)

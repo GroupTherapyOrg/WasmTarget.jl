@@ -203,7 +203,8 @@ road past it is `Expr(:new)` through `eval`, Julia's counterpart of rust's `tran
                 local ports = Any[something(_entry_specialization(only(methods(f)).sig, world)) for f in reached_runtime_ports(codeinfos, world) if !(f in reached)]
                 reached = reached_runtime_ports(codeinfos, world)
                 isempty(ports) || step!(ports)
-                isempty(open) && !untyped(codeinfos) && !holds_open_throw(codeinfos, table) || resolve_open_calls!(flow, codeinfos, step!) || isempty(open) ||
+                # under assumptions the analysis always runs, for they are checked against it (answers_hold)
+                answers === nothing && isempty(open) && !untyped(codeinfos) && !holds_open_throw(codeinfos, table) || resolve_open_calls!(flow, codeinfos, step!) || isempty(open) ||
                     (more_counted!(flow, codeinfos, () -> (OutsideSubset(open, _bodies_by_instance(codeinfos), parents), something(flow.lost))) && return nothing) ||
                     begin
                         local why, lost = something(refusal[], (OutsideSubset(open, _bodies_by_instance(codeinfos), parents), something(flow.lost)))
@@ -466,6 +467,7 @@ package loads (construction_check(::Val{:RUNTIME_PORTS}), check_runtime_ports).
     :jl_module_name => (:library_port, (jl_module_name,)),
     :jl_module_parent => (:library_port, (jl_module_parent,)),
     :jl_argument_datatype => (:library_port, (jl_argument_datatype,)),
+    :jl_has_free_typevars => (:library_port, (jl_has_free_typevars,)),
     :jl_get_current_task => (:library_port, (jl_get_current_task,)),
     :jl_set_next_task => (:library_port, (jl_set_next_task,)),
     :jl_get_next_task => (:library_port, (jl_get_next_task,)),
@@ -497,6 +499,8 @@ package loads (construction_check(::Val{:RUNTIME_PORTS}), check_runtime_ports).
     (k => (:library_port, (p,)) for (k, p) in C_LIBRARY_PORTS)...,
     :strlen => (:library_port, (strlen,)),
     :strcmp => (:library_port, (strcmp,)),
+    :memchr => (:library_port, (memchr,)),
+    :memrchr => (:library_port, (memrchr,)),
     :jl_get_tls_world_age => (:tls_world_age, ()),
     # Julia's runtime exports of half_to_float and float_to_half (julia/src/runtime_intrinsics.c:286 julia__gnu_h2f_ieee,
     # :292 julia__gnu_f2h_ieee), the libcalls a soft-promoted half's conversions make (half_ports)
