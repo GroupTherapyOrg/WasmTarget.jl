@@ -22,6 +22,16 @@
 | dSFMT | 2.2.5 | `MersenneTwister` | BSD (`LICENSE.dsfmt`) |
 | utf8proc | 2.10.0 | `Unicode.normalize` | MIT (`LICENSE.utf8proc`) |
 
+`special.a` holds the libraries SpecialFunctions.jl calls, listed in `special.txt` the same way.
+
+| Library | Version | Used for | Licence |
+|---|---|---|---|
+| openlibm | 0.8.7 | `gamma`, `erfc`, `besselj` of integer order | MIT, ISC and BSD (`LICENSE.openlibm`) |
+| Faddeeva, in openspecfun | 0.5.6 | `erfcx`, `erfi`, `dawson`, `erf` of a complex number | MIT (`LICENSE.openspecfun`) |
+| AMOS, in openspecfun | 0.5.6 | `airyai`, `besselj`, `hankelh1` and others | public domain (`LICENSE.openspecfun`) |
+
+AMOS is Fortran, translated to C by netlib's f2c.
+
 These files also hold the parts of wasi-libc (MIT) and of LLVM's compiler-rt (Apache 2.0 with LLVM exceptions) that these libraries use.
 
 A module that uses `BigInt` or `BigFloat` contains LGPL code. If you share one, the LGPL asks that people can swap in their own build of the library.
@@ -32,6 +42,7 @@ To rebuild them, or build them from changed sources:
 CLANG=<a clang with a wasm32 target> LLD=<julia>/libexec/julia/lld bash dev/clib/build.sh <work folder>
 CLANG=<the same clang> LLD=<the same lld> bash dev/clib/openblas.sh <the same work folder>
 CLANG=<the same clang> LLD=<the same lld> bash dev/clib/stdlib.sh <the same work folder>
+CLANG=<the same clang> LLD=<the same lld> bash dev/clib/special.sh <the same work folder>
 ```
 
 The scripts download each release and check its checksum.
