@@ -47,7 +47,8 @@ julia/src/codegen.cpp:7190 emit_abi_call); `ports`, the runtime ports its foreig
 the compile's stages (compile_world sets the translator's from it), which decided whether the standalone build's roots
 (STANDALONE_ROOTS) or a JS-target program's (JS_ROOTS) were queued into it, as dart compiles one target's patch
 libraries for a build (pkg/dart2wasm/lib/target.dart:156 WasmTarget.extraRequiredLibraries); and `host_modules`, the
-caller-declared host JS module names accepted by `nir_foreign_import` alongside `HOST_MODULES[]`.
+caller-declared host JS module names accepted by `nir_foreign_import` alongside `HOST_MODULES[]`; and `stops`, why each statement
+that ends the program where it is reached could not be compiled (`Config.trim = :unsafe_warn`), nothing where such a one refuses the program.
 
 A typestate by construction, where constructing the world is verifying it (K6.1): its one
 constructor, `ClosedWorld(entries, at, world, standalone, host_modules)`, is the subset check itself (Julia's
@@ -74,14 +75,17 @@ road past it is `Expr(:new)` through `eval`, Julia's counterpart of rust's `tran
     trim_patches::Bool
     exception_mode::Symbol
     ir_cache::Bool
+    stops::Union{Nothing,Vector{String}}
     # the one constructor is the subset check (check_subset's text says what it does): Julia's trim inference
     # of `entries_in` at `world`, judged by Julia's trim verifier, rejecting with OutsideSubset what it does
     # not accept; no constructor takes the fields, so no ClosedWorld holds a world Julia did not verify.
     # (a private-field type whose one constructor validates, as str::from_utf8 returns &str)
     # precedent(rust: "parse, don't validate"; haskell: smart constructors)
-    function ClosedWorld(entries_in::Vector{Entry}, at::String, world::UInt, standalone::Bool, host_modules::Vector{String}, trim_patches::Bool, exception_mode::Symbol, ir_cache::Bool)
+    function ClosedWorld(entries_in::Vector{Entry}, at::String, world::UInt, standalone::Bool, host_modules::Vector{String}, trim_patches::Bool, exception_mode::Symbol, ir_cache::Bool, trim::Symbol)
         (exception_mode === :values || exception_mode === :control || exception_mode === :none) ||
             reject!(ProgramError("ClosedWorld exception_mode must be :values, :control, or :none, got :$exception_mode"), at)
+        trim === :safe || trim === :unsafe_warn ||
+            reject!(ProgramError("ClosedWorld trim must be :safe or :unsafe_warn, got :$trim"), at)
         isempty(entries_in) && reject!(ProgramError("compile requires at least one Entry"), at)
         local resolved = Tuple{Core.MethodInstance,String}[]
         local entry_mis = Core.MethodInstance[]
@@ -142,6 +146,8 @@ road past it is `Expr(:new)` through `eval`, Julia's counterpart of rust's `tran
         # Whether each combination of the types a tuple's values may have is a type of its own: where a method turns on it, and the
         # program is refused with the one type for them all (flow_tuples)
         local apart = Ref(false)
+        # Whether a call no other way resolves ends the program where it is reached, as the caller asked (Config.trim)
+        local stopping = Ref(false)
         local more_counted!(flow::TypeFlow, codeinfos::Vector{Any}, refused::Function)::Bool = begin
             local more = counted_splats(flow, codeinfos, counted)
             all(S -> haskey(counted, S), keys(more)) && return false
@@ -185,7 +191,7 @@ road past it is `Expr(:new)` through `eval`, Julia's counterpart of rust's `tran
             local reached = Function[]
             # the methods its run-time calls reach (src/julia/type_flow.jl). Each of the three may bring in bodies that need
             # the others (a method a run-time call reaches makes a foreign call, whose port throws), so all run until none does
-            local flow = TypeFlow(world, trim_patches, Any[roots; entry_mis], apart[])
+            local flow = TypeFlow(world, trim_patches, Any[roots; entry_mis], apart[], stopping[])
             local table = WasmMethodTable(world, trim_patches)
             while true
                 local held = length(codeinfos)
@@ -210,6 +216,7 @@ road past it is `Expr(:new)` through `eval`, Julia's counterpart of rust's `tran
                 answers === nothing && isempty(open) && !untyped(codeinfos) && !holds_open_throw(codeinfos, table) || resolve_open_calls!(flow, codeinfos, step!) || isempty(open) ||
                     (more_counted!(flow, codeinfos, () -> (OutsideSubset(open, _bodies_by_instance(codeinfos), parents), something(flow.lost))) && return nothing) ||
                     (flow.joined && (apart[] = true) && return nothing) ||
+                    (trim === :unsafe_warn && !stopping[] && (stopping[] = true) && return nothing) ||
                     begin
                         local why, lost = something(refusal[], (OutsideSubset(open, _bodies_by_instance(codeinfos), parents), something(flow.lost)))
                         reject!(why, "$at (its run-time calls could not be resolved: $lost)")
@@ -238,7 +245,7 @@ road past it is `Expr(:new)` through `eval`, Julia's counterpart of rust's `tran
             end
         end
         local codeinfos, notes, parents, open, flow, reached = grown
-        isempty(open) && flow.lost !== nothing || rewrite_open_calls!(flow, codeinfos)
+        local stops = isempty(open) && flow.lost !== nothing ? String[] : rewrite_open_calls!(flow, codeinfos)
         _rewrite_must_throw_calls!(codeinfos, world, trim_patches)
         # no call of a body that only stands in for an answer is left to run
         for (_, ci, src) in flow_bodies(codeinfos), e in src.code
@@ -263,7 +270,7 @@ road past it is `Expr(:new)` through `eval`, Julia's counterpart of rust's `tran
             any(x -> x isa Core.CodeInstance && x.def === emi, codeinfos) ||
                 reject!(Internal("src/julia/subset.jl check_subset: declared entry $emi is not in the closed world"), at)
         end
-        return new(entry, resolved, codeinfos, notes, parents, world, reached, standalone, host_modules, trim_patches, exception_mode, ir_cache)
+        return new(entry, resolved, codeinfos, notes, parents, world, reached, standalone, host_modules, trim_patches, exception_mode, ir_cache, trim === :unsafe_warn ? stops : nothing)
     end
 end
 
@@ -1074,11 +1081,11 @@ the JS patches' entry points (JS_ROOTS) in their place, as dart compiles one tar
 
 formal(dev/formal/NirHandoff.tla) CcallablesJudged, QueuedReached: every reached ccallable's record queued and judged, none the entry never reaches
 """
-@quarantine pin"julia/Compiler/src/verifytrim.jl:300 get_verify_typeinf_trim" "the strict subset is the one Julia's trim verifier accepts over unmodified Base, never re-guessed (julia/Compiler/src/verifytrim.jl:300 get_verify_typeinf_trim), its roots all declared entries and the runtime's, as juliac adds each entrypoint (julia/src/gf.c:3910 jl_add_entrypoint)" WasmTarget.ClosedWorld function check_subset(entries::AbstractVector{Entry}, at::String, world::UInt; standalone::Bool = true, host_modules::AbstractVector{<:AbstractString} = String[], trim_patches::Bool = true, exception_mode::Symbol = :values, ir_cache::Bool = false)::ClosedWorld
-    return ClosedWorld(Entry[e for e in entries], at, world, standalone, String[String(m) for m in host_modules], trim_patches, exception_mode, ir_cache)
+@quarantine pin"julia/Compiler/src/verifytrim.jl:300 get_verify_typeinf_trim" "the strict subset is the one Julia's trim verifier accepts over unmodified Base, never re-guessed (julia/Compiler/src/verifytrim.jl:300 get_verify_typeinf_trim), its roots all declared entries and the runtime's, as juliac adds each entrypoint (julia/src/gf.c:3910 jl_add_entrypoint)" WasmTarget.ClosedWorld function check_subset(entries::AbstractVector{Entry}, at::String, world::UInt; standalone::Bool = true, host_modules::AbstractVector{<:AbstractString} = String[], trim_patches::Bool = true, exception_mode::Symbol = :values, ir_cache::Bool = false, trim::Symbol = :safe)::ClosedWorld
+    return ClosedWorld(Entry[e for e in entries], at, world, standalone, String[String(m) for m in host_modules], trim_patches, exception_mode, ir_cache, trim)
 end
-@quarantine pin"julia/Compiler/src/verifytrim.jl:300 get_verify_typeinf_trim" "single-entry shorthand delegating to check_subset(::AbstractVector{Entry}, ...), one path through ClosedWorld (julia/Compiler/src/verifytrim.jl:300 get_verify_typeinf_trim)" WasmTarget.ClosedWorld function check_subset(@nospecialize(f), argtypes::Tuple, at::String, world::UInt; standalone::Bool = true, host_modules::AbstractVector{<:AbstractString} = String[], trim_patches::Bool = true, exception_mode::Symbol = :values, ir_cache::Bool = false)::ClosedWorld
-    return check_subset(Entry[Entry(f, argtypes)], at, world; standalone = standalone, host_modules = host_modules, trim_patches = trim_patches, exception_mode = exception_mode, ir_cache = ir_cache)
+@quarantine pin"julia/Compiler/src/verifytrim.jl:300 get_verify_typeinf_trim" "single-entry shorthand delegating to check_subset(::AbstractVector{Entry}, ...), one path through ClosedWorld (julia/Compiler/src/verifytrim.jl:300 get_verify_typeinf_trim)" WasmTarget.ClosedWorld function check_subset(@nospecialize(f), argtypes::Tuple, at::String, world::UInt; standalone::Bool = true, host_modules::AbstractVector{<:AbstractString} = String[], trim_patches::Bool = true, exception_mode::Symbol = :values, ir_cache::Bool = false, trim::Symbol = :safe)::ClosedWorld
+    return check_subset(Entry[Entry(f, argtypes)], at, world; standalone = standalone, host_modules = host_modules, trim_patches = trim_patches, exception_mode = exception_mode, ir_cache = ir_cache, trim = trim)
 end
 
 # the typestate's assertion, run when the package loads: ClosedWorld has one constructor method, in this
@@ -1086,7 +1093,7 @@ end
 # state, src/julia/nir.jl's NirWorld, asserts its own one constructor, the conversion of a ClosedWorld
 # (construction_check(::Val{:NirWorld}))
 @quarantine pin"julia/src/gf.c:3910 jl_add_entrypoint" "the typestate's assertion, run when the package loads, its runtime roots each resolved to one method as juliac resolves an entrypoint (julia/src/gf.c:3910 jl_add_entrypoint)" Base.Val construction_check(::Val{:ClosedWorld})::Int =
-    check_verifying_constructor(ClosedWorld, @__FILE__, Tuple{Vector{Entry},String,UInt,Bool,Vector{String},Bool,Symbol,Bool}) +
+    check_verifying_constructor(ClosedWorld, @__FILE__, Tuple{Vector{Entry},String,UInt,Bool,Vector{String},Bool,Symbol,Bool,Symbol}) +
     # a ClosedWorld holds every runtime root, and its target's own roots too: each one names one method
     check_runtime_roots(@__MODULE__, RUNTIME_ROOTS) + check_runtime_roots(@__MODULE__, STANDALONE_ROOTS) +
     check_runtime_roots(@__MODULE__, JS_ROOTS)

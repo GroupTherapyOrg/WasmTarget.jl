@@ -1313,6 +1313,9 @@ counterpart of rust's `transmute`.
     # each Union and UnionAll the program's constants hold, by Julia's equality, as the walk of its classes met it (closed_world_classes):
     # two equal ones may hold type variables of their own, and the classes numbered are of the one met
     met_types::IdDict{Type,Type}
+    # why each statement that ends the program could not be compiled, the ClosedWorld's own list, which code generation adds to;
+    # nothing where such a statement refuses the program
+    stops::Union{Nothing,Vector{String}}
     # the one constructor is the conversion of a verified world (build_nir's text says what it does): every
     # function of the ClosedWorld, each statement and operand of NIR's sums, rejecting Unquarantined a form
     # outside the census; no constructor takes the fields, so no NirWorld holds bodies no verified world gave.
@@ -1358,7 +1361,7 @@ counterpart of rust's `transmute`.
             _verify_exception_mode(bodies, world.exception_mode, world.parents, at)
         end
         return new(world.entry, world.entries, bodies, bindings.world, bindings, world.ports, world.host_modules, world.exception_mode, world.ir_cache,
-                   Base.RefValue{Union{Nothing,IdDict{Core.MethodInstance,Core.MethodInstance}}}(nothing), IdDict{Type,Type}())
+                   Base.RefValue{Union{Nothing,IdDict{Core.MethodInstance,Core.MethodInstance}}}(nothing), IdDict{Type,Type}(), world.stops)
     end
 end
 

@@ -67,7 +67,8 @@ may pass an entry point;
 `stale`, those to walk again since one of theirs grew, dart's pending ones, `whole`, whether every body is, `walked`, those walked
 at least once, and `walking`, the one being walked, which reads a set for itself; `unpassed`, the parameters read that no call seen
 passes; `apart`, whether a tuple of open values has a type for each combination of theirs whatever their number, and `joined`,
-whether one was given a single type instead (flow_tuples); `named`, the types whose parameters' values were read (flow_type_values!).
+whether one was given a single type instead (flow_tuples); `named`, the types whose parameters' values were read (flow_type_values!);
+`stopping`, whether a call it cannot resolve ends the program where it is reached (Julia's `--trim=unsafe-warn`) and does not refuse it.
 """
 @quarantine pin"pkg/vm/lib/transformations/type_flow/analysis.dart:2008 TypeFlowAnalysis" "dart's TypeFlowAnalysis holds the values of fields and invocations between passes; Julia differs: its bodies are inferred CodeInfos, whose concrete statement types are the answer already" Core.MethodInstance mutable struct TypeFlow
     world::UInt
@@ -93,9 +94,10 @@ whether one was given a single type instead (flow_tuples); `named`, the types wh
     apart::Bool
     joined::Bool
     named::Base.IdSet{Any}
-    TypeFlow(world::UInt, trim_patches::Bool, entries::Vector{Any}, apart::Bool) = new(world, trim_patches, Dict{FlowSlot,FlowSet}(),
+    stopping::Bool
+    TypeFlow(world::UInt, trim_patches::Bool, entries::Vector{Any}, apart::Bool, stopping::Bool) = new(world, trim_patches, Dict{FlowSlot,FlowSet}(),
         Dict{Union{Core.MethodInstance,Tuple{Core.CodeInstance,Int}},FlowSet}(), Dict{Tuple{Core.MethodInstance,Int},FlowSet}(), Set{Union{Core.MethodInstance,Tuple{Core.MethodInstance,Int},FlowSlot}}(), Base.IdSet{Any}(), Base.IdSet{Core.MethodInstance}(), Pair{Type,String}[], Base.IdSet{Type}(), nothing, false, IdDict{DataType,String}(), flow_given(entries),
-        IdDict{FlowSet,Base.IdSet{Core.CodeInstance}}(), Base.IdSet{Core.CodeInstance}(), true, Base.IdSet{Core.CodeInstance}(), nothing, Set{Tuple{Core.MethodInstance,Int}}(), apart, false, Base.IdSet{Any}())
+        IdDict{FlowSet,Base.IdSet{Core.CodeInstance}}(), Base.IdSet{Core.CodeInstance}(), true, Base.IdSet{Core.CodeInstance}(), nothing, Set{Tuple{Core.MethodInstance,Int}}(), apart, false, Base.IdSet{Any}(), stopping)
 end
 
 # a set's types in one order, their texts', so that a program compiles to the same module each time; each text is made once
@@ -871,17 +873,34 @@ end
     target.def isa Method && target.def.name === :sized_call && parentmodule(target.def) === parentmodule(sized_call) ?
         Any[sized_call, (Base.unwrap_unionall(target.specTypes)::DataType).parameters[2].instance] : Any[]
 
+# where a call the type flow cannot resolve ends the program, seen by no catch, and says why: Julia built with `--trim=unsafe-warn`
+# warns of the same calls and fails where one is reached. It stands for the case in the analysis alone; the statement written for it
+# is the runtime's fatal itself (rewrite_open_calls!)
+@quarantine pin"julia/src/task.c:727 jl_no_exc_handler" "a call of no known method ends the program where it is reached, Julia's --trim=unsafe-warn" Base.C_NULL @noinline function stopped_call(::Val)::Union{}
+    ccall(:jl_no_exc_handler, Union{}, (Any, Ptr{Cvoid}), "WasmTarget: a call whose method was not found", C_NULL)
+end
+@quarantine pin"julia/src/task.c:727 jl_no_exc_handler" "the stop of one call, told apart by why it was not resolved" Core.Compiler.specialize_method flow_stop(flow::TypeFlow, why::String)::Core.MethodInstance =
+    Core.Compiler.specialize_method(Base._which(Tuple{typeof(stopped_call),Val{Core.Symbol(why)}}; world = flow.world))::Core.MethodInstance
+# why a case's target is a stop, nothing where it is a method
+@quarantine pin"julia/src/task.c:727 jl_no_exc_handler" "why a call was not resolved, read back from its stop" Base.unwrap_unionall function stop_reason(target::Core.MethodInstance)::Union{Nothing,String}
+    target.def isa Method && target.def.name === :stopped_call && parentmodule(target.def) === parentmodule(stopped_call) || return nothing
+    return string((Base.unwrap_unionall(target.specTypes)::DataType).parameters[2].parameters[1])
+end
+
 # the method each combination of an open call's operand types dispatches to, and the types of an operand the case is one body for,
 # where they are several; a combination no method takes is left out, Julia's MethodError at run time
 @quarantine pin"julia/src/gf.c:4207 jl_apply_generic" "the method a call's run-time types select, over the program's overlaid method table" Base.Iterators.product function flow_cases(flow::TypeFlow, ci::Core.CodeInstance, src::Core.CodeInfo, sp::Vector{Core.Compiler.VarState}, e::Expr)::Vector{Tuple{DataType,Core.MethodInstance,Dict{Int,FlowSet}}}
     local table = WasmMethodTable(flow.world, flow.trim_patches)
     local out = Tuple{DataType,Core.MethodInstance,Dict{Int,FlowSet}}[]
     local operands = Vector{Any}[]
+    # a combination not resolved: the program is refused, or stops where the combination, or any, is met
+    local lose!(why::String, types::DataType = NTuple{length(e.args),Any}, wide::Dict{Int,FlowSet} = Dict{Int,FlowSet}()) =
+        (flow.stopping ? push!(out, (types, flow_stop(flow, why), wide)) : flow_lost!(flow, why); nothing)
     for a in e.args
         local s = FlowSet()
         flow_of!(s, flow, ci, src, sp, a, BitSet())
         for t in s
-            t <: UnknownFlow && (flow_lost!(flow, "$(t.parameters[1]), which $(Core.Compiler.get_ci_mi(ci).def) calls $(flow_type(e.args[1], src, sp)) with"); return out)
+            t <: UnknownFlow && (lose!("$(t.parameters[1]), which $(Core.Compiler.get_ci_mi(ci).def) calls $(flow_type(e.args[1], src, sp)) with"); return out)
         end
         push!(operands, flow_sorted(flow, s))
     end
@@ -894,7 +913,7 @@ end
     flow_untaken!(operands, flow, table)
     local shared = flow_shared!(operands, table)
     if prod(length, operands; init = 1) > MAX_CASES_PER_CALL
-        flow_lost!(flow, "a call with $(join(length.(operands), " x ")) type combinations in $(Core.Compiler.get_ci_mi(ci).def)")
+        lose!("a call with $(join(length.(operands), " x ")) type combinations in $(Core.Compiler.get_ci_mi(ci).def)")
         return out
     end
     for types in Iterators.product(operands...)
@@ -909,9 +928,9 @@ end
             local one = Tuple{(haskey(wide, k) ? first(wide[k]) : types[k] for k in eachindex(types))...}
             local found = flow_match(one, table)
             found !== nothing && length(found) == 1 && first(only(found)) == one ||
-                (flow_lost!(flow, "a run-time call of many types, $(one) among them, in $(Core.Compiler.get_ci_mi(ci)), whose method turns on a type only run time knows"); continue)
+                (lose!("a run-time call of many types, $(one) among them, in $(Core.Compiler.get_ci_mi(ci)), whose method turns on a type only run time knows", Tuple{types...}, wide); continue)
             local match = last(only(found))
-            lowered_primitive(match.method) === nothing || flow_lost!(flow, "a run-time call of $(match.method.name), lowered at its call")
+            lowered_primitive(match.method) === nothing || (lose!("a run-time call of $(match.method.name), lowered at its call", Tuple{types...}, wide); continue)
             push!(out, (Tuple{types...}, Core.Compiler.specialize_method(match.method,
                 Tuple{(haskey(wide, k) ? flow_declared(match.method, k) : match.spec_types.parameters[k] for k in eachindex(types))...}, match.sparams)::Core.MethodInstance, wide))
             continue
@@ -932,14 +951,14 @@ end
             push!(out, (sig, sized_call_of(Any[], sig, flow.world).args[1]::Core.MethodInstance, wide))
             continue
         end
-        matches === nothing && (flow_lost!(flow, "a run-time call $(sig) in $(Core.Compiler.get_ci_mi(ci)), whose method turns on a type or a length only run time knows"); continue)
+        matches === nothing && (lose!("a run-time call $(sig) in $(Core.Compiler.get_ci_mi(ci)), whose method turns on a type or a length only run time knows", sig); continue)
         for p in matches
             first(p) == sig && (covered = true)
         end
         covered ||
             flow_method_error!(flow, FlowSet([types[1]]), FlowSet([flow_owner(Tuple{types[2:end]...})]))
         for (part, match) in matches
-            lowered_primitive(match.method) === nothing || flow_lost!(flow, "a run-time call of $(match.method.name), lowered at its call")
+            lowered_primitive(match.method) === nothing || (lose!("a run-time call of $(match.method.name), lowered at its call", part); continue)
             push!(out, (part, flow_specialization(match, operands), wide))
         end
     end
@@ -1033,6 +1052,8 @@ end
                 pass!(callee, e.args[2:end])
             elseif flow_is_open(table, e, src, sp, pc)
                 for (sig, target, wide) in flow_cases(flow, ci, src, sp, e)
+                    # one that ends the program answers nothing and enters no body
+                    stop_reason(target) === nothing || continue
                     flow_join!(flow, flow.results, (ci, pc), flow_held(flow, flow.results, target))
                     # what the case passes to a parameter the method was not specialized on
                     local declared = (Base.unwrap_unionall(target.specTypes)::DataType).parameters
@@ -1397,12 +1418,13 @@ Each such operand by a test of its one type (open_operands).
 end
 
 """
-    rewrite_open_calls!(flow, codeinfos)
+    rewrite_open_calls!(flow, codeinfos) -> Vector{String}
 
 Each open call becomes Julia's union split over the methods it reaches, and Core.throw_methoderror past them, by
-Julia's own batch_inline! over a copy of the body.
+Julia's own batch_inline! over a copy of the body. Answers why each call that ends the program was not resolved (`flow.stopping`).
 """
-@quarantine pin"julia/Compiler/src/ssair/inlining.jl:526 ir_inline_unionsplit!" "an open call split over its run-time types by Julia's inliner itself, its cases the flow analysis's" Core.Compiler.batch_inline! function rewrite_open_calls!(flow::TypeFlow, codeinfos::Vector{Any})::Nothing
+@quarantine pin"julia/Compiler/src/ssair/inlining.jl:526 ir_inline_unionsplit!" "an open call split over its run-time types by Julia's inliner itself, its cases the flow analysis's" Core.Compiler.batch_inline! function rewrite_open_calls!(flow::TypeFlow, codeinfos::Vector{Any})::Vector{String}
+    local stops = String[]
     local table = WasmMethodTable(flow.world, flow.trim_patches)
     local caches = IdDict{Core.MethodInstance,Core.CodeInstance}()
     for (_, ci, _) in flow_bodies(codeinfos)
@@ -1417,7 +1439,7 @@ Julia's own batch_inline! over a copy of the body.
             local e = flow_rhs(src.code[pc])
             flow_is_open(table, e, src, sp, pc) || continue
             local atype = flow_signature(e, src, sp)
-            local cases = Core.Compiler.InliningCase[Core.Compiler.InliningCase(sig, Core.Compiler.InvokeCase(caches[target], Core.Compiler.Effects(), Core.Compiler.NoCallInfo()))
+            local cases = Core.Compiler.InliningCase[Core.Compiler.InliningCase(sig, Core.Compiler.InvokeCase(stop_reason(target) === nothing ? caches[target] : target, Core.Compiler.Effects(), Core.Compiler.NoCallInfo()))
                                                      for (sig, target, _) in flow_cases(flow, ci, src, sp, e)]
             push!(todo, pc => Core.Compiler.UnionSplit(true, false, atype, cases))
         end
@@ -1430,6 +1452,14 @@ Julia's own batch_inline! over a copy of the body.
         # an inserted invoke carries the open call's type; its own is its method's. One made through sized_call takes that first
         for pc in eachindex(body.code)
             local e = body.code[pc]
+            local why = Meta.isexpr(e, :invoke) ? stop_reason(flow_target(e.args[1])) : nothing
+            if why !== nothing
+                why in stops || push!(stops, why)
+                local none = QuoteNode(C_NULL)
+                body.code[pc] = Expr(:foreigncall, QuoteNode(:jl_no_exc_handler), Union{}, Core.svec(Any, Ptr{Cvoid}), 0, QuoteNode(:ccall), "WasmTarget: $why", none, none)
+                body.ssavaluetypes[pc] = Union{}
+                continue
+            end
             if Meta.isexpr(e, :invoke) && !isempty(flow_before(flow_target(e.args[1]))) && flow_const(e.args[2], body, sp) != Some{Any}(sized_call)
                 body.code[pc] = e = Expr(:invoke, e.args[1], flow_before(flow_target(e.args[1]))..., e.args[2:end]...)
             end
@@ -1438,5 +1468,5 @@ Julia's own batch_inline! over a copy of the body.
         end
         codeinfos[i + 1] = body
     end
-    return nothing
+    return stops
 end

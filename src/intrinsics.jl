@@ -3441,6 +3441,16 @@ end
     return apply_type_operands(self.code_gen.body, args, at)
 end
 
+# Where the program asked for it (Config.trim = :unsafe_warn), a statement that cannot be compiled ends the program where it is
+# reached, its reason kept for the warning; false where it refuses the program. Asked before the statement's first instruction
+@parity "dart2wasm/lib/intrinsics.dart:1194 Intrinsifier.generateStaticIntrinsic" function generate_static_intrinsic(self::Intrinsifier, ::Val{:stop_or_refuse}, why::String, at::String)::Bool
+    local stops = translator(self).component.stops
+    stops === nothing && return false
+    "$why in $at" in stops || push!(stops, "$why in $at")
+    generate_static_intrinsic(self, Val(:fatal), Unquarantined(why), at)
+    return true
+end
+
 # A type made at run time: Julia's apply_type with an operand only run time knows (Julia folds it where
 # its operands are known, so every call reaching here makes its type at run time; typeof, a read of a
 # value's tag, is the to_typeof arm's). WasmTarget holds each type as one constant, canonical by
@@ -3465,6 +3475,8 @@ end
     local b = code_gen.b[]
     local at = "$(julia_text(code_gen.enclosing_member)): Julia's $(nameof(f)) on $(join((dart_type_of(self, a) for a in args), ", "))"
     local operands = generate_static_intrinsic(self, Val(:cache_operands), args, at)
+    local folds = apply_type_folds(operands)
+    folds isa String && generate_static_intrinsic(self, Val(:stop_or_refuse), folds, at) && return t.top_type[]
     local cache = apply_type_cache(t, operands, at)
     local result = translate_type(t, Union{Any[Core.Typeof(r) for (_, r) in cache]...})
     local eq = WasmBuilder.IR.RefType_eq(; nullable = true)

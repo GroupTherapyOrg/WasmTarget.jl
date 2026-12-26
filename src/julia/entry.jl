@@ -15,6 +15,7 @@
         ir_cache = false,
         strip_names = true,
         unsafe_traps_never_happen = false,
+        trim = :safe,
     )
 
 Typed compile configuration for `compile(entries; config)`:
@@ -29,6 +30,8 @@ Typed compile configuration for `compile(entries; config)`:
 - `ir_cache`: cache world-independent CFG and stackifier layouts across compiles (default `false`)
 - `strip_names`: omit Wasm custom `name` section (default `true`, honored with or without `optimize`)
 - `unsafe_traps_never_happen`: pass Binaryen `--traps-never-happen` in `:values`/`:control` modes (default `false`, always stripped in `:none`)
+- `trim`: `:safe` (default) refuses a program with a call or a type only run time knows that WasmTarget cannot resolve,
+  `:unsafe_warn` warns of each and ends the program, with the reason, where one is reached: `juliac --trim=safe` and `--trim=unsafe-warn`
 """
 @quarantine pin"dart2wasm/lib/compiler_options.dart:35 WasmCompilerOptions" "typed user-facing compile options carried into ClosedWorld and Dart2Wasm.compile, as dart's WasmCompilerOptions holds compiler configuration (dart2wasm/lib/compiler_options.dart:35 WasmCompilerOptions); exception_mode follows formal(dev/formal/ExceptionMode.tla) ValuesExact, ControlNoPayload, TrapPreserved, NoneNoCatch, NoExcStackOutsideValues, NoEHInNone" Core.Symbol struct Config
     host::Symbol
@@ -42,17 +45,20 @@ Typed compile configuration for `compile(entries; config)`:
     ir_cache::Bool
     strip_names::Bool
     unsafe_traps_never_happen::Bool
-    function Config(host::Symbol, optimize::Bool, opt_level::Symbol, host_modules::Vector{String}, world::UInt, trim_patches::Bool, pre_image_hooks::Vector{Function}, exception_mode::Symbol, ir_cache::Bool, strip_names::Bool = true, unsafe_traps_never_happen::Bool = false)
+    trim::Symbol
+    function Config(host::Symbol, optimize::Bool, opt_level::Symbol, host_modules::Vector{String}, world::UInt, trim_patches::Bool, pre_image_hooks::Vector{Function}, exception_mode::Symbol, ir_cache::Bool, strip_names::Bool = true, unsafe_traps_never_happen::Bool = false, trim::Symbol = :safe)
         (host === :standalone || host === :js) ||
             reject!(ProgramError("Config.host must be :standalone or :js, got :$host"), "Config")
         (exception_mode === :values || exception_mode === :control || exception_mode === :none) ||
             reject!(ProgramError("Config.exception_mode must be :values, :control, or :none, got :$exception_mode"), "Config")
+        (trim === :safe || trim === :unsafe_warn) ||
+            reject!(ProgramError("Config.trim must be :safe or :unsafe_warn, got :$trim"), "Config")
         wasm_opt_level_flag(opt_level)
-        return new(host, optimize, opt_level, host_modules, world, trim_patches, pre_image_hooks, exception_mode, ir_cache, strip_names, unsafe_traps_never_happen)
+        return new(host, optimize, opt_level, host_modules, world, trim_patches, pre_image_hooks, exception_mode, ir_cache, strip_names, unsafe_traps_never_happen, trim)
     end
 end
-@quarantine pin"dart2wasm/lib/compiler_options.dart:70 WasmCompilerOptions.defaultOptions" "keyword constructor for Config with live v0.8.0 defaults, as dart provides WasmCompilerOptions.defaultOptions (dart2wasm/lib/compiler_options.dart:70 WasmCompilerOptions.defaultOptions)" WasmTarget.Config function Config(; host::Symbol = :standalone, optimize::Bool = true, opt_level::Symbol = :Os, host_modules::AbstractVector{<:AbstractString} = String[], world::UInt = Base.get_world_counter(), trim_patches::Bool = true, pre_image_hooks::AbstractVector{<:Function} = Function[], exception_mode::Symbol = :values, ir_cache::Bool = false, strip_names::Bool = true, unsafe_traps_never_happen::Bool = false)::Config
-    return Config(host, optimize, opt_level, String[String(m) for m in host_modules], world, trim_patches, Function[h for h in pre_image_hooks], exception_mode, ir_cache, strip_names, unsafe_traps_never_happen)
+@quarantine pin"dart2wasm/lib/compiler_options.dart:70 WasmCompilerOptions.defaultOptions" "keyword constructor for Config with live v0.8.0 defaults, as dart provides WasmCompilerOptions.defaultOptions (dart2wasm/lib/compiler_options.dart:70 WasmCompilerOptions.defaultOptions)" WasmTarget.Config function Config(; host::Symbol = :standalone, optimize::Bool = true, opt_level::Symbol = :Os, host_modules::AbstractVector{<:AbstractString} = String[], world::UInt = Base.get_world_counter(), trim_patches::Bool = true, pre_image_hooks::AbstractVector{<:Function} = Function[], exception_mode::Symbol = :values, ir_cache::Bool = false, strip_names::Bool = true, unsafe_traps_never_happen::Bool = false, trim::Symbol = :safe)::Config
+    return Config(host, optimize, opt_level, String[String(m) for m in host_modules], world, trim_patches, Function[h for h in pre_image_hooks], exception_mode, ir_cache, strip_names, unsafe_traps_never_happen, trim)
 end
 
 """
@@ -72,8 +78,12 @@ be built as written (two exports of one name) rejects with `ProgramError`, the u
     local world = isempty(config.pre_image_hooks) ? config.world : max(config.world, Base.get_world_counter())
     local at = isempty(entries) ? "compile(Entry[])" : join([e.label for e in entries], ", ")
     local standalone = config.host === :standalone
-    return compile_world(check_subset(entries, at, world; standalone = standalone, host_modules = config.host_modules, trim_patches = config.trim_patches, exception_mode = config.exception_mode, ir_cache = config.ir_cache), at;
+    local closed = check_subset(entries, at, world; standalone = standalone, host_modules = config.host_modules, trim_patches = config.trim_patches, exception_mode = config.exception_mode, ir_cache = config.ir_cache, trim = config.trim)
+    local bytes = compile_world(closed, at;
                          optimize = config.optimize, opt_level = config.opt_level, strip_names = config.strip_names, unsafe_traps_never_happen = config.unsafe_traps_never_happen)
+    closed.stops === nothing || isempty(closed.stops) ||
+        @warn "$at has $(length(closed.stops)) kinds of statement WasmTarget cannot compile, which end the program if they are reached:\n$(join(closed.stops, "\n"))"
+    return bytes
 end
 @quarantine pin"precedent(dart: pkg/dart2wasm/lib/compile.dart:216 compile)" "single-Entry shorthand delegating to compile(::AbstractVector{Entry}; config)" WasmTarget.Entry function compile(entry::Entry; config::Config = Config())::Vector{UInt8}
     return compile(Entry[entry]; config = config)
