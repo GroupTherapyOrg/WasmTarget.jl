@@ -136,6 +136,7 @@
 @quarantine pin"julia/base/promotion.jl:24 typejoin" "Julia's joins of types, pure functions of them" WasmInterpreterPackage.joins_types const joins_types = WasmInterpreterPackage.joins_types
 @quarantine pin"julia/src/builtins.c:2087 jl_f__compute_sparams" "a static parameter of a method, by the types of a call's arguments" WasmInterpreterPackage.static_parameter const static_parameter = WasmInterpreterPackage.static_parameter
 @quarantine pin"julia/src/builtins.c:2087 jl_f__compute_sparams" "the environment of a method's signature met with the arguments' types" WasmInterpreterPackage.static_parameter_of const static_parameter_of = WasmInterpreterPackage.static_parameter_of
+@quarantine pin"julia/base/runtime_internals.jl:918 isdispatchelem" "whether a tuple type leaves the type of an element open" WasmInterpreterPackage.open_elements const open_elements = WasmInterpreterPackage.open_elements
 @quarantine pin"julia/src/builtins.c:1547 jl_f_apply_type" "a type of a parameter that is true or false" WasmInterpreterPackage.flag_type_call const flag_type_call = WasmInterpreterPackage.flag_type_call
 @quarantine pin"julia/Compiler/src/ssair/inlining.jl:321 ir_prepare_inlining!" "the inliner's read of a static parameter, as a call" WasmInterpreterPackage.parameter_call const parameter_call = WasmInterpreterPackage.parameter_call
 @quarantine pin"julia/base/runtime_internals.jl:1363 methods" "a constant's body, or one of its type alone" WasmInterpreterPackage.constant_source const constant_source = WasmInterpreterPackage.constant_source

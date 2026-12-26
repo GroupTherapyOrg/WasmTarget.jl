@@ -329,6 +329,16 @@ end
 # calls it may be were found to return. Its effects stay unknown: which method runs is still a run-time matter
 @quarantine pin"julia/Compiler/src/abstractinterpretation.jl:110 abstract_call_gf_by_type" "a call Julia's inference gives up on returns what the program's type flow found it to return, dart's inferred type of a dynamic call" Core.Compiler.abstract_call_gf_by_type function Core.Compiler.abstract_call_gf_by_type(interp::WasmInterpreter, @nospecialize(func), arginfo::Core.Compiler.ArgInfo, si::Core.Compiler.StmtInfo,
                                                  @nospecialize(atype), sv::Core.Compiler.AbsIntState, max_methods::Int)::Core.Compiler.Future{Core.Compiler.CallMeta}
+    if func === Base.Broadcast.broadcasted && !any(Base.isvarargtype, arginfo.argtypes)
+        # a broadcast over a tuple whose own type only run time knows is the call of another function (src/julia/runtime/broadcast.jl), of one
+        # method, so that the inliner reads its body for this statement
+        local given = Any[Core.Compiler.widenconst(T) for T in arginfo.argtypes[2:end]]
+        if any(open_elements, given) && !any(T -> T isa Union, given)
+            func = PACKAGE.open_broadcasted
+            arginfo = Core.Compiler.ArgInfo(nothing, Any[Core.Const(func); arginfo.argtypes[2:end]])
+            atype = Core.Compiler.argtypes_to_type(arginfo.argtypes)
+        end
+    end
     local call = @invoke Core.Compiler.abstract_call_gf_by_type(interp::Core.Compiler.AbstractInterpreter, func::Any, arginfo::Core.Compiler.ArgInfo, si::Core.Compiler.StmtInfo,
                                                                 atype::Any, sv::Core.Compiler.AbsIntState, max_methods::Int)
     interp.answers !== nothing || return call
@@ -421,6 +431,10 @@ end
     end
     return nothing
 end
+
+# whether a type is of tuples some element of which may be of any type
+@quarantine pin"julia/base/runtime_internals.jl:918 isdispatchelem" "whether a tuple type leaves the type of an element open" Base.isdispatchelem open_elements(@nospecialize(T))::Bool =
+    T isa DataType && T <: Tuple && !all(p -> all(Base.isdispatchelem, Base.uniontypes(Base.unwrapva(p))), T.parameters)
 
 # whether a type leaves the length of a tuple in it open, whose value's own type has it: Zip{<:Tuple{Vararg{T}}}
 @quarantine pin"julia/src/jltypes.c:109 has_free_typevars" "whether a type holds a tuple of a length only run time knows, a walk of its parts" Base.isvatuple function unsized(@nospecialize(T))::Bool
@@ -1136,7 +1150,10 @@ end
             body.code[id] = nothing
             body.ssavaluetypes[id] = Nothing
         end
-        # nor the variable and the body of a type now a constant, the body first, which reads the variable
+        # nor the variable and the body of a type now a constant, the body first, which reads the variable, itself or in a type it is made of
+        for pc in parts
+            Meta.isexpr(body.code[pc], :call) && append!(parts, Int[a.id for a in body.code[pc].args[2:end] if a isa Core.SSAValue && !(a.id in parts)])
+        end
         for pc in sort!(unique!(parts); rev = true)
             local made = body.code[pc]
             Meta.isexpr(made, :call) && Core.Compiler.singleton_type(Core.Compiler.argextype(made.args[1], src, sp)) in (Core.apply_type, Core._typevar) || continue

@@ -129,10 +129,10 @@ Natively Julia's `===`.
 # field by its type. A field holding a type value is tested by the value's kind (DataType, Union, UnionAll
 # or TypeofBottom), never by itself as jl_isa's Type{T} arm takes a value outside a tuple:
 # (Int64, 1) isa Tuple{Type{Int64},Int64} is false. Any other value is a subtype by its type exactly
-# where jl_isa holds it. The field test of Record._checkRecordType (src/intrinsics.jl), where dart calls
+# where jl_isa holds it. `nothing` is the null reference, which has no tag to read. The field test of Record._checkRecordType (src/intrinsics.jl), where dart calls
 # _isSubtype.
 @quarantine pin"julia/src/subtype.c:1348 subtype_tuple" "julia/src/subtype.c:1348 subtype_tuple tests a tuple's fields by their types, each field's jl_typeof, so a type value in a field by its kind" Core.Bool @noinline jl_subtype_typeof(@nospecialize(o::Any), t::Type)::Bool =
-    jl_typetagis(o, Type) ? Runtime._TypeUniverse_is_subtype(jl_to_typeof(Runtime.ClassID_get_id(o)), t, nothing) : Runtime._is_subtype(o, t)
+    o !== nothing && jl_typetagis(o, Type) ? Runtime._TypeUniverse_is_subtype(jl_to_typeof(Runtime.ClassID_get_id(o)), t, nothing) : Runtime._is_subtype(o, t)
 
 # jl_egal of two host references, a field of a class the egal arm compares (src/intrinsics.jl): wasm
 # reads no externref's bits, so the two are compared as dart compares two JS values, JSValue's ==, by
@@ -611,13 +611,31 @@ end
     open_type_tuples(S) -> Int32
 
 How a tuple held in an open slot, whose type is its fields', is tested against the open type `S`: 0 where no tuple is of
-it, 1 where every tuple is, 2 by the tuple's type, 3 field by field (a tuple type with a Vararg and no variable).
+it, 1 where every tuple is, 2 by the tuple's type, 3 field by field (a tuple type with a Vararg and no variable), 4 by its
+fields' types together (one_element_type).
 """
 @quarantine pin"julia/src/subtype.c:2511 jl_isa" "Julia tests a tuple by its type, whose fields a WasmTarget record holds" Base.typeintersect function open_type_tuples(@nospecialize(S::Type))::Int32
     Base.has_free_typevars(S) && return Int32(2)
     Tuple <: S && return Int32(1)
     typeintersect(S, Tuple) === Union{} && return Int32(0)
-    return S isa DataType ? Int32(3) : Int32(2)
+    return S isa DataType ? Int32(3) : one_element_type(S) ? Int32(4) : Int32(2)
+end
+
+# whether `S` is a tuple type of one element type at every place, for some length or a fixed one, where a variable is that type or
+# the length: NTuple{N,Real} where N, and NTuple{3,T} where T<:Real, whose values have fields of one type
+@quarantine pin"julia/src/subtype.c:1348 subtype_tuple" "Julia tests a tuple's fields together where one variable is the type of each" Base.has_free_typevars function one_element_type(@nospecialize(S::Type))::Bool
+    local variables = TypeVar[]
+    local body = S
+    while body isa UnionAll
+        push!(variables, body.var)
+        body = body.body
+    end
+    body isa DataType && body.name === Tuple.name && !isempty(body.parameters) || return false
+    local first_ = body.parameters[1]
+    local element, len = first_ isa Core.TypeofVararg ? (isdefined(first_, :T) ? first_.T : Any, isdefined(first_, :N) ? first_.N : nothing) : (first_, nothing)
+    first_ isa Core.TypeofVararg ? length(body.parameters) == 1 : all(p -> p === element, body.parameters) || return false
+    element isa TypeVar ? element.lb === Union{} && !Base.has_free_typevars(element.ub) : !Base.has_free_typevars(element) || return false
+    return all(v -> v === element || v === len && v.lb === Union{} && v.ub === Any, variables)
 end
 
 # the tables of the module's open types (OpenTypeTables), over its classes by their ids and the type values of the
@@ -746,6 +764,7 @@ by its class's, a tuple as open_type_tuples says.
     how == Int32(0) && return false
     how == Int32(1) && return true
     how == Int32(2) && return open_type_answer(row, Int32(0), Runtime._InterfaceType_class_id(typeof(o)))
+    how == Int32(4) && return one_element_type_isa(Runtime.unsafe_cast(Tuple, o), t)
     return vararg_tuple_isa(Runtime.unsafe_cast(Tuple, o), Runtime.unsafe_cast(DataType, t).parameters)
 end
 
@@ -759,6 +778,48 @@ end
     n >= last - 1 || return false
     for i in 1:n
         jl_subtype_typeof(getfield(o, i, false), i < last ? Runtime.unsafe_cast(Type, ps[i]) : rest) || return false
+    end
+    return true
+end
+
+# whether the tuple `o` is of `t`, a tuple type of one element type at every place (one_element_type): each field of it, and where a
+# variable is that type, all of one
+@quarantine pin"julia/src/subtype.c:1348 subtype_tuple" "Julia tests a tuple's fields together where one variable is the type of each" Core.TypeofVararg function one_element_type_isa(@nospecialize(o::Tuple), t::Type)::Bool
+    local body = t
+    while jl_typetagis(body, UnionAll)
+        body = Runtime.unsafe_cast(Type, Runtime.unsafe_cast(UnionAll, body).body)
+    end
+    local ps = Runtime.unsafe_cast(DataType, body).parameters
+    local n = nfields(o)
+    local element = ps[1]
+    if jl_typetagis(element, Core.TypeofVararg)
+        local va = Runtime.unsafe_cast(Core.TypeofVararg, element)
+        element = isdefined(va, :T) ? va.T : Any
+    elseif n != length(ps)
+        return false
+    end
+    local one = jl_typetagis(element, TypeVar)
+    local bound = one ? Runtime.unsafe_cast(Type, Runtime.unsafe_cast(TypeVar, element).ub) : Runtime.unsafe_cast(Type, element)
+    for i in 1:n
+        jl_subtype_typeof(getfield(o, i, false), bound) || return false
+        !one || i == 1 || same_typeof(getfield(o, i - 1, false), getfield(o, i, false)) || return false
+    end
+    return true
+end
+
+# whether two values are of one type: their class, and for tuples, which an open slot holds as records, their fields'
+@quarantine pin"julia/src/julia.h:117 jl_typeof" "two values are of one type where their tags are one; a tuple held in an open slot has its fields' types" Core.Tuple function same_typeof(@nospecialize(a::Any), @nospecialize(b::Any))::Bool
+    a isa Tuple && b isa Tuple && return same_field_types(Runtime.unsafe_cast(Tuple, a), Runtime.unsafe_cast(Tuple, b))
+    # nothing is the null reference, of no class to read
+    a === nothing && return b === nothing
+    b === nothing && return false
+    return Runtime.ClassID_get_id(a) == Runtime.ClassID_get_id(b)
+end
+@quarantine pin"julia/src/julia.h:117 jl_typeof" "two tuples are of one type where their fields are" Core.nfields @noinline function same_field_types(@nospecialize(a::Tuple), @nospecialize(b::Tuple))::Bool
+    local n = nfields(a)
+    n == nfields(b) || return false
+    for i in 1:n
+        same_typeof(getfield(a, i, false), getfield(b, i, false)) || return false
     end
     return true
 end

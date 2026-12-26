@@ -310,6 +310,18 @@ end
     T isa DataType && T <: Tuple && !Base.isvatuple(T) && any(Base.isType, T.parameters) ?
         Tuple{Any[Base.isType(p) && !(p.parameters[1] isa TypeVar) ? typeof(p.parameters[1]) : p for p in T.parameters]...} : T
 
+# a tuple type of a variable, NTuple{3,T} where T<:Real, as the tuple type of the variables' bounds, which holds every value of it; any
+# other type as it is
+@quarantine pin"julia/src/subtype.c:2348 jl_subtype" "a tuple type is covariant, so one of its variables' bounds holds its values" Base.isvarargtype function covering_tuple(@nospecialize(T))::Type
+    T isa UnionAll && T <: Tuple || return T
+    local body = covering_tuple(T.body)
+    body isa DataType || return T
+    local bound(@nospecialize(p)) = p === T.var ? T.var.ub : !Base.isvarargtype(p) ? p :
+        isdefined(p, :N) && p.N !== T.var ? Vararg{p.T === T.var ? T.var.ub : p.T,p.N} : Vararg{p.T === T.var ? T.var.ub : p.T}
+    local covered = Tuple{Any[bound(p) for p in body.parameters]...}
+    return T <: covered ? covered : T
+end
+
 # the slots a read or a write may touch, each with its declared type: an array's elements, or the named field of
 # each owner (every field where the index is computed); nothing where the owner itself is unknown. The owners of a value
 # inference left abstract are the types that reach it, dart's receiver set (`seen`: the statements being followed)
@@ -321,7 +333,7 @@ end
     end
     local c = flow_const(e.args[3], src, sp)
     local out = Pair{FlowSlot,Type}[]
-    local owners = Any[Base.uniontypes(o)...]
+    local owners = Any[covering_tuple(S) for S in Base.uniontypes(o)]
     if !all(S -> isconcretetype(flow_owner(S)) || flow_known(S), owners)
         local reach = flow_owners(flow, ci, src, sp, e.args[2], seen)
         any(t -> t <: UnknownFlow, reach) && return nothing
@@ -537,6 +549,11 @@ end
     return union!(s, flow_held(flow, flow.results, (ci, a.id)))
 end
 
+# whether an intrinsic answers a value of its first operand's type, as Julia's inference says of it
+@quarantine pin"julia/Compiler/src/tfuncs.jl:2759 builtin_tfunction" "the intrinsics whose answer inference gives their first operand's type" Core.IntrinsicFunction flow_first_operand(f::Core.IntrinsicFunction)::Bool =
+    (id = Int(reinterpret(Int32, f)) + 1; isassigned(Core.Compiler.T_IFUNC, id) &&
+        Core.Compiler.T_IFUNC[id][3] in (Core.Compiler.math_tfunc, Core.Compiler.shift_tfunc, Core.Compiler.and_int_tfunc, Core.Compiler.or_int_tfunc, Core.Compiler.not_tfunc))
+
 @quarantine pin"pkg/vm/lib/transformations/type_flow/summary_collector.dart:553 SummaryCollector" "the types that reach an operand: its static type where that names them all, else what flows to it (flow_trace!)" Base.union! function flow_of!(out::FlowSet, flow::TypeFlow, ci::Core.CodeInstance, src::Core.CodeInfo, sp::Vector{Core.Compiler.VarState}, @nospecialize(a), seen::BitSet)::Nothing
     local t = flow_type(a, src, sp)
     flow_known(t) && return flow_add!(out, t)
@@ -637,6 +654,11 @@ end
                 for k in (f.value === Core.typeassert ? (2:2) : f.value === Core.compilerbarrier ? (3:3) : (3:4))
                     flow_of!(from, flow, ci, src, sp, e.args[k], copy(seen))
                 end
+            elseif f.value isa Core.IntrinsicFunction && flow_first_operand(f.value)
+                # an intrinsic of numbers answers one of its first operand's type; of any other value it raises
+                local given = FlowSet()
+                flow_of!(given, flow, ci, src, sp, e.args[2], copy(seen))
+                union!(from, filter(T -> T <: UnknownFlow || isprimitivetype(T), given))
             else
                 return flow_unknown!(out, "the result of $(f.value) in $(mi.def)")
             end
@@ -844,6 +866,11 @@ end
     return append!(Any[], (Tuple{types...} for types in Iterators.product(parts...)))
 end
 
+# what the target of an open call takes before the call's own operands: a call by a tuple's length is made through sized_call
+@quarantine pin"julia/src/gf.c:4207 jl_apply_generic" "the call made for each length of a tuple, as the one call the program wrote" Base.unwrap_unionall flow_before(target::Core.MethodInstance)::Vector{Any} =
+    target.def isa Method && target.def.name === :sized_call && parentmodule(target.def) === parentmodule(sized_call) ?
+        Any[sized_call, (Base.unwrap_unionall(target.specTypes)::DataType).parameters[2].instance] : Any[]
+
 # the method each combination of an open call's operand types dispatches to, and the types of an operand the case is one body for,
 # where they are several; a combination no method takes is left out, Julia's MethodError at run time
 @quarantine pin"julia/src/gf.c:4207 jl_apply_generic" "the method a call's run-time types select, over the program's overlaid method table" Base.Iterators.product function flow_cases(flow::TypeFlow, ci::Core.CodeInstance, src::Core.CodeInfo, sp::Vector{Core.Compiler.VarState}, e::Expr)::Vector{Tuple{DataType,Core.MethodInstance,Dict{Int,FlowSet}}}
@@ -871,6 +898,12 @@ end
         return out
     end
     for types in Iterators.product(operands...)
+        # a broadcast over a tuple whose own type only run time knows (src/julia/runtime/broadcast.jl)
+        if types[1] === typeof(Base.Broadcast.broadcasted) && length(types) > 2 && !(types[2] <: Base.Broadcast.BroadcastStyle) && any(T -> T <: Tuple && !(T <: UnknownFlow) && !isconcretetype(T), types[3:end])
+            local open = Tuple{typeof(open_broadcasted),types[2:end]...}
+            push!(out, (Tuple{types...}, Core.Compiler.specialize_method(Base._which(open; world = flow.world))::Core.MethodInstance, Dict{Int,FlowSet}()))
+            continue
+        end
         local wide = Dict{Int,FlowSet}(k => shared[k] for k in keys(shared) if types[k] === Any)
         if !isempty(wide)
             local one = Tuple{(haskey(wide, k) ? first(wide[k]) : types[k] for k in eachindex(types))...}
@@ -893,6 +926,11 @@ end
             # each combination dispatches by itself, those of no method among them
             any(isnothing, alone) || all(isempty, alone) || (matches = reduce(append!, alone; init = Pair{DataType,Core.MethodMatch}[]))
             covered = !any(isempty, filter(!isnothing, alone))
+        end
+        # a length only type flow sees is the call's to split (sized_call)
+        if matches === nothing && sized_operand(sig) !== nothing && sized_operand(flow_signature(e, src, sp)) === nothing
+            push!(out, (sig, sized_call_of(Any[], sig, flow.world).args[1]::Core.MethodInstance, wide))
+            continue
         end
         matches === nothing && (flow_lost!(flow, "a run-time call $(sig) in $(Core.Compiler.get_ci_mi(ci)), whose method turns on a type or a length only run time knows"); continue)
         for p in matches
@@ -998,11 +1036,12 @@ end
                     flow_join!(flow, flow.results, (ci, pc), flow_held(flow, flow.results, target))
                     # what the case passes to a parameter the method was not specialized on
                     local declared = (Base.unwrap_unionall(target.specTypes)::DataType).parameters
-                    for k in 2:length(sig.parameters)
-                        k <= length(declared) && flow_known(declared[k]) || flow_join!(flow, flow.params, (target, k), haskey(wide, k) ? wide[k] : FlowSet([sig.parameters[k]]))
+                    local shift = length(flow_before(target))
+                    for k in 2-min(shift, 1):length(sig.parameters)
+                        k + shift <= length(declared) && flow_known(declared[k + shift]) || flow_join!(flow, flow.params, (target, k + shift), haskey(wide, k) ? wide[k] : FlowSet([sig.parameters[k]]))
                     end
                     if (target, 0) in flow.asked
-                        local rest = Any[haskey(wide, k) ? collect(Any, wide[k]) : Any[sig.parameters[k]] for k in target.def.nargs:length(sig.parameters)]
+                        local rest = Any[haskey(wide, k) ? collect(Any, wide[k]) : Any[sig.parameters[k]] for k in target.def.nargs-shift:length(sig.parameters)]
                         local gathered = FlowSet()
                         prod(length, rest; init = 1) > MAX_CASES_PER_CALL ? flow_unknown!(gathered, "the varargs tuple of $(target.def)") :
                             union!(gathered, (flow_owner(Tuple{types...})::DataType for types in Iterators.product(rest...)))
@@ -1388,9 +1427,12 @@ Julia's own batch_inline! over a copy of the body.
         isempty(todo) || (ir = Core.Compiler.batch_inline!(ir, todo, false, interp))
         ir = assert_open_operands!(ir)
         Core.Compiler.replace_code_newstyle!(body, ir)
-        # an inserted invoke carries the open call's type; its own is its method's
+        # an inserted invoke carries the open call's type; its own is its method's. One made through sized_call takes that first
         for pc in eachindex(body.code)
             local e = body.code[pc]
+            if Meta.isexpr(e, :invoke) && !isempty(flow_before(flow_target(e.args[1]))) && flow_const(e.args[2], body, sp) != Some{Any}(sized_call)
+                body.code[pc] = e = Expr(:invoke, e.args[1], flow_before(flow_target(e.args[1]))..., e.args[2:end]...)
+            end
             Meta.isexpr(e, :invoke) && e.args[1] isa Core.CodeInstance && !flow_known((body.ssavaluetypes::Vector{Any})[pc]) &&
                 (body.ssavaluetypes[pc] = Core.Compiler.widenconst(e.args[1].rettype))
         end

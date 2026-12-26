@@ -345,7 +345,7 @@ every other read is the field's own (visitInstanceGet).
     nir_callee(node) === Core.getfield && length(node.args) in (3, 4) || return nothing
     local index = node.args[3]
     dart_type_of(self, index) === Int || return nothing
-    local T = dart_type_of(self, node.args[2])
+    local T = covering_tuple(dart_type_of(self, node.args[2]))
     # a tuple type, or a Union of tuple types, which has no layout either (jl_struct_try_layout of no
     # DataType), so Julia's codegen reads its field as at run time (codegen.cpp:4563)
     (T isa DataType || T isa Union) && T <: Tuple || return nothing

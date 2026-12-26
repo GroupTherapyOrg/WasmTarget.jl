@@ -191,10 +191,19 @@ end
     local variable, body = made(args[1]), made(args[2])
     all(e -> Meta.isexpr(e, :call), (variable, body)) && value(variable.args[1]) === Core.Const(Core._typevar) && value(body.args[1]) === Core.Const(Core.apply_type) || return nothing
     local bounds = Any[value(a) for a in variable.args[2:end]]
-    local operands = Any[a === args[1] ? nothing : value(a) for a in body.args[2:end]]
-    all(T -> T === nothing || T isa Core.Const, Any[bounds; operands]) || return nothing
+    all(T -> T isa Core.Const, bounds) || return nothing
     local v = TypeVar((b.val for b in bounds)...)
-    local whole = UnionAll(v, Core.apply_type((T === nothing ? v : T.val for T in operands)...))
+    # an operand's value, one made of the variable among them (Vararg{T}); nothing where it is not known
+    local function part(@nospecialize(a))::Union{Some{Any},Nothing}
+        a === args[1] && return Some{Any}(v)
+        local known, call = value(a), made(a)
+        known isa Core.Const && return Some{Any}(known.val)
+        Meta.isexpr(call, :call) && value(call.args[1]) === Core.Const(Core.apply_type) || return nothing
+        local parts = Any[part(x) for x in call.args[2:end]]
+        return any(isnothing, parts) ? nothing : Some{Any}(Core.apply_type((something(x) for x in parts)...))
+    end
+    local applied = part(args[2])
+    local whole = applied === nothing ? nothing : UnionAll(v, something(applied))
     return whole isa UnionAll ? whole : nothing
 end
 
