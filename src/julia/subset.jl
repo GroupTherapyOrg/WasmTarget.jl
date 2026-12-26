@@ -215,10 +215,10 @@ road past it is `Expr(:new)` through `eval`, Julia's counterpart of rust's `tran
                 # under assumptions the analysis always runs, for they are checked against it (answers_hold)
                 answers === nothing && isempty(open) && !untyped(codeinfos) && !holds_open_throw(codeinfos, table) || resolve_open_calls!(flow, codeinfos, step!) || isempty(open) ||
                     (more_counted!(flow, codeinfos, () -> (OutsideSubset(open, _bodies_by_instance(codeinfos), parents), something(flow.lost))) && return nothing) ||
-                    (flow.joined && (apart[] = true) && return nothing) ||
-                    (trim === :unsafe_warn && !stopping[] && (stopping[] = true) && return nothing) ||
+                    (!stopping[] && flow.joined && (apart[] = true) && return nothing) ||
+                    (trim === :unsafe_warn && !stopping[] && (apart[] = false; stopping[] = true) && return nothing) ||
                     begin
-                        local why, lost = something(refusal[], (OutsideSubset(open, _bodies_by_instance(codeinfos), parents), something(flow.lost)))
+                        local why, lost = something(stopping[] ? nothing : refusal[], (OutsideSubset(open, _bodies_by_instance(codeinfos), parents), something(flow.lost)))
                         reject!(why, "$at (its run-time calls could not be resolved: $lost)")
                     end
                 length(codeinfos) == held && break

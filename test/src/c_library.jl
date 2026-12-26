@@ -17,6 +17,7 @@ end
     local wasm_type = Dict("UInt32" => "i32", "Int32" => "i32", "Cint" => "i32", "UInt64" => "i64", "Int64" => "i64", "Float64" => "f64")
     local called = Dict{String,Tuple{Vector{String},Vector{String}}}()
     for file in readdir(RUNTIME; join = true), m in eachmatch(r"ccall\(\(:(\w+), \"julia_c\"\), (\w+), \(([^)]*)\)", read(file, String))
+        m[1] == "wt_blas_refusal" && continue   # OpenBLAS's own library exports it (dev/clib/openblas.sh)
         called[m[1]] = ([wasm_type[strip(t)] for t in split(m[3], ','; keepempty = false) if !isempty(strip(t))], m[2] == "Cvoid" ? String[] : [wasm_type[m[2]]])
     end
     @test length(called) > 150

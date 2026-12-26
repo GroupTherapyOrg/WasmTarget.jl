@@ -138,7 +138,7 @@ end
     local seam_keys = [(r[1], r[2]) for r in W.HETEROGENEOUS_SEAMS]
     @test seam_keys == [
         (W.ClosedWorld, :codeinfos),
-        (W.TypeFlow, :scanned), (W.jl_weak_t, :target), (W.jl_finalizer_t, :finalizer),
+        (W.TypeFlow, :scanned), (W.TypeFlow, :named), (W.OpenTuple, :values), (W.jl_weak_t, :target), (W.jl_finalizer_t, :finalizer),
         (W.jl_task_state_t, :events),
         (W.NirBinding, :value),
         (W.KindFieldTable, :values),

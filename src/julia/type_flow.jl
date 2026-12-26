@@ -95,15 +95,17 @@ whether one was given a single type instead (flow_tuples); `named`, the types wh
     joined::Bool
     named::Base.IdSet{Any}
     stopping::Bool
+    refused::Dict{Int,FlowSet}
     TypeFlow(world::UInt, trim_patches::Bool, entries::Vector{Any}, apart::Bool, stopping::Bool) = new(world, trim_patches, Dict{FlowSlot,FlowSet}(),
         Dict{Union{Core.MethodInstance,Tuple{Core.CodeInstance,Int}},FlowSet}(), Dict{Tuple{Core.MethodInstance,Int},FlowSet}(), Set{Union{Core.MethodInstance,Tuple{Core.MethodInstance,Int},FlowSlot}}(), Base.IdSet{Any}(), Base.IdSet{Core.MethodInstance}(), Pair{Type,String}[], Base.IdSet{Type}(), nothing, false, IdDict{DataType,String}(), flow_given(entries),
-        IdDict{FlowSet,Base.IdSet{Core.CodeInstance}}(), Base.IdSet{Core.CodeInstance}(), true, Base.IdSet{Core.CodeInstance}(), nothing, Set{Tuple{Core.MethodInstance,Int}}(), apart, false, Base.IdSet{Any}(), stopping)
+        IdDict{FlowSet,Base.IdSet{Core.CodeInstance}}(), Base.IdSet{Core.CodeInstance}(), true, Base.IdSet{Core.CodeInstance}(), nothing, Set{Tuple{Core.MethodInstance,Int}}(), apart, false, Base.IdSet{Any}(), stopping, Dict{Int,FlowSet}())
 end
 
 # a set's types in one order, their texts', so that a program compiles to the same module each time; each text is made once
 @quarantine pin"pkg/vm/lib/transformations/type_flow/utils.dart:133 isSorted" "a set of types is walked in one order, dart's SetType sorted by class id; Julia differs: a type has no number before its program is known, so its text orders it" Base.sort! function flow_sorted(flow::TypeFlow, set::FlowSet)::Vector{Any}
     for T in set
-        haskey(flow.texts, T) || (flow.texts[T] = string(T))
+        # without its aliases, which Julia looks for in every module's names
+        haskey(flow.texts, T) || (flow.texts[T] = sprint(show, T; context = :compact => false))
     end
     return sort!(collect(Any, set); by = T -> flow.texts[T])
 end
@@ -114,6 +116,15 @@ end
 # past as many combinations of its values' types a tuple is of one type, as past as many Julia's inference no longer splits a call
 # (Compiler/src/types.jl:240 max_union_splitting)
 @quarantine pin"julia/Compiler/src/types.jl:237 InferenceParams" "the combinations of types Julia's inference makes a call apart for, its max_union_splitting" Core.Int64 const MAX_TUPLE_TYPES = Core.Int64(4)
+
+# how many combinations these types make, counted past every limit but not past what an Int holds
+@quarantine pin"julia/Compiler/src/typeutils.jl:261 switchtupleunion" "the number of a call's combinations of types, compared with the limits above" Core.Int64 function flow_count(parts::AbstractVector)::Int
+    local n = 1
+    for part in parts
+        n = min(n * length(part), 1_000_000)
+    end
+    return n
+end
 
 @quarantine pin"pkg/vm/lib/transformations/type_flow/types.dart:1736 UnknownType" "a value the analysis cannot follow, dart's UnknownType; Julia differs: it ends the analysis, since a call on it could reach any method" Core.String function flow_lost!(flow::TypeFlow, why::String)::Nothing
     flow.lost === nothing && (flow.lost = why)
@@ -380,15 +391,15 @@ end
     for a in e.args[2:end]
         local c = flow_const(a, src, sp)
         c === nothing || (push!(parts, Any[c.value]); continue)
-        # a field's type at a position run time gives is any field's
-        length(parts) == 1 && flow_const(e.args[1], src, sp) === Some{Any}(Core.fieldtype) && flow_type(a, src, sp) === Int &&
+        # a field's type at a position, or of a name, run time gives is any field's
+        length(parts) == 1 && flow_const(e.args[1], src, sp) === Some{Any}(Core.fieldtype) && flow_type(a, src, sp) in (Int, Symbol) &&
             (push!(parts, collect(Any, 1:maximum(T -> T isa DataType && isconcretetype(T) ? fieldcount(T) : 0, only(parts); init = 0))); continue)
         local s = FlowSet()
         flow_of!(s, flow, ci, src, sp, a, copy(seen))
         all(T -> Base.isType(T) && !Core.Compiler.has_free_typevars(T.parameters[1]), s) || return nothing
         push!(parts, Any[T.parameters[1] for T in s])
     end
-    prod(length, parts; init = 1) > MAX_CASES_PER_CALL && return nothing
+    flow_count(parts) > MAX_CASES_PER_CALL && return nothing
     local out = FlowSet()
     for values in Iterators.product(parts...)
         # a combination its bounds refuse raises Julia's TypeError
@@ -399,6 +410,13 @@ end
         end
     end
     return out
+end
+
+# the one type of a tuple of values of many types, each element any of its own: a tuple held where its type is open is the record of its
+# length whatever they are
+@quarantine pin"julia/src/jltypes.c:2477 jl_inst_arg_tuple_type" "one tuple type for many, past a few of them" Core.Tuple function flow_joined(flow::TypeFlow, parts::Vector)::DataType
+    flow.joined = true
+    return flow_owner(Tuple{(Union{(Base.isType(T) && !(T.parameters[1] isa TypeVar) ? typeof(T.parameters[1]) : T for T in part)...} for part in parts)...})::DataType
 end
 
 # the run-time types of a tuple of values inference left abstract: one for each combination of its elements' types, each
@@ -412,12 +430,9 @@ end
         any(t -> t <: UnknownFlow, s) && return nothing
         push!(parts, collect(Any, s))
     end
-    local combinations = prod(length, parts; init = 1)
+    local combinations = flow_count(parts)
     if combinations > MAX_TUPLE_TYPES && !flow.apart
-        # one type, each element any of its own: a tuple held where its type is open is the record of its length whatever they are
-        local whole = flow_owner(Tuple{(Union{(Base.isType(T) && !(T.parameters[1] isa TypeVar) ? typeof(T.parameters[1]) : T for T in part)...} for part in parts)...})
-        flow.joined = true
-        return FlowSet([whole])
+        return FlowSet([flow_joined(flow, parts)])
     end
     combinations > MAX_CASES_PER_CALL && return nothing
     return union!(FlowSet(), (flow_owner(Tuple{types...})::DataType for types in Iterators.product(parts...)))
@@ -475,7 +490,19 @@ end
     local thrower = flow_raiser(flow, (), :throw_method_error)::Core.MethodInstance
     flow_join!(flow, flow.params, (thrower, 2), fs)
     args === nothing && (args = FlowSet(); flow_unknown!(args, isempty(why) ? "the arguments of a call with no method" : why))
-    flow_join!(flow, flow.params, (thrower, 3), args)
+    for T in args
+        flow.apart || T <: UnknownFlow || !isconcretetype(T) ? flow_join!(flow, flow.params, (thrower, 3), FlowSet([T])) : push!(get!(FlowSet, flow.refused, fieldcount(T)), T)
+    end
+    return nothing
+end
+# The arguments' tuples a pass's MethodErrors hold, given to their thrower after it: each combination of a refused call's types is a
+# tuple of its own, so past a few the tuples of a length are one type, as those a program makes are (flow_tuples)
+@quarantine pin"julia/src/gf.c:3057 jl_method_error" "one tuple type for the arguments of many calls refused" Core.fieldtype function flow_refused!(flow::TypeFlow)::Nothing
+    for L in sort!(collect(keys(flow.refused)))
+        local held = flow.refused[L]
+        flow_join!(flow, flow.params, (flow_raiser(flow, (), :throw_method_error)::Core.MethodInstance, 3),
+            length(held) <= MAX_TUPLE_TYPES ? held : FlowSet([flow_joined(flow, [union!(FlowSet(), (fieldtype(T, k) for T in held)) for k in 1:L])]))
+    end
     return nothing
 end
 
@@ -804,23 +831,59 @@ end
     return Base.unwrapva(ps[min(k, length(ps))])
 end
 
+# The call of the operand types `types`, `t` in the place of the `k`th. A function of its own, as `flow_alike` is: a closure over a type is
+# of a type of its own, which Julia would compile for each
+@quarantine pin"julia/Compiler/src/abstractinterpretation.jl:110 abstract_call_gf_by_type" "a call's signature, with one operand's type in place of all its types" Base.copy function flow_call_with(types::Vector{Any}, k::Int, @nospecialize(t::Any))::Type
+    local given = copy(types)
+    given[k] = t
+    return Tuple{given...}
+end
+# whether each of these methods takes any value of type `t` as its `k`th argument and names no static parameter of it
+@quarantine pin"julia/src/gf.c:1043 jl_compilation_sig" "whether the methods of a call do not tell a type apart" Base.has_free_typevars function flow_alike(ms::Vector{Method}, k::Int, @nospecialize(t::Any))::Bool
+    for m in ms
+        local P = flow_declared(m, k)
+        !Base.has_free_typevars(P) && t <: P || return false
+    end
+    return true
+end
+@quarantine pin"julia/src/subtype.c:2348 jl_subtype" "whether one of these methods takes every call of a signature" Core.Method function flow_covered(ms::Vector{Method}, @nospecialize(sig::Any))::Bool
+    for m in ms
+        sig <: m.sig && return true
+    end
+    return false
+end
+
+# the operands every method of a call gathers into its varargs, of a call of one function. A method asks to be compiled for each of them by a
+# length of its own (`Vararg{T,N} where N`), which Julia's heuristics heed (jl_va_tuple_kind is JL_VARARG_UNBOUND otherwise)
+@quarantine pin"julia/src/gf.c:1043 jl_compilation_sig" "the arguments a method's last parameter gathers" Core.Compiler.findall function flow_varargs(operands::Vector{Vector{Any}}, table::WasmMethodTable)::Vector{Int}
+    length(operands[1]) == 1 && flow_count(operands) > MAX_TUPLE_TYPES || return Int[]
+    local found = Core.Compiler.findall(Tuple{(Union{types...} for types in operands)...}, table; limit = 8)
+    found === nothing || isempty(found.matches) || !all(m -> m.method.isva && !isdefined(last((Base.unwrap_unionall(m.method.sig)::DataType).parameters), :N), found.matches) ? Int[] :
+        collect(maximum(m -> Int(m.method.nargs), found.matches):length(operands))
+end
+
 # Where the operands' types have too many combinations, the types of an operand among which no method of the call tells apart: they are
 # one case, `Any`, tried after those of the types that select another method, and the method one body for them all, as Julia compiles
 # one it is asked not to specialize. A method tells no types apart whose parameter there takes each of them and names no static
 # parameter; the same methods for each type, one of them taking the call whatever the other operands, are then chosen among by those
-# alone. Answers the shared types by operand, `operands` left with `Any` for them
-@quarantine pin"julia/src/gf.c:1043 jl_compilation_sig" "a parameter many types reach, on which Julia's heuristics do not specialize either" Core.Compiler.findall function flow_shared!(operands::Vector{Vector{Any}}, table::WasmMethodTable)::Dict{Int,FlowSet}
+# alone. Answers the shared types by operand, `operands` left with `Any` for them. The arguments a method gathers (`cs...`) are a tuple's
+# values, and past as many combinations as a tuple's types are held apart for (flow_tuples) their types are shared too
+@quarantine pin"julia/src/gf.c:1043 jl_compilation_sig" "a parameter many types reach, on which Julia's heuristics do not specialize either" Core.Compiler.findall function flow_shared!(operands::Vector{Vector{Any}}, flow::TypeFlow, table::WasmMethodTable)::Dict{Int,FlowSet}
     local shared = Dict{Int,FlowSet}()
-    for k in sort(2:length(operands); by = k -> -length(operands[k]))
-        prod(length, operands; init = 1) > MAX_CASES_PER_CALL || break
+    local gathered = flow.apart ? Int[] : flow_varargs(operands, table)
+    local many() = flow_count(operands) > MAX_CASES_PER_CALL
+    local listed = flow_count(operands[gathered]) > MAX_TUPLE_TYPES
+    # every type of an operand, those shared so far among them
+    local whole = Any[Union{types...} for types in operands]
+    for k in sort(2:length(operands); by = k -> (!(listed && k in gathered), -length(operands[k])))
+        many() || listed && k in gathered || break
         local groups = Pair{Vector{Method},Vector{Any}}[]
         for t in operands[k]
-            local sig = Tuple{(j == k ? t : Union{operands[j]...} for j in eachindex(operands))...}
+            local sig = flow_call_with(whole, k, t)
             local found = Core.Compiler.findall(sig, table; limit = typemax(Int32) % Int)
             found === nothing || found.ambig && continue
             local ms = Method[m.method for m in found.matches]
-            local alike(m::Method) = (local P = flow_declared(m, k); !Base.has_free_typevars(P) && t <: P)
-            any(m -> sig <: m.sig, ms) && all(alike, ms) || continue
+            flow_covered(ms, sig) && flow_alike(ms, k, t) || continue
             local at = findfirst(g -> first(g) == ms, groups)
             at === nothing ? push!(groups, ms => Any[t]) : push!(last(groups[at]), t)
         end
@@ -828,6 +891,7 @@ end
         local most = last(argmax(g -> length(last(g)), groups))
         length(most) > 1 || continue
         shared[k] = union!(FlowSet(), most)
+        listed && k in gathered && (flow.joined = true)
         operands[k] = Any[Any[t for t in operands[k] if !(t in shared[k])]; Any]
     end
     return shared
@@ -838,12 +902,16 @@ end
 # they are no case
 @quarantine pin"julia/src/gf.c:3057 jl_method_error" "the operand types a call has no method for, told apart before the combinations are made" Core.Compiler.findall function flow_untaken!(operands::Vector{Vector{Any}}, flow::TypeFlow, table::WasmMethodTable)::Nothing
     for k in 2:length(operands)
-        prod(length, operands; init = 1) > MAX_CASES_PER_CALL || break
-        local untaken(@nospecialize(t)) = (found = Core.Compiler.findall(Tuple{(j == k ? t : Union{operands[j]...} for j in eachindex(operands))...}, table; limit = 8); found !== nothing && isempty(found.matches))
-        local out = Any[t for t in operands[k] if untaken(t)]
+        flow_count(operands) > MAX_CASES_PER_CALL || break
+        local whole = Any[Union{types...} for types in operands]
+        local out = Any[]
+        for t in operands[k]
+            local found = Core.Compiler.findall(flow_call_with(whole, k, t), table; limit = 8)
+            found !== nothing && isempty(found.matches) && push!(out, t)
+        end
         isempty(out) && continue
         local args = Vector{Any}[j == k ? out : operands[j] for j in 2:length(operands)]
-        flow_method_error!(flow, FlowSet(operands[1]), prod(length, args; init = 1) > 10 * MAX_CASES_PER_CALL ? nothing :
+        flow_method_error!(flow, FlowSet(operands[1]), flow_count(args) > 10 * MAX_CASES_PER_CALL ? nothing :
             union!(FlowSet(), (flow_owner(Tuple{types...}) for types in Iterators.product(args...))))
         filter!(t -> !(t in out), operands[k])
     end
@@ -864,7 +932,7 @@ end
         all(isconcretetype, listed) || return nothing
         push!(parts, listed)
     end
-    prod(length, parts; init = 1) > MAX_CASES_PER_CALL && return nothing
+    flow_count(parts) > MAX_CASES_PER_CALL && return nothing
     return append!(Any[], (Tuple{types...} for types in Iterators.product(parts...)))
 end
 
@@ -908,11 +976,11 @@ end
     local one_case(types) = (found = flow_match(Tuple{types...}, table); found !== nothing && !any(p -> stands_in(last(p).method, last(p).spec_types), found))
     if any(o -> count(Base.isType, o) > MAX_TYPES_PER_CASE, operands)
         local kinds = Vector{Any}[unique!(Any[Base.isType(T) ? typeof(T.parameters[1]) : T for T in o]) for o in operands]
-        prod(length, kinds; init = 1) <= MAX_CASES_PER_CALL && all(one_case, Iterators.product(kinds...)) && (operands = kinds)
+        flow_count(kinds) <= MAX_CASES_PER_CALL && all(one_case, Iterators.product(kinds...)) && (operands = kinds)
     end
     flow_untaken!(operands, flow, table)
-    local shared = flow_shared!(operands, table)
-    if prod(length, operands; init = 1) > MAX_CASES_PER_CALL
+    local shared = flow_shared!(operands, flow, table)
+    if flow_count(operands) > MAX_CASES_PER_CALL
         lose!("a call with $(join(length.(operands), " x ")) type combinations in $(Core.Compiler.get_ci_mi(ci).def)")
         return out
     end
@@ -941,7 +1009,7 @@ end
         local covered = false
         if matches === nothing
             local each = Any[something(flow_apart(T), Any[T]) for T in types]
-            local alone = 1 < prod(length, each; init = 1) <= MAX_CASES_PER_CALL ? append!(Any[], (flow_match(Tuple{one...}, table) for one in Iterators.product(each...))) : Any[nothing]
+            local alone = 1 < flow_count(each) <= MAX_CASES_PER_CALL ? append!(Any[], (flow_match(Tuple{one...}, table) for one in Iterators.product(each...))) : Any[nothing]
             # each combination dispatches by itself, those of no method among them
             any(isnothing, alone) || all(isempty, alone) || (matches = reduce(append!, alone; init = Pair{DataType,Core.MethodMatch}[]))
             covered = !any(isempty, filter(!isnothing, alone))
@@ -1064,7 +1132,8 @@ end
                     if (target, 0) in flow.asked
                         local rest = Any[haskey(wide, k) ? collect(Any, wide[k]) : Any[sig.parameters[k]] for k in target.def.nargs-shift:length(sig.parameters)]
                         local gathered = FlowSet()
-                        prod(length, rest; init = 1) > MAX_CASES_PER_CALL ? flow_unknown!(gathered, "the varargs tuple of $(target.def)") :
+                        flow_count(rest) > MAX_TUPLE_TYPES && !flow.apart ? push!(gathered, flow_joined(flow, rest)) :
+                        flow_count(rest) > MAX_CASES_PER_CALL ? flow_unknown!(gathered, "the varargs tuple of $(target.def)") :
                             union!(gathered, (flow_owner(Tuple{types...})::DataType for types in Iterators.product(rest...)))
                         flow_join!(flow, flow.params, (target, 0), gathered)
                     end
@@ -1170,6 +1239,7 @@ pass and the last walk every body, so what the analysis answers is at rest howev
         flow.lost = nothing
         local whole = flow.whole
         local met = flow_pass!(flow, codeinfos)
+        flow_refused!(flow)
         flow.lost === nothing || return false
         length(flow.reached) > 10 * MAX_CASES_PER_CALL && (flow_lost!(flow, "more than $(10 * MAX_CASES_PER_CALL) methods reached by run-time calls"); return false)
         isempty(met) && !flow.changed && !whole && (flow.whole = true; continue)

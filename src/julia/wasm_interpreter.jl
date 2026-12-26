@@ -334,17 +334,28 @@ end
         # method, so that the inliner reads its body for this statement
         local given = Any[Core.Compiler.widenconst(T) for T in arginfo.argtypes[2:end]]
         if any(open_elements, given) && !any(T -> T isa Union, given)
-            func = PACKAGE.open_broadcasted
-            arginfo = Core.Compiler.ArgInfo(nothing, Any[Core.Const(func); arginfo.argtypes[2:end]])
-            atype = Core.Compiler.argtypes_to_type(arginfo.argtypes)
+            # (a call of its own: with its arguments assigned anew, the call below would be looked up as inference runs, at each call inferred)
+            local opened = Any[Core.Const(PACKAGE.open_broadcasted); arginfo.argtypes[2:end]]
+            return Core.Compiler.abstract_call_gf_by_type(interp, PACKAGE.open_broadcasted, Core.Compiler.ArgInfo(nothing, opened), si, Core.Compiler.argtypes_to_type(opened), sv, max_methods)
         end
     end
     local call = @invoke Core.Compiler.abstract_call_gf_by_type(interp::Core.Compiler.AbstractInterpreter, func::Any, arginfo::Core.Compiler.ArgInfo, si::Core.Compiler.StmtInfo,
                                                                 atype::Any, sv::Core.Compiler.AbsIntState, max_methods::Int)
+    # A constructor given values of types only run time knows makes an object of such a type (`Cache(solver)` of a Cache{S}). Inlined, it
+    # would be an object of a type made then; left as the call it is, it is made by the constructor of each type the values have
+    func isa Type && !(func isa DataType && isconcretetype(func)) && !Base.isdispatchtuple(atype) &&
+        return Core.Compiler.Future{Core.Compiler.CallMeta}(opened_constructor, call, interp, sv)
     interp.answers !== nothing || return call
+    # the call's type is held untyped: a function holding a type itself is of a type of its own, which Julia would compile for each call
+    local asked = Ref{Any}(atype)
     return Core.Compiler.Future{Core.Compiler.CallMeta}(call, interp, sv) do meta, _, _
-        return answered_call(interp, arginfo, atype, sv, meta)
+        return answered_call(interp, arginfo, asked[], sv, meta)
     end
+end
+@quarantine pin"julia/Compiler/src/abstractinterpretation.jl:110 abstract_call_gf_by_type" "a constructor's call left to run time where the type it makes is known only then" Core.Compiler.widenconst function opened_constructor(meta::Core.Compiler.CallMeta, interp::WasmInterpreter, sv::Core.Compiler.AbsIntState)::Core.Compiler.CallMeta
+    local made = Base.unwrap_unionall(Core.Compiler.widenconst(meta.rt))
+    made isa DataType && isstructtype(made) && !(made <: Tuple) && !(made <: Type) && !isabstracttype(made) && Base.has_free_typevars(made) || return meta
+    return Core.Compiler.CallMeta(meta.rt, meta.exct, meta.effects, Core.Compiler.NoCallInfo())
 end
 @quarantine pin"julia/Compiler/src/abstractinterpretation.jl:110 abstract_call_gf_by_type" "a call's inferred result, or what the program's type flow found where Julia's inference gives up" Core.Compiler.widenconst function answered_call(interp::WasmInterpreter, arginfo::Core.Compiler.ArgInfo, @nospecialize(atype), sv::Core.Compiler.AbsIntState, meta::Core.Compiler.CallMeta)::Core.Compiler.CallMeta
     meta.rt === Any && meta.info isa Core.Compiler.NoCallInfo && answers_calls(interp, sv) || (note_answer!(interp.answers, sv, Core.Compiler.widenconst(meta.rt), false); return meta)
