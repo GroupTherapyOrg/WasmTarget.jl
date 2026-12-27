@@ -33,6 +33,7 @@
 @quarantine pin"julia/Compiler/src/types.jl:199 InferenceParams" "the number of types a found union may hold" WasmInterpreterPackage.MAX_ANSWER_TYPES const MAX_ANSWER_TYPES = WasmInterpreterPackage.MAX_ANSWER_TYPES
 
 @quarantine pin"julia/src/codegen.cpp:4064 emit_builtin_call" "a field read by its position from a value of unknown type" WasmInterpreterPackage.field_at const field_at = WasmInterpreterPackage.field_at
+@quarantine pin"julia/src/codegen.cpp:4064 emit_builtin_call" "how many fields a value of unknown type has" WasmInterpreterPackage.field_count const field_count = WasmInterpreterPackage.field_count
 @quarantine pin"julia/base/Base_compiler.jl:54 getproperty" "x.f is getproperty(x, :f), of a value of unknown type" WasmInterpreterPackage.property_at const property_at = WasmInterpreterPackage.property_at
 @quarantine pin"julia/base/Base_compiler.jl:55 setproperty!" "x.f = v is setproperty!(x, :f, v), of a value of unknown type" WasmInterpreterPackage.set_property_at const set_property_at = WasmInterpreterPackage.set_property_at
 @quarantine pin"julia/base/Base_compiler.jl:133 convert" "a value converted to its own type is itself" WasmInterpreterPackage.to_own_type const to_own_type = WasmInterpreterPackage.to_own_type

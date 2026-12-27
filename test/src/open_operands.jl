@@ -36,6 +36,11 @@ module Fields
 using Base: AnnotatedString, annotatedstring
 f1(n::Int64) = (s = ""; for x in Any[(; a = n), (; b = "x")]; s *= try string(x.a) catch e; sprint(showerror, e) end; end; s)
 f2(n::Int64) = (v = Any["a$n", AnnotatedString("b", [(1:1, :face, :bold)])]; s = annotatedstring(v...); string(String(s), length(s.annotations)))
+# how many fields a value of any type has
+struct Three; a::Int; b::Any; c::Float64; end
+counted(@nospecialize(x)) = nfields(x)
+f3(n::Int64) = join((counted(x) for x in Any[n, "a", (; a = n), (; b = 1, c = "x"), Three(n, 1, 2.0), (1, n, 'c'), 1:n, [n], Int64, Vector, :s, nothing, sin]), " ")
+f4(n::Int64) = (t = Any[(; a = n), (; b = 1, c = "x")][n > 3 ? 1 : 2]; string(length(t::NamedTuple), " ", length(values(t))))
 end
 
 @testset "operands and searches of values of any type, as native Julia" begin

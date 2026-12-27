@@ -644,6 +644,9 @@ end
 @quarantine pin"julia/src/codegen.cpp:4064 emit_builtin_call" "a field read by a position or a name only run time knows, from a value of unknown type" Core.getfield function field_at(x::X, k::Union{Int64,Symbol})::Any where {X}
     return getfield(x, k)
 end
+@quarantine pin"julia/src/codegen.cpp:4064 emit_builtin_call" "how many fields a value of unknown type has, which Julia's codegen reads from its type as the program runs" Core.nfields function field_count(x::X)::Int where {X}
+    return nfields(x)
+end
 # `x.name` of a value whose type only run time knows: the name is kept in the call's types, which hold a Symbol's type alone, so the
 # call answers that one property of each type and not any property of any
 @quarantine pin"julia/base/Base_compiler.jl:54 getproperty" "x.f is getproperty(x, :f), of a value of unknown type" Base.getproperty function property_at(x::X, ::Val{K})::Any where {X,K}
@@ -1119,6 +1122,10 @@ end
                     !(k isa Core.Const) && names_field(Core.Compiler.widenconst(k)) && reads_open_field(owner, 0) || continue
                     Expr(:call, field_at, e.args[2], e.args[3])
                 end
+            elseif f === Core.nfields && length(e.args) == 2 && !of_runtime
+                # (a tuple's record holds its count: src/intrinsics.jl)
+                local owner = Core.Compiler.widenconst(Core.Compiler.argextype(e.args[2], src, sp))
+                isconcretetype(owner) || Base.isType(owner) || owner <: Tuple ? nothing : Expr(:call, field_count, e.args[2])
             elseif f === Core.Intrinsics.pointerref && length(e.args) == 4 && own !== only(methods(load_element)) &&
                     accessed_by_call(Core.Compiler.widenconst(Core.Compiler.argextype(e.args[2], src, sp)), Core.Compiler.widenconst(Core.Compiler.argextype(e.args[3], src, sp)))
                 local P = Core.Compiler.widenconst(Core.Compiler.argextype(e.args[2], src, sp))

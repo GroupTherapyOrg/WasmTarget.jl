@@ -11,17 +11,17 @@ include(joinpath(@__DIR__, "..", "flow_shapes.jl"))
 # a shape as a program of the number of its input
 function shape(k::Int)
     local (f, kind, inputs) = Shapes.ALL[k]
-    local log = kind == "x" ? :EH_LOG : :JL_LOG
-    return Core.eval(Shapes, quote
+    local log = kind == "x" ? Shapes.EH_LOG : Shapes.JL_LOG
+    return Core.eval(@__MODULE__, quote
         const $(Symbol("inputs_", k)) = $([i for i in inputs])
         @noinline function $(Symbol("shape_", k))(n::Int64)::String
             empty!($log)
             local before = length(current_exceptions())
             local answer = try
                 local r = $f($(Symbol("inputs_", k))[n]...)
-                r isa Exception ? string("exception ", rt_payload(r)) : string("ok ", r)
+                r isa Exception ? string("exception ", Shapes.rt_payload(r)) : string("ok ", r)
             catch e
-                string("threw ", rt_payload(e))
+                string("threw ", Shapes.rt_payload(e))
             end
             return string(answer, " ", length(current_exceptions()) - before, " ", length($log), " ", join($log, ","))
         end

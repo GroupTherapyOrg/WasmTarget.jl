@@ -3065,11 +3065,15 @@ end
     # codegen with its own type (emit_builtin_call's compilerbarrier gives its operand's cgval), whose
     # arm skips the check (measured: an empty Memory{Int64}'s reference through inferencebarrier,
     # memoryref_isassigned with the constant false flag answers true natively, memoryrefget no
-    # BoundsError). That form rejects, located, a gap
+    # BoundsError). That form rejects, located, a gap. Not in a body its calls share here (flow_general) for an
+    # argument Julia compiles the method anew for: there Julia's codegen knows the type, and makes no check
+    local owner = code_gen.enclosing_member
+    local shared_body = owner isa Core.MethodInstance && owner.def isa Method &&
+        any(((k, P),) -> 2 <= k <= 32 && !Base.isdispatchelem(P) && (owner.def.nospecialize >> (k - 2)) & 1 == 0, enumerate((Base.unwrap_unionall(owner.specTypes)::DataType).parameters))
     local bounds_check_enabled(bc::Union{NirValue,Nothing}) = begin
         local opt = Base.JLOptions().check_bounds
         local checks = opt == 1 ? true : opt == 2 ? false : !(bc isa NirConst && bc.c.val === false)
-        ref === nothing || checks ||
+        ref === nothing || checks || shared_body ||
             reject!(Unquarantined("src/intrinsics.jl generateStaticIntrinsic: Julia's $(nameof(f)) without its bounds check on a reference whose type only run time knows, which the runtime's builtin checks and Julia's codegen, knowing the type, does not"), at)
         checks
     end
@@ -4639,10 +4643,12 @@ end
     local b = code_gen.b[]
     local i64 = WasmBuilder.IR.NumType_i64
     local T = dart_type_of(self, args[1])
-    T !== Union{} && T <: Tuple || return nothing
-    if isconcretetype(T)
+    # a type, as a value, is of its kind
+    local own = Base.isType(T) && !(T.parameters[1] isa TypeVar) ? typeof(T.parameters[1]) : T
+    own !== Union{} && (own <: Tuple || isconcretetype(own)) || return nothing
+    if isconcretetype(own)
         translate_expression(code_gen, args[1], t.void_marker[])
-        WasmBuilder.i64_const(b, fieldcount(T))
+        WasmBuilder.i64_const(b, fieldcount(own))
         return i64
     end
     local at = "$(julia_text(code_gen.enclosing_member)): Julia's nfields of a $T"

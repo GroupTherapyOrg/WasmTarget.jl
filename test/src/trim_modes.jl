@@ -61,6 +61,20 @@ function shared(n::Int64)::Int64
     return n > 5 ? length(named(ROW[1:n-5], NAMES[1:n-5])) : s
 end
 
+# a generated function of thirty-three types, which has a body for each and none for all, and a question Julia answers by types alone
+@generated of_width(x::T) where {T} = :($(sizeof(T)) + 0 * length(x))
+const WIDTHS = Any[ntuple(identity, k) for k in 1:33]
+widths(n::Int64)::Int64 = n > 5 ? length(named(ROW[1:n-5], NAMES[1:n-5])) + of_width(WIDTHS[n]) : n
+const GIVEN = Any[Int64, Union{Missing,Int64}, Vector{Float64}]
+present(n::Int64)::Int64 = (T = n > 5 ? typeof(ROW[n-5]) : GIVEN[n]; n > 5 ? length(named(ROW[1:n-5], NAMES[1:n-5])) : length(string(nonmissingtype(T::Type))))
+
+# an array type made of a splat's own type, by one branch of a function whose other columns are plain arrays (as DataFrames joins tables)
+struct Rows{T} <: AbstractVector{Int64}; cols::T; Rows(cs::AbstractVector...) = new{typeof(cs)}(cs); end
+Base.size(r::Rows) = size(r.cols[1])
+Base.getindex(r::Rows, i::Int64) = i + length(r.cols)
+@noinline total(cs::Vector{AbstractVector}) = (s = 0; for c in cs; s += length(c) + Int64(c[1]); end; s)
+joined(n::Int64)::Int64 = (cs = AbstractVector[[1, 2, n], [1.0, 2.0]]; n > 5 && (push!(cs, Rows(cs[1:n-5]...)); length(named(ROW[1:n-5], NAMES[1:n-5]))); total(cs))
+
 const UNSAFE = W.Config(; trim = :unsafe_warn)
 # a module called with each number: what it returns, or that it ended, with what it told the host
 const CALLS = raw"""
@@ -89,12 +103,12 @@ end
 end
 
 @testset "or ends it where it is reached, as asked" begin
-    for (f, runs) in ((sometimes, 3), (caught, 3), (asked, 3), (made, 3), (summed, 3), (kept, 2), (kept, 0), (shared, 3))
+    for (f, runs) in ((sometimes, 3), (caught, 3), (asked, 3), (made, 3), (summed, 3), (kept, 2), (kept, 0), (shared, 3), (widths, 3), (present, 2), (joined, 3))
         local bytes = @test_logs (:warn, r"end the program if they are reached.*(NamedTuple|only run time knows)"s) match_mode = :any W.compile(W.Entry(f, (Int64,); name = "f"); config = UNSAFE)
         local held, ended = answers(bytes, runs, 7)
         @test held == string(f(runs))
         # no catch of the program sees the end, whose reason names the call
-        @test startswith(ended, "ended:") && occursin(r"NamedTuple|only run time knows", ended)
+        @test startswith(ended, "ended:") && occursin(r"NamedTuple|only run time knows|made at run time", ended)
     end
 end
 

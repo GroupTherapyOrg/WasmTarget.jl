@@ -117,11 +117,12 @@ statements met again while being followed, `loops`, the types of those and of wh
     cut::BitSet
     loops::Dict{Tuple{Core.CodeInstance,Int},FlowSet}
     looping::Bool
+    bodiless::Base.IdSet{Core.MethodInstance}
     TypeFlow(world::UInt, trim_patches::Bool, entries::Vector{Any}, apart::Bool, stopping::Bool, general::Base.IdSet{Method}) = new(world, trim_patches, Dict{FlowSlot,FlowSet}(),
         Dict{Union{Core.MethodInstance,Tuple{Core.CodeInstance,Int}},FlowSet}(), Dict{Tuple{Core.MethodInstance,Int},FlowSet}(), Set{Union{Core.MethodInstance,Tuple{Core.MethodInstance,Int},FlowSlot}}(), Base.IdSet{Any}(), Base.IdSet{Core.MethodInstance}(), Pair{Type,String}[], Base.IdSet{Type}(), nothing, false, IdDict{Union{Type,Core.MethodInstance,Method},String}(), flow_given(entries),
         IdDict{FlowSet,Base.IdSet{Core.CodeInstance}}(), Base.IdSet{Core.CodeInstance}(), true, Base.IdSet{Core.CodeInstance}(), nothing, Set{Tuple{Core.MethodInstance,Int}}(), apart, false, Base.IdSet{Any}(), stopping, Dict{Int,FlowSet}(), Dict{Int,Vector{DataType}}(),
         IdDict{FlowSet,String}(), Dict{Symbol,String}(), "", String[], IdDict{Method,Int}(), general, IdDict{Method,Dict{Int,IdDict{DataType,Bool}}}(), Dict{Int,Pair{FlowSet,String}}(), nothing, BitSet(),
-        Dict{Tuple{Core.CodeInstance,Int},FlowSet}(), false)
+        Dict{Tuple{Core.CodeInstance,Int},FlowSet}(), false, Base.IdSet{Core.MethodInstance}())
 end
 
 # a set's types in one order, their texts', so that a program compiles to the same module each time; each text is made once
@@ -891,7 +892,8 @@ end
             end
         elseif Meta.isexpr(e, :new)
             local made = flow_new_types(flow, ci, src, sp, e, seen)
-            made === nothing && return flow_unknown!(out, "an object of a type made at run time in $(flow_text(flow, mi.def))")
+            # (one that ends the program answers nothing)
+            made === nothing && return flow.stopping ? nothing : flow_unknown!(out, "an object of a type made at run time in $(flow_text(flow, mi.def))")
             union!(from, made)
         elseif Meta.isexpr(e, :the_exception)
             flow_read!(from, flow, ThrownSlot())
@@ -904,6 +906,7 @@ end
             push!(flow.asked, callee)
             union!(from, flow_held(flow, flow.results, callee))
         else
+            flow.stopping && unmade(e, src, sp) !== nothing && return nothing
             return flow_unknown!(out, "a $(e isa Expr ? e.head : typeof(e)) statement in $(flow_text(flow, mi.def))")
         end
     elseif a isa GlobalRef
@@ -1055,6 +1058,8 @@ end
         # a method whose answer is its argument types' own has a body for each (stands_in), and so does the interpreter's own code for a
         # call, which is written by them
         (stands_in(m, Tuple) || m.module === WasmInterpreterPackage) && return false
+        # Julia writes a generated function's body for the types themselves
+        isdefined(m, :generator) && return false
         local P = flow_declared(m, k)
         P isa TypeVar && !Base.has_free_typevars(P.ub) && t <: P.ub && flow_unread(m, P) || !Base.has_free_typevars(P) && t <: P || return false
     end
@@ -1381,6 +1386,15 @@ end
             push!(out, (part, flow_specialization(match, operands), wide))
         end
     end
+    # a method Julia made no body of for these types is no case
+    if !isempty(flow.bodiless)
+        local cases = copy(out)
+        empty!(out)
+        for (types, target, wide) in cases
+            target in flow.bodiless ? lose!("a run-time call $(flow_text(flow, types)) in $(flow_text(flow, Core.Compiler.get_ci_mi(ci))), of a method that has no body for these types", types, wide) :
+                push!(out, (types, target, wide))
+        end
+    end
     # the shared cases after those of one type each
     isempty(shared) || sort!(out; by = c -> length(c[3]))
     return out
@@ -1471,6 +1485,8 @@ end
             elseif Meta.isexpr(e, :new) || Meta.isexpr(e, :splatnew)
                 local made = Meta.isexpr(e, :new) ? flow_new_types(flow, ci, src, sp, e, BitSet()) : nothing
                 if made === nothing
+                    # in a program that may stop, the statement ends it (rewrite_open_calls!): there is no such object
+                    flow.stopping && continue
                     local T = flow_type(e.args[1], src, sp)
                     T = Base.isType(T) ? T.parameters[1] : T
                     flow_blur!(flow, T isa DataType && isconcretetype(T) && T !== DataType ? T : flow_type(Core.SSAValue(pc), src, sp), "an object of a type made at run time in $(flow_text(flow, mi.def))")
@@ -1614,6 +1630,7 @@ pass and the last walk every body, so what the analysis answers is at rest howev
 """
 @quarantine pin"pkg/vm/lib/transformations/type_flow/analysis.dart:2008 TypeFlowAnalysis" "dart's TypeFlowAnalysis.process, run to its fixpoint; Julia differs: a method met is inferred by Julia before the next pass" Base.isempty function resolve_open_calls!(flow::TypeFlow, codeinfos::Vector{Any}, infer!)::Bool
     flow.whole = true
+    local bodied, seen = Base.IdSet{Core.MethodInstance}(), 0
     while true
         flow.changed = false
         flow.lost = nothing
@@ -1625,7 +1642,17 @@ pass and the last walk every body, so what the analysis answers is at rest howev
         isempty(met) && !flow.changed && !whole && (flow.whole = true; continue)
         isempty(met) && !flow.changed && flow_close!(flow, codeinfos)
         isempty(met) && !flow.changed && return true
-        isempty(met) || infer!(met)
+        isempty(met) && continue
+        infer!(met)
+        # Julia makes no body where a generated function's types are open or its generator throws, and infer! keeps none of a function answered
+        # by its types alone: a program that may stop, stops there, and any other is narrowed first (rewrite_open_calls!)
+        for k in seen+1:length(codeinfos)
+            codeinfos[k] isa Core.CodeInstance && push!(bodied, Core.Compiler.get_ci_mi(codeinfos[k]))
+        end
+        seen = length(codeinfos)
+        for target in met
+            target in bodied || !flow.stopping && called_by_types(target) || (push!(flow.bodiless, target); flow_grown!(flow))
+        end
     end
 end
 
@@ -1987,9 +2014,13 @@ end
 
 # why no code makes what a statement makes: an object of a type only run time knows that a tuple gives its fields, a builtin of as many
 # values as only run time knows (`Tuple{types...}`), which Julia's runtime makes at the call. Nothing for any other statement, and for the
-# tuple of such values, which has code (applies_tuple)
+# tuple of such values, which has code (applies_tuple); and a call of a body that only stands in for an answer
 @quarantine pin"julia/src/datatype.c:1664 jl_new_structt" "an object's type is a value, which dart's allocations name" Core._apply_iterate function unmade(@nospecialize(e), src::Core.CodeInfo, sp::Vector{Core.Compiler.VarState})::Union{Nothing,String}
     Meta.isexpr(e, :splatnew) && return "an object of a type made at run time"
+    if Meta.isexpr(e, :invoke)
+        local called = flow_target(e.args[1])
+        return called.def isa Method && stands_in(called.def, called.specTypes) ? "a call of $(called.def.name), whose answer turns on types only run time knows" : nothing
+    end
     Meta.isexpr(e, :call) && length(e.args) >= 3 && Core.Compiler.singleton_type(flow_type(e.args[1], src, sp)) === Core._apply_iterate || return nothing
     local f = Core.Compiler.singleton_type(flow_type(e.args[3], src, sp))
     return f isa Core.Builtin && f !== Core.tuple ? "a call of $f with as many values as only run time knows" : nothing
@@ -2033,7 +2064,9 @@ Julia's own batch_inline! over a copy of the body. Answers why each call that en
     end
     # the types a call has here are those the passes found, which gave each method a body: one with none is the analysis answering two ways
     local body_of(target::Core.MethodInstance, caller::Core.MethodInstance)::Core.CodeInstance =
-        haskey(caches, target) ? caches[target] : reject!(Internal("src/julia/type_flow.jl rewrite_open_calls!: $(flow_text(flow, target)), which no pass reached"), flow_text(flow, caller))
+        haskey(caches, target) ? caches[target] :
+        called_by_types(target) ? reject!(Unquarantined("src/julia/type_flow.jl rewrite_open_calls!: a call of $(target.def.name) in $(flow_text(flow, caller.def)), whose answer turns on types only run time knows"), flow_text(flow, caller)) :
+        reject!(Internal("src/julia/type_flow.jl rewrite_open_calls!: $(flow_text(flow, target)), which no pass reached"), flow_text(flow, caller))
     local interp = WasmInterpreter(flow.world; inf_params = Core.Compiler.InferenceParams(; force_enable_inference = true), trim_patches = flow.trim_patches)
     for (i, ci, src) in flow_bodies(codeinfos)
         local mi = Core.Compiler.get_ci_mi(ci)
@@ -2047,9 +2080,17 @@ Julia's own batch_inline! over a copy of the body. Answers why each call that en
                                                      for (sig, target, _) in flow_cases(flow, ci, src, sp, e)]
             push!(todo, pc => Core.Compiler.UnionSplit(true, false, atype, cases))
         end
-        !assert_types && isempty(todo) && all(e -> isempty(open_operands(flow_rhs(e), a -> Core.Compiler.argextype(a isa GlobalRef ? nir_stream_ref(a) : a, src, sp))), src.code) && continue
+        # an object of a type the analysis does not know is not made
+        local unknown = flow.stopping ? Int[pc for pc in eachindex(src.code) if Meta.isexpr(flow_rhs(src.code[pc]), :new) && flow_new_types(flow, ci, src, sp, flow_rhs(src.code[pc]), BitSet()) === nothing] : Int[]
+        !assert_types && isempty(todo) && isempty(unknown) && all(e -> isempty(open_operands(flow_rhs(e), a -> Core.Compiler.argextype(a isa GlobalRef ? nir_stream_ref(a) : a, src, sp))), src.code) && continue
         local body = copy(src)
         local ir = inflate_owned_ir!(body, mi)
+        for pc in unknown
+            local stop = flow_stop(flow, "an object of a type made at run time in $(flow_text(flow, mi.def))")
+            Core.Compiler.setindex!(ir.stmts[pc], Expr(:invoke, stop, stopped_call, (Base.unwrap_unionall(stop.specTypes)::DataType).parameters[2].instance), :stmt)
+            Core.Compiler.setindex!(ir.stmts[pc], Union{}, :type)
+            Core.Compiler.setindex!(ir.stmts[pc], Core.Compiler.IR_FLAG_NULL, :flag)
+        end
         # (a body Julia folded to a constant has no statement types)
         if assert_types && src.ssavaluetypes isa Vector{Any}
             # the checks move the statements after them, and the inliner reads a body whole: each open call is marked, and found again
