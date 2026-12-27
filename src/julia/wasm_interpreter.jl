@@ -342,8 +342,10 @@ end
     local call = @invoke Core.Compiler.abstract_call_gf_by_type(interp::Core.Compiler.AbstractInterpreter, func::Any, arginfo::Core.Compiler.ArgInfo, si::Core.Compiler.StmtInfo,
                                                                 atype::Any, sv::Core.Compiler.AbsIntState, max_methods::Int)
     # A constructor given values of types only run time knows makes an object of such a type (`Cache(solver)` of a Cache{S}). Inlined, it
-    # would be an object of a type made then; left as the call it is, it is made by the constructor of each type the values have
+    # would be an object of a type made then; left as the call it is, it is made by the constructor of each type the values have.
+    # Not a named tuple of values each of a few known types: twelve of two each would be 4,096 types, a constructor for each
     func isa Type && !(func isa DataType && isconcretetype(func)) && !Base.isdispatchtuple(atype) &&
+        !(func <: NamedTuple && !any(T -> open_elements(Core.Compiler.widenconst(T)), arginfo.argtypes)) &&
         return Core.Compiler.Future{Core.Compiler.CallMeta}(opened_constructor, call, interp, sv)
     interp.answers !== nothing || return call
     # the call's type is held untyped: a function holding a type itself is of a type of its own, which Julia would compile for each call
@@ -425,7 +427,9 @@ end
 @quarantine pin"pkg/vm/lib/transformations/type_flow/transformer.dart:564 AnnotateKernel._setInferredType" "the type found for a call, looked up by its signature; Julia differs: a second inference meets the same call under another signature" Base.typeintersect function answer_call(answers::FlowAnswers, @nospecialize(atype))::Type
     local rt = Union{}
     for (sig, found) in answers.calls
-        typeintersect(sig, atype) === Union{} || (rt = Union{rt, found})
+        typeintersect(sig, atype) === Union{} && continue
+        found === Any && return Any
+        rt = Union{rt, found}
     end
     return rt === Union{} || length(Base.uniontypes(rt)) > MAX_ANSWER_TYPES ? Any : rt
 end
