@@ -891,6 +891,24 @@ end
     return translator(self).top_type[]
 end
 
+# A check of the compiler by the program it compiled (`Config(assert_types = true)`, src/julia/type_flow.jl assert_flow!): whether a value is
+# of the types found for it, and the String constant that says which; where it is not, the fatal form, so no catch hides it.
+# It is V8.s AssertType (src/compiler/add-type-assertions-reducer.cc InsertAssertion), after each node its compiler typed. precedent(dart:
+# pkg/dart2wasm/lib/types.dart verifyTypeChecks, the runtime's reference check of an optimized test)
+@parity "dart2wasm/lib/intrinsics.dart:1194 Intrinsifier.generateStaticIntrinsic" function generate_static_intrinsic(self::Intrinsifier, ::Val{:assert_type}, node::NirForeignCall)::WasmBuilder.IR.ValueType
+    local at = "$(julia_text(self.code_gen.enclosing_member))"
+    local b = self.code_gen.b[]
+    local (holds, why) = nir_foreign_operands(node)
+    why isa NirConst && why.c.val isa String || reject!(Internal("src/intrinsics.jl assert_type: its text $why, no String constant"), at)
+    translate_expression(self.code_gen, holds, WasmBuilder.IR.NumType_i32)
+    WasmBuilder.i32_eqz(b)
+    WasmBuilder.if_(b)
+    generate_static_intrinsic(self, Val(:fatal), Internal("assert_types: $(why.c.val)"),
+        "$at (at run time, $(generate_static_intrinsic(self, Val(:statement_location), node)))")
+    WasmBuilder.var"end"(b)
+    return output_or_void(translator(self), WasmBuilder.IR.ValueType[])
+end
+
 # jl_is_const and jl_is_binding_deprecated (julia/src/module.c:1800, :1853), foreign calls of a libjulia symbol, which
 # Julia's codegen emits as calls of its runtime's function (julia/src/ccall.cpp:1419 emit_ccall): here the call of the
 # port (src/julia/runtime/bindings.jl, in the closed world where a statement reaches it, src/julia/subset.jl

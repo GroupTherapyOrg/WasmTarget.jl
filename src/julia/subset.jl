@@ -81,7 +81,7 @@ road past it is `Expr(:new)` through `eval`, Julia's counterpart of rust's `tran
     # not accept; no constructor takes the fields, so no ClosedWorld holds a world Julia did not verify.
     # (a private-field type whose one constructor validates, as str::from_utf8 returns &str)
     # precedent(rust: "parse, don't validate"; haskell: smart constructors)
-    function ClosedWorld(entries_in::Vector{Entry}, at::String, world::UInt, standalone::Bool, host_modules::Vector{String}, trim_patches::Bool, exception_mode::Symbol, ir_cache::Bool, trim::Symbol)
+    function ClosedWorld(entries_in::Vector{Entry}, at::String, world::UInt, standalone::Bool, host_modules::Vector{String}, trim_patches::Bool, exception_mode::Symbol, ir_cache::Bool, trim::Symbol, assert_types::Bool)
         (exception_mode === :values || exception_mode === :control || exception_mode === :none) ||
             reject!(ProgramError("ClosedWorld exception_mode must be :values, :control, or :none, got :$exception_mode"), at)
         trim === :safe || trim === :unsafe_warn ||
@@ -245,7 +245,7 @@ road past it is `Expr(:new)` through `eval`, Julia's counterpart of rust's `tran
             end
         end
         local codeinfos, notes, parents, open, flow, reached = grown
-        local stops = isempty(open) && flow.lost !== nothing ? String[] : rewrite_open_calls!(flow, codeinfos)
+        local stops = isempty(open) && flow.lost !== nothing ? String[] : rewrite_open_calls!(flow, codeinfos, assert_types)
         _rewrite_must_throw_calls!(codeinfos, world, trim_patches)
         # no call of a body that only stands in for an answer is left to run
         for (_, ci, src) in flow_bodies(codeinfos), e in src.code
@@ -438,7 +438,7 @@ it calls, the rest what that port reaches at run time). Julia's codegen keys lib
 one chain of `is_libjulia_func` tests (julia/src/ccall.cpp:1419 emit_ccall, :1464) and a builtin by its identity;
 here both are rows of one table, which the intrinsic arm dispatches through and the closed world queues its ports
 from (libjulia_func, libjulia_ports), so a name lowered is a name queued. `jl_genericmemory_owner`,
-`jl_no_exc_handler`, `jl_alloc_genericmemory`, `jl_string_ptr`, `jl_value_ptr`, `jl_ptr_to_genericmemory`,
+`jl_no_exc_handler`, `wt_assert_type`, `jl_alloc_genericmemory`, `jl_string_ptr`, `jl_value_ptr`, `jl_ptr_to_genericmemory`,
 `jl_ptr_to_array_1d` and `jl_get_tls_world_age` are lowered inline, with no port; the libcalls the half intrinsics
 make (`julia__gnu_h2f_ieee`, `julia__gnu_f2h_ieee`, `__extendhfsf2`) and the builtins' rows have ports and no
 foreign-call arm. A function, not a const: the ports are defined after this file (src/julia/runtime). Checked when the
@@ -447,6 +447,7 @@ package loads (construction_check(::Val{:RUNTIME_PORTS}), check_runtime_ports).
 @quarantine pin"julia/src/ccall.cpp:1419 emit_ccall" "Julia's emit_ccall lowers each of libjulia's special functions by its name in one chain of is_libjulia_func tests (julia/src/ccall.cpp:1419 emit_ccall) and its codegen calls a builtin's runtime function by the builtin's identity; a WasmTarget module's lowering of one is an intrinsic arm, its ports the runtime functions that arm calls, one row each of one table" Core.Pair runtime_port_rows()::Tuple{Vararg{Pair{<:Union{Core.Symbol,Core.Builtin,Tuple{Core.Symbol,String}},<:Tuple{Union{Nothing,Core.Symbol},Tuple{Vararg{Function}}}}}} = (
     :jl_genericmemory_owner => (:genericmemory_owner, ()),
     :jl_no_exc_handler => (:no_exc_handler, ()),
+    :wt_assert_type => (:assert_type, ()),
     :jl_types_equal => (:types_equal, (jl_types_equal,)),
     :jl_type_unionall => (:type_unionall, (jl_type_unionall, jl_egal_unionall)),
     :jl_type_hash => (:type_hash, (jl_type_hash,)),
@@ -1081,11 +1082,11 @@ the JS patches' entry points (JS_ROOTS) in their place, as dart compiles one tar
 
 formal(dev/formal/NirHandoff.tla) CcallablesJudged, QueuedReached: every reached ccallable's record queued and judged, none the entry never reaches
 """
-@quarantine pin"julia/Compiler/src/verifytrim.jl:300 get_verify_typeinf_trim" "the strict subset is the one Julia's trim verifier accepts over unmodified Base, never re-guessed (julia/Compiler/src/verifytrim.jl:300 get_verify_typeinf_trim), its roots all declared entries and the runtime's, as juliac adds each entrypoint (julia/src/gf.c:3910 jl_add_entrypoint)" WasmTarget.ClosedWorld function check_subset(entries::AbstractVector{Entry}, at::String, world::UInt; standalone::Bool = true, host_modules::AbstractVector{<:AbstractString} = String[], trim_patches::Bool = true, exception_mode::Symbol = :values, ir_cache::Bool = false, trim::Symbol = :safe)::ClosedWorld
-    return ClosedWorld(Entry[e for e in entries], at, world, standalone, String[String(m) for m in host_modules], trim_patches, exception_mode, ir_cache, trim)
+@quarantine pin"julia/Compiler/src/verifytrim.jl:300 get_verify_typeinf_trim" "the strict subset is the one Julia's trim verifier accepts over unmodified Base, never re-guessed (julia/Compiler/src/verifytrim.jl:300 get_verify_typeinf_trim), its roots all declared entries and the runtime's, as juliac adds each entrypoint (julia/src/gf.c:3910 jl_add_entrypoint)" WasmTarget.ClosedWorld function check_subset(entries::AbstractVector{Entry}, at::String, world::UInt; standalone::Bool = true, host_modules::AbstractVector{<:AbstractString} = String[], trim_patches::Bool = true, exception_mode::Symbol = :values, ir_cache::Bool = false, trim::Symbol = :safe, assert_types::Bool = false)::ClosedWorld
+    return ClosedWorld(Entry[e for e in entries], at, world, standalone, String[String(m) for m in host_modules], trim_patches, exception_mode, ir_cache, trim, assert_types)
 end
-@quarantine pin"julia/Compiler/src/verifytrim.jl:300 get_verify_typeinf_trim" "single-entry shorthand delegating to check_subset(::AbstractVector{Entry}, ...), one path through ClosedWorld (julia/Compiler/src/verifytrim.jl:300 get_verify_typeinf_trim)" WasmTarget.ClosedWorld function check_subset(@nospecialize(f), argtypes::Tuple, at::String, world::UInt; standalone::Bool = true, host_modules::AbstractVector{<:AbstractString} = String[], trim_patches::Bool = true, exception_mode::Symbol = :values, ir_cache::Bool = false, trim::Symbol = :safe)::ClosedWorld
-    return check_subset(Entry[Entry(f, argtypes)], at, world; standalone = standalone, host_modules = host_modules, trim_patches = trim_patches, exception_mode = exception_mode, ir_cache = ir_cache, trim = trim)
+@quarantine pin"julia/Compiler/src/verifytrim.jl:300 get_verify_typeinf_trim" "single-entry shorthand delegating to check_subset(::AbstractVector{Entry}, ...), one path through ClosedWorld (julia/Compiler/src/verifytrim.jl:300 get_verify_typeinf_trim)" WasmTarget.ClosedWorld function check_subset(@nospecialize(f), argtypes::Tuple, at::String, world::UInt; standalone::Bool = true, host_modules::AbstractVector{<:AbstractString} = String[], trim_patches::Bool = true, exception_mode::Symbol = :values, ir_cache::Bool = false, trim::Symbol = :safe, assert_types::Bool = false)::ClosedWorld
+    return check_subset(Entry[Entry(f, argtypes)], at, world; standalone = standalone, host_modules = host_modules, trim_patches = trim_patches, exception_mode = exception_mode, ir_cache = ir_cache, trim = trim, assert_types = assert_types)
 end
 
 # the typestate's assertion, run when the package loads: ClosedWorld has one constructor method, in this
@@ -1093,7 +1094,7 @@ end
 # state, src/julia/nir.jl's NirWorld, asserts its own one constructor, the conversion of a ClosedWorld
 # (construction_check(::Val{:NirWorld}))
 @quarantine pin"julia/src/gf.c:3910 jl_add_entrypoint" "the typestate's assertion, run when the package loads, its runtime roots each resolved to one method as juliac resolves an entrypoint (julia/src/gf.c:3910 jl_add_entrypoint)" Base.Val construction_check(::Val{:ClosedWorld})::Int =
-    check_verifying_constructor(ClosedWorld, @__FILE__, Tuple{Vector{Entry},String,UInt,Bool,Vector{String},Bool,Symbol,Bool,Symbol}) +
+    check_verifying_constructor(ClosedWorld, @__FILE__, Tuple{Vector{Entry},String,UInt,Bool,Vector{String},Bool,Symbol,Bool,Symbol,Bool}) +
     # a ClosedWorld holds every runtime root, and its target's own roots too: each one names one method
     check_runtime_roots(@__MODULE__, RUNTIME_ROOTS) + check_runtime_roots(@__MODULE__, STANDALONE_ROOTS) +
     check_runtime_roots(@__MODULE__, JS_ROOTS)
