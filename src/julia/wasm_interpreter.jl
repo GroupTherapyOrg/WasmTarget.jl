@@ -895,9 +895,12 @@ end
 # Julia's functions of types alone: `typejoin` and those over it, and whether an array's elements show their type
 # (base/arrayshow.jl:556 typeinfo_implicit), each a constant for each types it is given. Julia marks
 # their arguments `@nospecialize` and runs one body over the types as the program runs, a walk of its type system; in a closed program
-# each is a run-time call like another, resolved for each types that reach it, its body for them the constant
+# each is a run-time call like another, resolved for each types that reach it, its body for them the constant. So is a question a package's
+# extension asks of types alone (`@consistent_overlay` with `:foldable`: whether a type has a method), which only the session can answer
 @quarantine pin"julia/base/promotion.jl:24 typejoin" "Julia's joins of types, pure functions of them" Base.typejoin joins_types(m::Method)::Bool =
-    m.module === Base && m.name in (nameof(Base.typejoin), nameof(Base.promote_typejoin), nameof(Base.typesplit), nameof(Base.typeinfo_implicit))
+    m.module === Base && m.name in (nameof(Base.typejoin), nameof(Base.promote_typejoin), nameof(Base.typesplit), nameof(Base.typeinfo_implicit)) ||
+    isdefined(m, :external_mt) && m.external_mt === EXT_METHOD_TABLE && m.nargs > 1 && Core.Compiler.decode_effects_override(m.purity).consistent &&
+        all(Base.isType, (Base.unwrap_unionall(m.sig)::DataType).parameters[2:end])
 
 # whether a call of `m` has its answer only from the types of its arguments, and `S`, its signature, does not give them: the
 # interpreter's body for it stands in until type flow has found them (InferenceState, src/julia/apply_iterate.jl), and answers nothing

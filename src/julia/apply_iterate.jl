@@ -557,7 +557,7 @@ end
         # (a Union's Type{T} has more than one representation of T, each with the same answer)
         local known = all(T -> T === Core.TypeofBottom || Base.isType(T) && !Base.has_free_typevars(T), given)
         local join = constant_source(known ? Some(Base.invoke_in_world(interp.world, called, (T === Core.TypeofBottom ? Union{} : T.parameters[1] for T in given)...)) : nothing,
-                                     mi.def.name === nameof(Base.typeinfo_implicit) ? Bool : Type, Any[Symbol(:t, k) for k in 1:mi.def.nargs-1], mi.def.isva)
+                                     mi.def.name === nameof(Base.typeinfo_implicit) ? Bool : mi.def.module === Base ? Type : Any, Any[Symbol(:t, k) for k in 1:mi.def.nargs-1], mi.def.isva)
         join.min_world = join.max_world = interp.world
         join.parent = mi
         return Core.Compiler.InferenceState(result, join, cache_mode, interp)
