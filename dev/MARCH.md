@@ -16,7 +16,7 @@ mutating Base or regressing zero-JSPI browser support, zero-copy `wasm:js-string
 ## Phase 3: v0.9.0, all of Julia but its compiler
 Each piece is ported from a named source; what has none says why (Dale, 2026-12-24). A program is
 right or it is rejected with its reason and its line.
-Order of work (Dale, 2026-12-26): 3.9, 3.10 and 3.11 first, so every later piece is built under them.
+Order of work (Dale, 2026-12-26): 3.9 and 3.11 first, so every later piece is built under them.
 
 | # | Clause | Work | Exit |
 |---|---|---|---|
@@ -26,7 +26,6 @@ Order of work (Dale, 2026-12-26): 3.9, 3.10 and 3.11 first, so every later piece
 | 3.4 | C6 | Struct elements held inline in arrays, after WasmCodegen.jl's `layout.jl` | the array benchmarks are faster, no corpus case worse |
 | 3.5 | C6 | Data, SciML and symbolics packages, each run here against native Julia; Reactant through a bridge | each package's group matches native |
 | 3.9 | C6 | The type flow checked by what runs: a checking mode compares each value with the types the flow gave its slot, parameter or result, and names the place that differs, after V8's `--assert-types` | every source test and corpus case passes under it |
-| 3.10 | C6 | A refusal names the statement where a type was first lost, not the call that needed it (`flow_of!` keeps the reason beside the kinds) | a test for each way a type is lost |
 | 3.11 | C6 | The analysis ends: each way it grows has a limit, and a refusal past one names the code that grew | the DataFrames join and an ODE solve end, compiled or refused, inside a stated time |
 | 3.7 | C9 | Docs: short pages, live examples, one table of what is native, bridged and not possible, each row linked to its test | every claim has a test |
 | 3.8 | C10 | Downstream compat, then the 0.9 release, registered when Dale says so | downstream suites green |

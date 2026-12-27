@@ -68,6 +68,8 @@ may pass an entry point;
 at least once, and `walking`, the one being walked, which reads a set for itself; `unpassed`, the parameters read that no call seen
 passes; `apart`, whether a tuple of open values has a type for each combination of theirs whatever their number, and `joined`,
 whether one was given a single type instead (flow_tuples); `named`, the types whose parameters' values were read (flow_type_values!);
+`bare`, for a set that holds a type value by its kind alone, where the type itself was first lost, `roots`, the same of a value unknown
+for want of one, `dropped`, that of the operand being read, and `drops`, those of the operands of the last open call (flow_since);
 `stopping`, whether a call it cannot resolve ends the program where it is reached (Julia's `--trim=unsafe-warn`) and does not refuse it.
 """
 @quarantine pin"pkg/vm/lib/transformations/type_flow/analysis.dart:2008 TypeFlowAnalysis" "dart's TypeFlowAnalysis holds the values of fields and invocations between passes; Julia differs: its bodies are inferred CodeInfos, whose concrete statement types are the answer already" Core.MethodInstance mutable struct TypeFlow
@@ -97,9 +99,14 @@ whether one was given a single type instead (flow_tuples); `named`, the types wh
     stopping::Bool
     refused::Dict{Int,FlowSet}
     joins::Dict{Int,Vector{DataType}}
+    bare::IdDict{FlowSet,String}
+    roots::Dict{Symbol,String}
+    dropped::String
+    drops::Vector{String}
     TypeFlow(world::UInt, trim_patches::Bool, entries::Vector{Any}, apart::Bool, stopping::Bool) = new(world, trim_patches, Dict{FlowSlot,FlowSet}(),
         Dict{Union{Core.MethodInstance,Tuple{Core.CodeInstance,Int}},FlowSet}(), Dict{Tuple{Core.MethodInstance,Int},FlowSet}(), Set{Union{Core.MethodInstance,Tuple{Core.MethodInstance,Int},FlowSlot}}(), Base.IdSet{Any}(), Base.IdSet{Core.MethodInstance}(), Pair{Type,String}[], Base.IdSet{Type}(), nothing, false, IdDict{DataType,String}(), flow_given(entries),
-        IdDict{FlowSet,Base.IdSet{Core.CodeInstance}}(), Base.IdSet{Core.CodeInstance}(), true, Base.IdSet{Core.CodeInstance}(), nothing, Set{Tuple{Core.MethodInstance,Int}}(), apart, false, Base.IdSet{Any}(), stopping, Dict{Int,FlowSet}(), Dict{Int,Vector{DataType}}())
+        IdDict{FlowSet,Base.IdSet{Core.CodeInstance}}(), Base.IdSet{Core.CodeInstance}(), true, Base.IdSet{Core.CodeInstance}(), nothing, Set{Tuple{Core.MethodInstance,Int}}(), apart, false, Base.IdSet{Any}(), stopping, Dict{Int,FlowSet}(), Dict{Int,Vector{DataType}}(),
+        IdDict{FlowSet,String}(), Dict{Symbol,String}(), "", String[])
 end
 
 # a set's types in one order, their texts', so that a program compiles to the same module each time; each text is made once
@@ -141,10 +148,20 @@ end
     return nothing
 end
 
+# where the type of a type value was first lost: past it the analysis has the value's kind, and what is refused for want of the type is often
+# far from there. The first reason an operand meets is kept, beside the sets and never in them, so no set grows for it
+@quarantine pin"pkg/vm/lib/transformations/type_flow/types.dart:1736 UnknownType" "why a type value is known by its kind alone; Julia differs: dart's types are no values" Base.isempty function flow_dropped!(flow::TypeFlow, why::String)::Nothing
+    isempty(flow.dropped) && (flow.dropped = get(flow.roots, Symbol(why), why))
+    return nothing
+end
+@quarantine pin"pkg/vm/lib/transformations/type_flow/types.dart:1736 UnknownType" "what a refusal says of a type lost before the call it names" Base.isempty flow_since(why::String, root::String)::String =
+    isempty(root) || occursin(root, why) ? why : "$why; a type it turns on was first lost at $root"
+
 # the set held for `key`, read by the body being walked, which is walked again when it grows
 @quarantine pin"pkg/vm/lib/transformations/type_flow/analysis.dart:54 _DependencyTracker.addDependentInvocation" "a value read makes its reader depend on it" Base.push! function flow_held(flow::TypeFlow, table::Dict{K,FlowSet}, key::K)::FlowSet where {K}
     local s = get!(FlowSet, table, key)
     flow.walking === nothing || push!(get!(Base.IdSet{Core.CodeInstance}, flow.readers, s), flow.walking)
+    haskey(flow.bare, s) && flow_dropped!(flow, flow.bare[s])
     return s
 end
 
@@ -247,6 +264,7 @@ end
     local s = get!(FlowSet, table, key)
     table === flow.params && delete!(flow.unpassed, key)
     local n = length(s)
+    isempty(flow.dropped) || haskey(flow.bare, s) || !any(T -> flow_kind(T) && !(T in s), types) || (flow.bare[s] = flow.dropped)
     union!(s, types)
     length(s) == n && return nothing
     flow_grown!(flow, s)
@@ -657,7 +675,9 @@ end
     # a type value: the types that reach it, or where one cannot be followed, whatever is of the kinds its static type has
     local traced = FlowSet()
     flow_trace!(traced, flow, ci, src, sp, a, t, seen)
-    union!(out, any(x -> x <: UnknownFlow, traced) ? flow_kinds(t) : traced)
+    local lost = findfirst(x -> x <: UnknownFlow, collect(traced))
+    lost === nothing || flow_dropped!(flow, String(collect(traced)[lost].parameters[1]::Symbol))
+    union!(out, lost === nothing ? traced : flow_kinds(t))
     return nothing
 end
 
@@ -734,12 +754,18 @@ end
                 for S in reach
                     # a type value's type is its kind; that of a tuple of open length only run time names
                     local V = Base.isType(S) && !(S.parameters[1] isa TypeVar) ? typeof(S.parameters[1]) : S <: UnknownFlow ? S : flow_owner(S)
+                    S <: UnknownFlow || isconcretetype(V) || flow_dropped!(flow, "the type of a tuple whose elements' types only run time knows in $(mi.def)")
                     push!(from, S <: UnknownFlow ? S : isconcretetype(V) ? Type{V} : DataType)
                 end
             elseif f.value === Core.apply_type || f.value === Core.fieldtype
                 local made = flow_applied(flow, ci, src, sp, e, seen)
                 # a field's type is a type, whatever the struct's
-                made === nothing && f.value === Core.apply_type && return flow_unknown!(out, "a type made of parameters of unknown value in $(mi.def)")
+                if made === nothing && f.value === Core.apply_type
+                    local why = "a type made of parameters of unknown value in $(mi.def)"
+                    isempty(flow.dropped) || get!(flow.roots, Symbol(why), flow.dropped)
+                    return flow_unknown!(out, why)
+                end
+                made === nothing && flow_dropped!(flow, "the type of a field of a type only run time knows in $(mi.def)")
                 union!(from, something(made, flow_kinds(Type)))
             elseif f.value === Core._apply_iterate && flow_const(e.args[3], src, sp) === Some{Any}(Core.tuple)
                 local made = flow_gathered(flow, ci, src, sp, e, seen)
@@ -849,7 +875,7 @@ end
             # and so does a field of a kind that Julia declares Any: a variable's bounds, a body, a Union's members
             isempty(s) && key == FieldSlot(typeof(Vararg), 2) && (push!(s, Int, TypeVar); flow_grown!(flow); continue)
             isempty(s) && key isa FieldSlot && (key.owner, key.index) in KIND_TYPE_FIELDS && (push!(union!(s, flow_kinds(Type)), TypeVar); flow_grown!(flow); continue)
-            declared <: Type && (union!(s, flow_kinds(declared)); flow_grown!(flow); continue)
+            declared <: Type && (union!(s, flow_kinds(declared)); get!(flow.bare, s, "$what, which no visible code fills"); flow_grown!(flow); continue)
             # Outside the program's code only the runtime makes objects, of Core's types but a WeakRef, a NamedTuple and the nodes of code (CODE_NODES), and a host passes only those an
             # entry point takes: a field of any
             # other type that no code fills is one of no object, or unset, and each read of it raises (dart's allocated classes,
@@ -1035,12 +1061,16 @@ end
     local operands = Vector{Any}[]
     # a combination not resolved: the program is refused, or stops where the combination, or any, is met
     local lose!(why::String, types::DataType = NTuple{length(e.args),Any}, wide::Dict{Int,FlowSet} = Dict{Int,FlowSet}()) =
-        (flow.stopping ? push!(out, (types, flow_stop(flow, why), wide)) : flow_lost!(flow, why); nothing)
+        (why = flow_since(why, join(first(filter(!isempty, flow.drops), 1)));
+         flow.stopping ? push!(out, (types, flow_stop(flow, why), wide)) : flow_lost!(flow, why); nothing)
+    empty!(flow.drops)
     for a in e.args
         local s = FlowSet()
+        flow.dropped = ""
         flow_of!(s, flow, ci, src, sp, a, BitSet())
+        push!(flow.drops, flow.dropped)
         for t in s
-            t <: UnknownFlow && (lose!("$(t.parameters[1]), which $(Core.Compiler.get_ci_mi(ci).def) calls $(flow_type(e.args[1], src, sp)) with"); return out)
+            t <: UnknownFlow && (flow.drops[end] = get(flow.roots, t.parameters[1], ""); lose!("$(t.parameters[1]), which $(Core.Compiler.get_ci_mi(ci).def) calls $(flow_type(e.args[1], src, sp)) with"); return out)
         end
         push!(operands, flow_sorted(flow, s))
     end
@@ -1127,7 +1157,7 @@ end
         flow.walking = ci
         local mi = Core.Compiler.get_ci_mi(ci)
         local sp = Core.Compiler.sptypes_from_meth_instance(mi)
-        local types_of(@nospecialize(a)) = (s = FlowSet(); flow_of!(s, flow, ci, src, sp, a, BitSet()); s)
+        local types_of(@nospecialize(a)) = (s = FlowSet(); flow.dropped = ""; flow_of!(s, flow, ci, src, sp, a, BitSet()); s)
         # why the types of some operand are not known, where they are not
         local lost_in(operands::Vector{Any}) = begin
             for a in operands, T in flow_sorted(flow, types_of(a))
@@ -1146,7 +1176,13 @@ end
         # the tuple types of these operands, their fields filled
         local made_of(operands::Vector{Any}) = begin
             local made = flow_tuples(flow, ci, src, sp, Expr(:call, Core.tuple, operands...), BitSet())
-            made === nothing || flow_fill!(flow, made, Any[types_of(a) for a in operands])
+            local parts, why = Any[], ""
+            for a in operands
+                push!(parts, types_of(a))
+                isempty(why) && (why = flow.dropped)
+            end
+            flow.dropped = why
+            made === nothing || flow_fill!(flow, made, parts)
             made
         end
         local pass!(callee::Core.MethodInstance, operands::Vector{Any}) = begin
@@ -1197,16 +1233,21 @@ end
                     !(mi.def isa Method && mi.def.name === :Error__throw_with_current_stack_trace) && flow_join!(flow, flow.slots, ThrownSlot(), types_of(e.args[3]))
                 pass!(callee, e.args[2:end])
             elseif flow_is_open(table, e, src, sp, pc)
-                for (sig, target, wide) in flow_cases(flow, ci, src, sp, e)
+                local cases = flow_cases(flow, ci, src, sp, e)
+                local drops = copy(flow.drops)
+                for (sig, target, wide) in cases
                     # one that ends the program answers nothing and enters no body
                     stop_reason(target) === nothing || continue
+                    flow.dropped = ""
                     flow_join!(flow, flow.results, (ci, pc), flow_held(flow, flow.results, target))
                     # what the case passes to a parameter the method was not specialized on
                     local declared = (Base.unwrap_unionall(target.specTypes)::DataType).parameters
                     local shift = length(flow_before(target))
                     for k in 2-min(shift, 1):length(sig.parameters)
+                        flow.dropped = drops[k]
                         k + shift <= length(declared) && flow_known(declared[k + shift]) || flow_join!(flow, flow.params, (target, k + shift), haskey(wide, k) ? wide[k] : FlowSet([sig.parameters[k]]))
                     end
+                    flow.dropped = join(first(filter(!isempty, drops), 1))
                     if (target, 0) in flow.asked
                         local rest = Any[haskey(wide, k) ? collect(Any, wide[k]) : Any[sig.parameters[k]] for k in target.def.nargs-shift:length(sig.parameters)]
                         local gathered = FlowSet()
