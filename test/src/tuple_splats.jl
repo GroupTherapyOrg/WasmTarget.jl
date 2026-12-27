@@ -47,9 +47,20 @@ q2(n::Int64) = (t = (VS[n], VS[n + 1]); r = Ref{Any}(t); fields(r[]))
 q4(n::Int64) = (t = (VS[n], (VS[n + 1], n)); r = Ref{Any}(t); fields(r[]))
 end
 
+# a tuple's slice by a range has a type among those of its own length and less, so its typeof is known
+module Slices
+said(f) = try string(f()) catch e; sprint(showerror, e) end
+s1(n::Int64) = join((said(() -> (4, 'c', 6)[a:b]) for a in -1:5 for b in n:n+2), " ")
+s2(n::Int64) = join((said(() -> (4, 5, 6)[r]) for r in (0x01:0xff, UInt(1):typemax(UInt), UInt(2):UInt(n), Int8(3):Int8(4), Base.OneTo(n), 1:20, -3:20, 9:8)), " ")
+s3(n::Int64) = (t = ntuple(identity, Val(14)); join((said(() -> t[r]) for r in (1:n, 1:14, 1:12, 3:14, 4:14, 1:15)), " "))
+s4(n::Int64) = string(typeof((n, 2.5, 'x')[n:end]))
+s5(n::Int64) = string(cumprod([1, 2, n]), cumsum([1 2; n 4]; dims = 2), accumulate(max, [3, n, 5]))
+end
+
 @testset "splats of values of any type into tuples, as native Julia" begin
     texts_match(Splats)
     texts_match(Lengths)
+    texts_match(Slices)
 end
 @testset "tuples of values of many types, as native Julia" begin
     texts_match(Joined)
