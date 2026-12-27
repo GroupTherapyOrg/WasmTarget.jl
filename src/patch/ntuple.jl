@@ -11,6 +11,13 @@
     return (listed...,)
 end
 
+# The tuple of an iterator that does not say what its values are, in the same way: Base's collect makes the array again for each new type
+@quarantine pin"julia/base/tuple.jl:488 _totuple" "Base's _totuple lists an iterator's values in an array that is made again for each new type among them, a type for each mixture; the tuple is of the values alone" Base._totuple @consistent_overlay METHOD_TABLE function Base._totuple(::Type{Tuple}, itr, s...)::Tuple
+    local left = Iterators.rest(itr, s...)
+    Base.IteratorEltype(left) isa Base.EltypeUnknown || return (collect(left)...,)
+    return (collect(Base.@default_eltype(left), left)...,)
+end
+
 # A slice of a tuple by a range has no more values than the tuple. Base makes it by ntuple of the range's length, whose type does not bound it:
 # a call given the slice was made for each length up to MAX_COUNTED's, though `axes(vector)[1:d]` holds one value at most. Here the values
 # are taken off the tuple's ends, each step a tuple of a type inference knows. The index out of bounds named is the one Base meets first

@@ -196,7 +196,9 @@ precedent(julia: GPUCompiler.jl's GPUInterpreter, Core.Compiler.NativeInterprete
     # what an earlier type flow of this program found (FlowAnswers), and the code inferred under it
     answers::Union{Nothing,FlowAnswers}
     own::IdDict{Core.MethodInstance,Core.CodeInstance}
-    WasmInterpreter(world::UInt; inf_params::Core.Compiler.InferenceParams, leaves::Vector{Method} = Method[], trim_patches::Bool = true, answers::Union{Nothing,FlowAnswers} = nothing) =
+    # (`leaves` has no default: every interpreter writes the cache they share, and one without them infers a primitive over the overlays that
+    # call it, a method that only calls itself, whose answer is that it never returns)
+    WasmInterpreter(world::UInt; inf_params::Core.Compiler.InferenceParams, leaves::Vector{Method}, trim_patches::Bool = true, answers::Union{Nothing,FlowAnswers} = nothing) =
         new(world, Core.Compiler.CachedMethodTable(WasmMethodTable(world, trim_patches)),
             Core.Compiler.InferenceResult[], IdDict{Core.CodeInstance,Core.CodeInfo}(), inf_params,
             Core.Compiler.OptimizationParams(), leaves, trim_patches, answers, IdDict{Core.MethodInstance,Core.CodeInstance}())
@@ -332,11 +334,11 @@ end
     if func === Base.Broadcast.broadcasted && !any(Base.isvarargtype, arginfo.argtypes)
         # a broadcast over a tuple whose own type only run time knows is the call of another function (src/julia/runtime/broadcast.jl), of one
         # method, so that the inliner reads its body for this statement
-        local given = Any[Core.Compiler.widenconst(T) for T in arginfo.argtypes[2:end]]
-        if any(open_elements, given) && !any(T -> T isa Union, given)
+        local entry = broadcast_entry(Any[Core.Compiler.widenconst(T) for T in arginfo.argtypes[2:end]])
+        if entry !== nothing
             # (a call of its own: with its arguments assigned anew, the call below would be looked up as inference runs, at each call inferred)
-            local opened = Any[Core.Const(PACKAGE.open_broadcasted); arginfo.argtypes[2:end]]
-            return Core.Compiler.abstract_call_gf_by_type(interp, PACKAGE.open_broadcasted, Core.Compiler.ArgInfo(nothing, opened), si, Core.Compiler.argtypes_to_type(opened), sv, max_methods)
+            local opened = Any[Core.Const(entry); arginfo.argtypes[2:end]]
+            return Core.Compiler.abstract_call_gf_by_type(interp, entry, Core.Compiler.ArgInfo(nothing, opened), si, Core.Compiler.argtypes_to_type(opened), sv, max_methods)
         end
     end
     local call = @invoke Core.Compiler.abstract_call_gf_by_type(interp::Core.Compiler.AbstractInterpreter, func::Any, arginfo::Core.Compiler.ArgInfo, si::Core.Compiler.StmtInfo,
@@ -413,7 +415,7 @@ end
         types = Tuple{f isa Core.Const ? Core.Typeof(f.val) : Core.Compiler.widenconst(f),types.parameters...}
     end
     Base.has_free_typevars(types) && return own
-    local plain = WasmInterpreter(interp.world; inf_params = interp.inf_params, trim_patches = interp.trim_patches)
+    local plain = WasmInterpreter(interp.world; inf_params = interp.inf_params, leaves = interp.leaves, trim_patches = interp.trim_patches)
     local mi = Core.Compiler.specialize_method(only(methods(asked_return_type)), Tuple{typeof(asked_return_type),Type{types}}, Core.svec(types))
     local ci = Core.Compiler.typeinf_ext(plain, mi, Core.Compiler.SOURCE_MODE_NOT_REQUIRED)
     ci isa Core.CodeInstance || return own
@@ -445,6 +447,17 @@ end
         T <: found || (answers.missed[(O, k)] = Union{get(answers.missed, (O, k), Union{}), T})
     end
     return nothing
+end
+
+# the function a broadcast of arguments of these types enters, where it is not Base's: one or more is a tuple whose type leaves an element open. So
+# does one of more combinations of types than type flow follows apart, which it holds as one tuple of many (flow_tuples).
+# Inference (abstract_call_gf_by_type above) and type flow (flow_cases) both ask here, so that a call has one answer; where inference had none,
+# type flow asks of the types it found, any of which that is not of one tuple type alone is open
+@quarantine pin"julia/base/broadcast.jl:1336 broadcasted" "the function the call of a broadcast enters by its arguments' static types" Base.isvatuple function broadcast_entry(given::Vector{Any}, is_open::Function = T -> open_elements(T) || PACKAGE.flow_combinations(T) > PACKAGE.MAX_TUPLE_TYPES)::Union{Nothing,Function}
+    any(T -> T isa Union, given) && return nothing
+    local open = Any[T for T in given if is_open(T)]
+    isempty(open) && return nothing
+    return any(T -> Base.isvatuple(Base.unwrap_unionall(T)), open) ? PACKAGE.open_broadcasted : PACKAGE.sized_broadcasted
 end
 
 # whether a type is of tuples some element of which may be of any type
@@ -1150,7 +1163,7 @@ end
             elseif f === Core._svec_ref && length(e.args) == 3
                 parameter_call(e.args[2:end], a -> Core.Compiler.argextype(a, src, sp), a -> a isa Core.SSAValue ? src.code[a.id] : nothing)
             elseif f === Core.invoke && length(e.args) >= 3
-                invoke_call(e.args[2:end], a -> Core.Compiler.argextype(a, src, sp), trim, world)
+                invoke_call(e.args[2:end], a -> Core.Compiler.argextype(a, src, sp), trim, world, own === only(methods(invoke_within)))
             elseif f === Core._apply_iterate && length(e.args) >= 4
                 local call = splat_call(e.args[2:end], a -> Core.Compiler.argextype(a, src, sp), a -> a isa Core.SSAValue ? src.code[a.id] : nothing, world, S -> answers !== nothing && haskey(answers.counted, S))
                 # open even in the method made for it: no type was found, and the splat stays the verifier's error
@@ -1198,9 +1211,15 @@ end
     return nothing
 end
 
+# `invoke(f, T, args...)` of an argument whose type does not say it is of T's: checked as the call is made, then of the types it was found to have
+@quarantine pin"julia/src/builtins.c:1606 jl_f_invoke" "the arguments of a call of a method named by its signature are of the signature's types, or none" Core.invoke function invoke_within(f::F, ::Type{T}, args::Vararg{Any,N})::Any where {F,T,N}
+    args isa T || throw(TypeError(Symbol("invoke: argument type error"), "", T, args))
+    return invoke(f, T, args...)
+end
+
 # `invoke(f, Tuple{...}, args...)` left open by an argument's type names its method all the same: the call of that method's
-# body for the arguments' static types
-@quarantine pin"julia/src/builtins.c:1606 jl_f_invoke" "a call of a method named by its signature" Core.Compiler.findsup function invoke_call(args::Vector{Any}, value::Function, trim::Bool, world::UInt)::Union{Expr,Nothing}
+# body for the arguments' static types, or where these do not say the method takes them, of invoke_within
+@quarantine pin"julia/src/builtins.c:1606 jl_f_invoke" "a call of a method named by its signature" Core.Compiler.findsup function invoke_call(args::Vector{Any}, value::Function, trim::Bool, world::UInt, checked::Bool)::Union{Expr,Nothing}
     local f, given = value(args[1]), value(args[2])
     local F = f isa Core.Const ? Core.Typeof(f.val) : Core.Compiler.widenconst(f)
     local T = given isa Core.Const ? given.val : Base.isType(given) ? given.parameters[1] : nothing
@@ -1208,7 +1227,9 @@ end
     local named = Core.Compiler.findsup(Tuple{F,T.parameters...}, WasmMethodTable(world, trim))[1]
     named === nothing && return nothing
     local sig = Tuple{F,(Core.Compiler.widenconst(value(a)) for a in args[3:end])...}
-    sig <: named.method.sig || return nothing
+    if !(sig <: named.method.sig && sig <: Tuple{F,T.parameters...})
+        return checked || typeintersect(sig, Tuple{F,T.parameters...}) === Union{} ? nothing : Expr(:call, invoke_within, args[1], T, args[3:end]...)
+    end
     local env = ccall(:jl_type_intersection_with_env, Any, (Any, Any), sig, named.method.sig)::Core.SimpleVector
     any(t -> t isa TypeVar, env[2]) && return nothing
     return Expr(:invoke, Core.Compiler.specialize_method(named.method, sig, env[2])::Core.MethodInstance, args[1], args[3:end]...)

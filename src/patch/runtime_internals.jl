@@ -157,6 +157,8 @@ end
 @quarantine pin"julia/base/essentials.jl:522 tail" "julia/base/essentials.jl:522 Base.tail(x::Tuple) calls argtail(x...), which Julia's vararg specialization limit widens to Vararg{T} for 3+ homogeneous elements and leaves as an unresolved dynamic invoke in TrimVerifier; building the tail via ntuple over getfield specializes every fixed-length tuple without splatting" Base.tail @consistent_overlay METHOD_TABLE @inline function Base.tail(x::Tuple)::Tuple
     local n = nfields(x)
     n == 0 && throw(ArgumentError("Cannot call tail on an empty tuple."))
+    # one whose length its type does not say: its values listed, a tuple of one type whatever their number
+    known_constant(n) || return Base._ntuple(i -> getfield(x, i + 1), n - 1)
     return ntuple(i -> getfield(x, i + 1), Val(n - 1))
 end
 

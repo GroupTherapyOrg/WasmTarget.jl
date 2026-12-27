@@ -29,6 +29,15 @@ k1(n::Int64) = (r = Ref{Any}((columns(n), names_of(n))); q = r[]; string(length(
 k2(n::Int64) = inner(columns(n), names_of(n))
 end
 
+# tuples whose type says their length and not their elements', several broadcasts of which one body makes
+module Sized
+const TS = Any[([1], [2, 3]), ([1], 2:4), (1, 2), "s"]
+tagged(x) = (x, 1)
+s1(n::Int64) = (t = (TS[n], TS[n + 1], n); r = tagged.(t); a = first.(r); b = last.(r) .+ (1, 2, 3); string(length(a), b, a[3], length.(TS[1]), length.(TS[1]) .+ 1))
+s2(n::Int64) = (t = (TS[n], n); string(length.(t), length.(t) .+ 1, length.(t) .* [3, 4]))
+s3(n::Int64) = try; string(length.((TS[n], TS[n + 1], n)) .+ (1, 2)); catch e; string(e isa DimensionMismatch); end
+end
+
 module OneType
 const VS = Any[1, "a", 2.5, (1, 2), (1, "b"), Int, 3, nothing, (3, 4)]
 tests(t) = string(t isa NTuple, t isa (NTuple{2,T} where T), t isa (NTuple{2,T} where T<:Real), t isa (NTuple{N,Real} where N), t isa NTuple{<:Any,Any}, t isa (Tuple{Vararg{T}} where T<:Tuple))
@@ -41,6 +50,7 @@ end
 @testset "broadcasts over tuples of an open type, as native Julia" begin
     texts_match(Broadcasts)
     texts_match(Nested)
+    texts_match(Sized)
 end
 @testset "tests by a tuple type of one element type, as native Julia" begin
     texts_match(OneType)
