@@ -85,6 +85,10 @@ end
 @quarantine pin"julia/src/rtutils.c:135 jl_type_error" "Julia's runtime raises TypeError with the function's name, an empty context, the expected type and the value" Core.TypeError @noinline jl_type_error(fname::Symbol, @nospecialize(expected::Type), @nospecialize(got::Any))::Union{} =
     Runtime.Error__throw_with_current_stack_trace(TypeError(fname, "", expected, got))
 
+# get_checked_fieldindex's error for a field named by neither an index nor a Symbol
+@quarantine pin"julia/src/builtins.c:994 get_checked_fieldindex" "julia/src/builtins.c:994 get_checked_fieldindex raises TypeError of getfield, a Union of Int and Symbol expected" Core.TypeError @noinline throw_field_name_error(@nospecialize(name::Any))::Union{} =
+    Runtime.Error__throw_with_current_stack_trace(TypeError(:getfield, "", Union{Int,Symbol}, name))
+
 # jl_method_error (julia/src/gf.c:3057), raised by the builtin throw_methoderror (builtins.c:604) where
 # Julia's inference proved no method matches a call: MethodError of the function and its arguments'
 # tuple (jl_f_tuple). Julia records the task's world age, by which its message tells such an error from one a program

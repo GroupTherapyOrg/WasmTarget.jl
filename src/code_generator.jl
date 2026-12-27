@@ -1837,7 +1837,7 @@ end
     local emode = self.translator.component.exception_mode
     if emode !== :values && target.def isa Method
         local is_throw_helper = (target.def.module === Runtime && target.def.name in (:Error__throw_with_current_stack_trace, :_TypeError__throw_as_check_error)) ||
-            (target.def.module === WasmTarget && target.def.name in (:throw_bounds_error, :throw_divide_error, :throw_field_error, :throw_undef_ref_error, :throw_method_error, :throw_atomic_error, :throw_invalid_memory_size, :throw_out_of_memory, :jl_error, :jl_type_error, :jl_undefined_var_error))
+            (target.def.module === WasmTarget && target.def.name in (:throw_bounds_error, :throw_divide_error, :throw_field_error, :throw_field_name_error, :throw_undef_ref_error, :throw_method_error, :throw_atomic_error, :throw_invalid_memory_size, :throw_out_of_memory, :jl_error, :jl_type_error, :jl_undefined_var_error))
         if is_throw_helper
             if emode === :none
                 WasmBuilder.unreachable(self.b[])
@@ -2422,6 +2422,14 @@ end
     # a tuple's field names are its positions (jl_field_names of a tuple type), so a Symbol is none of
     # them and raises FieldError at every run; a tuple's Int read is the intrinsifier's (record classes)
     local tuple = cls isa DataType && cls <: Tuple
+    # a name that is neither an index nor a Symbol raises at every run (julia/src/builtins.c:994 get_checked_fieldindex)
+    if typeintersect(K, Union{Int,Symbol}) === Union{}
+        local raiser = nir_runtime_member(t.component, throw_field_name_error, where_)
+        translate_expression(self, node.args[3], only(signature_for_direct_call(t, raiser).inputs))
+        call(self, raiser)
+        WasmBuilder.unreachable(self.b[])
+        return translate_type(t, Any)
+    end
     cls isa DataType && isconcretetype(cls) && (K === Symbol || K === Int && !tuple) ||
         reject!(Unquarantined("src/code_generator.jl visitInstanceGet: a field of $cls named at run time"), where_)
     length(node.args) == 4 && dart_type_of(self, node.args[4]) !== Bool &&

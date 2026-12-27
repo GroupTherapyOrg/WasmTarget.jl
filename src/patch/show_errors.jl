@@ -367,6 +367,13 @@ end
     return nothing
 end
 
+# whether nothing can call a value that is no function and no type, Base's test there: by dispatch, so the question is one only of a value
+# whose type names it, never of a type value known to be some type and no more
+@quarantine pin"julia/base/errorshow.jl:258 showerror" "Base's isempty(methods(f)) of a value, asked of the types that can have none" Base.Function uncallable(::Union{Function,Type})::Bool = false
+@quarantine pin"julia/base/runtime_internals.jl:1363 methods" "how many methods a value has, which the program's own table of them says" Core.:(===) function uncallable(f::F)::Bool where {F}
+    return method_count(f) === 0
+end
+
 # A MethodError's message, Base's up to where it reads the session's method tables. A module holds the methods its program
 # calls and no table of them, so the message ends before the closest candidates and the hints, which are advice on
 # writing the call, and an ambiguous call reads as one with no method. Whether anything can call the object at all is
@@ -410,7 +417,7 @@ end
             # Base prints the value itself, which would compile a printer for whatever any call was given first
             print(io, "First argument to `convert` must be a Type, got a value of type ", params[first_arg])
         end
-    elseif !isa(f, Function) && !isa(f, Type) && method_count(f) == 0
+    elseif uncallable(f)
         print(io, "objects of type ", typeof(f), " are not callable")
     else
         print(io, is_arg_types ? "no method matching invoke " : "no method matching ")

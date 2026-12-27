@@ -161,7 +161,7 @@ end
 # Julia's hash never reads it), a leaf's least significant first (src/patch/reinterpretarray.jl
 # _packed_store!), any other primitive's as Base's reinterpret reads its bytes, and a struct's fields
 # each at its field offset (Julia's fieldoffset)
-@quarantine pin"julia/src/builtins.c:315 bits_hash" "julia/src/builtins.c:315 bits_hash reads a bits value's bytes at its address; WasmGC has none, so its leaves are stored into a byte Memory at their field offsets" Base.fieldoffset @inline function bits_store!(m::Memory{UInt8}, o::Int, x::T)::Nothing where {T}
+@quarantine pin"julia/src/builtins.c:315 bits_hash" "julia/src/builtins.c:315 bits_hash reads a bits value's bytes at its address; WasmGC has none, so its leaves are stored into a byte Memory at their field offsets" Base.datatype_nfields @inline function bits_store!(m::Memory{UInt8}, o::Int, x::T)::Nothing where {T}
     if sizeof(T) == 0
         # no bytes: the block holds none of it (julia/src/builtins.c:424 bits_hash(v, sz) over the parent's)
     elseif x isa Union{Base.BitInteger, Base.IEEEFloat, Bool, Char}
@@ -181,7 +181,8 @@ end
             end
         end
     else
-        ntuple(i -> (Base.@constprop :aggressive; bits_store!(m, o + Int(fieldoffset(T, i)), getfield(x, i))), Val(Int(Base.datatype_nfields(T))))
+        local offsets = field_offsets(T)
+        ntuple(i -> (Base.@constprop :aggressive; bits_store!(m, o + offsets[i], getfield(x, i))), Val(Int(Base.datatype_nfields(T))))
     end
     return nothing
 end

@@ -45,8 +45,29 @@ end
     texts_match(Types)
     texts_match(Functions)
 end
+# a name that is neither an index nor a Symbol is Julia's TypeError
+module Names
+@noinline at(x, k) = getfield(x, k)
+says(f) = try string(f()) catch e; sprint(showerror, e) end
+f1(n::Int64) = (s = ""; for x in Any[:a => "b", (1, 'c'), 2:n], k in Any[n == 5, 0x01, 1.5, n, :first]; s *= says(() -> at(x, k)) * "\n"; end; s)
+end
+
+# the ids of values whose types nest past the depth Julia's inference carries a constant to
+module Ids
+struct Leaf; a::UInt8; b::Int32; end
+struct Mid; l::Leaf; r::Tuple{UnitRange{Int64},Leaf}; end
+struct Top; m::Tuple{Mid,Tuple{Mid,Int16}}; z::Float32; end
+mid(n) = Mid(Leaf(n % UInt8, n % Int32), (n:2n, Leaf(0x07, Int32(-n))))
+o1(n::Int64) = string(objectid(Top((mid(n), (mid(n + 1), Int16(n))), 1.5f0)), " ", objectid(((((n:3,),),),)), " ", objectid((mid(n), 0x01)))
+o2(n::Int64) = (v = Any[mid(n), (1:n,), ((1:n,), 2), ntuple(i -> i + n, Val(21)), (ntuple(i -> n % UInt8, Val(12)), ntuple(i -> (i, 0x01), Val(13)))]; string([objectid(x) for x in v]))
+end
+
+@testset "an object id is native Julia's however deep its type" begin
+    texts_match(Ids)
+end
 @testset "a field some of the values lack, as native Julia" begin
     texts_match(Fields)
+    texts_match(Names)
 end
 
 end # module

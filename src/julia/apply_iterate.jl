@@ -142,6 +142,12 @@ end
     throw(MethodError(enter_varargs, (s, f, before, args)))
 end
 
+# the offset of each field of a type: the interpreter's answer, a constant of the type. Asked of Julia one field at a time, a type nested
+# past the depth its inference carries constants to would ask as the program runs, of a layout no module holds
+@quarantine pin"julia/src/datatype.c:2313 jl_get_field_offset" "the offsets of a type's fields, which its layout says when the program is compiled" Core.throw function field_offsets(t::Type{T})::Tuple{Vararg{Int}} where {T}
+    throw(MethodError(field_offsets, (t,)))
+end
+
 # how many methods can call an `F`, `length(methods(f))`: the interpreter's answer, a constant of the program, Julia's own
 # method tables' when it is compiled
 @quarantine pin"julia/base/runtime_internals.jl:1363 methods" "how many methods an object has, which the session's method tables say when the program is compiled" Core.throw function method_count(f::F)::Int where {F}
@@ -172,8 +178,10 @@ end
 end
 @quarantine pin"julia/src/builtins.c:2087 jl_f__compute_sparams" "the environment of a method's signature met with the arguments' types" Core.SimpleVector function static_parameter_of(asked::Core.SimpleVector)::Union{Some,Nothing}
     local met, env = ccall(:jl_type_intersection_with_env, Any, (Any, Any), Tuple{asked[4:end]...}, asked[3].parameters[1])::Core.SimpleVector
+    # arguments the signature takes none of have no environment
+    met === Union{} && return nothing
     local found = env[asked[2].parameters[1]]
-    return met === Union{} || found isa TypeVar ? nothing : Some(found)
+    return found isa TypeVar ? nothing : Some(found)
 end
 
 # a type applied to a Bool only run time knows, `Wrapper{flag,T}`, is one of two types, each made when the program is compiled
@@ -562,7 +570,7 @@ end
         join.parent = mi
         return Core.Compiler.InferenceState(result, join, cache_mode, interp)
     end
-    called === apply_args || called === enter_varargs || called === method_count || called === function_text || called === static_parameter || called === new_of_flag || called === linked_call ||
+    called === apply_args || called === enter_varargs || called === method_count || called === function_text || called === static_parameter || called === field_offsets || called === new_of_flag || called === linked_call ||
         return @invoke Core.Compiler.InferenceState(result::Core.Compiler.InferenceResult, cache_mode::UInt8, interp::Core.Compiler.AbstractInterpreter)
     # splat_call gives the call every type it needs; without them the method's own body, a throw, would stand for the call.
     # method_count or function_text of a value of unknown type is one of its answers, and the call one for type flow to resolve (_open_builtins!)
@@ -570,6 +578,9 @@ end
     # beside it says which
     local known = isdispatchtuple(mi.specTypes) || (called === apply_args || called === enter_varargs) && Base.isvarargtype(last(mi.specTypes.parameters)) === false &&
         isdispatchtuple(Tuple{mi.specTypes.parameters[1:3]...,Tuple{(T === Type ? DataType : T for T in fieldtypes(mi.specTypes.parameters[4]))...},mi.specTypes.parameters[5:end]...})
+    # a body for any type, which no program enters: the method's own, a throw
+    called === field_offsets && !known &&
+        return @invoke Core.Compiler.InferenceState(result::Core.Compiler.InferenceResult, cache_mode::UInt8, interp::Core.Compiler.AbstractInterpreter)
     known || called === method_count || called === function_text || called === static_parameter || error("WasmTarget: $(mi.specTypes) inferred without its types")
     # no call has arguments the signature does not take: the method's own body, a throw
     called === static_parameter && known && static_parameter_of(mi.specTypes.parameters) === nothing &&
@@ -582,6 +593,7 @@ end
         called === apply_args ? apply_args_source(marked_signature(asked), table, interp.answers === nothing ? nothing : get(interp.answers.counted, marked_signature(asked), nothing), first_few) :
         called === enter_varargs ? enter_varargs_source(marked_signature(asked), table, first_few) :
         called === static_parameter ? constant_source(known ? static_parameter_of(mi.specTypes.parameters) : nothing, Any, Any[:at, :sig, :args], true) :
+        called === field_offsets ? constant_source(Some(Tuple(Int(fieldoffset(asked.parameters[1], k)) for k in 1:fieldcount(asked.parameters[1]))), Tuple{Vararg{Int}}) :
         called === function_text ? constant_source(known ? Some(function_text_of(asked, interp.world)) : nothing, Union{Nothing,String}) :
         constant_source(known ? Some(length(Base._methods_by_ftype(Tuple{asked,Vararg{Any}}, nothing, -1, interp.world)::Vector)) : nothing, Int)
     source.min_world = source.max_world = interp.world

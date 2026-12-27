@@ -146,6 +146,8 @@ road past it is `Expr(:new)` through `eval`, Julia's counterpart of rust's `tran
         # Whether each combination of the types a tuple's values may have is a type of its own: where a method turns on it, and the
         # program is refused with the one type for them all (flow_tuples)
         local apart = Ref(false)
+        # the methods of too many bodies, whose calls share one (type_flow.jl MAX_INSTANCES_PER_METHOD), told from one attempt to the next
+        local general = Base.IdSet{Method}()
         # Whether a call no other way resolves ends the program where it is reached, as the caller asked (Config.trim)
         local stopping = Ref(false)
         local more_counted!(flow::TypeFlow, codeinfos::Vector{Any}, refused::Function)::Bool = begin
@@ -191,7 +193,7 @@ road past it is `Expr(:new)` through `eval`, Julia's counterpart of rust's `tran
             local reached = Function[]
             # the methods its run-time calls reach (src/julia/type_flow.jl). Each of the three may bring in bodies that need
             # the others (a method a run-time call reaches makes a foreign call, whose port throws), so all run until none does
-            local flow = TypeFlow(world, trim_patches, Any[roots; entry_mis], apart[], stopping[])
+            local flow = TypeFlow(world, trim_patches, Any[roots; entry_mis], apart[], stopping[], general)
             local table = WasmMethodTable(world, trim_patches)
             while true
                 local held = length(codeinfos)
@@ -215,7 +217,7 @@ road past it is `Expr(:new)` through `eval`, Julia's counterpart of rust's `tran
                 # under assumptions the analysis always runs, for they are checked against it (answers_hold)
                 answers === nothing && isempty(open) && !untyped(codeinfos) && !holds_open_throw(codeinfos, table) || resolve_open_calls!(flow, codeinfos, step!) || isempty(open) ||
                     (more_counted!(flow, codeinfos, () -> (OutsideSubset(open, _bodies_by_instance(codeinfos), parents), something(flow.lost))) && return nothing) ||
-                    (!stopping[] && flow.joined && (apart[] = true) && return nothing) ||
+                    (!stopping[] && !apart[] && (flow.joined || !isempty(general)) && (apart[] = true) && return nothing) ||
                     (trim === :unsafe_warn && !stopping[] && (apart[] = false; stopping[] = true) && return nothing) ||
                     begin
                         local why, lost = something(stopping[] ? nothing : refusal[], (OutsideSubset(open, _bodies_by_instance(codeinfos), parents), something(flow.lost)))
@@ -233,7 +235,7 @@ road past it is `Expr(:new)` through `eval`, Julia's counterpart of rust's `tran
         # result or an untyped read is typed too (unboxed, and its own calls static). The second world stands only where
         # every type it assumed covers what its own type flow finds; otherwise the first does, which assumed nothing. A store
         # its inference met past an answer (widen_answers) widens it for the next, up to ANSWER_ROUNDS
-        if grown.flow.lost === nothing && (!isempty(grown.open) || untyped(grown.codeinfos))
+        if grown.flow.lost === nothing && length(grown.flow.reached) <= MAX_ANSWERED_METHODS && (!isempty(grown.open) || untyped(grown.codeinfos))
             local answers = flow_answers(grown.flow, grown.codeinfos, copy(counted))
             for _ in 1:ANSWER_ROUNDS
                 answers === nothing && break

@@ -112,6 +112,7 @@
 @quarantine pin"julia/base/essentials.jl:1040 Val" "a signature as a value a method is specialized on" WasmInterpreterPackage.signature_mark const signature_mark = WasmInterpreterPackage.signature_mark
 @quarantine pin"julia/base/essentials.jl:1040 Val" "the signature a mark holds" WasmInterpreterPackage.marked_signature const marked_signature = WasmInterpreterPackage.marked_signature
 @quarantine pin"julia/base/runtime_internals.jl:1363 methods" "how many methods an object has, which the session's method tables say when the program is compiled" WasmInterpreterPackage.method_count const method_count = WasmInterpreterPackage.method_count
+@quarantine pin"julia/src/datatype.c:2313 jl_get_field_offset" "the offsets of a type's fields, which its layout says when the program is compiled" WasmInterpreterPackage.field_offsets const field_offsets = WasmInterpreterPackage.field_offsets
 @quarantine pin"julia/src/datatype.c:1627 jl_new_structv" "an object of a type a Bool of the running program chooses" WasmInterpreterPackage.new_of_flag const new_of_flag = WasmInterpreterPackage.new_of_flag
 @quarantine pin"julia/src/ccall.cpp:1419 emit_ccall" "a call of a linked library's function" WasmInterpreterPackage.linked_call const linked_call = WasmInterpreterPackage.linked_call
 @quarantine pin"julia/src/ccall.cpp:1419 emit_ccall" "the functions of a linked library, and the wasm type of each" WasmInterpreterPackage.LINKED_FUNCTIONS const LINKED_FUNCTIONS = WasmInterpreterPackage.LINKED_FUNCTIONS

@@ -1,0 +1,86 @@
+# The type flow ends (src/julia/type_flow.jl): a program for each way it once grew with no end, or in a time that doubled with each step.
+# Each against native Julia, with the types the compiler found checked as it runs (Config.assert_types).
+module AnalysisEndsTest
+
+using Test
+using WasmTarget
+const W = WasmTarget
+include(joinpath(@__DIR__, "..", "programs.jl"))
+
+module Grows
+# values of many types, whose tuples have thousands of combinations
+const MANY = Any[[1, 2], [1.5], ["a"], [true], ['c'], UInt8[1], Int32[1], view([1, 2, 3], 1:2), 1:3, Float32[1]]
+const KINDS = Any[Int64, Float64, String, Bool, UInt8, Int32, Float32]
+@noinline hide(x) = Ref{Any}(x)
+total(t::Tuple) = sum(length, t)
+total(t::Tuple{Vararg{AbstractVector}}, n) = sum(length, t) + n
+# a method lookup of a tuple of unions, one in another
+g1(n::Int64) = (t = (MANY[n], MANY[n+1], MANY[n+2], MANY[n+3]); string(total(t), t[1], t[4], total(t, n)))
+# a method that calls itself with one argument less, a body for each combination of the rest (MAX_INSTANCES_PER_METHOD)
+g2(n::Int64) = (t = hide((MANY[n], (MANY[n+1], (MANY[n+2], MANY[n+3], n))))[]; string(t[1], t[2][1], t[2][2][2], t[2][2][3]))
+# types beside them, which the tuple's type says nothing of
+g3(n::Int64) = (t = hide((KINDS[n], MANY[n], MANY[n+1], MANY[n+2], MANY[n+3]))[]; string(t[1], " ", t[2], t isa Tuple{DataType,Vector{Int64},Vararg} ? " int" : " other"))
+# a value each step holds twice, which as many paths reach as there are steps doubled (flow_trace!)
+function g4(n::Int64)
+    local x = MANY[n]
+    Base.Cartesian.@nexprs 24 i -> (x = hide((x, x))[]; x = i % 2 == n % 2 ? x[1] : x[2])
+    return string(x)
+end
+# a tuple that holds itself one deeper at each turn (MAX_TUPLE_DEPTH)
+function g5(n::Int64)
+    local t = ()
+    for i in 1:4n
+        t = (MANY[mod1(i, 10)], t)
+    end
+    local depth = 0
+    while t !== ()
+        depth += length(t[1])
+        t = t[2]
+    end
+    return string(depth)
+end
+# two that hold each other's last, and one that goes through a call: the same types whichever is asked for first
+function g6(n::Int64)
+    local t, s, d = (), (), 0
+    for i in 1:3n
+        t, s = (MANY[i % 5 + 1], s), (i, t)
+    end
+    while t !== ()
+        d += t[1] isa Int64 ? t[1] : length(t[1])
+        t = t[2]
+    end
+    return string(d)
+end
+function g7(n::Int64)
+    local y = nothing
+    for i in 1:n+2
+        y = i % 3 == 0 ? hide((MANY[n], y))[] : (y, i)
+    end
+    return string(length(y), " ", y[2] isa Int64 ? y[2] : -1)
+end
+end
+
+@testset "a program of many types is analysed in the end: $name" for name in (:g1, :g2, :g3, :g4, :g5, :g6, :g7)
+    local text = getfield(Grows, name)
+    local f = (n::Int64) -> text_hash(text(n))
+    local bytes = W.compile(f, (Int64,); optimize = false, assert_types = true)
+    for r in Main.WTChild.run_cases([Main.WTChild.RunCase("$name($n)", bytes, (Int64(n),), Main.WTChild.native_answer(f, (Int64(n),))) for n in 1:4])
+        @test r.ok || (@info r.label r.why; false)
+    end
+end
+
+@testset "a method lookup is given no union of many types" begin
+    # what each takes by itself is what Julia's own lookup of the few finds
+    local table = W.WasmMethodTable(Base.get_world_counter(), true)
+    local flow = W.TypeFlow(Base.get_world_counter(), true, Any[], false, false, Base.IdSet{Method}())
+    local lists(ts...) = Vector{Any}[collect(Any, t) for t in ts]
+    for operands in (lists((typeof(length),), (Int64, String, Vector{Int64}, Tuple{Int64}, Dict{Int64,Int64}, UnitRange{Int64}, Nothing, Symbol, Set{Int64})),
+                     lists((typeof(==),), (Int64, String, Missing), (Int64, Float64, String, Char, Bool, Nothing, Missing, Symbol, UInt8, Int32)))
+        local found = Set(W.flow_candidates(operands, flow, table))
+        for types in Iterators.product(operands...)
+            local one = Core.Compiler.findall(Tuple{types...}, table; limit = 4)
+            @test all(m -> m.method in found, one.matches)
+        end
+    end
+end
+end # module
