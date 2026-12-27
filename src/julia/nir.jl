@@ -483,7 +483,7 @@ end
     # a phi's value of type Union{}, a variable never assigned on the path its edge ends, is as one Julia left out: codegen gives LLVM's
     # phi an undef there (julia/src/codegen.cpp:9497)
     for (pc, st) in enumerate(stmts)
-        st isa NirPhi && any(v -> v isa NirSSA && types[v.id] === Union{}, st.values) || continue
+        types !== nothing && st isa NirPhi && any(v -> v isa NirSSA && types[v.id] === Union{}, st.values) || continue
         stmts[pc] = NirPhi(st.edges, Union{Nothing,NirValue}[v isa NirSSA && types[v.id] === Union{} ? nothing : v for v in st.values])
     end
     # Julia's Compiler/src/tfuncs.jl:3006 intrinsic_nothrow marks pointerref/pointerset IR_FLAG_NOTHROW even when
