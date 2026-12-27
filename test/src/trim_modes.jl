@@ -19,6 +19,48 @@ catch
     -1
 end
 
+# so does the type of its values, as DataFrames makes a NamedTuple of a row
+typed(row, names) = NamedTuple{Tuple(names),Tuple{ntuple(i -> typeof(row[i]), length(row))...}}(Tuple(row))
+made(n::Int64)::Int64 = n > 5 ? length(typed(ROW[1:n-5], NAMES[1:n-5])) : 10n
+# the call's answer is a condition, then an operand of others, in a loop and in a try that keeps a variable
+asked(n::Int64)::Int64 = n > 5 && isempty(named(ROW[1:n-5], NAMES[1:n-5])) ? 1 : 10n
+allowed(a::Vector{Int64}, b::NamedTuple) = length(a) > length(b)
+allowed(a::Vector{Float64}, b::NamedTuple) = length(a) < length(b)
+const LISTS = Any[[1, 2], [1.0]]
+function summed(n::Int64)::Int64
+    local s = 0
+    for i in 1:n
+        s += i > 5 && allowed(LISTS[i-5], named(ROW[1:i-5], NAMES[1:i-5])) ? 100 : i
+    end
+    return s
+end
+function kept(n::Int64)::Int64
+    local s = 0
+    try
+        for i in 1:n
+            s = i
+            n == 2 && error("two")
+            s += length(named(ROW[1:i], NAMES[1:i])) > 1 ? 1 : 2
+        end
+        s = -1
+    catch
+        s += 10
+    end
+    return s
+end
+
+# arrays of forty types, whose reads and writes share bodies in a program that may stop
+const ARRAYS = Any[[ntuple(i -> i + k, k) for i in 1:3] for k in 1:40]
+@noinline first_of(@nospecialize(A)) = A[1]
+@noinline put_last(@nospecialize(A), @nospecialize(x)) = (A[3] = x; length(A[3]))
+function shared(n::Int64)::Int64
+    local s = 0
+    for A in ARRAYS
+        s += sum(first_of(A)::Tuple{Vararg{Int64}}) + put_last(A, A[2])
+    end
+    return n > 5 ? length(named(ROW[1:n-5], NAMES[1:n-5])) : s
+end
+
 const UNSAFE = W.Config(; trim = :unsafe_warn)
 # a module called with each number: what it returns, or that it ended, with what it told the host
 const CALLS = raw"""
@@ -47,12 +89,12 @@ end
 end
 
 @testset "or ends it where it is reached, as asked" begin
-    for f in (sometimes, caught)
-        local bytes = @test_logs (:warn, r"end the program if they are reached.*NamedTuple"s) match_mode = :any W.compile(W.Entry(f, (Int64,); name = "f"); config = UNSAFE)
-        local held, ended = answers(bytes, 3, 7)
-        @test held == string(f(3))
+    for (f, runs) in ((sometimes, 3), (caught, 3), (asked, 3), (made, 3), (summed, 3), (kept, 2), (kept, 0), (shared, 3))
+        local bytes = @test_logs (:warn, r"end the program if they are reached.*(NamedTuple|only run time knows)"s) match_mode = :any W.compile(W.Entry(f, (Int64,); name = "f"); config = UNSAFE)
+        local held, ended = answers(bytes, runs, 7)
+        @test held == string(f(runs))
         # no catch of the program sees the end, whose reason names the call
-        @test startswith(ended, "ended:") && occursin("NamedTuple", ended)
+        @test startswith(ended, "ended:") && occursin(r"NamedTuple|only run time knows", ended)
     end
 end
 

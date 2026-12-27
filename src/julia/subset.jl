@@ -248,6 +248,7 @@ road past it is `Expr(:new)` through `eval`, Julia's counterpart of rust's `tran
         end
         local codeinfos, notes, parents, open, flow, reached = grown
         local stops = isempty(open) && flow.lost !== nothing ? String[] : rewrite_open_calls!(flow, codeinfos, assert_types)
+        trim === :unsafe_warn && stop_unmade!(stops, codeinfos)
         _rewrite_must_throw_calls!(codeinfos, world, trim_patches)
         # no call of a body that only stands in for an answer is left to run
         for (_, ci, src) in flow_bodies(codeinfos), e in src.code

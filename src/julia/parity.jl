@@ -755,7 +755,7 @@ differs: `include` takes any path, so the overlays' file map is a table too, bes
 """
 @quarantine pin"julia/base/experimental.jl:421 consistent_overlay" "julia/base/experimental.jl:421 consistent_overlay defines a method in an overlay table, from any file; the overlay table's files are a table, each one include_patch loads" Core.String const PATCH_FILES::Tuple{Vararg{String}} = (
     "patch/string.jl", "patch/substring.jl", "patch/genericmemory.jl", "patch/hashing.jl", "patch/floatfuncs.jl", "patch/io.jl", "patch/ryu.jl", "patch/reinterpretarray.jl",
-    "patch/utf8proc_data.jl", "patch/unicode.jl", "patch/runtime_internals.jl", "patch/strtod.jl", "patch/pointer.jl", "patch/iddict.jl",
+    "patch/utf8proc_data.jl", "patch/unicode.jl", "patch/runtime_internals.jl", "patch/strtod.jl", "patch/pointer.jl", "patch/iddict.jl", "patch/hamt.jl",
     "patch/reduce.jl", "patch/ntuple.jl", "patch/show_errors.jl", "patch/logging.jl", "patch/random.jl", "patch/linearalgebra.jl", "patch/pcre.jl", "patch/mpfr.jl", "patch/multimedia.jl", "patch/env.jl", "patch/namedtuple.jl", "patch/gcutils.jl", "patch/meta.jl",
 )
 

@@ -480,6 +480,12 @@ end
         end
     end
     local stmts = NirStmt[_nir_stmt(st, bindings, at) for st in code]
+    # a phi's value of type Union{}, a variable never assigned on the path its edge ends, is as one Julia left out: codegen gives LLVM's
+    # phi an undef there (julia/src/codegen.cpp:9497)
+    for (pc, st) in enumerate(stmts)
+        st isa NirPhi && any(v -> v isa NirSSA && types[v.id] === Union{}, st.values) || continue
+        stmts[pc] = NirPhi(st.edges, Union{Nothing,NirValue}[v isa NirSSA && types[v.id] === Union{} ? nothing : v for v in st.values])
+    end
     # Julia's Compiler/src/tfuncs.jl:3006 intrinsic_nothrow marks pointerref/pointerset IR_FLAG_NOTHROW even when
     # the pointer's element type is non-isbits (which julia/src/intrinsics.cpp:760 is_valid_intrinsic_elptr rejects
     # with jl_error at run time). Keeping them throwing lets the Wasm stackifier wrap them in try_table so Julia

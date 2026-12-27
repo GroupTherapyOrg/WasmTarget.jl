@@ -22,7 +22,7 @@ Order of work (Dale, 2026-12-26): 3.9 and 3.11 first, so every later piece is bu
 |---|---|---|---|
 | 3.1 | C6 | The type of a tuple of unknown length, made as the program runs (`typeof(Tuple(v))`), or nested past `MAX_TUPLE_DEPTH` (`"a" => (T, (x, y))` beside others); a type flow slot for each `Core.Box` | the language group of ordinary programs matches native |
 | 3.2 | C6 | `eval`: JuliaLowering compiled by WasmTarget, as JuliaSyntax is for `Meta.parse`, then a port of `julia/src/interpreter.c` | a page evaluates typed Julia code |
-| 3.3 | C6 | The standard library: SuiteSparse linked as OpenBLAS is, whose LAPACK then takes the place of the hand-written ports; Serialization, Markdown | the stdlib group matches native |
+| 3.3 | C6 | The standard library: SuiteSparse linked as OpenBLAS is (recipe: pankgeorg/wasi-jll-recipes), whose LAPACK then takes the place of the hand-written ports; Serialization, Markdown | the stdlib group matches native |
 | 3.4 | C6 | Struct elements held inline in arrays, after WasmCodegen.jl's `layout.jl` | the array benchmarks are faster, no corpus case worse |
 | 3.5 | C6 | Data, SciML and symbolics packages, each run here against native Julia; Reactant through a bridge | each package's group matches native |
 | 3.9 | C6 | The type flow checked by what runs: a checking mode compares each value with the types the flow gave its slot, parameter or result, and names the place that differs, after V8's `--assert-types` | every source test and corpus case passes under it |
@@ -34,4 +34,4 @@ Order of work (Dale, 2026-12-26): 3.9 and 3.11 first, so every later piece is bu
 
 | # | Clause | Work | Exit |
 |---|---|---|---|
-| 4.1 | C6 | Julia's own inference compiled by WasmTarget, new code loaded into a running page | a method defined in the page runs compiled |
+| 4.1 | C6 | Julia's own inference compiled by WasmTarget, new code loaded into a running page: interpreted first, compiled once hot, after pankgeorg/julia#4 (`src/wasm-jit-tier.cpp`, `src/wasm-jit-link.cpp`) | a method defined in the page runs compiled |

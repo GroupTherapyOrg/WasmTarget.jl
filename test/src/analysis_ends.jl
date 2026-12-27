@@ -58,15 +58,73 @@ function g7(n::Int64)
     end
     return string(length(y), " ", y[2] isa Int64 ? y[2] : -1)
 end
+# one body for arrays of every type: what a read gives is what the arrays that reach it hold
+const ARRAYS = Any[[1, 2], ["a", "b"], [1.5, 2.5], ['c', 'd'], Any[nothing, 3], [true, false], [:x, :y]]
+@noinline item(@nospecialize(A::Array), i::Int) = A[i]
+@noinline count_of(@nospecialize(A::Array)) = length(A)
+g8(n::Int64) = string(item(ARRAYS[n], 1), " ", item(ARRAYS[n+1], 2))
+function g9(n::Int64)
+    local s = ""
+    for A in ARRAYS
+        s *= string(item(A, 1 + n % 2), count_of(A))
+    end
+    return s
+end
+g10(n::Int64) = try string(item(ARRAYS[n], 2n - 1)) catch e; e isa BoundsError ? "bounds" : "other" end
+# a named tuple of named tuples, and the trie under a scope, whose iteration state holds the state before it (src/patch/hamt.jl)
+function g11(n::Int64)
+    local a = (; v = MANY[n])
+    local b = (; a, w = MANY[n+1])
+    local c = (; b, x = MANY[n+2])
+    return string(length(c.b.a.v), " ", c.x)
+end
+const SCOPED = Base.ScopedValues.ScopedValue[Base.ScopedValues.ScopedValue(k) for k in 1:40]
+g12(n::Int64) = Base.ScopedValues.with((SCOPED[k] => k * n for k in 1:10n)...) do
+    local count, total = 0, 0
+    for (key, value) in Core.current_scope().values
+        count += key in SCOPED
+        total += value::Int64
+    end
+    return string(count, " ", total)
+end
+# the scope entered by a method of any number of arguments, its caller's many given by a splat, one scope inside another
+g13(n::Int64) = Base.ScopedValues.with((SCOPED[k] => 10k for k in 1:n)...) do
+    local outer = sum(SCOPED[k][] for k in 1:5)
+    local inner = Base.ScopedValues.with(() -> SCOPED[1][] + SCOPED[n+1][], (SCOPED[k] => -k for k in 1:n+1)...)
+    return string(outer, " ", inner, " ", SCOPED[1][])
+end
+# the names of a type of its own at each step: refused, never followed without end (MAX_NAMED_DEPTH)
+function endless(n::Int64)::Int64
+    local s = nothing
+    for i in 1:n
+        s = (; parent = s, i)
+    end
+    local d = 0
+    while s !== nothing
+        d += s.i
+        s = s.parent
+    end
+    return d
+end
 end
 
-@testset "a program of many types is analysed in the end: $name" for name in (:g1, :g2, :g3, :g4, :g5, :g6, :g7)
+@testset "a program of many types is analysed in the end: $name" for name in (:g1, :g2, :g3, :g4, :g5, :g6, :g7, :g8, :g9, :g10, :g11, :g12, :g13)
     local text = getfield(Grows, name)
     local f = (n::Int64) -> text_hash(text(n))
     local bytes = W.compile(f, (Int64,); optimize = false, assert_types = true)
     for r in Main.WTChild.run_cases([Main.WTChild.RunCase("$name($n)", bytes, (Int64(n),), Main.WTChild.native_answer(f, (Int64(n),))) for n in 1:4])
         @test r.ok || (@info r.label r.why; false)
     end
+end
+
+@testset "types without end are refused, with where they are made" begin
+    local said = try
+        W.compile(Grows.endless, (Int64,))
+        ""
+    catch e
+        e isa W.RejectionError ? sprint(showerror, e) : rethrow()
+    end
+    @test occursin("a named tuple in endless(n::Int64)", said) && occursin("deep", said)
 end
 
 @testset "a method lookup is given no union of many types" begin

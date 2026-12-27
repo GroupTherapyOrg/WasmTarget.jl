@@ -407,8 +407,13 @@ end
 @quarantine pin"pkg/vm/lib/transformations/type_flow/analysis.dart:1173 _FieldValue" "the slots of a field access, dart's _FieldValue per field; Julia differs: an array is a Memory, one slot per element type, and a tuple's field may be picked by a computed index" Base.fieldtype function flow_slots(flow::TypeFlow, @nospecialize(f), e::Expr, ci::Core.CodeInstance, src::Core.CodeInfo, sp::Vector{Core.Compiler.VarState}, seen::BitSet)::Union{Nothing,Vector{Pair{FlowSlot,Type}}}
     local o = flow_type(e.args[2], src, sp)
     if !(f === Core.getfield || f === Core.setfield!)
-        o isa DataType && o <: GenericMemoryRef || return nothing
-        return Pair{FlowSlot,Type}[MemorySlot(GenericMemory{o.parameters...}) => o.parameters[2]]
+        # one body for arrays of many types reads by a reference into any of them
+        local slots = Pair{FlowSlot,Type}[]
+        for S in (o isa DataType && o <: GenericMemoryRef ? Any[o] : flow_sorted(flow, flow_owners(flow, ci, src, sp, e.args[2], seen)))
+            S isa DataType && S <: GenericMemoryRef || return nothing
+            push!(slots, MemorySlot(GenericMemory{S.parameters...}) => S.parameters[2])
+        end
+        return slots
     end
     local c = flow_const(e.args[3], src, sp)
     local out = Pair{FlowSlot,Type}[]
@@ -490,6 +495,14 @@ end
     T isa DataType && T <: Tuple && !(T <: UnknownFlow) || return 0
     return 1 + maximum(p -> flow_depth(Base.unwrapva(p)), T.parameters; init = 0)
 end
+# how deep a type holds named tuples in one another. A named tuple's fields are read by the names of its type, so none stands for many as a
+# tuple does: a loop that puts each in the next makes types without end, and past this many the tuple they are made of is followed no more
+@quarantine pin"julia/Compiler/src/typelimits.jl:17 limit_type_size" "how deep the type of a named tuple in a named tuple is followed" Core.Int64 const MAX_NAMED_DEPTH = Core.Int64(8)
+@quarantine pin"julia/Compiler/src/typelimits.jl:17 limit_type_size" "how deep a type holds named tuples in one another" Core.NamedTuple function flow_named_depth(@nospecialize(T))::Int
+    T isa Union && return max(flow_named_depth(T.a), flow_named_depth(T.b))
+    T isa DataType && T <: NamedTuple && isconcretetype(T) || return 0
+    return 1 + maximum(flow_named_depth, fieldtypes(T); init = 0)
+end
 # an element of a new tuple, one too deep as the tuple type of its length alone, whose fields hold what its own do
 @quarantine pin"julia/Compiler/src/typelimits.jl:17 limit_type_size" "a tuple type past the depth limit is widened" Core.Tuple function flow_widened!(flow::TypeFlow, @nospecialize(T))::Type
     flow_depth(T) >= MAX_TUPLE_DEPTH && !Base.isvatuple(T) || return T
@@ -544,7 +557,7 @@ end
     for k in 2:length(e.args)
         local s = FlowSet()
         flow_of!(s, flow, ci, src, sp, e.args[k], copy(seen))
-        any(t -> t <: UnknownFlow, s) && return nothing
+        any(t -> t <: UnknownFlow || flow_named_depth(t) > MAX_NAMED_DEPTH, s) && return nothing
         # by their kinds, as the tuple's type has them: which types they are its fields keep (flow_fill!)
         push!(parts, unique!(Any[flow_widened!(flow, flow_erased(T)) for T in s]))
     end
@@ -565,6 +578,7 @@ end
         flow_of!(s, flow, ci, src, sp, e.args[k], copy(seen))
         for t in flow_sorted(flow, s)
             t <: UnknownFlow && return String(t.parameters[1]::Symbol)
+            flow_named_depth(t) > MAX_NAMED_DEPTH && return "a named tuple in $(flow_text(flow, Core.Compiler.get_ci_mi(ci).def)) that holds named tuples more than $MAX_NAMED_DEPTH deep, a type of its own at each"
         end
     end
     return "a tuple in $(flow_text(flow, Core.Compiler.get_ci_mi(ci).def)) of more than $MAX_CASES_PER_CALL combinations of types"
@@ -642,7 +656,8 @@ end
 # No statement calls them, so the values they raise with are read from the statements whose checks they are (flow_checked)
 @quarantine pin"pkg/vm/lib/transformations/type_flow/native_code.dart:144 PragmaEntryPointsVisitor.visitProcedure" "dart's entry points take whatever is allocated; Julia differs: an error's fields are printed by the methods of their types, so what reaches them is followed" Core.Symbol const GENERATED_RAISERS = Tuple{Tuple{Vararg{Symbol}},Symbol,Int,Core.Symbol}[
     ((), :throw_bounds_error, 2, :bounds), ((), :jl_type_error, 4, :value), ((), :throw_field_name_error, 2, :name), ((:Runtime,), :_TypeError__throw_as_check_error, 2, :assert),
-    ((:Runtime,), :_as_subtype, 2, :assert), ((:Runtime,), :_throw_interface_type_as_check_error0, 2, :assert), ((), :jl_typechk_type, 3, :assert),
+    ((:Runtime,), :_as_subtype, 2, :assert), ((:Runtime,), :_as_interface_subtype0, 2, :assert),
+    ((:Runtime,), :_throw_interface_type_as_check_error0, 2, :assert), ((), :jl_typechk_type, 3, :assert),
     # the scope a region's enter stores in the task, and the one before it, which its leave and a catch store again
     ((), :jl_enter_scope, 2, :scope), ((), :jl_set_scope, 2, :scope)]
 
@@ -858,6 +873,14 @@ end
                 for k in (f.value === Core.typeassert ? (2:2) : f.value === Core.compilerbarrier ? (3:3) : (3:4))
                     flow_of!(from, flow, ci, src, sp, e.args[k], copy(seen))
                 end
+            elseif f.value === Core.memoryrefnew || f.value === Core.memoryrefoffset
+                # a reference into the memory it is given, or beside the reference it is given (tfuncs.jl memoryref_tfunc)
+                f.value === Core.memoryrefoffset && (push!(out, Int); return nothing)
+                local given = FlowSet()
+                flow_of!(given, flow, ci, src, sp, e.args[2], copy(seen))
+                for S in given
+                    S <: UnknownFlow || S <: GenericMemoryRef ? push!(from, S) : S <: GenericMemory && isconcretetype(S) && push!(from, GenericMemoryRef{S.parameters...})
+                end
             elseif f.value isa Core.IntrinsicFunction && flow_first_operand(f.value)
                 # an intrinsic of numbers answers one of its first operand's type; of any other value it raises
                 local given = FlowSet()
@@ -958,11 +981,11 @@ end
             isempty(s) && key == FieldSlot(typeof(Vararg), 2) && (push!(s, Int, TypeVar); flow_grown!(flow); continue)
             isempty(s) && key isa FieldSlot && (key.owner, key.index) in KIND_TYPE_FIELDS && (push!(union!(s, flow_kinds(Type)), TypeVar); flow_grown!(flow); continue)
             declared <: Type && (union!(s, flow_kinds(declared)); get!(flow.bare, s, "$what, which no visible code fills"); flow_grown!(flow); continue)
-            # Outside the program's code only the runtime makes objects, of Core's types but a WeakRef, a NamedTuple and the nodes of code (CODE_NODES), and a host passes only those an
+            # Outside the program's code only the runtime makes objects, of Core's types but a WeakRef, a MethodError (its thrower's), a NamedTuple and the nodes of code (CODE_NODES), and a host passes only those an
             # entry point takes: a field of any
             # other type that no code fills is one of no object, or unset, and each read of it raises (dart's allocated classes,
             # analysis.dart:1654 _ClassHierarchyCache.addAllocatedClass)
-            key isa FieldSlot && !(key.owner <: Tuple) && !(key.owner in flow.given) && (parentmodule(key.owner) !== Core || key.owner === WeakRef || key.owner <: NamedTuple || key.owner in CODE_NODES) && continue
+            key isa FieldSlot && !(key.owner <: Tuple) && !(key.owner in flow.given) && (parentmodule(key.owner) !== Core || key.owner === WeakRef || key.owner === MethodError || key.owner <: NamedTuple || key.owner in CODE_NODES) && continue
             isempty(s) && !(key.owner <: Tuple && !isempty(flow_from_joins(flow, key))) && (flow_unknown!(s, "$what, which no visible code fills"); flow_grown!(flow))
             continue
         end
@@ -1172,14 +1195,16 @@ end
     # with more of them than the limit
     local usual = flow.stopping ? MAX_STOPPING_CASES : MAX_CASES_PER_CALL
     local general = flow_is_general(flow, operands, table)
-    # (but tuples stay apart up to the usual limit: a body for tuples of any length reads elements only a length tells)
-    local apart_tuples = general && flow_count(operands) <= usual
+    # (but tuples stay apart up to the usual limit: a body for tuples of any length reads elements only a length tells, which a program that
+    # may stop, stops at)
+    local apart_tuples = general && !flow.stopping && flow_count(operands) <= usual
     local limit = general ? MAX_TYPES_PER_CASE : usual
     local many() = flow_count(operands) > limit
     local listed = flow_count(operands[gathered]) > MAX_TUPLE_TYPES
     # every type of an operand, those shared so far among them
     local given = copy(operands)
-    local each = any(types -> length(types) > MAX_LOOKUP_TYPES, operands) && many() ? flow_candidates(operands, flow, table) : nothing
+    many() || listed || return shared
+    local each = any(types -> length(types) > MAX_LOOKUP_TYPES, operands) ? flow_candidates(operands, flow, table) : nothing
     local whole = each === nothing ? Any[Union{types...} for types in operands] : Any[]
     for k in sort(2:length(operands); by = k -> (!(listed && k in gathered), -length(operands[k])))
         many() || listed && k in gathered || break
@@ -1381,6 +1406,9 @@ end
         flow.walking = ci
         flow.tracing = nothing
         local mi = Core.Compiler.get_ci_mi(ci)
+        # the thrower of a MethodError is in every program: where no call may be of no method, it is never called (dart analyses a procedure
+        # when a call reaches it), so nothing it throws reaches a catch
+        mi === flow_raiser(flow, (), :throw_method_error) && isempty(flow_held(flow, flow.params, (mi, 2))) && continue
         local sp = Core.Compiler.sptypes_from_meth_instance(mi)
         local types_of(@nospecialize(a)) = (s = FlowSet(); flow.dropped = ""; flow_of!(s, flow, ci, src, sp, a, BitSet()); s)
         # why the types of some operand are not known, where they are not
@@ -1912,6 +1940,84 @@ end
     return join(("$n of $(flow_text(flow, m))" for (m, n) in first(most, 3)), ", ")
 end
 
+# the statement that ends the program, saying why
+@quarantine pin"julia/src/task.c:727 jl_no_exc_handler" "a call of no known method ends the program where it is reached, Julia's --trim=unsafe-warn" Base.C_NULL flow_stop_statement(why::String)::Expr =
+    Expr(:foreigncall, QuoteNode(:jl_no_exc_handler), Union{}, Core.svec(Any, Ptr{Cvoid}), 0, QuoteNode(:ccall), "WasmTarget: $why", QuoteNode(C_NULL), QuoteNode(C_NULL))
+
+# After a statement that never answers comes nothing: the rest of its block goes, the edges out of it, and each block no other way reaches,
+# as Julia's own interpreter over optimized IR does where it finds one (ir_abstract_constant_propagation), by the same functions. What a
+# catch reads of a variable (PhiCNode) loses the values stored there, which that interpreter does not model
+@quarantine pin"julia/Compiler/src/ssair/irinterp.jl:66 kill_block!" "a call found never to answer after its body was optimized ends its block" Core.Compiler.kill_block! function end_blocks!(ir::Core.Compiler.IRCode, ends::Vector{Int})::Core.Compiler.IRCode
+    isempty(ends) && return ir
+    local reach = Core.Compiler.CFGReachability(ir.cfg, Core.Compiler.construct_domtree(ir))
+    local put!(pc::Int, stmt) = (Core.Compiler.setindex!(ir.stmts[pc], stmt, :stmt); Core.Compiler.setindex!(ir.stmts[pc], Union{}, :type); Core.Compiler.setindex!(ir.stmts[pc], Core.Compiler.IR_FLAG_NULL, :flag))
+    local drop_edge!(from::Int, to::Int) = for pc in ir.cfg.blocks[to].stmts
+        local phi = ir.stmts[pc][:stmt]
+        phi === nothing && continue
+        phi isa Core.PhiNode || break
+        local kept = findall(!=(from), phi.edges)
+        Core.Compiler.setindex!(ir.stmts[pc], Core.PhiNode(phi.edges[kept], phi.values[kept]), :stmt)
+    end
+    for pc in ends
+        local b = Core.Compiler.block_for_inst(ir, pc)
+        Core.Compiler.bb_unreachable(reach, b) && continue
+        for to in copy(ir.cfg.blocks[b].succs)
+            Core.Compiler.kill_edge!(reach, ir.cfg, b, to, drop_edge!, Core.Compiler.kill_block!(ir))
+        end
+        local final = last(ir.cfg.blocks[b].stmts)
+        foreach(k -> put!(k, nothing), pc+1:final-1)
+        pc == final ? Core.Compiler.insert_node!(ir, pc, Core.Compiler.NewInstruction(Core.ReturnNode(), Union{}), true) : put!(final, Core.ReturnNode())
+    end
+    for pc in 1:length(ir.stmts)
+        local caught = ir.stmts[pc][:stmt]
+        caught isa Core.PhiCNode || continue
+        local live = filter(v -> !(v isa Core.SSAValue) || ir.stmts[v.id][:stmt] isa Core.UpsilonNode, caught.values)
+        length(live) == length(caught.values) || Core.Compiler.setindex!(ir.stmts[pc], Core.PhiCNode(live), :stmt)
+    end
+    return Core.Compiler.compact!(ir)
+end
+
+# puts the statement that ends the program at `pc`
+@quarantine pin"julia/src/task.c:727 jl_no_exc_handler" "a statement no code can be made for ends the program where it is reached" Core.Compiler.setindex! function put_stop!(ir::Core.Compiler.IRCode, pc::Int, why::String)::Nothing
+    Core.Compiler.setindex!(ir.stmts[pc], flow_stop_statement(why), :stmt)
+    Core.Compiler.setindex!(ir.stmts[pc], Union{}, :type)
+    Core.Compiler.setindex!(ir.stmts[pc], Core.Compiler.IR_FLAG_NULL, :flag)
+    return nothing
+end
+
+# why no code makes what a statement makes: an object of a type only run time knows that a tuple gives its fields, a builtin of as many
+# values as only run time knows (`Tuple{types...}`), which Julia's runtime makes at the call. Nothing for any other statement, and for the
+# tuple of such values, which has code (applies_tuple)
+@quarantine pin"julia/src/datatype.c:1664 jl_new_structt" "an object's type is a value, which dart's allocations name" Core._apply_iterate function unmade(@nospecialize(e), src::Core.CodeInfo, sp::Vector{Core.Compiler.VarState})::Union{Nothing,String}
+    Meta.isexpr(e, :splatnew) && return "an object of a type made at run time"
+    Meta.isexpr(e, :call) && length(e.args) >= 3 && Core.Compiler.singleton_type(flow_type(e.args[1], src, sp)) === Core._apply_iterate || return nothing
+    local f = Core.Compiler.singleton_type(flow_type(e.args[3], src, sp))
+    return f isa Core.Builtin && f !== Core.tuple ? "a call of $f with as many values as only run time knows" : nothing
+end
+
+# in a program that may stop, each such statement ends it where it is reached. Adds why to `stops`
+@quarantine pin"julia/src/datatype.c:1664 jl_new_structt" "an object's type is a value, which dart's allocations name" Core.Compiler.replace_code_newstyle! function stop_unmade!(stops::Vector{String}, codeinfos::Vector{Any})::Nothing
+    for (i, ci, src) in flow_bodies(codeinfos)
+        local mi = Core.Compiler.get_ci_mi(ci)
+        local sp = Core.Compiler.sptypes_from_meth_instance(mi)
+        local found = Pair{Int,String}[]
+        for pc in eachindex(src.code)
+            local why = unmade(src.code[pc], src, sp)
+            why === nothing || push!(found, pc => "$why in $(mi.def)")
+        end
+        isempty(found) && continue
+        local body = copy(src)
+        local ir = inflate_owned_ir!(body, mi)
+        for (pc, why) in found
+            why in stops || push!(stops, why)
+            put_stop!(ir, pc, why)
+        end
+        Core.Compiler.replace_code_newstyle!(body, end_blocks!(ir, Int[pc for (pc, _) in found]))
+        codeinfos[i + 1] = body
+    end
+    return nothing
+end
+
 """
     rewrite_open_calls!(flow, codeinfos, assert_types) -> Vector{String}
 
@@ -1956,18 +2062,24 @@ Julia's own batch_inline! over a copy of the body. Answers why each call that en
         end
         isempty(todo) || (ir = Core.Compiler.batch_inline!(ir, todo, false, interp))
         ir = assert_open_operands!(ir)
-        Core.Compiler.replace_code_newstyle!(body, ir)
+        local ends = Int[]
+        for pc in 1:length(ir.stmts)
+            local e = ir.stmts[pc][:stmt]
+            Meta.isexpr(e, :invoke) || continue
+            local why = stop_reason(flow_target(e.args[1]))
+            if why !== nothing
+                why in stops || push!(stops, why)
+                put_stop!(ir, pc, why)
+            elseif !(e.args[1] isa Core.CodeInstance && e.args[1].rettype === Union{})
+                continue
+            end
+            local after = pc < length(ir.stmts) ? ir.stmts[pc+1][:stmt] : nothing
+            after isa Core.ReturnNode && !isdefined(after, :val) || push!(ends, pc)
+        end
+        Core.Compiler.replace_code_newstyle!(body, end_blocks!(ir, ends))
         # an inserted invoke carries the open call's type; its own is its method's. One made through sized_call takes that first
         for pc in eachindex(body.code)
             local e = body.code[pc]
-            local why = Meta.isexpr(e, :invoke) ? stop_reason(flow_target(e.args[1])) : nothing
-            if why !== nothing
-                why in stops || push!(stops, why)
-                local none = QuoteNode(C_NULL)
-                body.code[pc] = Expr(:foreigncall, QuoteNode(:jl_no_exc_handler), Union{}, Core.svec(Any, Ptr{Cvoid}), 0, QuoteNode(:ccall), "WasmTarget: $why", none, none)
-                body.ssavaluetypes[pc] = Union{}
-                continue
-            end
             if Meta.isexpr(e, :invoke) && !isempty(flow_before(flow_target(e.args[1]))) && flow_const(e.args[2], body, sp) != Some{Any}(sized_call)
                 body.code[pc] = e = Expr(:invoke, e.args[1], flow_before(flow_target(e.args[1]))..., e.args[2:end]...)
             end
