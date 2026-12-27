@@ -3756,8 +3756,10 @@ end
     for (k, value) in enumerate(values)
         local field = fields[k]
         local p = tt.parameters[k]
+        # (in a Ref: Julia compiles a closure that captures a type for each)
+        local boxed = Ref{Union{Nothing,DataType}}(p isa DataType && isconcretetype(p) ? p : nothing)
         vals[field.name] = () -> (WasmBuilder.local_get(b, value);
-            convert_type(t, b, value.type, WasmBuilder.unpacked(rinfo.struct_.fields[t.field_index[field] + 1].type); boxed_class = p isa DataType && isconcretetype(p) ? p : nothing))
+            convert_type(t, b, value.type, WasmBuilder.unpacked(rinfo.struct_.fields[t.field_index[field] + 1].type); boxed_class = boxed[]))
     end
     generate_static_intrinsic(intrinsifier, Val(:new_struct), rinfo, Dict{String,ClassField}(f.name => f for f in fields), vals)
     return rinfo.non_nullable_type

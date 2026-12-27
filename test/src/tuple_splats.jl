@@ -57,10 +57,28 @@ s4(n::Int64) = string(typeof((n, 2.5, 'x')[n:end]))
 s5(n::Int64) = string(cumprod([1, 2, n]), cumsum([1 2; n 4]; dims = 2), accumulate(max, [3, n, 5]))
 end
 
+# tuples of tuples whose elements are of many types each, of a known length and of any
+module Many
+const VS = AbstractVector[[1, 2], 1:3, [2.5], [true], ['c'], ["s"], [:q], Base.OneTo(2), 1:2:5, [0x01], [1.5f0]]
+@noinline join_all(@nospecialize(t), r::Vector{Any}) = tuple(t..., r...)
+m1(n::Int64) = (t = (VS[n], VS[n + 1], VS[n + 2]); s = join_all(t, Any[4, n]); string(length(s), s[2], s[4]))
+m2(n::Int64) = (t = (VS[n], (VS[n + 1], VS[n + 2])); r = Ref{Any}(((t, n), VS[n + 3])); a = r[]; string(a[1][1][2][1], a[1][1][2][2], a[2]))
+m3(n::Int64) = (a = Any[VS[n], 'x', n]; t = tuple(a...); u = tuple(t, VS[n + 1], t); string(length(u), u[1], length(u[3]), u[2]))
+inner(x::Tuple{AbstractVector,AbstractVector}) = string("two ", length(x[1]) + length(x[2]))
+inner(x) = string("other ", x)
+# tuples that hold tuples of their own type, taken apart by a call
+pick(x::Tuple{AbstractVector,Any}) = "leaf"
+pick(x::Tuple{Any,Any}) = "node"
+pick(x) = "none"
+m5(n::Int64) = (t = Ref{Any}((VS[n], VS[n + 1])); for k in 1:n; t[] = (t[], (VS[k], t[])); end; string(pick(t[]), pick(t[][1]), pick(t[][2])))
+m4(n::Int64) = (r = Ref{Any}(isodd(n) ? (VS[n], VS[n + 1]) : (VS[n], n)); w = (r[], n); inner(w[1]))
+end
+
 @testset "splats of values of any type into tuples, as native Julia" begin
     texts_match(Splats)
     texts_match(Lengths)
     texts_match(Slices)
+    texts_match(Many)
 end
 @testset "tuples of values of many types, as native Julia" begin
     texts_match(Joined)

@@ -111,14 +111,14 @@ function with no environment object.
     rtt::RuntimeTypeInformation
     translator::KernelNodes
     calling_module::WasmBuilder.ModuleBuilder
-    _nullable_is_checkers::Dict{Type,IsCheckerCallTarget}
-    _is_checkers::Dict{Type,IsCheckerCallTarget}
-    _nullable_is_checkers_with_arguments_check::Dict{Type,IsCheckerCallTarget}
-    _is_checkers_with_arguments_check::Dict{Type,IsCheckerCallTarget}
+    _nullable_is_checkers::IdDict{Type,IsCheckerCallTarget}
+    _is_checkers::IdDict{Type,IsCheckerCallTarget}
+    _nullable_is_checkers_with_arguments_check::IdDict{Type,IsCheckerCallTarget}
+    _is_checkers_with_arguments_check::IdDict{Type,IsCheckerCallTarget}
     # the struct's one constructor, tagged; dart's constructor at :696 is its outer function
     IsCheckers(::Val{:_}, translator::KernelNodes, rtt::RuntimeTypeInformation, calling_module::WasmBuilder.ModuleBuilder) =
-        new(rtt, translator, calling_module, Dict{Type,IsCheckerCallTarget}(), Dict{Type,IsCheckerCallTarget}(),
-            Dict{Type,IsCheckerCallTarget}(), Dict{Type,IsCheckerCallTarget}())
+        new(rtt, translator, calling_module, IdDict{Type,IsCheckerCallTarget}(), IdDict{Type,IsCheckerCallTarget}(),
+            IdDict{Type,IsCheckerCallTarget}(), IdDict{Type,IsCheckerCallTarget}())
 end
 
 """
@@ -132,14 +132,14 @@ function with no environment object.
     rtt::RuntimeTypeInformation
     translator::KernelNodes
     calling_module::WasmBuilder.ModuleBuilder
-    _nullable_as_checkers::Dict{Type,AsCheckerCallTarget}
-    _as_checkers::Dict{Type,AsCheckerCallTarget}
-    _as_checkers_with_arguments_check::Dict{Type,AsCheckerCallTarget}
-    _nullable_as_checkers_with_arguments_check::Dict{Type,AsCheckerCallTarget}
+    _nullable_as_checkers::IdDict{Type,AsCheckerCallTarget}
+    _as_checkers::IdDict{Type,AsCheckerCallTarget}
+    _as_checkers_with_arguments_check::IdDict{Type,AsCheckerCallTarget}
+    _nullable_as_checkers_with_arguments_check::IdDict{Type,AsCheckerCallTarget}
     # the struct's one constructor, tagged; dart's constructor at :754 is its outer function
     AsCheckers(::Val{:_}, translator::KernelNodes, rtt::RuntimeTypeInformation, calling_module::WasmBuilder.ModuleBuilder) =
-        new(rtt, translator, calling_module, Dict{Type,AsCheckerCallTarget}(), Dict{Type,AsCheckerCallTarget}(),
-            Dict{Type,AsCheckerCallTarget}(), Dict{Type,AsCheckerCallTarget}())
+        new(rtt, translator, calling_module, IdDict{Type,AsCheckerCallTarget}(), IdDict{Type,AsCheckerCallTarget}(),
+            IdDict{Type,AsCheckerCallTarget}(), IdDict{Type,AsCheckerCallTarget}())
 end
 
 """
@@ -740,7 +740,7 @@ Reshaped: `testedAgainstType` — a tested type is any constant Julia type whose
 """
 @parity "dart2wasm/lib/types.dart:707 IsCheckers.generateIsChecker" function generate_is_checker(self::IsCheckers, tested_against_type::Type, check_arguments::Bool, operand_is_nullable::Bool)::CallTarget
     local argument_count::Int
-    local cache::Dict{Type,IsCheckerCallTarget}
+    local cache::IdDict{Type,IsCheckerCallTarget}
     if check_arguments
         tested_against_type = _get_type_with_defaults_to_bounds(self, tested_against_type)
         # a Julia class has no type parameters (ClassInfo.typeParameterMatch)
@@ -750,14 +750,15 @@ Reshaped: `testedAgainstType` — a tested type is any constant Julia type whose
         argument_count = 0
         cache = operand_is_nullable ? self._nullable_is_checkers : self._is_checkers
     end
-    return get!(cache, tested_against_type) do
-        local type_type = translate_type(self.translator, Type)
-        local argument_type = operand_is_nullable ? self.translator.top_type[] : WasmBuilder.with_nullability(self.translator.top_type[], false)
-        local signature = WasmBuilder.IR.FunctionType(WasmBuilder.IR.ValueType[argument_type; fill(type_type, argument_count)],
-                                                      WasmBuilder.IR.ValueType[WasmBuilder.IR.NumType_i32])
-        IsCheckerCallTarget(self.translator, self.calling_module, signature, tested_against_type, operand_is_nullable,
-                            check_arguments, argument_count)
-    end
+    # (a closure of putIfAbsent's would capture the type, and Julia compiles one for each)
+    local known = get(cache, tested_against_type, nothing)
+    known === nothing || return known
+    local type_type = translate_type(self.translator, Type)
+    local argument_type = operand_is_nullable ? self.translator.top_type[] : WasmBuilder.with_nullability(self.translator.top_type[], false)
+    local signature = WasmBuilder.IR.FunctionType(WasmBuilder.IR.ValueType[argument_type; fill(type_type, argument_count)],
+                                                  WasmBuilder.IR.ValueType[WasmBuilder.IR.NumType_i32])
+    return cache[tested_against_type] = IsCheckerCallTarget(self.translator, self.calling_module, signature, tested_against_type, operand_is_nullable,
+                                                            check_arguments, argument_count)
 end
 
 @parity "dart2wasm/lib/types.dart:754 AsCheckers" AsCheckers(translator::KernelNodes, rtt::RuntimeTypeInformation, calling_module::WasmBuilder.ModuleBuilder)::AsCheckers =
@@ -770,7 +771,7 @@ Reshaped: `testedAgainstType` — a tested type is any constant Julia type whose
 """
 @parity "dart2wasm/lib/types.dart:763 AsCheckers.generateAsChecker" function generate_as_checker(self::AsCheckers, tested_against_type::Type, check_arguments::Bool, operand_is_nullable::Bool)::CallTarget
     local argument_count::Int
-    local cache::Dict{Type,AsCheckerCallTarget}
+    local cache::IdDict{Type,AsCheckerCallTarget}
     if check_arguments
         tested_against_type = _get_type_with_defaults_to_bounds(self, tested_against_type)
         # a Julia class has no type parameters (ClassInfo.typeParameterMatch)
@@ -780,15 +781,16 @@ Reshaped: `testedAgainstType` — a tested type is any constant Julia type whose
         argument_count = 0
         cache = operand_is_nullable ? self._nullable_as_checkers : self._as_checkers
     end
-    return get!(cache, tested_against_type) do
-        local return_type = translate_type(self.translator, tested_against_type)
-        local argument_type = operand_is_nullable ? self.translator.top_type[] : WasmBuilder.with_nullability(self.translator.top_type[], false)
-        local type_type = translate_type(self.translator, Type)
-        local signature = WasmBuilder.IR.FunctionType(WasmBuilder.IR.ValueType[argument_type; fill(type_type, argument_count)],
-                                                      WasmBuilder.IR.ValueType[return_type])
-        AsCheckerCallTarget(self.translator, self.calling_module, signature, tested_against_type, operand_is_nullable,
-                            check_arguments, argument_count)
-    end
+    # (no closure, as in generate_is_checker)
+    local known = get(cache, tested_against_type, nothing)
+    known === nothing || return known
+    local return_type = translate_type(self.translator, tested_against_type)
+    local argument_type = operand_is_nullable ? self.translator.top_type[] : WasmBuilder.with_nullability(self.translator.top_type[], false)
+    local type_type = translate_type(self.translator, Type)
+    local signature = WasmBuilder.IR.FunctionType(WasmBuilder.IR.ValueType[argument_type; fill(type_type, argument_count)],
+                                                  WasmBuilder.IR.ValueType[return_type])
+    return cache[tested_against_type] = AsCheckerCallTarget(self.translator, self.calling_module, signature, tested_against_type, operand_is_nullable,
+                                                            check_arguments, argument_count)
 end
 
 """Whether a type admits null, Julia's `nothing`: `Nothing <: T`, so `Any` and `Nothing` do and `Union{}` does not."""
@@ -1104,24 +1106,31 @@ see, being an instance with its parameters bound, so the list is empty.
     push!(table_by_index, no_substitution)
     local classes = translator.classes[]
     local numbering = translator.class_id_numbering[]
+    # each class's subclasses, in the classes' order: dart's translator.subtypes.getSubtypesOf (pkg/kernel/lib/class_hierarchy.dart:713),
+    # read from the closed world's one subtype relation (ClassIdNumbering.supertypes, src/julia/classes.jl class_supertypes;
+    # formal(dev/formal/SubtypeRelation.tla) RulesAreJulias, RecordsAtRunTime)
+    local subtypes = IdDict{Any,Vector{ClassInfo}}()
+    for sub_info in classes
+        local subtype = sub_info.cls
+        subtype === nothing && continue
+        local sups = get(numbering.supertypes, subtype, nothing)
+        sups === nothing && reject!(Internal("dart2wasm/lib/types.dart:1236 RuntimeTypeInformation._buildTypeRules: the class $subtype has no entry in the closed world's subtype relation"), "RuntimeTypeInformation._buildTypeRules")
+        for superclass in sups
+            push!(get!(Vector{ClassInfo}, subtypes, superclass), sub_info)
+        end
+    end
     for class_info in classes
         local superclass = class_info.cls
         # We don't need type rules for any class without a superclass, or for classes whose
         # supertype is [Object]. The latter case will be handled directly in the subtype checking
         # algorithm.
         (superclass === nothing || superclass === Any) && continue
-        # dart's translator.subtypes.getSubtypesOf(superclass) (pkg/kernel/lib/class_hierarchy.dart:713), less
-        # the class itself: the classes Julia's <: puts under it, read from the closed world's one subtype
-        # relation (ClassIdNumbering.supertypes, src/julia/classes.jl class_supertypes;
-        # formal(dev/formal/SubtypeRelation.tla) RulesAreJulias, RecordsAtRunTime). A Type{X} is under X's kind and the open Type{T} (julia/src/subtype.c:1550),
+        # those of dart's getSubtypesOf less the class itself. A Type{X} is under X's kind and the open Type{T} (julia/src/subtype.c:1550),
         # a concrete tuple under each open tuple type it admits; a tuple record is under no open tuple type, its
         # value's test the runtime's (subtype.c:1348 subtype_tuple)
-        for sub_info in classes
+        for sub_info in get(subtypes, superclass, ClassInfo[])
             local subtype = sub_info.cls
-            (subtype === nothing || subtype === superclass) && continue
-            local sups = get(numbering.supertypes, subtype, nothing)
-            sups === nothing && reject!(Internal("dart2wasm/lib/types.dart:1236 RuntimeTypeInformation._buildTypeRules: the class $subtype has no entry in the closed world's subtype relation"), "RuntimeTypeInformation._buildTypeRules")
-            superclass in sups || continue
+            subtype === superclass && continue
             _add(types(self).interface_type_environment, subtype)
             # the superclass's type arguments as the subclass sees them: none, a Julia class's
             # parameters being bound

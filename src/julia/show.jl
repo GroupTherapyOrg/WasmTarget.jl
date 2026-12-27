@@ -347,9 +347,27 @@ end
     return nothing
 end
 
+# a module's types that may be an alias's value (what base/show.jl:615 make_typealias asks of each name, whatever the type printed), read
+# once in a world: a program prints some thousand types, and a module has as many names
+@quarantine pin"julia/base/lock.jl:950 OncePerTask" "a module's aliases are listed once for the task that compiles, never in the package's image" Base.OncePerTask const MODULE_ALIASES =
+    Base.OncePerTask{IdDict{Module,Pair{UInt,Vector{Tuple{Symbol,Type}}}}}(IdDict{Module,Pair{UInt,Vector{Tuple{Symbol,Type}}}})
+@quarantine pin"precedent(julia: base/show.jl:615 make_typealias)" "the names of a module that hold a type, each asked for once" Base.unsorted_names function _jt_aliases(mod::Module)::Vector{Tuple{Symbol,Type}}
+    local world, listed = Base.get_world_counter(), MODULE_ALIASES()
+    local known = get(listed, mod, nothing)
+    known !== nothing && first(known) == world && return last(known)
+    local out = Tuple{Symbol,Type}[]
+    for name in _jt_julia(Base.unsorted_names, mod)
+        _jt_julia(isdefined, mod, name) && !_jt_julia(Base.isdeprecated, mod, name) && _jt_julia(isconst, mod, name) || continue
+        local alias = _jt_julia(getfield, mod, name)
+        alias isa Type && !Base.has_free_typevars(alias) && !Base.print_without_params(alias) && push!(out, (name, alias))
+    end
+    listed[mod] = world => out
+    return out
+end
+
 # base/show.jl:615 make_typealias over Julia's own modules: an alias is a const of a module the type names, a type
 # the value is exactly; a program module's consts are never read (the judge's world holds none of them as const)
-@quarantine pin"precedent(julia: base/show.jl:615 make_typealias)" "a type prints as the one alias of it a module it names holds, Julia's own modules read where defined" Base.unsorted_names function _jt_make_typealias(@nospecialize(x::Type))::Union{Nothing,Tuple{GlobalRef,Core.SimpleVector,Any}}
+@quarantine pin"precedent(julia: base/show.jl:615 make_typealias)" "a type prints as the one alias of it a module it names holds, Julia's own modules read where defined" Base.modulesof! function _jt_make_typealias(@nospecialize(x::Type))::Union{Nothing,Tuple{GlobalRef,Core.SimpleVector,Any}}
     Any === x && return nothing
     x <: Tuple && return nothing
     local mods = Base.modulesof!(Set{Module}(), x)
@@ -362,34 +380,33 @@ end
     x isa UnionAll && push!(xenv, x)
     for mod in mods
         _jt_program(mod) && continue
-        for name in _jt_julia(Base.unsorted_names, mod)
-            if _jt_julia(isdefined, mod, name) && !_jt_julia(Base.isdeprecated, mod, name) && _jt_julia(isconst, mod, name)
-                local alias = _jt_julia(getfield, mod, name)
-                if alias isa Type && !Base.has_free_typevars(alias) && !Base.print_without_params(alias) && x <: alias
-                    local env
-                    if alias isa UnionAll
-                        local ti
-                        (ti, env) = ccall(:jl_type_intersection_with_env, Any, (Any, Any), x, alias)::Core.SimpleVector
-                        env = env::Core.SimpleVector
-                        local applied = try
-                                alias{env...}
-                            catch ex
-                                ex isa TypeError || rethrow()
-                                continue
-                            end
-                        for p in xenv
-                            applied = Base.rewrap_unionall(applied, p)
-                        end
-                        Base.has_free_typevars(applied) && continue
-                        applied === x || continue
-                    elseif alias === x
-                        env = Core.svec()
-                    else
+        for (name, alias) in _jt_aliases(mod)
+            # an alias of another type's name is of none of x's
+            local (body, named) = (Base.unwrap_unionall(alias), Base.unwrap_unionall(x))
+            body isa DataType && named isa DataType && body.name !== named.name && continue
+            x <: alias || continue
+            local env
+            if alias isa UnionAll
+                local ti
+                (ti, env) = ccall(:jl_type_intersection_with_env, Any, (Any, Any), x, alias)::Core.SimpleVector
+                env = env::Core.SimpleVector
+                local applied = try
+                        alias{env...}
+                    catch ex
+                        ex isa TypeError || rethrow()
                         continue
                     end
-                    push!(aliases, (GlobalRef(mod, name), env, alias))
+                for p in xenv
+                    applied = Base.rewrap_unionall(applied, p)
                 end
+                Base.has_free_typevars(applied) && continue
+                applied === x || continue
+            elseif alias === x
+                env = Core.svec()
+            else
+                continue
             end
+            push!(aliases, (GlobalRef(mod, name), env, alias))
         end
     end
     length(aliases) == 1 && return aliases[1]
@@ -446,7 +463,7 @@ end
 end
 
 # base/show.jl:816 make_typealiases over Julia's own modules alone (as _jt_make_typealias)
-@quarantine pin"precedent(julia: base/show.jl:816 make_typealiases)" "a union prints by the aliases that cover its members, Julia's own modules read where defined" Base.unsorted_names function _jt_make_typealiases(@nospecialize(x::Type))::Tuple{Vector{Core.SimpleVector},Any}
+@quarantine pin"precedent(julia: base/show.jl:816 make_typealiases)" "a union prints by the aliases that cover its members, Julia's own modules read where defined" Base.modulesof! function _jt_make_typealiases(@nospecialize(x::Type))::Tuple{Vector{Core.SimpleVector},Any}
     local aliases = Core.SimpleVector[]
     Any === x && return aliases, Union{}
     x <: Tuple && return aliases, Union{}
@@ -461,37 +478,33 @@ end
     x isa UnionAll && push!(xenv, x)
     for mod in mods
         _jt_program(mod) && continue
-        for name in _jt_julia(Base.unsorted_names, mod)
-            if _jt_julia(isdefined, mod, name) && !_jt_julia(Base.isdeprecated, mod, name) && _jt_julia(isconst, mod, name)
-                local alias = _jt_julia(getfield, mod, name)
-                if alias isa Type && !Base.has_free_typevars(alias) && !Base.print_without_params(alias) && !(alias <: Tuple)
-                    local (ti, env) = ccall(:jl_type_intersection_with_env, Any, (Any, Any), x, alias)::Core.SimpleVector
-                    ti === Union{} && continue
-                    local mod2 = Base.modulesof!(Set{Module}(), alias)
-                    mod in mod2 || (mod === Base && Core in mod2) || continue
-                    env = env::Core.SimpleVector
-                    local applied = alias
-                    if !isempty(env)
-                        applied = try
-                                alias{env...}
-                            catch ex
-                                ex isa TypeError || rethrow()
-                                continue
-                            end
+        for (name, alias) in _jt_aliases(mod)
+            alias <: Tuple && continue
+            local (ti, env) = ccall(:jl_type_intersection_with_env, Any, (Any, Any), x, alias)::Core.SimpleVector
+            ti === Union{} && continue
+            local mod2 = Base.modulesof!(Set{Module}(), alias)
+            mod in mod2 || (mod === Base && Core in mod2) || continue
+            env = env::Core.SimpleVector
+            local applied = alias
+            if !isempty(env)
+                applied = try
+                        alias{env...}
+                    catch ex
+                        ex isa TypeError || rethrow()
+                        continue
                     end
-                    local ul = Base.unionlen(applied)
-                    for p in xenv
-                        applied = Base.rewrap_unionall(applied, p)
-                    end
-                    Base.has_free_typevars(applied) && continue
-                    applied <: x || continue
-                    Base.print_without_params(x) && (env = Core.svec())
-                    for typ in each
-                        if typ <: applied
-                            push!(aliases, Core.svec(GlobalRef(mod, name), env, applied, (ul, -length(env)), alias))
-                            break
-                        end
-                    end
+            end
+            local ul = Base.unionlen(applied)
+            for p in xenv
+                applied = Base.rewrap_unionall(applied, p)
+            end
+            Base.has_free_typevars(applied) && continue
+            applied <: x || continue
+            Base.print_without_params(x) && (env = Core.svec())
+            for typ in each
+                if typ <: applied
+                    push!(aliases, Core.svec(GlobalRef(mod, name), env, applied, (ul, -length(env)), alias))
+                    break
                 end
             end
         end
