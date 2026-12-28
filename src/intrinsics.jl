@@ -2525,10 +2525,8 @@ end
         WasmBuilder.struct_new(b, info.struct_)
         return text
     end
-    local named = Any[]
-    closed_world_classes(t.component, at; named = named)
     # a value inferred a type is no TypeName, nor the other way round
-    filter!(x -> x isa T, named)
+    local named = filter(x -> x isa T, t.component.named_types)
     local held = add_local(self.code_gen, t.top_type[])
     translate_expression(self.code_gen, args[1], held.type)
     WasmBuilder.local_set(b, held)

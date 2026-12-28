@@ -1319,6 +1319,8 @@ counterpart of rust's `transmute`.
     # each Union and UnionAll the program's constants hold, by Julia's equality, as the walk of its classes met it (closed_world_classes):
     # two equal ones may hold type variables of their own, and the classes numbered are of the one met
     met_types::IdDict{Type,Type}
+    # each Union, UnionAll and TypeName the program's constants hold, in the order that walk met them
+    named_types::Vector{Union{Type,Core.TypeName}}
     # why each statement that ends the program could not be compiled, the ClosedWorld's own list, which code generation adds to;
     # nothing where such a statement refuses the program
     stops::Union{Nothing,Vector{String}}
@@ -1367,7 +1369,7 @@ counterpart of rust's `transmute`.
             _verify_exception_mode(bodies, world.exception_mode, world.parents, at)
         end
         return new(world.entry, world.entries, bodies, bindings.world, bindings, world.ports, world.host_modules, world.exception_mode, world.ir_cache,
-                   Base.RefValue{Union{Nothing,IdDict{Core.MethodInstance,Core.MethodInstance}}}(nothing), IdDict{Type,Type}(), world.stops)
+                   Base.RefValue{Union{Nothing,IdDict{Core.MethodInstance,Core.MethodInstance}}}(nothing), IdDict{Type,Type}(), Union{Type,Core.TypeName}[], world.stops)
     end
 end
 

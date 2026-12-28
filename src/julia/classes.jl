@@ -573,13 +573,13 @@ Julia's differs: a program declares no class list, so the list is the types Juli
 values, each met once, and a parametric instance (`Vector{Int64}`) is a class of its own, as Julia's
 `supertype` gives it.
 
-`named`, where a caller passes it, is given each `Union`, `UnionAll` and `TypeName` the program's constants hold, in the order met:
-the values of those kinds a module holds before it runs.
+The world's `named_types` are left each `Union`, `UnionAll` and `TypeName` the program's constants hold, in the order met: the values of
+those kinds a module holds before it runs. The numbering of the classes walks the world, and code generation reads them from there.
 
 formal(dev/formal/ValueClasses.tla) Once, ValuesCovered, SupertypeClosed, FieldsClosed, NothingExtra: every class a value can have listed once, closed under supertype and fields, nothing extra
 formal(dev/formal/TypeParamClasses.tla) ParamsClosed, NothingExtra, Terminates: where a type value is held, every listed class's type parameters are listed, at any depth, nothing extra, the pass ends
 """
-@quarantine pin"julia/Compiler/src/typeinfer.jl:1534 typeinf_ext_toplevel" "a Julia program declares no class list; its classes are the types Julia inferred for its values over the closed world julia/Compiler/src/typeinfer.jl:1534 typeinf_ext_toplevel infers for a trimmed program" Base.unwrap_unionall function closed_world_classes(world::NirWorld, at::String; named::Vector{Any} = Any[])::Vector{DataType}
+@quarantine pin"julia/Compiler/src/typeinfer.jl:1534 typeinf_ext_toplevel" "a Julia program declares no class list; its classes are the types Julia inferred for its values over the closed world julia/Compiler/src/typeinfer.jl:1534 typeinf_ext_toplevel infers for a trimmed program" Base.unwrap_unionall function closed_world_classes(world::NirWorld, at::String)::Vector{DataType}
     local out = DataType[]
     local seen = Base.IdSet{DataType}()
     local objs = LinkedHashSet{NirConst}()
@@ -717,8 +717,8 @@ formal(dev/formal/TypeParamClasses.tla) ParamsClosed, NothingExtra, Terminates: 
             _meet_value!(out, seen, Core.GenericMemoryRef{c.parameters...}, at)
         end
     end
-    append!(named, Any[k.c.val for k in objs if k.c.val isa Union || k.c.val isa UnionAll || k.c.val isa Core.TypeName])
-    for T in named
+    copy!(world.named_types, Union{Type,Core.TypeName}[k.c.val for k in objs if k.c.val isa Union || k.c.val isa UnionAll || k.c.val isa Core.TypeName])
+    for T in world.named_types
         T isa Type && get!(world.met_types, T, T)
     end
     return out

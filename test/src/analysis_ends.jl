@@ -131,7 +131,7 @@ end
 module Gathers
 struct Kind{N} end
 Base.length(::Kind{N}) where {N} = N
-const KINDS = Any[Kind{n}() for n in 1:40]
+const KINDS = Any[Kind{n}() for n in 1:70]
 @noinline hide(x) = Ref{Any}(x)[]
 many(n::Int64)::Int64 = (t = tuple((hide(KINDS[i]) for i in 1:hide(n)::Int64)...); length(t[n]))
 end
@@ -142,7 +142,7 @@ end
     catch e
         e isa W.RejectionError ? sprint(showerror, e) : rethrow()
     end
-    @test occursin("of values of 40 types ($(W.MAX_GATHERED_TYPES) at most)", said)
+    @test occursin("of values of 70 types ($(W.MAX_GATHERED_TYPES) at most)", said)
     local world = W.check_subset(Grows.g1, (Int64,), "g1", Base.get_world_counter())
     local flow = W.TypeFlow(Base.get_world_counter(), true, Any[], false, false, Base.IdSet{Method}())
     flow.walks = W.MAX_WALKS

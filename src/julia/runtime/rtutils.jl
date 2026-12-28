@@ -643,12 +643,10 @@ end
 end
 
 # the tables of the module's open types (OpenTypeTables), over its classes by their ids and the type values of the
-# other kinds its constants hold (src/julia/classes.jl closed_world_classes, `named`)
+# other kinds its constants hold (src/julia/classes.jl closed_world_classes, `named_types`)
 @quarantine pin"julia/src/subtype.c:1419 subtype" "Julia decides a UnionAll by its environment; WasmCodegen (src/reflection.jl finish_type_isa!) fills a type's table with Julia's answer for each type object of the module once they are all known" Core.svec function open_type_tables(translator)::OpenTypeTables
     local numbering = translator.class_id_numbering[]
-    local named = Any[]
-    closed_world_classes(translator.component, "src/julia/runtime/rtutils.jl open_type_tables"; named = named)
-    local held = Any[T for T in named if T isa Type]
+    local held = Any[T for T in translator.component.named_types if T isa Type]
     push!(held, Union{})
     local first_held = numbering.max_class_id + 1
     local types = Vector{Any}(nothing, first_held + length(held))
