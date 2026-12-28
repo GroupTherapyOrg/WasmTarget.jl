@@ -386,15 +386,27 @@ end
     end
     return out
 end
+# One type for many tuples (flow_joined), held where only those of a declared type are: the part of it these are of, whose elements are what the
+# whole holds of their types (flow_from_joins). DataFrames keeps the columns it widens in a `Ref{NTuple{<:Any,AbstractVector}}`: read back as the
+# whole, they would hold each value some other tuple of as many does. Nothing where none of them is of the declared type
+@quarantine pin"pkg/vm/lib/transformations/type_flow/types.dart:785 SetType.intersection" "the tuples of one type for many that a static type takes" Base.typeintersect function flow_within(@nospecialize(T), @nospecialize(declared))::Union{Nothing,DataType}
+    (declared === Any || declared === Tuple || T <: declared) && return T
+    local part = typeintersect(T, declared)
+    part === Union{} && return nothing
+    return part isa DataType && part <: Tuple && !Base.has_free_typevars(part) ? part : T
+end
 # those of a slot's types a field declared `declared` may hold, found again only where the slot has grown since: it never loses one, and a
 # pass reads the same fields of the same tuples from every body that takes one
-@quarantine pin"pkg/vm/lib/transformations/type_flow/types.dart:785 SetType.intersection" "the types of a set within a static type" Base.typeintersect function flow_fitting(flow::TypeFlow, held::FlowSet, declared::Type)::FlowSet
+@quarantine pin"pkg/vm/lib/transformations/type_flow/types.dart:785 SetType.intersection" "the types of a set within a static type" Base.uniontypes function flow_fitting(flow::TypeFlow, held::FlowSet, declared::Type)::FlowSet
     local known = get!(IdDict{Type,Pair{Int,FlowSet}}, flow.fitting, held)
     local found = get(known, declared, nothing)
     found !== nothing && first(found) == flow_size(held) && return last(found)
     local out = FlowSet()
     for T in held
-        if flow_fits(flow_erased(T), declared) || T <: Tuple && !isconcretetype(T) && typeintersect(T, declared) !== Union{}
+        if T <: Tuple && !(T <: UnknownFlow) && !isconcretetype(T)
+            local part = flow_within(T, declared)
+            part === nothing || push!(out, part)
+        elseif flow_fits(flow_erased(T), declared)
             flow_keep!(out, held, T)
         elseif T in flow.holders && any(u -> !isconcretetype(u) && Base.unwrap_unionall(u) isa DataType && Base.typename(u) === Base.typename(T), Base.uniontypes(declared))
             # a wrapper made of what was found of a tuple (held_open), where inference has another type of the same wrapper
@@ -436,7 +448,16 @@ end
 @quarantine pin"pkg/vm/lib/transformations/type_flow/analysis.dart:1173 _FieldValue" "the types a slot holds, dart's _FieldValue.getValue within the field's static type" Base.isvatuple function flow_take!(out::FlowSet, flow::TypeFlow, slot::FlowSlot, @nospecialize(declared))::Nothing
     # a tuple of open length lists its elements' types itself (flow_gathered), a kind among them
     (flow_settled(declared) || slot isa FieldSlot && Base.isvatuple(slot.owner)) && return flow_add!(out, declared)
-    flow_known(declared) || return flow_read!(out, flow, slot)
+    if !flow_known(declared)
+        Base.unwrap_unionall(declared) isa DataType && declared <: Tuple && declared !== Tuple || return flow_read!(out, flow, slot)
+        local whole = FlowSet()
+        flow_read!(whole, flow, slot)
+        for T in whole
+            local part = T <: UnknownFlow || !(T <: Tuple) || isconcretetype(T) ? T : flow_within(T, declared)
+            part === nothing || flow_keep!(out, whole, part)
+        end
+        return nothing
+    end
     # a reference's memory is the one it points into
     slot isa FieldSlot && slot.owner <: GenericMemoryRef && flow_tracked(declared) && (flow_instance!(out, declared, slot.made); return nothing)
     local held = FlowSet()
@@ -518,14 +539,16 @@ end
     return flow.receivers[callee] = at
 end
 # The parameter a method that calls itself is marked not to be specialized on, -1 for none. Its one body takes a value apart and calls itself with
-# the parts, so walked once for all types it would make each type again of its own answers, without end: it is walked for each type it is given
+# the parts, so walked once for all types it would make each type again of its own answers, without end: it is walked for each type it is given.
+# So is Base's own that reads a tuple, `getindex(t::Tuple, i::Int)`: every part of a program shares it, and walked once it would answer each
+# what any tuple of the program holds, as an array's would (flow_receiver)
 @quarantine pin"pkg/vm/lib/transformations/type_flow/analysis.dart:83 _Invocation" "an invocation for each type of the argument, as dart's analysis has; the mark and the call of itself are Julia's" Base.uncompressed_ir function flow_taken_apart(m::Method, callee::Core.MethodInstance)::Int
     (m.nospecialize == 0 || m.isva || isdefined(m, :generator) || !isdefined(m, :source)) && return -1
     local declared = (Base.unwrap_unionall(callee.specTypes)::DataType).parameters
     local at = findfirst(k -> 2 <= k <= 32 && (m.nospecialize >> (k - 2)) & 1 == 1 && !flow_settled(declared[k]) && !flow_tracked(declared[k]), eachindex(declared))
     at === nothing && return -1
     local itself(@nospecialize(x)) = x isa GlobalRef ? x.name === m.name : x isa Expr ? any(itself, x.args) : x isa Core.ReturnNode ? isdefined(x, :val) && itself(x.val) : false
-    return any(itself, Base.uncompressed_ir(m).code) ? at : -1
+    return declared[at] isa Type && declared[at] <: Tuple && Base.moduleroot(m.module) === Base || any(itself, Base.uncompressed_ir(m).code) ? at : -1
 end
 # The contexts a call enters a method in, each with what it gives the parameter the method is walked for: an array's number, or that of the call.
 # One a method in the chain of contexts before it has already is that one's, so the chain ends (WALA's findRecursiveMatchingContext)
@@ -546,7 +569,8 @@ end
     local T = (Base.unwrap_unionall(callee.specTypes)::DataType).parameters[at]
     local set = given(at)::FlowSet
     if !flow_tracked(T)
-        (length(set) > MAX_CONTEXTS || any(t -> !flow_known(t), set)) && return whole
+        # (one type for many tuples has fields of its own to be read)
+        (length(set) > MAX_CONTEXTS || any(t -> !flow_known(t) && !(t isa DataType && t <: Tuple && !(t <: UnknownFlow)), set)) && return whole
         return Pair{Int,Union{Nothing,FlowSet}}[flow_type_context!(flow, t) => flow_alone(t) for t in flow_sorted(flow, set)]
     end
     T in set || return Pair{Int,Union{Nothing,FlowSet}}[]
@@ -1560,8 +1584,11 @@ end
     for x in from
         if x <: UnknownFlow || x <: t
             flow_keep!(out, from, x)
-        elseif flow_kind(x) || x <: Tuple && !isconcretetype(x)
-            # some of the types of that kind, or of the tuples one type stands for: of any length, joined past a few, or widened
+        elseif x <: Tuple && !isconcretetype(x)
+            local part = flow_within(x, t)
+            part === nothing || push!(out, part)
+        elseif flow_kind(x)
+            # some of the types of that kind
             local part = typeintersect(x, t)
             part === Union{} || push!(out, flow_known(part) && part isa DataType ? part : x)
         end

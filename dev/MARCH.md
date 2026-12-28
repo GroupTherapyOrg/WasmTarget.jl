@@ -20,10 +20,7 @@ right or it is rejected with its reason and its line.
 | # | Clause | Work | Exit |
 |---|---|---|---|
 | 3.1 | C6 | The type of a tuple of unknown length, made as the program runs (`typeof(Tuple(v))`), or nested past `MAX_TUPLE_DEPTH` (`"a" => (T, (x, y))` beside others); a type flow slot for each `Core.Box` | the language group of ordinary programs matches native |
-| 3.2 | C6 | `eval`: JuliaLowering compiled by WasmTarget, as JuliaSyntax is for `Meta.parse`, then a port of `julia/src/interpreter.c` | a page evaluates typed Julia code |
-| 3.3 | C6 | The standard library: SuiteSparse linked as OpenBLAS is (recipe: pankgeorg/wasi-jll-recipes), whose LAPACK then takes the place of the hand-written ports; Serialization, Markdown | the stdlib group matches native |
-| 3.4 | C6 | Struct elements held inline in arrays, after WasmCodegen.jl's `layout.jl` | the array benchmarks are faster, no corpus case worse |
-| 3.5 | C6 | Data, SciML and symbolics packages, each run here against native Julia; Reactant through a bridge | each package's group matches native |
+| 3.5 | C6 | The packages most used (Dale, 2026-12-28): StaticArrays, SparseArrays, DataFrames, Distributions, StatsBase, JSON, CSV, ForwardDiff, the main ODE solvers; Reactant through its bridge. Each is a group of programs in the repository | each package's group matches native |
 | 3.12 | C6 | An untyped array's elements by where it was made, and the methods of arrays followed for each, after WALA's `ContainerContextSelector`: arrays are told apart, and a DataFrames join is refused past the limit of the whole analysis, with 563 bodies of `row_group_slots!`, one for each mixture of its columns' types | the DataFrames join answers as native, and reaches only its own columns' types |
 | 3.7 | C9 | Docs: short pages, live examples, one table of what is native, bridged and not possible, each row linked to its test | every claim has a test |
 | 3.8 | C10 | Downstream compat, then the 0.9 release, registered when Dale says so | downstream suites green |
@@ -32,4 +29,7 @@ right or it is rejected with its reason and its line.
 
 | # | Clause | Work | Exit |
 |---|---|---|---|
+| 4.2 | C6 | `eval`: JuliaLowering compiled by WasmTarget, as JuliaSyntax is for `Meta.parse`, then a port of `julia/src/interpreter.c` | a page evaluates typed Julia code |
+| 4.3 | C6 | The standard library: SuiteSparse linked as OpenBLAS is (recipe: pankgeorg/wasi-jll-recipes), whose LAPACK then takes the place of the hand-written ports; Serialization, Markdown | the stdlib group matches native |
+| 4.4 | C6 | Struct elements held inline in arrays, after WasmCodegen.jl's `layout.jl` | the array benchmarks are faster, no corpus case worse |
 | 4.1 | C6 | Julia's own inference compiled by WasmTarget, new code loaded into a running page: interpreted first, compiled once hot, after pankgeorg/julia#4 (`src/wasm-jit-tier.cpp`, `src/wasm-jit-link.cpp`) | a method defined in the page runs compiled |

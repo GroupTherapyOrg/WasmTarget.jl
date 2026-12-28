@@ -101,6 +101,18 @@ array_type(::Type{T}, N) where {T} = Array{T,N}
 made(T, len) = (a = array_type(T, 1)(undef, len); Missing <: T && fill!(a, missing); a)
 c4(n::Int64) = (a = made(typeof(VALUES[n]), 3); string(length(a), eltype(a)))
 c5(n::Int64) = string(eltype(made(promote_type(typeof(VALUES[n]), typeof(VALUES[mod1(n + 1, 4)])), 3)))
+# columns kept in a Ref of columns, beside a tuple of other things as long: each read through Base's one `getindex` gives what its own holds
+const COLUMNS = Any[[1, 2], [1.5, 2.5], [:s, :t]]
+pick(t, k) = t[k]
+function c6(n::Int64)
+    cols = ntuple(k -> COLUMNS[k], n)
+    marks = ntuple(k -> k == 2 ? nothing : typeof(COLUMNS[k]), n)
+    r = Ref{NTuple{<:Any,AbstractVector}}(cols)
+    r[] = let cols = r[]
+        ntuple(k -> pick(cols, k), length(cols))
+    end
+    return string(length(r[]), length(marks), pick(marks, 1))
+end
 c3(n::Int64) = (a = UInt8[1, 2]; a[1] = n > 1; string(a[1], a[2]))
 end
 
@@ -127,7 +139,7 @@ end
 end
 
 @testset "a row put in columns of open types, and the columns widened" begin
-    texts_match(Widened; inputs = 1:4)
+    texts_match(Widened; inputs = 1:3)
 end
 
 @testset "which method a call of known types would run" begin
