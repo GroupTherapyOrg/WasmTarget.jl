@@ -72,6 +72,8 @@ export function makeJuliaHost(module, { write = consoleWriter(), print = (line) 
       // nanoseconds from a fixed moment, and seconds since the Unix epoch, to the microsecond
       hrtime: () => BigInt(Math.round(performance.now() * 1e6)),
       clock_now: () => Math.round((performance.timeOrigin + performance.now()) * 1e3) * 1e-6,
+      // eight random bytes, for the seed of a generator the program gives none
+      random_word: () => crypto.getRandomValues(new BigUint64Array(1))[0],
     },
   };
   const timers = new Set();

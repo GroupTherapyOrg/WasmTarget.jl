@@ -459,6 +459,11 @@ end
 end
 
 # the C library's strlen, which Base calls for a Symbol's name (julia/base/io.jl:886): the bytes before the NUL
+# eight random bytes, the host's own (js/julia_host.mjs random_word, over crypto.getRandomValues). C's come of a generator seeded as Julia
+# starts, which a module would have to seed from its host too
+@quarantine pin"julia/src/sys.c:884 jl_rand" "Julia's runtime draws its own random words from a state the OS seeds; a wasm module has its host's" Core.UInt64 @noinline jl_rand()::UInt64 =
+    ccall((:random_word, "julia"), UInt64, ())
+
 # a package's own call of the function Base takes a byte Memory as a String by (JSON.jl's, of a text it unescaped)
 @quarantine pin"julia/src/genericmemory.c:189 jl_genericmemory_to_string" "the first n bytes of a byte Memory as a String, the empty one where n is 0 (genericmemory.c:195)" Core.Memory jl_genericmemory_to_string(m::Memory{UInt8}, n::Int64)::String =
     n == 0 ? "" : wasm_memory_string(m, n)
@@ -955,7 +960,8 @@ end
 # written to standard output or standard error (`write_byte(fd: i32, byte: i32)`, libuv's jl_uv_putb), the monotonic
 # clock (`hrtime() -> i64`, nanoseconds) and the time of day (`clock_now() -> f64`, seconds since the Unix epoch). The
 # names and signatures are JuliaWASM/WasmCodegen.jl's `:js` host interface (its src/host.jl HOST_PRIMITIVES and
-# js/julia.mjs at 11757379, MIT; LEDGER D59 admits it), so one host file serves modules of both compilers. A module
+# js/julia.mjs at 11757379, MIT; LEDGER D59 admits it), so one host file serves modules of both compilers. One is WasmTarget's
+# own: eight random bytes (`random_word() -> i64`), which seed the generators and are what a RandomDevice reads. A module
 # imports each only where its program reaches it, so a host that supplies none fails at instantiation, naming it
 @quarantine pin"julia/src/jl_uv.c:760 jl_uv_putb" "Julia's runtime writes its standard streams through libuv and reads its clocks from the OS; a wasm module takes each from its host" Core.String const JULIA_HOST_MODULE::Core.String = "julia"
 

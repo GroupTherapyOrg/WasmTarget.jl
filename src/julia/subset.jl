@@ -516,6 +516,7 @@ package loads (construction_check(::Val{:RUNTIME_PORTS}), check_runtime_ports).
     # (C_LIBRARY_PORTS). BigInt's finalizer, `cglobal((:__gmpz_clear, libgmp))` (julia/base/gmp.jl:71), is the address its port is
     (k => (:library_port, (p,)) for (k, p) in C_LIBRARY_PORTS)...,
     :jl_genericmemory_to_string => (:library_port, (jl_genericmemory_to_string,)),
+    :jl_rand => (:library_port, (jl_rand,)),
     :strlen => (:library_port, (strlen,)),
     :strcmp => (:library_port, (strcmp,)),
     :memchr => (:library_port, (memchr,)),

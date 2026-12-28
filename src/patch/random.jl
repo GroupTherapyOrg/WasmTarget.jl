@@ -209,3 +209,28 @@ end
     end
     return A
 end
+
+# a value of the host's random bits (src/julia/runtime/rtutils.jl jl_rand)
+@quarantine pin"julia/base/libc.jl:426 getrandom!" "libuv fills a buffer with the OS's random bytes; a wasm array is written a value at a time" Base.reinterpret function random_bits(::Type{T})::T where {T}
+    sizeof(T) == 1 && return reinterpret(T, jl_rand() % UInt8)
+    sizeof(T) == 2 && return reinterpret(T, jl_rand() % UInt16)
+    sizeof(T) == 4 && return reinterpret(T, jl_rand() % UInt32)
+    sizeof(T) == 8 && return reinterpret(T, jl_rand())
+    sizeof(T) == 16 && return reinterpret(T, (jl_rand() % UInt128) << 64 | jl_rand())
+    throw(ArgumentError("random bytes fill values of 1, 2, 4, 8 or 16 bytes"))
+end
+@quarantine pin"julia/base/libc.jl:426 getrandom!" "libuv fills a buffer with the OS's random bytes, or fails; a wasm module has its host's, which do not" Base.Libc.getrandom! @overlay METHOD_TABLE function Base.Libc.getrandom!(A::Union{Array,Base.RefValue})::Union{Array,Base.RefValue}
+    A isa Base.RefValue && (A[] = random_bits(eltype(A)); return A)
+    for i in eachindex(A)
+        A[i] = random_bits(eltype(A))
+    end
+    return A
+end
+
+# Random seeds the task a session starts in as it is loaded (RNGs.jl:433 __init__). A module's is seeded when it first draws a number, so
+# one that draws none asks its host for no random bytes; a state of zeros alone is none a generator has
+@quarantine pin"julia/stdlib/Random/src/Xoshiro.jl:225 getstate" "a module runs no __init__: the task's generator, never seeded, is seeded where its state is first read" Random.getstate @overlay METHOD_TABLE @inline function Random.getstate(x::Random.TaskLocalRNG)::NTuple{5,UInt64}
+    local t = current_task()
+    t.rngState0 | t.rngState1 | t.rngState2 | t.rngState3 == 0 && Random.seed!(x, nothing)
+    return (t.rngState0, t.rngState1, t.rngState2, t.rngState3, t.rngState4)
+end

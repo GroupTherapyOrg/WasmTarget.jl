@@ -770,6 +770,7 @@ end
         f === :jl_field_index ? (Cint, Core.svec(Any, Any, Cint)) :
         # julia/base/strings/string.jl:86
         f === :jl_genericmemory_to_string ? (Ref{String}, Core.svec(Any, Int)) :
+        f === :jl_rand ? (UInt64, Core.svec()) :
         f === :jl_gc_safepoint || f === :jl_iolock_begin || f === :jl_iolock_end ? (Cvoid, Core.svec()) :
         # julia/base/lock.jl:725
         f === :jl_generating_output ? (Cint, Core.svec()) :

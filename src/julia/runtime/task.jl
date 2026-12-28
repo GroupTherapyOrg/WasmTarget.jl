@@ -72,6 +72,8 @@ end
 end
 
 @quarantine pin"julia/src/task.c:1041 jl_rng_split" "a new task's random state, split from its parent's" Core.Task function jl_rng_split(t::Task, ct::Task)::Nothing
+    # (a parent that drew no number yet has no state to split, nor has its child: each is seeded when it first draws one, src/patch/random.jl)
+    ct.rngState0 | ct.rngState1 | ct.rngState2 | ct.rngState3 == 0 && return nothing
     local x = ct.rngState4
     ct.rngState4 = x * 0xd1342543de82ef95 + 0x0000000000000001
     t.rngState4 = ct.rngState4
