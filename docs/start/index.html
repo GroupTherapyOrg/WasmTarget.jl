@@ -1,0 +1,22 @@
+<!DOCTYPE html>
+<meta charset="utf-8">
+<pre id="output"></pre>
+<script type="module">
+  import { makeJuliaHost } from "./julia_host.mjs";
+
+  const file = await fetch("squares.wasm");
+  const module = await WebAssembly.compile(await file.arrayBuffer(), {
+    builtins: ["js-string"],
+    importedStringConstants: "_",
+  });
+
+  const output = document.getElementById("output");
+  const text = new TextDecoder();
+  const host = makeJuliaHost(module, {
+    write: (stream, bytes) => { output.textContent += text.decode(bytes, { stream: true }); },
+  });
+
+  const instance = await WebAssembly.instantiate(module, host.imports);
+  host.bind(instance);
+  await host.call(instance.exports.squares, 5n);
+</script>

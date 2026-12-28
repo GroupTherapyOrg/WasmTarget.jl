@@ -1,0 +1,71 @@
+# routes/differences/index.jl: what is not as in native Julia, each with the file that shows it.
+
+() -> begin
+    sections = Tuple{String,String}[
+        ("compiling", "Compiling"),
+        ("numbers", "Numbers"),
+        ("errors", "Errors"),
+        ("tasks", "Tasks and threads"),
+        ("system", "Files, input and memory"),
+        ("licences", "Licences"),
+    ]
+    see(path) = Span(" (", repo_file(path), ")")
+    body = Div(
+        :class => "space-y-12",
+        heading("Differences from Julia", "These are the differences we know of. Each links to a file that shows it."),
+        section(
+            "compiling", "Compiling",
+            points(
+                ("The whole program is compiled before it runs. There is no ", code("eval"), ", and no new methods can be added later.", see("docs/checks/refused.jl")),
+                ("A type that the program makes only as it runs, such as a named tuple whose names come from data, can be refused. The error says which call.", see("test/src/trim_modes.jl")),
+            ),
+        ),
+        section(
+            "numbers", "Numbers",
+            points(
+                ("Call ", code("Random.seed!(n)"), " before you use random numbers. Without it ", code("rand()"), " always gives 0.0 and ", code("rand(1:3)"), " never returns.", see("docs/checks/random.jl")),
+                (code("muladd"), " always rounds once. Native Julia rounds once or twice, depending on the processor and the code around it. So the last digits of a long calculation can differ.", see("src/patch/floatfuncs.jl")),
+                ("Matrix results can differ in the last digits, because OpenBLAS has different code for each processor. The tests compare nine digits.", see("test/src/linked_library.jl")),
+            ),
+        ),
+        section(
+            "errors", "Errors",
+            points(
+                ("An error that the program does not catch reaches JavaScript as a ", code("WebAssembly.Exception"), ", without its message. To show the message, catch the error in Julia and print it with ", code("showerror"), ".", see("docs/programs/parser.jl")),
+                ("Error messages end before the hints and the list of closest methods.", see("src/patch/show_errors.jl")),
+                ("There is no Julia stack trace. ", code("catch_backtrace()"), " is empty.", see("src/patch/show_errors.jl")),
+                ("A log message names its file without the folder.", see("test/src/logging.jl")),
+            ),
+        ),
+        section(
+            "tasks", "Tasks and threads",
+            points(
+                ("There is one thread, and ", code("Threads.nthreads()"), " is 1. Threads in a browser cannot share Julia's objects. ", code("Threads.@threads"), " and ", code("Threads.@spawn"), " work, on that one thread.", see("src/patch/runtime_internals.jl")),
+                ("Tasks need a browser with JavaScript Promise Integration. The tasks example runs in current versions of Chromium, Firefox and WebKit, the engine of Safari.", see("docs/checks/browser.mjs")),
+                ("When every task is waiting and nothing can wake one, the call stops with an error. Native Julia waits forever.", see("test/src/tasks.jl")),
+            ),
+        ),
+        section(
+            "system", "Files, input and memory",
+            points(
+                (code("display"), " does not compile. Use ", code("println"), ", or ", code("show(stdout, MIME(\"text/plain\"), x)"), " for a matrix laid out in rows.", see("docs/checks/refused.jl")),
+                ("There are no files. A program can write to standard output and standard error, and it cannot read standard input.", see("docs/checks/refused.jl")),
+                (code("ENV"), " starts empty.", see("src/patch/env.jl")),
+                ("The browser decides when to free memory. ", code("GC.gc()"), " does nothing, and a finalizer runs only when the program calls ", code("finalize"), ".", see("src/julia/runtime/gc.jl")),
+                ("Regular expressions give the same matches but can be slower, because PCRE2 cannot turn a pattern into machine code here.", see("src/julia/runtime/pcre2.jl")),
+            ),
+        ),
+        section(
+            "licences", "Licences",
+            prose(
+                "WasmTarget is under the Apache License 2.0. A compiled program also contains the parts of the C libraries it uses, and each has its own licence.",
+            ),
+            prose(
+                "Take care with ", code("BigInt"), " and ", code("BigFloat"),
+                ". They bring in GMP and MPFR, which are under the LGPL v3. If you share such a program, the LGPL asks that people can swap in their own build of those libraries. ",
+                repo_file("src/lib/README.md", "The list of libraries"), " names every licence and says how to rebuild them.",
+            ),
+        ),
+    )
+    return PageWithTOC(sections, body)
+end
