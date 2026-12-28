@@ -81,6 +81,17 @@ end
 @testset "a vector handed on by a varargs method, as native Julia" begin
     texts_match(Origins)
 end
+# a splat of run-time length beside another call of the same function: each has an answer of its own
+module Overlaps
+a1(n::Int64) = (v = Any[n, "s", :t]; w = Any[v..., 1.5]; string(length(w), w[n]))
+a2(n::Int64) = (v = Any[n, "s", :t]; w = Any[v..., 1.5]; x = w[n]; string(x isa Int64, x isa String, w isa Vector{Any}))
+a3(n::Int64) = (v = Any[n, 2.5]; m = max(v...); w = Any["b", 'c', :d]; string(m, w[n]))
+a4(n::Int64) = (v = Any["a", "bc", "def"]; s = string(v...); t = string(v[n]); string(ncodeunits(s), t))
+end
+
+@testset "a splat beside another call of its function, as native Julia" begin
+    texts_match(Overlaps; inputs = 1:3)
+end
 @testset "a tuple of run-time length beside other values in a new tuple, as native Julia" begin
     texts_match(Segments)
 end

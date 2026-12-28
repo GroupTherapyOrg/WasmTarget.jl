@@ -2287,6 +2287,21 @@ end
     return Tuple{(Base.unwrap_unionall(mi.specTypes)::DataType).parameters[3:end]...}, get(FlowSet, flow.results, (mi, 0))
 end
 
+# the splat that a call of its port stands for (splat_call): the signature inference meets it under, its last parameter the Vararg, and what
+# the port's body returns
+@quarantine pin"julia/src/builtins.c:661 jl_f__apply_iterate" "the call of the gathered arguments, as the one splat the program wrote" Base.unwrap_unionall function flow_splat(flow::TypeFlow, @nospecialize(e))::Union{Nothing,Pair{Type,Type}}
+    Meta.isexpr(e, :invoke) || return nothing
+    local mi = flow_target(e.args[1])
+    mi.def isa Method && mi.def.name in (:apply_segments, :apply_args) && parentmodule(mi.def) === parentmodule(apply_segments) || return nothing
+    local found = FlowSet()
+    for c in flow_contexts(flow, mi)
+        union!(found, get(FlowSet, flow.results, (mi, c)))
+    end
+    # a body whose type inference gave needs no walk to be answered
+    local answer = !isempty(found) ? flow_answer(found) : e.args[1] isa Core.CodeInstance ? Core.Compiler.widenconst(e.args[1].rettype) : Any
+    return Pair{Type,Type}(marked_signature((Base.unwrap_unionall(mi.specTypes)::DataType).parameters[2]), answer)
+end
+
 # the types a call was found to return as one answer, `Any` past the types an answer may be of: a union of more would be made only to be
 # dropped (answer_call), and one of thousands takes minutes to make
 @quarantine pin"pkg/vm/lib/transformations/type_flow/transformer.dart:564 AnnotateKernel._setInferredType" "the type found for a call, where it is narrow enough to keep" Base.uniontypes function flow_answer(found::FlowSet)::Type
@@ -2312,6 +2327,8 @@ element or field holds. Nothing where no answer is narrower than `Any`.
             flow_is_open(table, e, src, sp, pc) && push!(answers.calls, flow_signature(e, src, sp) => flow_answer(flow_result(flow, ci, pc)))
             local sized = flow_sized(flow, e)
             sized === nothing || push!(answers.calls, first(sized) => flow_answer(last(sized)))
+            local splat = flow_splat(flow, e)
+            splat === nothing || push!(answers.calls, splat)
         end
     end
     for slot in keys(flow.slots)

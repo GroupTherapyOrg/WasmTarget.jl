@@ -428,6 +428,10 @@ end
 # what the calls a signature may be were found to return, together; Any where none was seen, or where they only throw
 @quarantine pin"pkg/vm/lib/transformations/type_flow/transformer.dart:564 AnnotateKernel._setInferredType" "the type found for a call, looked up by its signature; Julia differs: a second inference meets the same call under another signature" Base.typeintersect function answer_call(answers::FlowAnswers, @nospecialize(atype))::Type
     local rt = Union{}
+    # a splat of run-time length is a call the flow saw only where it has one of that signature: what another call it may meet returns,
+    # `w[n]` beside `Any[v..., x]`, both of getindex, is no answer to it
+    local splat(@nospecialize(t)) = Base.isvatuple(Base.unwrap_unionall(t))
+    splat(atype) && !any(c -> splat(first(c)) && (atype <: first(c) || first(c) <: atype), answers.calls) && return Any
     for (sig, found) in answers.calls
         typeintersect(sig, atype) === Union{} && continue
         found === Any && return Any
