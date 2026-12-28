@@ -30,6 +30,7 @@ struct HloOp
     results::Vector{HloVal}
     attrs::Dict{Symbol,Any}
     regions::Vector{HloRegion}
+    loc::String               # the MLIR location, `loc("name"("file":line:col) ...)`
 end
 
 struct HloFunc
@@ -45,32 +46,59 @@ struct HloModule
     mlir_text::String
 end
 
+# ---- Refusals ------------------------------------------------------------------------------------
+
+"""
+    UnsupportedReactantOp
+
+What the bridge cannot compile: the operation's name, the backend, the reason, and the MLIR location
+of the operation. Thrown while lowering, so no module is ever made with a wrong answer in it.
+"""
+struct UnsupportedReactantOp <: Exception
+    op::String
+    backend::Symbol
+    reason::String
+    loc::String
+    source::String            # the frames of the caller's Julia code, when a retrace found them
+end
+
+function Base.showerror(io::IO, e::UnsupportedReactantOp)
+    print(io, "WasmTarget cannot compile the operation `", e.op, "` for backend = :", e.backend, ": ", e.reason)
+    if !isempty(e.source)
+        print(io, "\nIt comes from:\n", e.source)
+    elseif !isempty(e.loc) && !occursin("unknown", e.loc)
+        print(io, "\nMLIR location: ", e.loc)
+    end
+end
+
 # ---- MLIR Type -> TensorSpec --------------------------------------------------------------------
+
+struct UnsupportedElementType <: Exception
+    reason::String
+end
+Base.showerror(io::IO, e::UnsupportedElementType) = print(io, e.reason)
+
+# The element types of the StableHLO specification ("Types") that have a Julia type WasmTarget compiles.
+const _MLIR_ELTYPES = Dict{String,DataType}(
+    "f64" => Float64, "f32" => Float32, "f16" => Float16,
+    "complex<f32>" => ComplexF32, "complex<f64>" => ComplexF64,
+    "i1" => Bool, "i8" => Int8, "i16" => Int16, "i32" => Int32, "i64" => Int64,
+    "si8" => Int8, "si16" => Int16, "si32" => Int32, "si64" => Int64,
+    "ui8" => UInt8, "ui16" => UInt16, "ui32" => UInt32, "ui64" => UInt64,
+)
 
 function _mlir_eltype_to_julia(t::IR.Type)::DataType
     s = string(t)
-    s == "f32" && return Float32
-    s == "f64" && return Float64
-    s == "f16" && return Float32
-    s == "bf16" && return Float32
-    s == "i1" && return Bool
-    s == "i8" && return Int8
-    s == "ui8" && return UInt8
-    s == "si8" && return Int8
-    s == "i16" && return Int16
-    s == "ui16" && return UInt16
-    s == "si16" && return Int16
-    s == "i32" && return Int32
-    s == "ui32" && return UInt32
-    s == "si32" && return Int32
-    s == "i64" && return Int64
-    s == "ui64" && return UInt64
-    s == "si64" && return Int64
-    error("WasmTargetReactantExt: unsupported MLIR element type `$s`")
+    haskey(_MLIR_ELTYPES, s) && return _MLIR_ELTYPES[s]
+    s == "bf16" && throw(UnsupportedElementType("the element type BFloat16 is not supported; convert the data to Float32 (or Float16) first"))
+    occursin("quant", s) && throw(UnsupportedElementType("quantized element types are not supported (`$s`)"))
+    throw(UnsupportedElementType("the element type `$s` is not supported"))
 end
 
 function _mlir_type_to_spec(t::IR.Type)::TensorSpec
     if API.mlirTypeIsATensor(t)
+        Bool(API.mlirShapedTypeHasRank(t)) && Bool(API.mlirShapedTypeHasStaticShape(t)) ||
+            throw(UnsupportedElementType("its shape is known only at run time (`$(string(t))`); every array must have a fixed size"))
         r = Int(API.mlirShapedTypeGetRank(t))
         dims = Int[Int(API.mlirShapedTypeGetDimSize(t, i - 1)) for i in 1:r]
         et = _mlir_eltype_to_julia(IR.Type(API.mlirShapedTypeGetElementType(t)))
@@ -93,127 +121,26 @@ function _read_dense_bool_array(attr::IR.Attribute)::Vector{Bool}
     return Bool[Bool(API.mlirDenseBoolArrayGetElement(attr, i - 1)) for i in 1:n]
 end
 
+# MLIR holds a dense constant as its elements' little-endian bytes, one element for a splat. An i1 is
+# read through its accessor, its storage being bit-packed in some versions of MLIR.
 function _read_dense_elements(attr::IR.Attribute)
     t = IR.Type(API.mlirAttributeGetType(attr))
     spec = _mlir_type_to_spec(t)
-    et = spec.eltype
+    T = spec.eltype
     n = spec.len
     is_splat = Bool(API.mlirDenseElementsAttrIsSplat(attr))
-
-    if et === Bool
-        if is_splat
-            v = Bool(API.mlirDenseElementsAttrGetBoolSplatValue(attr))
-            return (is_splat = true, splat = v, data = fill(v, n), spec = spec)
-        else
-            data = Bool[Bool(API.mlirDenseElementsAttrGetBoolValue(attr, i - 1)) for i in 1:n]
-            return (is_splat = false, splat = nothing, data = data, spec = spec)
-        end
-    elseif et === Float32
-        raw_et = string(IR.Type(API.mlirShapedTypeGetElementType(t)))
-        if raw_et == "f32"
-            if is_splat
-                v = Float32(API.mlirDenseElementsAttrGetFloatSplatValue(attr))
-                return (is_splat = true, splat = v, data = fill(v, n), spec = spec)
-            else
-                ptr = Ptr{Float32}(API.mlirDenseElementsAttrGetRawData(attr))
-                data = Vector{Float32}(undef, n)
-                unsafe_copyto!(pointer(data), ptr, n)
-                return (is_splat = false, splat = nothing, data = data, spec = spec)
-            end
-        else
-            # f16 / bf16 promoted to Float32
-            if is_splat
-                v = Float32(API.mlirDenseElementsAttrGetFloatSplatValue(attr))
-                return (is_splat = true, splat = v, data = fill(v, n), spec = spec)
-            else
-                data = Float32[Float32(API.mlirDenseElementsAttrGetFloatValue(attr, i - 1)) for i in 1:n]
-                return (is_splat = false, splat = nothing, data = data, spec = spec)
-            end
-        end
-    elseif et === Float64
-        if is_splat
-            v = Float64(API.mlirDenseElementsAttrGetDoubleSplatValue(attr))
-            return (is_splat = true, splat = v, data = fill(v, n), spec = spec)
-        else
-            ptr = Ptr{Float64}(API.mlirDenseElementsAttrGetRawData(attr))
-            data = Vector{Float64}(undef, n)
-            unsafe_copyto!(pointer(data), ptr, n)
-            return (is_splat = false, splat = nothing, data = data, spec = spec)
-        end
-    elseif et === Int64
-        if is_splat
-            v = Int64(API.mlirDenseElementsAttrGetInt64SplatValue(attr))
-            return (is_splat = true, splat = v, data = fill(v, n), spec = spec)
-        else
-            ptr = Ptr{Int64}(API.mlirDenseElementsAttrGetRawData(attr))
-            data = Vector{Int64}(undef, n)
-            unsafe_copyto!(pointer(data), ptr, n)
-            return (is_splat = false, splat = nothing, data = data, spec = spec)
-        end
-    elseif et === UInt64
-        if is_splat
-            v = UInt64(API.mlirDenseElementsAttrGetUInt64SplatValue(attr))
-            return (is_splat = true, splat = v, data = fill(v, n), spec = spec)
-        else
-            ptr = Ptr{UInt64}(API.mlirDenseElementsAttrGetRawData(attr))
-            data = Vector{UInt64}(undef, n)
-            unsafe_copyto!(pointer(data), ptr, n)
-            return (is_splat = false, splat = nothing, data = data, spec = spec)
-        end
-    elseif et === Int32
-        if is_splat
-            v = Int32(API.mlirDenseElementsAttrGetInt32SplatValue(attr))
-            return (is_splat = true, splat = v, data = fill(v, n), spec = spec)
-        else
-            ptr = Ptr{Int32}(API.mlirDenseElementsAttrGetRawData(attr))
-            data = Vector{Int32}(undef, n)
-            unsafe_copyto!(pointer(data), ptr, n)
-            return (is_splat = false, splat = nothing, data = data, spec = spec)
-        end
-    elseif et === UInt32
-        if is_splat
-            v = UInt32(API.mlirDenseElementsAttrGetUInt32SplatValue(attr))
-            return (is_splat = true, splat = v, data = fill(v, n), spec = spec)
-        else
-            ptr = Ptr{UInt32}(API.mlirDenseElementsAttrGetRawData(attr))
-            data = Vector{UInt32}(undef, n)
-            unsafe_copyto!(pointer(data), ptr, n)
-            return (is_splat = false, splat = nothing, data = data, spec = spec)
-        end
-    elseif et === Int16
-        if is_splat
-            v = Int16(API.mlirDenseElementsAttrGetInt16Value(attr, 0))
-            return (is_splat = true, splat = v, data = fill(v, n), spec = spec)
-        else
-            data = Int16[Int16(API.mlirDenseElementsAttrGetInt16Value(attr, i - 1)) for i in 1:n]
-            return (is_splat = false, splat = nothing, data = data, spec = spec)
-        end
-    elseif et === UInt16
-        if is_splat
-            v = UInt16(API.mlirDenseElementsAttrGetUInt16Value(attr, 0))
-            return (is_splat = true, splat = v, data = fill(v, n), spec = spec)
-        else
-            data = UInt16[UInt16(API.mlirDenseElementsAttrGetUInt16Value(attr, i - 1)) for i in 1:n]
-            return (is_splat = false, splat = nothing, data = data, spec = spec)
-        end
-    elseif et === Int8
-        if is_splat
-            v = Int8(API.mlirDenseElementsAttrGetInt8SplatValue(attr))
-            return (is_splat = true, splat = v, data = fill(v, n), spec = spec)
-        else
-            data = Int8[Int8(API.mlirDenseElementsAttrGetInt8Value(attr, i - 1)) for i in 1:n]
-            return (is_splat = false, splat = nothing, data = data, spec = spec)
-        end
-    elseif et === UInt8
-        if is_splat
-            v = UInt8(API.mlirDenseElementsAttrGetUInt8SplatValue(attr))
-            return (is_splat = true, splat = v, data = fill(v, n), spec = spec)
-        else
-            data = UInt8[UInt8(API.mlirDenseElementsAttrGetUInt8Value(attr, i - 1)) for i in 1:n]
-            return (is_splat = false, splat = nothing, data = data, spec = spec)
-        end
+    n == 0 && return (is_splat = false, splat = nothing, data = T[], spec = spec)
+    stored = is_splat ? 1 : n
+    vals = if T === Bool
+        is_splat ? Bool[Bool(API.mlirDenseElementsAttrGetBoolSplatValue(attr))] :
+            Bool[Bool(API.mlirDenseElementsAttrGetBoolValue(attr, i - 1)) for i in 1:n]
+    else
+        local out = Vector{T}(undef, stored)
+        GC.@preserve out unsafe_copyto!(Ptr{UInt8}(pointer(out)), Ptr{UInt8}(API.mlirDenseElementsAttrGetRawData(attr)), stored * sizeof(T))
+        out
     end
-    error("WasmTargetReactantExt: unsupported DenseElementsAttr element type $et")
+    is_splat && return (is_splat = true, splat = vals[1], data = fill(vals[1], n), spec = spec)
+    return (is_splat = false, splat = nothing, data = vals, spec = spec)
 end
 
 function _read_string_ref(sr)::String
@@ -342,12 +269,23 @@ end
 # ---- MLIR Value ID Assignment & Recursive Region Extraction -------------------------------------
 
 mutable struct _ExtractState
+    backend::Symbol
     next_id::Int
     val_map::Dict{Ptr{Cvoid},Int}
 end
 
 function _val_ptr(v::IR.Value)::Ptr{Cvoid}
     return v.ref.ptr
+end
+
+# `f()`, a type it cannot represent refused as the operation `op`.
+function _refusing_types(f, st::_ExtractState, op::String, loc::String)
+    try
+        return f()
+    catch e
+        e isa UnsupportedElementType || rethrow()
+        throw(UnsupportedReactantOp(op, st.backend, e.reason, loc, ""))
+    end
 end
 
 function _bind_val!(st::_ExtractState, v::IR.Value)::HloVal
@@ -363,9 +301,11 @@ function _lookup_val(st::_ExtractState, v::IR.Value)::Int
     return st.val_map[p]
 end
 
-function _extract_region(st::_ExtractState, reg::IR.Region)::HloRegion
+function _extract_region(st::_ExtractState, reg::IR.Region, owner::String)::HloRegion
     blk = IR.first_block(reg)
-    args = HloVal[_bind_val!(st, IR.argument(blk, i)) for i in 1:IR.nargs(blk)]
+    args = _refusing_types(st, owner, "") do
+        HloVal[_bind_val!(st, IR.argument(blk, i)) for i in 1:IR.nargs(blk)]
+    end
     ops = Any[]
     returns = Int[]
     for op in blk
@@ -376,24 +316,30 @@ function _extract_region(st::_ExtractState, reg::IR.Region)::HloRegion
             end
             continue
         end
+        loc = string(IR.location(op))
         operands = Int[_lookup_val(st, IR.operand(op, k)) for k in 1:IR.noperands(op)]
-        results = HloVal[_bind_val!(st, IR.result(op, k)) for k in 1:IR.nresults(op)]
-        attrs = _extract_op_attrs(op)
-        subregions = HloRegion[_extract_region(st, IR.region(op, r)) for r in 1:IR.nregions(op)]
-        push!(ops, HloOp(nm, operands, results, attrs, subregions))
+        results, attrs = _refusing_types(st, nm, loc) do
+            HloVal[_bind_val!(st, IR.result(op, k)) for k in 1:IR.nresults(op)], _extract_op_attrs(op)
+        end
+        # a region is extracted only for the operations of the bridge: another one's (a kernel's, a
+        # solver's) can hold types and terminators that are not StableHLO's
+        subregions = startswith(nm, "stablehlo.") ?
+            HloRegion[_extract_region(st, IR.region(op, r), nm) for r in 1:IR.nregions(op)] : HloRegion[]
+        push!(ops, HloOp(nm, operands, results, attrs, subregions, loc))
     end
     return HloRegion(args, ops, returns)
 end
 
-function extract_hlo_module(mod::IR.Module)::HloModule
+function extract_hlo_module(mod::IR.Module, backend::Symbol)::HloModule
     mlir_text = string(mod)
     main_fn = nothing
     helpers = Dict{String,HloFunc}()
+    # one numbering for the whole module: the code generator keys shapes and constants by value id
+    st = _ExtractState(backend, 1, Dict{Ptr{Cvoid},Int}())
     for op in IR.body(mod)
         IR.name(op) == "func.func" || continue
         sym = _read_string_ref(API.mlirStringAttrGetValue(IR.getattr(op, "sym_name")))
-        st = _ExtractState(1, Dict{Ptr{Cvoid},Int}())
-        reg = _extract_region(st, IR.region(op, 1))
+        reg = _extract_region(st, IR.region(op, 1), "func.func @$sym")
         fn = HloFunc(sym, reg.args, HloOp[x for x in reg.ops], reg.returns)
         if sym == "main"
             main_fn = fn
