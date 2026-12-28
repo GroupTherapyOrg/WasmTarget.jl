@@ -9,7 +9,8 @@
 include("harness.jl")
 
 const PARTS = ["ops", "programs", "refusals", "webgpu", "suite"]
-let chosen = isempty(ARGS) ? PARTS : ARGS
+# included by test/runtests.jl (WT_REACTANT_TEST=1), every part runs
+let chosen = abspath(PROGRAM_FILE) != @__FILE__() || isempty(ARGS) ? PARTS : ARGS
     issubset(chosen, PARTS) || error("unknown part among $chosen; the parts are $PARTS")
     # the other files use what ops.jl defines
     @testset "Reactant bridge" begin

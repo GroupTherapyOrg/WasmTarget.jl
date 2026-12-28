@@ -148,26 +148,28 @@ end
 function (w::_DistinctResults)(args...)
     before = IdDict{Any,Any}()
     _each_traced(x -> before[x] = Reactant.TracedUtils.get_mlir_data(x), args)
-    r = w.f(args...)
-    changed = Base.IdSet{Any}()
+    returned = Base.IdSet{Any}()
+    r = _distinct(w.f(args...), returned)
+    # an argument changed in place and returned is one output, not two: the argument gets its old value back
     for (x, data) in before
-        Reactant.TracedUtils.get_mlir_data(x) == data || push!(changed, x)
+        x in returned && Reactant.TracedUtils.set_mlir_data!(x, data)
     end
-    return _distinct(r, changed)
+    return r
 end
 
-# An argument changed in place is returned as itself the first time: it is then one output, not two.
-function _distinct(x::Reactant.TracedRArray{T,N}, changed) where {T,N}
-    x in changed && return pop!(changed, x)
+function _distinct(x::Reactant.TracedRArray{T,N}, returned) where {T,N}
+    push!(returned, x)
     return Reactant.TracedRArray{T,N}((), Reactant.TracedUtils.get_mlir_data(x), size(x))
 end
-function _distinct(x::Reactant.TracedRNumber{T}, changed) where {T}
-    x in changed && return pop!(changed, x)
+function _distinct(x::Reactant.TracedRNumber{T}, returned) where {T}
+    push!(returned, x)
     return Reactant.TracedRNumber{T}((), Reactant.TracedUtils.get_mlir_data(x))
 end
-_distinct(x::AbstractArray{<:Reactant.TracedRNumber}, changed) = _distinct(Reactant.TracedUtils.materialize_traced_array(x), changed)
-_distinct(x::Union{Tuple,NamedTuple,Array}, changed) = map(v -> _distinct(v, changed), x)
-_distinct(x, changed) = x
+function _distinct(x::AbstractArray{<:Reactant.TracedRNumber}, returned)
+    return _distinct(Reactant.TracedUtils.materialize_traced_array(x), returned)
+end
+_distinct(x::Union{Tuple,NamedTuple,Array}, returned) = map(v -> _distinct(v, returned), x)
+_distinct(x, returned) = x
 
 _each_traced(f, x::Union{Reactant.TracedRArray,Reactant.TracedRNumber}) = (f(x); nothing)
 _each_traced(f, x::Union{Tuple,NamedTuple}) = foreach(v -> _each_traced(f, v), x)

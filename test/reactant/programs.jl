@@ -22,6 +22,8 @@ const NNlib = Lux.NNlib
     @testset "arguments changed in place" begin
         check(a -> (a .= 2 .* a; a), copy(v); label = "changed and returned")
         check(a -> (a .= 2 .* a; (sum(a), a, a)), copy(v); rtol = 1e-5, label = "changed and returned twice")
+        seeded_twice(a, s) = (r = Reactant.ReactantRNG(s, "DEFAULT"); (a .+ rand(r, Float32, 7), a .+ rand(r, Float32, 7)))
+        check(seeded_twice, v, UInt64[17, 42]; rtol = 1e-6, changed = 1, label = "two draws")
         art = WasmTarget.compile_reactant((a, b) -> (b .+= a; sum(b)), copy(v), copy(v))
         total, b = run_artifact(art, [Any[v, v]])[1]
         @test b ≈ 2v && total[] ≈ 2sum(v)    # the result, then the changed argument

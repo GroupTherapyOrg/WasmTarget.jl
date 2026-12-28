@@ -66,9 +66,9 @@ if _wt_qa("parity_ratchet.jl")
     println("WT_QA_TIME\t", round(time() - _wt_ratchet_t0; digits = 3), "\tparity_ratchet.jl")
 end
 
-# optional Reactant.jl weakdep integration suite (Lux, NNlib, Enzyme, Tsit5, Adam, WebGPU)
+# the Reactant extension's tests (Lux, NNlib, Enzyme, Tsit5, Adam, WebGPU), which need test/reactant's project
 if get(ENV, "WT_REACTANT_TEST", "") == "1"
-    _wt_qa_include("reactant_suite.jl")
+    _wt_qa_include("reactant/runtests.jl")
 end
 
 # WT_QA_ONLY: a name that is no QA family fails the run
