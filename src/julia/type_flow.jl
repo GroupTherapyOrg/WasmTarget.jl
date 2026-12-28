@@ -483,6 +483,9 @@ end
     elseif m isa Method && (Base.moduleroot(m.module) in (Base, Core) || isdefined(m, :external_mt)) && !haskey(flow.contexts, callee)
         local declared = (Base.unwrap_unionall(callee.specTypes)::DataType).parameters
         local first_array = findfirst(flow_tracked, collect(Any, declared))
+        # what writes an array to a stream is a method of the stream, no container's. Base's own of an expression make arrays and hand them
+        # to each other without end, each a context of its own for every method on the way
+        first_array !== nothing && any(k -> declared[k] isa Type && declared[k] <: IO, 2:first_array-1) && return flow.receivers[callee] = -1
         at = something(first_array, flow_tracked(get(flow.answers, callee, Any)) ? 0 : -1)
     end
     return flow.receivers[callee] = at
