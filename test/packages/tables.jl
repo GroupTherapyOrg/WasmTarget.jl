@@ -8,4 +8,6 @@ f3(n::Int64) = (d = people(n); e = d[d.age .> 28, [:name, :age]]; string(e.name,
 f4(n::Int64) = (d = sort(people(n), :age); string(d.name, " ", d[1, :age]))
 f5(n::Int64) = string(people(n))
 f6(n::Int64) = (io = IOBuffer(); CSV.write(io, people(n)); String(take!(io)))
+f7(n::Int64) = string(DataFrame(a = [1, missing, n], b = 'a':'c', c = [1.0, -2.25, 1e10]))
+f8(n::Int64) = string(first(people(n), 2), "\n", people(n)[2, :name])
 end

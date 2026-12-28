@@ -204,3 +204,11 @@ end
     a isa UnionAll && return _pair_of_kind(UnionAll, a, b)
     return _pair_of_kind(Core.TypeofBottom, a, b)
 end
+
+# whether a type's values are stored where they are held: a question to Julia's runtime about a type. The layout of a Memory of them, which
+# Base reads as a constant, holds the same answer of the same C function (julia/src/datatype.c:531 jl_get_genericmemory_layout), for each type a
+# call may give
+@quarantine pin"julia/base/array.jl:198 allocatedinline" "Base asks the runtime of any type; a method for each type has the answer its Memory's layout holds" Base.allocatedinline @consistent_overlay METHOD_TABLE @noinline function Base.allocatedinline(::Type{T})::Bool where {T}
+    Base.@assume_effects :total
+    return Base.datatype_arrayelem(Memory{T}) != 1
+end

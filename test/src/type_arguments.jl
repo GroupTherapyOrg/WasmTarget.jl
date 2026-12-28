@@ -45,6 +45,36 @@ const TYPES = Type[Int64, Float64, String, Bool, Char, UInt8, Missing]
 d1(n::Int64) = (out = ""; cs = Any[column(pick(i), 2) for i in 1:4]; for i in 1:4; T = pick(i + (n == 9 && i == 3)); out *= cs[i] isa Column{T} ? kind(T, cs[i]::Union{Column{T},Pairs{T,2}}) : "other"; end; out)
 d2(n::Int64) = (T = TYPES[n%7+1]; string(Column{T}, " ", Union{T,Missing}, " ", Pairs{T,3} === Pairs{TYPES[n%5+1],3}))
 end
+# a type made of a value picked as the program runs, a constant of the program (PrettyTables' `Val(backend)`)
+module Chosen
+@noinline named(::Val{:text}, n) = "text $n"
+@noinline named(::Val{:html}, n) = "html $n"
+@noinline named(::Val{x}, n) where {x} = "other $x $n"
+@noinline pick(n) = n == 1 ? :text : n == 2 ? :html : n == 3 ? :latex : :auto
+@noinline shown(io, backend::Symbol, n) = (backend === :auto && (backend = :text); print(io, named(Val(backend), n)))
+e1(n::Int64) = (io = IOBuffer(); for k in 1:4; shown(io, pick(k + n - n), n); print(io, "|"); end; String(take!(io)))
+e2(n::Int64) = string(named(Val(n > 2), n), named(Val(isodd(n) ? :text : :b), n))
+struct Of{x} end
+@noinline kind(::Of{3}) = "three"
+@noinline kind(::Of{x}) where {x} = string("of ", x)
+e3(n::Int64) = kind(Of{n == 3 ? 3 : 4}())
+# a method that is another's fallback, its answer a constant or nothing
+@noinline asked(x::Int) = nothing
+@noinline asked(x::String) = :html
+@noinline asked(x::Symbol) = :latex
+const GIVEN = Any[1, "a", :b]
+e4(n::Int64) = named(Val(something(asked(GIVEN[n]), :text)), n)
+# the same where the answer's type is not known (and a branch for one nothing gives, `something` of a Some)
+@noinline or_text(@nospecialize(x)) = something(asked(x), :text)
+e5(n::Int64) = named(Val(or_text(GIVEN[n])), n)
+end
+of_no_constant(n::Int64) = string(Val(Symbol("a", n)))
+@testset "a type made of a value picked at run time" begin
+    texts_match(Chosen; inputs = 1:3)
+    # a value the program makes is no constant of it: refused as the program is compiled
+    @test_throws "a type made at run time" W.compile(of_no_constant, (Int64,))
+end
+
 @testset "a type made of one picked at run time" begin
     texts_match(Applied; inputs = 7:10)
 end
