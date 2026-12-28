@@ -21,6 +21,8 @@ _eltype_bytes(::Type{UInt16})  = 2
 _eltype_bytes(::Type{Int8})    = 1
 _eltype_bytes(::Type{UInt8})   = 1
 _eltype_bytes(::Type{Bool})    = 1
+_eltype_bytes(::Type{Float16}) = 2
+_eltype_bytes(::Type{Complex{T}}) where {T} = 2 * _eltype_bytes(T)
 
 _align16(n::Int) = (n + 15) & ~15
 
@@ -57,13 +59,18 @@ function _type_str(T::DataType)::String
     T === Int8    && return "Int8"
     T === UInt8   && return "UInt8"
     T === Bool    && return "Bool"
+    T === Float16 && return "Float16"
+    T === ComplexF32 && return "ComplexF32"
+    T === ComplexF64 && return "ComplexF64"
     error("WasmTargetReactantExt: unsupported type $T")
 end
 
 function _lit_scalar(v)::String
     v isa Float32 && return isnan(v) ? "NaN32" : isinf(v) ? (v > 0 ? "Inf32" : "-Inf32") : "Float32($(repr(v)))"
     v isa Float64 && return isnan(v) ? "NaN" : isinf(v) ? (v > 0 ? "Inf" : "-Inf") : "Float64($(repr(v)))"
+    v isa Float16 && return isnan(v) ? "NaN16" : isinf(v) ? (v > 0 ? "Inf16" : "-Inf16") : "Float16($(repr(Float32(v))))"
     v isa Bool    && return v ? "true" : "false"
+    v isa Complex && return "$(_type_str(typeof(v)))($(_lit_scalar(real(v))), $(_lit_scalar(imag(v))))"
     return "$(_type_str(typeof(v)))($(repr(v)))"
 end
 
@@ -118,145 +125,229 @@ function _pack_f32_rows_v128(mat::Vector{Float32}, R::Int, K::Int, transpose::Bo
     return out
 end
 
-# ---- Scalar Expression Helpers for Elementwise Ops ----------------------------------------------
+# ---- Refusals -------------------------------------------------------------------------------------
 
-function _unary_expr(opname::String, x::String, inT::DataType, outT::DataType)::String
-    opname == "stablehlo.negate"                && return "(-$x)"
-    opname == "stablehlo.abs"                   && return "abs($x)"
-    opname == "stablehlo.exponential"           && return "exp($x)"
-    opname == "stablehlo.exponential_minus_one" && return "expm1($x)"
-    opname == "stablehlo.log"                   && return "log($x)"
-    opname == "stablehlo.log_plus_one"          && return "log1p($x)"
-    opname == "stablehlo.sqrt"                  && return "sqrt($x)"
-    opname == "stablehlo.rsqrt"                 && return "$(_lit_scalar(one(outT))) / sqrt($x)"
-    opname == "stablehlo.cbrt"                  && return "cbrt($x)"
-    opname == "stablehlo.tanh"                  && return "tanh($x)"
-    opname == "stablehlo.logistic"              && return "$(_lit_scalar(one(outT))) / ($(_lit_scalar(one(outT))) + exp(-$x))"
-    opname == "stablehlo.sine"                  && return "sin($x)"
-    opname == "stablehlo.cosine"                && return "cos($x)"
-    opname == "stablehlo.tan"                   && return "tan($x)"
-    opname == "stablehlo.floor"                 && return "floor($x)"
-    opname == "stablehlo.ceil"                  && return "ceil($x)"
-    opname == "stablehlo.round_nearest_even"    && return "round($x, RoundNearest)"
-    opname == "stablehlo.round_nearest_afz"     && return "round($x, RoundNearestTiesAway)"
-    opname == "stablehlo.sign"                  && return "sign($x)"
-    opname == "stablehlo.not"                   && return inT === Bool ? "(!$x)" : "(~$x)"
-    opname == "stablehlo.is_finite"             && return "isfinite($x)"
-    opname == "stablehlo.clz"                   && return "$(_type_str(outT))(leading_zeros($x))"
-    opname == "stablehlo.popcnt"                && return "$(_type_str(outT))(count_ones($x))"
-    opname == "stablehlo.copy"                  && return x
-    opname == "stablehlo.optimization_barrier"  && return x
-    if opname == "stablehlo.convert"
-        inT === outT && return x
-        if outT === Bool
-            return "($x != $(_lit_scalar(zero(inT))))"
-        elseif inT <: AbstractFloat && outT <: Integer
-            return "unsafe_trunc($(_type_str(outT)), $x)"
-        else
-            return "$(_type_str(outT))($x)"
-        end
-    end
-    if opname == "stablehlo.bitcast_convert"
-        inT === outT && return x
-        return "reinterpret($(_type_str(outT)), $x)"
-    end
-    error("WasmTargetReactantExt: unsupported unary op `$opname`")
+function _refuse(ctx, op::HloOp, reason::String)
+    throw(UnsupportedReactantOp(_op_label(op), ctx.backend, reason, op.loc, ""))
 end
 
-function _binary_expr(opname::String, a::String, b::String, T::DataType)::String
-    opname == "stablehlo.add"        && return "($a + $b)"
-    opname == "stablehlo.subtract"   && return "($a - $b)"
-    opname == "stablehlo.multiply"   && return "($a * $b)"
-    if opname == "stablehlo.divide"
-        return T <: Integer ? "div($a, $b)" : "($a / $b)"
-    end
-    opname == "stablehlo.remainder"  && return "rem($a, $b)"
-    opname == "stablehlo.power"      && return T <: Integer ? "($a ^ $b)" : "($a ^ $b)"
-    opname == "stablehlo.maximum"    && return "ifelse($a > $b, $a, $b)"
-    opname == "stablehlo.minimum"    && return "ifelse($a < $b, $a, $b)"
-    opname == "stablehlo.atan2"      && return "atan($a, $b)"
-    opname == "stablehlo.and"        && return "($a & $b)"
-    opname == "stablehlo.or"         && return "($a | $b)"
-    opname == "stablehlo.xor"        && return "xor($a, $b)"
-    opname == "stablehlo.shift_left"             && return "($a << $b)"
-    opname == "stablehlo.shift_right_logical"    && return "($a >>> $b)"
-    opname == "stablehlo.shift_right_arithmetic" && return "($a >> $b)"
-    error("WasmTargetReactantExt: unsupported binary op `$opname`")
+# A custom call is named by its target, every other operation by its own name.
+function _op_label(op::HloOp)::String
+    target = get(op.attrs, :call_target_name, nothing)
+    return target isa String ? "$(op.name) @$target" : op.name
 end
 
-function _compare_expr(dir::Symbol, a::String, b::String)::String
+# ---- Scalar Expressions for Elementwise Ops -------------------------------------------------------
+
+const _UNARY_OPS = Set([
+    "stablehlo.negate", "stablehlo.abs", "stablehlo.exponential", "stablehlo.exponential_minus_one",
+    "stablehlo.exp2", "stablehlo.log", "stablehlo.log2", "stablehlo.log_plus_one", "stablehlo.sqrt",
+    "stablehlo.rsqrt", "stablehlo.cbrt", "stablehlo.tanh", "stablehlo.logistic", "stablehlo.sine",
+    "stablehlo.cosine", "stablehlo.tan", "stablehlo.floor", "stablehlo.ceil",
+    "stablehlo.round_nearest_even", "stablehlo.round_nearest_afz", "stablehlo.sign", "stablehlo.not",
+    "stablehlo.is_finite", "stablehlo.count_leading_zeros", "stablehlo.popcnt", "stablehlo.convert",
+    "stablehlo.bitcast_convert", "stablehlo.real", "stablehlo.imag",
+    "chlo.erf", "mhlo.erf",   # Reactant's optimizer puts the error function together again
+])
+
+const _BINARY_OPS = Set([
+    "stablehlo.add", "stablehlo.subtract", "stablehlo.multiply", "stablehlo.divide",
+    "stablehlo.remainder", "stablehlo.power", "stablehlo.maximum", "stablehlo.minimum",
+    "stablehlo.atan2", "stablehlo.and", "stablehlo.or", "stablehlo.xor",
+    "stablehlo.shift_left", "stablehlo.shift_right_logical", "stablehlo.shift_right_arithmetic",
+    "stablehlo.complex",
+])
+
+const _ELEMENTWISE_OPS = union(_UNARY_OPS, _BINARY_OPS,
+    Set(["stablehlo.compare", "stablehlo.select", "stablehlo.clamp", "stablehlo.fma"]))
+
+# Operations a Float16 takes as they are: Julia computes each in Float32 and rounds once. Any other is
+# written out so (WasmTarget compiles no `max` or `min` of two Float16), as XLA CPU's float normalization pass does (xla/hlo/transforms/simplifiers/float_normalization.cc).
+const _FLOAT16_DIRECT = Set([
+    "stablehlo.negate", "stablehlo.abs", "stablehlo.convert", "stablehlo.bitcast_convert", "stablehlo.is_finite",
+    "stablehlo.sign", "stablehlo.add", "stablehlo.subtract", "stablehlo.multiply", "stablehlo.divide",
+    "stablehlo.compare", "stablehlo.select",
+])
+
+function _convert_expr(x::String, inT::DataType, outT::DataType)::String
+    inT === outT && return x
+    if inT <: Complex
+        outT <: Complex && return "$(_type_str(outT))($x)"
+        return _convert_expr("real($x)", real(inT), outT)
+    end
+    outT <: Complex && return "$(_type_str(outT))($(_convert_expr(x, inT, real(outT))), $(_lit_scalar(zero(real(outT)))))"
+    outT === Bool && return "($x != $(_lit_scalar(zero(inT))))"
+    inT <: Integer && outT <: Integer && return "($x % $(_type_str(outT)))"
+    inT <: AbstractFloat && outT <: Integer && return "_x_toint($(_type_str(outT)), $x)"
+    return "$(_type_str(outT))($x)"
+end
+
+function _compare_expr(ctx, op::HloOp, a::String, b::String, T::DataType)::String
+    dir = op.attrs[:comparison_direction]::Symbol
+    order = get(op.attrs, :compare_type, :NOTYPE)
+    if T <: Complex
+        dir === :EQ && return "($a == $b)"
+        dir === :NE && return "($a != $b)"
+        _refuse(ctx, op, "complex numbers have no order (comparison $dir)")
+    end
+    if T <: AbstractFloat && order === :TOTALORDER
+        a, b = "_x_total($a)", "_x_total($b)"
+    elseif T <: AbstractFloat && order === :WEAKORDER
+        dir === :EQ && return "_x_weakeq($a, $b)"
+        dir === :NE && return "(!_x_weakeq($a, $b))"
+        dir === :LT && return "_x_weaklt($a, $b)"
+        dir === :LE && return "(!_x_weaklt($b, $a))"
+        dir === :GT && return "_x_weaklt($b, $a)"
+        dir === :GE && return "(!_x_weaklt($a, $b))"
+    end
     dir === :EQ && return "($a == $b)"
     dir === :NE && return "($a != $b)"
     dir === :LT && return "($a < $b)"
     dir === :LE && return "($a <= $b)"
     dir === :GT && return "($a > $b)"
     dir === :GE && return "($a >= $b)"
-    error("WasmTargetReactantExt: unsupported comparison direction `$dir`")
+    _refuse(ctx, op, "unknown comparison direction $dir")
 end
 
-# ---- Scalar Reducer Region Lowerer (for reduce, reduce_window, scatter, select_and_scatter) ------
+"""
+The Julia expression of the elementwise operation `op` on the scalars `xs`, of element types `inTs`.
+"""
+function _scalar_expr(ctx, op::HloOp, xs::Vector{String}, inTs::Vector{DataType}, outT::DataType)::String
+    nm = op.name
+    T = inTs[1]
+    x = xs[1]
+    if any(t -> t === Float16, inTs) && !(nm in _FLOAT16_DIRECT)
+        wide = String[t === Float16 ? "Float32($e)" : e for (e, t) in zip(xs, inTs)]
+        wideTs = DataType[t === Float16 ? Float32 : t for t in inTs]
+        r = _scalar_expr(ctx, op, wide, wideTs, outT === Float16 ? Float32 : outT)
+        return outT === Float16 ? "Float16($r)" : r
+    end
+    nm == "stablehlo.convert" && return _convert_expr(x, T, outT)
+    if nm == "stablehlo.bitcast_convert"
+        T === outT && return x
+        sizeof(T) == sizeof(outT) && !(T <: Complex) && !(outT <: Complex) && T !== Bool && outT !== Bool ||
+            _refuse(ctx, op, "reinterpreting $T as $outT changes the array's shape, which is not supported")
+        return "reinterpret($(_type_str(outT)), $x)"
+    end
+    nm == "stablehlo.compare" && return _compare_expr(ctx, op, x, xs[2], T)
+    nm == "stablehlo.select" && return "ifelse($x, $(xs[2]), $(xs[3]))"
+    if T === Bool && nm != "stablehlo.not"
+        # pred arithmetic: elemental_ir_emitter.cc EmitPredBinaryOp
+        nm in ("stablehlo.add", "stablehlo.maximum", "stablehlo.or") && return "($x | $(xs[2]))"
+        nm in ("stablehlo.multiply", "stablehlo.minimum", "stablehlo.and") && return "($x & $(xs[2]))"
+        nm == "stablehlo.xor" && return "xor($x, $(xs[2]))"
+        nm == "stablehlo.clamp" && return "(($(xs[2]) | $x) & $(xs[3]))"
+        _refuse(ctx, op, "it is not defined on Bool")
+    end
+    if T <: Complex && nm in ("stablehlo.maximum", "stablehlo.minimum", "stablehlo.clamp", "stablehlo.remainder", "stablehlo.atan2", "stablehlo.cbrt", "stablehlo.fma")
+        _refuse(ctx, op, "it is not supported on complex numbers")
+    end
+    one_ = _lit_scalar(one(outT))
+    if length(xs) == 1
+        nm == "stablehlo.negate"                && return "(-$x)"
+        nm == "stablehlo.abs"                   && return "abs($x)"
+        nm == "stablehlo.exponential"           && return "exp($x)"
+        nm == "stablehlo.exponential_minus_one" && return "expm1($x)"
+        nm == "stablehlo.exp2"                  && return "exp2($x)"
+        nm == "stablehlo.log"                   && return "_x_log($x)"
+        nm == "stablehlo.log2"                  && return "_x_log2($x)"
+        nm == "stablehlo.log_plus_one"          && return "_x_log1p($x)"
+        nm == "stablehlo.sqrt"                  && return "_x_sqrt($x)"
+        nm == "stablehlo.rsqrt"                 && return "($one_ / _x_sqrt($x))"
+        nm == "stablehlo.cbrt"                  && return "cbrt($x)"
+        nm == "stablehlo.tanh"                  && return "tanh($x)"
+        nm == "stablehlo.logistic"              && return "($one_ / ($one_ + exp(-$x)))"
+        nm == "stablehlo.sine"                  && return "_x_sin($x)"
+        nm == "stablehlo.cosine"                && return "_x_cos($x)"
+        nm == "stablehlo.tan"                   && return "_x_tan($x)"
+        nm == "stablehlo.floor"                 && return "floor($x)"
+        nm == "stablehlo.ceil"                  && return "ceil($x)"
+        nm == "stablehlo.round_nearest_even"    && return "round($x, RoundNearest)"
+        nm == "stablehlo.round_nearest_afz"     && return "round($x, RoundNearestTiesAway)"
+        nm == "stablehlo.sign"                  && return "sign($x)"
+        nm == "stablehlo.not"                   && return T === Bool ? "(!$x)" : "(~$x)"
+        nm == "stablehlo.is_finite"             && return "isfinite($x)"
+        nm == "stablehlo.count_leading_zeros"   && return "(leading_zeros($x) % $(_type_str(outT)))"
+        nm == "stablehlo.popcnt"                && return "(count_ones($x) % $(_type_str(outT)))"
+        nm == "stablehlo.real"                  && return "real($x)"
+        nm == "stablehlo.imag"                  && return "imag($x)"
+        nm in ("chlo.erf", "mhlo.erf")          && return "_x_erf($x)"
+    elseif length(xs) == 2
+        y = xs[2]
+        nm == "stablehlo.add"                    && return "($x + $y)"
+        nm == "stablehlo.subtract"               && return "($x - $y)"
+        nm == "stablehlo.multiply"               && return "($x * $y)"
+        nm == "stablehlo.divide"                 && return T <: Integer ? "_x_div($x, $y)" : "($x / $y)"
+        nm == "stablehlo.remainder"              && return "_x_rem($x, $y)"
+        nm == "stablehlo.power"                  && return "_x_pow($x, $y)"
+        nm == "stablehlo.maximum"                && return "max($x, $y)"
+        nm == "stablehlo.minimum"                && return "min($x, $y)"
+        nm == "stablehlo.atan2"                  && return "atan($x, $y)"
+        nm == "stablehlo.and"                    && return "($x & $y)"
+        nm == "stablehlo.or"                     && return "($x | $y)"
+        nm == "stablehlo.xor"                    && return "xor($x, $y)"
+        nm == "stablehlo.shift_left"             && return "_x_shl($x, $y)"
+        nm == "stablehlo.shift_right_logical"    && return "_x_shr($x, $y)"
+        nm == "stablehlo.shift_right_arithmetic" && return "_x_sar($x, $y)"
+        nm == "stablehlo.complex"                && return "$(_type_str(outT))($x, $y)"
+    else
+        # minimum(maximum(operand, min), max), as the specification writes it
+        nm == "stablehlo.clamp"                  && return "min(max($(xs[2]), $x), $(xs[3]))"
+        nm == "stablehlo.fma"                    && return "fma($x, $(xs[2]), $(xs[3]))"
+    end
+    _refuse(ctx, op, "it is not supported here")
+end
 
-# Emit a scalar reduction step updating `acc_vars` using `elem_vars` inside a region `reg`.
-function _emit_scalar_region_step!(io::IO, ctx::_CodegenCtx, reg::HloRegion,
+# ---- Scalar Regions (the bodies of reduce, reduce_window, scatter, sort, select_and_scatter) ------
+
+# Emit the body of `reg` on the scalars `arg_exprs`, then assign its results to `out_vars`.
+function _emit_scalar_region_step!(io::IO, ctx, owner::HloOp, reg::HloRegion,
                                    arg_exprs::Vector{String}, out_vars::Vector{String}, indent::String)
-    local_map = Dict{Int,String}()
+    exprs = Dict{Int,String}()
+    types = Dict{Int,DataType}()
     for (i, a) in enumerate(reg.args)
-        local_map[a.id] = arg_exprs[i]
+        v = _fresh(ctx, "a")
+        println(io, indent, "local $v = $(arg_exprs[i])")
+        exprs[a.id] = v
+        types[a.id] = a.spec.eltype
     end
-    for op in reg.ops
-        op_hlo = op::HloOp
-        nm = op_hlo.name
-        if nm == "stablehlo.constant"
-            info = op_hlo.attrs[:value]
-            local_map[op_hlo.results[1].id] = _lit_scalar(info.data[1])
-        elseif length(op_hlo.operands) == 1 && length(op_hlo.results) == 1
-            x = local_map[op_hlo.operands[1]]
-            inT = _lookup_reg_eltype(reg, op_hlo, 1)
-            outT = op_hlo.results[1].spec.eltype
+    # a value from outside the region is an array of one element
+    function operand(id::Int)::String
+        haskey(exprs, id) && return exprs[id]
+        spec = ctx.val_specs[id]
+        spec.len == 1 || _refuse(ctx, owner, "its body reads an array")
+        types[id] = spec.eltype
+        return exprs[id] = "$(_vname(id))[1]"
+    end
+    for op_any in reg.ops
+        op = op_any::HloOp
+        if op.name == "stablehlo.constant" && op.results[1].spec.len == 1
+            exprs[op.results[1].id] = _lit_scalar(op.attrs[:value].data[1])
+        elseif op.name in ("stablehlo.reshape", "stablehlo.broadcast_in_dim") && op.results[1].spec.len == 1
+            exprs[op.results[1].id] = operand(op.operands[1])
+        elseif op.name in _ELEMENTWISE_OPS && op.results[1].spec.len == 1
+            xs = String[operand(id) for id in op.operands]
+            inTs = DataType[types[id] for id in op.operands]
             v = _fresh(ctx, "r")
-            println(io, indent, "local $v = ", _unary_expr(nm, x, inT, outT))
-            local_map[op_hlo.results[1].id] = v
-        elseif nm == "stablehlo.compare"
-            a = local_map[op_hlo.operands[1]]
-            b = local_map[op_hlo.operands[2]]
-            dir = op_hlo.attrs[:comparison_direction]::Symbol
-            v = _fresh(ctx, "r")
-            println(io, indent, "local $v = ", _compare_expr(dir, a, b))
-            local_map[op_hlo.results[1].id] = v
-        elseif nm == "stablehlo.select"
-            c = local_map[op_hlo.operands[1]]
-            t = local_map[op_hlo.operands[2]]
-            f = local_map[op_hlo.operands[3]]
-            v = _fresh(ctx, "r")
-            println(io, indent, "local $v = ifelse($c, $t, $f)")
-            local_map[op_hlo.results[1].id] = v
-        elseif length(op_hlo.operands) == 2 && length(op_hlo.results) == 1
-            a = local_map[op_hlo.operands[1]]
-            b = local_map[op_hlo.operands[2]]
-            outT = op_hlo.results[1].spec.eltype
-            v = _fresh(ctx, "r")
-            println(io, indent, "local $v = ", _binary_expr(nm, a, b, outT))
-            local_map[op_hlo.results[1].id] = v
+            println(io, indent, "local $v = ", _scalar_expr(ctx, op, xs, inTs, op.results[1].spec.eltype))
+            exprs[op.results[1].id] = v
         else
-            error("WasmTargetReactantExt: unsupported op `$nm` inside scalar reducer region")
+            _refuse(ctx, op, "it is not supported inside the body of `$(owner.name)`")
         end
+        types[op.results[1].id] = op.results[1].spec.eltype
     end
-    for (k, ret_id) in enumerate(reg.returns)
-        println(io, indent, "$(out_vars[k]) = $(local_map[ret_id])")
+    vals = String[operand(id) for id in reg.returns]
+    for (k, v) in enumerate(vals)
+        println(io, indent, "$(out_vars[k]) = $v")
     end
 end
 
-function _lookup_reg_eltype(reg::HloRegion, op::HloOp, idx::Int)::DataType
-    id = op.operands[idx]
-    for a in reg.args
-        a.id == id && return a.spec.eltype
+# The specification lets a body work in a wider type than its operands (`is_promotable`); Reactant
+# writes none, and none is supported.
+function _check_region_types(ctx, op::HloOp, reg::HloRegion, Ts::Vector{DataType})
+    for (a, T) in zip(reg.args, Ts)
+        a.spec.eltype === T || _refuse(ctx, op, "its body takes $(a.spec.eltype) where the operand holds $T")
     end
-    for prev in reg.ops
-        for r in (prev::HloOp).results
-            r.id == id && return r.spec.eltype
-        end
-    end
-    return op.results[1].spec.eltype
 end
 
 # ---- Core Op Emitter ----------------------------------------------------------------------------
@@ -281,21 +372,13 @@ function _emit_ops!(io::IO, ctx::_CodegenCtx, ops::Vector{HloOp}, indent::String
     end
 end
 
-const _UNARY_OPS = Set([
-    "stablehlo.negate", "stablehlo.abs", "stablehlo.exponential", "stablehlo.exponential_minus_one",
-    "stablehlo.log", "stablehlo.log_plus_one", "stablehlo.sqrt", "stablehlo.rsqrt", "stablehlo.cbrt",
-    "stablehlo.tanh", "stablehlo.logistic", "stablehlo.sine", "stablehlo.cosine", "stablehlo.tan",
-    "stablehlo.floor", "stablehlo.ceil", "stablehlo.round_nearest_even", "stablehlo.round_nearest_afz",
-    "stablehlo.sign", "stablehlo.not", "stablehlo.is_finite", "stablehlo.clz", "stablehlo.popcnt",
-    "stablehlo.convert", "stablehlo.bitcast_convert", "stablehlo.copy", "stablehlo.optimization_barrier",
-])
-
-const _BINARY_OPS = Set([
-    "stablehlo.add", "stablehlo.subtract", "stablehlo.multiply", "stablehlo.divide",
-    "stablehlo.remainder", "stablehlo.power", "stablehlo.maximum", "stablehlo.minimum",
-    "stablehlo.atan2", "stablehlo.and", "stablehlo.or", "stablehlo.xor",
-    "stablehlo.shift_left", "stablehlo.shift_right_logical", "stablehlo.shift_right_arithmetic",
-])
+# Float32 loops shared by every operation of their kind, so a large graph stays small.
+const _F32_PRIMS = Dict{String,Symbol}(
+    "stablehlo.add" => :add_f32, "stablehlo.subtract" => :sub_f32, "stablehlo.multiply" => :mul_f32,
+    "stablehlo.divide" => :div_f32, "stablehlo.tanh" => :tanh_f32, "stablehlo.sqrt" => :sqrt_f32,
+    "stablehlo.exponential" => :exp_f32, "stablehlo.sine" => :sin_f32, "stablehlo.cosine" => :cos_f32,
+    "stablehlo.negate" => :neg_f32,
+)
 
 function _emit_op!(io::IO, ctx::_CodegenCtx, op::HloOp, ind::String)
     nm = op.name
@@ -333,129 +416,107 @@ function _emit_op!(io::IO, ctx::_CodegenCtx, op::HloOp, ind::String)
         dim_size = dims[dim + 1]
         println(io, ind, "local $out = Vector{$(_type_str(T))}(undef, $N)")
         println(io, ind, "@inbounds for _i in 0:$(N - 1)")
-        println(io, ind, "    $out[_i + 1] = $(_type_str(T))(div(_i, $inner_stride) % $dim_size)")
+        println(io, ind, "    $out[_i + 1] = ", _convert_expr("(div(_i, $inner_stride) % $dim_size)", Int64, T))
         println(io, ind, "end")
         return
     end
 
-    # ---- Unary Elementwise ----
-    if nm in _UNARY_OPS
+    # ---- Elementwise ----
+    if nm in _ELEMENTWISE_OPS
         res = op.results[1]
-        in_id = op.operands[1]
-        in_spec = ctx.val_specs[in_id]
         outT = res.spec.eltype
         N = res.spec.len
         out = _vname(res.id)
-        inp = _vname(in_id)
-        if nm == "stablehlo.optimization_barrier"
-            # Can have multiple operands/results
-            for (k, r) in enumerate(op.results)
-                println(io, ind, "local $(_vname(r.id)) = $(_vname(op.operands[k]))")
-            end
+        inTs = DataType[ctx.val_specs[id].eltype for id in op.operands]
+        if nm in ("stablehlo.convert", "stablehlo.bitcast_convert") && inTs[1] === outT
+            println(io, ind, "local $out = $(_vname(op.operands[1]))")
             return
         end
-        if nm == "stablehlo.bitcast_convert" && in_spec.eltype === outT
-            println(io, ind, "local $out = $inp")
+        prim = all(t -> t === Float32, inTs) && outT === Float32 ? get(_F32_PRIMS, nm, nothing) : nothing
+        if prim !== nothing
+            push!(ctx.used_prims, prim)
+            println(io, ind, "local $out = _wt_$prim(", join([_vname(id) for id in op.operands], ", "), ")")
             return
         end
-        _uprim = (in_spec.eltype === Float32 && outT === Float32) ? (
-            nm == "stablehlo.tanh" ? :tanh_f32 :
-            nm == "stablehlo.sqrt" ? :sqrt_f32 :
-            nm == "stablehlo.exponential" ? :exp_f32 :
-            nm == "stablehlo.sine" ? :sin_f32 :
-            nm == "stablehlo.cosine" ? :cos_f32 :
-            nm == "stablehlo.negate" ? :neg_f32 :
-            nothing
-        ) : nothing
-        if _uprim !== nothing
-            push!(ctx.used_prims, _uprim)
-            println(io, ind, "local $out = _wt_$(_uprim)($inp)")
-        else
-            println(io, ind, "local $out = Vector{$(_type_str(outT))}(undef, $N)")
-            println(io, ind, "@inbounds for _i in 1:$N")
-            println(io, ind, "    local _x = $inp[_i]")
-            println(io, ind, "    $out[_i] = ", _unary_expr(nm, "_x", in_spec.eltype, outT))
-            println(io, ind, "end")
+        # `select`'s predicate and `clamp`'s bounds may be scalars beside an array
+        xs = String["$(_vname(id))[$(ctx.val_specs[id].len == 1 ? "1" : "_i")]" for id in op.operands]
+        println(io, ind, "local $out = Vector{$(_type_str(outT))}(undef, $N)")
+        println(io, ind, "@inbounds for _i in 1:$N")
+        vs = String[]
+        for (k, x) in enumerate(xs)
+            println(io, ind, "    local _x$k = $x")
+            push!(vs, "_x$k")
+        end
+        println(io, ind, "    $out[_i] = ", _scalar_expr(ctx, op, vs, inTs, outT))
+        println(io, ind, "end")
+        return
+    end
+
+    if nm == "stablehlo.optimization_barrier"
+        for (k, r) in enumerate(op.results)
+            println(io, ind, "local $(_vname(r.id)) = $(_vname(op.operands[k]))")
         end
         return
     end
 
-    # ---- Binary Elementwise ----
-    if nm in _BINARY_OPS
+    if nm == "stablehlo.get_dimension_size"
         res = op.results[1]
-        a_id, b_id = op.operands[1], op.operands[2]
-        outT = res.spec.eltype
-        N = res.spec.len
-        out = _vname(res.id)
-        va, vb = _vname(a_id), _vname(b_id)
-        _bprim = (outT === Float32 && ctx.val_specs[a_id].eltype === Float32 && ctx.val_specs[b_id].eltype === Float32) ? (
-            nm == "stablehlo.add" ? :add_f32 :
-            nm == "stablehlo.subtract" ? :sub_f32 :
-            nm == "stablehlo.multiply" ? :mul_f32 :
-            nm == "stablehlo.divide" ? :div_f32 :
-            nothing
-        ) : nothing
-        if _bprim !== nothing
-            push!(ctx.used_prims, _bprim)
-            println(io, ind, "local $out = _wt_$(_bprim)($va, $vb)")
-        else
-            println(io, ind, "local $out = Vector{$(_type_str(outT))}(undef, $N)")
-            println(io, ind, "@inbounds for _i in 1:$N")
-            println(io, ind, "    $out[_i] = ", _binary_expr(nm, "$va[_i]", "$vb[_i]", outT))
-            println(io, ind, "end")
-        end
+        n = ctx.val_specs[op.operands[1]].mlir_shape[Int(op.attrs[:dimension]) + 1]
+        println(io, ind, "local $(_vname(res.id)) = $(_type_str(res.spec.eltype))[$n]")
         return
     end
 
-    # ---- Compare ----
-    if nm == "stablehlo.compare"
-        res = op.results[1]
-        a_id, b_id = op.operands[1], op.operands[2]
-        dir = op.attrs[:comparison_direction]::Symbol
-        N = res.spec.len
-        out = _vname(res.id)
-        va, vb = _vname(a_id), _vname(b_id)
-        println(io, ind, "local $out = Vector{Bool}(undef, $N)")
-        println(io, ind, "@inbounds for _i in 1:$N")
-        println(io, ind, "    $out[_i] = ", _compare_expr(dir, "$va[_i]", "$vb[_i]"))
-        println(io, ind, "end")
+    # ---- Sort ----
+    if nm == "stablehlo.sort"
+        _emit_sort!(io, ctx, op, ind)
         return
     end
 
-    # ---- Select ----
-    if nm == "stablehlo.select"
-        res = op.results[1]
-        c_id, t_id, f_id = op.operands[1], op.operands[2], op.operands[3]
-        c_spec = ctx.val_specs[c_id]
-        outT = res.spec.eltype
-        N = res.spec.len
-        out = _vname(res.id)
-        vc, vt, vf = _vname(c_id), _vname(t_id), _vname(f_id)
-        c_idx = c_spec.len == 1 ? "1" : "_i"
-        println(io, ind, "local $out = Vector{$(_type_str(outT))}(undef, $N)")
-        println(io, ind, "@inbounds for _i in 1:$N")
-        println(io, ind, "    $out[_i] = ifelse($vc[$c_idx], $vt[_i], $vf[_i])")
-        println(io, ind, "end")
+    # ---- Linear algebra ----
+    if nm == "stablehlo.cholesky"
+        dims = op.results[1].spec.mlir_shape
+        n = dims[end]
+        batch = prod(dims[1:(end - 2)]; init = 1)
+        lower = Bool(get(op.attrs, :lower, false))
+        println(io, ind, "local $(_vname(op.results[1].id)) = _x_cholesky($(_vname(op.operands[1])), $batch, $n, $lower)")
         return
     end
 
-    # ---- Clamp ----
-    if nm == "stablehlo.clamp"
+    if nm == "stablehlo.triangular_solve"
         res = op.results[1]
-        lo_id, x_id, hi_id = op.operands[1], op.operands[2], op.operands[3]
-        lo_idx = ctx.val_specs[lo_id].len == 1 ? "1" : "_i"
-        hi_idx = ctx.val_specs[hi_id].len == 1 ? "1" : "_i"
-        outT = res.spec.eltype
-        N = res.spec.len
-        out = _vname(res.id)
-        vlo, vx, vhi = _vname(lo_id), _vname(x_id), _vname(hi_id)
-        println(io, ind, "local $out = Vector{$(_type_str(outT))}(undef, $N)")
-        println(io, ind, "@inbounds for _i in 1:$N")
-        println(io, ind, "    local _v = $vx[_i]")
-        println(io, ind, "    local _l = $vlo[$lo_idx]")
-        println(io, ind, "    local _h = $vhi[$hi_idx]")
-        println(io, ind, "    $out[_i] = ifelse(_v < _l, _l, ifelse(_v > _h, _h, _v))")
-        println(io, ind, "end")
+        dims = res.spec.mlir_shape
+        left = Bool(op.attrs[:left_side])
+        m = left ? dims[end - 1] : dims[end]
+        k = left ? dims[end] : dims[end - 1]
+        batch = prod(dims[1:(end - 2)]; init = 1)
+        trans = string(op.attrs[:transpose_a])
+        code = occursin("NO_TRANSPOSE", trans) ? 0 : occursin("ADJOINT", trans) ? 2 : occursin("TRANSPOSE", trans) ? 1 :
+            _refuse(ctx, op, "unknown transpose_a $trans")
+        println(io, ind, "local $(_vname(res.id)) = _x_trsm($(_vname(op.operands[1])), $(_vname(op.operands[2])), $batch, $m, $k, $left, $(Bool(op.attrs[:lower])), $(Bool(op.attrs[:unit_diagonal])), $code)")
+        return
+    end
+
+    if nm == "stablehlo.custom_call"
+        _emit_custom_call!(io, ctx, op, ind)
+        return
+    end
+
+    if nm == "mhlo.topk"
+        dims = ctx.val_specs[op.operands[1]].mlir_shape
+        n, k = dims[end], op.results[1].spec.mlir_shape[end]
+        idx = op.results[2]
+        idx.spec.eltype === Int32 || _refuse(ctx, op, "its indices are $(idx.spec.eltype), not Int32")
+        println(io, ind, "local ($(_vname(op.results[1].id)), $(_vname(idx.id))) = _x_topk($(_vname(op.operands[1])), $(prod(dims[1:(end - 1)]; init = 1)), $n, $k, $(Bool(get(op.attrs, :largest, true))))")
+        return
+    end
+
+    if nm == "stablehlo.fft"
+        _emit_fft!(io, ctx, op, ind)
+        return
+    end
+
+    if nm == "stablehlo.rng_bit_generator"
+        _emit_rng_bit_generator!(io, ctx, op, ind)
         return
     end
 
@@ -595,8 +656,7 @@ function _emit_op!(io::IO, ctx::_CodegenCtx, op::HloOp, ind::String)
         for d in 1:r
             sv = _fresh(ctx, "ds")
             max_start = in_dims[d] - slice_sizes[d]
-            raw_s = "Int($(_vname(op.operands[1 + d]))[1])"
-            println(io, ind, "local $sv = ifelse($raw_s < 0, 0, ifelse($raw_s > $max_start, $max_start, $raw_s))")
+            println(io, ind, "local $sv = _x_clampidx($(_vname(op.operands[1 + d]))[1], $max_start)")
             push!(start_vars, sv)
         end
         terms = String[]
@@ -637,8 +697,7 @@ function _emit_op!(io::IO, ctx::_CodegenCtx, op::HloOp, ind::String)
         for d in 1:r
             sv = _fresh(ctx, "dus")
             max_start = in_dims[d] - upd_dims[d]
-            raw_s = "Int($(_vname(op.operands[2 + d]))[1])"
-            println(io, ind, "local $sv = ifelse($raw_s < 0, 0, ifelse($raw_s > $max_start, $max_start, $raw_s))")
+            println(io, ind, "local $sv = _x_clampidx($(_vname(op.operands[2 + d]))[1], $max_start)")
             push!(start_vars, sv)
         end
         terms = String[]
@@ -865,9 +924,11 @@ function _emit_op!(io::IO, ctx::_CodegenCtx, op::HloOp, ind::String)
         end
         nreg = length(op.regions)
         for (ri, reg) in enumerate(op.regions)
-            kw = ri == 1 ? "if" : (ri == nreg ? "else" : "elseif")
+            # an index that names no branch takes the last one
             if ri < nreg
-                println(io, ind, "$kw Int($idx_var[1]) == $(ri - 1)")
+                println(io, ind, "$(ri == 1 ? "if" : "elseif") $idx_var[1] == $(ri - 1)")
+            elseif nreg == 1
+                println(io, ind, "if true")
             else
                 println(io, ind, "else")
             end
@@ -880,9 +941,9 @@ function _emit_op!(io::IO, ctx::_CodegenCtx, op::HloOp, ind::String)
         return
     end
 
-    # ---- Func Call ----
-    if nm == "func.call"
-        callee = op.attrs[:callee]::String
+    # ---- Func Call; a composite is its decomposition ----
+    if nm == "func.call" || nm == "stablehlo.composite"
+        callee = String(op.attrs[nm == "func.call" ? :callee : :decomposition])
         jfn = ctx.helper_map[callee]
         arg_str = join([_vname(id) for id in op.operands], ", ")
         if length(op.results) == 1
@@ -896,10 +957,207 @@ function _emit_op!(io::IO, ctx::_CodegenCtx, op::HloOp, ind::String)
         return
     end
 
-    error("WasmTargetReactantExt: unsupported StableHLO op `$nm`")
+    _refuse(ctx, op, _why_unsupported(nm))
+end
+
+function _why_unsupported(nm::String)::String
+    nm == "stablehlo.custom_call" && return "it calls a function of the native runtime, which a WebAssembly module does not have"
+    nm == "stablehlo.rng" && return "its numbers depend on hidden state; use `rand` with a `ReactantRNG`, which lowers to rng_bit_generator"
+    startswith(nm, "stablehlo.dynamic_") && return "it makes an array whose size is known only at run time"
+    startswith(nm, "stablehlo.") || return "it is not a StableHLO operation; Reactant lowers it only for its own runtime"
+    return "this operation is not supported"
+end
+
+# ---- Custom calls -----------------------------------------------------------------------------------
+
+# The factorizations Reactant names by XLA's custom calls when it lowers without LAPACK (`_trace_hlo`):
+# the LU decomposition with partial pivoting and the singular value decomposition.
+function _emit_custom_call!(io::IO, ctx::_CodegenCtx, op::HloOp, ind::String)
+    target = get(op.attrs, :call_target_name, "")
+    target in ("LuDecomposition", "SVD") || _refuse(ctx, op, _why_unsupported(op.name))
+    a = ctx.val_specs[op.operands[1]]
+    T = a.eltype
+    m, n = a.mlir_shape[end - 1], a.mlir_shape[end]
+    batch = prod(a.mlir_shape[1:(end - 2)]; init = 1)
+    lhs = join([_vname(r.id) for r in op.results], ", ")
+    shapes = [r.spec.mlir_shape[(length(a.mlir_shape) - 1):end] for r in op.results]
+    Ts = DataType[r.spec.eltype for r in op.results]
+    if target == "LuDecomposition"
+        shapes == [[m, n], [min(m, n)], [m]] && Ts == [T, Int32, Int32] || _refuse(ctx, op, "its results have an unexpected form")
+        println(io, ind, "local ($lhs) = _x_lu($(_vname(op.operands[1])), $batch, $m, $n)")
+    else
+        T <: AbstractFloat || _refuse(ctx, op, "the singular values of a complex matrix are not supported")
+        r = min(m, n)
+        shapes == [[m, r], [r], [n, r]] && Ts == [T, T, T] || _refuse(ctx, op, "only the thin decomposition is supported")
+        println(io, ind, "local ($lhs) = _x_svd($(_vname(op.operands[1])), $batch, $m, $n)")
+    end
+end
+
+# ---- Sort -----------------------------------------------------------------------------------------
+
+# Every slice along the dimension is sorted by a bottom-up merge sort of its positions, the comparator
+# deciding each merge step: stable, as `is_stable` may ask and an unstable sort may be (XLA CPU calls
+# std::stable_sort and std::sort, xla/backends/cpu/runtime/sort_thunk.cc).
+function _emit_sort!(io::IO, ctx::_CodegenCtx, op::HloOp, ind::String)
+    dims = op.results[1].spec.mlir_shape
+    dim = Int(get(op.attrs, :dimension, -1))
+    dim < 0 && (dim += length(dims))
+    n = dims[dim + 1]
+    inner = prod(dims[(dim + 2):end]; init = 1)
+    outer = prod(dims[1:dim]; init = 1)
+    reg = op.regions[1]
+    _check_region_types(ctx, op, reg, DataType[ctx.val_specs[op.operands[cld(k, 2)]].eltype for k in 1:(2 * length(op.operands))])
+    for (k, r) in enumerate(op.results)
+        println(io, ind, "local $(_vname(r.id)) = Vector{$(_type_str(r.spec.eltype))}(undef, $(r.spec.len))")
+    end
+    p, q, lt = _fresh(ctx, "perm"), _fresh(ctx, "perm"), _fresh(ctx, "lt")
+    println(io, ind, "local $p = Vector{Int}(undef, $n)")
+    println(io, ind, "local $q = Vector{Int}(undef, $n)")
+    println(io, ind, "@inbounds for _slice in 0:$(outer * inner - 1)")
+    println(io, ind, "    local _base = div(_slice, $inner) * $(n * inner) + _slice % $inner + 1")
+    println(io, ind, "    for _k in 0:$(n - 1)")
+    println(io, ind, "        $p[_k + 1] = _base + _k * $inner")
+    println(io, ind, "    end")
+    println(io, ind, "    local _width = 1")
+    println(io, ind, "    while _width < $n")
+    println(io, ind, "        local _lo = 0")
+    println(io, ind, "        while _lo < $n")
+    println(io, ind, "            local _mid = min(_lo + _width, $n)")
+    println(io, ind, "            local _hi = min(_lo + 2 * _width, $n)")
+    println(io, ind, "            local _a = _lo")
+    println(io, ind, "            local _b = _mid")
+    println(io, ind, "            for _k in _lo:(_hi - 1)")
+    println(io, ind, "                local $lt = _a >= _mid")
+    println(io, ind, "                if _a < _mid && _b < _hi")
+    println(io, ind, "                    local _pa = $p[_a + 1]")
+    println(io, ind, "                    local _pb = $p[_b + 1]")
+    args = String[]
+    for id in op.operands
+        push!(args, "$(_vname(id))[_pb]", "$(_vname(id))[_pa]")
+    end
+    _emit_scalar_region_step!(io, ctx, op, reg, args, [lt], ind * "                    ")
+    println(io, ind, "                end")
+    println(io, ind, "                if $lt")
+    println(io, ind, "                    $q[_k + 1] = $p[_b + 1]; _b += 1")
+    println(io, ind, "                else")
+    println(io, ind, "                    $q[_k + 1] = $p[_a + 1]; _a += 1")
+    println(io, ind, "                end")
+    println(io, ind, "            end")
+    println(io, ind, "            _lo = _hi")
+    println(io, ind, "        end")
+    println(io, ind, "        for _k in 1:$n")
+    println(io, ind, "            $p[_k] = $q[_k]")
+    println(io, ind, "        end")
+    println(io, ind, "        _width *= 2")
+    println(io, ind, "    end")
+    println(io, ind, "    for _k in 0:$(n - 1)")
+    for (k, r) in enumerate(op.results)
+        println(io, ind, "        $(_vname(r.id))[_base + _k * $inner] = $(_vname(op.operands[k]))[$p[_k + 1]]")
+    end
+    println(io, ind, "    end")
+    println(io, ind, "end")
+end
+
+# ---- Fourier transforms ---------------------------------------------------------------------------
+
+# The transform runs over the last `length(fft_length)` dimensions, one axis at a time, in the order the
+# specification writes. The roots of unity are computed here, exactly rounded, and baked in.
+function _emit_fft!(io::IO, ctx::_CodegenCtx, op::HloOp, ind::String)
+    res = op.results[1]
+    kind = string(op.attrs[:fft_type])
+    lens = Int.(op.attrs[:fft_length])
+    in_spec = ctx.val_specs[op.operands[1]]
+    any(iszero, lens) && _refuse(ctx, op, "a transform of length 0")
+    inverse = occursin("IFFT", kind) || occursin("IRFFT", kind)
+    halved = occursin("RFFT", kind)
+    T = real(in_spec.eltype)
+    r = length(in_spec.mlir_shape)
+    L = length(lens)
+    roots(n) = (
+        _add_const!(ctx, T[T(cospi(2 * big(k) / n)) for k in 0:(n - 1)], "W"),
+        _add_const!(ctx, T[T(sinpi(2 * big(k) / n)) for k in 0:(n - 1)], "W"),
+    )
+    cur = _vname(op.operands[1])
+    dims = copy(in_spec.mlir_shape)
+    # the axes that are whole complex transforms: all of them, or all but the last of a real transform
+    function axis(d::Int)
+        n = dims[d]
+        c, s = roots(n)
+        nxt = _fresh(ctx, "ft")
+        println(io, ind, "local $nxt = _x_fftaxis($cur, $(prod(dims[1:(d - 1)]; init = 1)), $n, $(prod(dims[(d + 1):end]; init = 1)), $inverse, $c, $s)")
+        cur = nxt
+    end
+    n = lens[end]
+    if halved
+        rows = prod(dims[1:(r - 1)]; init = 1)
+        c, s = roots(n)
+        if !inverse
+            nxt = _fresh(ctx, "ft")
+            println(io, ind, "local $nxt = _x_rfftrows($cur, $rows, $n, $c, $s)")
+            cur = nxt
+            dims[r] = div(n, 2) + 1
+            foreach(axis, (r - 1):-1:(r - L + 1))
+        else
+            foreach(axis, (r - L + 1):(r - 1))
+            nxt = _fresh(ctx, "ft")
+            println(io, ind, "local $nxt = _x_irfftrows($cur, $rows, $n, $c, $s)")
+            cur = nxt
+        end
+    else
+        foreach(axis, inverse ? ((r - L + 1):r) : (r:-1:(r - L + 1)))
+    end
+    println(io, ind, "local $(_vname(res.id)) = $cur")
+end
+
+# ---- Random bits ------------------------------------------------------------------------------------
+
+function _emit_rng_bit_generator!(io::IO, ctx::_CodegenCtx, op::HloOp, ind::String)
+    st, out = op.results
+    alg = string(op.attrs[:rng_algorithm])
+    T = out.spec.eltype
+    (T <: Integer && T !== Bool) || T <: Union{Float16,Float32,Float64} || _refuse(ctx, op, "it cannot fill an array of $T")
+    in_st = _vname(op.operands[1])
+    ctx.val_specs[op.operands[1]].eltype === UInt64 || _refuse(ctx, op, "its state must be an array of UInt64")
+    U = sizeof(T) == 8 ? UInt64 : UInt32
+    N = out.spec.len
+    w, words = _fresh(ctx, "rs"), _fresh(ctx, "rb")
+    if occursin("THREE_FRY", alg)
+        if U === UInt64
+            println(io, ind, "local ($w, $words) = _x_threefry64($in_st, $N)")
+        else
+            dims = out.spec.mlir_shape
+            # prng.cc SplitShapeIntoHalves: the first even dimension, else the largest
+            d = isempty(dims) ? 0 : something(findfirst(iseven, dims), argmax(dims))
+            o = isempty(dims) ? 1 : prod(dims[1:(d - 1)]; init = 1)
+            i = isempty(dims) ? 1 : prod(dims[(d + 1):end]; init = 1)
+            println(io, ind, "local ($w, $words) = _x_threefry32($in_st, $o, $(isempty(dims) ? 1 : dims[d]), $i)")
+        end
+    elseif occursin("PHILOX", alg) || occursin("DEFAULT", alg)
+        # XLA CPU's default algorithm is Philox (cpu_compiler.cc, RngBitGeneratorExpander(RNG_PHILOX))
+        println(io, ind, "local ($w, $words) = _x_philox_words($in_st, $(U === UInt64 ? 2N : N))")
+    else
+        _refuse(ctx, op, "unknown algorithm $alg")
+    end
+    println(io, ind, "local $(_vname(st.id)) = $w")
+    v = _vname(out.id)
+    println(io, ind, "local $v = Vector{$(_type_str(T))}(undef, $N)")
+    println(io, ind, "@inbounds for _i in 1:$N")
+    word = if U === UInt64 && !occursin("THREE_FRY", alg)
+        "(UInt64($words[2 * _i - 1]) | (UInt64($words[2 * _i]) << 32))"
+    else
+        "$words[_i]"
+    end
+    bits = T <: Integer ? "($word % $(_type_str(T)))" : "reinterpret($(_type_str(T)), $word % $(_type_str(sizeof(T) == 2 ? UInt16 : U)))"
+    println(io, ind, "    $v[_i] = $bits")
+    println(io, ind, "end")
 end
 
 # ---- Dot General (2D/Batched SIMD128 + General N-D) ---------------------------------------------
+
+# A sum of products of Float16 is kept in Float32 and rounded once, as XLA CPU's float normalization
+# leaves it; a Bool one is an `or` of `and`s.
+_acc_type(T::DataType) = T === Float16 ? Float32 : T
+_muladd_expr(T::DataType, acc::String, l::String, r::String) = T === Bool ? "($acc | ($l & $r))" : "($acc + $l * $r)"
 
 function _emit_dot_general!(io::IO, ctx::_CodegenCtx, op::HloOp, ind::String)
     res = op.results[1]
@@ -1003,9 +1261,10 @@ function _emit_dot_general!(io::IO, ctx::_CodegenCtx, op::HloOp, ind::String)
     l_k_off = _coord_sum("_k", contr_dims, lc, l_st)
     r_k_off = _coord_sum("_k", contr_dims, rc, r_st)
 
-    zlit = _lit_scalar(zero(outT))
-    cast_l = lhs_spec.eltype === outT ? "$vl[_li]" : "$(_type_str(outT))($vl[_li])"
-    cast_r = rhs_spec.eltype === outT ? "$vr[_ri]" : "$(_type_str(outT))($vr[_ri])"
+    accT = _acc_type(outT)
+    zlit = _lit_scalar(zero(accT))
+    cast_l = _convert_expr("$vl[_li]", lhs_spec.eltype, accT)
+    cast_r = _convert_expr("$vr[_ri]", rhs_spec.eltype, accT)
 
     println(io, ind, "local $out = Vector{$(_type_str(outT))}(undef, $(res.spec.len))")
     println(io, ind, "@inbounds for _b in 0:$(B - 1)")
@@ -1021,9 +1280,9 @@ function _emit_dot_general!(io::IO, ctx::_CodegenCtx, op::HloOp, ind::String)
     println(io, ind, "            for _k in 0:$(K - 1)")
     println(io, ind, "                local _li = _lmo + $l_k_off + 1")
     println(io, ind, "                local _ri = _rno + $r_k_off + 1")
-    println(io, ind, "                _acc += $cast_l * $cast_r")
+    println(io, ind, "                _acc = ", _muladd_expr(outT, "_acc", cast_l, cast_r))
     println(io, ind, "            end")
-    println(io, ind, "            $out[_omo + _n + 1] = _acc")
+    println(io, ind, "            $out[_omo + _n + 1] = ", _convert_expr("_acc", accT, outT))
     println(io, ind, "        end")
     println(io, ind, "    end")
     println(io, ind, "end")
@@ -1093,7 +1352,8 @@ function _emit_convolution!(io::IO, ctx::_CodegenCtx, op::HloOp, ind::String)
     outT = res.spec.eltype
     out = _vname(res.id)
     vl, vr = _vname(lhs_id), _vname(rhs_id)
-    zlit = _lit_scalar(zero(outT))
+    accT = _acc_type(outT)
+    zlit = _lit_scalar(zero(accT))
 
     println(io, ind, "local $out = Vector{$(_type_str(outT))}(undef, $(res.spec.len))")
     println(io, ind, "@inbounds for _ob in 0:$(B_out - 1)")
@@ -1151,7 +1411,7 @@ function _emit_convolution!(io::IO, ctx::_CodegenCtx, op::HloOp, ind::String)
     println(io, k_ind, "for _ic in 0:$(C_in_group - 1)")
     println(io, k_ind, "    local _li = _l_sp + (_ic_start + _ic) * $(l_st[cd.in_feat + 1]) + 1")
     println(io, k_ind, "    local _ri = _r_sp + _ic * $(r_st[cd.k_in_feat + 1]) + 1")
-    println(io, k_ind, "    _acc += $vl[_li] * $vr[_ri]")
+    println(io, k_ind, "    _acc = ", _muladd_expr(outT, "_acc", _convert_expr("$vl[_li]", ctx.val_specs[lhs_id].eltype, accT), _convert_expr("$vr[_ri]", ctx.val_specs[rhs_id].eltype, accT)))
     println(io, k_ind, "end")
 
     for d in nd:-1:1
@@ -1159,7 +1419,7 @@ function _emit_convolution!(io::IO, ctx::_CodegenCtx, op::HloOp, ind::String)
         println(io, k_ind, "end")
     end
     o_sp_terms = join(["_os$d * $(o_st[cd.out_spatial[d] + 1])" for d in 1:nd], " + ")
-    println(io, sp_ind, "$out[_o_bc + $(isempty(o_sp_terms) ? "0" : o_sp_terms) + 1] = _acc")
+    println(io, sp_ind, "$out[_o_bc + $(isempty(o_sp_terms) ? "0" : o_sp_terms) + 1] = ", _convert_expr("_acc", accT, outT))
     for d in nd:-1:1
         sp_ind = sp_ind[1:(end - 4)]
         println(io, sp_ind, "end")
@@ -1176,6 +1436,7 @@ function _emit_reduce!(io::IO, ctx::_CodegenCtx, op::HloOp, ind::String)
     init_ids = op.operands[(n_inputs + 1):end]
     red_dims = Set(Int.(op.attrs[:dimensions])) # 0-based
     reg = op.regions[1]
+    _check_region_types(ctx, op, reg, DataType[ctx.val_specs[id].eltype for id in [init_ids; in_ids]])
 
     in_dims = ctx.val_specs[in_ids[1]].mlir_shape
     out_dims = op.results[1].spec.mlir_shape
@@ -1229,7 +1490,7 @@ function _emit_reduce!(io::IO, ctx::_CodegenCtx, op::HloOp, ind::String)
     println(io, ind, "    for _ri in 0:$(R_len - 1)")
     println(io, ind, "        local _idx = _base + $red_expr + 1")
     arg_exprs = String[acc_vars..., ["$(_vname(in_ids[k]))[_idx]" for k in 1:n_inputs]...]
-    _emit_scalar_region_step!(io, ctx, reg, arg_exprs, acc_vars, ind * "        ")
+    _emit_scalar_region_step!(io, ctx, op, reg, arg_exprs, acc_vars, ind * "        ")
     println(io, ind, "    end")
     for k in 1:n_inputs
         println(io, ind, "    $(_vname(op.results[k].id))[_oi + 1] = $(acc_vars[k])")
@@ -1244,6 +1505,7 @@ function _emit_reduce_window!(io::IO, ctx::_CodegenCtx, op::HloOp, ind::String)
     in_ids = op.operands[1:n_inputs]
     init_ids = op.operands[(n_inputs + 1):end]
     reg = op.regions[1]
+    _check_region_types(ctx, op, reg, DataType[ctx.val_specs[id].eltype for id in [init_ids; in_ids]])
 
     in_dims = ctx.val_specs[in_ids[1]].mlir_shape
     out_dims = op.results[1].spec.mlir_shape
@@ -1303,7 +1565,7 @@ function _emit_reduce_window!(io::IO, ctx::_CodegenCtx, op::HloOp, ind::String)
     in_idx = isempty(in_terms) ? "1" : "(" * join(in_terms, " + ") * " + 1)"
     println(io, ind, "        local _idx = $in_idx")
     arg_exprs = String[acc_vars..., ["$(_vname(in_ids[k]))[_idx]" for k in 1:n_inputs]...]
-    _emit_scalar_region_step!(io, ctx, reg, arg_exprs, acc_vars, ind * "        ")
+    _emit_scalar_region_step!(io, ctx, op, reg, arg_exprs, acc_vars, ind * "        ")
     println(io, ind, "    end")
     for k in 1:n_inputs
         println(io, ind, "    $(_vname(op.results[k].id))[_oi + 1] = $(acc_vars[k])")
@@ -1369,7 +1631,7 @@ function _emit_select_and_scatter!(io::IO, ctx::_CodegenCtx, op::HloOp, ind::Str
     println(io, ind, "        else")
     sel_out = _fresh(ctx, "sel")
     println(io, ind, "            local $sel_out = false")
-    _emit_scalar_region_step!(io, ctx, sel_reg, ["_best_val", "_cand"], [sel_out], ind * "            ")
+    _emit_scalar_region_step!(io, ctx, op, sel_reg, ["_best_val", "_cand"], [sel_out], ind * "            ")
     println(io, ind, "            if !$sel_out")
     println(io, ind, "                _best_val = _cand; _best_idx = _idx")
     println(io, ind, "            end")
@@ -1378,7 +1640,7 @@ function _emit_select_and_scatter!(io::IO, ctx::_CodegenCtx, op::HloOp, ind::Str
     println(io, ind, "    if _found")
     upd_var = _fresh(ctx, "upd")
     println(io, ind, "        local $upd_var = $out[_best_idx]")
-    _emit_scalar_region_step!(io, ctx, scat_reg, [upd_var, "$vsrc[_si + 1]"], [upd_var], ind * "        ")
+    _emit_scalar_region_step!(io, ctx, op, scat_reg, [upd_var, "$vsrc[_si + 1]"], [upd_var], ind * "        ")
     println(io, ind, "        $out[_best_idx] = $upd_var")
     println(io, ind, "    end")
     println(io, ind, "end")
@@ -1441,9 +1703,7 @@ function _emit_gather!(io::IO, ctx::_CodegenCtx, op::HloOp, ind::String)
         k0 = k - 1
         si_idx = idx_vec_has_dim ? "(_si_base + $(k0 * idx_vec_stride) + 1)" : "(_si_base + 1)"
         max_s = op_dims[op_d + 1] - slice_sizes[op_d + 1]
-        rv = _fresh(ctx, "gi")
-        println(io, ind, "    local $rv = Int($vsi[$si_idx])")
-        println(io, ind, "    _op$op_d += ifelse($rv < 0, 0, ifelse($rv > $max_s, $max_s, $rv))")
+        println(io, ind, "    _op$op_d += _x_clampidx($vsi[$si_idx], $max_s)")
     end
     # Add offset_dims entries
     for (k, out_d) in enumerate(gd.offset_dims)
@@ -1472,6 +1732,8 @@ function _emit_scatter!(io::IO, ctx::_CodegenCtx, op::HloOp, ind::String)
     upd_ids = op.operands[(n_inputs + 2):end]
     sd = op.attrs[:scatter_dimension_numbers]
     reg = op.regions[1]
+
+    _check_region_types(ctx, op, reg, DataType[ctx.val_specs[id].eltype for id in [in_ids; upd_ids]])
 
     in_dims = ctx.val_specs[in_ids[1]].mlir_shape
     si_dims = ctx.val_specs[si_id].mlir_shape
@@ -1520,7 +1782,7 @@ function _emit_scatter!(io::IO, ctx::_CodegenCtx, op::HloOp, ind::String)
     for (k, in_d) in enumerate(sd.scatter_dims_to_operand_dims)
         k0 = k - 1
         si_idx = idx_vec_has_dim ? "(_si_base + $(k0 * idx_vec_stride) + 1)" : "(_si_base + 1)"
-        println(io, ind, "    _in$in_d += Int($vsi[$si_idx])")
+        println(io, ind, "    _in$in_d += _x_index($vsi[$si_idx])")
     end
     for (k, upd_d) in enumerate(sd.update_window_dims)
         in_d = in_win_dims[k]
@@ -1544,7 +1806,7 @@ function _emit_scatter!(io::IO, ctx::_CodegenCtx, op::HloOp, ind::String)
         push!(acc_vars, av)
     end
     arg_exprs = String[acc_vars..., ["$(_vname(upd_ids[k]))[_ui + 1]" for k in 1:n_inputs]...]
-    _emit_scalar_region_step!(io, ctx, reg, arg_exprs, acc_vars, ind * "    ")
+    _emit_scalar_region_step!(io, ctx, op, reg, arg_exprs, acc_vars, ind * "    ")
     for k in 1:n_inputs
         println(io, ind, "    $(_vname(op.results[k].id))[_dst] = $(acc_vars[k])")
     end
@@ -1561,7 +1823,12 @@ function _emit_linmem_read!(io::IO, var::String, lay::BufferLayout, ind::String)
     println(io, ind, "local $var = Vector{$(_type_str(T))}(undef, $N)")
     println(io, ind, "@inbounds for _i in 0:$(N - 1)")
     println(io, ind, "    local _off = Int32($off + _i * $eb)")
-    if T === Float32
+    if T <: Complex     # the real part, then the imaginary part
+        f = T === ComplexF32 ? "f32" : "f64"
+        println(io, ind, "    $var[_i + 1] = $(_type_str(T))(WasmTarget.linear_mem_load_$f(_off), WasmTarget.linear_mem_load_$f(_off + Int32($(eb >> 1))))")
+    elseif T === Float16
+        println(io, ind, "    $var[_i + 1] = reinterpret(Float16, WasmTarget.linear_mem_load_u16(_off))")
+    elseif T === Float32
         println(io, ind, "    $var[_i + 1] = WasmTarget.linear_mem_load_f32(_off)")
     elseif T === Float64
         println(io, ind, "    $var[_i + 1] = WasmTarget.linear_mem_load_f64(_off)")
@@ -1601,7 +1868,13 @@ function _emit_linmem_write!(io::IO, var::String, lay::BufferLayout, ind::String
     else
         println(io, ind, "@inbounds for _i in 0:$(N - 1)")
         println(io, ind, "    local _off = Int32($off + _i * $eb)")
-        if T === Float64
+        if T <: Complex
+            f = T === ComplexF32 ? "f32" : "f64"
+            println(io, ind, "    WasmTarget.linear_mem_store_$(f)!(_off, real($var[_i + 1]))")
+            println(io, ind, "    WasmTarget.linear_mem_store_$(f)!(_off + Int32($(eb >> 1)), imag($var[_i + 1]))")
+        elseif T === Float16
+            println(io, ind, "    WasmTarget.linear_mem_store_u16!(_off, reinterpret(UInt16, $var[_i + 1]))")
+        elseif T === Float64
             println(io, ind, "    WasmTarget.linear_mem_store_f64!(_off, $var[_i + 1])")
         elseif T === UInt32
             println(io, ind, "    WasmTarget.linear_mem_store_i32!(_off, reinterpret(Int32, $var[_i + 1]))")
@@ -1660,6 +1933,37 @@ function _const_type_str(val)::String
         return "Vector{$(_type_str(eltype(val)))}"
     end
     return string(typeof(val))
+end
+
+# ---- Runtime routines (runtime.jl) ------------------------------------------------------------------
+
+const _RUNTIME_PATH = joinpath(@__DIR__, "runtime.jl")
+include_dependency(_RUNTIME_PATH)
+# name => the text of its definition, in file order
+const _RUNTIME_DEFS = let defs = Pair{String,String}[]
+    for block in split(read(_RUNTIME_PATH, String), r"\n\s*\n")
+        m = match(r"^(?:@inline |@noinline )?function (_x_\w+!?)"m, block)
+        m === nothing || push!(defs, String(m.captures[1]) => String(block))
+    end
+    defs
+end
+
+_runtime_names(text::AbstractString) = Set{String}(m.match for m in eachmatch(r"\b_x_\w+!?", text))
+
+# Print the definition of every runtime routine `text` names, and of those these name.
+function _emit_runtime!(io::IO, text::String)
+    texts = Dict(_RUNTIME_DEFS)
+    need = Set{String}()
+    todo = collect(_runtime_names(text))
+    while !isempty(todo)
+        nm = pop!(todo)
+        (nm in need || !haskey(texts, nm)) && continue
+        push!(need, nm)
+        append!(todo, _runtime_names(texts[nm]))
+    end
+    for (nm, def) in _RUNTIME_DEFS
+        nm in need && println(io, def)
+    end
 end
 
 # ---- Top-Level Julia Module Generator -----------------------------------------------------------
@@ -1757,10 +2061,10 @@ end""")
     end
     for (sym, expr) in (
         (:tanh_f32, "tanh(x[i])"),
-        (:sqrt_f32, "sqrt(x[i])"),
+        (:sqrt_f32, "_x_sqrt(x[i])"),
         (:exp_f32, "exp(x[i])"),
-        (:sin_f32, "sin(x[i])"),
-        (:cos_f32, "cos(x[i])"),
+        (:sin_f32, "_x_sin(x[i])"),
+        (:cos_f32, "_x_cos(x[i])"),
         (:neg_f32, "-x[i]"),
     )
         if sym in used
@@ -1935,8 +2239,10 @@ function generate_wasm_module(hlo::HloModule; backend::Symbol = :wasm_simd,
     src_io = IOBuffer()
     println(src_io, "# Auto-generated by WasmTargetReactantExt (backend = :$backend)")
 
-    # Reusable @noinline numeric & SIMD128 primitive helpers (emitted once on demand)
-    _emit_used_primitives!(src_io, ctx.used_prims)
+    # Reusable @noinline numeric & SIMD128 primitive helpers, and the runtime routines used, once each
+    prims = sprint(_emit_used_primitives!, ctx.used_prims)
+    _emit_runtime!(src_io, string(prims, helper_bufs..., main_body))
+    print(src_io, prims)
 
     # Helper functions
     for hsrc in helper_bufs
@@ -2021,20 +2327,25 @@ function _js_typed_array(T::DataType)::String
     T === Int16   && return "Int16Array"
     T === UInt16  && return "Uint16Array"
     T === Int8    && return "Int8Array"
+    T === Float16 && return "Float16Array"
+    T === ComplexF32 && return "Float32Array"   # real and imaginary parts in turn
+    T === ComplexF64 && return "Float64Array"
     return "Uint8Array"
 end
 
 function _generate_wasm_js_glue(in_layouts::Vector{BufferLayout}, out_layouts::Vector{BufferLayout}, total_bytes::Int)::String
     in_meta = join([
-        "  { index: $(l.index - 1), typedArray: $(_js_typed_array(l.eltype)), byteOffset: $(l.byte_offset), length: $(l.len), juliaShape: [$(join(l.julia_shape, ", "))] }"
+        "  { index: $(l.index - 1), typedArray: $(_js_typed_array(l.eltype)), byteOffset: $(l.byte_offset), length: $(l.eltype <: Complex ? 2 * l.len : l.len), juliaShape: [$(join(l.julia_shape, ", "))] }"
         for l in in_layouts
     ], ",\n")
     out_meta = join([
-        "  { index: $(l.index - 1), typedArray: $(_js_typed_array(l.eltype)), byteOffset: $(l.byte_offset), length: $(l.len), juliaShape: [$(join(l.julia_shape, ", "))] }"
+        "  { index: $(l.index - 1), typedArray: $(_js_typed_array(l.eltype)), byteOffset: $(l.byte_offset), length: $(l.eltype <: Complex ? 2 * l.len : l.len), juliaShape: [$(join(l.julia_shape, ", "))] }"
         for l in out_layouts
     ], ",\n")
     return """
     // Auto-generated by WasmTargetReactantExt (WasmGC / SIMD128 runtime wrapper)
+    // An array is passed as a typed array of its elements in Julia's (column-major) order, a complex one
+    // as the real and imaginary parts of each element in turn.
     export const INPUT_LAYOUT = [
     $in_meta
     ];
@@ -2050,8 +2361,13 @@ function _generate_wasm_js_glue(in_layouts::Vector{BufferLayout}, out_layouts::V
         if (inputs.length !== INPUT_LAYOUT.length) {
           throw new Error(`Expected \${INPUT_LAYOUT.length} inputs, got \${inputs.length}`);
         }
+        const missing = TOTAL_LINEAR_BYTES - memory.buffer.byteLength;
+        if (missing > 0) memory.grow(Math.ceil(missing / 65536));
         for (let i = 0; i < INPUT_LAYOUT.length; i++) {
           const spec = INPUT_LAYOUT[i];
+          if (inputs[i].length !== spec.length) {
+            throw new Error(`Input \${i} holds \${inputs[i].length} elements, expected \${spec.length}`);
+          }
           const view = new spec.typedArray(memory.buffer, spec.byteOffset, spec.length);
           view.set(inputs[i]);
         }
