@@ -43,6 +43,10 @@ end
 a4(n::Int64) = (empty!(LOG); o = Cell(n); finalizer(x -> error("in a finalizer"), o); finalizer(note, o); finalize(o); digits_of(LOG))
 # what no finalizer can be registered for
 a5(n::Int64) = try finalizer(identity, (n, n)); 0 catch e; e isa ErrorException ? ncodeunits(e.msg::String) : -1 end
+# one whose code Julia resolved but did not inline, a count of owners kept beside the object (PooledArrays.jl)
+mutable struct Pool; v::Vector{Int64}; owners::Threads.Atomic{Int}; end
+pooled(v, owners) = (p = Pool(v, owners); finalizer(x -> Threads.atomic_sub!(x.owners, 1), p); p)
+a6(n::Int64) = (c = Threads.Atomic{Int}(n); p = pooled([n], c); q = pooled([n], c); r = 10c[]; finalize(p); finalize(q); r + c[] + sum(p.v))
 end
 
 module Weak

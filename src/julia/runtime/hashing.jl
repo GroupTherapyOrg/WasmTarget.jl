@@ -22,9 +22,12 @@ end
 @quarantine pin"julia/src/support/MurmurHash3.c:220 MurmurHash3_x64_128" "julia/src/support/MurmurHash3.c:220 MurmurHash3_x64_128 reads the byte at `data + i`; a SubString's is its String's, from its offset" Core.String murmur3_byte(s::SubString{String}, i::Int)::UInt8 = wasm_string_codeunit(s.string, s.offset + i)
 @quarantine pin"julia/src/support/MurmurHash3.c:220 MurmurHash3_x64_128" "julia/src/support/MurmurHash3.c:220 MurmurHash3_x64_128 reads the byte at `data + i`; a String's is its data array's element" Core.String murmur3_byte(s::String, i::Int)::UInt8 = wasm_string_codeunit(s, i)
 @quarantine pin"julia/src/support/MurmurHash3.c:220 MurmurHash3_x64_128" "julia/src/support/MurmurHash3.c:220 MurmurHash3_x64_128 reads the byte at `data + i`; a bits value's is a byte Memory's element" Core.Memory murmur3_byte(m::Memory{UInt8}, i::Int)::UInt8 = @inbounds m[i + 1]
+# (and the bytes at a pointer, with their number, which a package's own strings are hashed by)
+@quarantine pin"julia/src/support/hashing.c:68 memhash_seed" "julia/src/support/hashing.c:68 memhash_seed reads `n` bytes at `buf`" Core.Ptr murmur3_length(b::Tuple{Ptr{UInt8},Int})::Int = b[2]
+@quarantine pin"julia/src/support/MurmurHash3.c:220 MurmurHash3_x64_128" "julia/src/support/MurmurHash3.c:220 MurmurHash3_x64_128 reads the byte at `data + i`" Base.unsafe_load murmur3_byte(b::Tuple{Ptr{UInt8},Int}, i::Int)::UInt8 = unsafe_load(b[1], i + 1)
 
 # the little-endian 64-bit word of `s`'s bytes from `offset` (from 0), jl_load_unaligned_i64's read
-@quarantine pin"julia/src/support/MurmurHash3.c:220 MurmurHash3_x64_128" "julia/src/support/MurmurHash3.c:220 MurmurHash3_x64_128 reads each block as a little-endian 64-bit word (jl_load_unaligned_i64)" Base.:<< function murmur3_block(s::Union{String,SubString{String},Memory{UInt8}}, offset::Int)::UInt64
+@quarantine pin"julia/src/support/MurmurHash3.c:220 MurmurHash3_x64_128" "julia/src/support/MurmurHash3.c:220 MurmurHash3_x64_128 reads each block as a little-endian 64-bit word (jl_load_unaligned_i64)" Base.:<< function murmur3_block(s::Union{String,SubString{String},Memory{UInt8},Tuple{Ptr{UInt8},Int}}, offset::Int)::UInt64
     local k = UInt64(0)
     for j in 0:7
         k |= UInt64(murmur3_byte(s, offset + j)) << (8j)
@@ -39,7 +42,7 @@ Julia's runtime hash of the bytes of `s`, a String or a byte Memory, under `seed
 64-bit half (hashing.c memhash_seed's `out[1]`), the 16-byte blocks, the tail of up to 15 bytes falling
 through as the C switch does, the length mixed in and each half finalized.
 """
-@quarantine pin"julia/src/support/hashing.c:68 memhash_seed" "julia/src/support/hashing.c:68 memhash_seed answers MurmurHash3_x64_128's second half (julia/src/support/MurmurHash3.c:220)" Base.bitrotate function memhash_seed(s::Union{String,SubString{String},Memory{UInt8}}, seed::UInt32)::UInt64
+@quarantine pin"julia/src/support/hashing.c:68 memhash_seed" "julia/src/support/hashing.c:68 memhash_seed answers MurmurHash3_x64_128's second half (julia/src/support/MurmurHash3.c:220)" Base.bitrotate function memhash_seed(s::Union{String,SubString{String},Memory{UInt8},Tuple{Ptr{UInt8},Int}}, seed::UInt32)::UInt64
     local len = murmur3_length(s)
     local nblocks = len ÷ 16
     local h1 = UInt64(seed)
@@ -83,6 +86,9 @@ through as the C switch does, the length mixed in and each half finalized.
     h2 += h1
     return h2
 end
+
+# the runtime's own export, by the name Base.memhash gives it, which a package calls for bytes of its own (DataStrings.jl's hash)
+@quarantine pin"julia/src/support/hashing.c:68 memhash_seed" "julia/src/support/hashing.c:68 memhash_seed, by its C signature" Base.Csize_t memhash_seed_at(buf::Ptr{UInt8}, n::Csize_t, seed::UInt32)::UInt64 = memhash_seed((buf, Int(n)), seed)
 
 # Julia's object id (julia/src/builtins.c:313-508 jl_object_id and its helpers), which Base's objectid
 # calls through a ccall (julia/base/runtime_internals.jl:854) and hash(::Any) and hash(::Symbol) call

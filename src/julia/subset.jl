@@ -519,6 +519,8 @@ package loads (construction_check(::Val{:RUNTIME_PORTS}), check_runtime_ports).
     :strcmp => (:library_port, (strcmp,)),
     :memchr => (:library_port, (memchr,)),
     :memrchr => (:library_port, (memrchr,)),
+    :memcmp => (:library_port, (memcmp,)),
+    :memhash_seed => (:library_port, (memhash_seed_at,)),
     (k => (:library_port, (p,)) for (k, p) in (:malloc => malloc, :calloc => calloc, :realloc => realloc, :free => free,
         :jl_malloc => jl_malloc, :jl_calloc => jl_calloc, :jl_realloc => jl_realloc, :jl_free => jl_free))...,
     :jl_get_tls_world_age => (:tls_world_age, ()),

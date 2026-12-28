@@ -1,5 +1,5 @@
 # zlib 1.3.1, linked into a program that calls it (src/julia/runtime/zlib.jl), over a stream of the layout CodecZlib.jl gives it: the
-# bytes, each call's answer and what it leaves in every field of the stream, against the zlib Julia ships. And C's own allocation.
+# bytes, each call's answer and what it leaves in every field of the stream, against the zlib Julia ships. And C's own memory functions.
 module ZlibTest
 
 using Test
@@ -70,6 +70,15 @@ function m1(n::Int64)
     v = unsafe_load(Ptr{Int32}(r), 3)
     ccall(:jl_free, Cvoid, (Ptr{Cvoid},), r)
     return string(s, " ", t, " ", v, " ", Libc.calloc(typemax(Int), 5) == C_NULL)
+end
+# the bytes at a pointer compared, and hashed as Julia's runtime does (DataStrings.jl's own strings)
+function m2(n::Int64)
+    a, b = Vector{UInt8}("one long enough text, $n"), Vector{UInt8}("one long enough text, 2")
+    GC.@preserve a b begin
+        c = ccall(:memcmp, Cint, (Ptr{UInt8}, Ptr{UInt8}, Csize_t), pointer(a), pointer(b), length(b))
+        h = [ccall(Base.memhash, UInt, (Ptr{UInt8}, Csize_t, UInt32), pointer(a, k), length(a) - k + 1, 7n) for k in 1:length(a)]
+    end
+    return string(sign(c), " ", h)
 end
 end
 

@@ -485,6 +485,15 @@ end
     return Ptr{UInt8}(0)
 end
 
+# the C library's memcmp: below zero, zero or above it as the first bytes that differ, of `n`, do
+@quarantine pin"julia/base/cmem.jl:54 memcmp" "Base compares two strings' bytes by the C library's memcmp; WasmGC reads them through the managed pointers" Base.unsafe_load function memcmp(a::Ptr{UInt8}, b::Ptr{UInt8}, n::Csize_t)::Int32
+    for i in 1:Int(n)
+        local x, y = unsafe_load(a, i), unsafe_load(b, i)
+        x == y || return x < y ? Int32(-1) : Int32(1)
+    end
+    return Int32(0)
+end
+
 # C's malloc and its kin, by their own names (Base.Libc's functions, julia/base/libc.jl) and as Julia's runtime exports them
 # (jl_malloc, julia/src/gc-common.c:543): memory the program frees by hand, here a Memory{UInt8} its pointers keep, so that
 # `free` has nothing to do. NULL where there is no such room, as C answers. An object of Julia's cannot be stored in it.

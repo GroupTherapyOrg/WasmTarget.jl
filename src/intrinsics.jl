@@ -785,7 +785,7 @@ end
         f === :jl_in_threaded_region ? (Cint, Core.svec()) :
         f === :jl_process_events ? (Int32, Core.svec()) :
         # a C library's function: its port's own parameters and result, a Ref of Base's the Ptr it converts to
-        key isa Tuple || f in (:strlen, :strcmp, :memchr, :memrchr, :malloc, :calloc, :realloc, :free, :jl_malloc, :jl_calloc, :jl_realloc, :jl_free) ? (Core.Compiler.return_type(port, port_params), nothing) :
+        key isa Tuple || f in (:strlen, :strcmp, :memchr, :memrchr, :memcmp, :memhash_seed, :malloc, :calloc, :realloc, :free, :jl_malloc, :jl_calloc, :jl_realloc, :jl_free) ? (Core.Compiler.return_type(port, port_params), nothing) :
         reject!(Unquarantined("src/intrinsics.jl generateStaticIntrinsic: a foreign call of $key, whose port $(nameof(port)) no declaration of Base's is read for"), at)
     local rt, argtypes, cc = node.args[2], node.args[3], node.args[5]
     rt isa NirConst && (rt.c.val === want_rt || want_args === nothing && c_abi_type(rt.c.val) === want_rt) && argtypes isa NirConst &&
@@ -1720,7 +1720,7 @@ end
     f === Core.applicable && length(args) >= 1 && return generate_static_intrinsic(self, Val(:applicable), f, args)
     f === Core.ifelse && length(args) == 3 && return generate_static_intrinsic(self, Val(:ifelse), f, args)
     f === Core.donotdelete && return generate_static_intrinsic(self, Val(:donotdelete), f, args)
-    f === Core.finalizer && 2 <= length(args) <= 4 && return generate_static_intrinsic(self, Val(:finalizer), f, args)
+    f === Core.finalizer && length(args) == 2 && return generate_static_intrinsic(self, Val(:finalizer), f, args)
     f === Core.Intrinsics.cglobal && !isempty(args) && args[1] isa NirConst && args[1].c.val isa Tuple{Symbol,String} &&
         !isempty(libjulia_ports(args[1].c.val)) && return generate_static_intrinsic(self, Val(:cglobal_port), f, args)
     f isa Core.IntrinsicFunction || return nothing
@@ -7996,10 +7996,8 @@ end
     return nothing_type
 end
 
-# Julia's Core.finalizer(f, o): its codegen calls the builtin (julia/src/builtins.c:2078 jl_f_finalizer, at
-# most two more operands, the inline flag and CodeInstance Julia's inlining pass appends where it could not
-# inline the finalizer, Compiler/src/ssair/inlining.jl:1547 handle_finalizer_call!, which the builtin
-# ignores), whose value is `nothing` and which appends the object and the function to the thread's
+# Julia's Core.finalizer(f, o): its codegen calls the builtin (julia/src/builtins.c:2078 jl_f_finalizer; the
+# operands Julia's inlining pass appends are left out as the call is read, src/julia/nir.jl), whose value is `nothing` and which appends the object and the function to the thread's
 # finalizer list, the runtime's jl_gc_add_finalizer_ (src/julia/runtime/gc.jl). dart's counterpart is
 # a library patch, Finalizer.attach (sdk/lib/_internal/wasm/js_common/weak_patch.dart:136), never an
 # intrinsic; Julia's is a builtin, so the intrinsifier calls the runtime as for the builtin === (jl_egal).
@@ -8009,8 +8007,6 @@ end
     local code_gen = self.code_gen
     local tr = translator(self)
     local at = "$(julia_text(code_gen.enclosing_member)): Julia's finalizer"
-    all(a -> a isa NirConst, args[3:end]) ||
-        reject!(Internal("src/intrinsics.jl generate_static_intrinsic: a finalizer's inlining operand that is no constant"), at)
     translate_expression(code_gen, args[2], tr.top_type[])
     translate_expression(code_gen, args[1], tr.top_type[])
     foreach(_ -> WasmBuilder.drop(code_gen.b[]), call(code_gen, nir_runtime_member(tr.component, first(libjulia_ports(Core.finalizer)), at)))

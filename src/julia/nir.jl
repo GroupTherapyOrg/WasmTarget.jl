@@ -1179,6 +1179,9 @@ end
             local c = length(st.args) >= 2 && _nir_static_eval(st.args[1], bindings) == Some{Any}(Core.Intrinsics.cglobal) ?
                 NirCall(NirValue[_nir_operand(st.args[1], bindings, at); _nir_ccall_name(st.args[2], bindings, at); ops(st.args[3:end])]) :
                 NirCall(ops(st.args))
+            # the builtin finalizer ignores what the inliner appends to it, a flag and the finalizer's own code (julia/src/builtins.c:2078
+            # jl_f_finalizer): the function and the object are the call
+            length(c.args) > 3 && _nir_static_eval(st.args[1], bindings) == Some{Any}(Core.finalizer) && return NirCall(c.args[1:3])
             # a getglobal of a constant module and name is the read of the binding it names (nir_getglobal_ref):
             # a GlobalRef statement's form, so every reader of a binding meets it as one
             local ref = nir_getglobal_ref(c)
