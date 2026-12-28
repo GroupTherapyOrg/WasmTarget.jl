@@ -1,0 +1,74 @@
+# Tuples whose own type only run time knows: compared and hashed by Base's loop (src/julia/runtime/tuples.jl), held by Base's wrappers of an
+# iterator (src/julia/runtime/iterators.jl), and given to methods that take a value apart or pass it over (src/julia/type_flow.jl
+# flow_taken_apart, flow_passed_over). Each text against native Julia.
+module OpenTuplesTest
+
+using Test
+using WasmTarget
+const W = WasmTarget
+include(joinpath(@__DIR__, "..", "programs.jl"))
+
+module Compared
+const VALUES = Any[1, 2.5, "a", nothing, :b, NaN, -0.0, 0.0]
+numbers(n) = ntuple(i -> iseven(i) ? 1.5i : i, n)
+pick(n, k) = ntuple(i -> VALUES[(i + k) % 8 + 1], n)
+gap(n, at) = ntuple(i -> i == at ? missing : i, n)
+t1(n::Int64) = string(isequal(numbers(3n), numbers(3n)), isequal(numbers(3n), numbers(3n - 1)), isequal(pick(8, n), pick(8, n)), isequal(pick(4, n), pick(4, 0)))
+t2(n::Int64) = string(pick(8, n) == pick(8, n), pick(3, n) == pick(3, n), pick(3, n) == pick(3, n + 1), pick(2, n) == (1, 2.5), () == pick(n - 1, 0))
+t3(n::Int64) = string(gap(n + 2, 2) == gap(n + 2, 2), gap(4, 5) == gap(4, n), gap(4, 1) == (n, 9, 3, 4), isequal(gap(4, n), gap(4, n)))
+t4(n::Int64) = string(hash(numbers(n)) == hash(Tuple(collect(Any, numbers(n)))), hash(numbers(3n - n - n - n + 3)) == hash((1, 3.0, 3)), hash(pick(n - 1, 0)) == hash(()))
+t5(n::Int64) = string(numbers(n) < numbers(3), numbers(3) < numbers(n), isless(numbers(n), numbers(3)), isless(numbers(3), numbers(n)), gap(3, n) < gap(3, 3))
+# as the keys of a dictionary, beside keys that are no tuples
+t6(n::Int64) = (d = Dict{Any,Int64}(); for k in 0:4; d[pick(k, 0)] = k; end; d["x"] = 9; string(d[pick(n, 0)], get(d, pick(n, 1), -1), get(d, n, -2), d["x"]))
+end
+
+module Added
+# a package's own method for a tuple of its type is the one called
+struct Tag
+    at::Int64
+end
+Base.isequal(a::Tuple{Tag,Any}, b::Tuple{Tag,Any}) = a[1].at == b[1].at
+const LIST = Any[Tag(1), 2, 3.0]
+u1(n::Int64) = string(isequal((LIST[1], LIST[n]), (LIST[1], LIST[2])), isequal((LIST[2], LIST[n]), (LIST[2], LIST[2])))
+end
+
+module Held
+const VALUES = Any[1, 2.5, "a", nothing, :b]
+pick(n, k) = ntuple(i -> VALUES[(i + k) % 5 + 1], n)
+w1(n::Int64) = (s = ""; for (a, b) in zip(pick(6, n), ntuple(i -> iseven(i) ? 1.5i : i, 6)); s *= string(a, b, ";"); end; s)
+w2(n::Int64) = (s = ""; for (i, a) in enumerate(pick(6, n)); s *= string(i, a, ";"); end; s)
+w3(n::Int64) = join((string(x) for x in pick(6, n)), ",")
+w4(n::Int64) = (s = ""; for (a, b) in zip(pick(6, n), 1:n); s *= string(a, b, ";"); end; string(s, length(zip(pick(6, n))), length(zip(pick(6, n), 1:n))))
+# where the tuple's type is known, the wrapper's element type is Julia's
+w5(n::Int64) = string(collect(enumerate((n, 2.5, "a"))), collect(zip((n, 2), (2.5, "b"))), eltype(zip((n, 2.0), [1])))
+end
+
+module Apart
+# a method of one body that takes a value apart and calls itself, as DataFrames' make_pair_concrete
+whole(@nospecialize(x::Pair)) = whole(x.first) => whole(x.second)
+whole(@nospecialize(x)) = x
+kind(p::Pair{Symbol,<:Pair{<:Function,Symbol}}) = string(p.first, p.second.second)
+kind(p::Pair{Symbol,Symbol}) = string(p.first, "=", p.second)
+kind(@nospecialize(p)) = "other"
+const GIVEN = Any[:x => sum => :s, :a => :b, :x => (:y => (sum => :z))]
+v1(n::Int64) = kind(whole(GIVEN[n]))
+# an argument the method never reads, of many types
+last_of(xs::Tuple, passed::Any, more::Any) = xs[end]
+const PASSED = Any[1, 2.0, "s", :t, nothing, 'c', [1], (1, 2)]
+v2(n::Int64) = string(last_of((1, PASSED[n]), PASSED[n+1], PASSED[n+2]), last_of(("q",), PASSED[n+3], PASSED[n+4]))
+end
+
+@testset "tuples of open type are compared and hashed as native Julia's" begin
+    texts_match(Compared; inputs = 1:4)
+    texts_match(Added; inputs = 1:3)
+end
+
+@testset "zip, enumerate and a generator over a tuple of open type" begin
+    texts_match(Held; inputs = 1:4)
+end
+
+@testset "a method that takes a value apart, and one that passes it over" begin
+    texts_match(Apart; inputs = 1:3)
+end
+
+end # module

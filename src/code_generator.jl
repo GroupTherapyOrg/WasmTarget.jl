@@ -2026,6 +2026,7 @@ the selector has static ranges beside its table's.
         # Unreachable call
         WasmBuilder.comment(b, "Virtual call of $name with no targets at $(julia_text(self.enclosing_member))")
         push_arguments(signature, selector.param_info[])
+        fatal_stop(self.translator, b, "WasmTarget: $(SKIPPED)")
         WasmBuilder.unreachable(b)
         return void_marker(self)
     end
@@ -2207,6 +2208,7 @@ end
         # type, and the branch that reads it is never taken (field_selector_calls names no selector)
         if all(c -> c in without, held_classes)
             isempty(without) && (translate_expression(self, receiver, translate_type(self.translator, cls)); WasmBuilder.drop(self.b[]))
+            isempty(without) && fatal_stop(self.translator, self.b[], "WasmTarget: $(SKIPPED)")
             WasmBuilder.unreachable(self.b[])
             return expected_type
         end
