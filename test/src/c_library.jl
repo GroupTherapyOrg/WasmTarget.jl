@@ -1,4 +1,4 @@
-# The C libraries a module links, src/lib/julia_c.o (PCRE2, GMP and MPFR), against the ports that call them.
+# The C libraries a module links, src/lib/julia_c.o (PCRE2, GMP and MPFR) and zlib of src/lib/stdlib.a, against the ports that call them.
 module CLibraryTest
 using Test, WasmTarget
 const W = WasmTarget
@@ -23,7 +23,7 @@ end
     @test length(called) > 150
     mktempdir() do dir
         local library = joinpath(dir, "library.wasm")
-        run(`$(Base.Linking.lld()) -flavor wasm --no-entry --strip-debug $(["--export=$f" for f in keys(called)]) $(joinpath(pkgdir(W), "src", "lib", "julia_c.o")) -o $library`)
+        run(`$(Base.Linking.lld()) -flavor wasm --no-entry --strip-debug $(["--export=$f" for f in keys(called)]) $(joinpath(pkgdir(W), "src", "lib", "julia_c.o")) $(joinpath(pkgdir(W), "src", "lib", "stdlib.a")) -o $library`)
         local wat = String(W.run_binaryen("wasm-dis", `--all-features $library -o $library.wat`, "$library.wat", "c_library"))
         local heads = Dict(m[1] => m[2] for m in eachmatch(r"^ \(func (\$[^\s)]+)(.*)$"m, wat))
         local imports = count(r"^ \(import "m, wat)

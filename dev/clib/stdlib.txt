@@ -1,3 +1,11 @@
+adler32
+compressBound
+crc32
+deflate
+deflateEnd
+deflateInit2_
+deflateInit_
+deflateReset
 dsfmt_fill_array_close1_open2
 dsfmt_fill_array_close_open
 dsfmt_get_idstring
@@ -5,8 +13,15 @@ dsfmt_get_min_array_size
 dsfmt_gv_init_by_array
 dsfmt_init_by_array
 dsfmt_init_gen_rand
+inflate
+inflateEnd
+inflateInit2_
+inflateInit_
+inflateReset
 utf8proc_category_string
 utf8proc_decompose
 utf8proc_decompose_char
 utf8proc_errmsg
 utf8proc_reencode
+zError
+zlibVersion

@@ -785,7 +785,7 @@ end
         f === :jl_in_threaded_region ? (Cint, Core.svec()) :
         f === :jl_process_events ? (Int32, Core.svec()) :
         # a C library's function: its port's own parameters and result, a Ref of Base's the Ptr it converts to
-        key isa Tuple || f in (:strlen, :strcmp, :memchr, :memrchr) ? (Core.Compiler.return_type(port, port_params), nothing) :
+        key isa Tuple || f in (:strlen, :strcmp, :memchr, :memrchr, :malloc, :calloc, :realloc, :free, :jl_malloc, :jl_calloc, :jl_realloc, :jl_free) ? (Core.Compiler.return_type(port, port_params), nothing) :
         reject!(Unquarantined("src/intrinsics.jl generateStaticIntrinsic: a foreign call of $key, whose port $(nameof(port)) no declaration of Base's is read for"), at)
     local rt, argtypes, cc = node.args[2], node.args[3], node.args[5]
     rt isa NirConst && (rt.c.val === want_rt || want_args === nothing && c_abi_type(rt.c.val) === want_rt) && argtypes isa NirConst &&

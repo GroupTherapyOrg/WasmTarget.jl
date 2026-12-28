@@ -216,7 +216,7 @@ end
 end
 
 # A foreign call of a library a program links, for which no port is written: OpenBLAS and its LAPACK, whose few hundred
-# routines all take pointers and numbers, dSFMT, utf8proc, openlibm and openspecfun. The call's body copies what each pointer points into to the library's
+# routines all take pointers and numbers, dSFMT, utf8proc, zlib, openlibm and openspecfun. The call's body copies what each pointer points into to the library's
 # memory, calls the function the link puts there (src/julia/wasm_link.jl), and copies it back (src/julia/runtime/c_library.jl)
 @quarantine pin"julia/src/ccall.cpp:1419 emit_ccall" "a call of a linked library's function: the interpreter's body, which copies its operands" Core.throw function linked_call(f::Val{F}, r::Type{R}, declared::Type{A}, args::Vararg{Any,N})::R where {F,R,A,N}
     throw(MethodError(linked_call, (f, r, declared, args...)))
@@ -240,7 +240,7 @@ end
 # library a program also links (dev/clib/special.sh)
 @quarantine pin"julia/src/ccall.cpp:1419 emit_ccall" "whether a foreign call is of a library a program links, and its function there" Base.replace function linked_function(name::Union{Symbol,String}, library::Union{Symbol,String,Nothing})::Union{Nothing,Symbol}
     local known = library === nothing ? startswith(String(name), "utf8proc_") :
-        any(l -> occursin(l, String(library)), ("libblastrampoline", "libopenblas", "libdSFMT", "libopenspecfun", "libopenlibm"))
+        any(l -> occursin(l, String(library)), ("libblastrampoline", "libopenblas", "libdSFMT", "libz.", "libopenspecfun", "libopenlibm"))
     known || return nothing
     local f = library !== nothing && occursin("libopenlibm", String(library)) ? Symbol("openlibm_", name) : Symbol(replace(String(name), r"64_$" => ""))
     return haskey(LINKED_FUNCTIONS, f) ? f : nothing
@@ -261,7 +261,16 @@ end
     end
     return x isa Union{Symbol,String,Module,Function} ? x : nothing
 end
-@quarantine pin"julia/src/ccall.cpp:1419 emit_ccall" "the body of a call of a linked library's function" Base.generated_body_to_codeinfo function linked_call_source(name::Symbol, R::Type, A::DataType, runtime::Module)::Core.CodeInfo
+@quarantine pin"julia/src/method.c:695 jl_code_for_staged" "an expression over linked_call's arguments, as its body" Base.generated_body_to_codeinfo function linked_body(body::Expr)::Core.CodeInfo
+    local source = Base.generated_body_to_codeinfo(Expr(:lambda, Any[:linked_call, :f, :r, :declared, :args], Expr(:var"scope-block", body)), @__MODULE__, true)
+    # the call's types read, as Julia reads them in a body a generated function gives (julia/src/method.c:743)
+    ccall(:jl_resolve_definition_effects_in_ir, Cvoid, (Any, Any, Any, Ptr{Cvoid}, Cint), source.code, @__MODULE__, Core.svec(), C_NULL, 1)
+    return source
+end
+@quarantine pin"julia/src/ccall.cpp:1419 emit_ccall" "the body of a call of a linked library's function" Core.GlobalRef function linked_call_source(name::Symbol, R::Type, A::DataType, runtime::Module)::Core.CodeInfo
+    # a function of zlib's that takes a stream has a port of its own (src/julia/runtime/zlib.jl)
+    name in runtime.ZLIB_STREAM_FUNCTIONS && return linked_body(Expr(:block, Expr(:return,
+        Expr(:call, GlobalRef(runtime, :zlib_port), Val(name), (T <: Ref{<:Any} && !(T <: Ptr{UInt8}) ? :(Ptr{Cvoid}(args[$k])) : T === Cstring ? :(Ptr{UInt8}(args[$k])) : :(args[$k]) for (k, T) in enumerate(A.parameters))...))))
     local of_c(T::Type) = T <: Ptr || T <: Ref || T === Cstring ? UInt32 : T
     # a struct is passed and returned by its address in the library's memory, as clang does for wasm32
     local by_address(T::Type) = T <: Complex{<:Union{Float32,Float64}}
@@ -314,10 +323,7 @@ end
     # a text of the library's is copied out, another address of its memory stays a number
     push!(body.args, :(return $(R === Nothing ? nothing : R in (Cstring, Ptr{UInt8}, Ptr{Int8}) ? :($R($(GlobalRef(runtime, :c_string_out))(answer))) :
         R <: Ptr ? :($R($UInt(answer))) : result === R || by_address(R) ? :answer : :($R(answer)))))
-    local source = Base.generated_body_to_codeinfo(Expr(:lambda, Any[:linked_call, :f, :r, :declared, :args], Expr(:var"scope-block", body)), @__MODULE__, true)
-    # the call's types read, as Julia reads them in a body a generated function gives (julia/src/method.c:743)
-    ccall(:jl_resolve_definition_effects_in_ir, Cvoid, (Any, Any, Any, Ptr{Cvoid}, Cint), source.code, @__MODULE__, Core.svec(), C_NULL, 1)
-    return source
+    return linked_body(body)
 end
 
 # an object of one of two types, by a flag, of the fields given: the interpreter's body, one `new` of each

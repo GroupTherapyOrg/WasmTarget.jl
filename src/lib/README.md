@@ -15,12 +15,13 @@
 | OpenBLAS | 0.3.29 | `LinearAlgebra` | BSD (`LICENSE.openblas`) |
 | LAPACK | the one in OpenBLAS | `eigen`, `schur`, `exp` of a matrix and others | BSD (`LICENSE.lapack`) |
 
-`stdlib.a` holds two smaller libraries, listed in `stdlib.txt` the same way.
+`stdlib.a` holds three smaller libraries, listed in `stdlib.txt` the same way.
 
 | Library | Version | Used for | Licence |
 |---|---|---|---|
 | dSFMT | 2.2.5 | `MersenneTwister` | BSD (`LICENSE.dsfmt`) |
 | utf8proc | 2.10.0 | `Unicode.normalize` | MIT (`LICENSE.utf8proc`) |
+| zlib | 1.3.1 | CodecZlib.jl, and CSV.jl through it | zlib (`LICENSE.zlib`) |
 
 `special.a` holds the libraries SpecialFunctions.jl calls, listed in `special.txt` the same way.
 

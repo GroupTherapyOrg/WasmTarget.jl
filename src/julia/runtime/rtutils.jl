@@ -485,6 +485,38 @@ end
     return Ptr{UInt8}(0)
 end
 
+# C's malloc and its kin, by their own names (Base.Libc's functions, julia/base/libc.jl) and as Julia's runtime exports them
+# (jl_malloc, julia/src/gc-common.c:543): memory the program frees by hand, here a Memory{UInt8} its pointers keep, so that
+# `free` has nothing to do. NULL where there is no such room, as C answers. An object of Julia's cannot be stored in it.
+@quarantine pin"julia/src/gc-common.c:543 jl_malloc" "a block of memory C gives, here a Memory{UInt8}, or NULL" Base.pointer @noinline function malloc(n::Csize_t)::Ptr{Cvoid}
+    n > Csize_t(typemax(Int32)) && return C_NULL
+    try
+        return Ptr{Cvoid}(pointer(Memory{UInt8}(undef, Int(n))))
+    catch
+        return C_NULL
+    end
+end
+@quarantine pin"julia/src/gc-common.c:554 jl_calloc" "a block of zeros C gives, or NULL where the two sizes' product is too large" Base.C_NULL @noinline function calloc(count::Csize_t, n::Csize_t)::Ptr{Cvoid}
+    local whole, over = Core.Intrinsics.checked_umul_int(count, n)
+    over && return C_NULL
+    local p = malloc(whole)
+    # a new Memory of WasmGC's is zeros already, which Julia's need not be
+    p == C_NULL || for i in 1:Int(whole)
+        unsafe_store!(Ptr{UInt8}(p), 0x00, i)
+    end
+    return p
+end
+@quarantine pin"julia/src/gc-common.c:569 jl_realloc" "a block of another size holding what the old one held" Base.unsafe_copyto! @noinline function realloc(p::Ptr{Cvoid}, n::Csize_t)::Ptr{Cvoid}
+    local q = malloc(n)
+    q == C_NULL || p == C_NULL || unsafe_copyto!(Ptr{UInt8}(q), Ptr{UInt8}(p), min(Int(n), wasm_pointer_extent(p)))
+    return q
+end
+@quarantine pin"julia/src/gc-common.c:561 jl_free" "memory given back, which the collector does once no pointer into it is left" Core.Ptr free(p::Ptr{Cvoid})::Nothing = nothing
+@quarantine pin"julia/src/gc-common.c:543 jl_malloc" "malloc, as Julia's runtime exports it" Base.Csize_t jl_malloc(n::Csize_t)::Ptr{Cvoid} = malloc(n)
+@quarantine pin"julia/src/gc-common.c:554 jl_calloc" "calloc, as Julia's runtime exports it" Base.Csize_t jl_calloc(count::Csize_t, n::Csize_t)::Ptr{Cvoid} = calloc(count, n)
+@quarantine pin"julia/src/gc-common.c:569 jl_realloc" "realloc, as Julia's runtime exports it" Base.Csize_t jl_realloc(p::Ptr{Cvoid}, n::Csize_t)::Ptr{Cvoid} = realloc(p, n)
+@quarantine pin"julia/src/gc-common.c:561 jl_free" "free, as Julia's runtime exports it" Core.Ptr jl_free(p::Ptr{Cvoid})::Nothing = free(p)
+
 # the C library's strcmp, by which Base orders two Symbols (julia/base/strings/basic.jl:365): the difference of the first bytes that differ
 @quarantine pin"julia/base/strings/basic.jl:368 isless" "Base orders Symbols by the C library's strcmp of their names; WasmGC reads the bytes through the managed pointers" Base.unsafe_load function strcmp(a::Cstring, b::Cstring)::Cint
     local x, y = convert(Ptr{UInt8}, a), convert(Ptr{UInt8}, b)

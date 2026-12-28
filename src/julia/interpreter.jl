@@ -122,6 +122,7 @@
 @quarantine pin"julia/src/ccall.cpp:1419 emit_ccall" "a linked library's function by the name Julia calls it" WasmInterpreterPackage.linked_function const linked_function = WasmInterpreterPackage.linked_function
 @quarantine pin"julia/src/ccall.cpp:571 interpret_symbol_arg" "the library of a foreign call Julia computes when the call is first made" WasmInterpreterPackage.named_library const named_library = WasmInterpreterPackage.named_library
 @quarantine pin"julia/src/ccall.cpp:571 interpret_symbol_arg" "the library of a foreign call Julia computes when the call is first made" WasmInterpreterPackage.library_operand const library_operand = WasmInterpreterPackage.library_operand
+@quarantine pin"julia/src/method.c:695 jl_code_for_staged" "an expression as the body of a call of a linked library's function" WasmInterpreterPackage.linked_body const linked_body = WasmInterpreterPackage.linked_body
 @quarantine pin"julia/src/ccall.cpp:1419 emit_ccall" "the body of a call of a linked library's function" WasmInterpreterPackage.linked_call_source const linked_call_source = WasmInterpreterPackage.linked_call_source
 @quarantine pin"julia/src/datatype.c:1627 jl_new_structv" "one `new` of each of two types" WasmInterpreterPackage.new_of_flag_source const new_of_flag_source = WasmInterpreterPackage.new_of_flag_source
 @quarantine pin"julia/base/array.jl:372 similar" "a body Julia shares among the types it is given, called for each of them" WasmInterpreterPackage.called_by_types const called_by_types = WasmInterpreterPackage.called_by_types
