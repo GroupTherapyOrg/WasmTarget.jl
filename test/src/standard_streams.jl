@@ -25,6 +25,9 @@ function pushed(n::Int64)::Int64
     print(String(take!(d.io)), displayable("text/plain"), displayable("image/png"))
     return n
 end
+failing(n::Int64)::Int64 = n > 5 ? n : error("no good: $n")
+beyond(n::Int64)::Int64 = [1, 2][n]
+fine(n::Int64)::Int64 = n + 2
 silent(n::Int64)::Int64 = n + 1
 redirected(n::Int64)::Int64 = (redirect_stdout(devnull); n)
 end
@@ -74,6 +77,27 @@ end
         @test String(hex2bytes(got[2])) == read(out, String)
         rm(out)
     end
+end
+
+# what an entry ends in, by the host: its answer, or that it threw a Julia error, and the text on standard error
+function ends_in(f; options...)
+    local path = tempname() * ".wasm"
+    write(path, W.compile(f, (Int64,); options...))
+    local host = replace(HOST, "const answer = String(new WebAssembly.Instance(m, {dart, julia}).exports[process.argv[2]](3n));" =>
+        "const inst = new WebAssembly.Instance(m, {dart, julia}); let answer; try { answer = String(inst.exports[process.argv[2]](3n)); } catch (e) { answer = e.is(inst.exports['\$exceptionTag']) ? 'error' : 'other'; }")
+    local said = split(readchomp(`node -e $host $path $(string(nameof(f)))`), '|')
+    rm(path)
+    return said[1], String(hex2bytes(said[3]))
+end
+native_error(f) = try; f(Int64(3)); ""; catch e; "ERROR: " * sprint(showerror, e) * "\n"; end
+
+@testset "an error no entry catches is shown where asked for" begin
+    for f in (C.failing, C.beyond), optimize in (false, true)
+        @test ends_in(f; optimize, show_errors = true) == ("error", native_error(f))
+        @test ends_in(f; optimize) == ("error", "")
+    end
+    @test ends_in(C.fine; show_errors = true) == ("5", "")
+    @test_throws "show_errors needs exception_mode" W.compile(C.fine, (Int64,); show_errors = true, exception_mode = :none)
 end
 
 @testset "the clocks are the host's" begin

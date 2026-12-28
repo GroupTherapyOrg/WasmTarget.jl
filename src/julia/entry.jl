@@ -17,6 +17,7 @@
         unsafe_traps_never_happen = false,
         trim = :safe,
         assert_types = false,
+        show_errors = false,
     )
 
 Typed compile configuration for `compile(entries; config)`:
@@ -35,6 +36,8 @@ Typed compile configuration for `compile(entries; config)`:
   `:unsafe_warn` warns of each and ends the program, with the reason, where one is reached: `juliac --trim=safe` and `--trim=unsafe-warn`
 - `assert_types`: check, as the program runs, each value against the types the compiler found for it, and end the program at the first
   that differs, naming its line: a test of the compiler, V8's `--assert-types` (default `false`)
+- `show_errors`: print an error no entry catches to standard error, `ERROR: ` and Julia's message, before it goes on to the host as a
+  `WebAssembly.Exception` (default `false`: the code that writes messages adds 20 to 400 KB)
 """
 @quarantine pin"dart2wasm/lib/compiler_options.dart:35 WasmCompilerOptions" "typed user-facing compile options carried into ClosedWorld and Dart2Wasm.compile, as dart's WasmCompilerOptions holds compiler configuration (dart2wasm/lib/compiler_options.dart:35 WasmCompilerOptions); exception_mode follows formal(dev/formal/ExceptionMode.tla) ValuesExact, ControlNoPayload, TrapPreserved, NoneNoCatch, NoExcStackOutsideValues, NoEHInNone" Core.Symbol struct Config
     host::Symbol
@@ -50,19 +53,40 @@ Typed compile configuration for `compile(entries; config)`:
     unsafe_traps_never_happen::Bool
     trim::Symbol
     assert_types::Bool
-    function Config(host::Symbol, optimize::Bool, opt_level::Symbol, host_modules::Vector{String}, world::UInt, trim_patches::Bool, pre_image_hooks::Vector{Function}, exception_mode::Symbol, ir_cache::Bool, strip_names::Bool = true, unsafe_traps_never_happen::Bool = false, trim::Symbol = :safe, assert_types::Bool = false)
+    show_errors::Bool
+    function Config(host::Symbol, optimize::Bool, opt_level::Symbol, host_modules::Vector{String}, world::UInt, trim_patches::Bool, pre_image_hooks::Vector{Function}, exception_mode::Symbol, ir_cache::Bool, strip_names::Bool = true, unsafe_traps_never_happen::Bool = false, trim::Symbol = :safe, assert_types::Bool = false, show_errors::Bool = false)
         (host === :standalone || host === :js) ||
             reject!(ProgramError("Config.host must be :standalone or :js, got :$host"), "Config")
         (exception_mode === :values || exception_mode === :control || exception_mode === :none) ||
             reject!(ProgramError("Config.exception_mode must be :values, :control, or :none, got :$exception_mode"), "Config")
         (trim === :safe || trim === :unsafe_warn) ||
             reject!(ProgramError("Config.trim must be :safe or :unsafe_warn, got :$trim"), "Config")
+        show_errors && exception_mode !== :values &&
+            reject!(ProgramError("Config.show_errors needs exception_mode = :values, whose exceptions hold an error, got :$exception_mode"), "Config")
         wasm_opt_level_flag(opt_level)
-        return new(host, optimize, opt_level, host_modules, world, trim_patches, pre_image_hooks, exception_mode, ir_cache, strip_names, unsafe_traps_never_happen, trim, assert_types)
+        return new(host, optimize, opt_level, host_modules, world, trim_patches, pre_image_hooks, exception_mode, ir_cache, strip_names, unsafe_traps_never_happen, trim, assert_types, show_errors)
     end
 end
-@quarantine pin"dart2wasm/lib/compiler_options.dart:70 WasmCompilerOptions.defaultOptions" "keyword constructor for Config with live v0.8.0 defaults, as dart provides WasmCompilerOptions.defaultOptions (dart2wasm/lib/compiler_options.dart:70 WasmCompilerOptions.defaultOptions)" WasmTarget.Config function Config(; host::Symbol = :standalone, optimize::Bool = true, opt_level::Symbol = :Os, host_modules::AbstractVector{<:AbstractString} = String[], world::UInt = Base.get_world_counter(), trim_patches::Bool = true, pre_image_hooks::AbstractVector{<:Function} = Function[], exception_mode::Symbol = :values, ir_cache::Bool = false, strip_names::Bool = true, unsafe_traps_never_happen::Bool = false, trim::Symbol = :safe, assert_types::Bool = false)::Config
-    return Config(host, optimize, opt_level, String[String(m) for m in host_modules], world, trim_patches, Function[h for h in pre_image_hooks], exception_mode, ir_cache, strip_names, unsafe_traps_never_happen, trim, assert_types)
+@quarantine pin"dart2wasm/lib/compiler_options.dart:70 WasmCompilerOptions.defaultOptions" "keyword constructor for Config with live v0.8.0 defaults, as dart provides WasmCompilerOptions.defaultOptions (dart2wasm/lib/compiler_options.dart:70 WasmCompilerOptions.defaultOptions)" WasmTarget.Config function Config(; host::Symbol = :standalone, optimize::Bool = true, opt_level::Symbol = :Os, host_modules::AbstractVector{<:AbstractString} = String[], world::UInt = Base.get_world_counter(), trim_patches::Bool = true, pre_image_hooks::AbstractVector{<:Function} = Function[], exception_mode::Symbol = :values, ir_cache::Bool = false, strip_names::Bool = true, unsafe_traps_never_happen::Bool = false, trim::Symbol = :safe, assert_types::Bool = false, show_errors::Bool = false)::Config
+    return Config(host, optimize, opt_level, String[String(m) for m in host_modules], world, trim_patches, Function[h for h in pre_image_hooks], exception_mode, ir_cache, strip_names, unsafe_traps_never_happen, trim, assert_types, show_errors)
+end
+
+"""An entry that prints the error it ends in, as `julia script.jl` does one no code catches, and throws it on (`Config(show_errors = true)`)."""
+@quarantine pin"julia/base/operators.jl:1089 ComposedFunction" "a function made of another, the entry's, which it calls where an error the entry does not catch is shown" Core.Function struct ShowErrors{F} <: Function end
+@quarantine pin"julia/base/client.jl:116 display_error" "Julia's session prints an uncaught error, and its message, to standard error; a module's entry prints its own and throws it on to the host" Base.showerror function (entry::ShowErrors{F})(args::Vararg{Any,N})::Any where {F,N}
+    try
+        return F.instance(args...)
+    catch e
+        print(stderr, "ERROR: ")
+        showerror(stderr, e)
+        println(stderr)
+        rethrow()
+    end
+end
+@quarantine pin"julia/src/gf.c:3910 jl_add_entrypoint" "the entry of a function whose uncaught error is shown, exported by its own name" Base.issingletontype function showing_errors(e::Entry)::Entry
+    local F = e.sig isa DataType ? e.sig.parameters[1] : Any
+    Base.issingletontype(F) || reject!(ProgramError("Config.show_errors: $(e.label) is no function by its name alone"), e.label)
+    return Entry(Tuple{ShowErrors{F},e.sig.parameters[2:end]...}, something(e.name, string(nameof(F.instance))), e.label)
 end
 
 """
@@ -82,6 +106,7 @@ be built as written (two exports of one name) rejects with `ProgramError`, the u
     local world = isempty(config.pre_image_hooks) ? config.world : max(config.world, Base.get_world_counter())
     local at = isempty(entries) ? "compile(Entry[])" : join([e.label for e in entries], ", ")
     local standalone = config.host === :standalone
+    config.show_errors && (entries = Entry[showing_errors(e) for e in entries])
     local closed = check_subset(entries, at, world; standalone = standalone, host_modules = config.host_modules, trim_patches = config.trim_patches, exception_mode = config.exception_mode, ir_cache = config.ir_cache, trim = config.trim, assert_types = config.assert_types)
     local bytes = compile_world(closed, at;
                          optimize = config.optimize, opt_level = config.opt_level, strip_names = config.strip_names, unsafe_traps_never_happen = config.unsafe_traps_never_happen)
@@ -92,8 +117,8 @@ end
 @quarantine pin"precedent(dart: pkg/dart2wasm/lib/compile.dart:216 compile)" "single-Entry shorthand delegating to compile(::AbstractVector{Entry}; config)" WasmTarget.Entry function compile(entry::Entry; config::Config = Config())::Vector{UInt8}
     return compile(Entry[entry]; config = config)
 end
-@quarantine pin"precedent(dart: pkg/dart2wasm/lib/compile.dart:216 compile)" "a Julia program is a callable, its argument types and the world its methods are read in, where dart's is a Kernel component" Core.Tuple function compile(@nospecialize(f), argtypes::Tuple; optimize::Bool = true, opt_level::Symbol = :Os, world::UInt = Base.get_world_counter(), host_modules::AbstractVector{<:AbstractString} = String[], trim_patches::Bool = true, exception_mode::Symbol = :values, ir_cache::Bool = false, assert_types::Bool = false)::Vector{UInt8}
-    local cfg = Config(; host = :standalone, optimize = optimize, opt_level = opt_level, host_modules = host_modules, world = world, trim_patches = trim_patches, exception_mode = exception_mode, ir_cache = ir_cache, assert_types = assert_types)
+@quarantine pin"precedent(dart: pkg/dart2wasm/lib/compile.dart:216 compile)" "a Julia program is a callable, its argument types and the world its methods are read in, where dart's is a Kernel component" Core.Tuple function compile(@nospecialize(f), argtypes::Tuple; optimize::Bool = true, opt_level::Symbol = :Os, world::UInt = Base.get_world_counter(), host_modules::AbstractVector{<:AbstractString} = String[], trim_patches::Bool = true, exception_mode::Symbol = :values, ir_cache::Bool = false, assert_types::Bool = false, show_errors::Bool = false)::Vector{UInt8}
+    local cfg = Config(; host = :standalone, optimize = optimize, opt_level = opt_level, host_modules = host_modules, world = world, trim_patches = trim_patches, exception_mode = exception_mode, ir_cache = ir_cache, assert_types = assert_types, show_errors = show_errors)
     return compile(Entry[Entry(f, argtypes)]; config = cfg)
 end
 
