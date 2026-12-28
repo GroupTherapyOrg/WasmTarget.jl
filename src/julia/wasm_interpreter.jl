@@ -248,8 +248,9 @@ end
 # length: a call only that limit widens invokes the body for its own arguments. So it is with a parameter marked
 # `@nospecialize`, or a function a method only hands on: Julia shares one body among all it may be, whose calls on it are
 # found as the program runs, and a module's body is the one for the type it is given (GPUCompiler's optimization_params asks
-# the same of its every call, compilesig_invokes = false). A parameter given a type keeps Julia's one body for every type, and
-# WasmTarget's own runtime the one body each of its functions is written to have.
+# the same of its every call, compilesig_invokes = false). A parameter given a type keeps Julia's one body for every type, but where
+# what the call answers is of a type made of the one given: the shared body cannot name the type of the object it makes. WasmTarget's
+# own runtime keeps the one body each of its functions is written to have.
 @quarantine pin"julia/Compiler/src/ssair/inlining.jl:770 compileable_specialization" "Julia widens an invoke of a varargs method to limit how much a session compiles, a limit a closed world has by what its program calls" Core.Compiler.compileable_specialization function Core.Compiler.compileable_specialization(code::Union{Core.MethodInstance,Core.CodeInstance}, effects::Core.Compiler.Effects,
                                     et::Core.Compiler.InliningEdgeTracker, @nospecialize(info::Core.Compiler.CallInfo), state::Core.Compiler.InliningState{WasmInterpreter})::Union{Nothing,Core.Compiler.InvokeCase}
     local julias() = @invoke Core.Compiler.compileable_specialization(code::Union{Core.MethodInstance,Core.CodeInstance}, effects::Core.Compiler.Effects,
@@ -262,7 +263,11 @@ end
     local exact, shared = (mi.specTypes::DataType).parameters, widened.parameters
     local declared = Base.isvatuple(widened) ? length(shared) - 1 : length(shared)
     local runtime = Base.moduleroot(method.module) === PACKAGE && !isdefined(method, :external_mt)
-    local kept = Any[k > declared || !runtime && isconcretetype(exact[k]) && !(exact[k] <: Type) ? exact[k] : shared[k] for k in 1:length(exact)]
+    local inferred = code isa Core.CodeInstance ? code : get(Core.Compiler.code_cache(state), mi, nothing)
+    local answer = inferred isa Core.CodeInstance ? inferred.rettype : Any
+    local told(@nospecialize(P)) = P <: Type ? Core.Compiler.isconstType(P) && isconcretetype(answer) && Core.Compiler.is_derived_type(P.parameters[1], answer, 0) :
+                                   isconcretetype(P)
+    local kept = Any[k > declared || !runtime && told(exact[k]) ? exact[k] : shared[k] for k in 1:length(exact)]
     # the types a mark hides are all this keeps, so where it keeps none the body is Julia's
     kept == Any[shared...] && return julias()
     if kept != Any[exact...]
