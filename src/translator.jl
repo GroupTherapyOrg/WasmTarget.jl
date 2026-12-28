@@ -1093,7 +1093,7 @@ variable rejects, located.
 @parity "dart2wasm/lib/translator.dart:1205 Translator.arrayTypeForDartType" function array_type_for_dart_type(self::Translator, type_::Type; mutable_::Bool)::WasmBuilder.IR.ArrayType
     Base.has_free_typevars(type_) &&
         reject!(Unquarantined("src/translator.jl arrayTypeForDartType: the element type $type_, whose free type variables an unspecialized method leaves open"), "Translator.arrayTypeForDartType")
-    return wasm_array_type(self, translate_storage_type(self, type_; unbox = false), string(type_); mutable_ = mutable_)
+    return wasm_array_type(self, translate_storage_type(self, type_; unbox = false), julia_text(type_); mutable_ = mutable_)
 end
 
 """The wasm array type of `type_` elements, mutable or not, defined once per element type and kept."""
