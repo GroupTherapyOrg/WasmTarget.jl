@@ -7,7 +7,7 @@ const SITE = joinpath(@__DIR__, "..", "dist", "programs")
 # the inputs tried: the ends of what the page allows, and some between
 const INPUTS = (
     shapes = (1, 2, 3, 10, 50), tasks = (1, 3, 10), dates = (0, 1, 3, 13, 48), regex = (2000, 2024, 2025, 2026, 2030),
-    bignum = (1, 2, 20, 25, 100, 200), matrix = (1, 2, 3, 6, 12), parser = (1, 2, 3, 4, 5),
+    bignum = (1, 2, 20, 25, 100, 200), matrix = (1, 2, 3, 6, 12), parser = (1, 2, 3, 4, 5), lorenz = (1, 10, 28, 60), table = (2024, 2025),
 )
 
 const NODE = """

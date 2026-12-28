@@ -4,7 +4,7 @@ code(text) = Code(:class => "wt-code", text)
 prose(parts...) = P(:class => "wt-prose", parts...)
 page(path, label) = A(:href => docs_href(path), :class => "wt-link", label)
 ext(href, label) = A(:href => href, :target => "_blank", :rel => "noopener noreferrer", :class => "wt-link", label)
-points(items...) = Ul(:class => "wt-prose list-disc pl-5 space-y-2", [Li(item...) for item in items]...)
+points(items...) = Ul(:class => "wt-prose list-disc pl-5 space-y-2", [item isa AbstractString ? Li(item) : Li(item...) for item in items]...)
 section(id, title, parts...) = Section(:class => "space-y-4", H2(:id => id, :class => "wt-h2", title), parts...)
 heading(title, lede...) = Div(
     :class => "space-y-3",

@@ -50,7 +50,7 @@ jobs:
           for page in index getting-started/index works/index examples/index differences/index api/index; do
             test -s "docs/dist/$page.html"
           done
-          for program in shapes tasks dates regex bignum matrix parser; do
+          for program in shapes tasks dates regex bignum matrix parser lorenz table; do
             test -s "docs/dist/programs/$program.wasm"
           done
           test -s docs/dist/_therapy/islands/darkmodetoggle.wasm

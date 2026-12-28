@@ -6,7 +6,7 @@ using SHA
 using WasmTarget
 
 const PROGRAMS = joinpath(@__DIR__, "programs")
-const FILES = ("shapes.jl", "tasks.jl", "dates.jl", "regex.jl", "bignum.jl", "matrix.jl", "parser.jl")
+const FILES = ("shapes.jl", "tasks.jl", "dates.jl", "regex.jl", "bignum.jl", "matrix.jl", "parser.jl", "lorenz.jl", "table.jl")
 const NAMES = Tuple(first(splitext(file)) for file in FILES)
 
 # the compiler's own files, and this Julia

@@ -16,6 +16,10 @@ const EXAMPLES = (
         input = "Rows and columns", start = 3, least = 1, most = 12),
     (file = "parser", title = "Julia's parser", about = "Julia's own parser turns a line of code into an expression. The last line has a mistake in it.",
         input = "Line, 1 to 5", start = 3, least = 1, most = 5),
+    (file = "lorenz", title = "Differential equations", about = "The Lorenz equations, solved by Tsit5 from OrdinaryDiffEq. The solution can be read at any time between the steps.",
+        input = "rho", start = 28, least = 1, most = 60),
+    (file = "table", title = "Tables", about = "CSV reads text into a table from DataFrames. One number is missing.",
+        input = "Year", start = 2025, least = 2024, most = 2025),
 )
 
 # the size of a compiled program, which a build knows (docs/app.jl)

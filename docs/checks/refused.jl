@@ -1,6 +1,6 @@
 # What the site says WasmTarget refuses: each program here is run by native Julia and must be refused at compile time, with a reason.
 #   julia --project=docs docs/checks/refused.jl
-using WasmTarget
+using WasmTarget, DataFrames
 
 const REFUSED = (
     "open a file" => (n::Int64) -> (open(io -> write(io, "a"), "a.txt", "w"); n),
@@ -10,6 +10,8 @@ const REFUSED = (
     "run a program" => (n::Int64) -> (run(`ls`); n),
     "evaluate code" => (n::Int64) -> Core.eval(Main, Expr(:call, :+, n, 1))::Int64,
     "redirect the output" => (n::Int64) -> (redirect_stdout(devnull); n),
+    "combine the groups of a table" => (n::Int64) -> nrow(combine(groupby(DataFrame(a = [1, 1, n], x = [1.0, 2.0, 3.0]), :a), :x => sum => :s)),
+    "join two tables" => (n::Int64) -> nrow(innerjoin(DataFrame(k = [1, 2], a = [1, n]), DataFrame(k = [2, 3], b = [5, 6]); on = :k)),
     "call a C library of your own" => (n::Int64) -> ccall((:f, "mylibrary"), Int64, (Int64,), n),
 )
 

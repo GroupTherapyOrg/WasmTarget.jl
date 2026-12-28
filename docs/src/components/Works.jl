@@ -58,7 +58,9 @@ const WORKS = (
         ("Interpolations", NATIVE, "test/packages/stats.jl"),
         ("JSON", NATIVE, "test/packages/json.jl"),
         ("OrdinaryDiffEq: Tsit5, Rodas5P, callbacks and reading a solution between steps", NATIVE, "test/packages/ode.jl"),
-        ("DataFrames: make, filter, sort and print a table", NATIVE, "test/packages/tables.jl"),
+        ("DataFrames: make, filter, sort, group and print a table", NATIVE, "test/packages/tables.jl"),
+        (("DataFrames: ", "combine", " and joins"), NOT_YET, "docs/checks/refused.jl"),
+        ("CSV: read and write", NATIVE, "test/packages/tables.jl"),
         ("Reactant, with Lux and Enzyme: run and train a model, also on the GPU by WebGPU", BRIDGED, "test/reactant/runtests.jl"),
     ),
     "Tasks and time" => (
