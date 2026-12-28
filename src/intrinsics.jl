@@ -3286,12 +3286,14 @@ end
         raise_bounds(() -> (get_mem(); convert_type(t, b, WasmBuilder.with_nullability(repr(minfo), false), t.top_type[])), () -> WasmBuilder.i64_const(b, 1))
         WasmBuilder.var"end"(b)
     end
+    # (the answer and not the type: a function that holds a type is one Julia compiles for each)
+    local unsigned = !(T <: Signed)
     local element() = begin
         get_data()
         get_offset()
         WasmBuilder.i32_wrap_i64(b)
         # a signed element read sign-extended, any other zero-extended (readIntArray)
-        read_int_array(self, array_type; unsigned = !(T <: Signed))
+        read_int_array(self, array_type; unsigned)
     end
     # whether the element on the stack is #undef, the null (useNull, T excluding nothing)
     local is_undef() = WasmBuilder.ref_is_null(b)

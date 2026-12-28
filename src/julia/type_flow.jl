@@ -819,7 +819,10 @@ end
         local reach = flow_owners(flow, ci, src, sp, e.args[2], seen)
         for S in flow_sorted(flow, reach)
             S isa DataType && S <: GenericMemoryRef || return nothing
-            append!(slots, (MemorySlot(GenericMemory{S.parameters...}, id) => S.parameters[2] for id in flow_made(reach, S)))
+            # (a loop: a generator that held the type would be one Julia compiles for each)
+            for id in flow_made(reach, S)
+                push!(slots, MemorySlot(GenericMemory{S.parameters...}, id) => S.parameters[2])
+            end
         end
         return slots
     end
@@ -847,7 +850,10 @@ end
         T isa DataType && isconcretetype(T) || return nothing
         T <: Module && return nothing
         for k in 1:fieldcount(T)
-            (c === nothing || c.value === k || c.value === fieldname(T, k)) && append!(out, (FieldSlot(T, k, id) => fieldtype(Base.isType(S) ? T : S, k) for id in flow_made(reach, T)))
+            c === nothing || c.value === k || c.value === fieldname(T, k) || continue
+            for id in flow_made(reach, T)
+                push!(out, FieldSlot(T, k, id) => fieldtype(Base.isType(S) ? T : S, k))
+            end
         end
     end
     return out
@@ -1727,11 +1733,14 @@ end
     return isempty(ports) ? nothing : _entry_specialization(only(methods(first(ports))).sig, flow.world)
 end
 
+# the ports only foreign calls enter, by their methods, found when one is first asked for
+@quarantine pin"julia/src/ccall.cpp:1419 emit_ccall" "the methods of the one table's ports, looked up by the method" Base.OncePerProcess const FOREIGN_PORT_METHODS =
+    Base.OncePerProcess{Base.IdSet{Method}}(() -> Base.IdSet{Method}(only(methods(first(ports))) for (_, (arm, ports)) in runtime_port_rows() if arm === :library_port))
 # whether a body is a port only foreign calls enter (the arm :library_port): one none of them that may run gives a parameter is entered by none
 @quarantine pin"julia/src/ccall.cpp:1419 emit_ccall" "a function of Julia's runtime, or of a library, that a foreign call alone calls" Core.Method function flow_foreign_port(mi::Core.MethodInstance)::Bool
     local m = mi.def
     m isa Method || return false
-    return any(((_, (arm, ports)),) -> arm === :library_port && only(methods(first(ports))) === m, runtime_port_rows())
+    return m in FOREIGN_PORT_METHODS()
 end
 
 # the name of the function of the host's `dart` module a statement calls, nothing where it calls none

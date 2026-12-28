@@ -389,7 +389,7 @@ and any other value as the hash). Julia's differs from dart's: a constant's id i
 since Julia's compiler folds objectid of a constant (@_total_meta) and a constant Dict's slots are laid
 out by it.
 """
-@quarantine pin"julia/src/staticdata.c:1485 jl_write_values" "a WasmGC object has no word before its header for the id Julia's image keeps; its identity slot's sign marks the image and indexes the module's table of the compiling process's ids" Base.objectid function image_slot!(statics::CompileStatics, component::NirWorld, object, at::String)::Union{Int32,Nothing}
+@quarantine pin"julia/src/staticdata.c:1485 jl_write_values" "a WasmGC object has no word before its header for the id Julia's image keeps; its identity slot's sign marks the image and indexes the module's table of the compiling process's ids" Base.objectid function image_slot!(statics::CompileStatics, component::NirWorld, @nospecialize(object), at::String)::Union{Int32,Nothing}
     local reads = statics.reads_identity[]
     if reads === nothing
         # a call of the slot's read, which the code generator lowers at its call (its row of LOWERED_PRIMITIVES,
