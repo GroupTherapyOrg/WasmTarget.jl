@@ -24,4 +24,19 @@ end; m)
     marked(p, w -> CSV.eqmarks(w, a) | CSV.eqmarks(w, b) | CSV.eqmarks(w, c))
 @overlay EXT_METHOD_TABLE CSV.prefix_xor64(m::UInt64)::UInt64 = CSV.prefix_xor64_shift(m)
 
+# The columns a table is written from. Those CSV has no form of its own for go in a tuple, whose type names each, and the type of the whole names the
+# tuple's: a type made as the program runs. Here the tuple is one of any number of them, which is one type; the rest is CSV's own (src/write.jl:929)
+@overlay EXT_METHOD_TABLE function CSV._preparewritecolumns(cols::Vector{AbstractVector}, nrows::Int, o::CSV.WriteOpts)
+    n = length(cols)
+    direct = Vector{CSV._WriteColumn}(undef, n)
+    original = Vector{AbstractVector}(undef, n)
+    rowbound = length(o.newline) + max(n - 1, 0)
+    for i in 1:n
+        rowbound = CSV._accumulatebound(rowbound, CSV._setdescriptor!(direct, original, i, cols[i], nrows, o), o.bufsize)
+    end
+    fallback = CSV._fallbackindices(direct)
+    stagers = Tuple(CSV._Stager[CSV._Stager(cols[j]) for j in fallback])
+    return CSV._WriterColumns{Tuple{Vararg{CSV._Stager}}}(original, direct, fallback, stagers), rowbound
+end
+
 end # module WasmTargetCSVExt
