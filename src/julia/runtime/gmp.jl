@@ -524,6 +524,18 @@ end
     mpz_done(x)
     return rc
 end
+# mpn/generic/set_str.c, of digits already turned to their values, which a package's reader of numbers calls (Parsers.jl's): the
+# limbs they make, no more bytes than there are digits
+@quarantine pin"julia/base/gmp.jl:154 gmpz" "libgmp's __gmpn_set_str, GMP's own, over a copy of the digits, its limbs copied out" Core.UInt32 @noinline function __gmpn_set_str(rp::Ptr{Base.GMP.Limb}, str::Ptr{UInt8}, n::Csize_t, base::Cint)::Clong
+    local digits = c_room(UInt32(1), n % UInt32)
+    c_copy_in(digits, str, Int(n))
+    local limbs = c_room(UInt32(2), (n + 0x20) % UInt32)
+    local size = ccall((:__gmpn_set_str, "julia_c"), Int64, (UInt32, UInt32, UInt32, Int32), limbs, digits, n % UInt32, base)
+    for i in 1:Int(size)
+        unsafe_store!(rp, c_load64(limbs + ((8 * (i - 1)) % UInt32)), i)
+    end
+    return size
+end
 @quarantine pin"julia/base/gmp.jl:270 setbit!" "Base's setbit! calls libgmp's __gmpz_setbit, GMP's own, over a number it may grow" Core.UInt32 @noinline function __gmpz_setbit(x::Ptr{BigInt}, bit::Culong)::Nothing
     mpz_fits(Float64(bit))
     ccall((:__gmpz_set, "julia_c"), Cvoid, (UInt32, UInt32), mpz_result(UInt32(0)), mpz_operand(UInt32(1), x))

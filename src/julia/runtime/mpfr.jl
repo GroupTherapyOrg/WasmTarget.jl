@@ -50,6 +50,15 @@ end
     mpfr_take(z, UInt32(0))
     return r
 end
+# mpfr_strtofr tells where the number ends in the text, which a package's reader of numbers asks for (Parsers.jl's, of a BigFloat)
+@quarantine pin"julia/base/mpfr.jl:246 rounding_raw" "libmpfr's mpfr_strtofr, MPFR's own, over a copy of the text; where it stopped is told as a place in the text given" Base.unsafe_store! @noinline function mpfr_strtofr(z::Ptr{BigFloat}, s::Cstring, stop::Ptr{Ptr{UInt8}}, base::Int32, rnd::Int32)::Int32
+    local text = c_string_in(UInt32(1), Ptr{UInt8}(s))
+    local at = c_room(UInt32(2), UInt32(8))
+    local r = ccall((:mpfr_strtofr, "julia_c"), Int32, (UInt32, UInt32, UInt32, Int32, Int32), mpfr_operand(UInt32(0), z), text, at, base, rnd)
+    mpfr_take(z, UInt32(0))
+    unsafe_store!(stop, Ptr{UInt8}(s) + (c_load32(at) - text))
+    return r
+end
 @quarantine pin"julia/base/mpfr.jl:1216 string_mpfr" "Base's string_mpfr calls libmpfr's mpfr_asprintf, MPFR's own, of one number; its text is copied out and freed" Base.unsafe_store! @noinline function mpfr_asprintf(out::Ptr{Ptr{UInt8}}, format::Ptr{UInt8}, x::Ptr{BigFloat})::Int32
     local text = c_room(UInt32(2), UInt32(8))
     local n = ccall((:wt_mpfr_asprintf, "julia_c"), Int32, (UInt32, UInt32, UInt32), text, c_string_in(UInt32(1), format), mpfr_operand(UInt32(0), x))

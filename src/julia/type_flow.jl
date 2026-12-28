@@ -1603,6 +1603,13 @@ end
     return isempty(ports) ? nothing : _entry_specialization(only(methods(first(ports))).sig, flow.world)
 end
 
+# whether a body is a port only foreign calls enter (the arm :library_port): one none of them that may run gives a parameter is entered by none
+@quarantine pin"julia/src/ccall.cpp:1419 emit_ccall" "a function of Julia's runtime, or of a library, that a foreign call alone calls" Core.Method function flow_foreign_port(mi::Core.MethodInstance)::Bool
+    local m = mi.def
+    m isa Method || return false
+    return any(((_, (arm, ports)),) -> arm === :library_port && only(methods(first(ports))) === m, runtime_port_rows())
+end
+
 # the name of the function of the host's `dart` module a statement calls, nothing where it calls none
 @quarantine pin"julia/src/ccall.cpp:571 interpret_symbol_arg" "a foreign call of the host's own functions names their module" Core.QuoteNode function flow_host_name(@nospecialize(e))::Union{Nothing,Symbol}
     Meta.isexpr(e, :foreigncall) || return nothing
@@ -1690,6 +1697,7 @@ end
             # every MethodError's thrower is called where flow_method_error! says; a program with no such call never throws one
             key[1].def isa Method && key[1].def.name === :throw_method_error && key[1].def.module === (@__MODULE__) && continue
             any(((path, name, k, _),) -> k == key[2] && flow_raiser(flow, path, name) === key[1], GENERATED_RAISERS) && continue
+            flow_foreign_port(key[1]) && continue
             (!haskey(flow.params, key) || key in flow.unpassed) && (delete!(flow.unpassed, key); flow_unknown!(get!(FlowSet, flow.params, key), why); flow_grown!(flow, flow.params[key]))
         elseif !(key[1] in bodies) && isempty(get!(FlowSet, flow.results, key))
             flow_unknown!(flow.results[key], why)

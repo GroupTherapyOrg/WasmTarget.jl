@@ -42,6 +42,23 @@ f6(n::Int) = string(parse(BigFloat, "1e-400"), " ", tryparse(BigFloat, "zz"), " 
 f7(n::Int) = string(BigFloat(2.1), " ", convert(BigFloat, 1 // n), " ", factorial(big(20)) / BigFloat(3), " ", try sqrt(BigFloat(-n)) catch e; sprint(showerror, e) end, " ", try Int(BigFloat(1.5)) catch e; sprint(showerror, e) end, " ", BigFloat(n) in 1:10, " ", collect(BigFloat(0):BigFloat(1) / 4:1), " ", big(2.0)^-3, " ", BigFloat(n) ÷ 3)
 f8(n::Int) = string(@sprintf("%.40f", BigFloat(n) / 3), " ", @sprintf("%10.3e|%g", BigFloat(n)^50, BigFloat(n) / 7), " ", @sprintf("%d", big(n)^30))
 b9(n::Int) = (e(f) = try string(f()) catch x; sprint(showerror, x) end; join(String[e(() -> isqrt(big(-n))), e(() -> powermod(big(2), -1, big(n - 1))), e(() -> powermod(big(3), -1, big(n * 7))), e(() -> invmod(big(2), big(n - 5))), e(() -> powermod(big(2), 3, big(n - 5))), e(() -> mod(big(3), big(n - 5))), e(() -> fld(big(3), big(n - 5))), e(() -> cld(big(-3), big(n - 5))), e(() -> divrem(big(-3), big(n - 5))), e(() -> rem(big(-3), big(n - 5))), e(() -> big(n) // 0), e(() -> (big(3) // 2) / (n - 5)), e(() -> big(0) // big(n - 5)), e(() -> divrem(big(-17), big(n))), e(() -> fldmod(big(-17), big(n)))], " | "))
+# the C functions a package's reader of numbers calls beside those Base does (Parsers.jl's, JSON.jl's)
+function c1(n::Int)
+    x, text, stop = BigFloat(), "$n.25e3 rest", Ref{Ptr{UInt8}}()
+    GC.@preserve text begin
+        way = ccall((:mpfr_strtofr, Base.MPFR.libmpfr), Int32, (Ref{BigFloat}, Cstring, Ptr{Ptr{UInt8}}, Int32, Base.MPFR.MPFRRoundingMode), x, text, stop, 10, Base.MPFR.MPFRRoundNearest)
+        return string(x, " ", way, " ", stop[] - pointer(text))
+    end
+end
+function c2(n::Int)
+    digits, limbs = UInt8[mod(k * n, 10) for k in 1:60], zeros(Base.GMP.Limb, 5)
+    held = ccall((:__gmpn_set_str, Base.GMP.libgmp), Clong, (Ptr{Base.GMP.Limb}, Ptr{UInt8}, Csize_t, Cint), limbs, digits, length(digits), 10)
+    return string(held, " ", limbs)
+end
+function c3(n::Int)
+    bytes = Memory{UInt8}(undef, n); bytes .= 0x61:(0x60 + n % UInt8)
+    return string(ccall(:jl_genericmemory_to_string, Ref{String}, (Any, Int), bytes, n - 1), ccall(:jl_genericmemory_to_string, Ref{String}, (Any, Int), bytes, 0))
+end
 end
 
 @testset "big numbers answer as native Julia" begin

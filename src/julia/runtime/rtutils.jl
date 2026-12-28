@@ -459,6 +459,9 @@ end
 end
 
 # the C library's strlen, which Base calls for a Symbol's name (julia/base/io.jl:886): the bytes before the NUL
+# a package's own call of the function Base takes a byte Memory as a String by (JSON.jl's, of a text it unescaped)
+@quarantine pin"julia/src/genericmemory.c:189 jl_genericmemory_to_string" "the first n bytes of a byte Memory as a String, the empty one where n is 0 (genericmemory.c:195)" Core.Memory jl_genericmemory_to_string(m::Memory{UInt8}, n::Int64)::String =
+    n == 0 ? "" : wasm_memory_string(m, n)
 @quarantine pin"julia/base/io.jl:884 write" "Base's write of a Symbol asks the C library's strlen of its name; WasmGC reads the bytes through the managed pointer" Base.unsafe_load function strlen(p::Cstring)::Csize_t
     local bytes = convert(Ptr{UInt8}, p)
     local n = 0

@@ -515,6 +515,7 @@ package loads (construction_check(::Val{:RUNTIME_PORTS}), check_runtime_ports).
     # string Julia's codegen loads it by, julia/src/ccall.cpp:571 interpret_symbol_arg); a name of another library has no row
     # (C_LIBRARY_PORTS). BigInt's finalizer, `cglobal((:__gmpz_clear, libgmp))` (julia/base/gmp.jl:71), is the address its port is
     (k => (:library_port, (p,)) for (k, p) in C_LIBRARY_PORTS)...,
+    :jl_genericmemory_to_string => (:library_port, (jl_genericmemory_to_string,)),
     :strlen => (:library_port, (strlen,)),
     :strcmp => (:library_port, (strcmp,)),
     :memchr => (:library_port, (memchr,)),
