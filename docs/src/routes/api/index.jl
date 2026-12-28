@@ -30,10 +30,10 @@
                 ". The function has the same name in JavaScript.",
             ),
             prose("To put several functions in one file, or to use every option, pass ", code("Entry"), " and ", code("Config"), ":"),
-            CodeBlock("""using WasmTarget: Entry, Config
+            CodeBlock("""using WasmTarget
 
 WasmTarget.compile(
-    [Entry(start, (Int64,)), Entry(step, (Float64,); name = "next")];
+    [Entry(setup, (Int64,)), Entry(advance, (Float64,); name = "next")];
     config = Config(; opt_level = :O3),
 )"""; lang = "julia"),
             prose(
@@ -90,7 +90,7 @@ WasmTarget.@wasm_overlay name_of_place() = "a browser\""""; lang = "julia"),
         section(
             "more", "Everything else",
             prose(
-                "The package also has functions for shared memory (", code("linear_mem_*"), ") and for four numbers at a time (", code("wasm_f32x4_*"), ", ", code("wasm_f64x2_*"), "). ",
+                "The package also has functions for memory shared with JavaScript (", code("linear_mem_*"), ") and for working on several numbers at once (", code("wasm_f32x4_*"), ", ", code("wasm_f64x2_*"), "). ",
                 repo_file("src/julia/entry.jl", "entry.jl"), " lists every public name, and ", code("?"), " in the Julia REPL shows the help of each.",
             ),
         ),

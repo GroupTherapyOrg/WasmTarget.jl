@@ -37,7 +37,7 @@ function run(example) {
     }
     if (data.kind === "done") finish(data.ms < 1 ? "Ran in under 1 ms" : `Ran in ${Math.round(data.ms)} ms`);
     if (data.kind === "failed") finish(`Stopped: ${data.message}`);
-    if (data.kind === "unsupported") finish("This browser cannot run tasks yet. Current Chrome and Edge can.");
+    if (data.kind === "unsupported") finish("This browser cannot run tasks. A newer version may.");
   };
   worker.onerror = (event) => { stop(example); status.textContent = `Stopped: ${event.message}`; };
 

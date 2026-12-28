@@ -1,6 +1,6 @@
-# Compiles the files of docs/start, which the site shows as they are, into <folder> (docs/dist/start), where browser.mjs runs them.
+# Compiles the files of docs/start, which the site shows as they are, into docs/.cache/start, where browser.mjs runs them.
 const START = joinpath(@__DIR__, "..", "start")
-const OUT = isempty(ARGS) ? joinpath(@__DIR__, "..", "dist", "start") : ARGS[1]
+const OUT = joinpath(@__DIR__, "..", ".cache", "start")
 
 mkpath(OUT)
 for file in readdir(START)

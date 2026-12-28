@@ -32,10 +32,7 @@ function Example(name::AbstractString)
         :class => "wt-example",
         Symbol("data-example") => name,
         Symbol("data-size") => program_size(name),
-        Div(
-            :class => "wt-example-source",
-            CodeBlock(source; lang = "julia"),
-        ),
+        CodePanel(name * ".jl", "", source; lang = "julia"),
         Div(
             :class => "wt-example-bar",
             Label(

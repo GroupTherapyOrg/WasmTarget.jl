@@ -12,6 +12,6 @@
     WorksTable(),
     prose("Most of these files run the same function in native Julia and in WebAssembly and compare the two answers."),
     prose(
-        "Packages are compiled the same way as your own code, so many work. They have no row here because their tests are not in the repository yet. Grouping and joining tables with DataFrames does not compile yet.",
+        "Packages are compiled the same way as your own code. They have no row here because their tests are not in the repository yet. Grouping and joining tables with DataFrames does not compile yet.",
     ),
 )

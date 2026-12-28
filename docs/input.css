@@ -649,7 +649,7 @@
   html { scroll-behavior: auto; }
 }
 
-.wt-example pre.wt-pre[class*="language-"] {
+.wt-example .wt-code-panel {
   border: none;
   border-radius: 0;
   box-shadow: none;

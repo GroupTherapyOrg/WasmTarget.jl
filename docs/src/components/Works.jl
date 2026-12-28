@@ -32,6 +32,7 @@ const WORKS = (
     "Text and printing" => (
         ("Strings, characters, symbols, upper and lower case", NATIVE, "test/src/string_ops.jl"),
         (("print", ", ", "show", " and ", "repr"), NATIVE, "test/src/display.jl"),
+        (("display",), NOT_YET, "docs/checks/refused.jl"),
         (("@sprintf",), NATIVE, "test/src/trim_and_ext.jl"),
         ("Regular expressions (PCRE2)", BRIDGED, "test/src/regex.jl"),
         (("Unicode.normalize", " (utf8proc)"), BRIDGED, "test/src/stdlib_library.jl"),

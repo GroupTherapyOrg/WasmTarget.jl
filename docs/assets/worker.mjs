@@ -49,6 +49,8 @@ onmessage = async ({ data: { url, n } }) => {
     postMessage({ kind: "done", ms });
   } catch (error) {
     send();
-    postMessage({ kind: "failed", message: String(error?.message ?? error) });
+    // a Julia error the program does not catch arrives without its text
+    const raised = error instanceof WebAssembly.Exception;
+    postMessage({ kind: "failed", message: raised ? "the program raised an error" : String(error?.message ?? error) });
   }
 };
