@@ -403,7 +403,7 @@ suffix of the accessor's kind.
             local params = (Base.unwrap_unionall(m.specTypes)::DataType).parameters;
             "$(julia_text(method.module)).$(method.name)($(join(("::$(julia_text(p))" for p in params[2:end]), ", ")))")
         (r::FieldReference) => (local f = r.field;
-            local member_name = f isa GlobalRef ? string(f) : "$(f.cls).$(f.name)";
+            local member_name = f isa GlobalRef ? string(f) : "$(julia_text(f.cls)).$(f.name)";
             r.kind === FieldReferenceKind_setter ? "$member_name= implicit setter" :
             r.kind === FieldReferenceKind_initializer ? "$member_name field initializer" : "$member_name implicit getter")
         # a generated member's: its record class and dart's member name (record_class_generator.dart's)

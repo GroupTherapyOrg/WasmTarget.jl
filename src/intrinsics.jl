@@ -4550,7 +4550,7 @@ end
                     storage isa WasmBuilder.IR.PackedType ? WasmBuilder.struct_get_u(b, info.struct_, index) : WasmBuilder.struct_get(b, info.struct_, index)
                     promoted && generate_static_intrinsic(self, Val(:extended_view), b, field.type)
                 end
-                compare(storage isa WasmBuilder.IR.PackedType ? storage : WasmBuilder.unpacked(storage), "$cls's field $(field.name)")
+                compare(storage isa WasmBuilder.IR.PackedType ? storage : WasmBuilder.unpacked(storage), "$(julia_text(cls))'s field $(field.name)")
                 k > 1 && WasmBuilder.i32_and(b)
             end
             nothing

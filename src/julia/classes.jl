@@ -2047,7 +2047,7 @@ other type has no such rule: a constant holding a host address there is refused.
     ((Regex, :regex),)
 
 # types in the order of their texts, each printed once: a program's classes come from an IdDict, whose order is by address
-@quarantine pin"julia/base/sort.jl:1952 sortperm" "a sort by a costly key, computed once for each value" Base.sortperm classes_by_text(classes::Vector{DataType})::Vector{DataType} = classes[sortperm(map(string, classes))]
+@quarantine pin"julia/base/sort.jl:1952 sortperm" "a sort by a costly key, computed once for each value" Base.sortperm classes_by_text(classes::Vector{DataType})::Vector{DataType} = classes[sortperm(map(julia_text, classes))]
 
 """
     image_field(v, i) -> Any

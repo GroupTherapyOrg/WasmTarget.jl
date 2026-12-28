@@ -413,10 +413,18 @@ end
     return nothing
 end
 
+# the alias each type printed was found to have, and the world it was looked for in: a type is printed wherever it stands in another
+@quarantine pin"julia/base/lock.jl:950 OncePerTask" "a type's alias is looked for once by the task that compiles, never in the package's image" Base.OncePerTask const TYPE_ALIASES =
+    Base.OncePerTask{IdDict{Type,Pair{UInt,Union{Nothing,Tuple{GlobalRef,Core.SimpleVector,Any}}}}}(IdDict{Type,Pair{UInt,Union{Nothing,Tuple{GlobalRef,Core.SimpleVector,Any}}}})
+
 # base/show.jl:806 show_typealias(io, x)
 @quarantine pin"precedent(julia: base/show.jl:806 show_typealias)" "a type with one alias prints as the alias, its parameters and its where clause" Base.makeproper function _jt_show_typealias(io::IO, @nospecialize(x::Type))::Bool
     local properx = Base.makeproper(io, x)
-    local alias = _jt_make_typealias(properx)
+    local world, found = Base.get_world_counter(), TYPE_ALIASES()
+    local known = get(found, properx, nothing)
+    known === nothing || first(known) == world || (known = nothing)
+    known === nothing && (known = found[properx] = Pair{UInt,Union{Nothing,Tuple{GlobalRef,Core.SimpleVector,Any}}}(world, _jt_make_typealias(properx)))
+    local alias = last(known)
     alias === nothing && return false
     local wheres = Base.make_wheres(io, alias[2], x)
     _jt_show_typealias(io, alias[1], x, alias[2], wheres, alias[3])
@@ -690,6 +698,10 @@ end
 @quarantine pin"julia/base/lock.jl:950 OncePerTask" "a text made once is kept for the task that compiles, never in the package's image" Base.OncePerTask const METHOD_TEXTS =
     Base.OncePerTask{IdDict{Core.MethodInstance,String}}(IdDict{Core.MethodInstance,String})
 
+# and those of types, each with the world it was made in, which says what names Julia's modules hold
+@quarantine pin"julia/base/lock.jl:950 OncePerTask" "a text made once is kept for the task that compiles, never in the package's image" Base.OncePerTask const TYPE_TEXTS =
+    Base.OncePerTask{IdDict{Type,Pair{UInt,String}}}(IdDict{Type,Pair{UInt,String}})
+
 """
     julia_text(x) -> String
 
@@ -712,6 +724,14 @@ Any other value is Base's `string`, which reads no binding.
         _jt_show_tuple_as_call(io, def.name, x.specTypes)
         return texts[x] = String(take!(io))
     end
-    x isa Union{Type,TypeVar,Core.TypeofVararg,Module} && return sprint(_jt_show, x)
+    if x isa Type
+        local world, made = Base.get_world_counter(), TYPE_TEXTS()
+        local text = get(made, x, nothing)
+        text !== nothing && first(text) == world && return last(text)
+        text = world => sprint(_jt_show, x)
+        made[x] = text
+        return last(text)
+    end
+    x isa Union{TypeVar,Core.TypeofVararg,Module} && return sprint(_jt_show, x)
     return string(x)
 end

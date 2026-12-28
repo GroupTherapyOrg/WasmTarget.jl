@@ -2642,7 +2642,7 @@ end
             WasmBuilder.struct_get_u(b, info.struct_, flag_index) : WasmBuilder.struct_get(b, info.struct_, flag_index)
         WasmBuilder.i32_eqz(b)
         WasmBuilder.if_(b)
-        call(self, nir_runtime_member(self.translator.component, throw_undef_ref_error, "$(julia_text(self.enclosing_member)): a read of $(target.cls).$(target.name)"))
+        call(self, nir_runtime_member(self.translator.component, throw_undef_ref_error, "$(julia_text(self.enclosing_member)): a read of $(julia_text(target.cls)).$(target.name)"))
         WasmBuilder.unreachable(b)
         WasmBuilder.var"end"(b)
         WasmBuilder.local_get(b, r)
@@ -2662,7 +2662,7 @@ end
         translate_expression(self, receiver, receiver_type)
         WasmBuilder.struct_get(b, info.struct_, field_index)
         WasmBuilder.br_on_non_null(b, defined)
-        call(self, nir_runtime_member(self.translator.component, throw_undef_ref_error, "$(julia_text(self.enclosing_member)): a read of $(target.cls).$(target.name)"))
+        call(self, nir_runtime_member(self.translator.component, throw_undef_ref_error, "$(julia_text(self.enclosing_member)): a read of $(julia_text(target.cls)).$(target.name)"))
         WasmBuilder.unreachable(b)
         WasmBuilder.var"end"(b)
         return non_null
