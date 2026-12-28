@@ -1,0 +1,68 @@
+# routes/differences/index.jl: what is not as in native Julia, each with the file that shows it.
+
+() -> begin
+    sections = Tuple{String,String}[
+        ("compiling", "Compiling"),
+        ("numbers", "Numbers"),
+        ("errors", "Errors"),
+        ("tasks", "Tasks and threads"),
+        ("system", "Files, input and memory"),
+        ("licences", "Licences"),
+    ]
+    see(path) = Span(" (", repo_file(path), ")")
+    body = Div(
+        :class => "space-y-12",
+        heading("Differences from Julia", "A program gives the same answers as in native Julia, apart from what is listed here."),
+        section(
+            "compiling", "Compiling",
+            points(
+                ("The whole program is compiled before it runs. There is no ", code("eval"), ", and no new methods can be added later.", see("docs/checks/refused.jl")),
+                ("A type that the program makes only as it runs, such as a named tuple whose names come from data, can be refused. The error says which call.", see("test/src/trim_modes.jl")),
+            ),
+        ),
+        section(
+            "numbers", "Numbers",
+            points(
+                (code("muladd"), " always rounds once. Native Julia rounds once or twice, depending on the processor and the code around it. The last digits of a long calculation can differ, for example in a solver that picks its own steps.", see("src/patch/floatfuncs.jl")),
+                ("Matrix results can differ in the last digits, because OpenBLAS has different code for each processor. The tests compare nine digits.", see("test/src/linked_library.jl")),
+            ),
+        ),
+        section(
+            "errors", "Errors",
+            points(
+                ("Error messages end before the hints and the list of closest methods.", see("src/patch/show_errors.jl")),
+                ("There is no Julia stack trace. ", code("catch_backtrace()"), " is empty.", see("src/patch/show_errors.jl")),
+                ("A log message names its file without the folder.", see("test/src/logging.jl")),
+            ),
+        ),
+        section(
+            "tasks", "Tasks and threads",
+            points(
+                ("There is one thread, and ", code("Threads.nthreads()"), " is 1. Threads in a browser cannot share Julia's objects. ", code("Threads.@threads"), " and ", code("Threads.@spawn"), " work, on that one thread.", see("src/patch/runtime_internals.jl")),
+                ("Tasks need a browser with JavaScript Promise Integration. Programs without tasks do not.", see("src/js/julia_host.mjs")),
+                ("When every task is waiting and nothing can wake one, the call stops with an error. Native Julia waits forever.", see("test/src/tasks.jl")),
+            ),
+        ),
+        section(
+            "system", "Files, input and memory",
+            points(
+                ("There are no files. A program can write to standard output and standard error, and it cannot read standard input.", see("docs/checks/refused.jl")),
+                (code("ENV"), " starts empty.", see("src/patch/env.jl")),
+                ("The browser decides when to free memory. ", code("GC.gc()"), " does nothing, and a finalizer runs only when the program calls ", code("finalize"), ".", see("src/julia/runtime/gc.jl")),
+                ("Regular expressions give the same matches but can be slower, because PCRE2 cannot turn a pattern into machine code here.", see("src/julia/runtime/pcre2.jl")),
+            ),
+        ),
+        section(
+            "licences", "Licences",
+            prose(
+                "WasmTarget is under the Apache License 2.0. A compiled program also contains the parts of the C libraries it uses, and each has its own licence.",
+            ),
+            prose(
+                "Take care with ", code("BigInt"), " and ", code("BigFloat"),
+                ". They bring in GMP and MPFR, which are under the LGPL v3. If you share such a program, the LGPL asks that people can swap in their own build of those libraries. ",
+                repo_file("src/lib/README.md", "The list of libraries"), " names every licence and says how to rebuild them.",
+            ),
+        ),
+    )
+    return PageWithTOC(sections, body)
+end
