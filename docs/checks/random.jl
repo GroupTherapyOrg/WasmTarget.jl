@@ -1,5 +1,4 @@
-# Random numbers after `Random.seed!` equal native Julia's. Without a seed the default generator gives only zeros,
-# and the site says so: when that is fixed, the second check fails and the pages can drop the warning.
+# Random numbers after `Random.seed!` equal native Julia's, and a program that gives no seed gets new ones each time it runs.
 using Random, WasmTarget
 
 seeded(n::Int64) = (Random.seed!(n); println(rand(UInt64), " ", rand(1:3), " ", rand(), " ", randn(), " ", shuffle(1:5)))
@@ -31,6 +30,6 @@ mktempdir() do dir
     seeds = [1, 3, 2026]
     compiled(seeded, seeds) == [native(seeded, n) for n in seeds] || error("seeded random numbers differ from native Julia")
     println("same      seeded random numbers")
-    only(compiled(unseeded, [1])) == "0 0.0\n" || error("unseeded random numbers are no longer zero: update the pages")
-    println("known     random numbers without a seed are zero")
+    allunique(compiled(unseeded, [1, 1, 1])) || error("two runs with no seed gave the same numbers")
+    println("differ    random numbers without a seed, from run to run")
 end

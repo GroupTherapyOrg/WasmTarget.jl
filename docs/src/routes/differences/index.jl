@@ -23,7 +23,6 @@
         section(
             "numbers", "Numbers",
             points(
-                ("Call ", code("Random.seed!(n)"), " before you use random numbers. Without it ", code("rand()"), " always gives 0.0 and ", code("rand(1:3)"), " never returns.", see("docs/checks/random.jl")),
                 (code("muladd"), " always rounds once. Native Julia rounds once or twice, depending on the processor and the code around it. So the last digits of a long calculation can differ.", see("src/patch/floatfuncs.jl")),
                 ("Matrix results can differ in the last digits, because OpenBLAS has different code for each processor. The tests compare nine digits.", see("test/src/linked_library.jl")),
             ),
@@ -31,7 +30,7 @@
         section(
             "errors", "Errors",
             points(
-                ("An error that the program does not catch reaches JavaScript as a ", code("WebAssembly.Exception"), ", without its message. To show the message, catch the error in Julia and print it with ", code("showerror"), ".", see("docs/programs/parser.jl")),
+                ("An error that the program does not catch reaches JavaScript as a ", code("WebAssembly.Exception"), ", without its message. Compile with ", code("show_errors = true"), " to print the message to standard error first, as Julia does.", see("test/src/standard_streams.jl")),
                 ("Error messages end before the hints and the list of closest methods.", see("src/patch/show_errors.jl")),
                 ("There is no Julia stack trace. ", code("catch_backtrace()"), " is empty.", see("src/patch/show_errors.jl")),
                 ("A log message names its file without the folder.", see("test/src/logging.jl")),
@@ -48,7 +47,6 @@
         section(
             "system", "Files, input and memory",
             points(
-                (code("display"), " does not compile. Use ", code("println"), ", or ", code("show(stdout, MIME(\"text/plain\"), x)"), " for a matrix laid out in rows.", see("docs/checks/refused.jl")),
                 ("There are no files. A program can write to standard output and standard error, and it cannot read standard input.", see("docs/checks/refused.jl")),
                 (code("ENV"), " starts empty.", see("src/patch/env.jl")),
                 ("The browser decides when to free memory. ", code("GC.gc()"), " does nothing, and a finalizer runs only when the program calls ", code("finalize"), ".", see("src/julia/runtime/gc.jl")),

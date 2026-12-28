@@ -60,7 +60,7 @@ jobs:
       - name: Compare every example with native Julia
         run: julia --project=docs docs/checks/run.jl
 
-      - name: Check what the site says does not work, and seeded random numbers
+      - name: Check what the site says does not work, and random numbers
         run: |
           julia --project=docs docs/checks/refused.jl
           julia --project=docs docs/checks/random.jl

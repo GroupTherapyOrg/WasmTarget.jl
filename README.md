@@ -44,7 +44,7 @@ A program that prints, waits or uses the clock needs a small JavaScript file tha
 
 ## What works
 
-Ordinary Julia: structs, multiple dispatch, closures, arrays, dictionaries, exceptions, strings, printing, tasks and channels. Of the standard library: `LinearAlgebra`, `Statistics`, `Dates`, `Random` (from a seed), `Printf`, `Logging`, `Markdown` and more. `BigInt`, `BigFloat`, regular expressions and matrix factorizations use the same C libraries as Julia, compiled to WebAssembly.
+Ordinary Julia: structs, multiple dispatch, closures, arrays, dictionaries, exceptions, strings, printing, tasks and channels. Of the standard library: `LinearAlgebra`, `Statistics`, `Dates`, `Random`, `Printf`, `Logging`, `Markdown` and more. `BigInt`, `BigFloat`, regular expressions and matrix factorizations use the same C libraries as Julia, compiled to WebAssembly.
 
 Not yet: `eval`, files and standard input, sparse solvers, and DataFrames grouping and joins.
 

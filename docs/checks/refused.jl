@@ -7,7 +7,6 @@ const REFUSED = (
     "read a file" => (n::Int64) -> length(read("a.txt", String)) + n,
     "list a folder" => (n::Int64) -> length(readdir(".")) + n,
     "read from the keyboard" => (n::Int64) -> length(readline()) + n,
-    "display a value" => (n::Int64) -> (display([1, n]); n),
     "run a program" => (n::Int64) -> (run(`ls`); n),
     "evaluate code" => (n::Int64) -> Core.eval(Main, Expr(:call, :+, n, 1))::Int64,
     "redirect the output" => (n::Int64) -> (redirect_stdout(devnull); n),

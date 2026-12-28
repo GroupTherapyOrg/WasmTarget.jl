@@ -7,6 +7,7 @@
         ("options", "Options"),
         ("host", "The host file"),
         ("javascript", "Call JavaScript"),
+        ("reactant", "Models with Reactant"),
         ("overlay", "Replace a method"),
         ("more", "Everything else"),
     ]
@@ -16,6 +17,7 @@
         ("host_modules", "String[]", "The names of the JavaScript modules the program calls."),
         ("trim", ":safe", ":safe refuses a program with a call it cannot compile. :unsafe_warn warns, and the program stops if it gets to that call."),
         ("exception_mode", ":values", ":values keeps Julia's exceptions. :control keeps try and catch but not the exception itself. :none leaves both out, for the smallest file."),
+        ("show_errors", "false", "Print an error the program does not catch to standard error before JavaScript gets it. Adds 20 to 400 KB."),
         ("strip_names", "true", "Leave out function names. Turn it off to read a JavaScript stack trace."),
         ("ir_cache", "false", "Keep some work between compiles in one session."),
     )
@@ -79,6 +81,20 @@ WasmTarget.compile(
             ),
             CodePanel("greet.jl", "", file("greet.jl"); lang = "julia"),
             CodePanel("greet.mjs", "", file("greet.mjs"); lang = "javascript"),
+        ),
+        section(
+            "reactant", "Models with Reactant",
+            prose(
+                "With Reactant loaded, ", code("compile_reactant"), " compiles a function on arrays after Reactant has traced and optimized it. Gradients from Enzyme work inside the function, so a page can train a model.",
+            ),
+            CodePanel("reactant.jl", "", file("reactant.jl"); lang = "julia"),
+            CodePanel("reactant.mjs", "", file("reactant.mjs"); lang = "javascript"),
+            points(
+                (code("bake"), " lists the arguments to keep in the file, here the trained parameters. The others become the inputs of ", code("run"), "."),
+                (code("backend = :webgpu"), " runs on the GPU. Import ", code("instantiateReactantWebGPU"), ", and ", code("await"), " the result of ", code("run"), "."),
+                ("The GPU takes ", code("Float32"), ", ", code("Bool"), " and integers of up to 32 bits. It cannot sort, and it cannot loop or branch on a computed value. Leave ", code("backend"), " out for those."),
+                ("Sizes are fixed when you compile. An operation that is not supported is refused by name."),
+            ),
         ),
         section(
             "overlay", "Replace a method",
