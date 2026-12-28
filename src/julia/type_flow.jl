@@ -416,7 +416,7 @@ end
     slot isa FieldSlot && slot.owner <: GenericMemoryRef && flow_tracked(declared) && (flow_instance!(out, declared, slot.made); return nothing)
     local held = FlowSet()
     flow_read!(held, flow, slot)
-    local unseen = slot isa FieldSlot && (slot.owner <: Array ? slot.made == 0 : slot.owner in flow.given || slot.owner !== Expr && parentmodule(slot.owner) === Core && !(slot.owner <: Union{Tuple,NamedTuple}))
+    local unseen = slot isa FieldSlot && (slot.owner <: Array ? slot.made == 0 : slot.owner in flow.given || slot.owner !== Expr && parentmodule(slot.owner) === Core && !(slot.owner <: Union{Tuple,NamedTuple,Pair}))
     return flow_named!(out, held, declared, unseen)
 end
 # the values of a static type that names their types, by what was found to reach them: which arrays those among them are, any where one was lost
@@ -1409,11 +1409,11 @@ end
             isempty(s) && key == FieldSlot(typeof(Vararg), 2) && (push!(s, Int, TypeVar); flow_grown!(flow); continue)
             isempty(s) && key isa FieldSlot && (key.owner, key.index) in KIND_TYPE_FIELDS && (push!(union!(s, flow_kinds(Type)), TypeVar); flow_grown!(flow); continue)
             declared <: Type && (union!(s, flow_kinds(declared)); get!(flow.bare, s, "$what, which no visible code fills"); flow_grown!(flow); continue)
-            # Outside the program's code only the runtime makes objects, of Core's types but a WeakRef, a MethodError (its thrower's), a NamedTuple and the nodes of code (CODE_NODES), and a host passes only those an
+            # Outside the program's code only the runtime makes objects, of Core's types but a WeakRef, a MethodError (its thrower's), a NamedTuple, a Pair (boot.jl's, which no C code makes) and the nodes of code (CODE_NODES), and a host passes only those an
             # entry point takes: a field of any
             # other type that no code fills is one of no object, or unset, and each read of it raises (dart's allocated classes,
             # analysis.dart:1654 _ClassHierarchyCache.addAllocatedClass)
-            key isa FieldSlot && !(key.owner <: Tuple) && !(key.owner in flow.given) && (parentmodule(key.owner) !== Core || key.owner === WeakRef || key.owner === MethodError || key.owner <: NamedTuple || key.owner in CODE_NODES) && continue
+            key isa FieldSlot && !(key.owner <: Tuple) && !(key.owner in flow.given) && (parentmodule(key.owner) !== Core || key.owner === WeakRef || key.owner === MethodError || key.owner <: Union{NamedTuple,Pair} || key.owner in CODE_NODES) && continue
             isempty(s) && !(key.owner <: Tuple && !isempty(flow_from_joins(flow, key))) && (flow_unknown!(s, "$what, which no visible code fills"); flow_grown!(flow))
             continue
         end

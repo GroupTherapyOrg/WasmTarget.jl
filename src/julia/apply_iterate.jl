@@ -631,12 +631,18 @@ end
     return Core.tuple(x)
 end
 
-# into a tuple, the values of what is no array or tuple are gathered into one first, as jl_f__apply_iterate gathers them by `iterate`
+# into a tuple, the values of what is no array or tuple are gathered into one first, as jl_f__apply_iterate gathers them by `iterate`, and
+# those of a tuple are copied to an array: one here is of a length only run time knows, which the array holds and the tuple's type does not
 @quarantine pin"julia/Compiler/src/ssair/inlining.jl:691 rewrite_apply_exprargs!" "the inverse of the inliner's gathering of the plain arguments beside a splat" Core.tuple @inline function tuple_segment(::Val{false}, x::X)::Tuple where {X}
     return Core.tuple(x)
 end
 @quarantine pin"julia/src/builtins.c:661 jl_f__apply_iterate" "the values a splat gives a tuple, in an array or a tuple" Core.SimpleVector @inline function tuple_segment(::Val{true}, x::X)::Union{Tuple,Array,GenericMemory,Core.SimpleVector} where {X}
     return gather_segment(x)
+end
+@quarantine pin"julia/src/builtins.c:661 jl_f__apply_iterate" "a tuple's values, in the array the splat reads" Core.Memory @inline function tuple_segment(::Val{true}, x::Tuple)::Memory{Any}
+    local values = Memory{Any}(undef, length(x))
+    fill_segments!(values, 0, x)
+    return values
 end
 
 # a splat of a function or a segment inference left open: a method, so each type they may have gets its own body
@@ -713,8 +719,9 @@ statement an argument is the result of: Julia's inliner gathers the arguments be
     end
     local S = Tuple{ps..., Vararg{Union{open...}}}
     if into_tuple && !tuples(S)
-        # a segment that is iterated to be read, a text, is gathered first
-        return all(a -> listed_in(a) !== nothing || Core.Compiler.widenconst(value(a)) <: Union{Tuple,Array,GenericMemory,Core.SimpleVector}, args[3:end]) ? nothing : opened()
+        # a segment that is iterated to be read, a text, is gathered first, and so is a tuple of open length
+        local read(@nospecialize(T)) = T <: Union{Array,GenericMemory,Core.SimpleVector} || T <: Tuple && !Base.isvatuple(Base.unwrap_unionall(T))
+        return all(a -> listed_in(a) !== nothing || read(Core.Compiler.widenconst(value(a))), args[3:end]) ? nothing : opened()
     end
     # the first arguments of known types stay apart from the array, whose elements' types they would join
     local P = joined_as_array(S) ? 0 : something(findfirst(k -> layout[k] || !Base.isdispatchelem(ps[k + 1]), eachindex(layout)), length(layout) + 1) - 1

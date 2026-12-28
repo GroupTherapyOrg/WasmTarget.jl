@@ -52,6 +52,23 @@ v1(n::Int64) = (a = [idx(i) for i in 1:n]; b = push!(Any[], OTHER[n]); append!(a
 v2(n::Int64) = (a = Any[idx(i) for i in 1:n]; b = push!(Any[], OTHER[n]); string(length(setdiff(1:5, a)), length(b)))
 end
 
+module Segments
+const VS = Any[[1, 2], 1:3, [2.5], "abc", (1, 2), 'c', [true]]
+@noinline hide(x) = Ref{Any}(x)[]
+@noinline open_ints(n) = Tuple(collect(1:hide(n)::Int64))
+s1(n::Int64) = (t = open_ints(n); string((t..., 7, t...)))
+s2(n::Int64) = (I = CartesianIndex(n, CartesianIndex(2)); string(I[1] + I[2]))
+s3(n::Int64) = (t = open_ints(n); u = (0.5, t..., "z"); string(length(u), u[1], u[end], u[2]))
+s4(n::Int64) = (t = Tuple(VS[i] for i in 1:hide(n)::Int64); string((t..., n, t...)))
+end
+
+# a set of an empty Dict: the pairs it would give are of a type of Core's, but none is ever made
+module Empties
+e1(n::Int64) = string(length(Set([Set([n]), Dict()])))
+e2(n::Int64) = string(length(Set([Dict()])))
+e3(n::Int64) = (o = Set([Set([2n]), Set{Int64}()]); string(length(o), collect(first(o)) isa Vector))
+end
+
 @testset "closures of values of types only run time knows, as native Julia" begin
     texts_match(Closures)
 end
@@ -63,5 +80,11 @@ end
 end
 @testset "a vector handed on by a varargs method, as native Julia" begin
     texts_match(Origins)
+end
+@testset "a tuple of run-time length beside other values in a new tuple, as native Julia" begin
+    texts_match(Segments)
+end
+@testset "a set of empty collections, as native Julia" begin
+    texts_match(Empties)
 end
 end # module
