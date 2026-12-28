@@ -60,8 +60,10 @@ jobs:
       - name: Compare every example with native Julia
         run: julia --project=docs docs/checks/run.jl
 
-      - name: Check that what the site calls refused is refused
-        run: julia --project=docs docs/checks/refused.jl
+      - name: Check what the site says does not work, and seeded random numbers
+        run: |
+          julia --project=docs docs/checks/refused.jl
+          julia --project=docs docs/checks/random.jl
 
       - name: Press Run on every example in Chromium
         run: |

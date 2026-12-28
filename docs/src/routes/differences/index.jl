@@ -23,6 +23,7 @@
         section(
             "numbers", "Numbers",
             points(
+                ("Call ", code("Random.seed!(n)"), " before you use random numbers. Without it ", code("rand()"), " always gives 0.0 and ", code("rand(1:3)"), " never returns.", see("docs/checks/random.jl")),
                 (code("muladd"), " always rounds once. Native Julia rounds once or twice, depending on the processor and the code around it. So the last digits of a long calculation can differ.", see("src/patch/floatfuncs.jl")),
                 ("Matrix results can differ in the last digits, because OpenBLAS has different code for each processor. The tests compare nine digits.", see("test/src/linked_library.jl")),
             ),

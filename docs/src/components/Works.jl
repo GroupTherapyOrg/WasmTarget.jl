@@ -26,7 +26,8 @@ const WORKS = (
         ("Fractions, also of big numbers", NATIVE, "test/src/big_numbers.jl"),
         (("BigInt", " (GMP) and ", "BigFloat", " (MPFR)"), BRIDGED, "test/src/big_numbers.jl"),
         ("Gamma, error and Bessel functions (openlibm, openspecfun)", BRIDGED, "test/src/special_functions.jl"),
-        (("Random numbers: ", "Xoshiro", ", Julia's default kind"), NATIVE, "test/src/stdlib_unlocks.jl"),
+        (("Random numbers from a seed: ", "Random.seed!", " and ", "Xoshiro"), NATIVE, "docs/checks/random.jl"),
+        ("Random numbers without a seed", NOT_YET, "docs/checks/random.jl"),
         (("Random numbers: ", "MersenneTwister", " (dSFMT)"), BRIDGED, "test/src/stdlib_library.jl"),
     ),
     "Text and printing" => (

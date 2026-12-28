@@ -6,7 +6,7 @@
     points(
         (status_tag(NATIVE), " Julia's own code, compiled."),
         (status_tag(BRIDGED), " The work is done by the browser, or by the C library that Julia itself uses, compiled to WebAssembly."),
-        (status_tag(NOT_YET), " Refused today. It could be added."),
+        (status_tag(NOT_YET), " Does not work today. It could be added."),
         (status_tag(NEVER), " A web page has no way to do it today."),
     ),
     WorksTable(),
