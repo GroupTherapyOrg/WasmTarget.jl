@@ -213,7 +213,7 @@ road past it is `Expr(:new)` through `eval`, Julia's counterpart of rust's `tran
                 end
                 local ports = Any[something(_entry_specialization(only(methods(f)).sig, world)) for f in reached_runtime_ports(codeinfos, world) if !(f in reached)]
                 reached = reached_runtime_ports(codeinfos, world)
-                isempty(ports) || step!(ports)
+                isempty(ports) || (union!(flow.entries, ports); step!(ports))
                 # under assumptions the analysis always runs, for they are checked against it (answers_hold)
                 answers === nothing && isempty(open) && !untyped(codeinfos) && !holds_open_throw(codeinfos, table) || resolve_open_calls!(flow, codeinfos, step!) || isempty(open) ||
                     # (past the limit of the whole analysis no try that takes more apart is made: each does as much again)

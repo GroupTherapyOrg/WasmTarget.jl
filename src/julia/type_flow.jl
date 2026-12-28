@@ -189,7 +189,9 @@ statements met again while being followed, `loops`, the types of those and of wh
 `merged`, the instances entered in one whatever they are given, `receivers`, the parameter an instance has its context by (flow_receiver),
 `gathers`, the varargs methods whose tuple of them is read, `answers`, what inference says each body answers; `operands`, the sets of the last open call's (flow_cases); `sites`, where each array
 is made, by its number, `numbers`, those by place, and `objects`, those of the arrays the program's constants hold; `fitting`, what each slot holds of a
-declared type, with the size it was found at (flow_fitting); `walks`, how many times a body was walked, in all;
+declared type, with the size it was found at (flow_fitting); `alive`, the statements of each body, by its context, that may run (flow_alive!);
+`entries`, the program's roots, the runtime's ports, and the methods whose address it takes, `called`, the instances a body of `listed` calls, and `entered`, those a
+statement that may run does (flow_unreached); `rested`, whether the analysis came to its end; `walks`, how many times a body was walked, in all;
 `stopping`, whether a call it cannot resolve ends the program where it is reached (Julia's `--trim=unsafe-warn`) and does not refuse it.
 """
 @quarantine pin"pkg/vm/lib/transformations/type_flow/analysis.dart:2008 TypeFlowAnalysis" "dart's TypeFlowAnalysis holds the values of fields and invocations between passes; Julia differs: its bodies are inferred CodeInfos, whose concrete statement types are the answer already" Core.MethodInstance mutable struct TypeFlow
@@ -246,6 +248,12 @@ declared type, with the size it was found at (flow_fitting); `walks`, how many t
     objects::Dict{UInt,Int}
     widened::Base.IdSet{DataType}
     fitting::IdDict{FlowSet,IdDict{Type,Pair{Int,FlowSet}}}
+    alive::Dict{Tuple{Core.CodeInstance,Int},BitSet}
+    entries::Base.IdSet{Union{Core.MethodInstance,Method}}
+    listed::Base.IdSet{Core.CodeInstance}
+    called::Base.IdSet{Core.MethodInstance}
+    entered::Base.IdSet{Core.MethodInstance}
+    rested::Bool
     walks::Int
     TypeFlow(world::UInt, trim_patches::Bool, entries::Vector{Any}, apart::Bool, stopping::Bool, general::Base.IdSet{Method}) = new(world, trim_patches, Dict{FlowSlot,FlowSet}(),
         Dict{Union{Tuple{Core.MethodInstance,Int},Tuple{Core.CodeInstance,Int,Int}},FlowSet}(), Dict{Tuple{Core.MethodInstance,Int,Int},FlowSet}(), Set{Union{Tuple{Core.MethodInstance,Int},Tuple{Core.MethodInstance,Int,Int},FlowSlot}}(), Base.IdSet{Any}(), Base.IdSet{Core.MethodInstance}(), Pair{Type,String}[], Base.IdSet{Type}(), nothing, false, IdDict{Union{Type,Core.MethodInstance,Method},String}(), flow_given(entries),
@@ -253,7 +261,8 @@ declared type, with the size it was found at (flow_fitting); `walks`, how many t
         IdDict{FlowSet,String}(), Dict{Symbol,String}(), "", String[], IdDict{Method,Int}(), general, IdDict{Method,Dict{Int,IdDict{DataType,Bool}}}(), Dict{Int,Pair{FlowSet,String}}(), nothing, BitSet(),
         Dict{Tuple{Core.CodeInstance,Int},FlowSet}(), false, Base.IdSet{Core.MethodInstance}(),
         0, IdDict{Core.CodeInstance,Vector{FlowNode}}(), IdDict{Core.MethodInstance,Vector{Int}}(mi => [0] for mi in entries if mi isa Core.MethodInstance), Base.IdSet{Core.MethodInstance}(), IdDict{Core.MethodInstance,Int}(),
-        Base.IdSet{Core.MethodInstance}(), IdDict{Core.MethodInstance,Base.IdSet{FlowNode}}(), IdDict{Core.MethodInstance,Type}(), FlowSet[], FlowSite[], Dict{Tuple{Core.CodeInstance,Int,Int,Type},Int}(), Dict{UInt,Int}(), Base.IdSet{DataType}(), IdDict{FlowSet,IdDict{Type,Pair{Int,FlowSet}}}(), 0)
+        Base.IdSet{Core.MethodInstance}(), IdDict{Core.MethodInstance,Base.IdSet{FlowNode}}(), IdDict{Core.MethodInstance,Type}(), FlowSet[], FlowSite[], Dict{Tuple{Core.CodeInstance,Int,Int,Type},Int}(), Dict{UInt,Int}(), Base.IdSet{DataType}(), IdDict{FlowSet,IdDict{Type,Pair{Int,FlowSet}}}(),
+        Dict{Tuple{Core.CodeInstance,Int},BitSet}(), union!(Base.IdSet{Union{Core.MethodInstance,Method}}(), (mi for mi in entries if mi isa Core.MethodInstance)), Base.IdSet{Core.CodeInstance}(), Base.IdSet{Core.MethodInstance}(), Base.IdSet{Core.MethodInstance}(), false, 0)
 end
 
 # a set's types in one order, their texts', so that a program compiles to the same module each time; each text is made once
@@ -1224,6 +1233,149 @@ end
     return nothing
 end
 
+# Which way a branch may go, by the types that reach what it tests: 0x01 where the test may be false, 0x02 where it may be true, neither while
+# nothing has reached it. The tests are those dart's analysis evaluates, IsNull, a type check and Not (summary.dart:772 UnaryOp): here an
+# identity, `isa`, `<:` of two types, and `!`. As the sets grow an answer only gains
+@quarantine pin"pkg/vm/lib/transformations/type_flow/summary.dart:792 UnaryOperation" "what a test answers, by the types that reach it; Julia differs: a test is a call of a builtin" Core.isa function flow_outcome(flow::TypeFlow, ci::Core.CodeInstance, src::Core.CodeInfo, sp::Vector{Core.Compiler.VarState}, @nospecialize(a), alive::BitSet, seen::BitSet)::UInt8
+    local known = flow_const(a, src, sp)
+    known === nothing || return known.value === true ? 0x02 : known.value === false ? 0x01 : 0x03
+    a isa Core.SSAValue && !(a.id in seen) || return 0x03
+    push!(seen, a.id)
+    local e = flow_rhs(src.code[a.id])
+    if e isa Core.PhiNode
+        local may = 0x00
+        for i in eachindex(e.values)
+            e.edges[i] == 0 || Int(e.edges[i]) in alive || continue
+            may |= isassigned(e.values, i) ? flow_outcome(flow, ci, src, sp, e.values[i], alive, copy(seen)) : 0x03
+        end
+        return may
+    end
+    e isa Core.PiNode && return flow_outcome(flow, ci, src, sp, e.val, alive, seen)
+    local f = Meta.isexpr(e, :call) ? flow_const(e.args[1], src, sp) : nothing
+    f === nothing && return 0x03
+    if f.value === Core.Intrinsics.not_int && length(e.args) == 2
+        local may = flow_outcome(flow, ci, src, sp, e.args[2], alive, seen)
+        return (may & 0x01) << 1 | may >> 1
+    end
+    (f.value === Core.isa || f.value === Core.:(===) || f.value === Core.:(<:)) && length(e.args) == 3 || return 0x03
+    local dropped = flow.dropped
+    local left, right = FlowSet(), FlowSet()
+    flow_of!(left, flow, ci, src, sp, e.args[2], BitSet())
+    local tested = f.value === Core.isa ? flow_const(e.args[3], src, sp) : nothing
+    f.value === Core.isa || flow_of!(right, flow, ci, src, sp, e.args[3], BitSet())
+    flow.dropped = dropped
+    f.value === Core.isa && !(tested !== nothing && tested.value isa Type) && return 0x03
+    (any(T -> T <: UnknownFlow, left) || any(T -> T <: UnknownFlow, right) || length(left) * length(right) > 10 * MAX_CASES_PER_CALL) && return 0x03
+    local may = 0x00
+    for T in left
+        if f.value === Core.isa
+            may |= flow_tested(T, tested.value)
+        else
+            for S in right
+                may |= f.value === Core.:(===) ? flow_same(T, S) : flow_under(T, S)
+                may == 0x03 && return may
+            end
+        end
+        may == 0x03 && return may
+    end
+    return may
+end
+# whether a value of a type of a set is of the type it is tested for
+@quarantine pin"pkg/vm/lib/transformations/type_flow/summary.dart:678 TypeCheck" "a type check of one type of a set" Base.typeintersect function flow_tested(@nospecialize(T), @nospecialize(tested))::UInt8
+    if Base.isType(T)
+        T.parameters[1] isa TypeVar && return 0x03
+        return T.parameters[1] isa tested ? 0x02 : 0x01
+    end
+    T <: tested && return 0x02
+    return isconcretetype(T) && !flow_kind(T) || typeintersect(T, tested) === Union{} ? 0x01 : 0x03
+end
+# whether a value of one type of a set may be, or must be, that of another's
+@quarantine pin"julia/src/builtins.c:243 jl_egal__bitstag" "two values of these types compared" Base.issingletontype function flow_same(@nospecialize(T), @nospecialize(S))::UInt8
+    local types = Base.isType(T) + Base.isType(S)
+    if types == 2
+        local x, y = T.parameters[1], S.parameters[1]
+        x isa DataType && y isa DataType && isconcretetype(x) && isconcretetype(y) || return 0x03
+        return x === y ? 0x02 : 0x01
+    elseif types == 1
+        local x, other = Base.isType(T) ? (T.parameters[1], S) : (S.parameters[1], T)
+        return x isa TypeVar || !(x isa Type) || typeof(x) === other ? 0x03 : 0x01
+    end
+    T === S && return Base.issingletontype(T) ? 0x02 : 0x03
+    return T isa DataType && S isa DataType && (T.name !== S.name && !isabstracttype(T) && !isabstracttype(S) || isconcretetype(T) && isconcretetype(S)) ? 0x01 : 0x03
+end
+# whether a type value is a subtype of another
+@quarantine pin"julia/src/builtins.c:572 jl_f_issubtype" "two type values compared" Base.isType function flow_under(@nospecialize(T), @nospecialize(S))::UInt8
+    Base.isType(T) && Base.isType(S) && T.parameters[1] isa Type && S.parameters[1] isa Type || return 0x03
+    return T.parameters[1] <: S.parameters[1] ? 0x02 : 0x01
+end
+"""
+    flow_alive!(flow, ci, src, sp) -> BitSet
+
+The statements of a body that may run, by the ways its branches may go for the types that reach them. Dart gives each statement of a summary
+the condition it runs under, and one whose condition is false, or not known yet, is skipped (summary.dart:1067 Summary.apply); here a body
+keeps its branches, so a statement runs where a way to it does. What does not run stores, calls and answers nothing.
+"""
+@quarantine pin"pkg/vm/lib/transformations/type_flow/summary.dart:1026 Summary" "the statements that run, dart's by the condition of each; Julia differs: a body is its control flow graph" Core.GotoIfNot function flow_alive!(flow::TypeFlow, ci::Core.CodeInstance, src::Core.CodeInfo, sp::Vector{Core.Compiler.VarState})::BitSet
+    local alive = get!(BitSet, flow.alive, (ci, flow.context))
+    push!(alive, 1)
+    while true
+        local held = length(alive)
+        for pc in eachindex(src.code)
+            pc in alive || continue
+            local e = src.code[pc]
+            if e isa Core.GotoNode
+                push!(alive, e.label)
+            elseif e isa Core.GotoIfNot
+                local may = flow_outcome(flow, ci, src, sp, e.cond, alive, BitSet())
+                may & 0x01 == 0 || push!(alive, e.dest)
+                may & 0x02 == 0 || push!(alive, pc + 1)
+            elseif !(e isa Core.ReturnNode)
+                e isa Core.EnterNode && e.catch_dest != 0 && push!(alive, e.catch_dest)
+                pc < length(src.code) && push!(alive, pc + 1)
+            end
+        end
+        length(alive) == held && return alive
+        # what was followed took the edges of a phi that ran before: it is followed again
+        flow.tracing = nothing
+    end
+end
+# whether a statement of a body may run in any context the body is entered in; where the analysis did not run to its end, each may
+@quarantine pin"pkg/vm/lib/transformations/type_flow/summary.dart:333 Call" "whether a statement was found to run, dart's kReachable" Base.any flow_runs(flow::TypeFlow, ci::Core.CodeInstance, pc::Int)::Bool =
+    !flow.rested || any(c -> !haskey(flow.alive, (ci, c)) || pc in flow.alive[(ci, c)], flow_contexts(flow, Core.Compiler.get_ci_mi(ci)))
+# the instances a body calls, whether or not the call may run; and the methods whose address it takes, which C, or the host, may call
+@quarantine pin"pkg/vm/lib/transformations/type_flow/analysis.dart:2008 TypeFlowAnalysis" "the calls of a body, listed once; Julia differs: a body is in the closed world before the analysis finds whether a call reaches it" Base.methods function flow_list!(flow::TypeFlow, ci::Core.CodeInstance, src::Core.CodeInfo, table::WasmMethodTable)::Nothing
+    ci in flow.listed && return nothing
+    push!(flow.listed, ci)
+    local sp = Core.Compiler.sptypes_from_meth_instance(Core.Compiler.get_ci_mi(ci))
+    for pc in eachindex(src.code)
+        local e = flow_rhs(src.code[pc])
+        if Meta.isexpr(e, :invoke) || Meta.isexpr(e, :invoke_modify)
+            push!(flow.called, flow_target(e.args[1]))
+        elseif Meta.isexpr(e, :call) && src.ssavaluetypes isa Vector{Any} && src.ssavaluetypes[pc] === Union{}
+            local thrower = _must_throw_resolution(src, sp, pc, table)
+            thrower isa Core.MethodInstance && push!(flow.called, thrower)
+        elseif Meta.isexpr(e, :cfunction)
+            local f = flow_const(e.args[2], src, sp)
+            f === nothing || foreach(m -> push!(flow.entries, m), Base.methods(f.value isa QuoteNode ? f.value.value : f.value))
+        end
+    end
+    return nothing
+end
+# Whether no statement that may run calls a body: dart analyses a procedure when a call reaches it. One no statement calls at all is a root, and so are
+# the entries, what C may call, and the runtime's ports, which foreign calls become (check_subset)
+@quarantine pin"pkg/vm/lib/transformations/type_flow/analysis.dart:2008 TypeFlowAnalysis" "whether no call reaches a body, dart's isMemberUsed the other way round" Core.isdefined function flow_unreached(flow::TypeFlow, mi::Core.MethodInstance)::Bool
+    mi in flow.called && !(mi in flow.entered) && !(mi in flow.entries) && !(mi in flow.reached) || return false
+    local m = mi.def
+    return m isa Method && !(m in flow.entries) && !isdefined(m, :ccallable)
+end
+# a call that may run enters a body
+@quarantine pin"pkg/vm/lib/transformations/type_flow/analysis.dart:2008 TypeFlowAnalysis" "a procedure a call reaches is analysed" Base.push! function flow_entering!(flow::TypeFlow, mi::Core.MethodInstance)::Nothing
+    mi in flow.entered && return nothing
+    push!(flow.entered, mi)
+    flow.changed = true
+    return nothing
+end
+
 @quarantine pin"pkg/vm/lib/transformations/type_flow/summary_collector.dart:553 SummaryCollector" "what one statement of a body answers, by what flows to its operands (flow_trace!)" Base.union! function flow_follow!(out::FlowSet, flow::TypeFlow, ci::Core.CodeInstance, src::Core.CodeInfo, sp::Vector{Core.Compiler.VarState}, @nospecialize(a), @nospecialize(t::Type), seen::BitSet)::Nothing
     local mi = Core.Compiler.get_ci_mi(ci)
     local from = FlowSet()
@@ -1231,7 +1383,11 @@ end
         push!(seen, a.id)
         local e = flow_rhs(src.code[a.id])
         if e isa Core.PhiNode || e isa Core.PhiCNode
+            # (from the ways that run to it)
+            local alive = get(flow.alive, (ci, flow.context), nothing)
             for i in eachindex(e.values)
+                local way = e isa Core.PhiNode ? Int(e.edges[i]) : isassigned(e.values, i) && e.values[i] isa Core.SSAValue ? e.values[i].id : 0
+                alive === nothing || way == 0 || way in alive || continue
                 isassigned(e.values, i) && flow_of!(from, flow, ci, src, sp, e.values[i], seen)
             end
         elseif e isa Core.PiNode || e isa Core.UpsilonNode
@@ -1430,7 +1586,7 @@ end
     end
     # a body no call was seen to enter with an array of its own is walked for any
     for mi in bodies
-        isempty(flow_contexts(flow, mi)) && flow_merge!(flow, mi)
+        isempty(flow_contexts(flow, mi)) && !flow_unreached(flow, mi) && flow_merge!(flow, mi)
     end
     # each step by itself, and the passes run between: a slot is often empty for a body not walked yet or a parameter not known yet, which
     # fill it once they are, and one taken for any array is taken so for good
@@ -1439,6 +1595,8 @@ end
     for key in collect(flow.asked)
         # a program that throws nothing has a catch no exception enters
         key isa Union{ThrownSlot,VectorSlot} && continue
+        # what no call reaches is given nothing
+        key isa Tuple && first(key) isa Core.MethodInstance && flow_unreached(flow, first(key)) && continue
         # a global no code assigns has no value: each read of it raises UndefVarError
         key isa GlobalSlot && continue
         if key isa Union{MemorySlot,FieldSlot}
@@ -1863,7 +2021,7 @@ end
     flow_untaken!(operands, flow, table)
     local shared = flow_shared!(operands, flow, table)
     if flow_count(operands) > MAX_CASES_PER_CALL
-        lose!("a call with $(join(length.(operands), " x ")) type combinations in $(flow_text(flow, Core.Compiler.get_ci_mi(ci).def))")
+        lose!("a call with $(join(length.(operands), " x ")) type combinations in $(flow_text(flow, Core.Compiler.get_ci_mi(ci)))")
         return out
     end
     local entered = flow_const(e.args[1], src, sp) == Some{Any}(Base.Broadcast.broadcasted) ? broadcast_entry(Any[flow_type(a, src, sp) for a in e.args[2:end]]) : nothing
@@ -1945,13 +2103,15 @@ end
     flow.whole = false
     empty!(flow.widened)
     # what each body answers, by which a method is analysed for its call (flow_receiver)
-    for (_, ci, _) in flow_bodies(codeinfos)
+    for (_, ci, src) in flow_bodies(codeinfos)
         local mi = Core.Compiler.get_ci_mi(ci)
+        flow_list!(flow, ci, src, table)
         haskey(flow.answers, mi) || (flow.answers[mi] = Core.Compiler.widenconst(ci.rettype); flow_receiver(flow, mi))
     end
     for (_, ci, src) in flow_bodies(codeinfos), context in copy(flow_contexts(flow, Core.Compiler.get_ci_mi(ci)))
         local node = flow_node(flow, ci, context)
         whole || node in flow.stale || !(node in flow.walked) || continue
+        flow_unreached(flow, Core.Compiler.get_ci_mi(ci)) && continue
         delete!(flow.stale, node)
         push!(flow.walked, node)
         flow.walks += 1
@@ -1998,6 +2158,7 @@ end
         end
         local pass!(callee::Core.MethodInstance, operands::Vector{Any}, pc::Int) = begin
             local declared = (Base.unwrap_unionall(callee.specTypes)::DataType).parameters
+            flow_entering!(flow, callee)
             for (c, received) in flow_entered(flow, callee, k -> types_of(operands[k]), ci, pc)
               flow_enter!(flow, callee, c)
               for k in eachindex(operands)
@@ -2020,7 +2181,9 @@ end
                 foreach(id -> flow_store!(flow, MemorySlot(memory(T), id), held), flow_made(into, T))
             end
         end
+        local alive = flow_alive!(flow, ci, src, sp)
         for pc in eachindex(src.code)
+            pc in alive || continue
             local e = flow_rhs(src.code[pc])
             # a body Julia folded to a constant is its return alone, with no statement types
             src.ssavaluetypes isa Vector{Any} && src.ssavaluetypes[pc] isa Core.Const && flow_constant!(flow, src.ssavaluetypes[pc].val)
@@ -2195,6 +2358,7 @@ end
                     flow_known(flow_type(e.args[3], src, sp)) || flow_blur!(flow, Any, "a write through a pointer in $(flow_text(flow, mi.def))")
                 end
             elseif Meta.isexpr(e, :invoke_modify)
+                flow_entering!(flow, flow_target(e.args[1]))
                 all(a -> flow_known(flow_type(a, src, sp)), e.args[2:end]) || flow_blur!(flow, Any, "a modifying write in $(flow_text(flow, mi.def))")
             elseif Meta.isexpr(e, :foreigncall) && e.args[1] isa QuoteNode && e.args[1].value === :jl_genericmemory_copyto
                 copied!(types_of(e.args[6]), types_of(e.args[8]))
@@ -2227,6 +2391,7 @@ pass and the last walk every body, so what the analysis answers is at rest howev
 """
 @quarantine pin"pkg/vm/lib/transformations/type_flow/analysis.dart:2008 TypeFlowAnalysis" "dart's TypeFlowAnalysis.process, run to its fixpoint; Julia differs: a method met is inferred by Julia before the next pass" Base.isempty function resolve_open_calls!(flow::TypeFlow, codeinfos::Vector{Any}, infer!)::Bool
     flow.whole = true
+    flow.rested = false
     local bodied, seen = Base.IdSet{Core.MethodInstance}(), 0
     while true
         flow.changed = false
@@ -2239,7 +2404,7 @@ pass and the last walk every body, so what the analysis answers is at rest howev
         flow.walks > MAX_WALKS && (flow_lost!(flow, "a program whose types still grew after $MAX_WALKS readings of its $(length(codeinfos) ÷ 2) method bodies, $(flow_most(flow))"); return false)
         isempty(met) && !flow.changed && !whole && (flow.whole = true; continue)
         isempty(met) && !flow.changed && flow_close!(flow, codeinfos)
-        isempty(met) && !flow.changed && return true
+        isempty(met) && !flow.changed && return (flow.rested = true)
         isempty(met) && continue
         infer!(met)
         # Julia makes no body where a generated function's types are open or its generator throws, and infer! keeps none of a function answered
@@ -2557,12 +2722,13 @@ checked by the program itself, where answers_hold checks one analysis of it agai
     end
     for pc in eachindex(src.code)
         local e = flow_rhs(src.code[pc])
-        Meta.isexpr(e, :call) || continue
+        Meta.isexpr(e, :call) && flow_runs(flow, ci, pc) || continue
         if flow_is_open(table, e, src, sp, pc)
             for k in eachindex(e.args)
                 e.args[k] isa Union{Core.SSAValue,Core.Argument} || continue
                 local found = FlowSet()
                 for c in flow_contexts(flow, Core.Compiler.get_ci_mi(ci))
+                    haskey(flow.alive, (ci, c)) && !(pc in flow.alive[(ci, c)]) && continue
                     flow_within_context!(flow, c)
                     flow_of!(found, flow, ci, src, sp, e.args[k], BitSet())
                 end
@@ -2640,6 +2806,21 @@ end
     return nothing
 end
 
+# What the analysis found never to run ends the program where a branch would enter it, so that an analysis gone wrong is heard: dart's tree shaker
+# puts a throw of this text in its place. The statement goes before the first of each block that only such a branch leads to (after what
+# the block merges), and what follows it is dropped with the rest (end_blocks!)
+@quarantine pin"pkg/vm/lib/transformations/type_flow/transformer.dart:1330 _TreeShakerPass1" "the text of the stop put where code was found never to run" Core.String const SKIPPED = Core.String("code the analysis found never to run was reached")
+@quarantine pin"pkg/vm/lib/transformations/type_flow/transformer.dart:1330 _TreeShakerPass1" "code found never to run is replaced by a stop, dart's _makeUnreachableCall" Core.Compiler.insert_node! function stop_skipped!(ir::Core.Compiler.IRCode, flow::TypeFlow, ci::Core.CodeInstance)::Nothing
+    local runs(b::Int) = flow_runs(flow, ci, first(ir.cfg.blocks[b].stmts))
+    for b in eachindex(ir.cfg.blocks)
+        !runs(b) && any(from -> from == 0 || runs(from), ir.cfg.blocks[b].preds) || continue
+        local pcs = ir.cfg.blocks[b].stmts
+        local at = findfirst(pc -> !(ir.stmts[pc][:stmt] isa Union{Core.PhiNode,Core.PhiCNode}), pcs)
+        Core.Compiler.insert_node!(ir, at === nothing ? last(pcs) : pcs[at], Core.Compiler.NewInstruction(flow_stop_statement(SKIPPED), Union{}), at === nothing)
+    end
+    return nothing
+end
+
 # why no code makes what a statement makes: an object of a type only run time knows that a tuple gives its fields, a builtin of as many
 # values as only run time knows (`Tuple{types...}`), which Julia's runtime makes at the call. Nothing for any other statement, and for the
 # tuple of such values, which has code (applies_tuple); and a call of a body that only stands in for an answer
@@ -2681,6 +2862,7 @@ end
 @quarantine pin"julia/src/gf.c:4207 jl_apply_generic" "the methods a call's run-time types select, whatever the invocation" Base.append! function flow_all_cases(flow::TypeFlow, ci::Core.CodeInstance, src::Core.CodeInfo, sp::Vector{Core.Compiler.VarState}, e::Expr, pc::Int)::Vector{Pair{DataType,Core.MethodInstance}}
     local out, seen = Pair{DataType,Core.MethodInstance}[], Base.IdSet{DataType}()
     for c in flow_contexts(flow, Core.Compiler.get_ci_mi(ci))
+        flow.rested && haskey(flow.alive, (ci, c)) && !(pc in flow.alive[(ci, c)]) && continue
         flow_within_context!(flow, c)
         local fresh = Pair{DataType,Core.MethodInstance}[sig => target for (sig, target, _) in flow_cases(flow, ci, src, sp, e, pc) if !(sig in seen)]
         union!(seen, (first(p) for p in fresh))
@@ -2698,6 +2880,8 @@ Julia's own batch_inline! over a copy of the body. Answers why each call that en
 @quarantine pin"julia/Compiler/src/ssair/inlining.jl:526 ir_inline_unionsplit!" "an open call split over its run-time types by Julia's inliner itself, its cases the flow analysis's" Core.Compiler.batch_inline! function rewrite_open_calls!(flow::TypeFlow, codeinfos::Vector{Any}, assert_types::Bool)::Vector{String}
     local stops = String[]
     local table = WasmMethodTable(flow.world, flow.trim_patches)
+    # a body no call reaches is none of the program's, as dart's tree shaker leaves it out
+    flow.rested && deleteat!(codeinfos, sort!(Int[k for (i, ci, _) in flow_bodies(codeinfos) if flow_unreached(flow, Core.Compiler.get_ci_mi(ci)) for k in (i, i + 1)]))
     local caches = IdDict{Core.MethodInstance,Core.CodeInstance}()
     for (_, ci, _) in flow_bodies(codeinfos)
         caches[Core.Compiler.get_ci_mi(ci)] = ci
@@ -2714,6 +2898,7 @@ Julia's own batch_inline! over a copy of the body. Answers why each call that en
         local todo = Pair{Int,Any}[]
         for pc in eachindex(src.code)
             local e = flow_rhs(src.code[pc])
+            flow_runs(flow, ci, pc) || continue
             flow_is_open(table, e, src, sp, pc) || continue
             local atype = flow_signature(e, src, sp)
             local cases = Core.Compiler.InliningCase[Core.Compiler.InliningCase(sig, Core.Compiler.InvokeCase(stop_reason(target) === nothing ? body_of(target, mi) : target, Core.Compiler.Effects(), Core.Compiler.NoCallInfo()))
@@ -2730,8 +2915,9 @@ Julia's own batch_inline! over a copy of the body. Answers why each call that en
             push!(todo, pc => Core.Compiler.UnionSplit(true, false, atype, cases))
         end
         # an object of a type the analysis does not know is not made
-        local unknown = flow.stopping ? Int[pc for pc in eachindex(src.code) if Meta.isexpr(flow_rhs(src.code[pc]), :new) && any(c -> (flow_within_context!(flow, c); flow_new_types(flow, ci, src, sp, flow_rhs(src.code[pc]), BitSet()) === nothing), flow_contexts(flow, mi))] : Int[]
-        !assert_types && isempty(todo) && isempty(unknown) && all(e -> isempty(open_operands(flow_rhs(e), a -> Core.Compiler.argextype(a isa GlobalRef ? nir_stream_ref(a) : a, src, sp))), src.code) && continue
+        local unknown = flow.stopping ? Int[pc for pc in eachindex(src.code) if Meta.isexpr(flow_rhs(src.code[pc]), :new) && flow_runs(flow, ci, pc) && any(c -> (flow_within_context!(flow, c); flow_new_types(flow, ci, src, sp, flow_rhs(src.code[pc]), BitSet()) === nothing), flow_contexts(flow, mi))] : Int[]
+        local skipped = flow.rested ? !all(pc -> flow_runs(flow, ci, pc), eachindex(src.code)) : false
+        !assert_types && !skipped && isempty(todo) && isempty(unknown) && all(e -> isempty(open_operands(flow_rhs(e), a -> Core.Compiler.argextype(a isa GlobalRef ? nir_stream_ref(a) : a, src, sp))), src.code) && continue
         local body = copy(src)
         local ir = inflate_owned_ir!(body, mi)
         for pc in unknown
@@ -2741,10 +2927,12 @@ Julia's own batch_inline! over a copy of the body. Answers why each call that en
             Core.Compiler.setindex!(ir.stmts[pc], Core.Compiler.IR_FLAG_NULL, :flag)
         end
         # (a body Julia folded to a constant has no statement types)
-        if assert_types && src.ssavaluetypes isa Vector{Any}
+        if (assert_types || skipped) && src.ssavaluetypes isa Vector{Any}
             # the checks move the statements after them, and the inliner reads a body whole: each open call is marked, and found again
             foreach(((pc, _),) -> Core.Compiler.add_flag!(ir.stmts[pc], OPEN_CALL_FLAG), todo)
-            ir = Core.Compiler.compact!(assert_flow!(ir, flow, ci, src, sp, table, interp))
+            assert_types && (ir = assert_flow!(ir, flow, ci, src, sp, table, interp))
+            skipped && stop_skipped!(ir, flow, ci)
+            ir = Core.Compiler.compact!(ir)
             local marked = Int[pc for pc in 1:length(ir.stmts) if Core.Compiler.has_flag(ir.stmts[pc], OPEN_CALL_FLAG)]
             length(marked) == length(todo) || reject!(Internal("src/julia/type_flow.jl rewrite_open_calls!: $(length(todo)) open calls, $(length(marked)) of them beside their checks"), string(mi))
             foreach(pc -> Core.Compiler.sub_flag!(ir.stmts[pc], OPEN_CALL_FLAG), marked)
@@ -2755,6 +2943,7 @@ Julia's own batch_inline! over a copy of the body. Answers why each call that en
         local ends = Int[]
         for pc in 1:length(ir.stmts)
             local e = ir.stmts[pc][:stmt]
+            Meta.isexpr(e, :foreigncall) && length(e.args) >= 6 && e.args[6] == flow_stop_statement(SKIPPED).args[6] && push!(ends, pc)
             Meta.isexpr(e, :invoke) || continue
             local why = stop_reason(flow_target(e.args[1]))
             if why !== nothing
