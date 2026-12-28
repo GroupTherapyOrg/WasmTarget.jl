@@ -757,7 +757,7 @@ end
     end
     for S in owners
         # a tuple whose length only run time knows holds one of its elements' types at each position
-        S isa DataType && S <: Tuple && Base.isvatuple(S) && all(p -> flow_elemental(Base.unwrapva(p)), S.parameters) && (push!(out, FieldSlot(S, 1) => Union{Any[Base.unwrapva(p) for p in S.parameters]...}); continue)
+        S isa DataType && S <: Tuple && Base.isvatuple(S) && all(p -> flow_elemental(Base.unwrapva(p)), S.parameters) && (push!(out, FieldSlot(S, 1) => flow_united(Any[Base.unwrapva(p) for p in S.parameters])); continue)
         # one of several types at each position holds one of that position's, a type value or a deeper tuple by what its field holds (flow_fill!)
         if S isa DataType && S <: Tuple && !isconcretetype(flow_owner(S)) && !Base.isvatuple(S)
             for k in 1:fieldcount(S)
@@ -886,6 +886,32 @@ end
     return nothing
 end
 
+# The union of these types. Julia's own takes `Tuple{T}` into `Tuple{T,T,Vararg{T}}`, leaves nothing in its place, and reads that place for the
+# next such type: `Union{Tuple{Int}, Tuple{String}, Tuple{Int,Int,Vararg{Int}}, Tuple{String,String,Vararg{String}}}` ends the process, in Julia
+# 1.12.7 and by itself. Each is taken in here first, so that Julia finds none to take
+@quarantine pin"julia/src/jltypes.c:599 merge_vararg_unions" "Union{Tuple{T}, Tuple{T,T,Vararg{T}}} is Tuple{T,Vararg{T}}; Julia's reads a type it removed where two are so merged" Base.uniontypes function flow_united(types)::Type
+    local parts = Any[]
+    for T in types
+        append!(parts, Base.uniontypes(T))
+    end
+    local least(@nospecialize(T)) = T isa DataType && T <: Tuple && length(T.parameters) > 1 && Base.isvatuple(T) &&
+        all(p -> p === Base.unwrapva(T.parameters[end]), T.parameters[1:end-1]) ? length(T.parameters) - 1 : 0
+    local longer = filter(T -> least(T) > 0, parts)
+    isempty(longer) && return Union{parts...}
+    filter!(T -> least(T) == 0, parts)
+    for M in longer
+        local n, T = least(M), Base.unwrapva(M.parameters[end])
+        while n > 0
+            local k = findfirst(P -> P === Tuple{Any[T for _ in 1:n-1]...}, parts)
+            k === nothing && break
+            deleteat!(parts, k)
+            n -= 1
+        end
+        push!(parts, Tuple{Any[T for _ in 1:n]..., Vararg{T}})
+    end
+    return Union{parts...}
+end
+
 # the one type of a tuple of values of many types, each element any of its own: a tuple held where its type is open is the record of its
 # length whatever they are
 @quarantine pin"julia/src/jltypes.c:2477 jl_inst_arg_tuple_type" "one tuple type for many, past a few of them" Core.Tuple function flow_joined(flow::TypeFlow, parts::Vector)::DataType
@@ -893,12 +919,12 @@ end
     # counted before any union is made: to make one Julia asks of each two members whether one is a subtype of the other, in a time that
     # doubles with each union in a tuple in it
     local whole = foldl((n, part) -> min(n * sum(T -> flow_combinations(flow_erased(T)), part; init = 0), 1_000_000), parts; init = 1)
-    whole > MAX_CASES_PER_CALL || return flow_owner(Tuple{(Union{(flow_erased(T) for T in part)...} for part in parts)...})::DataType
+    whole > MAX_CASES_PER_CALL || return flow_owner(Tuple{(flow_united(Any[flow_erased(T) for T in part]) for part in parts)...})::DataType
     # past the combinations a call can be made for apart, a union tells a call nothing: an element of many types is of the type Julia joins
     # them to, its own kept by the field. An element of a few stays a union of them, but where the tuple is of too many all the same, as ten
     # elements of three each are of 59,049
     local joined(part) = foldl(typejoin, (flow_erased(T) for T in part))
-    local kept = Any[length(part) > Core.Compiler.MAX_TYPEUNION_LENGTH ? joined(part) : Union{(flow_erased(T) for T in part)...} for part in parts]
+    local kept = Any[length(part) > Core.Compiler.MAX_TYPEUNION_LENGTH ? joined(part) : flow_united(Any[flow_erased(T) for T in part]) for part in parts]
     flow_combinations(Tuple{kept...}) > MAX_CASES_PER_CALL && (kept = Any[joined(part) for part in parts])
     return flow_owner(Tuple{kept...})::DataType
 end
@@ -1593,7 +1619,7 @@ end
 # The methods a call of operands of these types may enter: those Julia finds for each operand's types joined, less those one of whose
 # parameters takes no type of its operand
 @quarantine pin"julia/Compiler/src/abstractinterpretation.jl:342 find_method_matches" "the methods a call may enter, its operands' types looked up joined and then each by itself" Core.Compiler.findall function flow_candidates(operands::Vector{Vector{Any}}, flow::TypeFlow, table::WasmMethodTable)::Union{Nothing,Vector{Method}}
-    local found = Core.Compiler.findall(Tuple{(length(types) > MAX_LOOKUP_TYPES ? foldl(typejoin, types) : Union{types...} for types in operands)...}, table; limit = typemax(Int32) % Int)
+    local found = Core.Compiler.findall(Tuple{(length(types) > MAX_LOOKUP_TYPES ? foldl(typejoin, types) : flow_united(types) for types in operands)...}, table; limit = typemax(Int32) % Int)
     found === nothing && return nothing
     local out = Method[]
     for match in found.matches
@@ -1612,7 +1638,7 @@ end
         local ms = flow_candidates(operands, flow, table)
         return ms === nothing || length(ms) > 8 ? Method[] : ms
     end
-    local found = Core.Compiler.findall(Tuple{(Union{types...} for types in operands)...}, table; limit = 8)
+    local found = Core.Compiler.findall(Tuple{(flow_united(types) for types in operands)...}, table; limit = 8)
     return found === nothing ? Method[] : Method[m.method for m in found.matches]
 end
 # whether one of these methods takes every call of operands of these types, each by itself: one whose parameters share no variable
@@ -1686,7 +1712,7 @@ end
     local given = copy(operands)
     many() || listed || return shared
     local each = any(types -> length(types) > MAX_LOOKUP_TYPES, operands) ? flow_candidates(operands, flow, table) : nothing
-    local whole = each === nothing ? Any[Union{types...} for types in operands] : Any[]
+    local whole = each === nothing ? Any[flow_united(types) for types in operands] : Any[]
     for k in sort(2:length(operands); by = k -> (!(listed && k in gathered), -length(operands[k])))
         many() || listed && k in gathered || break
         local groups = Pair{Vector{Method},Vector{Any}}[]
@@ -1726,7 +1752,7 @@ end
     for k in 2:length(operands)
         flow_count(operands) > MAX_CASES_PER_CALL || break
         local each = any(types -> length(types) > MAX_LOOKUP_TYPES, operands) ? flow_candidates(operands, flow, table) : nothing
-        local whole = each === nothing ? Any[Union{types...} for types in operands] : Any[]
+        local whole = each === nothing ? Any[flow_united(types) for types in operands] : Any[]
         local out = Any[]
         for t in operands[k]
             if each === nothing
@@ -2222,8 +2248,8 @@ pass and the last walk every body, so what the analysis answers is at rest howev
 end
 
 # a set's types as one type, Any where the analysis lost one
-@quarantine pin"pkg/vm/lib/transformations/type_flow/transformer.dart:564 AnnotateKernel._setInferredType" "a set of types as the type a later phase reads" Core.Union flow_union(s::FlowSet)::Type =
-    any(t -> t <: UnknownFlow, s) ? Any : Union{s...}
+@quarantine pin"pkg/vm/lib/transformations/type_flow/transformer.dart:564 AnnotateKernel._setInferredType" "a set of types as the type a later phase reads" Base.any flow_union(s::FlowSet)::Type =
+    any(t -> t <: UnknownFlow, s) ? Any : flow_united(s)
 
 # whether a type holds each of a set's, one the analysis lost being any. Each by itself: a union of thousands takes minutes to make
 @quarantine pin"julia/src/subtype.c:2348 jl_subtype" "each type of a set under one type" Base.all function flow_within(s::FlowSet, @nospecialize(T::Type))::Bool
@@ -2503,9 +2529,9 @@ Each such operand by a test of its one type (open_operands).
 end
 
 # a type value's kind and a run-time tuple's length are all a test in the module need tell of a type the flow holds
-@quarantine pin"pkg/vm/lib/transformations/type_flow/transformer.dart:564 AnnotateKernel._setInferredType" "the types a value is tested for as the program runs, V8's CanBeAsserted" Core.Union function assertable(found::FlowSet)::Type
+@quarantine pin"pkg/vm/lib/transformations/type_flow/transformer.dart:564 AnnotateKernel._setInferredType" "the types a value is tested for as the program runs, V8's CanBeAsserted" Core.Tuple function assertable(found::FlowSet)::Type
     local many = length(found) > MAX_CASES_PER_CALL ÷ 10
-    return Union{(T <: Tuple && !isconcretetype(T) ? Tuple : many ? flow_erased(T) : T for T in found)...}
+    return flow_united(Any[T <: Tuple && !isconcretetype(T) ? Tuple : many ? flow_erased(T) : T for T in found])
 end
 
 """

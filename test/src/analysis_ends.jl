@@ -117,6 +117,18 @@ end
     end
 end
 
+# Julia 1.12.7 ends its process on the first of these: it reads a type it has just merged away (flow_united)
+@testset "a union of tuples of open length is made without the type Julia merges away" begin
+    @test W.flow_united(Any[Tuple{Int}, Tuple{String}, Tuple{Int,Int,Vararg{Int}}, Tuple{String,String,Vararg{String}}]) ==
+        Union{Tuple{Int,Vararg{Int}},Tuple{String,Vararg{String}}}
+    local kinds = (Int, String)
+    local made = Any[Any[NTuple{n,T} for T in kinds for n in 0:2 if isodd(bits >> (n + 3(T === String)))] for bits in 0:63]
+    for shorter in made, open in 1:3
+        local members = Any[shorter; Any[Tuple{ntuple(_ -> T, open)...,Vararg{T}} for T in kinds]]
+        local U = W.flow_united(members)
+        @test all(any(m -> NTuple{n,T} <: m, members) == (NTuple{n,T} <: U) for T in kinds, n in 0:5)
+    end
+end
 @testset "types without end are refused, with where they are made" begin
     local said = try
         W.compile(Grows.endless, (Int64,))
