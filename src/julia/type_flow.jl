@@ -2078,6 +2078,13 @@ end
                     local given = sig.parameters
                     local passed(k::Int) = begin
                         local out = FlowSet()
+                        # one body for every type of a kind is given the types the call has: a method that only hands a type on, a keyword
+                        # call's, enters another that turns on it. Past the limit it is any type of that kind
+                        local values = flow_kind(given[k]) ? Any[T for T in sets[k] if Base.isType(T) && typeof(T.parameters[1]) === given[k]] : Any[]
+                        if !isempty(values) && !(given[k] in sets[k]) && length(values) <= MAX_GATHERED_TYPES
+                            foreach(T -> push!(out, T), values)
+                            return out
+                        end
                         haskey(wide, k) || return flow_keep!(out, sets[k], given[k])
                         for T in wide[k]
                             flow_keep!(out, sets[k], T)

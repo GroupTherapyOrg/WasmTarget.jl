@@ -25,6 +25,19 @@ a3(n::Int64) = (c = @noinline cache([1.0, n]); d = @noinline cache([2.0, n], Val
 a4(n::Int64) = kinds(@noinline cache([1.0, n], Val(:central), Vector{Union{Int,Nothing}}))
 end
 
+# a type picked among more than a call is split over, handed on by a keyword call's method, which takes it as any type (CSV's columns)
+module Picked
+detect(i::Int) = i == 1 ? Int64 : i == 2 ? Float64 : i == 3 ? String : i == 4 ? Bool : i == 5 ? UInt8 : i == 6 ? Int128 : i == 7 ? Missing : Char
+build(::Type{T}, n::Int) where {T} = T === Missing ? 1 : length(Vector{T}(undef, n)) + sizeof(T === String ? Int8 : T)
+sized(::Type{T}, n::Int; more::Int = 1) where {T} = build(T, n) + more
+b1(n::Int64) = (v = Type[detect(i) for i in 1:n]; s = 0; for j in 1:n; s += sized(v[j], 3; more = n); end; string(s))
+b2(n::Int64) = (v = Type[detect(i) for i in 1:n]; out = zeros(Int, n); f = j -> (out[j] = sized(v[j], 3; more = n)); foreach(f, 1:n); string(sum(out)))
+end
+
+@testset "a type picked among many, through a keyword call" begin
+    texts_match(Picked; inputs = 7:8)
+end
+
 @testset "a type given as a value, in the type of the answer" begin
     texts_match(Caches; inputs = 1:3)
 end
