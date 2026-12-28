@@ -1,0 +1,11 @@
+# CSV and DataFrames: a file read, a table made, chosen from, sorted and written
+module TablePrograms
+using CSV, DataFrames, Statistics
+people(n) = DataFrame(name = ["ann", "bob", "cy"], age = [30, 25, 40 + n], score = [1.5, 2.5, 3.5])
+f1(n::Int64) = (d = CSV.read(IOBuffer("a,b\n1,2\n3,$n"), DataFrame); string(nrow(d), " ", d.a, " ", d.b))
+f2(n::Int64) = (d = people(n); d.double = d.score .* 2; string(size(d), " ", names(d), " ", sum(d.double), " ", mean(d.age)))
+f3(n::Int64) = (d = people(n); e = d[d.age .> 28, [:name, :age]]; string(e.name, " ", e.age, " ", nrow(e)))
+f4(n::Int64) = (d = sort(people(n), :age); string(d.name, " ", d[1, :age]))
+f5(n::Int64) = string(people(n))
+f6(n::Int64) = (io = IOBuffer(); CSV.write(io, people(n)); String(take!(io)))
+end
