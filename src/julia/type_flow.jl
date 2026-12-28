@@ -2871,6 +2871,40 @@ end
     return out
 end
 
+# The types a parameterized type may be, each a constant for the types that make it, where inference knows a parameter only as some type and
+# the flow which: Julia finds or makes the type as the program runs, and a module holds those it may be. Nothing for any other statement, where
+# one is unknown, and where a combination raises
+@quarantine pin"julia/src/builtins.c:1547 jl_f_apply_type" "the types made of the type values that reach a call, which dart's analysis, whose types are no values, has none of" Core.apply_type function applied_cases(flow::TypeFlow, ci::Core.CodeInstance, src::Core.CodeInfo, sp::Vector{Core.Compiler.VarState}, @nospecialize(e), pc::Int)::Union{Nothing,Vector{Core.Compiler.InliningCase}}
+    flow.rested && Meta.isexpr(e, :call) && flow_const(e.args[1], src, sp) === Some{Any}(Core.apply_type) || return nothing
+    all(a -> flow_const(a, src, sp) !== nothing || all(Core.Compiler.isconstType, Base.uniontypes(flow_type(a, src, sp))), e.args[2:end]) && return nothing
+    local out, seen = Core.Compiler.InliningCase[], Base.IdSet{DataType}()
+    for c in flow_contexts(flow, Core.Compiler.get_ci_mi(ci))
+        haskey(flow.alive, (ci, c)) && !(pc in flow.alive[(ci, c)]) && continue
+        flow_within_context!(flow, c)
+        local parts = Vector{Any}[]
+        for a in e.args[2:end]
+            local known = flow_const(a, src, sp)
+            local s = FlowSet()
+            known === nothing ? flow_of!(s, flow, ci, src, sp, a, BitSet()) : push!(s, Core.Typeof(known.value))
+            all(T -> Base.isType(T) && !Core.Compiler.has_free_typevars(T.parameters[1]) || known !== nothing, s) || return nothing
+            push!(parts, known === nothing ? Any[T => T.parameters[1] for T in s] : Any[only(s) => known.value])
+        end
+        flow_count(parts) > MAX_CASES_PER_CALL && return nothing
+        for given in Iterators.product(parts...)
+            local sig = Tuple{typeof(Core.apply_type),(first(p) for p in given)...}
+            sig in seen && continue
+            push!(seen, sig)
+            local made = try
+                Core.apply_type((last(p) for p in given)...)
+            catch
+                return nothing
+            end
+            push!(out, Core.Compiler.InliningCase(sig, Core.Compiler.ConstantCase(Core.Compiler.quoted(made), ci)))
+        end
+    end
+    return isempty(out) ? nothing : out
+end
+
 """
     rewrite_open_calls!(flow, codeinfos, assert_types) -> Vector{String}
 
@@ -2899,6 +2933,8 @@ Julia's own batch_inline! over a copy of the body. Answers why each call that en
         for pc in eachindex(src.code)
             local e = flow_rhs(src.code[pc])
             flow_runs(flow, ci, pc) || continue
+            local applied = applied_cases(flow, ci, src, sp, e, pc)
+            applied === nothing || push!(todo, pc => Core.Compiler.UnionSplit(true, false, flow_signature(e, src, sp), applied))
             flow_is_open(table, e, src, sp, pc) || continue
             local atype = flow_signature(e, src, sp)
             local cases = Core.Compiler.InliningCase[Core.Compiler.InliningCase(sig, Core.Compiler.InvokeCase(stop_reason(target) === nothing ? body_of(target, mi) : target, Core.Compiler.Effects(), Core.Compiler.NoCallInfo()))

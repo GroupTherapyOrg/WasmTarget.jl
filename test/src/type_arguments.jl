@@ -34,6 +34,21 @@ b1(n::Int64) = (v = Type[detect(i) for i in 1:n]; s = 0; for j in 1:n; s += size
 b2(n::Int64) = (v = Type[detect(i) for i in 1:n]; out = zeros(Int, n); f = j -> (out[j] = sized(v[j], 3; more = n)); foreach(f, 1:n); string(sum(out)))
 end
 
+# a type made of one picked as the program runs (CSV's columns, checked for being of theirs)
+module Applied
+struct Column{T}; values::Vector{T}; end
+struct Pairs{T,N}; values::Vector{T}; end
+pick(i::Int) = i % 5 == 0 ? Int64 : i % 5 == 1 ? Float64 : i % 5 == 2 ? String : i % 5 == 3 ? Bool : Char
+column(::Type{T}, n) where {T} = Column{T}(Vector{T}(undef, n))
+kind(::Type{T}, c::Union{Column{T},Pairs{T,2}}) where {T} = string(T, " ", length(c.values))
+const TYPES = Type[Int64, Float64, String, Bool, Char, UInt8, Missing]
+d1(n::Int64) = (out = ""; cs = Any[column(pick(i), 2) for i in 1:4]; for i in 1:4; T = pick(i + (n == 9 && i == 3)); out *= cs[i] isa Column{T} ? kind(T, cs[i]::Union{Column{T},Pairs{T,2}}) : "other"; end; out)
+d2(n::Int64) = (T = TYPES[n%7+1]; string(Column{T}, " ", Union{T,Missing}, " ", Pairs{T,3} === Pairs{TYPES[n%5+1],3}))
+end
+@testset "a type made of one picked at run time" begin
+    texts_match(Applied; inputs = 7:10)
+end
+
 @testset "a type picked among many, through a keyword call" begin
     texts_match(Picked; inputs = 7:8)
 end
