@@ -183,6 +183,13 @@ end
     local found = env[asked[2].parameters[1]]
     return found isa TypeVar ? nothing : Some(found)
 end
+# A parameter that is a value, a tuple's length, which the arguments' types give though they are not all known: `NTuple{2,Any}` is of
+# length 2 whatever it holds. Julia's inference takes one for a constant so. Not a type, which a value of a narrower type may change
+@quarantine pin"julia/Compiler/src/inferencestate.jl:689 sptypes_from_meth_instance" "a parameter of a method that the types of its arguments give, some of them not known" Core.SimpleVector function settled_parameter(asked::Core.SimpleVector)::Union{Some,Nothing}
+    length(asked) > 3 && all(T -> Base.isconcretetype(T) || Base.isType(T), (asked[2], asked[3])) && !any(Base.isvarargtype, asked) || return nothing
+    local found = static_parameter_of(asked)
+    return found === nothing || something(found) isa Type ? nothing : found
+end
 
 # a type applied to a Bool only run time knows, `Wrapper{flag,T}`, is one of two types, each made when the program is compiled
 @quarantine pin"julia/src/builtins.c:1547 jl_f_apply_type" "a type of a parameter that is true or false" Core.ifelse function flag_type_call(args::Vector{Any}, value::Function)::Union{Expr,Nothing}
@@ -371,7 +378,30 @@ end
     f isa Core.Const && f.val === Core._compute_sparams && method isa Core.Const && method.val isa Method || return nothing
     local given = Core.Compiler.argtypes_to_type(Any[value(a) for a in env.args[3:end]])
     isdispatchtuple(given) && return nothing
-    return Expr(:call, static_parameter, Val(at.val), QuoteNode(method.val.sig), env.args[3:end]...)
+    # an argument of a type the signature writes out says nothing of its parameters: without it, the call is not told apart by its types
+    local sig = Base.unwrap_unionall(method.val.sig)::DataType
+    local given_of = env.args[3:end]
+    local v = unionall_variable(method.val.sig, at.val)
+    any(Base.isvarargtype, sig.parameters) || length(sig.parameters) != length(given_of) || v === nothing ||
+        return parameter_of_told(method.val.sig, v, sig, given_of)
+    return Expr(:call, static_parameter, Val(at.val), QuoteNode(method.val.sig), given_of...)
+end
+# the `n`th variable of a signature, from the outermost, as a method's environment lists them
+@quarantine pin"julia/base/essentials.jl:533 rewrap_unionall" "the variables of a UnionAll, outermost first" Core.UnionAll function unionall_variable(@nospecialize(sig), n::Int)::Union{TypeVar,Nothing}
+    for _ in 2:n
+        sig isa UnionAll || return nothing
+        sig = sig.body
+    end
+    return sig isa UnionAll ? sig.var : nothing
+end
+@quarantine pin"julia/base/essentials.jl:533 rewrap_unionall" "a parameter asked of the arguments whose types have a variable" Base.rewrap_unionall function parameter_of_told(whole::Type, v::TypeVar, sig::DataType, given::Vector{Any})::Expr
+    local told = findall(Base.has_free_typevars, collect(Any, sig.parameters))
+    local part = Base.rewrap_unionall(Tuple{sig.parameters[told]...}, whole)
+    local at = 1
+    while (unionall_variable(part, at)::TypeVar) !== v
+        at += 1
+    end
+    return Expr(:call, static_parameter, Val(at), QuoteNode(part), given[told]...)
 end
 
 # the body of a function whose answer the interpreter gives: the constant, or for an object of unknown type one inference
@@ -506,10 +536,30 @@ end
     local k = findfirst(T -> T isa DataType && T <: Tuple && Base.isvatuple(T), collect(Any, S.parameters)[2:end])
     return k
 end
+# Whether the call of signature `S` is made for each length: one of its own signature is, or one of the same function, of as many arguments, open
+# in the same place. The types found for a tuple's elements grow as more of a program is reached, and each call counted has the program analysed
+# anew, so a method that turns on the length is counted once and not again for each type wider than the last
+@quarantine pin"julia/src/gf.c:4207 jl_apply_generic" "the calls made for each length of a tuple" Base.haskey function is_counted(counted::IdDict{Type,Bool}, S::Type)::Bool
+    haskey(counted, S) && return true
+    local k = sized_operand(S)
+    k === nothing && return false
+    return any(T -> T isa DataType && T.parameters[1] === S.parameters[1] && length(T.parameters) == length(S.parameters) && sized_operand(T) === k, keys(counted))
+end
 @quarantine pin"julia/src/gf.c:4207 jl_apply_generic" "an open call as the calls of each length" Core.Compiler.specialize_method function sized_call_of(args::Vector{Any}, S::Type, world::UInt)::Expr
     local K = Val(sized_operand(S)::Int)
     local sig = Tuple{typeof(sized_call),typeof(K),S.parameters...}
     return Expr(:invoke, Core.Compiler.specialize_method(Base._which(sig; world = world))::Core.MethodInstance, sized_call, K, args...)
+end
+
+# An open call that answers a type, given numbers the program writes (DataAPI's `defaultarray(T, 1)`, an `Array{T,N}`): the type may be made of
+# them, and the method's own body, one for every number, does not know them. Julia infers the method again for the constants of a call; so this
+# one is called with them written in, `C` at each place the program has one and `nothing` at every other
+@quarantine pin"julia/Compiler/src/abstractinterpretation.jl:1036 maybe_get_const_prop_profitable" "a method inferred for the constants a call gives it" Base.ntuple function constant_call(::Val{C}, f::F, given::Vararg{Any,N})::Type where {C,F,N}
+    return f(ntuple(k -> C[k] === nothing ? given[k] : C[k], Val(N))...)
+end
+@quarantine pin"julia/Compiler/src/abstractinterpretation.jl:1036 maybe_get_const_prop_profitable" "the body of a call given constants" Core.Compiler.specialize_method function constant_call_of(written::Vector{Any}, S::Type, world::UInt)::Core.MethodInstance
+    local C = Tuple(c !== nothing && something(c) isa Union{Int,Bool} ? something(c) : nothing for c in written)
+    return Core.Compiler.specialize_method(Base._which(Tuple{typeof(constant_call),Val{C},S.parameters...}; world = world))::Core.MethodInstance
 end
 
 # the arguments past the first `k`, the tuple a varargs method's body reads
@@ -593,9 +643,10 @@ end
     # a body for any type, which no program enters: the method's own
     called === field_offsets && !known &&
         return @invoke Core.Compiler.InferenceState(result::Core.Compiler.InferenceResult, cache_mode::UInt8, interp::Core.Compiler.AbstractInterpreter)
+    local settled = called !== static_parameter ? nothing : known ? static_parameter_of(mi.specTypes.parameters) : settled_parameter(mi.specTypes.parameters)
     known || called === method_count || called === function_text || called === static_parameter || error("WasmTarget: $(mi.specTypes) inferred without its types")
     # no call has arguments the signature does not take: the method's own body, a throw
-    called === static_parameter && known && static_parameter_of(mi.specTypes.parameters) === nothing &&
+    called === static_parameter && known && settled === nothing &&
         return @invoke Core.Compiler.InferenceState(result::Core.Compiler.InferenceResult, cache_mode::UInt8, interp::Core.Compiler.AbstractInterpreter)
     local asked = mi.specTypes.parameters[2]
     local first_few = called === apply_args || called === enter_varargs ? fieldcount(mi.specTypes.parameters[4]) : 0
@@ -604,7 +655,7 @@ end
         called === new_of_flag ? new_of_flag_source((mi.specTypes.parameters[k].parameters[1] for k in 3:4)..., length(mi.specTypes.parameters) - 4) :
         called === apply_args ? apply_args_source(marked_signature(asked), table, interp.answers === nothing ? nothing : get(interp.answers.counted, marked_signature(asked), nothing), first_few) :
         called === enter_varargs ? enter_varargs_source(marked_signature(asked), table, first_few) :
-        called === static_parameter ? constant_source(known ? static_parameter_of(mi.specTypes.parameters) : nothing, Any, Any[:at, :sig, :args], true) :
+        called === static_parameter ? constant_source(settled, Any, Any[:at, :sig, :args], true) :
         called === field_offsets ? constant_source(Some(field_offsets(asked.parameters[1])), Tuple{Vararg{Int}}) :
         called === function_text ? constant_source(known ? Some(function_text_of(asked, interp.world)) : nothing, Union{Nothing,String}) :
         constant_source(known ? Some(length(Base._methods_by_ftype(Tuple{asked,Vararg{Any}}, nothing, -1, interp.world)::Vector)) : nothing, Int)

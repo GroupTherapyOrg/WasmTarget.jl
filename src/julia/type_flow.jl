@@ -2071,6 +2071,7 @@ end
 @quarantine pin"julia/src/gf.c:4207 jl_apply_generic" "the call made for each length of a tuple, as the one call the program wrote" Base.unwrap_unionall flow_before(target::Core.MethodInstance)::Vector{Any} =
     target.def isa Method && target.def.name === :sized_call && parentmodule(target.def) === parentmodule(sized_call) ?
         Any[sized_call, (Base.unwrap_unionall(target.specTypes)::DataType).parameters[2].instance] :
+    target.def isa Method && target.def === only(methods(constant_call)) ? Any[constant_call, (Base.unwrap_unionall(target.specTypes)::DataType).parameters[2].instance] :
     target.def isa Method && target.def === only(methods(hold_open)) ? Any[hold_open, (Base.unwrap_unionall(target.specTypes)::DataType).parameters[2].parameters[1]] : Any[]
 
 # where a call the type flow cannot resolve ends the program, seen by no catch, and says why: Julia built with `--trim=unsafe-warn`
@@ -2223,6 +2224,8 @@ end
         end
         local sig = Tuple{types...}
         local matches = flow_match(sig, table)
+        # a method whose answer is its arguments' types, given a tuple of open length: they do not say it until the length is known
+        matches !== nothing && sized_operand(sig) !== nothing && any(p -> stands_in(last(p).method, last(p).spec_types), matches) && (matches = nothing)
         # (a wrapper holds a tuple of any length)
         matches === nothing && !holds_open(types) && sized_operand(flow_signature(e, src, sp)) !== nothing && push!(flow.lengths, flow_signature(e, src, sp))
         local covered, holder = false, nothing
@@ -2253,7 +2256,10 @@ end
             (local held = flow_alone(flow_owner(Tuple{types[2:end]...})); flow_fill!(flow, held, Any[Any[T] for T in types[2:end]]); flow_method_error!(flow, flow_alone(types[1]), held))
         for (part, match) in matches
             lowered_primitive(match.method) === nothing || (lose!("a run-time call of $(match.method.name), lowered at its call", part); continue)
-            push!(out, (part, flow_inferred(flow, flow_specialization(match, operands), match, flow_type(Core.SSAValue(pc), src, sp), flow_signature(e, src, sp)), wide))
+            local typed = flow_type(Core.SSAValue(pc), src, sp)
+            local written = typed <: Type && typed !== Union{} && !Core.Compiler.isconstType(typed) && !stands_in(match.method, Tuple) ? Any[flow_const(a, src, sp) for a in e.args[2:end]] : Any[]
+            push!(out, (part, any(c -> c !== nothing && something(c) isa Union{Int,Bool}, written) ? constant_call_of(written, part, flow.world) :
+                flow_inferred(flow, flow_specialization(match, operands), match, typed, flow_signature(e, src, sp)), wide))
         end
     end
     # a method Julia made no body of for these types is no case
@@ -2856,8 +2862,9 @@ codegen leaves the call to its runtime, which reads the value's own type and ref
     end
     f in (Core.Intrinsics.eq_int, Core.Intrinsics.ne_int, Core.Intrinsics.slt_int, Core.Intrinsics.sle_int, Core.Intrinsics.ult_int, Core.Intrinsics.ule_int,
           Core.Intrinsics.add_int, Core.Intrinsics.sub_int, Core.Intrinsics.mul_int, Core.Intrinsics.and_int, Core.Intrinsics.or_int, Core.Intrinsics.xor_int) || return none
-    x isa Union && primitive(y) && y <: x && return [(2, y)]
-    y isa Union && primitive(x) && x <: y && return [(3, x)]
+    # (`Any` is what Julia's inliner says of a static parameter it leaves to be read, a tuple's length)
+    (x isa Union || x === Any) && primitive(y) && y <: x && return [(2, y)]
+    (y isa Union || y === Any) && primitive(x) && x <: y && return [(3, x)]
     return none
 end
 

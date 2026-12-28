@@ -4862,7 +4862,8 @@ end
         emit = WasmBuilder.i64_extend_i32_s
     elseif f === Core.Intrinsics.zext_int && (full(from, from_w) || from === Bool) && full(to, to_w) && from_w == i32 && to_w == i64
         emit = WasmBuilder.i64_extend_i32_u
-    elseif f === Core.Intrinsics.zext_int && from === Bool && (full(to, to_w) || narrow(to)) && to_w == i32
+    elseif (f === Core.Intrinsics.zext_int || f === Core.Intrinsics.bitcast && sizeof(to) == 1) && from === Bool && (full(to, to_w) || narrow(to)) && to_w == i32
+        # (a Bool is held as its 0 or 1, the form of an 8-bit integer of either sign)
         emit = _ -> nothing
     elseif (f === Core.Intrinsics.sitofp || f === Core.Intrinsics.uitofp) && (full(from, from_w) || from === Bool) && full(to, to_w) && int(from_w) && flt(to_w)
         local s = f === Core.Intrinsics.sitofp

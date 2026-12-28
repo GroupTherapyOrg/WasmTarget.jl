@@ -75,6 +75,44 @@ again((x,)::Ref{Any}) = x
 x3(n::Int64) = (a = Ref{Any}(n > 1 ? 1 : 2.5); b = Ref{Any}("s"); c = again(a); b[] = :t; string(c, again(b), again(Ref{Any}(c))))
 end
 
+module Widened
+# a table's columns filled row by row, and widened where a value does not fit (DataFrames' fill_row! and _combine_rows_with_first!): two
+# tuples of open length in one call, whose method turns on the length of the second
+const VALUES = Any[1, 2.5, true, 0x03]
+column(T, len) = Array{T,1}(undef, len)
+function fill_row(row, cols::NTuple{N,AbstractVector}) where {N}
+    for j in 1:N
+        local val, col = row[j], cols[j]
+        typeof(val) <: eltype(col) || promote_type(typeof(val), eltype(col)) <: eltype(col) || return j
+        col[1] = val
+    end
+    return 0
+end
+widen(cols, row, j) = ntuple(length(cols)) do k
+    U = promote_type(typeof(row[j]), eltype(cols[k]))
+    j != k || U <: eltype(cols[k]) ? cols[k] : column(U, length(cols[k]))
+end
+c1(n::Int64) = (cols = ntuple(k -> column(typeof(VALUES[k]), 2), n); row = ntuple(k -> VALUES[mod1(k + 1, 4)], n); j = fill_row(row, cols);
+    j == 0 ? "fits" : string(j, " ", length(widen(cols, row, j))))
+lengths(a::Tuple, b::NTuple{N,Any}) where {N} = N * 10 + length(a)
+c2(n::Int64) = string(lengths(ntuple(k -> VALUES[k], n), ntuple(k -> VALUES[mod1(k, 4)], n + 1)))
+# an array's type made by another function of the element type and of a number the program writes (DataAPI's defaultarray)
+array_type(::Type{T}, N) where {T} = Array{T,N}
+made(T, len) = (a = array_type(T, 1)(undef, len); Missing <: T && fill!(a, missing); a)
+c4(n::Int64) = (a = made(typeof(VALUES[n]), 3); string(length(a), eltype(a)))
+c5(n::Int64) = string(eltype(made(promote_type(typeof(VALUES[n]), typeof(VALUES[mod1(n + 1, 4)])), 3)))
+c3(n::Int64) = (a = UInt8[1, 2]; a[1] = n > 1; string(a[1], a[2]))
+end
+
+module Methods
+# whether a type has a method of its own, asked of the methods themselves (DataAPI's `levels`)
+levels(x) = 1
+levels(x::Vector{Int}) = 2
+own(x) = which(levels, Tuple{typeof(x)}) !== which(levels, Tuple{Any})
+m1(n::Int64) = string(own([1, 2]), own("a"), own(Any[n]))
+m2(n::Int64) = string(which(sin, Tuple{Float64}) === which(sin, (Float64,)), hasmethod(levels, Tuple{Int}), hasmethod(sin, Tuple{String}))
+end
+
 @testset "tuples of open type are compared and hashed as native Julia's" begin
     texts_match(Compared; inputs = 1:4)
     texts_match(Added; inputs = 1:3)
@@ -86,6 +124,14 @@ end
 
 @testset "one body for the tuples of a length, and a Ref for each place one is made" begin
     texts_match(Shared; inputs = 1:4)
+end
+
+@testset "a row put in columns of open types, and the columns widened" begin
+    texts_match(Widened; inputs = 1:4)
+end
+
+@testset "which method a call of known types would run" begin
+    texts_match(Methods; inputs = 1:1)
 end
 
 @testset "a method that takes a value apart, and one that passes it over" begin

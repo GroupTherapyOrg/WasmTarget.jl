@@ -580,6 +580,21 @@ end
     return Some{Type}(Any)
 end
 
+# which method a call of known types would run, `which(f, Tuple{typeof(x)})`, asked by a program to learn whether a type has a method of its
+# own (DataAPI's `levels`): a constant, found as Julia's inference answers `hasmethod`, with the edge that has the body inferred anew where a
+# method is added. It is the method Julia itself would answer, not WasmTarget's in place of it. Nothing where the function or the types are
+# known only as the program runs, or no method is found, which raises
+@quarantine pin"julia/Compiler/src/tfuncs.jl:3171 _hasmethod_tfunc" "the method a call of constant types would run is a constant, as whether there is one is" Base.signature_type function which_answer(argtypes::Vector{Any}, world::UInt)::Union{Nothing,Core.Compiler.CallMeta}
+    length(argtypes) == 3 && !Base.isvarargtype(argtypes[2]) && argtypes[3] isa Core.Const || return nothing
+    local (f, types) = (Core.Compiler.singleton_type(argtypes[2]), argtypes[3].val)
+    f === nothing && return nothing
+    types isa Tuple && all(T -> T isa Type, types) || types isa Type && types <: Tuple && types !== Union{} && Base.unwrap_unionall(types) isa DataType || return nothing
+    local sig = Base.signature_type(f, types)
+    local match, worlds = Core.Compiler._findsup(sig, nothing, world)
+    match === nothing && return nothing
+    return Core.Compiler.CallMeta(Core.Const(match.method), Union{}, Core.Compiler.EFFECTS_TOTAL, Core.Compiler.VirtualMethodMatchInfo(Core.Compiler.InvokeCallInfo(nothing, match, nothing, sig)))
+end
+
 # whether a value is a constant of the program (known_constant, src/julia/wasm_array.jl) is what inference holds of it; and
 # where a log record was made is a path the program writes, which its module names by the file alone (src/patch/logging.jl): the
 # name is a constant of the program, so the path, one of the machine that compiles, is not in the module
@@ -591,6 +606,10 @@ end
     end
     if f === PACKAGE.known_constant && length(argtypes) == 2
         return Core.Compiler.Future{Core.Compiler.CallMeta}(Core.Compiler.CallMeta(Core.Const(argtypes[2] isa Core.Const), Union{}, Core.Compiler.EFFECTS_TOTAL, Core.Compiler.MethodResultPure()))
+    end
+    if f === Base.which
+        local answer = which_answer(argtypes, Core.Compiler.get_inference_world(interp))
+        answer === nothing || return Core.Compiler.Future{Core.Compiler.CallMeta}(answer)
     end
     if f === Core._typeof_captured_variable && length(argtypes) == 2
         local T = captured_type(argtypes[2])
@@ -937,7 +956,8 @@ end
 # whether a call of `m` has its answer only from the types of its arguments, and `S`, its signature, does not give them: the
 # interpreter's body for it stands in until type flow has found them (InferenceState, src/julia/apply_iterate.jl), and answers nothing
 @quarantine pin"julia/Compiler/src/verifytrim.jl:169 verify_codeinstance!" "a call with no body to run, which the trim verifier names an unresolved call" Base.isdispatchtuple stands_in(m::Method, S::Type)::Bool =
-    !isdispatchtuple(S) && (joins_types(m) || any(f -> m === only(methods(f)), (method_count, function_text, static_parameter)))
+    !isdispatchtuple(S) && (joins_types(m) || any(f -> m === only(methods(f)), (method_count, function_text))) ||
+    !isdispatchtuple(S) && m === only(methods(static_parameter)) && settled_parameter(S.parameters) === nothing
 
 # whether a body is one Julia shares among all the types it is given, whose every call is resolved here for each type that reaches it:
 # a function of types alone, or `similar(array, S)`, which makes an array of a type worked out as the program runs. A closed
@@ -1109,7 +1129,7 @@ end
             if answers !== nothing && !isempty(answers.counted) && !(Core.Compiler.widenconst(Core.Compiler.argextype(e.args[1], src, sp)) <: Core.Builtin)
                 # a call whose method turns on the length of a tuple it is given (counted_splats)
                 local sig = Core.Compiler.argtypes_to_type(Any[Core.Compiler.argextype(a, src, sp) for a in e.args])
-                if haskey(answers.counted, sig)
+                if is_counted(answers.counted, sig)
                     body === src && (body = copy(src))
                     body.code[pc] = Meta.isexpr(st, :(=)) ? Expr(:(=), st.args[1], sized_call_of(e.args, sig, world)) : sized_call_of(e.args, sig, world)
                     continue
@@ -1173,7 +1193,10 @@ end
             elseif f === Core.apply_type && length(e.args) >= 3
                 flag_type_call(e.args[2:end], a -> Core.Compiler.argextype(a, src, sp))
             elseif f === Core._svec_ref && length(e.args) == 3
-                parameter_call(e.args[2:end], a -> Core.Compiler.argextype(a, src, sp), a -> a isa Core.SSAValue ? src.code[a.id] : nothing)
+                local read = parameter_call(e.args[2:end], a -> Core.Compiler.argextype(a, src, sp), a -> a isa Core.SSAValue ? src.code[a.id] : nothing)
+                # (one that turns on the length of a tuple, counted as a call of any other method is, above)
+                local sig = read === nothing ? Union{} : Core.Compiler.argtypes_to_type(Any[Core.Compiler.argextype(a, src, sp) for a in read.args])
+                read !== nothing && answers !== nothing && is_counted(answers.counted, sig) ? sized_call_of(read.args, sig, world) : read
             elseif f === Core.invoke && length(e.args) >= 3
                 invoke_call(e.args[2:end], a -> Core.Compiler.argextype(a, src, sp), trim, world, own === only(methods(invoke_within)))
             elseif f === Core._apply_iterate && length(e.args) >= 4
