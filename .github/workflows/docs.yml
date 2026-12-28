@@ -54,6 +54,7 @@ jobs:
             test -s "docs/dist/programs/$program.wasm"
           done
           test -s docs/dist/_therapy/islands/darkmodetoggle.wasm
+          test -s docs/dist/_therapy/islands/pendulumplot.wasm
           grep -F 'data-example="shapes"' docs/dist/index.html
           grep -F 'rel="icon" type="image/svg+xml"' docs/dist/index.html
 

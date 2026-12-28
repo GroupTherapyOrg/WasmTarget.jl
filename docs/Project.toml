@@ -1,4 +1,6 @@
 [deps]
+StaticArrays = "90137ffa-7385-5640-81b9-e52037218182"
+WasmMakie = "782397d3-b2e0-4093-86f4-3070b4a5c6bd"
 CSV = "336ed68f-0bac-5ca0-87d4-7b16caf5d00b"
 DataFrames = "a93c6f00-e57d-5684-b7b6-d8193f3e46c0"
 Dates = "ade2ca70-3891-5945-98fb-dc099432e06a"
@@ -14,5 +16,6 @@ WasmTarget = "9f3a1415-1112-405b-ae89-c61daf9872bd"
 WasmTarget = {path = ".."}
 
 [compat]
+WasmMakie = "0.4 - 0.99, 1"
 Therapy = "0.5.4 - 0.99, 1"
 julia = "~1.12, ~1.13"

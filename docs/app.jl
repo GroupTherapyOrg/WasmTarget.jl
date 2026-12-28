@@ -13,6 +13,7 @@ if !haskey(ENV, "JULIA_PROJECT")
 end
 
 using Therapy
+using WasmMakie # draws the plot of an example, in a canvas Therapy gives it
 
 include("compile_programs.jl")
 

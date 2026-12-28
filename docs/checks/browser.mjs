@@ -69,6 +69,19 @@ for (const route of ["/", "/getting-started/", "/works/", "/examples/", "/differ
   check(`${route} opens, fits its width and holds text`, wide <= 1 && (await page.locator("h1").count()) === 1, `${wide}px too wide`);
 }
 
+// the network trains in the page, and what it draws changes
+{
+  await at("/examples/");
+  const error = async () => Number(await page.locator("[data-error]").innerText());
+  const drawn = () => page.locator(".wt-plot canvas").evaluate((c) => c.toDataURL());
+  await page.waitForFunction(() => document.querySelector("[data-error]")?.textContent !== "0.0", null, { timeout: 30000 });
+  const [before, plot] = [await error(), await drawn()];
+  await page.locator("[data-train]").click();
+  await page.waitForFunction(() => document.querySelector("[data-step]").textContent === "320", null, { timeout: 60000 }).catch(() => {});
+  const after = await error();
+  check("the network learns the force and the plot follows", before > 0.3 && after < 0.001 && (await drawn()) !== plot, `error ${before} to ${after}`);
+}
+
 for (const route of ["/", "/examples/"]) {
   await at(route);
   for (const example of await page.locator("[data-example]").all()) {

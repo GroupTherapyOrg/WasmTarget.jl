@@ -458,6 +458,23 @@
     content: "";
   }
 
+  /* The plot of an example; its colors are those of paper, in both themes */
+  .wt-plot {
+    background: #fff;
+    padding: 0.75rem;
+  }
+  .wt-plot canvas {
+    display: block;
+    width: 100%;
+    height: auto;
+  }
+  .wt-example-input input.wt-range {
+    width: 7rem;
+    height: 1.25rem;
+    padding: 0;
+    accent-color: var(--accent);
+  }
+
   /* A group of rows in the table of what works */
   .wt-table tr.wt-group td {
     background: var(--surface-2);
