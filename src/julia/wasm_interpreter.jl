@@ -321,6 +321,14 @@ end
     return Core.Compiler.return_cached_result(interp, method, native, caller, edgecycle, edgelimited)
 end
 
+# the binding a read of `stdout` or `stderr` reads: Base's holds the compiling session's own terminal or pipe, a libuv
+# handle Base's __init__ opened, so it is the stream Base declares it with (julia/base/coreio.jl:39), Core's constant,
+# which inference reads (abstract_eval_globalref below) and NIR too (src/julia/nir.jl nir_binding!). So with the stack of displays, which the compiling session
+# may have pushed its own on: a module's starts as Julia's does (src/patch/multimedia.jl). Any other binding is itself
+@quarantine pin"julia/base/boot.jl:750 io_pointer" "Base.stdout and Base.stderr hold the compiling session's libuv streams; a wasm module's are Core's, written through its host" Base.binding_module nir_stream_ref(ref::GlobalRef)::GlobalRef =
+    (ref.name === :stdout || ref.name === :stderr) && Base.binding_module(ref.mod, ref.name) === Base ? GlobalRef(Core, ref.name) :
+    ref.name === :displays && Base.binding_module(ref.mod, ref.name) === Base.Multimedia ? GlobalRef(Base.moduleroot(@__MODULE__), :module_displays) : ref
+
 # `stdout` and `stderr` are the program's standard streams, Core's (julia/base/coreio.jl:39, the value each is
 # declared with), which a wasm module writes through its host. In the session that compiles, each holds that session's
 # own terminal or pipe, a libuv handle opened by Base's __init__ (base/libuv.jl:149 reinit_stdio), which no compiled
@@ -328,8 +336,9 @@ end
 # moves an OS file descriptor), which visit_static_set rejects, located, so a read of one is its constant
 @quarantine pin"julia/Compiler/src/abstractinterpretation.jl:3736 abstract_eval_globalref" "Base.stdout and Base.stderr hold the compiling session's libuv streams; a wasm module's are Core's, written through its host" Core.Compiler.abstract_eval_globalref function Core.Compiler.abstract_eval_globalref(interp::WasmInterpreter, g::GlobalRef, saw_latestworld::Bool, sv::Core.Compiler.AbsIntState)::Core.Compiler.RTEffects
     local ret = @invoke Core.Compiler.abstract_eval_globalref(interp::Core.Compiler.AbstractInterpreter, g::GlobalRef, saw_latestworld::Bool, sv::Core.Compiler.AbsIntState)
-    (g.name === :stdout || g.name === :stderr) && Base.binding_module(g.mod, g.name) === Base || return ret
-    return Core.Compiler.RTEffects(Core.Compiler.Const(g.name === :stdout ? Core.stdout : Core.stderr), Union{}, Core.Compiler.EFFECTS_TOTAL)
+    local r = nir_stream_ref(g)
+    r === g && return ret
+    return Core.Compiler.RTEffects(Core.Compiler.Const(getglobal(r.mod, r.name)), Union{}, Core.Compiler.EFFECTS_TOTAL)
 end
 
 # a call Julia has too many methods for, or cannot match, answers `Any`; under FlowAnswers it answers the types the

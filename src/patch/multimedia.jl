@@ -31,3 +31,40 @@ end
     @inline
     return istextmime(MIME(m))
 end
+
+# (Base's body, called and not inlined, so each type of display has its own answer, as showable above)
+@quarantine pin"julia/base/multimedia.jl:364 displayable" "Base's displayable asks for the method as the program runs; a module's methods are known when it is compiled" Base.displayable @overlay METHOD_TABLE @noinline function Base.displayable(d::D, ::MIME{mime})::Bool where {D<:AbstractDisplay,mime}
+    return hasmethod(display, Tuple{D,MIME{mime},Any})
+end
+
+@quarantine pin"julia/base/multimedia.jl:258 displayable" "Base's own method for its text display, which the one above would hide" Base.displayable @overlay METHOD_TABLE function Base.displayable(d::TextDisplay, M::MIME)::Any
+    return istextmime(M)
+end
+
+@quarantine pin"julia/base/multimedia.jl:240 displayable" "Base's displayable by a MIME type's name; the name written in the program is carried to the question" Base.displayable @overlay METHOD_TABLE function Base.displayable(m::AbstractString)::Bool
+    Base.@constprop :aggressive
+    @inline
+    return displayable(MIME(m))
+end
+
+@quarantine pin"julia/base/multimedia.jl:239 displayable" "Base's displayable by a MIME type's name; the name written in the program is carried to the question" Base.displayable @overlay METHOD_TABLE function Base.displayable(d::AbstractDisplay, m::AbstractString)::Any
+    Base.@constprop :aggressive
+    @inline
+    return displayable(d, MIME(m))
+end
+
+@quarantine pin"julia/base/multimedia.jl:229 display" "Base's display by a MIME type's name; the name written in the program is carried to the call" Base.display @overlay METHOD_TABLE function Base.display(m::AbstractString, x)::Any
+    Base.@constprop :aggressive
+    @inline
+    return display(MIME(m), x)
+end
+
+@quarantine pin"julia/base/multimedia.jl:228 display" "Base's display by a MIME type's name; the name written in the program is carried to the call" Base.display @overlay METHOD_TABLE function Base.display(d::AbstractDisplay, m::AbstractString, x)::Any
+    Base.@constprop :aggressive
+    @inline
+    return display(d, MIME(m), x)
+end
+
+# The stack of displays a module's one instance starts with, Julia's as a session starts (base/multimedia.jl:302 reinit_displays): text to standard
+# output. Every read of Base's own is of this one (src/julia/nir.jl nir_stream_ref), so what a program pushes and pops is its own
+@quarantine pin"julia/base/multimedia.jl:272 displays" "Base's holds the compiling session's displays, of its own terminal" Base.Multimedia.AbstractDisplay const module_displays = Base.Multimedia.AbstractDisplay[Base.Multimedia.TextDisplay(Core.stdout)]

@@ -1729,12 +1729,6 @@ treats as a constant (`Core.Compiler.isconstType`). The one source every receive
 The binding `ref` at `bindings`' world: read the first time a conversion to NIR meets it (NirBinding's one constructor), the same
 NirBinding every later time.
 """
-# the binding a read of `stdout` or `stderr` reads: Base's holds the compiling session's own terminal or pipe, a libuv
-# handle Base's __init__ opened, so it is the stream Base declares it with (julia/base/coreio.jl:39), Core's constant,
-# which inference reads too (src/julia/wasm_interpreter.jl abstract_eval_globalref); any other binding is itself
-@quarantine pin"julia/base/boot.jl:750 io_pointer" "Base.stdout and Base.stderr hold the compiling session's libuv streams; a wasm module's are Core's, written through its host" Base.binding_module nir_stream_ref(ref::GlobalRef)::GlobalRef =
-    (ref.name === :stdout || ref.name === :stderr) && Base.binding_module(ref.mod, ref.name) === Base ? GlobalRef(Core, ref.name) : ref
-
 @quarantine pin"precedent(julia: Compiler/src/abstractinterpretation.jl:3736 abstract_eval_globalref)" "a binding's facts are read once per world, as Julia's inference resolves a GlobalRef's binding partition once at its world" Base.get! function nir_binding!(bindings::NirBindings, ref::GlobalRef)::NirBinding
     local r = nir_stream_ref(ref)
     return get!(() -> NirBinding(bindings.world, r), bindings.table, r)

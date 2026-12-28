@@ -15,6 +15,16 @@ values(n::Int64)::Int64 = (println([1, n], " ", (n, 2.5), " ", :sym, " ", nothin
 loop(n::Int64)::Int64 = (for i in 1:n; print(i, i < n ? ", " : "\n"); end; n)
 monotonic(n::Int64)::Int64 = (a = time_ns(); b = time_ns(); a > 0 && b >= a ? n : 0)
 wall(n::Int64)::Int64 = 1.7e9 < time() < 4e9 ? n : 0
+# the display a program starts with is of its own standard output, and one it pushes stands before it
+displays(n::Int64)::Int64 = (display([1, n]); display("a$n"); display(n => 2.5); display(MIME("text/plain"), (n, 'c')); display("text/plain", [1.5 n; 2 3]); n)
+struct Kept <: AbstractDisplay; io::IOBuffer; end
+Base.display(d::Kept, x) = (print(d.io, "<", x, ">"); nothing)
+function pushed(n::Int64)::Int64
+    local d = Kept(IOBuffer())
+    pushdisplay(d); display(n); display("s"); popdisplay(d); display(n + 1)
+    print(String(take!(d.io)), displayable("text/plain"), displayable("image/png"))
+    return n
+end
 silent(n::Int64)::Int64 = n + 1
 redirected(n::Int64)::Int64 = (redirect_stdout(devnull); n)
 end
@@ -48,6 +58,21 @@ end
         local got = wasm_streams(f)
         @test got[1:3] == native_streams(f) || (@info nameof(f) got; false)
         @test got[4] == "write_byte"
+    end
+end
+
+# Julia's own display writes to the stream it started with, so its answer is asked of one made on the stream it is given here
+function native_displays(f)
+    Base.Multimedia.pushdisplay(TextDisplay(IOContext(stdout)))
+    try; return f(Int64(3)); finally; Base.Multimedia.popdisplay(); end
+end
+
+@testset "display writes to standard output" begin
+    for f in (C.displays, C.pushed)
+        local got, out = wasm_streams(f), tempname()
+        open(o -> redirect_stdout(() -> native_displays(f), o), out, "w")
+        @test String(hex2bytes(got[2])) == read(out, String)
+        rm(out)
     end
 end
 
