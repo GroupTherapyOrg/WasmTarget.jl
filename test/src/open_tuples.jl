@@ -58,6 +58,23 @@ const PASSED = Any[1, 2.0, "s", :t, nothing, 'c', [1], (1, 2)]
 v2(n::Int64) = string(last_of((1, PASSED[n]), PASSED[n+1], PASSED[n+2]), last_of(("q",), PASSED[n+3], PASSED[n+4]))
 end
 
+module Shared
+# one body for the columns of many tables, which knows how many they are, and what was looked up in each beside them (DataFrames'
+# row_group_slots!)
+struct Looked{V}
+    of::V
+end
+const COLUMNS = Any[[1, 2], [1.5, 2.5], ["a", "b"], 1:2, [:s, :t], [true, false]]
+table(n, k) = ntuple(i -> COLUMNS[(i + k) % 6 + 1], n)
+rows(cols::NTuple{<:Any,AbstractVector}, looked::Tuple, at::Int) = string(length(cols), cols[1][at], length(looked), looked[1].of[at])
+rows(cols::Tuple{}, looked::Tuple, at::Int) = "none"
+x1(n::Int64) = (cols = table(n, n); rows(cols, map(Looked, cols), 1))
+x2(n::Int64) = join((rows(table(2, k), map(Looked, table(2, k + n)), 2) for k in 1:6), " ")
+# a Ref of any value holds what was put in it, not what every other does
+again((x,)::Ref{Any}) = x
+x3(n::Int64) = (a = Ref{Any}(n > 1 ? 1 : 2.5); b = Ref{Any}("s"); c = again(a); b[] = :t; string(c, again(b), again(Ref{Any}(c))))
+end
+
 @testset "tuples of open type are compared and hashed as native Julia's" begin
     texts_match(Compared; inputs = 1:4)
     texts_match(Added; inputs = 1:3)
@@ -65,6 +82,10 @@ end
 
 @testset "zip, enumerate and a generator over a tuple of open type" begin
     texts_match(Held; inputs = 1:4)
+end
+
+@testset "one body for the tuples of a length, and a Ref for each place one is made" begin
+    texts_match(Shared; inputs = 1:4)
 end
 
 @testset "a method that takes a value apart, and one that passes it over" begin

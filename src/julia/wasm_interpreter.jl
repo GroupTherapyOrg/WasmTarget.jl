@@ -351,8 +351,11 @@ end
     # A constructor given values of types only run time knows makes an object of such a type (`Cache(solver)` of a Cache{S}). Inlined, it
     # would be an object of a type made then; left as the call it is, it is made by the constructor of each type the values have.
     # Not a named tuple of values each of a few known types: twelve of two each would be 4,096 types, a constructor for each
-    func isa Type && !(func isa DataType && isconcretetype(func)) && !Base.isdispatchtuple(atype) &&
-        !(func <: NamedTuple && !any(T -> open_elements(Core.Compiler.widenconst(T)), arginfo.argtypes)) &&
+    # (one handed on as an argument, `map(Cache, solvers)`, is known by its type, `Type{Cache}`, which Julia takes for no one value)
+    local given = Core.Compiler.widenconst(first(arginfo.argtypes))
+    local maker = func === nothing && Base.isType(given) && !(given.parameters[1] isa TypeVar) ? given.parameters[1] : func
+    maker isa Type && !(maker isa DataType && isconcretetype(maker)) && !Base.isdispatchtuple(atype) &&
+        !(maker <: NamedTuple && !any(T -> open_elements(Core.Compiler.widenconst(T)), arginfo.argtypes)) &&
         return Core.Compiler.Future{Core.Compiler.CallMeta}(opened_constructor, call, interp, sv)
     interp.answers !== nothing || return call
     # the call's type is held untyped: a function holding a type itself is of a type of its own, which Julia would compile for each call

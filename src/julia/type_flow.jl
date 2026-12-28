@@ -40,13 +40,15 @@ end
 @quarantine pin"pkg/vm/lib/transformations/type_flow/types.dart:564 SetType" "a set emptied" Base.empty! Base.empty!(s::FlowSet)::FlowSet = (empty!(s.types); s.made = nothing; s)
 
 # whether objects of a type are told apart by where they are made: an array, its memory and a reference into it, of an element type that names no
-# concrete type of its elements, and an object of Base's own that holds one, a table, a view or a closure (WALA's isContainer, the class libraries'
+# concrete type of its elements, a Ref of such a type, and an object of Base's own that holds one, a table, a view or a closure (WALA's isContainer, the class libraries'
 # collections and arrays)
 @quarantine pin"julia/base/lock.jl:950 OncePerTask" "each type is asked about once for the task that compiles, never in the package's image" Base.OncePerTask const TRACKED_TYPES =
     Base.OncePerTask{IdDict{DataType,Bool}}(IdDict{DataType,Bool})
 @quarantine pin"pkg/vm/lib/transformations/type_flow/types.dart:564 SetType" "the types whose objects hold what their type does not say; Julia differs: dart's arrays are classes of its library, analysed as one" Core.GenericMemory function flow_tracked(@nospecialize(T))::Bool
     T isa DataType && isconcretetype(T) && !(T <: Tuple) || return false
     local array = T.name === Base.typename(Array)
+    # (a Ref of any value is a container of one: DataFrames hands each of its functions' arguments on in one)
+    T.name === Base.typename(Base.RefValue) && return !flow_known(T.parameters[1])
     if array || T.name === Base.typename(GenericMemory) || T.name === Base.typename(GenericMemoryRef)
         local E = T.parameters[array ? 1 : 2]
         return E isa Type && !flow_known(E)
@@ -958,7 +960,13 @@ end
     # doubles with each union in a tuple in it
     local whole = foldl((n, part) -> min(n * sum(T -> flow_combinations(flow_erased(T)), part; init = 0), 1_000_000), parts; init = 1)
     whole > MAX_CASES_PER_CALL || return flow_owner(Tuple{(flow_united(Any[flow_erased(T) for T in part]) for part in parts)...})::DataType
-    # past the combinations a call can be made for apart, a union tells a call nothing: an element of many types is of the type Julia joins
+    # Past the combinations a call can be made for apart, a union tells a call nothing, but it tells tuples apart: the columns of a table and
+    # what was looked up in each, both `Any`, would be tuples of one type, and each hold what the other does. So elements of a few types in all
+    # are each a union of them all, a type that grows no oftener than they are
+    local all_of = flow_distinct(Any[flow_erased(T) for part in parts for T in part])
+    length(all_of) <= MAX_LOOKUP_TYPES && all(T -> isconcretetype(T) && !(T <: Tuple), all_of) &&
+        return flow_owner(Tuple{(length(part) == 1 ? flow_erased(only(part)) : flow_united(all_of) for part in parts)...})::DataType
+    # an element of many types is of the type Julia joins
     # them to, its own kept by the field. An element of a few stays a union of them, but where the tuple is of too many all the same, as ten
     # elements of three each are of 59,049
     local joined(part) = foldl(typejoin, (flow_erased(T) for T in part))
@@ -1740,9 +1748,9 @@ end
 # method never reads the variable (flow_unread)
 @quarantine pin"julia/src/gf.c:1043 jl_compilation_sig" "the one body of a method for the arguments it is not specialized on" Core.Compiler.specialize_method function flow_general(match::Core.MethodMatch, wide::Dict{Int,FlowSet})::Core.MethodInstance
     local m = match.method
-    local declared(k::Int) = (P = flow_declared(m, k); P isa TypeVar ? P.ub : P)
+    local declared(k::Int) = something(flow_closed(m, k), flow_declared(m, k) isa TypeVar ? flow_declared(m, k).ub : flow_declared(m, k))
     local sig = Tuple{(haskey(wide, k) ? declared(k) : match.spec_types.parameters[k] for k in eachindex(match.spec_types.parameters))...}
-    any(k -> flow_declared(m, k) isa TypeVar, keys(wide)) || return Core.Compiler.specialize_method(m, sig, match.sparams)::Core.MethodInstance
+    any(k -> Base.has_free_typevars(flow_declared(m, k)), keys(wide)) || return Core.Compiler.specialize_method(m, sig, match.sparams)::Core.MethodInstance
     local env = ccall(:jl_type_intersection_with_env, Any, (Any, Any), sig, m.sig)::Core.SimpleVector
     return Core.Compiler.specialize_method(m, sig, env[2]::Core.SimpleVector)::Core.MethodInstance
 end
@@ -1755,17 +1763,36 @@ end
     return Tuple{given...}
 end
 # whether each of these methods takes any value of type `t` as its `k`th argument and names no static parameter of it
-@quarantine pin"julia/src/gf.c:1043 jl_compilation_sig" "whether the methods of a call do not tell a type apart" Base.has_free_typevars function flow_alike(ms::Vector{Method}, k::Int, @nospecialize(t::Any))::Bool
+@quarantine pin"julia/src/gf.c:1043 jl_compilation_sig" "whether the methods of a call do not tell a type apart" Base.isdefined function flow_alike(ms::Vector{Method}, k::Int, @nospecialize(t::Any))::Bool
     for m in ms
         # a method whose answer is its argument types' own has a body for each (stands_in), and so does the interpreter's own code for a
         # call, which is written by them
         (stands_in(m, Tuple) || m.module === WasmInterpreterPackage) && return false
         # Julia writes a generated function's body for the types themselves
         isdefined(m, :generator) && return false
-        local P = flow_declared(m, k)
-        P isa TypeVar && !Base.has_free_typevars(P.ub) && t <: P.ub && flow_unread(m, P) || !Base.has_free_typevars(P) && t <: P || return false
+        local P = flow_closed(m, k)
+        P !== nothing && t <: P || return false
     end
     return true
+end
+# What a method declares of its `k`th argument alone, whatever its others are: the declared type, each variable in it one the method never
+# reads and names nowhere else (`x::X where X`, `cols::NTuple{<:Any,AbstractVector}`). Nothing where a variable is read, or ties two arguments
+@quarantine pin"julia/src/gf.c:1043 jl_compilation_sig" "a parameter's type with the variables it asks nothing of taken in" Core.UnionAll function flow_closed(m::Method, k::Int)::Union{Nothing,Type}
+    local P = flow_declared(m, k)
+    P isa TypeVar && return !Base.has_free_typevars(P.ub) && flow_unread(m, P) ? P.ub : nothing
+    Base.has_free_typevars(P) || return P
+    k < length((Base.unwrap_unionall(m.sig)::DataType).parameters) || !m.isva || return nothing
+    local sig, closed = m.sig, P
+    local vars = TypeVar[]
+    while sig isa UnionAll
+        flow_names(P, sig.var) && push!(vars, sig.var)
+        sig = sig.body
+    end
+    for v in reverse(vars)
+        !Base.has_free_typevars(v.ub) && v.lb === Union{} && flow_unread(m, v) || return nothing
+        closed = UnionAll(v, closed)
+    end
+    return Base.has_free_typevars(closed) ? nothing : closed
 end
 # whether a method's body never reads this static parameter of its, which then only asks for a body for each type (`x::X where X`)
 @quarantine pin"julia/base/runtime_internals.jl:1691 uncompressed_ir" "a static parameter no statement of the method's lowered code names" Base.uncompressed_ir function flow_unread(m::Method, P::TypeVar)::Bool
@@ -1783,7 +1810,7 @@ end
     for T in (Base.unwrap_unionall(m.sig)::DataType).parameters
         Base.unwrapva(T) === P ? (alone += 1) : (named += flow_names(T, P))
     end
-    return alone == 1 && named == 0 && !any(reads, Base.uncompressed_ir(m).code)
+    return alone + named == 1 && !any(reads, Base.uncompressed_ir(m).code)
 end
 @quarantine pin"julia/src/jltypes.c:273 jl_has_typevar" "whether a type names a variable" Core.TypeVar function flow_names(@nospecialize(T), P::TypeVar)::Bool
     T === P && return true
@@ -1944,6 +1971,33 @@ end
         operands[k] = Any[Any[t for t in operands[k] if !(t in shared[k])]; Any]
     end
     return shared
+end
+
+# The tuples of one length given to a method that shares one body (flow_is_general), or to one of Base's wrappers of an iterator, are one type past a
+# few of them, each element any of its own, as those a program makes are (flow_tuples): the body knows how many they are. Only where the method tells
+# none of them apart
+@quarantine pin"julia/src/jltypes.c:2477 jl_inst_arg_tuple_type" "one tuple type for the many a method's one body takes" Core.fieldtype function flow_joined_tuples!(operands::Vector{Vector{Any}}, flow::TypeFlow, table::WasmMethodTable)::Nothing
+    (flow.apart || length(operands[1]) != 1) && return nothing
+    any(types -> count(T -> T <: Tuple, types) > MAX_TYPES_PER_CASE, operands) || return nothing
+    local wraps = Base.isType(operands[1][1]) && operands[1][1].parameters[1] in (Base.Iterators.Zip, Base.Iterators.Enumerate, Base.Generator)
+    wraps || flow_is_general(flow, operands, table) || return nothing
+    local ms = wraps ? Method[] : flow_few(operands, flow, table)
+    for k in 2:length(operands)
+        local groups = Dict{Int,FlowSet}()
+        for T in operands[k]
+            T isa DataType && T <: Tuple && !(T <: UnknownFlow) && !Base.isvatuple(T) && fieldcount(T) > 0 || continue
+            wraps || flow_alike(Method[m for m in ms if flow_takes(flow, m, k, T)], k, T) || continue
+            push!(get!(FlowSet, groups, fieldcount(T)), T)
+        end
+        for L in sort!(collect(keys(groups)))
+            local held = groups[L]
+            length(held) > MAX_TYPES_PER_CASE || continue
+            local joined = flow_joined(flow, Any[flow_distinct(Any[U for T in held for U in Base.uniontypes(fieldtype(T, i))]) for i in 1:L])
+            flow_fill!(flow, flow_alone(joined), Any[flow_element(flow, held, i) for i in 1:L])
+            operands[k] = Any[Any[T for T in operands[k] if !(T in held)]; joined]
+        end
+    end
+    return nothing
 end
 
 # Where the operands' types have too many combinations, the types of an operand no method of the call takes, whatever the other
@@ -2127,6 +2181,7 @@ end
         local entry = Tuple{typeof(looped),(k in keys(tuples) ? Tuple : UInt for k in 2:length(operands))...}
         push!(out, (Tuple{operands[1][1],entry.parameters[2:end]...}, Core.Compiler.specialize_method(Base._which(entry; world = flow.world))::Core.MethodInstance, tuples))
     end
+    flow_joined_tuples!(operands, flow, table)
     flow_untaken!(operands, flow, table)
     local shared = flow_shared!(operands, flow, table)
     if flow_count(operands) > MAX_CASES_PER_CALL
