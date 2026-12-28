@@ -278,6 +278,12 @@ end
     return nothing
 end
 
+# functions Base displays as values: the method above stands before Base's own for each of these, so they are here too
+@quarantine pin"julia/base/show.jl:61 show" "Base's own method, which the one for any function would hide" Base.show @overlay METHOD_TABLE Base.show(io::IO, ::MIME"text/plain", f::ComposedFunction)::Any = show(io, f)
+@quarantine pin"julia/base/show.jl:62 show" "Base's own method, which the one for any function would hide" Base.show @overlay METHOD_TABLE Base.show(io::IO, ::MIME"text/plain", f::Returns)::Nothing = show(io, f)
+@quarantine pin"julia/base/show.jl:63 show" "Base's own method, which the one for any function would hide" Base.show @overlay METHOD_TABLE Base.show(io::IO, ::MIME"text/plain", f::Base.Splat)::Nothing = show(io, f)
+@quarantine pin"julia/base/broadcast.jl:1395 show" "Base's own method, which the one for any function would hide" Base.show @overlay METHOD_TABLE Base.show(io::IO, ::MIME"text/plain", f::Base.Broadcast.BroadcastFunction)::Nothing = show(io, f)
+
 # a module records no Julia stack frames (its own are the host's, in the host's error): a catch's trace is empty, and an
 # error's text has none
 @quarantine pin"julia/base/error.jl:133 catch_backtrace" "a module holds no record of Julia's frames" Base.catch_backtrace @overlay METHOD_TABLE Base.catch_backtrace()::Vector{Union{Ptr{Nothing},Base.InterpreterIP}} = Union{Ptr{Nothing},Base.InterpreterIP}[]

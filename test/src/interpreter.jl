@@ -28,6 +28,35 @@ f_sum(n::Int64) = (s = 0; for i in 1:n; s += i * i; end; s)
                  :_type_arguments!, :_open_builtins!])
 end
 
+# A replacement stands before every method of Base's its own signature covers, more specific ones too (Core.Compiler.findall of an
+# OverlayMethodTable). One for any function once hid Base's for `sin ∘ cos`, whose display was then wrong. Each method hidden is
+# replaced beside it, or its replacement is here with the reason it answers for both
+const ANSWERS_FOR_BOTH = Any[
+    Tuple{Any,Base.Threads.Atomic,Vararg},                          # Base's one method for each number type
+    Tuple{typeof(repeat),Union{String,Char},Integer},               # the machine integers' and every integer's
+    Tuple{typeof(Base.with_output_color),Function,Union{Int,Symbol},IO,Vararg}, # the same signature, its function specialized
+    Tuple{typeof(Core.kwcall),NamedTuple,typeof(Base.with_output_color),Function,Union{Int,Symbol},IO,Vararg},
+    Tuple{typeof(Base.show_function),IO,Function,Bool,Function},    # the same signature, its functions specialized
+    Tuple{typeof(Base.Unicode.utf8proc_decompose),Any,Any,Any,Any,typeof(identity)}, # tests for identity itself
+    Tuple{typeof(Base.tail),Tuple{}},                               # raises Base's error itself
+    Tuple{typeof(show),IO,Core.TypeofBottom},                       # _show_type writes Union{}
+    Tuple{typeof(show),IO,MIME"text/plain",Core.OpaqueClosure},     # no module holds one
+]
+@testset "no replacement hides a method of Base's" begin
+    for table in (WI.METHOD_TABLE, WI.TRIM_METHOD_TABLE, WI.EXT_METHOD_TABLE)
+        local own = Method[]
+        Base.visit(m -> push!(own, m), table)
+        @test !isempty(own) || table === WI.EXT_METHOD_TABLE
+        for m in own, found in something(Base._methods_by_ftype(m.sig, -1, Base.get_world_counter()), [])
+            local base = found.method.sig
+            base <: m.sig && !(m.sig <: base) || continue
+            any(o -> o !== m && base <: o.sig && o.sig <: m.sig, own) && continue
+            any(known -> base <: known, ANSWERS_FOR_BOTH) && continue
+            @test (m.name, base) === "hidden"
+        end
+    end
+end
+
 # PR #125 regression: WasmInterpreter preserves concrete types through Base.typeintersect,
 # Base._fieldindex_nothrow / hasfield, and partially specified parametric tuple constructors
 # (such as StaticArrays' `SVector{2}(x, 2x)`), without losing concrete inference to Any.

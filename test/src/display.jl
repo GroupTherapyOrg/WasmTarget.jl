@@ -19,6 +19,7 @@ t5(n) = repr("text/plain", reshape(collect(1:n * 60), n, 60); context = :limit =
 hm(x) = 1
 t6(n) = string(hasmethod(sin, Tuple{Float64}), hasmethod(hm, Tuple{Int}), hasmethod(hm, Tuple{Int,Int}), applicable(hm, n), applicable(hm, n, n), hasmethod(Mm, Tuple{Int}), hasmethod(+, Tuple{String,Int}))
 t7(n) = string(showable("text/html", Mm(n)), showable("text/html", n), showable("text/plain", 1), showable(MIME("text/html"), Mm(n)))
+t8(n) = string(repr("text/plain", Returns(n)), repr("text/plain", sin ∘ cos), repr("text/plain", Base.Splat(+)), repr("text/plain", Base.Broadcast.BroadcastFunction(+)), repr("text/plain", hm))
 a2(n) = repr("text/plain", [1 2; 3 n])
 a6(n) = repr("text/plain", Any[1, "a", :b, n])
 a7(n) = repr("text/plain", Dict(1 => n))

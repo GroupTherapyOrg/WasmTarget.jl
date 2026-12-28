@@ -56,6 +56,17 @@ v1(n::Int64) = kind(whole(GIVEN[n]))
 last_of(xs::Tuple, passed::Any, more::Any) = xs[end]
 const PASSED = Any[1, 2.0, "s", :t, nothing, 'c', [1], (1, 2)]
 v2(n::Int64) = string(last_of((1, PASSED[n]), PASSED[n+1], PASSED[n+2]), last_of(("q",), PASSED[n+3], PASSED[n+4]))
+# an index joined to another, whose length is both of theirs: a number's tuple is of one value
+function v3(n::Int64)
+    local a = [Float64(i * j + n) for i in 1:3, j in 1:4]
+    for after in CartesianIndices((4,)), i in 2:3
+        a[i, after] += a[i-1, after]
+    end
+    for before in CartesianIndices((3,)), j in 2:4
+        a[before, j, CartesianIndex()] -= a[before, j-1]
+    end
+    return string(sum(a), CartesianIndex(n, CartesianIndex(1, 2)), CartesianIndex(CartesianIndex(n), 7), Tuple(n), Tuple(1 => n), Tuple((a = n, b = "x")), Tuple([n, 2]))
+end
 end
 
 module Shared

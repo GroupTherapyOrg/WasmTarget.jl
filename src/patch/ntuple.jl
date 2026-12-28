@@ -18,6 +18,14 @@ end
     return (collect(Base.@default_eltype(left), left)...,)
 end
 
+# The method above stands before every method of Base's for a plain Tuple, so those Base has for values whose number their type says are here
+# too, each as Base's: without them inference knew no length for `Tuple(1)`, nor so for a CartesianIndex joined to another
+@quarantine pin"julia/base/tuple.jl:491 _totuple" "Base's own method, which the one for any iterator would hide" Base._totuple @consistent_overlay METHOD_TABLE Base._totuple(::Type{Tuple}, itr::Array)::Tuple = (itr...,)
+@quarantine pin"julia/base/tuple.jl:492 _totuple" "Base's own method, which the one for any iterator would hide" Base._totuple @consistent_overlay METHOD_TABLE Base._totuple(::Type{Tuple}, itr::Core.SimpleVector)::Tuple = (itr...,)
+@quarantine pin"julia/base/tuple.jl:493 _totuple" "Base's own method, which the one for any iterator would hide" Base._totuple @consistent_overlay METHOD_TABLE Base._totuple(::Type{Tuple}, itr::NamedTuple)::Tuple = (itr...,)
+@quarantine pin"julia/base/tuple.jl:494 _totuple" "Base's own method, which the one for any iterator would hide" Base._totuple @consistent_overlay METHOD_TABLE Base._totuple(::Type{Tuple}, p::Pair)::Tuple{Any,Any} = (p.first, p.second)
+@quarantine pin"julia/base/tuple.jl:495 _totuple" "Base's own method, which the one for any iterator would hide" Base._totuple @consistent_overlay METHOD_TABLE Base._totuple(::Type{Tuple}, x::Number)::Tuple{Number} = (x,)
+
 # A slice of a tuple by a range has no more values than the tuple. Base makes it by ntuple of the range's length, whose type does not bound it:
 # a call given the slice was made for each length up to MAX_COUNTED's, though `axes(vector)[1:d]` holds one value at most. Here the values
 # are taken off the tuple's ends, each step a tuple of a type inference knows. The index out of bounds named is the one Base meets first
