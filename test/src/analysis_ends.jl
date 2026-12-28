@@ -142,7 +142,7 @@ end
     catch e
         e isa W.RejectionError ? sprint(showerror, e) : rethrow()
     end
-    @test occursin("of values of more than $(W.MAX_GATHERED_TYPES) types", said)
+    @test occursin("of values of 40 types ($(W.MAX_GATHERED_TYPES) at most)", said)
     local world = W.check_subset(Grows.g1, (Int64,), "g1", Base.get_world_counter())
     local flow = W.TypeFlow(Base.get_world_counter(), true, Any[], false, false, Base.IdSet{Method}())
     flow.walks = W.MAX_WALKS

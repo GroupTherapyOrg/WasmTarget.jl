@@ -993,7 +993,8 @@ end
         push!(told, flow_widened!(flow, T))
     end
     # its type lists them, and Julia asks of two such whether they are equal in a time that doubles with each: of 44 it did not end
-    sum(flow_combinations, told; init = 0) > MAX_GATHERED_TYPES && return "a splat into a tuple of open length, of values of more than $MAX_GATHERED_TYPES types,"
+    local listed = sum(flow_combinations, told; init = 0)
+    listed > MAX_GATHERED_TYPES && return "a splat into a tuple of open length, of values of $listed types ($MAX_GATHERED_TYPES at most),"
     return isempty(told) ? Tuple{} : Tuple{Vararg{flow_union(told)}}
 end
 

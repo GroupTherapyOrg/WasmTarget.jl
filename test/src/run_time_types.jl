@@ -62,6 +62,17 @@ a8(n::Int64)::Int64 = (T = Any[Pair, Vector, Union{Vector{Int},Matrix{Int}}][n];
 a9(n::Int64)::Int64 = (T = Any[(a = 1,), Dict(1 => 2), 3][n]; U = Any[Dict("a" => 1), 1, (b = 2,)][n]; h(string(typeof(T).name === typeof(U).name, typeof(T).name === Base.typename(NamedTuple))))
 end
 
+# equal types that are two objects, both held: Julia's `Type{T}` names the one the session made first
+module Spelled
+const TV = Any[Tuple{Int,Vararg}, Tuple{Int,Vararg{Any}}, Vector]
+a1(n::Int64) = (s = ""; for T in TV; s *= (1, 2) isa (T::Type) ? "1" : "0"; end; s)
+a2(n::Int64) = (a = TV[n]::Type; b = TV[n+1]::Type; string(a == b, a === b, a <: b))
+a3(n::Int64) = (d = IdDict{Any,Int}(); for T in TV; d[T] = get(d, T, 0) + 1; end; string(length(d)))
+end
+
+@testset "two spellings of one type, as native Julia" begin
+    texts_match(Spelled; inputs = 1:2)
+end
 @testset "a type only run time knows: isa, <:, == and :: against every kind of type, as native Julia" begin
     programs_match(Tests)
 end

@@ -910,6 +910,9 @@ end
             reject!(host_unmade, loc)
         end
         _meet_value!(out, seen, Core.Typeof(cur), at)
+        # two equal types may be two objects (`Tuple{Int,Vararg}` and `Tuple{Int,Vararg{Any}}`), of which Julia's `Type{T}` names the one the
+        # session made first: the class met is that of the object the constant holds
+        cur isa DataType && _meet_class!(out, seen, cur, at)
         if t === Core.SimpleVector
             for i in length(cur):-1:1
                 push!(work, cur[i])
