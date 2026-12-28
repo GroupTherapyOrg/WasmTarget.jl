@@ -216,8 +216,9 @@ road past it is `Expr(:new)` through `eval`, Julia's counterpart of rust's `tran
                 isempty(ports) || step!(ports)
                 # under assumptions the analysis always runs, for they are checked against it (answers_hold)
                 answers === nothing && isempty(open) && !untyped(codeinfos) && !holds_open_throw(codeinfos, table) || resolve_open_calls!(flow, codeinfos, step!) || isempty(open) ||
-                    (more_counted!(flow, codeinfos, () -> (OutsideSubset(open, _bodies_by_instance(codeinfos), parents), something(flow.lost))) && return nothing) ||
-                    (!stopping[] && !apart[] && (flow.joined || !isempty(general)) && (apart[] = true) && return nothing) ||
+                    # (past the limit of the whole analysis no try that takes more apart is made: each does as much again)
+                    (flow.walks <= MAX_WALKS && more_counted!(flow, codeinfos, () -> (OutsideSubset(open, _bodies_by_instance(codeinfos), parents), something(flow.lost))) && return nothing) ||
+                    (flow.walks <= MAX_WALKS && !stopping[] && !apart[] && (flow.joined || !isempty(general)) && (apart[] = true) && return nothing) ||
                     (trim === :unsafe_warn && !stopping[] && (apart[] = false; stopping[] = true) && return nothing) ||
                     begin
                         local why, lost = something(stopping[] ? nothing : refusal[], (OutsideSubset(open, _bodies_by_instance(codeinfos), parents), something(flow.lost)))

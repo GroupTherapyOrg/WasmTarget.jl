@@ -127,6 +127,29 @@ end
     @test occursin("a named tuple in endless(n::Int64)", said) && occursin("deep", said)
 end
 
+# a tuple of run-time length of more types than its own type may list (MAX_GATHERED_TYPES): Julia compares two such in a time that doubles with each
+module Gathers
+struct Kind{N} end
+Base.length(::Kind{N}) where {N} = N
+const KINDS = Any[Kind{n}() for n in 1:40]
+@noinline hide(x) = Ref{Any}(x)[]
+many(n::Int64)::Int64 = (t = tuple((hide(KINDS[i]) for i in 1:hide(n)::Int64)...); length(t[n]))
+end
+@testset "a splat of too many types, and an analysis of too much work, are refused with what grew" begin
+    local said = try
+        W.compile(Gathers.many, (Int64,))
+        ""
+    catch e
+        e isa W.RejectionError ? sprint(showerror, e) : rethrow()
+    end
+    @test occursin("of values of more than $(W.MAX_GATHERED_TYPES) types", said)
+    local world = W.check_subset(Grows.g1, (Int64,), "g1", Base.get_world_counter())
+    local flow = W.TypeFlow(Base.get_world_counter(), true, Any[], false, false, Base.IdSet{Method}())
+    flow.walks = W.MAX_WALKS
+    @test !W.resolve_open_calls!(flow, copy(world.codeinfos), met -> nothing)
+    @test occursin("whose types still grew after $(W.MAX_WALKS) readings", something(flow.lost, ""))
+end
+
 @testset "a method lookup is given no union of many types" begin
     # what each takes by itself is what Julia's own lookup of the few finds
     local table = W.WasmMethodTable(Base.get_world_counter(), true)

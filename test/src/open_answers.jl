@@ -29,10 +29,39 @@ t3(n::Int64) = try; string(Base.tail(open_tuple(n - 1))); catch e; string(e isa 
 t4(n::Int64) = string(Tuple(k for k in 1:0), length(Tuple(string(k) for k in 1:(n + 12))), Base.tail((1, "a", n)))
 end
 
+module Elements
+const MANY = Any[[1, 2], [1.5], ["a"], [true], ['c'], UInt8[1], Int32[1], 1:3, Float32[1], "s", 7]
+@noinline hide(x) = Ref{Any}(x)[]
+@noinline pairs_of(n) = ntuple(i -> (hide(MANY[i]), hide(MANY[i+1])), hide(n)::Int64)
+@noinline shown(a) = string(a[1], a[2])
+@noinline shown(a, b) = string(a[1], "/", b[2])
+@noinline shown(a, b, rest...) = string(a[2], "/", b[1], "/", length(rest), rest[end][1])
+# a tuple of run-time length of tuples of many types, read by an index, a loop and a splat
+o1(n::Int64) = (t = tuple(pairs_of(n)...); string(t[n][1], " ", t[1][2]))
+o2(n::Int64) = (s = ""; for p in tuple(pairs_of(n)...); s = string(s, p[2]); end; s)
+o3(n::Int64) = shown(tuple(pairs_of(n)...)...)
+o4(n::Int64) = (t = map(p -> p[1], tuple(pairs_of(n)...)); string(length(t), t[n]))
+end
+
+module Origins
+@noinline hide(x) = Ref{Any}(x)[]
+const OTHER = Any["text", 1.5, [1, 2], (1, 2.0), :s]
+@noinline idx(n) = hide(n)
+# a vector of any type made by a comprehension, through varargs and a splat, beside one that holds other things
+v1(n::Int64) = (a = [idx(i) for i in 1:n]; b = push!(Any[], OTHER[n]); append!(a, setdiff(1:5, a)); string(a, length(b)))
+v2(n::Int64) = (a = Any[idx(i) for i in 1:n]; b = push!(Any[], OTHER[n]); string(length(setdiff(1:5, a)), length(b)))
+end
+
 @testset "closures of values of types only run time knows, as native Julia" begin
     texts_match(Closures)
 end
 @testset "the rest of a tuple and the tuple of an iterator, as native Julia" begin
     texts_match(Tuples)
+end
+@testset "a tuple of run-time length of tuples of many types, as native Julia" begin
+    texts_match(Elements)
+end
+@testset "a vector handed on by a varargs method, as native Julia" begin
+    texts_match(Origins)
 end
 end # module

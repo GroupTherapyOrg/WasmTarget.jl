@@ -53,6 +53,18 @@ end
     @test given(:seen) == Set{Any}([Int64, String])
     @test given(:other) == Set{Any}([Symbol, Float64])
 end
+# a varargs method that hands the tuple it gathers on whole says which array is in it, though the tuple's type is known
+module Handed
+@noinline held(x) = string(typeof(x))
+@noinline beside(x) = string(x)
+@noinline taken(t::Tuple) = (s = ""; for x in t[1]; s = string(s, held(x)); end; s)
+@noinline handed(xs...) = taken(xs)
+f1(n::Int64) = (a = Any[]; push!(a, n); push!(a, "x"); b = Any[]; push!(b, :s); push!(b, 1.5); length(handed(a)) + length(beside(b[n])))
+end
+@testset "a vector a varargs method hands on is known by where it was made" begin
+    local world = W.check_subset(Handed.f1, (Int64,), "f1", Base.get_world_counter())
+    @test Set{Any}(Core.Compiler.get_ci_mi(c).specTypes.parameters[2] for c in world.codeinfos if c isa Core.CodeInstance && Core.Compiler.get_ci_mi(c).def.name === :held) == Set{Any}([Int64, String])
+end
 @testset "invoke with arguments of types only run time knows, as native Julia" begin
     texts_match(Named)
 end

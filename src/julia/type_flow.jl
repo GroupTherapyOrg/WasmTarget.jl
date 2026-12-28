@@ -188,7 +188,8 @@ statements met again while being followed, `loops`, the types of those and of wh
 `context`, that of the body being walked (flow_entered), `nodes`, each body's contexts met, `contexts`, those each method instance is entered in,
 `merged`, the instances entered in one whatever they are given, `receivers`, the parameter an instance has its context by (flow_receiver),
 `gathers`, the varargs methods whose tuple of them is read, `answers`, what inference says each body answers; `operands`, the sets of the last open call's (flow_cases); `sites`, where each array
-is made, by its number, `numbers`, those by place, and `objects`, those of the arrays the program's constants hold;
+is made, by its number, `numbers`, those by place, and `objects`, those of the arrays the program's constants hold; `fitting`, what each slot holds of a
+declared type, with the size it was found at (flow_fitting); `walks`, how many times a body was walked, in all;
 `stopping`, whether a call it cannot resolve ends the program where it is reached (Julia's `--trim=unsafe-warn`) and does not refuse it.
 """
 @quarantine pin"pkg/vm/lib/transformations/type_flow/analysis.dart:2008 TypeFlowAnalysis" "dart's TypeFlowAnalysis holds the values of fields and invocations between passes; Julia differs: its bodies are inferred CodeInfos, whose concrete statement types are the answer already" Core.MethodInstance mutable struct TypeFlow
@@ -243,13 +244,15 @@ is made, by its number, `numbers`, those by place, and `objects`, those of the a
     numbers::Dict{Tuple{Core.CodeInstance,Int,Int,Type},Int}
     objects::Dict{UInt,Int}
     widened::Base.IdSet{DataType}
+    fitting::IdDict{FlowSet,IdDict{Type,Pair{Int,FlowSet}}}
+    walks::Int
     TypeFlow(world::UInt, trim_patches::Bool, entries::Vector{Any}, apart::Bool, stopping::Bool, general::Base.IdSet{Method}) = new(world, trim_patches, Dict{FlowSlot,FlowSet}(),
         Dict{Union{Tuple{Core.MethodInstance,Int},Tuple{Core.CodeInstance,Int,Int}},FlowSet}(), Dict{Tuple{Core.MethodInstance,Int,Int},FlowSet}(), Set{Union{Tuple{Core.MethodInstance,Int},Tuple{Core.MethodInstance,Int,Int},FlowSlot}}(), Base.IdSet{Any}(), Base.IdSet{Core.MethodInstance}(), Pair{Type,String}[], Base.IdSet{Type}(), nothing, false, IdDict{Union{Type,Core.MethodInstance,Method},String}(), flow_given(entries),
         IdDict{FlowSet,Base.IdSet{FlowNode}}(), Base.IdSet{FlowNode}(), true, Base.IdSet{FlowNode}(), nothing, Set{Tuple{Core.MethodInstance,Int,Int}}(), apart, false, Base.IdSet{Any}(), stopping, Dict{Int,FlowSet}(), Dict{Int,Vector{DataType}}(),
         IdDict{FlowSet,String}(), Dict{Symbol,String}(), "", String[], IdDict{Method,Int}(), general, IdDict{Method,Dict{Int,IdDict{DataType,Bool}}}(), Dict{Int,Pair{FlowSet,String}}(), nothing, BitSet(),
         Dict{Tuple{Core.CodeInstance,Int},FlowSet}(), false, Base.IdSet{Core.MethodInstance}(),
         0, IdDict{Core.CodeInstance,Vector{FlowNode}}(), IdDict{Core.MethodInstance,Vector{Int}}(mi => [0] for mi in entries if mi isa Core.MethodInstance), Base.IdSet{Core.MethodInstance}(), IdDict{Core.MethodInstance,Int}(),
-        Base.IdSet{Core.MethodInstance}(), IdDict{Core.MethodInstance,Type}(), FlowSet[], FlowSite[], Dict{Tuple{Core.CodeInstance,Int,Int,Type},Int}(), Dict{UInt,Int}(), Base.IdSet{DataType}())
+        Base.IdSet{Core.MethodInstance}(), IdDict{Core.MethodInstance,Type}(), FlowSet[], FlowSite[], Dict{Tuple{Core.CodeInstance,Int,Int,Type},Int}(), Dict{UInt,Int}(), Base.IdSet{DataType}(), IdDict{FlowSet,IdDict{Type,Pair{Int,FlowSet}}}(), 0)
 end
 
 # a set's types in one order, their texts', so that a program compiles to the same module each time; each text is made once
@@ -279,6 +282,13 @@ end
 # the combinations of types a call has a body for each of where a call left unresolved ends the program alone, as many as the elements
 # Julia's inference takes a splat apart for
 @quarantine pin"julia/Compiler/src/types.jl:237 InferenceParams" "the tuple types one call is made for in a program that may stop, Julia's max_tuple_splat" Core.Int64 const MAX_STOPPING_CASES = Core.Int64(32)
+
+# the types a tuple of open length lists for its elements (flow_gathered)
+@quarantine pin"julia/Compiler/src/types.jl:237 InferenceParams" "a bound of a tuple type's elements, Julia's max_tuple_splat" Core.Int64 const MAX_GATHERED_TYPES = Core.Int64(32)
+
+# How many times the analysis may walk a body, in all: a count and not a time, so that a program is compiled or refused alike on every machine.
+# Each other limit bounds one thing that grows, and this what they leave: a program under every one of them whose types grow a few at a time
+@quarantine pin"pkg/vm/lib/transformations/type_flow/config.dart:6 TFAConfiguration" "a bound of the analysis's whole work; Julia differs: past dart's limits an invocation is approximated, so its analysis ends, and where a program is refused past them its reason is owed" Core.Int64 const MAX_WALKS = Core.Int64(200_000)
 
 # the bodies one method is reached with before its calls share one: each is a body to infer and to emit. A method that calls itself with one
 # argument less at a time (print's own recursion) has as many as its arguments' types have combinations
@@ -345,17 +355,28 @@ end
 
 # What a tuple's field holds by the tuples of one type for many (flow_joined) that may be read as one of its type. One a method's signature
 # narrowed is held as what it was, so an element may be a tuple of many types itself
-@quarantine pin"pkg/vm/lib/transformations/type_flow/analysis.dart:1173 _FieldValue" "a field read of a tuple that was made as one of a wider type" Base.typeintersect function flow_from_joins(flow::TypeFlow, slot::FieldSlot)::FlowSet
+@quarantine pin"pkg/vm/lib/transformations/type_flow/analysis.dart:1173 _FieldValue" "a field read of a tuple that was made as one of a wider type" Core.fieldtype function flow_from_joins(flow::TypeFlow, slot::FieldSlot)::FlowSet
     local out = FlowSet()
     Base.isvatuple(slot.owner) && return out
     local declared = fieldtype(slot.owner, slot.index)
     for J in get(Vector{DataType}, flow.joins, fieldcount(slot.owner))
         slot.owner <: J && slot.owner !== J || continue
         local held = flow_held(flow, flow.slots, FieldSlot(J, slot.index))
-        for T in held
-            (flow_fits(flow_erased(T), declared) || T <: Tuple && !isconcretetype(T) && typeintersect(T, declared) !== Union{}) && flow_keep!(out, held, T)
-        end
+        union!(out, flow_fitting(flow, held, declared))
     end
+    return out
+end
+# those of a slot's types a field declared `declared` may hold, found again only where the slot has grown since: it never loses one, and a
+# pass reads the same fields of the same tuples from every body that takes one
+@quarantine pin"pkg/vm/lib/transformations/type_flow/types.dart:785 SetType.intersection" "the types of a set within a static type" Base.typeintersect function flow_fitting(flow::TypeFlow, held::FlowSet, declared::Type)::FlowSet
+    local known = get!(IdDict{Type,Pair{Int,FlowSet}}, flow.fitting, held)
+    local found = get(known, declared, nothing)
+    found !== nothing && first(found) == flow_size(held) && return last(found)
+    local out = FlowSet()
+    for T in held
+        (flow_fits(flow_erased(T), declared) || T <: Tuple && !isconcretetype(T) && typeintersect(T, declared) !== Union{}) && flow_keep!(out, held, T)
+    end
+    known[declared] = flow_size(held) => out
     return out
 end
 
@@ -551,6 +572,18 @@ end
 @quarantine pin"pkg/vm/lib/transformations/type_flow/types.dart:564 SetType" "whether a static type's members can stand in a set by themselves" Base.uniontypes flow_listed(@nospecialize(t))::Bool =
     all(p -> flow_known(p) || flow_kind(p), Base.uniontypes(t))
 
+# whether a set can hold each element of a tuple of open length by its declared type alone: one listed, or a tuple of a known length, whose
+# fields hold what its type does not name (flow_fill!)
+@quarantine pin"pkg/vm/lib/transformations/type_flow/types.dart:564 SetType" "whether the elements of a tuple of open length can stand in a set by themselves" Base.uniontypes flow_elemental(@nospecialize(t))::Bool =
+    all(p -> flow_listed(p) || p isa DataType && p <: Tuple && !Base.isvatuple(p), Base.uniontypes(t))
+
+# whether the analysis has no slot for what a field of a value of this type holds
+@quarantine pin"pkg/vm/lib/transformations/type_flow/types.dart:1736 UnknownType" "the type of a value whose fields the analysis cannot follow, which a refusal names" Base.isvatuple function flow_unread(@nospecialize(T))::Bool
+    T isa DataType || return true
+    T <: Tuple && return Base.isvatuple(T) && !all(p -> flow_elemental(Base.unwrapva(p)), T.parameters)
+    return !Base.isType(T) && !isconcretetype(T)
+end
+
 # the kinds the type values of a static type may be of
 @quarantine pin"julia/src/julia.h:1713 jl_is_kind" "the kinds of types, as Julia's runtime names them" Core.TypeofBottom flow_kinds(@nospecialize(t))::Vector{DataType} =
     DataType[K for K in (DataType, UnionAll, Union, Core.TypeofBottom) if typeintersect(K, t) !== Union{}]
@@ -713,7 +746,7 @@ end
     end
     for S in owners
         # a tuple whose length only run time knows holds one of its elements' types at each position
-        S isa DataType && S <: Tuple && Base.isvatuple(S) && all(p -> flow_listed(Base.unwrapva(p)), S.parameters) && (push!(out, FieldSlot(S, 1) => Union{Any[Base.unwrapva(p) for p in S.parameters]...}); continue)
+        S isa DataType && S <: Tuple && Base.isvatuple(S) && all(p -> flow_elemental(Base.unwrapva(p)), S.parameters) && (push!(out, FieldSlot(S, 1) => Union{Any[Base.unwrapva(p) for p in S.parameters]...}); continue)
         # one of several types at each position holds one of that position's, a type value or a deeper tuple by what its field holds (flow_fill!)
         if S isa DataType && S <: Tuple && !isconcretetype(flow_owner(S)) && !Base.isvatuple(S)
             for k in 1:fieldcount(S)
@@ -934,7 +967,7 @@ end
             if S <: Tuple
                 # an element of a declared type that names no concrete one is what the tuples of the type hold there
                 for (k, p) in enumerate(S.parameters)
-                    if flow_listed(Base.unwrapva(p))
+                    if flow_listed(Base.unwrapva(p)) || Base.isvatuple(S) && flow_elemental(Base.unwrapva(p))
                         flow_add!(elements, Base.unwrapva(p))
                     elseif Base.isvarargtype(p)
                         return unknown
@@ -956,6 +989,8 @@ end
     for T in elements
         push!(told, flow_widened!(flow, T))
     end
+    # its type lists them, and Julia asks of two such whether they are equal in a time that doubles with each: of 44 it did not end
+    sum(flow_combinations, told; init = 0) > MAX_GATHERED_TYPES && return "a splat into a tuple of open length, of values of more than $MAX_GATHERED_TYPES types,"
     return isempty(told) ? Tuple{} : Tuple{Vararg{flow_union(told)}}
 end
 
@@ -1202,7 +1237,7 @@ end
                 if slots === nothing
                     local owners = flow_sorted(flow, flow_owners(flow, ci, src, sp, e.args[2], copy(seen)))
                     local lost = findfirst(T -> T <: UnknownFlow, owners)
-                    local open = findfirst(T -> !(T isa DataType && isconcretetype(T)), owners)
+                    local open = findfirst(flow_unread, owners)
                     lost === nothing || return flow_unknown!(out, String(owners[lost].parameters[1]::Symbol))
                     local why = open === nothing ? "" : ", which may be a $(flow_text(flow, owners[open]))"
                     return flow_unknown!(out, "a read from a value of type $(flow_text(flow, flow_type(e.args[2], src, sp))) in $(flow_text(flow, mi.def))$why")
@@ -1351,6 +1386,10 @@ end
     for mi in bodies
         isempty(flow_contexts(flow, mi)) && flow_merge!(flow, mi)
     end
+    # each step by itself, and the passes run between: a slot is often empty for a body not walked yet or a parameter not known yet, which
+    # fill it once they are, and one taken for any array is taken so for good
+    flow.changed && return nothing
+    local unfilled = Pair{Union{MemorySlot,FieldSlot},Type}[]
     for key in collect(flow.asked)
         # a program that throws nothing has a catch no exception enters
         key isa Union{ThrownSlot,VectorSlot} && continue
@@ -1360,7 +1399,7 @@ end
             local s = get!(FlowSet, flow.slots, key)
             # a slot whose types are known and nothing visible fills holds some array of them
             local named = key isa FieldSlot ? fieldtype(key.owner, key.index) : key.eltype
-            flow_known(named) && (isempty(s) && key.made >= 0 && (flow_add!(s, named); flow_grown!(flow)); continue)
+            flow_known(named) && (isempty(s) && key.made >= 0 && push!(unfilled, key => named); continue)
             local what = key isa FieldSlot ? "field $(key.index) of $(flow_text(flow, key.owner))" : "an array of $(flow_text(flow, key.eltype))"
             # an array no code stores in has no element to read: each read of one raises UndefRefError
             key isa MemorySlot && continue
@@ -1388,6 +1427,11 @@ end
             flow_unknown!(flow.results[key], why)
             flow_grown!(flow)
         end
+    end
+    flow.changed && return nothing
+    for (key, named) in unfilled
+        flow_add!(flow.slots[key], named)
+        flow_grown!(flow, flow.slots[key])
     end
     return nothing
 end
@@ -1689,10 +1733,12 @@ end
 
 # the types a tuple type of several types at some position stands for (flow_tuples), one for each combination of theirs: what a call
 # whose method turns on the tuple's own type is made for. Nothing for any other type, or past the limit, a lower one where a call left
-# unresolved is a stop of its own (`Config(trim = :unsafe_warn)`): it ends the program there, so the rest need not be refused for it
+# unresolved is a stop of its own (`Config(trim = :unsafe_warn)`): it ends the program there, so the rest need not be refused for it. The
+# answer is nothing as soon as one element's is, or the count is past the limit, and no more is read or put in order: tuples of many types
+# hold each other, and each call of one asks this of every combination
 @quarantine pin"julia/Compiler/src/tfuncs.jl:1992 tuple_tfunc" "a tuple type of unions as the tuple types its values have, at the one call that needs them" Base.Iterators.product function flow_apart(flow::TypeFlow, @nospecialize(T), limit::Int, depth::Int = 0)::Union{Nothing,Vector{Any}}
     T isa DataType && T <: Tuple && !isconcretetype(T) && !Base.isvatuple(T) && !(T <: UnknownFlow) || return nothing
-    local parts = Vector{Any}[]
+    local parts, count = Vector{Any}[], 1
     for (k, p) in enumerate(T.parameters)
         local listed, held = Any[], Base.uniontypes(p)
         # an element whose types its tuple's own does not list: those the field holds, which may be tuples of the same type again
@@ -1700,17 +1746,23 @@ end
             depth >= MAX_TUPLE_DEPTH && return nothing
             local read = FlowSet()
             flow_read!(read, flow, FieldSlot(T, k))
-            any(q -> q <: UnknownFlow, read) && return nothing
+            for q in read
+                q <: UnknownFlow && return nothing
+            end
             held = flow_distinct(Any[flow_erased(q) for q in flow_sorted(flow, read)])
         end
+        length(held) * count > limit && return nothing
         for q in held
+            isconcretetype(q) && (push!(listed, q); continue)
             local inner = flow_apart(flow, q, limit, depth + 1)
-            inner === nothing ? push!(listed, q) : append!(listed, inner)
+            inner === nothing && return nothing
+            append!(listed, inner)
+            length(listed) * count > limit && return nothing
         end
-        all(isconcretetype, listed) || return nothing
+        count *= length(listed)
+        count == 0 && return listed
         push!(parts, listed)
     end
-    flow_count(parts) > limit && return nothing
     return append!(Any[], (Tuple{types...} for types in Iterators.product(parts...)))
 end
 
@@ -1856,6 +1908,7 @@ end
         whole || node in flow.stale || !(node in flow.walked) || continue
         delete!(flow.stale, node)
         push!(flow.walked, node)
+        flow.walks += 1
         flow.walking = node
         flow_within_context!(flow, context)
         local mi = Core.Compiler.get_ci_mi(ci)
@@ -1863,6 +1916,12 @@ end
         # when a call reaches it), so nothing it throws reaches a catch
         mi === flow_raiser(flow, (), :throw_method_error) && isempty(flow_held(flow, flow.params, (mi, 2, 0))) && continue
         local sp = Core.Compiler.sptypes_from_meth_instance(mi)
+        # the tuple a varargs body gathers says by its type what it holds, but not which arrays: its fields are asked for all the same, since
+        # the body may only hand it on, whole, to one that takes them out
+        if mi.def isa Method && mi.def.isva
+            local gathered = flow_type(Core.Argument(Int(mi.def.nargs)), src, sp)
+            flow_settled(gathered) && gathered isa DataType && gathered <: Tuple && any(p -> flow_known(p) && !flow_settled(p), gathered.parameters) && flow_parameter!(FlowSet(), flow, mi, 0)
+        end
         local types_of(@nospecialize(a)) = (s = FlowSet(); flow.dropped = ""; flow_of!(s, flow, ci, src, sp, a, BitSet()); s)
         # why the types of some operand are not known, where they are not
         local lost_in(operands::Vector{Any}) = begin
@@ -2122,6 +2181,7 @@ pass and the last walk every body, so what the analysis answers is at rest howev
         flow_refused!(flow)
         flow.lost === nothing || return false
         length(flow.reached) > 10 * MAX_CASES_PER_CALL && (flow_lost!(flow, "more than $(10 * MAX_CASES_PER_CALL) methods reached by run-time calls, $(flow_most(flow))"); return false)
+        flow.walks > MAX_WALKS && (flow_lost!(flow, "a program whose types still grew after $MAX_WALKS readings of its $(length(codeinfos) ÷ 2) method bodies, $(flow_most(flow))"); return false)
         isempty(met) && !flow.changed && !whole && (flow.whole = true; continue)
         isempty(met) && !flow.changed && flow_close!(flow, codeinfos)
         isempty(met) && !flow.changed && return true
