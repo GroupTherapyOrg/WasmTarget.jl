@@ -11,4 +11,6 @@ c6(n::Int64) = string(r(pdf(Binomial(10, 0.3), n)), " ", r(cdf(Poisson(2.5), n))
 c7(n::Int64) = (d = fit(Normal, [1.0, 2, 3, n]); string(r(d.μ), " ", r(d.σ)))
 c8(n::Int64) = string(linear_interpolation(1:3, [1.0, 4, 9])(1 + n / 2), " ", r(cubic_spline_interpolation(1:5, [1.0, 4, 9, 16, 25])(1.5 + n / 2)))
 c9(n::Int64) = (d = MixtureModel([Normal(0, 1), Normal(3, n)], [0.3, 0.7]); string(r(pdf(d, 1.0)), " ", r(mean(d)), " ", r(var(d)), " ", r(loglikelihood(Normal(0, 1), [0.1, 0.2n]))))
+# a surface's coefficients, solved for along each of its dimensions
+c0(n::Int64) = (f = cubic_spline_interpolation((1:4, 1:5), [Float64(i^2 + n * j) for i in 1:4, j in 1:5]); string(r(f(1.5, 2.25)), " ", r(f(3.0, 4.5))))
 end

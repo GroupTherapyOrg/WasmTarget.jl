@@ -126,10 +126,11 @@ function unconsumed_files(files::AbstractVector{<:AbstractString}, texts::Abstra
         ".gitignore", ".gitattributes", "docs/Project.toml", "docs/input.css"])
     # directories a loader walks, each with the files that loader consumes: run_tlc.sh (the
     # models and their instances), the docs site's file routing, Pkg's [extensions], GitHub Actions,
-    # test/src_tests.jl (every test of ported code) and test/corpus_loader.jl (every unit a landing added,
+    # test/src_tests.jl (every test of ported code), test/packages/runtests.jl (every group of package
+    # programs) and test/corpus_loader.jl (every unit a landing added,
     # test/corpus/<slug>.jl, in git's order: no file names a unit). Anything else in them is consumed by nothing.
     walked = ("dev/formal/" => r"\.(tla|cfg)$", "docs/src/" => r"", "ext/" => r"\.jl$", ".github/workflows/" => r"\.ya?ml$",
-              "test/src/" => r"\.jl$", "test/corpus/" => r"\.jl$")
+              "test/src/" => r"\.jl$", "test/corpus/" => r"\.jl$", "test/packages/" => r"\.jl$")
     not_consumers = Set(["dev/MARCH.md", "dev/HISTORY.md", "CHANGELOG.md"])
     local consumers = [(g, t) for (g, t) in texts if !(g in not_consumers)]
     bad = String[]
