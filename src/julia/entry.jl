@@ -145,6 +145,9 @@ end
 
 Trace `f(args...)` with `Reactant.jl`, lower the optimized StableHLO graph for `backend`
 (`:wasm_gc`, `:wasm_simd`, or `:webgpu`), and compile directly to a WasmGC module (or WebGPU bundle).
+`bake` lists the positions of arguments to fix at compile time. The module takes one typed array for each
+other array in the arguments, in order, and gives the arrays of the result, then any argument `f` changed
+in place. An operation the backend does not support is refused here, by its name and source line.
 Requires `Reactant.jl` to be loaded (`using Reactant`), which activates `WasmTargetReactantExt`.
 """
 @quarantine pin"precedent(dart: pkg/dart2wasm/lib/compile.dart:216 compile)" "package-extension compile entry delegating to WasmTargetReactantExt when Reactant.jl is loaded without method overwriting" Base.get_extension function compile_reactant(@nospecialize(f), args...; kwargs...)::NamedTuple
