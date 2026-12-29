@@ -82,6 +82,16 @@ mutable struct PSpec
     code::Any                      # a PCode, what gives one, or nothing: the method's own code answers
     callers::Any
     valid::Bool
+    answer::Any                    # what Julia's inference said of the call as the image was made: an `Answer`, what gives one, or nothing
+end
+PSpec(m, @nospecialize(types), ps::Vector{Any}, @nospecialize(code), @nospecialize(callers), valid::Bool) = PSpec(m, types, ps, code, callers, valid, nothing)
+"A `CodeInstance` of the image: its return type, exception type, constant and effects, and the code a caller may inline."
+struct Answer
+    said::Vector{Any}              # return type, exception type, whether there is a constant, the constant, effects, whether a call is its constant
+    code::Union{Nothing,PCode}
+    types::Vector{Any}             # of its statements
+    flags::Vector{Any}
+    facts::Vector{Any}             # slotflags, nargs, propagate_inbounds, has_fcall, nospecializeinfer, isva, inlining, constprop, purity, inlining_cost
 end
 const NOW = UInt64(2)                                       # the page's world: 1 is the one Julia starts in, which its compiler asks about
 const STACK = PMethod[]                                    # the methods running, for an error's message

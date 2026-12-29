@@ -123,6 +123,12 @@ function write_record!(o::Out, @nospecialize(x))
     elseif x isa PSpec
         number!(o, R_SPEC); value!(o, x.method); value!(o, x.types); values!(o, x.sparams)
         x.code === nothing ? number!(o, 0) : blob!(o, q -> code!(q, PCode(Op[plain(s) for s in x.code.ops], x.code.nslots, x.code.names))); blob_or_none!(o, x.callers)
+        local w = x.answer
+        w === nothing ? number!(o, 0) : blob!(o, function (q)
+            values!(q, w.said)
+            w.code === nothing && return number!(q, 0)
+            number!(q, 1); code!(q, w.code); values!(q, w.types); values!(q, w.flags); values!(q, w.facts)
+        end)
     elseif x isa PName
         filled(x)
         number!(o, R_NAME); symbol!(o, x.name); word!(o, x.id); value!(o, x.mod); number!(o, x.abstract | x.mutable << 1)

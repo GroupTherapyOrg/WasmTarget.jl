@@ -58,6 +58,27 @@ function compiler_instances()::Vector{Core.MethodInstance}
     end
     return out
 end
+"Keep what this session's inference says of an instance."
+function answer!(spec::PSpec, mi::Core.MethodInstance)::Bool
+    local ci = C.typeinf_ext(C.NativeInterpreter(Base.get_world_counter()), mi, C.SOURCE_MODE_NOT_REQUIRED)
+    ci isa Core.CodeInstance && isdefined(ci, :rettype) || return false
+    local has = isdefined(ci, :rettype_const)
+    local said = Any[lift(ci.rettype), lift(ci.exctype), has, has ? lift_object(ci.rettype_const) : nothing, ci.ipo_purity_bits, C.use_const_api(ci)]
+    local src = isdefined(ci, :inferred) ? ci.inferred : nothing
+    src isa String && (src = ccall(:jl_ir_inlining_cost, UInt16, (Any,), src) == 0xffff ? nothing : Base._uncompressed_ir(ci, src))
+    src isa Core.CodeInfo && src.inlining_cost != 0xffff || (src = nothing)
+    if src !== nothing
+        local code = compile_code(Any[lift_object(by_name(s)) for s in src.code], copy(src.slotnames))
+        for (i, s) in enumerate(src.code); s isa Core.PiNode && (code.ops[i] = op(O_PI; x = lift_object(s.typ), args = Op[code.ops[i]])); end
+        if !any(refused, code.ops) && src.ssavaluetypes isa Vector{Any}
+            spec.answer = Answer(said, code, Any[lift_object(t) for t in src.ssavaluetypes], Any[Int(x) for x in src.ssaflags], Any[String(copy(src.slotflags)), Int(src.nargs), src.propagate_inbounds, src.has_fcall,
+                src.nospecializeinfer, src.isva, Int(src.inlining), Int(src.constprop), Int(src.purity), Int(src.inlining_cost)])
+            return true
+        end
+    end
+    spec.answer = Answer(said, nothing, Any[], Any[], Any[])
+    return true
+end
 function optimize!()
     page_display!()
     local work, asked = Core.MethodInstance[], IdDict{Any,Bool}()
@@ -93,11 +114,18 @@ function optimize!()
             end
             watch!(w); push!(w.callers, spec)
         end
+        answer!(spec, mi)
         get(ENV, "IMAGE_CLOSURE", "1") == "1" && for s in src.code
             s isa Expr && s.head === :(=) && (s = s.args[2])
             s isa Expr && s.head === :invoke && add!(s.args[1] isa Core.CodeInstance ? Base.get_ci_mi(s.args[1]) : s.args[1])
         end
     end
+    local more, seen = 0, 0                                  # what the code called, and what that inlines in turn
+    while get(ENV, "IMAGE_ANSWERS", "1") == "1" && seen < length(LIFTED_SPECS)
+        local all_ = collect(LIFTED_SPECS); seen = length(all_)
+        for (mi, spec) in all_; spec.answer === nothing && of_session(mi.specTypes) && answer!(spec, mi) && (more += 1); end
+    end
+    println(count(s -> s.answer !== nothing, values(LIFTED_SPECS)), " answers, ", count(s -> s.answer !== nothing && s.answer.code !== nothing, values(LIFTED_SPECS)), " with code to inline, ", more, " of them of calls without their own")
     LIFTING_CODE[] = false
     println(trained, " calls trained, ", n, " bodies, ", no, " without, ", sum(length(m.specs) for m in values(LIFTED_METHODS) if m.specs !== nothing; init = 0), " kept, ", length(LIFTED_SPECS), " instances")
 end

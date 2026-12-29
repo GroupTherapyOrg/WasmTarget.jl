@@ -2,7 +2,7 @@
 # turned into records with a number for each kind of statement, its names resolved to their bindings.
 
 const O_CONST, O_SLOT, O_SSA, O_GLOBAL, O_CALL, O_NEW, O_SPLATNEW, O_SPARAM, O_DEFINED, O_COPYAST, O_EXC, O_FOREIGN, O_TUPLE, O_ASSIGN, O_GOTO, O_IFNOT, O_RETURN, O_ENTER,
-    O_LEAVE, O_POPEXC, O_LATEST, O_NEWVAR, O_REFUSED, O_UNDEFCHECK, O_SPDEFINED, O_CFUNCTION, O_INVOKE, O_FOREIGNGLOBAL, O_PHI, O_PHIC, O_UPSILON = 1:31
+    O_LEAVE, O_POPEXC, O_LATEST, O_NEWVAR, O_REFUSED, O_UNDEFCHECK, O_SPDEFINED, O_CFUNCTION, O_INVOKE, O_FOREIGNGLOBAL, O_PHI, O_PHIC, O_UPSILON, O_PI = 1:32
 const NO_OPS = Op[]
 op(c::Int; a::Int = 0, b::Int = 0, @nospecialize(x = nothing), args::Vector{Op} = NO_OPS) = Op(c, a, b, x, args)
 const NOTHING_OP = op(O_CONST)
@@ -87,7 +87,7 @@ function operand(@nospecialize(s))::Op
     s isa PObj || return op(O_CONST; x = s)
     local t = s.type
     t === T_.SSAValue && return op(O_SSA; a = s.f[1]::Int)
-    (t === T_.SlotNumber || t === T_.Argument) && return op(O_SLOT; a = s.f[1]::Int)
+    (t === T_.SlotNumber || t === T_.Argument) && return op(O_SLOT; a = s.f[1]::Int, b = t === T_.Argument ? 1 : 0)
     t === T_.QuoteNode && return op(O_CONST; x = s.f[1])
     t === T_.GlobalRef && return op(O_GLOBAL; x = binding(s.f[1]::PModule, s.f[2]::Symbol))
     t === T_.PiNode && return operand(s.f[1])
@@ -102,7 +102,7 @@ function operand(@nospecialize(s))::Op
     h === :invoke_modify && return op(O_CALL; x = Site(), args = Op[operand(x) for x in a[2:end]])
     h === :new && return op(O_NEW; args = Op[operand(x) for x in a])
     h === :static_parameter && return op(O_SPARAM; a = a[1]::Int)
-    h === :boundscheck && return op(O_CONST; a = 1, x = true)
+    h === :boundscheck && return op(O_CONST; a = 1, b = isempty(a) ? 0 : 2, x = isempty(a) ? true : a[1])
     h === :isdefined && return (a[1]::PObj).type === T_.Expr ? op(O_SPDEFINED; a = array_elems((a[1]::PObj).f[2]::PObj)[1]::Int) : op(O_DEFINED; a = (a[1]::PObj).f[1]::Int)
     h === :the_exception && return op(O_EXC)
     h === :copyast && return op(O_COPYAST; args = Op[operand(a[1])])

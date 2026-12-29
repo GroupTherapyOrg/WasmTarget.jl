@@ -3,7 +3,7 @@
 #
 # A reference is a number whose two low bits say what it is: a record, a symbol, a small integer, or one of the few values below.
 
-const IMAGE_FORMAT = 5
+const IMAGE_FORMAT = 6
 const R_STRING, R_PRIM, R_BITS, R_PTR, R_VAR, R_DATA, R_UNION, R_ALL, R_VARARG, R_TYPEOF, R_TUPLE, R_SVEC, R_OBJ, R_MEM, R_REF, R_MODULE, R_BINDING, R_METHOD,
     R_NAME, R_INTRINSIC, R_BUILTIN, R_INSTANCE, R_BYTES, R_NUMBERS, R_SPEC = 1:25
 
@@ -177,8 +177,8 @@ function read_plain!(r::Reader, kind::Int)
         local specs = Int(number!(r)); specs == 0 || (x.specs = AtImage(specs))
         return x
     elseif kind == R_SPEC
-        local m = value!(r)::Union{Nothing,PMethod}; local types = value!(r); local ps = values!(r); local code, callers = Int(number!(r)), Int(number!(r))
-        return PSpec(m, types, ps, code == 0 ? nothing : AtImage(code), callers == 0 ? nothing : AtImage(callers), true)
+        local m = value!(r)::Union{Nothing,PMethod}; local types = value!(r); local ps = values!(r); local code, callers, answer = Int(number!(r)), Int(number!(r)), Int(number!(r))
+        return PSpec(m, types, ps, code == 0 ? nothing : AtImage(code), callers == 0 ? nothing : AtImage(callers), true, answer == 0 ? nothing : AtImage(answer))
     end
     err(:ErrorException, string("a damaged image: a record of kind ", kind))
 end
@@ -249,6 +249,13 @@ end
 all_names!(m::PModule)::Nothing = (local l = m.fill; l isa ModuleImage && for n in keys(l.places); binding(m, n); end; nothing)
 fill_code(l::AtImage, ::PMethod)::PCode = read_code!(Reader(place(l.record)))
 fill_code(l::AtImage, ::PSpec)::PCode = read_code!(Reader(place(l.record)))
+function fill_answer(l::AtImage)::Answer
+    local r = Reader(place(l.record))
+    local said = values!(r)
+    number!(r) == 0 && return Answer(said, nothing, Any[], Any[], Any[])
+    local code = read_code!(r); local types = values!(r); local flags = values!(r)
+    return Answer(said, code, types, flags, values!(r))
+end
 fill_specs(l::AtImage)::Vector{Any} = values!(Reader(place(l.record)))
 function read_code!(r::Reader)::PCode
     local names = Vector{Symbol}(undef, Int(number!(r)))

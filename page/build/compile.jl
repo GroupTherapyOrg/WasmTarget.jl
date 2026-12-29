@@ -12,11 +12,12 @@ function put(at::Int64, x::Int64)::Nothing
 end
 boot()::Nothing = open_image!(INPUT[])
 run_source()::Nothing = (print(evaluate(String(copy(INPUT[])))); nothing)
+compile_after(n::Int64)::Nothing = (COMPILE_AT[] = n; nothing)
 run_prompt()::Nothing = (print(evaluate(String(copy(INPUT[])), true)); nothing)
 end
 const dir = ARGS[1]
 const quick = length(ARGS) > 1
-t = @elapsed bytes = WasmTarget.compile([Entry(Page.reserve, (Int64,)), Entry(Page.put, (Int64, Int64)), Entry(Page.boot, ()), Entry(Page.run_source, ()), Entry(Page.run_prompt, ())];
+t = @elapsed bytes = WasmTarget.compile([Entry(Page.reserve, (Int64,)), Entry(Page.put, (Int64, Int64)), Entry(Page.boot, ()), Entry(Page.run_source, ()), Entry(Page.run_prompt, ()), Entry(Page.compile_after, (Int64,))];
     config = Config(; optimize = !quick, opt_level = :O3, strip_names = !quick))
 write(joinpath(dir, "page.wasm"), bytes)
 WasmTarget.write_host_files(dir)

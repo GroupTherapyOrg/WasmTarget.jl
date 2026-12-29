@@ -23,6 +23,7 @@ async function start() {
     for (let i = 0; i < words.length; i++) put(BigInt(8 * i), words[i]);
   };
   give(data); boot();
+  if (process.env.COMPILE_AFTER) instance.exports.compile_after(BigInt(process.env.COMPILE_AFTER));
   return async (source) => {
     out.length = 0;
     give(new TextEncoder().encode(source));

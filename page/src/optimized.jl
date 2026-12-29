@@ -102,6 +102,12 @@ function drop!(s::PSpec)::Nothing
     s.valid || return nothing
     s.valid = false
     s.code = nothing
+    s.answer = nothing
+    if s.method !== nothing                                  # what was inferred of the instance goes with it
+        local mi = find_instance(s.method::PMethod, s.types)
+        local c = mi === nothing ? nothing : mi.f[MI_CACHE]
+        while c isa PObj; c.f[CI_MAX]::UInt64 == typemax(UInt64) && (c.f[CI_MAX] = NOW - UInt64(1)); c = c.f[CI_NEXT]; end
+    end
     for c in callers_of(s); drop!(c); end
     return nothing
 end

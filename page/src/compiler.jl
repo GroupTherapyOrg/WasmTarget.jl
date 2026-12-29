@@ -42,7 +42,7 @@ function source_of(o::Op)
     local c = o.code
     if c == O_CONST
         o.b == 1 && return copy_ast(o.x)                               # one that says something of the code, and does nothing
-        o.a == 1 && return make_expr(:boundscheck)
+        o.a == 1 && return make_expr(:boundscheck, o.b == 2 ? Any[o.x] : Any[])
         local x = o.x
         x isa Symbol && return PObj(T_.QuoteNode, Any[x])
         x isa PObj && (local t = x.type; t === T_.Expr || t === T_.QuoteNode || t === T_.SSAValue || t === T_.SlotNumber || t === T_.Argument || t === T_.GlobalRef || t === T_.GotoNode ||
@@ -51,7 +51,7 @@ function source_of(o::Op)
         return x
     end
     c == O_SSA && return PObj(T_.SSAValue, Any[o.a])
-    c == O_SLOT && return PObj(T_.SlotNumber, Any[o.a])
+    c == O_SLOT && return PObj(o.b == 1 ? T_.Argument : T_.SlotNumber, Any[o.a])
     c == O_GLOBAL && return global_ref(o.x::PBinding)
     c == O_CALL && return make_expr(:call, sources_of(o.args))
     c == O_ASSIGN && return make_expr(:(=), Any[PObj(T_.SlotNumber, Any[o.a]), source_of(o.args[1])])
@@ -70,6 +70,15 @@ function source_of(o::Op)
     c == O_LEAVE && return make_expr(:leave, sources_of(o.args))
     c == O_POPEXC && return make_expr(:pop_exception, sources_of(o.args))
     c == O_NEWVAR && return PObj(T_.NewvarNode, Any[PObj(T_.SlotNumber, Any[o.a])])
+    # (what only optimized code has)
+    c == O_INVOKE && return make_expr(:invoke, pushfirst!(sources_of(o.args), instance_of_spec(o.x::PSpec)))
+    c == O_PI && return PObj(T_.PiNode, Any[source_of(o.args[1]), o.x])
+    c == O_UNDEFCHECK && return make_expr(:throw_undef_if_not, Any[o.x, source_of(o.args[1])])
+    if c == O_PHI
+        local vs = Any[v.code == O_REFUSED ? UNDEF : source_of(v) for v in o.args]
+        return PObj(T_.PhiNode, Any[array_of(T_.prims[6], Any[v.b % Int32 for v in o.args]), array_of(NAMES.any, vs)])
+    end
+    c == O_UPSILON && return PObj(T_.UpsilonNode, Any[isempty(o.args) ? UNDEF : source_of(o.args[1])])
     if c == O_FOREIGN || c == O_FOREIGNGLOBAL
         local f = (o.x::PSvec).v
         c == O_FOREIGNGLOBAL && return make_expr(:foreignglobal, Any[f[2]])
@@ -141,7 +150,45 @@ function new_cached(mi::PObj, @nospecialize(owner))::PObj
     x.f[CI_DEF] = mi; x.f[CI_OWNER] = owner; x.f[CI_MIN] = UInt64(0); x.f[CI_MAX] = UInt64(0)
     return x
 end
+"The instance a piece of the image's code is of."
+instance_of_spec(s::PSpec)::PObj = method_instance(s.method::PMethod, s.types, PSvec(s.sparams))
+fill_answer(l::Lazy) = err(:ErrorException, "an answer of no image")
+"What Julia's inference said of an instance as the image was made, as the `CodeInstance` that native Julia has in its system image."
+function recall!(mi::PObj)::Nothing
+    local s = known_spec(mi)
+    s === nothing && return nothing
+    local w = s.answer
+    w === nothing && return nothing
+    s.answer = nothing                                       # (from here on it is in the instance's own cache)
+    local a = (w isa Lazy ? fill_answer(w) : w)::Answer
+    local x = new_cached(mi, nothing)
+    x.f[CI_RETTYPE] = a.said[1]; x.f[CI_EXCTYPE] = a.said[2]
+    a.said[3] === true && (x.f[CI_CONST] = a.said[4])
+    x.f[CI_EFFECTS] = a.said[5]::UInt32; x.f[CI_MIN] = UInt64(1); x.f[CI_MAX] = typemax(UInt64)
+    x.f[CI_LINES] = no_lines(s.method::PMethod); x.f[CI_EDGES] = PSvec(Any[]); x.f[CI_RESULTS] = global_value(global_value(ROOT.Base, :Compiler)::PModule, :NULL_ANALYSIS_RESULTS)
+    x.f[CI_INFERRED] = a.code === nothing ? nothing : inlined_info(s.method::PMethod, a)
+    if a.said[6] === true
+        x.f[CI_SPECPTR] = PPtr(T_.PtrNothing, nothing, 2); x.f[CI_INVOKE] = PPtr(T_.PtrNothing, nothing, 2)
+    elseif s.code !== nothing
+        x.f[CI_INVOKE] = PPtr(T_.PtrNothing, nothing, 1)
+    end
+    x.f[CI_NEXT] = mi.f[MI_CACHE]
+    mi.f[MI_CACHE] = x
+    return nothing
+end
+function inlined_info(m::PMethod, a::Answer)::PObj
+    local code = a.code::PCode
+    local statements = sources_of(code.ops)
+    for (i, o) in enumerate(code.ops)                        # each value stored for a handler, by the place it is stored to
+        o.code == O_PHIC && (statements[i] = PObj(T_.PhiCNode, Any[array_of(NAMES.any, Any[PObj(T_.SSAValue, Any[j]) for (j, u) in enumerate(code.ops) if u.code == O_UPSILON && u.a == i])]))
+    end
+    local fs = a.facts
+    return PObj(T_.CodeInfo, Any[array_of(NAMES.any, statements), no_lines(m), array_of(NAMES.any, copy(a.types)), array_of(T_.prims[7], Any[(x::Int) % UInt32 for x in a.flags]),
+        array_of(T_.Symbol, Any[x for x in code.names]), array_of(T_.prims[3], Any[x for x in codeunits(fs[1]::String)]), nothing, a.said[1], nothing, PSvec(Any[]), UInt64(1), typemax(UInt64), nothing,
+        UInt64(fs[2]::Int), fs[3], fs[4], false, fs[5], fs[6], UInt8(fs[7]::Int), UInt8(fs[8]::Int), UInt16(fs[9]::Int), UInt16(fs[10]::Int)])
+end
 function cached(mi::PObj, @nospecialize(owner), low::UInt64, high::UInt64)::Union{Nothing,PObj}
+    owner === nothing && recall!(mi)
     local c = mi.f[MI_CACHE]
     while c isa PObj
         local rt = c.f[CI_RETTYPE]
