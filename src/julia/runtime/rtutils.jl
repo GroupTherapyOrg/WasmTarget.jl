@@ -634,14 +634,39 @@ end
 
 Whether neither the class table nor a tuple's fields decide a test against the type `T`: a UnionAll or a type of a free
 type variable, which Julia decides by its environment (julia/src/subtype.c:1419 subtype), a tuple type with a Vararg
-field (:1348 subtype_tuple), and the `Type{X}` of one. A Union is decided by its members, a tuple type by its fields.
+field (:1348 subtype_tuple), and the `Type{X}` of one or of a type that equals another (only_equal_to_itself). A Union is decided by its members, a tuple type by its fields.
 """
 @quarantine pin"julia/src/subtype.c:1419 subtype" "Julia decides a UnionAll by its environment and a Vararg by its length, where dart's class table and record rule decide every type" Base.has_free_typevars function open_type(@nospecialize(T))::Bool
     (T isa UnionAll || T isa TypeVar) && return true
     T isa DataType || return false
     Base.has_free_typevars(T) && return true
-    Base.isType(T) && return open_type(T.parameters[1])
+    Base.isType(T) && return open_type(T.parameters[1]) || !only_equal_to_itself(T.parameters[1])
     return T <: Tuple && any(p -> p isa Core.TypeofVararg, T.parameters)
+end
+
+# whether no other type equals `X`: Tuple{Union{A,B}} and Union{Tuple{A},Tuple{B}} are two equal types, and so are two of a name
+# with such parameters
+@quarantine pin"julia/src/subtype.c:2511 jl_isa" "Julia's Type{X} holds every type equal to X (jl_types_equal), of which a tuple with a Union has several" Core.Union function only_equal_to_itself(@nospecialize(X))::Bool
+    X isa Union && return !(X.a isa Type && X.a <: Tuple || X.b isa Type && X.b <: Tuple) && only_equal_to_itself(X.a) && only_equal_to_itself(X.b)
+    X isa UnionAll && return false
+    X isa DataType || return true
+    return all(p -> !(X <: Tuple && p isa Union) && only_equal_to_itself(p), X.parameters)
+end
+
+# the class of the values of `Type{X}`: X's kind, or the open Type where a type equal to X is of another kind, as Union{Tuple{A},Tuple{B}}
+# is a Union and Tuple{Union{A,B}} a DataType
+@quarantine pin"julia/src/subtype.c:2511 jl_isa" "Julia's Type{X} holds every type equal to X, of whatever kind; a WasmGC reference is of one class" Core.DataType function type_value_class(@nospecialize(X))::DataType
+    local one_kind = only_equal_to_itself(X)
+    if X isa UnionAll
+        local body = X
+        one_kind = true
+        while body isa UnionAll
+            one_kind &= body.var.lb === Union{}
+            body = body.body
+        end
+        one_kind &= body isa DataType && body.name !== Tuple.name
+    end
+    return one_kind ? typeof(X) : supertype(DataType)
 end
 
 """

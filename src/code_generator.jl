@@ -2151,7 +2151,7 @@ end
     local cls = dart_type_of(self, receiver)
     # a type as a value Julia types Type{X} (Core.Typeof); its class is X's kind, typeof(X), whose
     # layout holds the field, as Julia's codegen reads the value's own type (jl_typeof)
-    Base.isType(cls) && !Base.has_free_typevars(cls.parameters[1]) && (cls = typeof(cls.parameters[1]))
+    Base.isType(cls) && !Base.has_free_typevars(cls.parameters[1]) && (cls = type_value_class(cls.parameters[1]))
     # a Module's field is its global binding (jl_f_getglobal), a read of a pair a literal names being the NIR's binding read
     cls === Module && return visit_instance_get(self, node, Module)
     local name = node.args[3]

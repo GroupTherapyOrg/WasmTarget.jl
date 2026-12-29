@@ -2440,7 +2440,7 @@ end
     local constants = t.constants[]
     local T = p.returns::Type
     local none = T <: Integer ? zero(T) : T === Module ? Core : Core.svec()
-    local values = [e === nothing ? none : p.op === :field_names ? jl_field_names(e) : p.op === :object_id_low ? jl_object_id_low(e) : p.op === :object_id_high ? jl_object_id_high(e) : getfield(e.name, p.op) for e in type_value_entries(t)]
+    local values = [e === nothing ? none : p.op === :field_names ? jl_field_names(e) : p.op === :object_id_low ? jl_object_id_low(e) : p.op === :object_id_high ? jl_object_id_high(e) : p.op === :hash_low ? jl_typename_hash_low(e) : p.op === :hash_high ? jl_typename_hash_high(e) : getfield(e.name, p.op) for e in type_value_entries(t)]
     local storage = T <: Integer ? WasmI32 : T
     local entries = T <: Integer ? NirConst[make_wasm_i32(constants, Int(v % Int32)) for v in values] : NirConst[NirConst(Core.Const(v)) for v in values]
     local array_type = array_type_for_dart_type(t, storage; mutable_ = true)
@@ -4654,7 +4654,7 @@ end
     local i64 = WasmBuilder.IR.NumType_i64
     local T = dart_type_of(self, args[1])
     # a type, as a value, is of its kind
-    local own = Base.isType(T) && !(T.parameters[1] isa TypeVar) ? typeof(T.parameters[1]) : T
+    local own = Base.isType(T) && !(T.parameters[1] isa TypeVar) ? type_value_class(T.parameters[1]) : T
     own !== Union{} && (own <: Tuple || isconcretetype(own)) || return nothing
     if isconcretetype(own)
         translate_expression(code_gen, args[1], t.void_marker[])

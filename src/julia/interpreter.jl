@@ -9,6 +9,11 @@
 
 @quarantine pin"julia/src/datatype.c:54 jl_new_method_table" "the layered trim overlay method table (src/julia/trim/), active when Config.trim_patches == true so zero Base methods are mutated (D58)" WasmInterpreterPackage.TRIM_METHOD_TABLE const TRIM_METHOD_TABLE = WasmInterpreterPackage.TRIM_METHOD_TABLE
 
+"""
+    EXT_METHOD_TABLE
+
+The method table [`@wasm_overlay`](@ref) and the package extensions write to: its methods replace Base's in WebAssembly only.
+"""
 @quarantine pin"julia/src/datatype.c:54 jl_new_method_table" "the layered extension and user @wasm_overlay method table (ext/ and user packages), keeping METHOD_TABLE strictly src/patch/ (D57)" WasmInterpreterPackage.EXT_METHOD_TABLE const EXT_METHOD_TABLE = WasmInterpreterPackage.EXT_METHOD_TABLE
 
 @quarantine pin"julia/Compiler/src/types.jl:419 cache_owner" "the cache owner WasmTarget's inferred code is kept under, as the compiler keys each interpreter's cache by its cache_owner; Julia differs: the native interpreter's owner is nothing, and WasmTarget's is a type of its own so the native cache never holds an overlaid body" WasmInterpreterPackage.WasmCacheOwner const WasmCacheOwner = WasmInterpreterPackage.WasmCacheOwner

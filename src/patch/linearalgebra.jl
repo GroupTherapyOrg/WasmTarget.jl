@@ -89,6 +89,8 @@ end
 
 @quarantine pin"julia/base/experimental.jl:421 consistent_overlay" "pure-Julia BLAS gemm! kernel replacing libblastrampoline dgemm/sgemm/zgemm/cgemm foreign calls" Base.size function _la_gemm!(transA::AbstractChar, transB::AbstractChar, alpha::Union{Bool, T}, A::AbstractVecOrMat{T}, B::AbstractVecOrMat{T}, beta::Union{Bool, T}, C::AbstractVecOrMat{T})::AbstractVecOrMat{T} where {T<:Union{Float32, Float64, ComplexF32, ComplexF64}}
     LinearAlgebra.require_one_based_indexing(A, B, C)
+    transA = _la_check_trans(transA)
+    transB = _la_check_trans(transB)
     local ma, ka = transA == 'N' ? (size(A, 1), size(A, 2)) : (size(A, 2), size(A, 1))
     local kb, nb = transB == 'N' ? (size(B, 1), size(B, 2)) : (size(B, 2), size(B, 1))
     (ka != kb || ma != size(C, 1) || nb != size(C, 2)) &&
@@ -96,8 +98,6 @@ end
     LinearAlgebra.chkstride1(A)
     LinearAlgebra.chkstride1(B)
     LinearAlgebra.chkstride1(C)
-    transA = _la_check_trans(transA)
-    transB = _la_check_trans(transB)
     local m = size(C, 1)
     local n = size(C, 2)
     local k = transA == 'N' ? size(A, 2) : size(A, 1)
@@ -149,6 +149,7 @@ end
 
 @quarantine pin"julia/base/experimental.jl:421 consistent_overlay" "pure-Julia BLAS gemv! kernel replacing libblastrampoline dgemv/sgemv/zgemv/cgemv foreign calls" Base.size function _la_gemv!(trans::AbstractChar, alpha::Union{Bool, T}, A::AbstractVecOrMat{T}, X::AbstractVector{T}, beta::Union{Bool, T}, Y::AbstractVector{T})::AbstractVector{T} where {T<:Union{Float32, Float64, ComplexF32, ComplexF64}}
     LinearAlgebra.require_one_based_indexing(A, X, Y)
+    trans = _la_check_trans(trans)
     if trans == 'N' && (length(X) != size(A, 2) || length(Y) != size(A, 1))
         throw(DimensionMismatch(lazy"A has dimensions $(size(A)), X has length $(length(X)) and Y has length $(length(Y))"))
     elseif trans == 'C' && (length(X) != size(A, 1) || length(Y) != size(A, 2))
@@ -158,7 +159,6 @@ end
     end
     LinearAlgebra.chkstride1(A)
     local m = size(A, 1)
-    trans = _la_check_trans(trans)
     local n = size(A, 2)
     local a_val = T(alpha)
     local b_val = T(beta)
@@ -277,13 +277,13 @@ end
 @quarantine pin"julia/base/experimental.jl:421 consistent_overlay" "pure-Julia BLAS trsm! kernel replacing libblastrampoline dtrsm/strsm/ztrsm/ctrsm foreign calls" Base.size function _la_trsm!(side::AbstractChar, uplo::AbstractChar, transa::AbstractChar, diag::AbstractChar, alpha::T, A::AbstractMatrix{T}, B::AbstractMatrix{T})::AbstractMatrix{T} where {T<:Union{Float32, Float64, ComplexF32, ComplexF64}}
     LinearAlgebra.BLAS.chkuplo(uplo)
     LinearAlgebra.require_one_based_indexing(A, B)
+    side = _la_check_side(side)
+    transa = _la_check_trans(transa)
     local order = LinearAlgebra.checksquare(A)
     order != size(B, side == 'L' ? 1 : 2) &&
         throw(DimensionMismatch(lazy"size of A is ($order,$order), size of B is ($(size(B, 1)),$(size(B, 2))), side is $side, and transa='$transa'"))
     LinearAlgebra.chkstride1(A)
     LinearAlgebra.chkstride1(B)
-    side = _la_check_side(side)
-    transa = _la_check_trans(transa)
     diag = _la_check_diag(diag)
     local m, n = size(B)
     if alpha == zero(T)
