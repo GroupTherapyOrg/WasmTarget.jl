@@ -25,7 +25,7 @@ Most of Julia, its standard library and its most used packages now compile. A pr
 
 ### Licences
 
-* A program that uses `BigInt` or `BigFloat` contains GMP and MPFR, which are under the LGPL v3. `src/lib/README.md` lists every library and its licence.
+* A program that uses `BigInt` or `BigFloat` contains GMP and MPFR, which are under the LGPL v3. `NOTICE.md` lists the code ported from other projects. `src/lib/README.md` lists every library and its licence.
 
 ## [0.8.2](https://github.com/GroupTherapyOrg/WasmTarget.jl/compare/v0.8.1...v0.8.2) (2026-12-15)
 

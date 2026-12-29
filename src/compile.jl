@@ -379,6 +379,8 @@ holds is that module's bytes. A failure of wasm-opt rejects, located (src/julia/
         !(drop_tnh && f == "--traps-never-happen") &&
         !(exception_mode === :none && f == "--enable-exception-handling")]
     options.strip_toolchain_annotations && push!(wasm_opt_flags, "--strip-toolchain-annotations")
+    # a program with a memory of its own and a linked C library, whose memory is another (_run_codegen_phase): dart's has one
+    push!(wasm_opt_flags, "--enable-multimemory")
     # dart passes --emit-module-names, which keeps the module's name in the name section; wasm-opt 130,
     # Binaryen_jll's newest and the one pinned (dev/PARITY_MASTER.md), predates it, dart's binaryen
     # rev being newer: the one gap, the name section alone, the code untouched

@@ -19,6 +19,7 @@
                 ("The whole program is compiled before it runs. There is no ", code("eval"), ", and no new methods can be added later.", see("docs/checks/refused.jl")),
                 ("A name that nothing defines is refused where every call of the program would reach it. Elsewhere it raises an ", code("UndefVarError"), " as the program runs.", see("test/src/undef_global.jl")),
                 ("A call such as ", code("f(list...)"), " can take a list of any length where ", code("f"), " has a method for any number of arguments. Where the number decides which code runs, more than ten arguments past the fixed ones stop the program with a message.", see("src/julia/apply_iterate.jl")),
+                ("Asking for the ", code("eltype"), " of an ", code("Enumerate"), " or ", code("Zip"), " type stops the program with a message when the tuple inside has no fixed length, such as ", code("Tuple{Vararg{Int}}"), ".", see("src/patch/iterators.jl")),
                 ("A type that the program makes only as it runs, such as a named tuple whose names come from data, can be refused. The error says which call.", see("test/src/trim_modes.jl")),
             ),
         ),
@@ -58,7 +59,7 @@
         section(
             "licences", "Licences",
             prose(
-                "WasmTarget is under the Apache License 2.0. A compiled program also contains the parts of the C libraries it uses, and each has its own licence.",
+                "WasmTarget is under the Apache License 2.0, except the parts ported from other projects, which ", repo_file("NOTICE.md", "keep their licences"), ". A compiled program also contains the parts of the C libraries it uses, and each has its own licence.",
             ),
             prose(
                 "Take care with ", code("BigInt"), " and ", code("BigFloat"),

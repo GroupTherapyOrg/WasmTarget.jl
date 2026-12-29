@@ -74,4 +74,12 @@ end
     @test W.linked_function(:dgemm_64_, "libother") === nothing
 end
 
+module OwnMemory
+using WasmTarget: linear_mem_store_f32!, linear_mem_load_f32
+b1(n::Int64) = (linear_mem_store_f32!(Int32(0), Float32(n)); m = match(r"(\d+)", string(n)); m === nothing ? -1.0f0 : linear_mem_load_f32(Int32(0)))
+end
+@testset "a program with a memory of its own links a library beside it" begin
+    @test W.compile(OwnMemory.b1, (Int64,)) isa Vector{UInt8}
+end
+
 end # module

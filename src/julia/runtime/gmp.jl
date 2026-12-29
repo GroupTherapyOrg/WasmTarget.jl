@@ -1,3 +1,8 @@
+# SPDX-License-Identifier: LGPL-3.0-or-later
+# This file holds functions of GMP 6.3.0 translated from C to Julia, so it is under their licence, the GNU Lesser General Public License,
+# version 3 or later (src/lib/LICENSE.gmp, src/lib/LICENSE.gpl3), and not under the rest of the package's. Copyright (C) 1991-2024
+# Free Software Foundation, Inc.
+#
 # libgmp's mpz functions Base.GMP calls (julia/base/gmp.jl's MPZ module, each a ccall of `(:__gmpz_<op>, libgmp)`), GMP 6.3.0,
 # the version Julia links. Two kinds. Those that take one pass over their limbs (allocation, sign, comparison, sums, a product
 # with one limb or of short numbers) are ported here word for word (mpz/init2.c, mpz/realloc.c, mpz/aors.h, mpz/aors_ui.h,

@@ -46,6 +46,9 @@ b5(n::Int64) = (xs = [[1, 2], fill(3, n)]; try; string(hcat(xs...)); catch e; sp
 b6(n::Int64) = (xs = Vector[[1, 2], fill(3.0, n)]; try; string(hcat(xs...)); catch e; sprint(showerror, e); end)
 b7(n::Int64) = (xs = [ones(2, n), ones(n, 2)]; try; string(hcat(xs...)); catch e; sprint(showerror, e); end)
 b8(n::Int64) = (xs = [ones(n, 2), ones(2, n)]; try; string(vcat(xs...)); catch e; sprint(showerror, e); end)
+# vectors in a list that could hold a matrix join as vectors, and with a matrix among them as matrices
+b9(n::Int64) = (xs = Union{Vector{Int},Matrix{Int}}[[1, n], [3, 4]]; string(vcat(xs...), hcat(xs...), ndims(vcat(xs...))))
+b10(n::Int64) = (xs = Union{Vector{Int},Matrix{Int}}[[1, n], [3; 4;;], [5]]; string(vcat(xs...)))
 end
 
 module Flags

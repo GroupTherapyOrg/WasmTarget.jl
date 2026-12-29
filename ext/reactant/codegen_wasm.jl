@@ -2080,7 +2080,7 @@ end""")
     end
 end
 
-function generate_wasm_module(hlo::HloModule; backend::Symbol = :wasm_simd,
+function generate_wasm_module(hlo::HloModule; name::String = "run", backend::Symbol = :wasm_simd,
                               baked_arg_values::Dict{Int,Vector} = Dict{Int,Vector}())
     ctx = _CodegenCtx(
         backend,
@@ -2302,7 +2302,7 @@ function generate_wasm_module(hlo::HloModule; backend::Symbol = :wasm_simd,
     end
     Base.include_string(mod, julia_src, "WasmTargetReactantExt.generated.jl")
 
-    js_glue = _generate_wasm_js_glue(in_layouts, out_layouts, max(total_bytes, 64))
+    js_glue = _generate_wasm_js_glue(in_layouts, out_layouts, max(total_bytes, 64), name)
 
     return (
         mod = mod,
@@ -2333,7 +2333,7 @@ function _js_typed_array(T::DataType)::String
     return "Uint8Array"
 end
 
-function _generate_wasm_js_glue(in_layouts::Vector{BufferLayout}, out_layouts::Vector{BufferLayout}, total_bytes::Int)::String
+function _generate_wasm_js_glue(in_layouts::Vector{BufferLayout}, out_layouts::Vector{BufferLayout}, total_bytes::Int, name::String)::String
     in_meta = join([
         "  { index: $(l.index - 1), typedArray: $(_js_typed_array(l.eltype)), byteOffset: $(l.byte_offset), length: $(l.eltype <: Complex ? 2 * l.len : l.len), juliaShape: [$(join(l.julia_shape, ", "))] }"
         for l in in_layouts
@@ -2356,7 +2356,7 @@ function _generate_wasm_js_glue(in_layouts::Vector{BufferLayout}, out_layouts::V
 
     export async function instantiateReactantWasm(wasmBytes) {
       const { instance } = await WebAssembly.instantiate(wasmBytes, {});
-      const { run, memory } = instance.exports;
+      const { "$(escape_string(name))": run, memory } = instance.exports;
       function execute(...inputs) {
         if (inputs.length !== INPUT_LAYOUT.length) {
           throw new Error(`Expected \${INPUT_LAYOUT.length} inputs, got \${inputs.length}`);

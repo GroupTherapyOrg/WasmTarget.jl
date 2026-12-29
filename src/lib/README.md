@@ -33,9 +33,17 @@
 
 AMOS is Fortran, translated to C by netlib's f2c.
 
-These files also hold the parts of wasi-libc (MIT) and of LLVM's compiler-rt (Apache 2.0 with LLVM exceptions) that these libraries use.
+These files also hold the parts of wasi-libc (`LICENSE.wasi-libc`) and of LLVM's compiler-rt (`LICENSE.llvm`) that these libraries use.
+
+## The LGPL
+
+GMP and MPFR are under the LGPL v3 or later, and we changed them: `dev/clib/long64.h` and the `spell` step of `dev/clib/build.sh` give them a 64-bit `long` on WebAssembly. `julia_c.o` holds them beside PCRE2, and we share that file as a whole under the LGPL v3 or later. Each library in it keeps its own licence too. `src/julia/runtime/gmp.jl` and `src/julia/runtime/mpfr.jl` hold a few of their functions translated to Julia, under the same licence.
+
+Their source is at the two addresses in `dev/clib/build.sh`, which downloads it, checks it and applies our changes.
 
 A module that uses `BigInt` or `BigFloat` contains LGPL code. If you share one, the LGPL asks that people can swap in their own build of the library.
+
+## Rebuild
 
 To rebuild them, or build them from changed sources:
 

@@ -442,7 +442,9 @@ end
             throw(DimensionMismatch(string("number of ", across ? "rows" : "columns", " of each array must match (got (", sizes, "))")))
         end
     end
-    return reduce(f, args)
+    local joined = reduce(f, args)
+    # Base's of an array of arrays goes by its element type: vectors in one that could hold a matrix come out as a matrix of one column
+    return !across && joined isa Matrix && all(x -> x isa Vector, args) ? vec(joined) : joined
 end
 
 # Any[xs...]: a copy of the gathered arguments past the type, its elements of any types, so no tuple of them is made

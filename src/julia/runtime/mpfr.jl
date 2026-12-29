@@ -1,3 +1,8 @@
+# SPDX-License-Identifier: LGPL-3.0-or-later
+# This file holds functions of GMP 6.3.0 and MPFR 4.2.2 translated from C to Julia, so it is under their licence, the GNU Lesser
+# General Public License, version 3 or later (src/lib/LICENSE.mpfr, src/lib/LICENSE.gpl3), and not under the rest of the package's.
+# Copyright (C) 1991-2025 Free Software Foundation, Inc.
+#
 # libmpfr's functions Base.MPFR calls (julia/base/mpfr.jl), MPFR 4.2.2, the version Julia links: MPFR's own compiled C, linked into
 # the program (src/julia/wasm_link.jl) over a copy of its operands, one port a function (dev/clib/ports.jl, src/julia/runtime/
 # libgmp_libmpfr.jl); here the copies, and the functions whose arguments are more than numbers.

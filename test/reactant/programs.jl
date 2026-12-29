@@ -105,3 +105,12 @@ struct Holder{A,B}; first::A; second::B; end
         @test_throws ArgumentError WasmTarget.compile_reactant(f, a, p, b; bake = (4,))
     end
 end
+
+@testset "an entry of another name" begin
+    local x = Float32[1, 2]
+    for backend in (:wasm_simd, :webgpu)
+        backend === :webgpu && !haskey(ENV, "WEBGPU_NODE") && continue
+        local art = WasmTarget.compile_reactant(v -> v .+ 1.0f0, x; name = "predict", backend)
+        @test only(only(run_artifact(art, [(x,)]))) == [2, 3]
+    end
+end

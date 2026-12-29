@@ -82,4 +82,4 @@ julia --project=docs docs/app.jl preview   # then open http://127.0.0.1:4174/Was
 
 ## License
 
-Apache License 2.0. See [LICENSE.md](LICENSE.md). A compiled program also contains the parts it uses of the C libraries in [src/lib](src/lib/README.md), under their own licences. `BigInt` and `BigFloat` bring in GMP and MPFR, which are LGPL v3.
+Apache License 2.0. See [LICENSE.md](LICENSE.md). The parts ported from Dart, Julia, LLVM, GMP and MPFR keep their own licences, listed in [NOTICE.md](NOTICE.md). A compiled program also contains the parts it uses of the C libraries in [src/lib](src/lib/README.md), under their own licences. `BigInt` and `BigFloat` bring in GMP and MPFR, which are LGPL v3.

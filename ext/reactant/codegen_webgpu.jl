@@ -1012,7 +1012,7 @@ end
 
 # ---- Module -----------------------------------------------------------------------------------------
 
-function generate_webgpu_module(hlo::HloModule; baked_arg_values::Dict{Int,Vector} = Dict{Int,Vector}())
+function generate_webgpu_module(hlo::HloModule; name::String = "run", baked_arg_values::Dict{Int,Vector} = Dict{Int,Vector}())
     ctx = _GpuCtx(:webgpu, Dict{Int,TensorSpec}(), WebGPUBufferSpec[], Dict{Int,Int32}(), WGSLKernel[], Dict{Int,_Range}(), Set{Int}())
     ops, returns = _inline_calls(hlo)
     for a in hlo.main.args
@@ -1073,7 +1073,7 @@ function generate_webgpu_module(hlo::HloModule; baked_arg_values::Dict{Int,Vecto
     mod = Module(gensym(:WTReactantWebGPU))
     Base.include_string(mod, orch_src, "WasmTargetReactantExt.webgpu_orch.jl")
 
-    js_glue = _generate_webgpu_js_runtime(buffers, kernels, input_buf_ids, output_buf_ids, input_layouts, output_layouts)
+    js_glue = _generate_webgpu_js_runtime(buffers, kernels, input_buf_ids, output_buf_ids, input_layouts, output_layouts, name)
 
     return (
         mod = mod,
@@ -1103,6 +1103,7 @@ function _generate_webgpu_js_runtime(
     output_buf_ids::Vector{Int32},
     input_layouts::Vector{BufferLayout},
     output_layouts::Vector{BufferLayout},
+    name::String,
 )::String
     buf_js = join([
         begin
@@ -1216,7 +1217,7 @@ function _generate_webgpu_js_runtime(
         },
       };
       const { instance } = await WebAssembly.instantiate(wasmBytes, imports);
-      const wasmRun = instance.exports.run;
+      const wasmRun = instance.exports["$(escape_string(name))"];
 
       function submit(inputs, readback) {
         if (inputs.length !== INPUT_LAYOUT.length) {

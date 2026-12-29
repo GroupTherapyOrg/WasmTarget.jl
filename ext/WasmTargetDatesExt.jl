@@ -41,8 +41,8 @@ struct Token <: AbstractDateToken
     fixed::Bool
     text::String
 end
-# such a format: a type of Dates' own, its tokens in one vector
-const RunTimeFormat = DateFormat{Symbol("a format made at run time"),Tuple{Vector{Token}}}
+# such a format: a type of Dates' own, its tokens in one vector, then its text
+const RunTimeFormat = DateFormat{Symbol("a format made at run time"),Tuple{Vector{Token},String}}
 
 const LETTERS = ('y', 'Y', 'm', 'u', 'U', 'e', 'E', 'd', 'H', 'I', 'M', 'S', 's', 'p')
 is_letter(c::Char)::Bool = c in LETTERS
@@ -88,8 +88,17 @@ function run_time_format(f::AbstractString, locale::DateLocale)::RunTimeFormat
     text = unescaped(s, from, ncodeunits(s))
     letter == '\0' || push!(tokens, Token(letter, width, false, ""))
     isempty(text) || push!(tokens, Token('\0', length(text), false, text))
-    return RunTimeFormat((tokens,), locale)
+    return RunTimeFormat((tokens, s), locale)
 end
+
+# A format's text is in its type, which `show` writes and `==` compares. One made at run time is told from any other by the text it holds
+text_of(df::RunTimeFormat)::String = df.tokens[2]
+text_of(::DateFormat{S}) where {S} = String(S)
+same_format(a::DateFormat, b::DateFormat)::Bool = text_of(a) == text_of(b) && a.locale === b.locale
+@overlay EXT_METHOD_TABLE Base.:(==)(a::RunTimeFormat, b::RunTimeFormat) = same_format(a, b)
+@overlay EXT_METHOD_TABLE Base.:(==)(a::RunTimeFormat, b::DateFormat) = same_format(a, b)
+@overlay EXT_METHOD_TABLE Base.:(==)(a::DateFormat, b::RunTimeFormat) = same_format(a, b)
+@overlay EXT_METHOD_TABLE Base.show(io::IO, df::RunTimeFormat) = print(io, "dateformat\"", text_of(df), '"')
 
 # `with(part)` for the token Dates has for a letter
 @inline function with_part(with::W, t::Token) where {W}

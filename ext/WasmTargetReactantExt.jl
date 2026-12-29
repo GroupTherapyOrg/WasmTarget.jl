@@ -335,6 +335,7 @@ function _lower_reactant(
     legalize_chlo::Bool = true,
     bake = (),
     convert_args::Bool = true,
+    name::String = "run",
 )::NamedTuple
     (backend === :wasm_gc || backend === :wasm_simd || backend === :webgpu) ||
         throw(ArgumentError("WasmTarget.lower_reactant: `backend` must be :wasm_gc, :wasm_simd, or :webgpu, got :$backend"))
@@ -343,8 +344,8 @@ function _lower_reactant(
     hlo, g = try
         hlo = _trace_hlo(f, rargs, backend; optimize, legalize_chlo)
         baked_map = _extract_baked_arg_map(rargs, bake, hlo)
-        g = backend === :webgpu ? generate_webgpu_module(hlo; baked_arg_values = baked_map) :
-            generate_wasm_module(hlo; backend = backend, baked_arg_values = baked_map)
+        g = backend === :webgpu ? generate_webgpu_module(hlo; name, baked_arg_values = baked_map) :
+            generate_wasm_module(hlo; name, backend = backend, baked_arg_values = baked_map)
         hlo, g
     catch e
         e isa UnsupportedReactantOp || rethrow()
@@ -404,6 +405,7 @@ function _compile_reactant(
         legalize_chlo = legalize_chlo,
         bake = bake,
         convert_args = convert_args,
+        name = name,
     )
 
     cfg = if config !== nothing

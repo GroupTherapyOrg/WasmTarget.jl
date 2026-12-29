@@ -25,6 +25,7 @@ const FORMATS = ["yyyy/mm/dd e", "d U Y HHMMss.s p", "\\dd-m\\\\y ~ E u I:M", ""
 b1(n::Int64) = join([format(DateTime(2026, 11, n, 4n, 5, 6, 120), f) for f in FORMATS], "|")
 b2(n::Int64) = string(Date("2026/11/0$n Mon", FORMATS[1]), DateTime("$n November 2026 040506.5 PM", FORMATS[2]))
 b3(n::Int64) = try string(Date("2026-11-0$n", FORMATS[n])) catch e; sprint(showerror, e) end
+b5(n::Int64) = (f = DateFormat(FORMATS[n]); string(f, f == DateFormat(FORMATS[n]), f == DateFormat(FORMATS[n + 1]), f == dateformat"yyyy/mm/dd e", dateformat"d U Y HHMMss.s p" == f, f != f))
 b4(n::Int64) = try string(Time("12:3$n x", n > 1 ? "H:M" : "H:M \\y")) catch e; sprint(showerror, e) end
 end
 
