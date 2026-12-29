@@ -870,8 +870,8 @@ end
 # the entry's: RUNTIME_ROOTS', then the build's target's own, STANDALONE_ROOTS' for a standalone build and JS_ROOTS'
 # for a JS-target program
 @quarantine pin"julia/src/rtutils.c:402 jl_push_excstack" "exception-stack runtime roots omitted when Config.exception_mode !== :values (formal(dev/formal/ExceptionMode.tla) NoExcStackOutsideValues)" Core.Symbol const _EXCSTACK_ROOT_NAMES::Tuple{Vararg{Symbol}} = (
-    :jl_copy_excstack, :jl_current_exception, :jl_excstack_bt_data, :jl_excstack_exception,
-    :jl_excstack_state, :jl_push_excstack, :jl_reserve_excstack, :jl_restore_excstack,
+    :jl_copy_excstack, :jl_current_exception, :jl_escape_excstack, :jl_escaped_bt_data, :jl_excstack_bt_data, :jl_excstack_exception,
+    :jl_excstack_state, :jl_land_excstack, :jl_push_excstack, :jl_reserve_excstack, :jl_restore_excstack,
     :jl_rethrow, :jl_rethrow_other,
 )
 @quarantine pin"pkg/vm/lib/transformations/type_flow/native_code.dart:144 PragmaEntryPointsVisitor.visitProcedure" "a runtime root is the specialization Julia compiles for it, as juliac's entrypoint takes it, and every one is a root, as dart's visitor roots each (pkg/vm/lib/transformations/type_flow/native_code.dart:144 PragmaEntryPointsVisitor.visitProcedure); omits excstack roots outside :values (formal(dev/formal/ExceptionMode.tla) NoExcStackOutsideValues)" Base.methods function _runtime_roots(world::UInt, standalone::Bool, exception_mode::Symbol = :values)::Vector{Any}

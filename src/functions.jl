@@ -193,7 +193,8 @@ unused where Julia's effects prove it (hasWasmPureFunctionPragma).
         # The host calls an export through an entry of its own, "<export name> (export)" (as dart names
         # an import "<name> (import)"): the host is the catching frame of its call, Julia's JL_TRY and
         # JL_CATCH (julia/src/julia.h:2548 and :2555), which record the depth of the task's exception
-        # stack at the call (jl_excstack_state) and restore it after an escape (jl_restore_excstack). The
+        # stack at the call (jl_excstack_state) and restore it after an escape (jl_escape_excstack, which keeps the
+        # entry for a Julia frame outside the host's to catch: jl_land_excstack). The
         # entry records the depth, calls the function inside a try_table catching every exception, and on
         # an escape restores the depth and throws the exception on (throw_ref), so a call the host makes,
         # top-level or from inside an import, leaves the stack as it found it. Wasm catches no trap, so a
@@ -202,7 +203,7 @@ unused where Julia's effects prove it (hasWasmPureFunctionPragma).
         # caller's stack
         # The task's dynamic scope is saved and restored so too, as JL_TRY's handler does (julia/src/rtutils.c:268)
         local kept = Tuple{Function,Function}[]
-        nir_reads_exception_stack(translator.component) && push!(kept, (jl_excstack_state, jl_restore_excstack))
+        nir_reads_exception_stack(translator.component) && push!(kept, (jl_excstack_state, jl_escape_excstack))
         nir_enters_scope(translator.component) && push!(kept, (jl_f_current_scope, jl_set_scope))
         local ports = [(get_function(self, nir_runtime_member(translator.component, r, "$target")), get_function(self, nir_runtime_member(translator.component, w, "$target"))) for (r, w) in kept]
         for (read, write) in ports

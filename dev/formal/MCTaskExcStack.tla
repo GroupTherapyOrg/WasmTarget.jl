@@ -4,6 +4,7 @@
 (* catch frames, with calls of the exported function from inside the module, over      *)
 (* MaxSteps steps and two exception values; a Julia throw or a trap escapes. The Broken *)
 (* instances: no entry (NoEntryReset), the reset in the exported function's own         *)
-(* prologue (InnerReset), a pop_exception that restores nothing (NoPopRestore).         *)
+(* prologue (InnerReset), a pop_exception that restores nothing (NoPopRestore), a       *)
+(* landing that reads nothing of its payload (NoLanding).                               *)
 EXTENDS TaskExcStack
 =============================================================================
