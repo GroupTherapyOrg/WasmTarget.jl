@@ -3,24 +3,31 @@
 () -> Div(
     :class => "space-y-14",
     Section(
-        :class => "grid grid-cols-1 lg:grid-cols-[minmax(250px,1.05fr)_minmax(0,1.95fr)] items-start gap-8 lg:gap-x-12 pt-1",
+        :class => "space-y-9",
         Div(
-            :class => "space-y-5 lg:pt-10",
+            :class => "text-center max-w-3xl mx-auto space-y-5",
             H1(
-                :class => "wt-display text-3xl sm:text-[2.25rem] lg:text-[2.35rem] leading-[1.08]",
+                :class => "wt-display text-[2.1rem] sm:text-[3rem] leading-[1.06] text-balance",
                 "Julia programs that run in the browser",
             ),
             P(
-                :class => "wt-lede text-[0.975rem] leading-relaxed",
-                "WasmTarget compiles a Julia function to WebAssembly. A web page runs it without a server and without installing Julia.",
+                :class => "wt-lede text-[1.05rem] leading-relaxed max-w-xl mx-auto text-balance",
+                "WasmTarget compiles Julia to WebAssembly. No server, and no Julia to install.",
             ),
             Div(
-                :class => "flex flex-wrap items-center gap-2.5",
+                :class => "flex flex-wrap items-center justify-center gap-2.5",
                 A(:href => docs_href("/getting-started/"), :class => "wt-btn wt-btn-accent", "Get started"),
                 A(:href => docs_href("/examples/"), :class => "wt-btn", "More examples"),
             ),
         ),
-        Div(:class => "min-w-0", Example("shapes")),
+        Div(
+            :class => "space-y-3",
+            PendulumHero(),
+            P(
+                :class => "text-sm wt-muted text-center",
+                "This is running in your browser: a neural network learns the force on a pendulum. Reactant compiles the training step and WasmMakie draws the plot.",
+            ),
+        ),
     ),
     Section(
         :class => "space-y-4",

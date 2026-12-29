@@ -5,7 +5,7 @@ const NETWORK = Chain(Dense(1 => 8, tanh), Dense(8 => 1))
 const WEIGHTS, STATE = Lux.setup(Xoshiro(42), NETWORK)
 const MEMORY = Optimisers.setup(Adam(0.08f0), WEIGHTS)
 
-# The equation of motion: the network gives the force, the rest is friction.
+# The network gives the force, the rest is friction.
 function motion(u, p, t)
     angle, speed = u[1:1, :], u[2:2, :]
     force, _ = NETWORK(angle, p.weights, STATE)
@@ -24,10 +24,10 @@ function error_of(weights, from, to, friction)
     return sum(abs2, solver.u .- to) / length(to)
 end
 
-# One step of training: Enzyme takes the gradient through the solver, Adam changes the weights.
+# One step of training. Enzyme takes the gradient through the solver.
 function train_step(weights, memory, from, to, friction)
-    slope, error = Enzyme.gradient(
-        ReverseWithPrimal, error_of, weights, Const(from), Const(to), Const(friction))
+    slope, error = Enzyme.gradient(ReverseWithPrimal, error_of,
+        weights, Const(from), Const(to), Const(friction))
     memory, weights = Optimisers.update(memory, weights, slope[1])
     return error, weights, memory
 end

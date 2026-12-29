@@ -21,7 +21,7 @@ using Pkg
 Pkg.add("WasmTarget")
 ```
 
-It needs Julia 1.12 or 1.13. To run the compiled files outside a browser, use Node.js 24 or newer.
+It needs Julia 1.12 or 1.13. On 1.13, `Meta.parse` and a few other calls are refused. To run the compiled files outside a browser, use Node.js 24 or newer.
 
 ## Compile a function
 

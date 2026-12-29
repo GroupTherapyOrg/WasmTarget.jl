@@ -15,7 +15,7 @@
         section(
             "install", "Install",
             CodeBlock("using Pkg\nPkg.add(\"WasmTarget\")"; lang = "julia"),
-            prose("WasmTarget needs Julia 1.12 or 1.13."),
+            prose("WasmTarget needs Julia 1.12 or 1.13. All tests run on 1.12. On 1.13 a smaller set runs, and ", code("Meta.parse"), " and a few other calls are refused."),
         ),
         section(
             "compile", "Compile a function",

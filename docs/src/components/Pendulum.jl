@@ -56,7 +56,7 @@ end
 
 function pendulum_figure(s::PendulumState)
     truth, learned = motion_of(s, false, 0.04), motion_of(s, true, 0.04)
-    fig = WM.Figure(size = (900.0, 380.0))
+    fig = WM.Figure(size = (640.0, 340.0))
 
     left = WM.Axis(fig[1, 1]; title = "Motion", xlabel = "time (s)", ylabel = "angle (rad)")
     WM.lines!(left, truth.t, Float64[u[1] for u in truth.u]; color = :gray, linestyle = :dash, linewidth = 2.0, label = "true")
@@ -98,10 +98,17 @@ end
         s.step >= PENDULUM_STEPS && running() == Int64(1) && set_running(Int64(0))
     end)
 
+    # the button says what it does next
+    create_effect(() -> js("var t=document.querySelector('[data-train]');if(t)t.textContent=Number(\$1)===1?'Pause':Number(\$2)>=320?'Train again':'Train';", running(), step()))
+
+    # where the page asks for it, train once as it opens
+    create_effect(() -> js("var o=document.querySelector('[data-train-once]');if(o&&Number(\$1)>0&&!matchMedia('(prefers-reduced-motion: reduce)').matches){o.removeAttribute('data-train-once');setTimeout(function(){var t=document.querySelector('[data-train]');if(t)t.click();},600);}", error()))
+
     # ask for the next frame while it trains
     create_effect(() -> js("if(Number(\$1)===1)requestAnimationFrame(function(){var b=document.querySelector('[data-pendulum-frame]');if(b)b.click();})", running(), step()))
 
     return Div(
+        :class => "wt-live-run",
         Div(
             :class => "wt-example-bar",
             Label(
@@ -118,7 +125,7 @@ end
                     running() == Int64(0) && step() >= PENDULUM_STEPS && set_restarts(restarts() + Int64(1))
                     set_running(Int64(1) - running())
                 end,
-                "Train or pause",
+                "Train",
             ),
             Button(
                 :type => "button", :class => "wt-btn",
@@ -128,21 +135,39 @@ end
                 end,
                 "Start over",
             ),
-            Span(
-                :class => "text-sm wt-muted tabular-nums",
-                "Step ", Span(Symbol("data-step") => "", step), " of 320, error ", Span(Symbol("data-error") => "", error),
-            ),
             Button(
                 :type => "button", Symbol("data-pendulum-frame") => "", :style => "display:none", :tabindex => "-1", Symbol("aria-hidden") => "true",
                 :on_click => () -> set_frame(frame() + Int64(1)), "",
             ),
         ),
-        Div(:class => "wt-plot", Canvas(:width => 900, :height => 380, Symbol("aria-label") => "The true and the learned motion, and the force behind each")),
+        Div(:class => "wt-plot", Canvas(:width => 640, :height => 340, Symbol("aria-label") => "The true and the learned motion, and the force behind each")),
+        Div(
+            :class => "wt-live-foot",
+            Span("Step ", Span(Symbol("data-step") => "", step), " of 320"),
+            Span("Error ", Span(Symbol("data-error") => "", error)),
+        ),
     )
 end
 
-# the example as the others are shown: the program, the controls, what it makes
-function PendulumExample()
-    source = strip(read(joinpath("programs", "pendulum.jl"), String))
-    return Div(:class => "wt-example", CodePanel("pendulum.jl", "", source; lang = "julia"), PendulumPlot())
+const PENDULUM_PROGRAM = strip(read(joinpath(@__DIR__, "..", "..", "programs", "pendulum.jl"), String))
+
+# the parts of the program that say what it does, cut from the file itself: the network, the equation and the training step
+function pendulum_parts()
+    paragraphs = split(PENDULUM_PROGRAM, "\n\n")
+    part(start) = only(p for p in paragraphs if occursin(start, p))
+    network = first(split(part("const NETWORK"), "\n"))
+    return join((network, part("function motion("), part("function train_step(")), "\n\n")
 end
+
+# a program and what it makes, side by side where there is room
+live(title, meta, source) = Div(
+    :class => "wt-example wt-live",
+    Div(:class => "wt-live-grid", Div(:class => "wt-live-code", CodePanel(title, meta, source; lang = "julia")), PendulumPlot()),
+)
+PendulumExample() = live("pendulum.jl", "", PENDULUM_PROGRAM)
+
+# on the home page it trains once as the page opens, unless the reader asked for less motion
+PendulumHero() = Div(
+    Symbol("data-train-once") => "",
+    live("pendulum.jl", "the main parts", pendulum_parts()),
+)

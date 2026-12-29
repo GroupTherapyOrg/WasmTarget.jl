@@ -475,6 +475,62 @@
     accent-color: var(--accent);
   }
 
+  /* A program beside what it makes: the other half sets the height, and the code scrolls in its own */
+  .wt-live {
+    container-type: inline-size;
+  }
+  .wt-live-code .wt-code-panel > :last-child {
+    min-height: 0;
+    max-height: 22rem;
+    overflow: auto;
+  }
+  .wt-live-grid {
+    display: flex;
+    flex-direction: column;
+  }
+  .wt-live-code {
+    order: 1;
+  }
+  .wt-live-run {
+    display: flex;
+    flex-direction: column;
+    height: 100%;
+  }
+  .wt-live-run .wt-plot {
+    flex: 1;
+    display: grid;
+    place-items: center;
+  }
+  .wt-live-run canvas {
+    max-width: 44rem;
+  }
+  .wt-live-foot {
+    display: flex;
+    justify-content: space-between;
+    padding: 0.55rem 1.1rem;
+    border-top: 1px solid var(--hairline);
+    font-size: 0.8125rem;
+    font-variant-numeric: tabular-nums;
+    color: var(--text-2);
+  }
+  @container (min-width: 47rem) {
+    .wt-live-grid {
+      display: grid;
+      grid-template-columns: minmax(0, 1.08fr) minmax(0, 1fr);
+    }
+    .wt-live-grid .wt-live-code {
+      order: 0;
+      position: relative;
+    }
+    .wt-live-grid .wt-code-panel {
+      position: absolute;
+      inset: 0;
+    }
+    .wt-live-grid .wt-code-panel > :last-child {
+      max-height: none;
+    }
+  }
+
   /* A group of rows in the table of what works */
   .wt-table tr.wt-group td {
     background: var(--surface-2);
@@ -705,6 +761,13 @@ pre.wt-pre[class*="language-"] {
   border-radius: 0;
   box-shadow: none;
   padding-right: 1.3rem;
+}
+.wt-live-code pre.wt-pre[class*="language-"] {
+  overflow: visible;
+  width: max-content;
+  min-width: 100%;
+  font-size: 0.75rem;
+  line-height: 1.6;
 }
 
 .wt-pre .token.comment,
