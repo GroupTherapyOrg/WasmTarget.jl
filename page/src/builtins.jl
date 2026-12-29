@@ -1,0 +1,412 @@
+# Julia's builtin functions on the page's values (julia/src/builtins.c, toplevel.c). `a[1]` is the builtin itself.
+
+const BUILTINS = Symbol[Symbol("==="), :getfield, :tuple, :isa, :typeof, :memoryrefget, :memoryrefnew, Symbol("memoryrefset!"), Symbol("setfield!"), :isdefined, :apply_type,
+    Symbol("<:"), :_apply_iterate, :svec, :throw, :typeassert, :ifelse, :nfields, :sizeof, :fieldtype, :invoke, :invokelatest, :memorynew, :memoryrefoffset, :memoryref_isassigned,
+    :applicable, :getglobal, Symbol("setglobal!"), :isdefinedglobal, :_svec_len, :_svec_ref, :_expr, :_typevar, :finalizer, :donotdelete, :compilerbarrier, :current_scope,
+    :invoke_in_world, :_call_in_world_total, :_compute_sparams, :get_binding_type, :declare_global, :declare_const, :define_method, :_abstracttype, :_primitivetype,
+    :_structtype, Symbol("_setsuper!"), Symbol("_typebody!"), :_equiv_typedef, :_import, :_using, Symbol("memoryrefunset!"), Symbol("memoryrefswap!"), Symbol("memoryrefmodify!"),
+    Symbol("memoryrefreplace!"), Symbol("memoryrefsetonce!"), Symbol("swapfield!"), Symbol("modifyfield!"), Symbol("replacefield!"), Symbol("setfieldonce!"), Symbol("swapglobal!"),
+    Symbol("modifyglobal!"), Symbol("replaceglobal!"), Symbol("setglobalonce!"), :const_memoryrefget, :bitsizeof, :has_free_typevars, :throw_methoderror, :_task, :task_result_type,
+    :depwarn_binding, :intrinsic_call, :opaque_closure_call]
+
+pair_of(@nospecialize(T), @nospecialize(a), @nospecialize(b)) = new_object(apply_type(known(:Pair).name.wrapper, Any[T, T]), Any[a, b])
+replaced(@nospecialize(T), @nospecialize(old), ok::Bool) = make_named((:old, :success), Any[old, ok], Any[T, T_.prims[1]])
+make_named(ns::Tuple{Vararg{Symbol}}, vs::Vector{Any}, ts::Vector{Any}) = PObj(make_type(NAMES.NamedTuple, Any[PTuple(Any[ns...]), tuple_type(ts)]), vs)
+
+function apply_type(@nospecialize(t), ps::Vector{Any})
+    if t === KINDS.Union
+        return make_union(ps)
+    elseif t === NAMES.Tuple.wrapper
+        for (i, p) in enumerate(ps)
+            ptype(p) || p isa PVar || p isa PVararg && i == length(ps) || type_error(:Tuple, TYPE[], p)
+        end
+        return tuple_type(ps)
+    elseif (t === KINDS.TypeEq || t === KINDS.TypeEgal) && t !== KINDS.DataType
+        return PTypeOf(only(ps))
+    elseif t isa PVararg
+        length(ps) == 2 && ps[2] isa Int && ps[2] < 0 && err(:ArgumentError, string("Vararg length is negative: ", ps[2]))
+        return PVararg(isempty(ps) ? NAMES.any : ps[1], length(ps) > 1 ? ps[2] : NOLENGTH)
+    end
+    for p in ps
+        t isa PAll || err(:ErrorException, "too many parameters for type")
+        t = apply_type1(t, p)
+    end
+    return t
+end
+
+"What a collection gives, for a splat: straight from it where the page knows its shape."
+function spread!(out::Vector{Any}, @nospecialize(iterate), @nospecialize(x))::Nothing
+    if x isa PTuple
+        append!(out, x.v)
+    elseif x isa PSvec
+        append!(out, x.v)
+    elseif x isa PObj && x.type.name === T_.Array
+        for e in array_elems(x); e isa Undef && err(:UndefRefError); push!(out, e); end
+    elseif x isa PObj && x.type.name === NAMES.NamedTuple
+        append!(out, x.f)
+    else
+        local r = call(Any[iterate, x])
+        while r !== nothing
+            push!(out, (r::PTuple).v[1])
+            r = call(Any[iterate, x, r.v[2]])
+        end
+    end
+    return nothing
+end
+
+module_of(@nospecialize(x))::PModule = x isa PModule ? x : type_error(:getglobal, T_.Module, x)
+function builtin(c::Int, a::Vector{Any})
+    local x = length(a) > 1 ? a[2] : nothing
+    if c == 1
+        return values_egal(x, a[3])
+    elseif c == 2
+        return x isa PModule ? global_value(x, a[3]::Symbol) : get_field(x, a[3])
+    elseif c == 3
+        popfirst!(a)
+        return PTuple(a)
+    elseif c == 4
+        ptype(a[3]) || type_error(:isa, TYPE[], a[3])
+        return is_a(x, a[3])
+    elseif c == 5
+        return type_of(x)
+    elseif c == 6 || c == 66
+        local r = x::PRef
+        r.at < r.mem.n || bounds(r.mem, 1)
+        local v = mem_get(r.mem, r.at)
+        v isa Undef && err(:UndefRefError)
+        return v
+    elseif c == 7
+        x isa PMem && length(a) == 2 && return ref_to(x)
+        local r = x isa PMem ? ref_to(x) : x::PRef
+        local i = r.at + a[3]::Int - 1
+        0 <= i < r.mem.n || bounds(x, a[3])
+        return PRef(r.type, r.mem, i)
+    elseif c == 8
+        local r = x::PRef
+        r.at < r.mem.n || bounds(r.mem, 1)
+        is_a(a[3], elem_type(r.mem)) || type_error(Symbol("memoryrefset!"), elem_type(r.mem), a[3])
+        mem_set!(r.mem, r.at, a[3])
+        return a[3]
+    elseif c == 9
+        return set_field!(x, a[3], a[4])
+    elseif c == 10
+        return field_defined(x, a[3])
+    elseif c == 11
+        return apply_type(x, a[3:end])
+    elseif c == 12
+        return subtype(x, a[3])
+    elseif c == 13
+        local out = Any[a[3]]
+        for i in 4:length(a); spread!(out, x, a[i]); end
+        return call(out)
+    elseif c == 14
+        popfirst!(a)
+        return PSvec(a)
+    elseif c == 15
+        WHERE[] = copy(STACK)
+        throw(PageThrow(x))
+    elseif c == 16
+        is_a(x, a[3]) || type_error(:typeassert, a[3], x)
+        return x
+    elseif c == 17
+        x isa Bool || type_error(:ifelse, T_.prims[1], x)
+        return x ? a[3] : a[4]
+    elseif c == 18
+        return x isa PObj ? length(x.f) : x isa PTuple ? length(x.v) : length(field_types(type_of(x)::PData))
+    elseif c == 19 || c == 67
+        return size_value(x) * (c == 67 ? 8 : 1)
+    elseif c == 20
+        return field_type(x, a[3])
+    elseif c == 21
+        return invoke_as(a)
+    elseif c == 22
+        return call(a[2:end])
+    elseif c == 23
+        return new_mem(x::PData, a[3]::Int)
+    elseif c == 24
+        return (x::PRef).at + 1
+    elseif c == 25
+        return (x::PRef).at < x.mem.n && !(mem_get(x.mem, x.at) isa Undef)
+    elseif c == 26
+        return find_method(Any[call_type(y) for y in a[2:end]]) !== nothing
+    elseif c == 27
+        return global_value(module_of(x), a[3]::Symbol)
+    elseif c == 28
+        return set_global!(module_of(x), a[3]::Symbol, a[4])
+    elseif c == 29
+        local b = binding(module_of(x), a[3]::Symbol)
+        length(a) > 3 && a[4] === false && return !(b.value isa Undef)
+        return !(binding_value(b) isa Undef)
+    elseif c == 30
+        return length((x::PSvec).v)
+    elseif c == 31
+        local v = (x::PSvec).v
+        1 <= a[3]::Int <= length(v) || bounds(x, a[3])
+        return v[a[3]]
+    elseif c == 32
+        return PObj(T_.Expr, Any[x::Symbol, new_vector(T_.ArrayAny, a[3:end])])
+    elseif c == 33
+        return PVar(x::Symbol, a[3], a[4])
+    elseif c == 34 || c == 35 || c == 71
+        return nothing
+    elseif c == 36
+        return a[3]
+    elseif c == 37
+        return SCOPE[]
+    elseif c == 38 || c == 39
+        return call(a[3:end])
+    elseif c == 40
+        local m = x::PMethod
+        return PSvec(subtype_env(tuple_type(Any[call_type(y) for y in a[3:end]]), m.sig)[2])
+    elseif c <= 52
+        return defining(c, a)
+    elseif c <= 57
+        return memory_op(c, a)
+    elseif c <= 61
+        return field_op(c, a)
+    elseif c <= 65
+        return global_op(c, a)
+    elseif c == 68
+        return has_free(x)
+    elseif c == 69
+        err(:MethodError, x, PTuple(a[3:end]), UInt64(1))
+    elseif c == 72
+        return nothing
+    end
+    err(:ErrorException, string("the page has no `", BUILTINS[c], "`"))
+end
+
+function size_value(@nospecialize(x))::Int
+    x isa String && return ncodeunits(x)
+    x isa Symbol && return ncodeunits(String(x))
+    x isa PMem && return x.n * mem_width(x)
+    x isa PSvec && return 8 + 8length(x.v)
+    if ptype(x)
+        x isa PData && concrete(x) || (x isa PUnion && isbits_union(x) || err(:ErrorException, string("Argument is an abstract type and does not have a definite size.")))
+        x isa PUnion && return elem_width(x)
+        (x === T_.String || x.name === T_.Memory) && err(:ErrorException, string("Argument is an incomplete ", x.name.name, " type and does not have a definite size."))
+        return size_of(x)
+    end
+    return size_of(type_of(x)::PData)
+end
+function field_type(@nospecialize(t), @nospecialize(name))
+    t isa PAll && return rewrap_all(field_type(t.body, name), t)
+    t isa PUnion && return make_union(Any[field_type(p, name) for p in union_parts(t)])
+    t isa PData || type_error(:fieldtype, KINDS.DataType, t)
+    if t.name === NAMES.Tuple
+        local i = name::Int
+        local v = i >= 1 ? nth(t.params, i) : nothing
+        v === nothing && bounds(t, name)
+        return v
+    end
+    local i = field_at(t, name)
+    local ts = field_types(t)
+    1 <= i <= length(ts) || (name isa Symbol ? err(:FieldError, t, name) : bounds(t, name))
+    return ts[i]
+end
+function invoke_as(a::Vector{Any})
+    local f, how = a[2], a[3]
+    local args = Any[f; a[4:end]]
+    if how isa PMethod
+        local ok, env = subtype_env(tuple_type(Any[call_type(y) for y in args]), how.sig)
+        ok || type_error(:invoke, how.sig, PTuple(args))
+        return run_method(how, args, env)
+    end
+    ptype(how) || type_error(:invoke, KINDS.DataType, how)
+    local ft = call_type(f)
+    local ts = Any[ft; (unwrap_all(how)::PData).params]
+    local found = find_method(ts)
+    found === nothing && err(:MethodError, f, how, UInt64(1))
+    local ok, env = subtype_env(tuple_type(Any[call_type(y) for y in args]), found[1].sig)
+    ok || type_error(:invoke, how, PTuple(args[2:end]))
+    return run_method(found[1], args, env)
+end
+
+function memory_op(c::Int, a::Vector{Any})
+    local r = a[2]::PRef
+    r.at < r.mem.n || bounds(r.mem, 1)
+    local T = elem_type(r.mem)
+    local old = mem_get(r.mem, r.at)
+    if c == 53
+        T isa PData && is_bits(T) || mem_set!(r.mem, r.at, UNDEF)
+        return nothing
+    elseif c == 54
+        old isa Undef && err(:UndefRefError)
+        mem_set!(r.mem, r.at, a[3])
+        return old
+    elseif c == 55
+        old isa Undef && err(:UndefRefError)
+        local new = call(Any[a[3], old, a[4]])
+        is_a(new, T) || type_error(Symbol("memoryrefmodify!"), T, new)
+        mem_set!(r.mem, r.at, new)
+        return pair_of(T, old, new)
+    elseif c == 56
+        old isa Undef && err(:UndefRefError)
+        local same = values_egal(old, a[3])
+        same && mem_set!(r.mem, r.at, a[4])
+        return replaced(T, old, same)
+    end
+    old isa Undef || return false
+    mem_set!(r.mem, r.at, a[3])
+    return true
+end
+function field_op(c::Int, a::Vector{Any})
+    local x, n = a[2], a[3]
+    if c == 61
+        field_defined(x, n) && return false
+        set_field!(x, n, a[4])
+        return true
+    end
+    local old = get_field(x, n)
+    local T = field_type(type_of(x), n)
+    if c == 58
+        set_field!(x, n, a[4])
+        return old
+    elseif c == 59
+        local new = call(Any[a[4], old, a[5]])
+        set_field!(x, n, new)
+        return pair_of(T, old, new)
+    end
+    local same = values_egal(old, a[4])
+    same && set_field!(x, n, a[5])
+    return replaced(T, old, same)
+end
+function global_op(c::Int, a::Vector{Any})
+    local m, n = module_of(a[2]), a[3]::Symbol
+    if c == 65
+        global_defined(m, n) && return false
+        set_global!(m, n, a[4])
+        return true
+    end
+    local old = global_value(m, n)
+    local T = resolve(binding(m, n)).type
+    if c == 62
+        set_global!(m, n, a[4])
+        return old
+    elseif c == 63
+        local new = call(Any[a[4], old, a[5]])
+        set_global!(m, n, new)
+        return pair_of(T, old, new)
+    end
+    local same = values_egal(old, a[4])
+    same && set_global!(m, n, a[5])
+    return replaced(T, old, same)
+end
+
+# ---- definitions ------------------------------------------------------------------------------------------------------------------
+
+function new_type_name(m::PModule, name::Symbol, params::PSvec)::PName
+    local n = PName(name, m)
+    n.vars = PVar[p for p in params.v]
+    n.super = NAMES.any
+    local d = make_type(n, Any[params.v...])
+    n.wrapper = foldr(PAll, n.vars; init = d)
+    return n
+end
+function defining(c::Int, a::Vector{Any})
+    local x = a[2]
+    if c == 41
+        return resolve(binding(module_of(x), a[3]::Symbol)).type
+    elseif c == 42
+        declare_global!(module_of(x), a[3]::Symbol, a[4]::Bool, length(a) > 4 ? a[5] : nothing)
+        return nothing
+    elseif c == 43
+        declare_const!(module_of(x), a[3]::Symbol, length(a) > 3 ? a[4] : UNDEF)
+        return length(a) > 3 ? a[4] : nothing
+    elseif c == 44
+        length(a) == 3 && return declare_function!(module_of(x), a[3]::Symbol)
+        return define_method!(module_of(x), a[4]::PSvec, a[5]::PObj)
+    elseif c == 45
+        local n = new_type_name(module_of(x), a[3]::Symbol, a[4]::PSvec)
+        n.abstract = true
+        return n.wrapper
+    elseif c == 46
+        local n = new_type_name(module_of(x), a[3]::Symbol, a[4]::PSvec)
+        n.primitive = a[5]::Int
+        n.primitive % 8 == 0 && n.primitive <= 128 || err(:ErrorException, string("a page's primitive type has 8 to 128 bits, in whole bytes: ", n.name))
+        return n.wrapper
+    elseif c == 47
+        local n = new_type_name(module_of(x), a[3]::Symbol, a[4]::PSvec)
+        n.names = Symbol[s for s in (a[5]::PSvec).v]
+        n.mutable = a[7]::Bool
+        n.ninit = a[8]::Int
+        return n.wrapper
+    elseif c == 48
+        local d = unwrap_all(x)::PData
+        local s = a[3]
+        s isa PData && (filled(s.name).abstract || s === NAMES.any) && s.name !== NAMES.Tuple && s.name !== NAMES.NamedTuple && !subtype(s, TYPE[]) ||
+            err(:ErrorException, string("invalid subtyping in definition of ", d.name.name, ": can only subtype abstract types."))
+        d.name.super = s
+        for ds in values(d.name.made), e in ds; (e::PData).super = nothing; end
+        return nothing
+    elseif c == 49
+        local n = (unwrap_all(x)::PData).name
+        if length(a) > 2
+            n.types = copy((a[3]::PSvec).v)
+            for (i, t) in enumerate(n.types)
+                ptype(t) || t isa PVar || type_error(n.name, TYPE[], t)
+            end
+        end
+        for ds in values(n.made), e in ds; (e::PData).types = nothing; e.super = nothing; e.concrete = -1; e.bits = -1; end
+        return x
+    elseif c == 50
+        return same_definition(x, a[3])
+    elseif c == 51
+        length(a) == 4 ? import_name!(x::PModule, a[3]::PModule, a[4]::Symbol, a[4]::Symbol) : import_name!(x::PModule, a[3]::PModule, a[4]::Symbol, a[5]::Symbol)
+        length(a) == 4 && (local b = binding(x, a[4]::Symbol); b.kind = CONST; b.value = a[3]; b.target = nothing)
+        return nothing
+    end
+    any(u -> u === a[3], (x::PModule).usings) || pushfirst!(x.usings, a[3])
+    return nothing
+end
+function same_definition(@nospecialize(a), @nospecialize(b))::Bool
+    local x, y = unwrap_all(a), unwrap_all(b)
+    x isa PData && y isa PData || return false
+    local m, n = filled(x.name), filled(y.name)
+    m.name === n.name && m.mod === n.mod && m.abstract == n.abstract && m.mutable == n.mutable && m.primitive == n.primitive && m.ninit == n.ninit && m.names == n.names &&
+        length(m.vars) == length(n.vars) || return false
+    local to = Any[n.vars...]
+    return all(i -> m.vars[i].name === n.vars[i].name && same_type(subst_all(m.vars[i].ub, m.vars, to), n.vars[i].ub) && same_type(subst_all(m.vars[i].lb, m.vars, to), n.vars[i].lb), eachindex(to)) &&
+        same_type(subst_all(m.super, m.vars, to), n.super)
+end
+
+"`function f end` (`jl_declare_const_gf`)."
+function declare_function!(m::PModule, name::Symbol)
+    local b = binding(m, name)
+    local v = b.kind == CONST ? b.value : resolve(b).value
+    if b.kind == CONST && !(v isa Undef)
+        return v
+    elseif b.kind == IMPORT && !(v isa Undef)
+        return v
+    end
+    local n = PName(Symbol('#', name), m)
+    n.super = T_.Function
+    n.singleton = name
+    local t = make_type(n, Any[])
+    n.wrapper = t
+    local f = instance_of(t)
+    declare_const!(m, name, f)
+    return f
+end
+function define_method!(m::PModule, data::PSvec, code::PObj)::PMethod
+    local types, sparams, loc = (data.v[1]::PSvec).v, (data.v[2]::PSvec).v, data.v[3]::PObj
+    local sig = foldr(PAll, PVar[v for v in sparams]; init = tuple_type(copy(types)))
+    for t in types
+        ptype(t) || t isa PVar || t isa PVararg || err(:ArgumentError, "invalid type in a method's signature")
+    end
+    local f = unwrap_all(types[1])
+    local name = f isa PData ? (f.name.singleton === nothing ? f.name.name : f.name.singleton) : f isa PTypeOf && unwrap_all(f.T) isa PData ? unwrap_all(f.T).name.name : :_
+    local file = loc.f[2]
+    local names = Symbol[array_elems(code.f[5])...]
+    local code_ = array_elems(code.f[1])
+    # what a `@generated` function's body is made by (method.c jl_method_set_source)
+    local generator = nothing
+    for s in code_
+        is_expr(s, :meta) || continue
+        local xs = array_elems(s.f[2])
+        length(xs) == 2 && xs[1] === :generated && (generator = toplevel_eval(m, xs[2]))
+        length(xs) == 1 && xs[1] === :generated_only && (code_ = Any[PObj(T_.ReturnNode, Any[UNDEF])])
+    end
+    return add_method!(PMethod(name, m, sig, length(types), last(types) isa PVararg, length(sparams), file isa Symbol ? file : :none, loc.f[1]::Int,
+        (_) -> compile_code(code_, names), generator, Dict{UInt,Any}()))
+end

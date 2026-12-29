@@ -1,0 +1,502 @@
+# What Julia's Base asks of its C runtime, answered in the page. The names are C's.
+
+text_of(@nospecialize(p))::String = p isa String ? p : p isa Symbol ? String(p) : p isa PPtr ? c_string(p) : p isa PObj ? text_of(p.f[1]) : p isa PBits ? c_string(of_bits(T_.PtrNothing, p.bits)::PPtr) : err(:ErrorException, "a string was expected")
+function c_string(p::PPtr)::String
+    p.base isa String && p.at == 0 && return p.base
+    local n = 0
+    while get_byte(p.base, p.at + n) != 0x00; n += 1; end
+    return bytes_string(p, n)
+end
+function bytes_string(p::PPtr, n::Int)::String
+    local b = Vector{UInt8}(undef, n)
+    for i in 1:n; b[i] = get_byte(p.base, p.at + i - 1); end
+    return String(b)
+end
+as_ptr(@nospecialize(x))::PPtr = x isa PPtr ? x : x isa PBits ? of_bits(T_.PtrNothing, x.bits) : x isa PMem || x isa String || x isa PObj ? PPtr(T_.PtrNothing, x, 0) : err(:ErrorException, "a pointer was expected")
+"The page's output."
+const OUTPUT = IOBuffer()
+
+const ERRNO = Ref(Int32(0))
+"C's strtod: the longest number the text begins with, and its length."
+function c_strtod(p::PPtr)::Tuple{Float64,Int}
+    local n = 0
+    while Char(get_byte(p.base, p.at + n)) in "0123456789abcdefABCDEFxXpP+-.infINFtyTY"; n += 1; end
+    for k in n:-1:1
+        local s = bytes_string(p, k)
+        local x = tryparse(Float64, s)
+        x === nothing && continue
+        (isinf(x) || iszero(x) && any(in("123456789"), first(split(lowercase(s), 'e')))) && (ERRNO[] = Int32(Libc.ERANGE))
+        return x, k
+    end
+    return 0.0, 0
+end
+function foreign(n::Symbol, a::Vector{Any}, fr::Frame)      # a[1] is the type of the result
+    local rt = a[1]
+    if n === :jl_string_ptr || n === :jl_symbol_name
+        return PPtr(ptype(rt) && rt isa PData && rt.name === T_.Ptr ? rt : T_.PtrNothing, a[2] isa Symbol ? String(a[2]) : a[2], 0)
+    elseif n === :jl_lower
+        return call(global_value(ROOT.JuliaLowering, :_core_lowering_hook), a[2], a[3], UInt64(1), false, a[6] isa PObj ? a[6] : PObj(T_.LineNumberNode, Any[0, :none]))
+    elseif n === :jl_stored_inline
+        return Int32(a[2] isa PData && is_bits(a[2]) || a[2] isa PUnion && isbits_union(a[2]))
+    elseif n === :jl_islayout_inline
+        local inline = a[2] isa PData && is_bits(a[2]) || a[2] isa PUnion && isbits_union(a[2])
+        store!(as_ptr(a[3]), T_.prims[9], UInt64(elem_width(a[2])), 0)
+        store!(as_ptr(a[4]), T_.prims[9], UInt64(align_of(a[2])), 0)
+        return Int32(inline)
+    elseif n === :jl_alignment
+        return Int32(min(16, max(1, nextpow(2, count_of(a[2])))))
+    elseif n === :jl_compress_codelocs
+        return compress_codelocs(Int(a[2]), Int[x for x in array_elems(a[3])])
+    elseif n === :jl_type_intersection_with_env
+        local both = meet(a[2], a[3])
+        local ok, e = subtype_env(both, a[3])
+        return PSvec(Any[both, PSvec(ok ? Any[e...] : Any[])])
+    elseif n === :jl_matching_methods
+        return matching_methods(a[2], Int(a[4]), rt)
+    elseif n === :jl_call_in_typeinf_world
+        local args = Any[load(as_ptr(a[2]), NAMES.any, i) for i in 0:Int(a[3])-1]
+        args[1] isa PObj && args[1].type.name.name === Symbol("#_return_type") && return RETURN_TYPE[](args[3])
+        return call(args)
+    elseif n === :jl_get_binding_partition || n === :jl_get_binding_partition_with_hint
+        local b = a[2]::PBinding
+
+        local how = b.how >= 0 ? b.how : b.kind == CONST ? 0 : b.kind == GLOBAL ? (b.value isa Undef ? 8 : 2) : b.kind == IMPORT ? 5 : 9
+        return PObj(T_.BindingPartition, Any[b.kind == IMPORT ? (b.how == 4 ? resolve(b).value : b.target) : b.kind == CONST ? b.value : b.type, UInt64(0), typemax(UInt64), b, UInt64(how)])
+    elseif n === :jl_bpart_get_restriction_value
+        return a[2].f[1]
+    elseif n === :jl_find_free_typevars
+        return new_vector(rt::PData, free_vars!(Any[], a[2]))
+    elseif n === :jl_idset_peek_bp
+        return idset_find(a[2]::PMem, a[4])
+    elseif n === :jl_idset_put_key
+        local m = a[2]::PMem; local at = 0
+        while at < m.n && !(m.v[at+1] isa Undef); at += 1; end
+        if at == m.n
+            local big = new_mem(m.type, max(8, m.n + (m.n >> 1) + 1))
+            copyto!(big.v, 1, m.v, 1, m.n)
+            m = big
+        end
+        m.v[at+1] = a[3]
+        store!(as_ptr(a[4]), T_.prims[9], UInt64(max(at + 1, count_of(load(as_ptr(a[4]), T_.prims[9], 0)))), 0)
+        store!(as_ptr(a[5]), T_.prims[8], at, 0)
+        return m
+    elseif n === :jl_idset_put_idx
+        return a[3]                                                    # (the keys are looked for in the list itself)
+    elseif n === :jl_idset_pop
+        local at = idset_find(a[2]::PMem, a[4])
+        at >= 0 && (a[2].v[at+1] = UNDEF)
+        return at
+    elseif n === :jl_is_const
+        return Int32(resolve(binding(a[2]::PModule, a[3]::Symbol)).kind == CONST)
+    elseif n === :jl_globalref_is_const
+        return Int32(resolve(binding(a[2].f[1]::PModule, a[2].f[2]::Symbol)).kind == CONST)
+    elseif n === :jl_module_globalref
+        return PObj(T_.GlobalRef, Any[a[2], a[3], binding(a[2]::PModule, a[3]::Symbol)])
+    elseif n === :jl_module_names
+        return new_vector(rt::PData, module_names(a[2]::PModule, a[3] != 0, a[4] != 0, a[5] != 0))
+    elseif n === :jl_operator_precedence
+        return Int32(Base.operator_precedence(Symbol(text_of(a[2]))))
+    elseif n === :jl_is_operator
+        return Int32(Base.isoperator(Symbol(text_of(a[2]))))
+    elseif n === :jl_is_unary_operator
+        return Int32(Base.isunaryoperator(Symbol(text_of(a[2]))))
+    elseif n === :jl_is_binary_operator
+        return Int32(Base.isbinaryoperator(Symbol(text_of(a[2]))))
+    elseif n === :jl_is_unary_and_binary_operator
+        return Int32(Base.is_unary_and_binary_operator(Symbol(text_of(a[2]))))
+    elseif n === :jl_is_syntactic_operator
+        return Int32(Base.is_syntactic_operator(Symbol(text_of(a[2]))))
+    elseif n === :jl_is_binding_deprecated || n === :jl_module_isdeprecated
+        return Int32(0)
+    elseif n === :jl_object_id
+        return value_hash(a[2]) % UInt64
+    elseif n === :jl_type_hash
+        return hash_type(a[2]) % UInt64
+    elseif n === :jl_alloc_string
+        return String(zeros(UInt8, count_of(a[2])))
+    elseif n === :jl_string_to_genericmemory
+        local s = a[2]::String
+        return PMem(T_.MemoryUInt8, ncodeunits(s), Vector{UInt8}(codeunits(s)), Any[])
+    elseif n === :jl_genericmemory_to_string
+        return String((a[2]::PMem).b[1:count_of(a[3])])
+    elseif n === :jl_pchar_to_string
+        return bytes_string(as_ptr(a[2]), count_of(a[3]))
+    elseif n === :jl_cstr_to_string
+        return c_string(as_ptr(a[2]))
+    elseif n === :jl_array_to_string
+        local xs = array_elems(a[2]::PObj)
+        return String(UInt8[x for x in xs])
+    elseif n === :strlen
+        return UInt64(ncodeunits(text_of(a[2])))
+    elseif n === :memcpy || n === :memmove
+        copy_bytes!(as_ptr(a[2]), as_ptr(a[3]), count_of(a[4]))
+        return a[2]
+    elseif n === :memset
+        local p = as_ptr(a[2]); local u = (prim_bits(a[3]) % UInt8)
+        for i in 0:count_of(a[4])-1; set_byte!(p.base, p.at + i, u); end
+        return a[2]
+    elseif n === :memcmp
+        local p, q = as_ptr(a[2]), as_ptr(a[3])
+        for i in 0:count_of(a[4])-1
+            local u, v = get_byte(p.base, p.at + i), get_byte(q.base, q.at + i)
+            u == v || return u < v ? Int32(-1) : Int32(1)
+        end
+        return Int32(0)
+    elseif n === :memchr || n === :memrchr
+        local p = as_ptr(a[2]); local u = prim_bits(a[3]) % UInt8
+        for i in (n === :memchr ? (0:1:count_of(a[4])-1) : (count_of(a[4])-1:-1:0))
+            get_byte(p.base, p.at + i) == u && return PPtr(rt::PData, p.base, p.at + i)
+        end
+        return PPtr(rt::PData, nothing, 0)
+    elseif n === :jl_genericmemory_copyto
+        copy_elements!(a[2]::PMem, a[3], a[4]::PMem, a[5], count_of(a[6]))
+        return nothing
+    elseif n === :jl_genericmemory_copy_slice
+        local m = a[2]::PMem; local p = as_ptr(a[3]); local k = count_of(a[4])
+        local out = new_mem(m.type, k)
+        copy_elements!(out, PPtr(T_.PtrNothing, out, 0), m, p, k)
+        return out
+    elseif n === :jl_genericmemory_owner
+        return a[2]
+    elseif n === :jl_symbol_n
+        return Symbol(bytes_string(as_ptr(a[2]), count_of(a[3])))
+    elseif n === :jl_symbol
+        return Symbol(text_of(a[2]))
+    elseif n === :jl_gensym
+        return gensym()
+    elseif n === :jl_tagged_gensym
+        return gensym(bytes_string(as_ptr(a[2]), count_of(a[3])))
+    elseif n === :jl_type_unionall
+        local v, t = a[2]::PVar, a[3]
+        return t isa PVararg ? PVararg(make_all(v, t.T), t.N) : PAll(v, t)
+    elseif n === :jl_type_intersection
+        return meet(a[2], a[3])
+    elseif n === :jl_has_empty_intersection
+        return Int32(meet(a[2], a[3]) isa PBottomType)
+    elseif n === :jl_types_equal
+        return Int32(types_equal(a[2], a[3]))
+    elseif n === :jl_type_morespecific
+        return Int32(more_specific(a[2], a[3]))
+    elseif n === :jl_has_typevar
+        return Int32(has_var(a[2], a[3]))
+    elseif n === :jl_field_index
+        return Int32(field_at(a[2]::PData, a[3]) - 1)
+    elseif n === :jl_get_fieldtypes
+        return PSvec(field_types(a[2]::PData))
+    elseif n === :jl_get_field_offset
+        return UInt64(offset_of(a[2]::PData, Int(a[3])))
+    elseif n === :jl_get_nth_field_checked
+        return get_field(a[2], count_of(a[3]) + 1)
+    elseif n === :jl_set_nth_field
+        a[2].f[count_of(a[3])+1] = a[4]
+        return nothing
+    elseif n === :jl_new_struct_uninit
+        return new_object(a[2], Any[])
+    elseif n === :jl_new_structv
+        return new_object(a[2], Any[load(as_ptr(a[3]), NAMES.any, i) for i in 0:Int(a[4])-1])
+    elseif n === :jl_eqtable_get
+        local i = table_find(a[2]::PMem, a[3])
+        return i < 0 ? a[4] : a[2].v[i+2]
+    elseif n === :jl_eqtable_put
+        return table_put(a[2]::PMem, a[3], a[4], a[5])
+    elseif n === :jl_eqtable_pop
+        local m = a[2]::PMem; local i = table_find(m, a[3])
+        store!(as_ptr(a[5]), T_.prims[6], Int32(i >= 0), 0)
+        i < 0 && return a[4]
+        local v = m.v[i+2]
+        m.v[i+1] = GONE; m.v[i+2] = UNDEF
+        return v
+    elseif n === :jl_eqtable_nextind
+        local m = a[2]::PMem; local i = count_of(a[3])
+        while i < m.n
+            m.v[i+1] isa Undef || m.v[i+1] === GONE || m.v[i+2] isa Undef || return UInt64(i)
+            i += 2
+        end
+        return typemax(UInt64)
+    elseif n === :jl_idtable_size
+        return UInt64(2 * max(16, count_of(a[2])))
+    elseif n === :jl_module_name
+        return (a[2]::PModule).name
+    elseif n === :jl_module_parent
+        return (a[2]::PModule).parent
+    elseif n === :jl_f_new_module
+        return new_module(a[2]::Symbol, ROOT.Main, a[3] !== false && a[3] != 0)
+    elseif n === :jl_get_module_binding || n === :jl_get_binding || n === :jl_get_module_binding_or_nothing
+        local b = binding(a[2]::PModule, a[3]::Symbol)
+        rt isa PData && rt.name === T_.Ptr || return b
+        return PPtr(rt, b.kind == GUARD && length(a) > 3 && a[4] == 0 ? nothing : b, 0)
+    elseif n === :jl_get_module_of_binding
+        local b = binding(a[2]::PModule, a[3]::Symbol)
+        b = b.kind == GUARD || b.kind == IMPORT ? resolve(b) : b
+        return PPtr(rt::PData, b.kind == GUARD ? nothing : b.mod, 0)
+    elseif n === :jl_method_def
+        return define_method!(a[5]::PModule, a[2]::PSvec, a[4]::PObj)
+    elseif n === :jl_macroexpand
+        return macroexpand(a[2], a[3]::PModule, a[4] != 0, a[5] != 0, a[6] != 0)
+    elseif n === :jl_copy_code_info
+        return PObj((a[2]::PObj).type, copy(a[2].f))
+    elseif n === :jl_errno
+        return ERRNO[]
+    elseif n === :jl_set_errno
+        ERRNO[] = Int32(a[2])
+        return nothing
+    elseif n === :jl_module_exports_p
+        return Int32(binding(a[2]::PModule, a[3]::Symbol).exported)
+    elseif n === :jl_module_public_p
+        local b = binding(a[2]::PModule, a[3]::Symbol)
+        return Int32(b.exported || b.public)
+    elseif n === :jl_module_public
+        for i in 0:Int(a[4])-1
+            local b = binding(a[2]::PModule, load(as_ptr(a[3]), NAMES.any, i)::Symbol)
+            a[5] != 0 ? (b.exported = true) : (b.public = true)
+        end
+        return nothing
+    elseif n === :jl_toplevel_eval_in
+        return call(Any[global_value(ROOT.Core, :_toplevel_eval), a[2], a[3]])
+    elseif n === :jl_toplevel_eval
+        return toplevel_eval(a[2]::PModule, a[3])
+    elseif n === :jl_eval_thunk
+        return eval_thunk(a[2]::PModule, a[3]::PObj)
+    elseif n === :jl_begin_new_module
+        return begin_module(a[2]::PModule, a[3]::Symbol, a[4] != 0)
+    elseif n === :jl_end_new_module
+        return end_module(a[2]::PModule)
+    elseif n === :jl_resolve_typegroup
+        return resolve_typegroup(a[2]::PModule, (a[3]::PSvec).v, (a[4]::PSvec).v, (a[5]::PSvec).v)
+    elseif n === :jl_base_relative_to
+        return base_relative_to(a[2]::PModule)
+    elseif n === :jl_module_getloc
+        a[3] isa PPtr && a[3].base !== nothing && store!(a[3], T_.prims[6], Int32(1), 0)
+        return :none
+    elseif n === :jl_get_module_edition
+        return (a[2]::PModule).edition
+    elseif n === :jl_module_next_counter
+        return UInt32((a[2]::PModule).counter += 1)
+    elseif n === :jl_object_in_image || n === :jl_ir_flag_has_image_globalref
+        return zero_of(rt::PData)
+    elseif n === :jl_check_top_level_effect || n === :jl_uv_flush || n === :jl_gc_disable_finalizers_internal || n === :jl_gc_enable_finalizers_internal ||
+           n === :jl_gc_run_pending_finalizers || n === :jl_set_peek_cond || n === :jl_wakeup_thread || n === :jl_cpu_wake || n === :jl_cpu_suspend
+        return nothing
+    elseif n === :jl_binding_resolved_p || n === :jl_boundp
+        return Int32(global_defined(a[2]::PModule, a[3]::Symbol))
+    elseif n === :jl_get_world_counter || n === :jl_get_tls_world_age
+        return UInt64(1)
+    elseif n === :jl_is_in_pure_context || n === :jl_generating_output || n === :jl_is_debugbuild || n === :jl_is_assertsbuild
+        return rt === T_.prims[1] ? false : Int32(0)
+    elseif n === :jl_threadid
+        return Int16(0)
+    elseif n === :jl_gc_safepoint || n === :jl_gc_enable || n === :jl_cpu_pause || n === :jl_set_newly_inferred
+        return rt === T_.Nothing ? nothing : zero_of(rt::PData)
+    elseif n === :jl_value_ptr
+        rt === NAMES.any && return (a[2]::PPtr).base               # the object back from its address
+        return PPtr(rt::PData, a[2], 0)
+    elseif n === :jl_strtod_c || n === :jl_strtof_c
+        local x, used = c_strtod(as_ptr(a[2]))
+        local at = as_ptr(a[3])
+        at.base === nothing || store!(at, T_.PtrNothing, PPtr(T_.PtrNothing, as_ptr(a[2]).base, as_ptr(a[2]).at + used), 0)
+        return n === :jl_strtof_c ? Float32(x) : x
+    elseif n === :jl_typeof
+        return type_of(a[2])
+    elseif n === :jl_id_start_char
+        return Int32(Base.is_id_start_char(Char(a[2]::UInt32)))
+    elseif n === :jl_id_char
+        return Int32(Base.is_id_char(Char(a[2]::UInt32)))
+    elseif n === :jl_hrtime
+        return time_ns()
+    elseif n === :jl_clock_now
+        return time()
+    elseif n === :jl_get_backtrace || n === :jl_backtrace_from_here
+        return PSvec(Any[new_vector(T_.ArrayPtr, Any[]), new_vector(T_.ArrayAny, Any[])])
+    elseif n === :jl_rethrow
+        throw(PageThrow(last(EXCEPTIONS)))
+    elseif n === :jl_rethrow_other
+        throw(PageThrow(a[2]))
+    elseif n === :jl_current_exception
+        return isempty(EXCEPTIONS) ? nothing : last(EXCEPTIONS)
+    elseif n === :jl_get_current_task
+        return TASK[]
+    elseif n === Symbol("llvm.powi")
+        return a[2] ^ Int(a[3])
+    elseif n === :jl_copy_ast
+        return copy_ast(a[2])
+    elseif n === :utf8proc_category
+        return Base.Unicode.category_code(a[2] % UInt32) % Int32
+    elseif n === :utf8proc_charwidth
+        return Int32(textwidth(Char(a[2] % UInt32)))
+    elseif n === :utf8proc_toupper || n === :utf8proc_tolower || n === :utf8proc_totitle
+        local ch = Char(a[2] % UInt32)
+        return of_bits(rt::PData, UInt128(UInt32(n === :utf8proc_toupper ? uppercase(ch) : n === :utf8proc_tolower ? lowercase(ch) : titlecase(ch))))
+    elseif n === :utf8proc_islower || n === :utf8proc_isupper
+        local ch = Char(a[2] % UInt32)
+        return Int32(n === :utf8proc_islower ? islowercase(ch) : isuppercase(ch))
+    end
+    err(:ErrorException, string("the page has no C function `", n, "`"))
+end
+const TASK = Ref{Any}(nothing)
+const GONE = PIntrinsic(-1, :gone)
+count_of(@nospecialize(x))::Int = (prim_bits(x) % UInt64) % Int64
+function offset_of(T::PData, i::Int)::Int
+    local at = 0
+    for (k, t) in enumerate(field_types(T))
+        local s = elem_width(t); local al = align_of(t)
+        at = (at + al - 1) ÷ al * al
+        k == i && return at
+        at += s
+    end
+    return at
+end
+function copy_bytes!(to::PPtr, from::PPtr, n::Int)::Nothing
+    n <= 0 && return nothing
+    local t, f = to.base, from.base
+    if t isa PMem && !isempty(t.b)
+        if f isa PMem && !isempty(f.b)
+            copyto!(t.b, to.at + 1, f.b, from.at + 1, n)
+            return nothing
+        elseif f isa String
+            copyto!(t.b, to.at + 1, codeunits(f), from.at + 1, n)
+            return nothing
+        end
+    elseif t isa PMem && f isa PMem && isempty(f.b) && mem_width(t) == mem_width(f)
+        local w = mem_width(t)
+        copyto!(t.v, to.at ÷ w + 1, f.v, from.at ÷ w + 1, n ÷ w)
+        return nothing
+    end
+    if t === f && to.at > from.at
+        for i in n-1:-1:0; set_byte!(t, to.at + i, get_byte(f, from.at + i)); end
+    else
+        for i in 0:n-1; set_byte!(t, to.at + i, get_byte(f, from.at + i)); end
+    end
+    return nothing
+end
+place(m::PMem, @nospecialize(p))::Int = p isa PPtr ? p.at ÷ max(1, mem_width(m)) : p::Int
+function copy_elements!(to::PMem, @nospecialize(p), from::PMem, @nospecialize(q), n::Int)::Nothing
+    n == 0 && return nothing
+    local i, j = place(to, p), place(from, q)
+    if isempty(to.b) && isempty(from.b)
+        copyto!(to.v, i + 1, from.v, j + 1, n)
+    elseif !isempty(to.b) && !isempty(from.b)
+        copyto!(to.b, i + 1, from.b, j + 1, n)
+    else
+        for k in 0:n-1; mem_set!(to, i + k, mem_get(from, j + k)); end
+    end
+    return nothing
+end
+
+# the table of an IdDict (julia/src/iddict.c): keys at even places, their values after them
+function table_find(m::PMem, @nospecialize(k))::Int
+    local n = m.n ÷ 2
+    n == 0 && return -1
+    local i = (value_hash(k) % UInt(n)) % Int
+    for _ in 1:n
+        local e = m.v[2i+1]
+        e isa Undef && return -1
+        e !== GONE && values_egal(e, k) && return 2i
+        i = i + 1 == n ? 0 : i + 1
+    end
+    return -1
+end
+function table_put(m::PMem, @nospecialize(k), @nospecialize(v), @nospecialize(inserted))::PMem
+    local i = table_find(m, k)
+    if inserted isa PPtr || inserted isa PObj
+        store!(as_ptr(inserted), T_.prims[6], Int32(i < 0), 0)
+    end
+    i >= 0 && (m.v[i+2] = v; return m)
+    local used = count(j -> !(m.v[2j+1] isa Undef), 0:(m.n÷2-1))
+    if 3used >= m.n                                       # over two thirds
+        local big = new_mem(m.type, max(32, 2m.n))
+        for j in 0:(m.n÷2-1)
+            local e = m.v[2j+1]
+            e isa Undef || e === GONE || table_add!(big, e, m.v[2j+2])
+        end
+        m = big
+    end
+    table_add!(m, k, v)
+    return m
+end
+function table_add!(m::PMem, @nospecialize(k), @nospecialize(v))::Nothing
+    local n = m.n ÷ 2
+    local i = (value_hash(k) % UInt(n)) % Int
+    while !(m.v[2i+1] isa Undef); i = i + 1 == n ? 0 : i + 1; end
+    m.v[2i+1] = k; m.v[2i+2] = v
+    return nothing
+end
+"A variable of the C runtime, by its address (`cglobal`)."
+function foreign_global(n::Symbol)::PPtr
+    local m = get!(C_GLOBALS, n) do
+        local x = n === :jl_n_threads || n === :jl_n_threadpools ? Any[Int32(1)] : n === :pools ? Any[Int32(1), Int32(0)] :
+            n === :jl_n_threads_per_pool ? Any[PPtr(make_type(T_.Ptr, Any[T_.prims[6]]), foreign_global(:pools).base, 0)] : n === :jl_options ? Any[OPTIONS[]] : Any[UInt64(0)]
+        local T = type_of(x[1])
+        local mem = new_mem(make_type(T_.Memory, Any[:not_atomic, T, T_.CPU]), length(x))
+        copyto!(mem.v, x)
+        mem
+    end
+    return PPtr(T_.PtrNothing, m, 0)
+end
+const C_GLOBALS = Dict{Symbol,PMem}()
+
+idset_find(m::PMem, @nospecialize(k))::Int = (for i in 1:m.n; local e = m.v[i]; e isa Undef || values_egal(e, k) && return i - 1; end; -1)
+function module_names(m::PModule, all::Bool, imported::Bool, usings::Bool)::Vector{Any}
+    local out = Any[]
+    for b in values(m.bindings)
+        b.kind == GUARD && continue
+        (b.exported || b.public || all && b.kind != IMPORT || imported && b.kind == IMPORT) && push!(out, b.name)
+    end
+    return out
+end
+const OPTIONS = Ref{Any}(nothing)                            # Base.JLOptions, a value of the image
+const RETURN_TYPE = Ref{Any}(nothing)
+function free_vars!(out::Vector{Any}, @nospecialize(t), bound = ())
+    if t isa PVar; t in bound || t in out || push!(out, t)
+    elseif t isa PAll; free_vars!(out, t.var.lb, bound); free_vars!(out, t.var.ub, bound); free_vars!(out, t.body, (bound..., t.var))
+    elseif t isa PUnion; free_vars!(out, t.a, bound); free_vars!(out, t.b, bound)
+    elseif t isa PTypeOf; free_vars!(out, t.T, bound)
+    elseif t isa PVararg; free_vars!(out, t.T, bound); t.N isa PVar && free_vars!(out, t.N, bound)
+    elseif t isa PData && t.free; for p in t.params; free_vars!(out, p, bound); end
+    end
+    return out
+end
+
+"`jl_matching_methods`: the methods a call of these types may reach, the most specific first."
+function matching_methods(@nospecialize(tt), limit::Int, @nospecialize(rt))
+    local found = PMethod[]
+    local seen = unwrap_all(tt)
+    seen isa PData && !isempty(seen.params) || err(:ErrorException, "methods of a type that is no call")
+    each_candidate(seen.params[1]) do ms
+        ms === nothing || for m in ms::Vector{PMethod}; meet(tt, m.sig) isa PBottomType || push!(found, m); end
+    end
+    sort!(found; lt = (x, y) -> more_specific(x.sig, y.sig), alg = InsertionSort)
+    local out = Any[]
+    for (i, m) in enumerate(found)
+        # one that a more specific one covers whole is never reached
+        any(k -> subtype(tt, found[k].sig), 1:i-1) && break
+        local both = meet(tt, m.sig)
+        local ok, e = subtype_env(both, m.sig)
+        push!(out, PObj(T_.MethodMatch, Any[both, PSvec(ok ? Any[e...] : Any[]), m, subtype(tt, m.sig)]))
+    end
+    limit >= 0 && length(out) > limit && return nothing
+    return new_vector(T_.ArrayAny, out)
+end
+
+"The lines of a body's statements, packed (ircode.c jl_compress_codelocs): a header of three Int32, then each in as few bytes as hold them all."
+function compress_codelocs(first::Int, locs::Vector{Int})::String
+    all(iszero, locs) && return ""
+    local n = length(locs) ÷ 3
+    local low, high, far = first <= 0 ? Int(typemax(Int32)) : first, 0, 0
+    for i in 1:n
+        local l = locs[3i-2]
+        l > 0 && l < low && (low = l)
+        high = max(high, l); far = max(far, locs[3i-1], locs[3i])
+    end
+    local base, span = low > high ? 0 : low, low > high ? 0 : high - low
+    local lb = span < 255 ? 1 : span < 65535 ? 2 : 4
+    local tb = far == 0 ? 0 : far < 255 ? 1 : far < 65535 ? 2 : 4
+    local out = UInt8[]
+    local put = (x, w) -> for k in 0:w-1; push!(out, (x >> 8k) % UInt8); end
+    put(base, 4); put(span, 4); put(far, 4)
+    put(first > 0 ? first - base + 1 : 0, lb)
+    for i in 1:n
+        put(locs[3i-2] > 0 ? locs[3i-2] - base + 1 : 0, lb)
+        put(max(locs[3i-1], 0), tb); put(max(locs[3i], 0), tb)
+    end
+    return String(out)
+end

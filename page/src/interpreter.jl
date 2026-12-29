@@ -1,0 +1,418 @@
+# The interpreter (julia/src/interpreter.c eval_body and eval_value) and the choice of a method (julia/src/gf.c). Lowered code is first
+# turned into records with a number for each kind of statement, its names resolved to their bindings.
+
+const O_CONST, O_SLOT, O_SSA, O_GLOBAL, O_CALL, O_NEW, O_SPLATNEW, O_SPARAM, O_DEFINED, O_COPYAST, O_EXC, O_FOREIGN, O_TUPLE, O_ASSIGN, O_GOTO, O_IFNOT, O_RETURN, O_ENTER,
+    O_LEAVE, O_POPEXC, O_LATEST, O_NEWVAR, O_REFUSED, O_UNDEFCHECK, O_SPDEFINED, O_CFUNCTION, O_INVOKE, O_FOREIGNGLOBAL = 1:28
+const NO_OPS = Op[]
+op(c::Int; a::Int = 0, b::Int = 0, @nospecialize(x = nothing), args::Vector{Op} = NO_OPS) = Op(c, a, b, x, args)
+const NOTHING_OP = op(O_CONST)
+
+"The elements of a `Vector` of the page."
+function array_elems(x::PObj)::Vector{Any}
+    local r = x.f[1]::PRef
+    local n = (x.f[2]::PTuple).v[1]::Int
+    return Any[mem_get(r.mem, r.at + i) for i in 0:n-1]
+end
+function new_vector(T::PData, xs::Vector{Any})::PObj       # T an Array type
+    local m = new_mem(make_type(T_.Memory, Any[:not_atomic, T.params[1], T_.CPU]), length(xs))
+    for i in eachindex(xs); mem_set!(m, i - 1, xs[i]); end
+    return PObj(T, Any[ref_to(m), PTuple(Any[length(xs)])])
+end
+ref_to(m::PMem)::PRef = (local r = m.ref; r === nothing ? (m.ref = PRef(make_type(T_.MemoryRef, m.type.params), m, 0)) : r)::PRef
+
+function compile_code(code::Vector{Any}, names::Vector{Symbol})::PCode
+    return PCode(Op[statement(s) for s in code], length(names), names)
+end
+function statement(@nospecialize(s))::Op
+    if s isa PObj
+        local t = s.type
+        t === T_.GotoNode && return op(O_GOTO; a = s.f[1]::Int)
+        t === T_.GotoIfNot && return op(O_IFNOT; a = s.f[2]::Int, args = Op[operand(s.f[1])])
+        t === T_.ReturnNode && return s.f[1] isa Undef ? op(O_REFUSED; x = "unreachable code was reached") : op(O_RETURN; args = Op[operand(s.f[1])])
+        t === T_.EnterNode && return op(O_ENTER; a = s.f[1]::Int, args = s.f[2] isa Undef ? NO_OPS : Op[operand(s.f[2])])
+        t === T_.NewvarNode && return op(O_NEWVAR; a = (s.f[1]::PObj).f[1]::Int)
+        t === T_.LineNumberNode && return NOTHING_OP
+        if t === T_.Expr
+            local h = s.f[1]::Symbol
+            if h === :(=)
+                local a = array_elems(s.f[2])
+                return op(O_ASSIGN; a = (a[1]::PObj).f[1]::Int, args = Op[operand(a[2])])
+            elseif h === :leave
+                return op(O_LEAVE; a = count(x -> x isa PObj, array_elems(s.f[2])))
+            elseif h === :pop_exception
+                return op(O_POPEXC; args = Op[operand(x) for x in array_elems(s.f[2])])
+            elseif h === :latestworld
+                return NOTHING_OP
+            end
+        end
+    end
+    return operand(s)
+end
+function operand(@nospecialize(s))::Op
+    s isa PObj || return op(O_CONST; x = s)
+    local t = s.type
+    t === T_.SSAValue && return op(O_SSA; a = s.f[1]::Int)
+    (t === T_.SlotNumber || t === T_.Argument) && return op(O_SLOT; a = s.f[1]::Int)
+    t === T_.QuoteNode && return op(O_CONST; x = s.f[1])
+    t === T_.GlobalRef && return op(O_GLOBAL; x = binding(s.f[1]::PModule, s.f[2]::Symbol))
+    t === T_.Expr || return op(O_CONST; x = s)
+    local h = s.f[1]::Symbol
+    local a = array_elems(s.f[2])
+    h === :call && return op(O_CALL; args = Op[operand(x) for x in a])
+    h === :new && return op(O_NEW; args = Op[operand(x) for x in a])
+    h === :static_parameter && return op(O_SPARAM; a = a[1]::Int)
+    h === :boundscheck && return op(O_CONST; x = true)
+    h === :isdefined && return (a[1]::PObj).type === T_.Expr ? op(O_SPDEFINED; a = array_elems((a[1]::PObj).f[2])[1]::Int) : op(O_DEFINED; a = (a[1]::PObj).f[1]::Int)
+    h === :the_exception && return op(O_EXC)
+    h === :copyast && return op(O_COPYAST; args = Op[operand(a[1])])
+    h === :splatnew && return op(O_SPLATNEW; args = Op[operand(x) for x in a])
+    h === :foreigncall && return foreign_op(a)
+    h === :foreignglobal && return (local f = foreign_op(Any[a[1], T_.PtrNothing, PSvec(Any[]), 0, nothing]); f.code == O_FOREIGN ? op(O_FOREIGNGLOBAL; x = f.x) : f)
+    h === :tuple && return op(O_TUPLE; args = Op[operand(x) for x in a])
+    h === :throw_undef_if_not && return op(O_UNDEFCHECK; x = a[1], args = Op[operand(a[2])])
+    (h === :meta || h === :inbounds || h === :loopinfo || h === :gc_preserve_begin || h === :gc_preserve_end || h === :coverageeffect || h === :aliasscope ||
+        h === :popaliasscope || h === :inline || h === :noinline || h === :latestworld) && return NOTHING_OP
+    return op(O_REFUSED; x = string("a page cannot run a `", h, "` expression"))
+end
+function foreign_op(a::Vector{Any})::Op
+    local target, n = a[1], length(a[3]::PSvec)
+    local name = nothing
+    if target isa PObj && target.type === T_.Expr
+        local ts = array_elems(target.f[2])
+        local q = isempty(ts) ? nothing : ts[1]
+        q isa PObj && q.type === T_.QuoteNode && (q = q.f[1])
+        name = q
+    elseif target isa PObj && target.type === T_.QuoteNode
+        name = target.f[1]
+    end
+    name isa PTuple && (name = name.v[1])
+    name isa String && (name = Symbol(name))
+    name isa Symbol || return op(O_REFUSED; x = "a page cannot call a C function through a pointer")
+    return op(O_FOREIGN; x = name, args = Op[op(O_CONST; x = a[2]); Op[operand(x) for x in a[6:5+n]]])
+end
+
+mutable struct Frame
+    const code::PCode
+    const slots::Vector{Any}
+    const ssa::Vector{Any}
+    const sparams::Vector{Any}
+    const method::Any
+    leaving::Int
+    next::Int
+end
+"The exceptions being handled (`jl_excstack_t`)."
+const EXCEPTIONS = Any[]
+const SCOPE = Ref{Any}(nothing)
+const COUNTS = zeros(Int, 4)
+
+function value(o::Op, fr::Frame)
+    local c = o.code
+    if c == O_SSA
+        return fr.ssa[o.a]
+    elseif c == O_SLOT
+        local v = fr.slots[o.a]
+        v isa Undef && err(:UndefVarError, fr.code.names[o.a], UInt64(1), :local)
+        return v
+    elseif c == O_CONST
+        return o.x
+    elseif c == O_GLOBAL
+        local b = o.x::PBinding
+        local v = b.kind == CONST ? b.value : binding_value(b)
+        v isa Undef && undef_var(b)
+        return v
+    elseif c == O_CALL
+        return call(values_of(o.args, fr))
+    elseif c == O_NEW
+        local a = values_of(o.args, fr)
+        return new_object(popfirst!(a), a)
+    elseif c == O_SPARAM
+        local v = fr.sparams[o.a]
+        v isa PVar && err(:UndefVarError, v.name, UInt64(1), :static_parameter)
+        return v
+    elseif c == O_DEFINED
+        return !(fr.slots[o.a] isa Undef)
+    elseif c == O_SPDEFINED
+        return !(fr.sparams[o.a] isa PVar)
+    elseif c == O_EXC
+        return last(EXCEPTIONS)
+    elseif c == O_COPYAST
+        return copy_ast(value(o.args[1], fr))
+    elseif c == O_FOREIGN
+        return foreign(o.x::Symbol, values_of(o.args, fr), fr)
+    elseif c == O_TUPLE
+        return PTuple(values_of(o.args, fr))
+    elseif c == O_SPLATNEW
+        local a = values_of(o.args, fr)
+        return new_object(a[1], copy((a[2]::PTuple).v))
+    elseif c == O_UNDEFCHECK
+        value(o.args[1], fr)::Bool || (o.x === Symbol("##getfield##") ? err(:UndefRefError) : err(:UndefVarError, o.x, UInt64(1), :local))
+        return nothing
+    end
+    c == O_FOREIGNGLOBAL && return foreign_global(o.x::Symbol)
+    err(:ErrorException, o.x isa String ? o.x : "a page cannot run this statement")
+end
+function values_of(args::Vector{Op}, fr::Frame)::Vector{Any}
+    local out = Vector{Any}(undef, length(args))
+    for i in eachindex(args); out[i] = value(args[i], fr); end
+    return out
+end
+
+function run(fr::Frame, ip::Int)
+    local ops = fr.code.ops
+    while true
+        local o = ops[ip]
+        local c = o.code
+        if c < O_ASSIGN
+            fr.ssa[ip] = value(o, fr)
+            ip += 1
+        elseif c == O_ASSIGN
+            local v = value(o.args[1], fr)
+            fr.slots[o.a] = v
+            fr.ssa[ip] = v
+            ip += 1
+        elseif c == O_GOTO
+            ip = o.a
+        elseif c == O_IFNOT
+            local v = value(o.args[1], fr)
+            v isa Bool || type_error(:if, T_.prims[1], v)
+            ip = v ? ip + 1 : o.a
+        elseif c == O_RETURN
+            return value(o.args[1], fr)
+        elseif c == O_ENTER
+            fr.ssa[ip] = length(EXCEPTIONS)
+            local scope = SCOPE[]
+            isempty(o.args) || (SCOPE[] = value(o.args[1], fr))
+            local caught, depth = false, length(STACK)
+            local thrown = nothing
+            try
+                run(fr, ip + 1)
+            catch e
+                caught = true
+                DEBUG[] && (e isa PageThrow && !isempty(EXCEPTIONS) && last(EXCEPTIONS) === e.value || push!(PLACES, copy(WHERE[])))
+                thrown = e isa PageThrow ? e.value : host_error(e)
+            end
+            SCOPE[] = scope
+            if caught
+                resize!(STACK, depth)
+                fr.leaving = 0
+                push!(EXCEPTIONS, thrown)
+                o.a == 0 && throw(PageThrow(thrown))
+                ip = o.a
+            else
+                fr.leaving -= 1
+                fr.leaving > 0 && return nothing          # a `leave` of more than one
+                ip = fr.next
+            end
+        elseif c == O_LEAVE
+            if o.a == 0
+                ip += 1
+            else
+                fr.leaving = o.a
+                fr.next = ip + 1
+                return nothing
+            end
+        elseif c == O_POPEXC
+            resize!(EXCEPTIONS, value(o.args[1], fr)::Int)
+            ip += 1
+        elseif c == O_NEWVAR
+            fr.slots[o.a] = UNDEF
+            ip += 1
+        else
+            fr.ssa[ip] = value(o, fr)
+            ip += 1
+        end
+    end
+end
+"An error of the kernel's own, as the page's program sees it."
+function host_error(@nospecialize(e))
+    e isa DivideError && return make_error(:DivideError, Any[])
+    e isa StackOverflowError && return make_error(:StackOverflowError, Any[])
+    e isa ArgumentError && return make_error(:ArgumentError, Any[e.msg])
+    e isa ErrorException && return make_error(:ErrorException, Any[e.msg])
+    (DEBUG[] || e isa InterruptException) && rethrow()
+    return make_error(:ErrorException, Any["the page's interpreter failed"])
+end
+const DEBUG = Ref(true)
+const PLACES = Vector{PMethod}[]                            # where each caught exception was thrown, while testing
+
+copy_ast(@nospecialize(x)) = !(x isa PObj) ? x : x.type === T_.Expr ? PObj(x.type, Any[x.f[1], new_vector((x.f[2]::PObj).type, Any[copy_ast(y) for y in array_elems(x.f[2])])]) :
+    x
+
+# ---- calls ----------------------------------------------------------------------------------------------------------------------
+
+struct Cached; types::Vector{Any}; method::PMethod; sparams::Vector{Any}; end
+const CALLS = Dict{UInt,Vector{Cached}}()
+struct Table; by_name::Dict{PName,Vector{PMethod}}; by_type::Dict{PName,Vector{PMethod}}; rest::Vector{PMethod}; end
+const METHODS = Table(Dict{PName,Vector{PMethod}}(), Dict{PName,Vector{PMethod}}(), PMethod[])
+
+function call(a::Vector{Any})
+    local f = a[1]
+    f isa PBuiltin && return builtin(f.code, a)
+    f isa PIntrinsic && return intrinsic(f.code, a)
+    local c = dispatch(a)
+    return run_method(c.method, a, c.sparams)
+end
+call(@nospecialize(f), @nospecialize(xs...)) = call(Any[f, xs...])
+
+arg_id(@nospecialize(x))::UInt = ptype(x) ? mix(hash_type(x), UInt(1)) : x isa PObj ? x.type.id : (type_of(x)::PData).id
+function dispatch(a::Vector{Any})::Cached
+    local h = UInt(length(a))
+    for x in a; h = mix(arg_id(x), h); end
+    local bucket = get(CALLS, h, nothing)
+    if bucket !== nothing
+        for c in bucket
+            local ts = c.types
+            length(ts) == length(a) || continue
+            local same = true
+            for i in eachindex(a)
+                local x, t = a[i], ts[i]
+                (ptype(x) ? t isa PTypeOf && same_type(t.T, x) : type_of(x) === t) || (same = false; break)
+            end
+            same && return c
+        end
+    end
+    COUNTS[1] += 1
+    local ts = Any[call_type(x) for x in a]
+    local found = find_method(ts)
+    found === nothing && err(:MethodError, a[1], PTuple(a[2:end]), UInt64(1))
+    local c = Cached(ts, found[1], found[2])
+    push!(get!(() -> Cached[], CALLS, h), c)
+    return c
+end
+
+# the methods a call of a function of this type could mean
+function each_candidate(f::F, @nospecialize(ft)) where {F}
+    if ft isa PTypeOf
+        local b = unwrap_all(ft.T)
+        b isa PData && f(get(METHODS.by_type, b.name, nothing))
+        f(get(METHODS.by_name, (kind_of(ft.T)::PData).name, nothing))
+    else
+        local d = ft
+        while d isa PData && d !== NAMES.any
+            f(get(METHODS.by_name, d.name, nothing))
+            d = super_of(d)
+        end
+    end
+    f(METHODS.rest)
+    return nothing
+end
+"Whether an argument of type `t` can be of the declared `p`, by names alone: false only where it cannot."
+function may_match(@nospecialize(t), @nospecialize(p))::Bool
+    p === NAMES.any && return true
+    p isa PAll && (p = unwrap_all(p))
+    p isa PVar && return p.ub === NAMES.any || may_match(t, p.ub)
+    p isa PUnion && return may_match(t, p.a) || may_match(t, p.b)
+    p isa PData && t isa PData || return t isa PData && p isa PTypeOf ? is_kind(t) : true
+    while t !== NAMES.any
+        t.name === p.name && return true
+        t = super_of(t)
+        t isa PData || return true
+    end
+    return false
+end
+function may_match(ts::Vector{Any}, m::PMethod)::Bool
+    local ps = (unwrap_all(m.sig)::PData).params
+    local n = length(ps)
+    local open = n > 0 && ps[n] isa PVararg
+    (open ? length(ts) >= n - 1 : length(ts) == n) || return false
+    for i in eachindex(ts)
+        may_match(ts[i], i < n || !open ? ps[i] : (ps[n]::PVararg).T) || return false
+    end
+    return true
+end
+function find_method(ts::Vector{Any})::Union{Nothing,Tuple{PMethod,Vector{Any}}}
+    local tt = tuple_type(copy(ts))
+    local best = nothing; local env = Any[]; local rivals = PMethod[]
+    each_candidate(ts[1]) do ms
+        ms === nothing && return
+        for m in ms::Vector{PMethod}
+            may_match(ts, m) || continue
+            local ok, e = subtype_env(tt, m.sig)
+            ok || continue
+            if best === nothing || more_specific(m.sig, best.sig)
+                best === nothing || push!(rivals, best)
+                best = m; env = e
+            else
+                push!(rivals, m)
+            end
+        end
+    end
+    best === nothing && return nothing
+    for r in rivals
+        more_specific(best.sig, r.sig) || return nothing                 # ambiguous
+    end
+    return best, env
+end
+
+function run_method(m::PMethod, a::Vector{Any}, sparams::Vector{Any})
+    local code = m.generator === nothing ? code_of_method(m) : generated_code(m, a, sparams)
+    local slots = Vector{Any}(undef, code.nslots)
+    fill!(slots, UNDEF)
+    if m.isva
+        for i in 1:m.nargs-1; slots[i] = a[i]; end
+        slots[m.nargs] = PTuple(a[m.nargs:end])
+    else
+        for i in eachindex(a); slots[i] = a[i]; end
+    end
+    COUNTS[2] += 1
+    COUNTS[4] > 0 && COUNTS[2] > COUNTS[4] && throw(InterruptException())
+    push!(STACK, m)
+    local depth = length(STACK)
+    local out = run(Frame(code, slots, Vector{Any}(undef, length(code.ops)), sparams, m, 0, 0), 1)
+    resize!(STACK, depth - 1)
+    return out
+end
+function code_of_method(m::PMethod)::PCode
+    local c = m.code
+    c isa PCode && return c
+    return m.code = (c::Function)(m)::PCode
+end
+const EXPANDING = Ref(false)
+const EXPAND = Ref{Any}((m, ts, sparams) -> nothing)
+"What a generated function's generator gives for these argument types (`jl_code_for_staged`)."
+function generated_code(m::PMethod, a::Vector{Any}, sparams::Vector{Any})::PCode
+    local h = UInt(length(a))
+    for x in a; h = mix(arg_id(x), h); end
+    local had = get(m.expanded, h, nothing)
+    had === nothing || return had::PCode
+    local ts = Any[ptype(x) ? PTypeOf(x) : type_of(x) for x in a]
+    local given = m.isva ? Any[ts[1:m.nargs-1]; PTuple(ts[m.nargs:end])] : ts
+    # what lowering itself calls is in the image, as native Julia's system image holds it: to lower it would ask for itself
+    if EXPANDING[]
+        local ready = EXPAND[](m, ts, sparams)
+        ready === nothing || return m.expanded[h] = ready
+    end
+    local outer = EXPANDING[]
+    EXPANDING[] = true
+    local out = try
+        call(Any[m.generator, UInt64(1), m, sparams..., given...])
+    finally
+        EXPANDING[] = outer
+    end
+    out isa PObj && out.type === T_.Expr && (out = lower_generated(m, out))
+    local code = compile_code(array_elems((out::PObj).f[1]), Symbol[array_elems(out.f[5])...])
+    m.expanded[h] = code
+    return code
+end
+lower_generated(m::PMethod, e::PObj) = err(:ErrorException, string("the generator of ", m.name, " gave an expression that is not lowered"))
+
+function add_method!(m::PMethod)::PMethod
+    local f = (unwrap_all(m.sig)::PData).params[1]
+    f = unwrap_all(f)
+    local list = if f isa PData
+        get!(() -> PMethod[], METHODS.by_name, f.name)
+    elseif f isa PTypeOf && unwrap_all(f.T) isa PData
+        get!(() -> PMethod[], METHODS.by_type, unwrap_all(f.T).name)
+    else
+        METHODS.rest
+    end
+    for i in eachindex(list)
+        same_type(list[i].sig, m.sig) || continue
+        list[i] = m
+        empty!(CALLS)
+        return m
+    end
+    push!(list, m)
+    isempty(CALLS) || empty!(CALLS)
+    return m
+end

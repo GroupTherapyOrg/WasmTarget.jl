@@ -1,0 +1,139 @@
+-- 1
+1 + 2
+-- 2
+x = 3; x * 14
+-- 3
+f(x) = x + 1; f(41)
+-- 4
+struct A; a::Int; b; end
+A(1, "two").b
+-- 5
+mutable struct B{T}; const a::T; n::Int; end
+b = B(1.5, 2); b.n += 5; (b.a, b.n, typeof(b) == B{Float64})
+-- 6
+b = Ref(1); mutable struct C1; const a::Int; end; C1(1).a = 2
+-- 7
+abstract type Shape end
+struct Circle <: Shape; r::Float64; end
+struct Square <: Shape; s::Float64; end
+area(c::Circle) = 3 * c.r^2
+area(s::Square) = s.s^2
+sum(area, Shape[Circle(1.0), Square(2.0)])
+-- 8
+macro twice(ex); :($(esc(ex)); $(esc(ex))); end
+n = 0
+@twice n += 2
+n
+-- 9
+module M; export q; q() = 7; hidden = 3; end
+using .M
+q() + M.hidden
+-- 10
+[i^2 for i in 1:6 if isodd(i)]
+-- 11
+counter() = (n = 0; () -> (n += 1))
+c = counter(); c(); c(); c()
+-- 12
+h(x; k = 2, rest...) = (x * k, length(rest)); h(3; k = 5, z = 1)
+-- 13
+try; error("no"); catch e; e.msg * "!"; finally; end
+-- 14
+println("hello ", 1 + 1); print(3.5)
+-- 15
+s = 0; for i in 1:10; global s += i; end; s
+-- 16
+undefined_name
+-- 17
+struct P{T<:Real}; x::T; y::T; end
+Base.:+(a::P, b::P) = P(a.x + b.x, a.y + b.y)
+P(1, 2) + P(3, 4)
+-- 18
+@generated g(x) = :(x + $(sizeof(x))); g(1)
+-- 19
+struct Node; next::Union{Nothing,Node}; v::Int; end
+Node(Node(nothing, 1), 2).next.v
+-- 20
+@enum Fruit apple pear; Int(pear), string(apple)
+-- 21
+Base.@kwdef struct K; a::Int = 1; b::String = "x"; end
+K(a = 4)
+-- 22
+@show 1 + 1
+-- 23
+eval(:(1 + $(2 * 3)))
+-- 24
+ex = Meta.parse("a * b + 1"); ex.args[1], ex.head
+-- 25
+let v = Dict("a" => 1); v["b"] = 2; sort(collect(keys(v))); end
+-- 26
+using Printf_missing
+-- 27
+f(x::Int) = 1; f(x::Integer) = 2; f(x) = 3; (f(1), f(0x1), f("a"))
+-- 28
+f(x::Int, y) = 1; f(x, y::Int) = 2; f(1, 1)
+-- 29
+"A doc." documented(x) = x; documented(5)
+-- 30
+primitive type Bits8 8 end; reinterpret(UInt8, reinterpret(Bits8, 0x2a))
+-- 31
+import Base: length; struct Three end; length(::Three) = 3; length(Three())
+-- 32
+a, (b, c...) = 1, (2, 3, 4); (; d, e) = (d = 5, e = 6); (a, b, c, d, e)
+-- 33
+f(n) = n < 2 ? n : f(n - 1) + f(n - 2); f(15)
+-- 34
+1 +
+-- 35
+x = [1 2; 3 4]; x * x
+-- 36
+@assert 1 == 2 "not equal"
+-- 37
+do_twice(f, x) = f(f(x)); do_twice(3) do y; y * y; end
+-- 38
+v = [3, 1, 2]; sort!(v; by = -); push!(v, 9); v
+-- 39
+struct Q; x::Int; Q(x) = x < 0 ? throw(DomainError(x, "neg")) : new(x); end; Q(-1)
+-- 40
+begin; local t = 1; t += 1; end; @isdefined(t)
+-- 41
+x = 0x1f + 0b11 + 0o17; y = 1.5e3; z = 2f0; (x, y, z, 1_000, 'x', "a$(1+1)b", raw"\n", r"a+")
+-- 42
+module Outer; module Inner; g() = 1; end; using .Inner; h() = Inner.g() + 1; const w = h(); __init__() = global seen = 5; end; Outer.w, Outer.seen
+-- 43
+abstract type Animal end; struct Dog <: Animal; name::String; end
+Base.show(io::IO, d::Dog) = print(io, "Dog(", d.name, ")")
+println(Dog("Rex")); [Dog("a"), Dog("b")]
+-- 44
+fact(n::Integer) = n <= 1 ? big(1) : n * fact(n - 1); fact(5)
+-- 45
+while true; break; end; r = map(x -> 2x, (1, 2, 3)); r
+-- 46
+struct V2; x; y; end; Base.iterate(v::V2, s = 1) = s > 2 ? nothing : (getfield(v, s), s + 1); Base.length(::V2) = 2; collect(V2(1, 2))
+-- 47
+f(xs...) = sum(xs); f(1:4...)
+-- 48
+s = "héllo"; (length(s), uppercase(s), s[1:3], reverse(s), split("a b c"))
+-- 49
+d = Dict(:a => 1, :b => 2); sum(values(d)), get(d, :c, 0)
+-- 50
+try; [1, 2][5]; catch e; sprint(showerror, e); end
+-- 51
+try; sqrt(-1.0); catch e; sprint(showerror, e); end
+-- 52
+try; f_not(1); catch e; sprint(showerror, e); end
+-- 53
+g(x::T) where {T<:Number} = T; g(1), g(2.0)
+-- 54
+function outer(x); inner(y) = x + y; inner(2) * inner(3); end; outer(1)
+-- 55
+a = [1, 2, 3]; a .+= 1; a .^ 2, sum(a), a[end], a[2:end]
+-- 56
+@time_not 1
+-- 57
+macro show2(e); quote; local v = $(esc(e)); println($(string(e)), " = ", v); v; end; end; @show2 3 * 4
+-- 58
+Meta.@lower 1 + 1; Base.@inline k2(x) = x; k2(3)
+-- 59
+"Docs here" struct Doc1; a; end; string(@doc Doc1)
+-- 60
+c = 0; for (i, x) in enumerate([10, 20]); global c += i * x; end; c

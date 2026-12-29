@@ -1,0 +1,71 @@
+# Modules and their names (julia/src/module.c).
+
+const USING_EPOCH = Ref(0)
+function binding(m::PModule, n::Symbol)::PBinding
+    local b = get(m.bindings, n, nothing)
+    b === nothing || return b
+    b = PBinding(m, n, GUARD, UNDEF, NAMES.any, nothing, false, false, -1)
+    m.bindings[n] = b
+    m.fill === nothing || m.fill(b)
+    return b
+end
+"The binding a name stands for: itself, what it imports, or what a module it uses exports."
+function resolve(b::PBinding)::PBinding
+    b.kind == IMPORT && return resolve(b.target)
+    b.kind == GUARD || return b
+    for u in b.mod.usings
+        local t = binding(u::PModule, b.name)
+        t.exported || continue
+        t = t === b ? b : resolve(t)
+        t.kind == GUARD || return t
+    end
+    return b
+end
+binding_value(b::PBinding) = (b.kind == GLOBAL || b.kind == CONST ? b : resolve(b)).value
+global_value(m::PModule, n::Symbol) = (local b = binding(m, n); local v = binding_value(b); v isa Undef ? undef_var(b) : v)
+undef_var(b::PBinding) = err(:UndefVarError, b.name, UInt64(1), b.mod)
+global_defined(m::PModule, n::Symbol)::Bool = !(binding_value(binding(m, n)) isa Undef)
+function set_global!(m::PModule, n::Symbol, @nospecialize(v))
+    local b = binding(m, n)
+    b.kind == CONST && err(:ErrorException, string("invalid redefinition of constant ", m.name, ".", n))
+    b.kind == GLOBAL || err(:ErrorException, string("Global ", m.name, ".", n, " does not exist and cannot be assigned.\nNote: Julia 1.9 and 1.10 inadvertently omitted this error check (#56933).\nHint: Declare it using `global ", n, "` inside `", m.name, "` before attempting assignment."))
+    is_a(v, b.type) || type_error(:setglobal!, b.type, v)
+    b.value = v
+    return v
+end
+function declare_global!(m::PModule, n::Symbol, strong::Bool, @nospecialize(T))::Nothing
+    local b = binding(m, n)
+    if b.kind == CONST
+        T === nothing || err(:ErrorException, string("cannot set type for global ", m.name, ".", n, ". It already has a value or is already set to a different type."))
+        return nothing
+    end
+    b.kind == GLOBAL || (b.kind = GLOBAL; b.target = nothing; b.type = NAMES.any)
+    T === nothing || (b.type = T)
+    return nothing
+end
+function declare_const!(m::PModule, n::Symbol, @nospecialize(v))::Nothing
+    local b = binding(m, n)
+    b.kind == GLOBAL && !(b.value isa Undef) && err(:ErrorException, string("cannot declare ", m.name, ".", n, " constant; it was already declared global"))
+    b.kind = CONST; b.target = nothing; b.type = NAMES.any
+    b.value = v
+    return nothing
+end
+"`import from.name as as`"
+function import_name!(to::PModule, from::PModule, as::Symbol, name::Symbol)::Nothing
+    local b, t = binding(to, as), resolve(binding(from, name))
+    b === t && return nothing
+    b.kind == GLOBAL && !(b.value isa Undef) && err(:ErrorException, string("importing ", name, " into ", to.name, " conflicts with an existing global"))
+    b.kind = IMPORT
+    b.target = t
+    return nothing
+end
+function new_module(name::Symbol, @nospecialize(parent), std::Bool)::PModule
+    local m = PModule(name, parent, Dict{Symbol,Any}(), Any[], nothing, fresh_id(), 0, parent isa PModule ? parent.edition : UInt32(0))
+    parent isa PModule || (m.parent = m)
+    std && (push!(m.usings, ROOT.Core); push!(m.usings, ROOT.Base))
+    declare_const!(m, name, m)
+    binding(m, name).exported = true
+    return m
+end
+mutable struct Root; Core::Any; Base::Any; Main::Any; JuliaLowering::Any; Root() = new(); end
+const ROOT = Root()
