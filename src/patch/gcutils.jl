@@ -28,18 +28,33 @@ end
 end
 @quarantine pin"julia/base/weakkeydict.jl:59 _cleanup_locked" "a key finalized marks its table, as the function Base makes with each table does" Core.Bool (mark::SweptMark)(@nospecialize(key))::Bool =
     (mark.table.dirty = true)
+# Julia 1.13 types the field: its own finalizer, which writes `dirty` of what it holds, holds the mark
+@static if VERSION < v"1.13-"
+@quarantine pin"julia/base/weakkeydict.jl:59 _cleanup_locked" "the finalizer that holds a table's mark" Base.WeakKeyDict held_mark(mark::SweptMark{<:WeakKeyDict})::SweptMark = mark
+@quarantine pin"julia/base/weakkeydict.jl:59 _cleanup_locked" "how many keys a table's last sweep left" Base.WeakKeyDict function keys_left(h::WeakKeyDict)::Int
+    local mark = h.finalizer
+    return mark isa SweptMark{typeof(h)} ? mark.left : 0
+end
+else
+@quarantine pin"julia/base/weakkeydict.jl:59 _cleanup_locked" "a key finalized marks the table its finalizer's mark is of" Base.setproperty! Base.setproperty!(mark::SweptMark, name::Symbol, dirty::Bool)::Bool =
+    (name === :dirty || error("a SweptMark has no field to write"); mark.table.dirty = dirty)
+@quarantine pin"julia/base/weakkeydict.jl:59 _cleanup_locked" "the finalizer that holds a table's mark" Base.WeakKeyDictFinalizer held_mark(mark::SweptMark)::Base.WeakKeyDictFinalizer = Base.WeakKeyDictFinalizer(mark)
+@quarantine pin"julia/base/weakkeydict.jl:59 _cleanup_locked" "how many keys a table's last sweep left" Base.WeakKeyDictFinalizer function keys_left(h::WeakKeyDict)::Int
+    local mark = h.finalizer
+    return mark isa Base.WeakKeyDictFinalizer{SweptMark{typeof(h)}} ? mark.d.left : 0
+end
+end
 
 @quarantine pin"julia/base/weakkeydict.jl:59 _cleanup_locked" "a WeakKeyDict is swept of dead keys as it takes in new ones, no finalizer marking it" Base._cleanup_locked @overlay METHOD_TABLE function Base._cleanup_locked(h::WeakKeyDict{K,V})::WeakKeyDict{K,V} where {K,V}
-    local ht, mark = h.ht, h.finalizer
-    local left = mark isa SweptMark{WeakKeyDict{K,V}} ? mark.left : 0
-    h.dirty || ht.count - left >= max(8, length(ht.keys) >> 3) || return h
+    local ht = h.ht
+    h.dirty || ht.count - keys_left(h) >= max(8, length(ht.keys) >> 3) || return h
     h.dirty = false
     local idx = Base.skip_deleted_floor!(ht)
     while idx != 0
         ht.keys[idx].value === nothing && Base._delete!(ht, idx)
         idx = Base.skip_deleted(ht, idx + 1)
     end
-    h.finalizer = SweptMark{WeakKeyDict{K,V}}(h, ht.count)
+    h.finalizer = held_mark(SweptMark{WeakKeyDict{K,V}}(h, ht.count))
     return h
 end
 
