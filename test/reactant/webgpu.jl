@@ -91,6 +91,9 @@ HAS_GPU || println("WEBGPU_NODE is not set: WGSL kernels are generated, not run"
         g(p, x, y) = Enzyme.gradient(Enzyme.Reverse, Enzyme.Const(loss), p, Enzyme.Const(x), Enzyme.Const(y))[1]
         check_gpu(g, mps, randn(rng, Float32, 4, 10), randn(rng, Float32, 2, 10); rtol = 1e-3, label = "gradient")
     end
+    @testset "the error function" begin
+        check_gpu(a -> NNlib.gelu_erf.(a), Float32[0, 1, -1, 2]; label = "gelu_erf")
+    end
     @testset "refused" begin
         @test refused(a -> a .+ 1, randn(rng, 3); backend = :webgpu, words = ("Float64",))
         @test refused(a -> Float64.(a) .+ 1, randn(rng, Float32, 3); backend = :webgpu, words = ("Float64",))

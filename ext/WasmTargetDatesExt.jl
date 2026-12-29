@@ -101,7 +101,7 @@ same_format(a::DateFormat, b::DateFormat)::Bool = text_of(a) == text_of(b) && a.
 # Equal ones have one hash, which Base makes from `objectid`: of a format made at run time it is that of the format Dates would have made,
 # whose type holds its text and its tokens' types. A constant Dict of formats was laid out by it as the program was compiled.
 @overlay EXT_METHOD_TABLE Base.objectid(df::RunTimeFormat) = format_id(df)
-const NAMES = map(T -> UInt64(Base.unwrap_unionall(T).name.hash), (DateFormat, Tuple, Delim))
+const NAMES = map(T -> Base.unwrap_unionall(T).name.hash % UInt64, (DateFormat, Tuple, Delim))      # (a signed word, negative on some machines)
 # a type's hash from its name's and its parameters' (julia/src/jltypes.c typekey_hash): from 3, each parameter mixed in, then the name
 with_parameter(h::UInt32, p::UInt32)::UInt32 = bitmix(UInt64(p), UInt64(h)) % UInt32
 type_hash(name::Int, h::UInt32)::UInt32 = (t = bitmix(~NAMES[name], UInt64(h)) % UInt32; t == 0 ? UInt32(1) : t)
