@@ -307,7 +307,7 @@ end
 
 # the names of a type's fields, a named tuple's its first parameter and any other's its TypeName's: a table as those above are
 @quarantine pin"julia/src/julia.h:1504 jl_field_names" "a type's field names, of a type only run time knows" Core.TypeName @noinline jl_field_names(t::DataType)::Core.SimpleVector =
-    t.name === NamedTuple.body.body.name && t.parameters[1] isa Tuple ? Core.svec(t.parameters[1]...) : getfield(getfield(t, :name)::Core.TypeName, :names)
+    t.name === NamedTuple.body.body.name && (names = t.parameters[1]) isa Tuple ? Core.svec(names...) : getfield(getfield(t, :name)::Core.TypeName, :names)
 # the position of a field from 0, -1 where a type has none of the name; a named tuple's names are among jl_field_names'
 @quarantine pin"julia/src/datatype.c:1781 jl_field_index" "a field's position by its name, of a type and a name only run time knows" Core.FieldError @noinline function jl_field_index(@nospecialize(t::Any), @nospecialize(fld::Any), err::Int32)::Int32
     local st, name = t::DataType, fld::Symbol

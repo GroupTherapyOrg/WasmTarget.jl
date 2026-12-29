@@ -23,7 +23,8 @@ const C = Cases
     # Julia's own IR: the return's value is the stored Union, the method's return type Int64
     local ci = only(code_typed(C.forwarded, (Int64,)))
     local r = findfirst(st -> st isa Core.ReturnNode && st.val isa Core.SSAValue && ci[1].ssavaluetypes[st.val.id] == Union{Int64,String}, ci[1].code)
-    @test r !== nothing && ci[2] === Int64
+    # (Julia 1.14's narrows the stored value itself)
+    @test (r !== nothing || VERSION >= v"1.14-") && ci[2] === Int64
     local cases = Main.WTChild.RunCase[]
     for (f, xs) in ((C.forwarded, (4, -1)), (C.caller, (4, -1)))
         local (p, o) = Main.WTVerdict._modules(WasmTarget.compile, f, (Int64(1),))

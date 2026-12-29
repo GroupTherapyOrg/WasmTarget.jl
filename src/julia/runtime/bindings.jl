@@ -205,6 +205,9 @@ formal(dev/formal/BindingEntries.tla): NoUnnumbered, AnsweredNumbered
             haskey(consts.constant_info, NirConst(Core.Const(x))) || return false
         elseif x isa Type
             type_value_unmade(t, x) === nothing || return false
+            # a DataType's constant is its class's, which the closed world numbered or not (Constants._makeInterfaceTypeConstant)
+            x isa DataType && !haskey(t.class_id_numbering[].class_ids, x) && return false
+            x isa Union && push!(stack, x.a, x.b)
             # a type's variables bring their names
             append!(stack, type_variables(x))
         elseif isbitstype(typeof(x))

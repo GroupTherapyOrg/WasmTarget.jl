@@ -2569,6 +2569,8 @@ end
             end
         end
         local alive = flow_alive!(flow, ci, src, sp)
+        # (a call of the runtime's unchecked cast becomes a cast where it stands: its body, which asserts, is never run)
+        local checked = !isempty(raised) && mi.def !== only(methods(PACKAGE.Runtime.unsafe_cast))
         for pc in eachindex(src.code)
             pc in alive || continue
             local e = flow_rhs(src.code[pc])
@@ -2579,7 +2581,7 @@ end
                 local c = a isa QuoteNode ? Some{Any}(a.value) : a isa GlobalRef ? flow_const(a, src, sp) : a isa Union{Core.SSAValue,Core.Argument,Expr} ? nothing : Some{Any}(a)
                 c === nothing || flow_constant!(flow, c.value)
             end
-            if !isempty(raised)
+            if checked
                 for (kind, a) in flow_checked(e, src, sp), (raiser, k, raises) in raised
                     kind === raises || continue
                     local given = types_of(a)

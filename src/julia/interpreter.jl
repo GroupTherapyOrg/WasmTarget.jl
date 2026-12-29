@@ -140,6 +140,7 @@
 @quarantine pin"julia/Compiler/src/typeinfer.jl:1451 compile!" "the bodies with a static parameter left open, which Julia 1.14's compile! passes over" WasmInterpreterPackage.open_parameter_bodies! const open_parameter_bodies! = WasmInterpreterPackage.open_parameter_bodies!
 @quarantine pin"julia/Compiler/src/typeutils.jl:12 hasuniquerep" "whether every type equal to one is that one" WasmInterpreterPackage.has_one_form const has_one_form = WasmInterpreterPackage.has_one_form
 @quarantine pin"julia/src/codegen.cpp:3247 emit_globalref" "the builtins of a binding's partition" WasmInterpreterPackage.PARTITION_BUILTINS const PARTITION_BUILTINS = WasmInterpreterPackage.PARTITION_BUILTINS
+@quarantine pin"julia/src/codegen.cpp:3247 emit_globalref" "a value named by its assertion's answer" WasmInterpreterPackage.name_asserted! const name_asserted! = WasmInterpreterPackage.name_asserted!
 @quarantine pin"julia/src/codegen.cpp:3247 emit_globalref" "a use of a binding's partition as that of its name" WasmInterpreterPackage.with_names const with_names = WasmInterpreterPackage.with_names
 @quarantine pin"julia/src/codegen.cpp:3247 emit_globalref" "the bodies read with the names of their globals" WasmInterpreterPackage.name_globals! const name_globals! = WasmInterpreterPackage.name_globals!
 end

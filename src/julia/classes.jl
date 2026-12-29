@@ -2463,8 +2463,8 @@ needing special handling): nw = max(1, |size|) limbs (`sz == 0 ? 1 : (sz < 0 ? -
 `size` as it is, and `d` relocated to a copy of the nw limbs it points to in the image's constant data (ConstDataRef).
 The copy is a Memory{Limb} of exactly those limbs, made once a compile for each BigInt object (statics.bigint_limbs,
 CompileStatics), every element its owner's (statics.live_memories, MEMORY_OWNERS' rule), and `d` the ConstDataPointer
-into it. A BigInt whose `d` is C_NULL (GMP.ZERO before GMP.__init__ sets it, alloc 0) holds no limbs to copy, where
-Julia's writer reads nw of them: refused, located.
+into it. A zero whose `d` is C_NULL (GMP.ZERO, as GMP.__init__ sets it) has no limb to copy, and none is read of a
+zero: its one limb is 0. Any other value with no limbs, of which Julia's writer reads nw, is refused, located.
 """
 @quarantine pin"julia/src/staticdata.c:1485 jl_write_values" "Julia's image writer writes a BigInt as its nw = max(1, |size|) limbs copied into constant data, alloc written as nw, size as it is, and d relocated to the copy" Base.unsafe_load function bigint_constant_field(statics::CompileStatics, x::BigInt, i::Int, at::String)::Union{Cint,ConstDataPointer{Base.GMP.Limb}}
     local sz = x.size
@@ -2472,12 +2472,12 @@ Julia's writer reads nw of them: refused, located.
     i == 1 && return Cint(nw)
     i == 2 && return sz
     i == 3 || reject!(Internal("$at: the BigInt field $i, none of alloc, size and d"), at)
-    x.d == C_NULL &&
+    x.d == C_NULL && sz != 0 &&
         reject!(Unquarantined("src/julia/classes.jl bigint_constant_field: a BigInt constant whose limbs pointer is C_NULL, from which Julia's image writer reads $nw limb(s) (julia/src/staticdata.c:1728)"), at)
     local limbs = get!(statics.bigint_limbs, x) do
         local m = Memory{Base.GMP.Limb}(undef, nw)
         for k in 1:nw
-            m[k] = unsafe_load(x.d, k)
+            m[k] = x.d == C_NULL ? zero(Base.GMP.Limb) : unsafe_load(x.d, k)
         end
         statics.live_memories[m] = (m, eachindex(m))
         m

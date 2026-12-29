@@ -1783,7 +1783,8 @@ compiles no `__init__` (dev/MODULE_INIT.md). A binding of a runtime module (`run
 const holds is host state: one a runtime initializer's closed world touches (stdout, the logger), and
 every other, since that closed world holds dynamic calls whose callees it does not follow, any of which
 may set it (A77S1); a const object an initializer passes to a call Julia infers may write, directly or
-through a field read, a PiNode or a PhiNode (DEPOT_PATH), or to any dynamic call, is host state too
+through a field read, a PiNode or a PhiNode (DEPOT_PATH), or to any dynamic call, is host state too, but where
+it only sets fields to values written in it
 (runtime_init_bindings, Julia's trim over juliac's init list and its effects analysis): each a located
 rejection naming that `__init__`. A const free of mutation (a type, Sys.WORD_SIZE) is Julia's own value.
 Every other binding, a const table such as base36digits among them, starts at its session value, as a
@@ -2028,6 +2029,10 @@ end
                 local refs = reduce(union, (refs_of(a) for a in operands); init = Base.IdSet{GlobalRef}())
                 isempty(refs) && continue
                 (is_dynamic(st) || may_write(st, x)) || continue
+                # a field set to a value written in the initializer itself is the same on every host: the object is as this session holds it
+                # (Base.GMP.ZERO, a zero with no limbs; julia/base/gmp.jl:122)
+                Meta.isexpr(st, :call) && callee_of(st) === Core.setfield! && length(st.args) == 4 && st.args[3] isa QuoteNode && !(st.args[4] isa GlobalRef) &&
+                    isbits(st.args[4]) && !(st.args[4] isa Union{Core.SSAValue,Core.Argument,Core.SlotNumber}) && continue
                 foreach(r -> haskey(mutated, r) || (mutated[r] = init), refs)
             end
         end

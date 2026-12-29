@@ -1213,7 +1213,9 @@ end
         if Meta.isexpr(name, :tuple, 1)
             name = only(name.args)
         elseif Meta.isexpr(name, :tuple, 2)
-            local lib = named_library(name.args[2])
+            local held = name.args[2]
+            # (one of a variable is known when the call is made: a variable's value now is no answer)
+            local lib = held isa GlobalRef && !isconst(held.mod, held.name) ? nothing : named_library(held)
             # (a library computed as the program runs stays the call it is, refused where it stands)
             lib === nothing || (name = QuoteNode((something(named_library(name.args[1])), lib isa Symbol ? String(lib) : lib)))
         end
@@ -1231,6 +1233,40 @@ end
     end
     return Expr(x.head, args...)
 end
+# Julia 1.14's optimizer may go on naming a value, of a wide type, where its `typeassert` has said the narrow one, and its code generator then
+# reads the bits of an operand unasked. The assertion answers the value itself: what runs after it names its answer, whose type is the narrow one
+@quarantine pin"julia/src/codegen.cpp:3247 emit_globalref" "the bodies read with the names of their globals" Core.typeassert function name_asserted!(src::Core.CodeInfo)::Nothing
+    local types = src.ssavaluetypes::Vector{Any}
+    local wide(@nospecialize(x)) = Core.Compiler.widenconst(types[(x::Core.SSAValue).id])
+    local asserted = Int[pc for (pc, e) in enumerate(src.code) if Meta.isexpr(e, :call, 3) && e.args[1] in (Core.typeassert, GlobalRef(Core, :typeassert)) &&
+        e.args[2] isa Core.SSAValue && !(wide(e.args[2]) <: wide(Core.SSAValue(pc)))]
+    isempty(asserted) && return nothing
+    local cfg = Core.Compiler.compute_basic_blocks(src.code)
+    local tree = Core.Compiler.construct_domtree(cfg.blocks)
+    local block(pc::Int) = Core.Compiler.block_for_inst(cfg, pc)
+    # the last assertion of the value a statement runs after
+    local named(x::Core.SSAValue, pc::Int) = begin
+        local at = findlast(a -> a < pc && src.code[a].args[2] == x && Core.Compiler.dominates(tree, block(a), block(pc)), asserted)
+        at === nothing ? x : Core.SSAValue(asserted[at])
+    end
+    local code = copy(src.code)
+    for (pc, e) in enumerate(src.code)
+        pc in asserted && continue
+        if e isa Core.PhiNode
+            code[pc] = Core.PhiNode(e.edges, let held = Vector{Any}(undef, length(e.values))
+                # (a value arrives by the end of the way it comes)
+                for i in eachindex(held)
+                    isassigned(e.values, i) && (held[i] = e.values[i] isa Core.SSAValue && e.edges[i] > 0 ? named(e.values[i], Int(e.edges[i])) : e.values[i])
+                end
+                held
+            end)
+        elseif !(e isa Core.PhiCNode)
+            code[pc] = Core.Compiler.ssamap(x -> named(x, pc), e isa Expr ? copy(e) : e)
+        end
+    end
+    src.code = code
+    return nothing
+end
 @quarantine pin"julia/src/codegen.cpp:3247 emit_globalref" "the bodies read with the names of their globals" Core.CodeInfo function name_globals!(codeinfos::Vector{Any}, from::Int = 1)::Vector{Any}
     for i in from:length(codeinfos)
         local src = codeinfos[i]
@@ -1242,6 +1278,7 @@ end
         # (and with the exact type of a type value, which a body compiled for its type names)
         local types = src.ssavaluetypes
         types isa Vector{Any} && (src.ssavaluetypes = Any[T isa Type ? exact_type(T) : T for T in types])
+        types isa Vector{Any} && name_asserted!(src)
         codeinfos[i] = src
     end
     return codeinfos
