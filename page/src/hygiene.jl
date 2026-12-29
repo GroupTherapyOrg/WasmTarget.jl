@@ -183,7 +183,8 @@ function new_env(@nospecialize(e), env::Vector{Renamed}, outermost::Bool)::Vecto
     vars === nothing || append!(mine, vars)
     local out = Renamed[x for x in mine if x isa Renamed]
     for x in mine
-        x isa Symbol && !has_name(globals, x) && !has_name(env, x) && !has_name(out, x) || continue
+        x isa Symbol || continue
+        !has_name(globals, x) && !has_name(env, x) && !has_name(out, x) || continue
         push!(out, Renamed(x, Symbol(string("#", COUNTS[3] += 1, "#", x))))
     end
     is_quoted(e) || for k in introduced_keywords(e::PObj); k isa Symbol && push!(out, Renamed(k, k)); end

@@ -4,7 +4,7 @@
 const O_CONST, O_SLOT, O_SSA, O_GLOBAL, O_CALL, O_NEW, O_SPLATNEW, O_SPARAM, O_DEFINED, O_COPYAST, O_EXC, O_FOREIGN, O_TUPLE, O_ASSIGN, O_GOTO, O_IFNOT, O_RETURN, O_ENTER,
     O_LEAVE, O_POPEXC, O_LATEST, O_NEWVAR, O_REFUSED, O_UNDEFCHECK, O_SPDEFINED, O_CFUNCTION, O_INVOKE, O_FOREIGNGLOBAL, O_PHI, O_PHIC, O_UPSILON, O_PI = 1:32
 const NO_OPS = Op[]
-op(c::Int; a::Int = 0, b::Int = 0, @nospecialize(x = nothing), args::Vector{Op} = NO_OPS) = Op(c, a, b, x, args)
+op(c::Int, @nospecialize(x = nothing), args::Vector{Op} = NO_OPS, a::Int = 0, b::Int = 0) = Op(c, a, b, x, args)
 const NOTHING_OP = op(O_CONST)
 
 "The elements of a `Vector` of the page."
@@ -27,7 +27,8 @@ function resolve_calls!(code::Vector{Any}, @nospecialize(sig))::Vector{Any}
     local fr = nothing
     for s in code
         s isa PObj && s.type === T_.Expr && s.f[1] === :(=) && (s = array_elems(s.f[2]::PObj)[2])
-        s isa PObj && s.type === T_.Expr && s.f[1] === :foreigncall || continue
+        s isa PObj || continue
+        s.type === T_.Expr && s.f[1] === :foreigncall || continue
         local xs = s.f[2]::PObj
         for i in 2:3
             local x = array_elems(xs)[i]
@@ -45,8 +46,9 @@ fill_code(b::Body, ::PMethod)::PCode = compile_code(b.code, b.names)
 function compile_code(code::Vector{Any}, names::Vector{Symbol})::PCode
     local ops = Op[statement(s) for s in code]
     for (i, s) in pairs(code)                                # each store for a handler names the place it stores to
-        s isa PObj && s.type === T_.PhiCNode || continue
-        for u in array_elems(s.f[1]::PObj); local at = (u::PObj).f[1]::Int; ops[at] = op(O_UPSILON; a = i, args = ops[at].args); end
+        s isa PObj || continue
+        s.type === T_.PhiCNode || continue
+        for u in array_elems(s.f[1]::PObj); local at = (u::PObj).f[1]::Int; ops[at] = op(O_UPSILON, nothing, ops[at].args, i); end
     end
     return PCode(ops, length(names), names)
 end
@@ -54,71 +56,71 @@ count_objects(xs::Vector{Any})::Int = (local n = 0; for x in xs; x isa PObj && (
 function statement(@nospecialize(s))::Op
     if s isa PObj
         local t = s.type
-        t === T_.GotoNode && return op(O_GOTO; a = s.f[1]::Int)
-        t === T_.GotoIfNot && return op(O_IFNOT; a = s.f[2]::Int, args = Op[operand(s.f[1])])
-        t === T_.ReturnNode && return s.f[1] isa Undef ? op(O_REFUSED; x = "unreachable code was reached") : op(O_RETURN; args = Op[operand(s.f[1])])
-        t === T_.EnterNode && return op(O_ENTER; a = s.f[1]::Int, args = s.f[2] isa Undef ? NO_OPS : Op[operand(s.f[2])])
-        t === T_.NewvarNode && return op(O_NEWVAR; a = (s.f[1]::PObj).f[1]::Int)
+        t === T_.GotoNode && return op(O_GOTO, nothing, NO_OPS, s.f[1]::Int)
+        t === T_.GotoIfNot && return op(O_IFNOT, nothing, Op[operand(s.f[1])], s.f[2]::Int)
+        t === T_.ReturnNode && return s.f[1] isa Undef ? op(O_REFUSED, "unreachable code was reached") : op(O_RETURN, nothing, Op[operand(s.f[1])])
+        t === T_.EnterNode && return op(O_ENTER, nothing, s.f[2] isa Undef ? NO_OPS : Op[operand(s.f[2])], s.f[1]::Int)
+        t === T_.NewvarNode && return op(O_NEWVAR, nothing, NO_OPS, (s.f[1]::PObj).f[1]::Int)
         t === T_.LineNumberNode && return NOTHING_OP
-        t === T_.PhiNode && return op(O_PHI; args = phi_values(array_elems(s.f[1]::PObj), array_elems(s.f[2]::PObj)))
+        t === T_.PhiNode && return op(O_PHI, nothing, phi_values(array_elems(s.f[1]::PObj), array_elems(s.f[2]::PObj)))
         t === T_.PhiCNode && return op(O_PHIC)
-        t === T_.UpsilonNode && return op(O_UPSILON; args = s.f[1] isa Undef ? NO_OPS : Op[operand(s.f[1])])
+        t === T_.UpsilonNode && return op(O_UPSILON, nothing, s.f[1] isa Undef ? NO_OPS : Op[operand(s.f[1])])
         if t === T_.Expr
             local h = s.f[1]::Symbol
             if h === :(=)
                 local a = array_elems(s.f[2]::PObj)
                 if (a[1]::PObj).type === T_.BindingPartition          # a global is written: optimized code has no other names
                     local b = binding_of(a[1]::PObj)
-                    return op(O_CALL; x = Site(), args = Op[op(O_CONST; x = global_value(ROOT.Core, :setglobal!)), op(O_CONST; x = b.mod), op(O_CONST; x = b.name), operand(a[2])])
+                    return op(O_CALL, Site(), Op[op(O_CONST, global_value(ROOT.Core, :setglobal!)), op(O_CONST, b.mod), op(O_CONST, b.name), operand(a[2])])
                 end
-                return op(O_ASSIGN; a = (a[1]::PObj).f[1]::Int, args = Op[operand(a[2])])
+                return op(O_ASSIGN, nothing, Op[operand(a[2])], (a[1]::PObj).f[1]::Int)
             elseif h === :leave
-                return op(O_LEAVE; a = count_objects(array_elems(s.f[2]::PObj)), args = Op[operand(x) for x in array_elems(s.f[2]::PObj)])
+                return op(O_LEAVE, nothing, Op[operand(x) for x in array_elems(s.f[2]::PObj)], count_objects(array_elems(s.f[2]::PObj)))
             elseif h === :pop_exception
-                return op(O_POPEXC; args = Op[operand(x) for x in array_elems(s.f[2]::PObj)])
+                return op(O_POPEXC, nothing, Op[operand(x) for x in array_elems(s.f[2]::PObj)])
             elseif h === :latestworld
-                return op(O_CONST; b = 1, x = s)
+                return op(O_CONST, s, NO_OPS, 0, 1)
             end
         end
     end
     return operand(s)
 end
 function operand(@nospecialize(s))::Op
-    s isa PObj || return op(O_CONST; x = s)
+    s isa PObj || return op(O_CONST, s)
     local t = s.type
-    t === T_.SSAValue && return op(O_SSA; a = s.f[1]::Int)
-    (t === T_.SlotNumber || t === T_.Argument) && return op(O_SLOT; a = s.f[1]::Int, b = t === T_.Argument ? 1 : 0)
-    t === T_.QuoteNode && return op(O_CONST; x = s.f[1])
-    t === T_.GlobalRef && return op(O_GLOBAL; x = binding(s.f[1]::PModule, s.f[2]::Symbol))
+    t === T_.SSAValue && return op(O_SSA, nothing, NO_OPS, s.f[1]::Int)
+    (t === T_.SlotNumber || t === T_.Argument) && return op(O_SLOT, nothing, NO_OPS, s.f[1]::Int, t === T_.Argument ? 1 : 0)
+    t === T_.QuoteNode && return op(O_CONST, s.f[1])
+    t === T_.GlobalRef && return op(O_GLOBAL, binding(s.f[1]::PModule, s.f[2]::Symbol))
     t === T_.PiNode && return operand(s.f[1])
-    t === T_.BindingPartition && return op(O_GLOBAL; x = binding_of(s))
-    t === T_.Expr || return op(O_CONST; x = s)
+    t === T_.BindingPartition && return op(O_GLOBAL, binding_of(s))
+    t === T_.Expr || return op(O_CONST, s)
     local h = s.f[1]::Symbol
     local a = array_elems(s.f[2]::PObj)
     h === :call && (a = by_name(a))
-    h === :call && return op(O_CALL; x = Site(), args = Op[operand(x) for x in a])
-    h === :invoke && a[1] isa PObj && return op(O_INVOKE; x = spec_of(instance_in(a[1]::PObj)), args = Op[operand(x) for x in a[2:end]])
-    h === :invoke && return a[1] isa PSpec ? op(O_INVOKE; x = a[1], args = Op[operand(x) for x in a[2:end]]) : op(O_CALL; x = Site(), args = Op[operand(x) for x in a[2:end]])
-    h === :invoke_modify && return op(O_CALL; x = Site(), args = Op[operand(x) for x in a[2:end]])
-    h === :new && return op(O_NEW; args = Op[operand(x) for x in a])
-    h === :static_parameter && return op(O_SPARAM; a = a[1]::Int)
-    h === :boundscheck && return op(O_CONST; a = 1, b = isempty(a) ? 0 : 2, x = isempty(a) ? true : a[1])
-    h === :isdefined && return (a[1]::PObj).type === T_.Expr ? op(O_SPDEFINED; a = array_elems((a[1]::PObj).f[2]::PObj)[1]::Int) : op(O_DEFINED; a = (a[1]::PObj).f[1]::Int)
+    h === :call && return op(O_CALL, Site(), Op[operand(x) for x in a])
+    h === :invoke && a[1] isa PObj && return op(O_INVOKE, spec_of(instance_in(a[1]::PObj)), Op[operand(x) for x in a[2:end]])
+    h === :invoke && return a[1] isa PSpec ? op(O_INVOKE, a[1], Op[operand(x) for x in a[2:end]]) : op(O_CALL, Site(), Op[operand(x) for x in a[2:end]])
+    h === :invoke_modify && return op(O_CALL, Site(), Op[operand(x) for x in a[2:end]])
+    h === :new && return op(O_NEW, nothing, Op[operand(x) for x in a])
+    h === :static_parameter && return op(O_SPARAM, nothing, NO_OPS, a[1]::Int)
+    h === :boundscheck && return op(O_CONST, isempty(a) ? true : a[1], NO_OPS, 1, isempty(a) ? 0 : 2)
+    h === :isdefined && return (a[1]::PObj).type === T_.Expr ? op(O_SPDEFINED, nothing, NO_OPS, array_elems((a[1]::PObj).f[2]::PObj)[1]::Int) : op(O_DEFINED, nothing, NO_OPS, (a[1]::PObj).f[1]::Int)
     h === :the_exception && return op(O_EXC)
-    h === :copyast && return op(O_COPYAST; args = Op[operand(a[1])])
-    h === :splatnew && return op(O_SPLATNEW; args = Op[operand(x) for x in a])
+    h === :copyast && return op(O_COPYAST, nothing, Op[operand(a[1])])
+    h === :splatnew && return op(O_SPLATNEW, nothing, Op[operand(x) for x in a])
     h === :foreigncall && return foreign_op(a)
-    h === :foreignglobal && return (local f = foreign_op(Any[a[1], T_.PtrNothing, PSvec(Any[]), 0, nothing]); f.code == O_FOREIGN ? op(O_FOREIGNGLOBAL; x = f.x) : f)
+    h === :foreignglobal && return (local f = foreign_op(Any[a[1], T_.PtrNothing, PSvec(Any[]), 0, nothing]); f.code == O_FOREIGN ? op(O_FOREIGNGLOBAL, f.x) : f)
     if h === :cfunction                                      # its pointer points to the function itself
         local f = a[2]
         while f isa PObj && f.type === T_.QuoteNode; f = f.f[1]; end
-        return f isa Symbol ? op(O_CFUNCTION; b = 1, x = f, args = Op[op(O_CONST; x = s)]) : op(O_CFUNCTION; args = Op[operand(a[2]), op(O_CONST; x = s)])
+        return f isa Symbol ? op(O_CFUNCTION, f, Op[op(O_CONST, s)], 0, 1) : op(O_CFUNCTION, nothing, Op[operand(a[2]), op(O_CONST, s)])
     end
-    h === :tuple && return op(O_TUPLE; args = Op[operand(x) for x in a])
-    h === :throw_undef_if_not && return op(O_UNDEFCHECK; x = a[1], args = Op[operand(a[2])])
+    h === :tuple && return op(O_TUPLE, nothing, Op[operand(x) for x in a])
+    h === :throw_undef_if_not && return op(O_UNDEFCHECK, a[1], Op[operand(a[2])])
     (h === :meta || h === :inbounds || h === :loopinfo || h === :gc_preserve_begin || h === :gc_preserve_end || h === :coverageeffect || h === :aliasscope ||
-        h === :popaliasscope || h === :inline || h === :noinline || h === :latestworld) && return op(O_CONST; b = 1, x = s)
-    return op(O_REFUSED; x = string("a page cannot run a `", h, "` expression"), args = Op[op(O_CONST; x = s)])
+        h === :popaliasscope || h === :inline || h === :noinline || h === :latestworld) && return op(O_CONST, s, NO_OPS, 0, 1)
+    return op(O_REFUSED, string("a page cannot run a `", h, "` expression"), Op[op(O_CONST, s)])
 end
 function foreign_op(a::Vector{Any})::Op
     local target = a[1]; local n = length(a[3]::PSvec)
@@ -133,8 +135,8 @@ function foreign_op(a::Vector{Any})::Op
     end
     name isa PTuple && (name = name.v[1])
     name isa String && (name = Symbol(name))
-    name isa Symbol || return op(O_REFUSED; x = "a page cannot call a C function through a pointer", args = Op[op(O_CONST; x = make_expr(:foreigncall, a))])
-    return op(O_FOREIGN; x = PSvec(Any[name, target, a[3], a[4], a[5]]), args = Op[op(O_CONST; x = a[2]); Op[operand(x) for x in a[6:5+n]]])
+    name isa Symbol || return op(O_REFUSED, "a page cannot call a C function through a pointer", Op[op(O_CONST, make_expr(:foreigncall, a))])
+    return op(O_FOREIGN, PSvec(Any[name, target, a[3], a[4], a[5]]), Op[op(O_CONST, a[2]); Op[operand(x) for x in a[6:5+n]]])
 end
 
 mutable struct Frame
@@ -342,7 +344,7 @@ function run_cached(c::Cached, a::Vector{Any})
     s === nothing || return run_code(c.method, spec_code(s), a, c.sparams)
     return run_method(c.method, a, c.sparams)
 end
-call(@nospecialize(f), @nospecialize(xs...)) = call(Any[f, xs...])
+@each_count 0 6 call(@nospecialize(f), xs...) = call(Any[f, xs...])
 
 arg_id(@nospecialize(x))::UInt = ptype(x) ? mix(hash_type(x), UInt(1)) : x isa PObj ? x.type.id : (type_of(x)::PData).id
 function dispatch(a::Vector{Any})::Cached

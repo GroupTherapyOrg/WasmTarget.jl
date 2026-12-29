@@ -178,7 +178,8 @@ function compilable_sig(@nospecialize(t), sparams::Vector{Any}, m::PMethod, only
 end
 "`jl_isa_compileable_sig`"
 function is_compilable(@nospecialize(t), sparams::Vector{Any}, m::PMethod)::Bool
-    t isa PData && !t.free || return false
+    t isa PData || return false
+    !t.free || return false
     local ds = (unwrap_all(m.sig)::PData).params
     local np, nargs = length(t.params), m.nargs
     np == 0 && return nargs == 0
@@ -335,7 +336,8 @@ function gather!(out::Vector{Any}, @nospecialize(y), @nospecialize(x), v::PVar):
         end
     elseif y isa PData && y.name === NAMES.Tuple
         local t = unwrap_all(x)
-        t isa PData && t.name === NAMES.Tuple || return nothing
+        t isa PData || return nothing
+        t.name === NAMES.Tuple || return nothing
         for (i, p) in enumerate(t.params)
             i <= length(y.params) || last(y.params) isa PVararg || break
             gather!(out, slot_type(y.params, i), no_vararg(p), v)
@@ -348,7 +350,9 @@ function fixed(@nospecialize(y), @nospecialize(x), v::PVar, within::Bool = false
     y === v && return within ? x : nothing
     y isa PTypeOf && return x isa PTypeOf ? fixed(y.T, x.T, v, true) : x === KINDS.TypeofBottom ? fixed(y.T, BOTTOM, v, true) : nothing
     y isa PVararg && return x isa PVararg ? (local r = fixed(y.T, x.T, v, within); r === nothing && !(x.N isa NoLength) ? fixed(y.N, x.N, v, true) : r) : fixed(y.T, x, v, within)
-    y isa PData && x isa PData && x.name === y.name && has_var(y, v) || return nothing
+    y isa PData || return nothing
+    x isa PData || return nothing
+    x.name === y.name && has_var(y, v) || return nothing
     for (i, p) in enumerate(y.params)
         i <= length(x.params) || break
         local r = fixed(p, x.params[i], v, within || y.name !== NAMES.Tuple)
@@ -369,7 +373,8 @@ function varies(@nospecialize(y), @nospecialize(x), v::PVar)::Bool
         end
         return false
     end
-    y isa PData && y.name === NAMES.Tuple && x isa PData && x.name === NAMES.Tuple || return false
+    y isa PData || return false
+    y.name === NAMES.Tuple && x isa PData && x.name === NAMES.Tuple || return false
     for (i, p) in enumerate(x.params)
         i <= length(y.params) || last(y.params) isa PVararg || break
         varies(slot_type(y.params, i), p, v) && return true
@@ -381,7 +386,9 @@ function spelled(@nospecialize(y), @nospecialize(x), v::PVar, within::Bool = fal
     y === v && return within
     y isa PTypeOf && return x isa PTypeOf ? x.egal && spelled(y.T, x.T, v, true) : x === KINDS.TypeofBottom && spelled(y.T, BOTTOM, v, true)
     y isa PVararg && return x isa PVararg ? spelled(y.T, x.T, v, within) || !(x.N isa NoLength) && spelled(y.N, x.N, v, true) : spelled(y.T, x, v, within)
-    y isa PData && x isa PData && x.name === y.name && has_var(y, v) || return false
+    y isa PData || return false
+    x isa PData || return false
+    x.name === y.name && has_var(y, v) || return false
     for (i, p) in enumerate(y.params)
         i <= length(x.params) || break
         spelled(p, x.params[i], v, within || y.name !== NAMES.Tuple) && return true

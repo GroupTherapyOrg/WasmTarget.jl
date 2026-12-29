@@ -21,7 +21,12 @@ struct PBits; type::PData; bits::UInt128; end
 struct PIntrinsic; code::Int; name::Symbol; end
 struct PBuiltin; type::PData; code::Int; name::Symbol; end
 struct PSvec; v::Vector{Any}; end
-psvec(@nospecialize(xs...)) = PSvec(Any[xs...])
+# `f(x, xs...) = ... xs... ...` as one method for each count of `xs`: a method of a list is one for each type its values have together
+macro each_count(from, to, def)
+    local with(e, vs, sig) = !(e isa Expr) ? e : Expr(e.head, reduce(vcat, Any[Meta.isexpr(a, :...) && a.args[1] === :xs ? Any[sig ? :(@nospecialize($v)) : v for v in vs] : Any[with(a, vs, sig)] for a in e.args]; init = Any[])...)
+    return esc(Expr(:block, (Expr(:(=), with(def.args[1], vs, true), with(def.args[2], vs, false)) for n in from:to for vs in (Symbol[Symbol(:x, k) for k in 1:n],))...))
+end
+@each_count 0 8 psvec(xs...) = PSvec(Any[xs...])
 Base.length(x::PSvec)::Int = length(x.v)
 Base.getindex(x::PSvec, i::Int) = x.v[i]
 Base.iterate(x::PSvec, i::Int = 1) = i > length(x.v) ? nothing : (x.v[i], i + 1)
@@ -98,7 +103,7 @@ const STACK = PMethod[]                                    # the methods running
 const WHERE = Ref{Vector{PMethod}}(PMethod[])
 const KNOWN = Dict{Symbol,Any}()
 known(n::Symbol)::PData = KNOWN[n]
-err(n::Symbol, @nospecialize(xs...)) = (WHERE[] = copy(STACK); throw(PageThrow(make_error(n, Any[xs...]))))
+@each_count 0 6 err(n::Symbol, xs...) = (WHERE[] = copy(STACK); throw(PageThrow(make_error(n, Any[xs...]))))
 function make_error(n::Symbol, xs::Vector{Any})
     local T = known(n)
     while length(xs) < length(field_types(T)); push!(xs, UNDEF); end
@@ -320,7 +325,8 @@ end
 holds_itself(T::PData)::Bool = get!(() -> (local seen = UInt[]; any(t -> holds_name(t, T.name, seen), field_types(T))), HOLDS_ITSELF, T.id)
 function holds_name(@nospecialize(t), n::PName, seen::Vector{UInt})::Bool
     t isa PUnion && return holds_name(t.a, n, seen) || holds_name(t.b, n, seen)
-    t isa PData && t !== NAMES.any || return false
+    t isa PData || return false
+    t !== NAMES.any || return false
     t.name === n && return true
     (filled(t.name).abstract || filled(t.name).mutable || t.name.primitive > 0 || t.id in seen) && return false
     push!(seen, t.id)
@@ -541,9 +547,9 @@ function record_field(@nospecialize(x), n::Symbol)
         n === :ptr && return PPtr(T_.PtrNothing, x, 0)
     elseif x isa PData
         n === :name && return x.name
-        n === :parameters && return psvec(x.params...)
+        n === :parameters && return PSvec(copy(x.params))
         n === :super && return super_of(x)
-        n === :types && return psvec(field_types(x)...)
+        n === :types && return PSvec(Any[t for t in field_types(x)])
         n === :instance && return instance_of(x)
         n === :hash && return hash_type(x) % Int32
         n === :flags && return type_flags(x)
@@ -551,7 +557,7 @@ function record_field(@nospecialize(x), n::Symbol)
     elseif x isa PName
         n === :name && return x.name
         n === :module && return x.mod
-        n === :names && return psvec(filled(x).names...)
+        n === :names && return PSvec(Any[n for n in filled(x).names])
         n === :wrapper && return x.wrapper
         n === :singletonname && return x.singleton === nothing ? x.name : x.singleton
         n === :n_uninitialized && return Int32(length(filled(x).types) - x.ninit)

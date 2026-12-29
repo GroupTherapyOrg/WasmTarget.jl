@@ -248,7 +248,7 @@ function make_union(ts::Vector{Any})
     end
     local out = flat[keep]
     isempty(out) && return BOTTOM
-    sort!(out; by = part_order)
+    out = out[sortperm(Tuple{Int,String}[part_order(t) for t in out])]
     local all = out[end]
     for i in length(out)-1:-1:1; all = PUnion(out[i], all); end
     return all
@@ -585,7 +585,8 @@ may_be_empty(@nospecialize(p))::Bool = p isa PBottomType || p isa PVar && (p.lb 
 "Whether each variable is a parameter by itself, met once: such a type equals only other UnionAlls."
 function wrapper_like(@nospecialize(t))::Bool
     local core = unwrap_all(t)
-    core isa PData && core.name !== NAMES.Tuple || return false
+    core isa PData || return false
+    core.name !== NAMES.Tuple || return false
     while t isa PAll
         local v = t.var
         same_type(v.lb, v.ub) || v.lb isa PBottomType && !has_free(v.ub) && count_occurs(t.body, v) == 1 && any(p -> p === v, core.params) || return false

@@ -6,7 +6,7 @@ args_of(@nospecialize(x))::Vector{Any} = array_elems((x::PObj).f[2]::PObj)
 is_expr(@nospecialize(x))::Bool = x isa PObj && x.type === T_.Expr
 is_expr(@nospecialize(x), h::Symbol)::Bool = x isa PObj && x.type === T_.Expr && x.f[1] === h
 make_expr(h::Symbol, xs::Vector{Any})::PObj = PObj(T_.Expr, Any[h, new_vector(T_.ArrayAny, xs)])
-make_expr(h::Symbol, @nospecialize(xs...))::PObj = make_expr(h, Any[xs...])
+@each_count 0 4 make_expr(h::Symbol, xs...)::PObj = make_expr(h, Any[xs...])
 core_ref(n::Symbol) = PObj(T_.GlobalRef, Any[ROOT.Core, n, UNDEF])
 quoted(@nospecialize(x)) = PObj(T_.QuoteNode, Any[x])
 

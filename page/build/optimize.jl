@@ -69,7 +69,7 @@ function answer!(spec::PSpec, mi::Core.MethodInstance)::Bool
     src isa Core.CodeInfo && src.inlining_cost != 0xffff || (src = nothing)
     if src !== nothing
         local code = compile_code(Any[lift_object(by_name(s)) for s in src.code], copy(src.slotnames))
-        for (i, s) in enumerate(src.code); s isa Core.PiNode && (code.ops[i] = op(O_PI; x = lift_object(s.typ), args = Op[code.ops[i]])); end
+        for (i, s) in enumerate(src.code); s isa Core.PiNode && (code.ops[i] = op(O_PI, lift_object(s.typ), Op[code.ops[i]])); end
         if !any(refused, code.ops) && src.ssavaluetypes isa Vector{Any}
             spec.answer = Answer(said, code, Any[lift_object(t) for t in src.ssavaluetypes], Any[Int(x) for x in src.ssaflags], Any[String(copy(src.slotflags)), Int(src.nargs), src.propagate_inbounds, src.has_fcall,
                 src.nospecializeinfer, src.isva, Int(src.inlining), Int(src.constprop), Int(src.purity), Int(src.inlining_cost)])

@@ -236,7 +236,7 @@ lift_spec(mi::Core.MethodInstance)::PSpec = get!(() -> PSpec(lift_method(mi.def)
 "A static parameter's value; 1.14 gives a pair where it is any type equal to one."
 lift_parameter(@nospecialize(p)) = p isa Core.SimpleVector ? (local v = p[1]; v isa TypeVar && v.lb === v.ub ? lift(v.lb) : lift(v)) : lift(p)
 sig_vars(@nospecialize(s)) = (local v = TypeVar[]; while s isa UnionAll; push!(v, s.var); s = s.body; end; v)
-lift_code(m::Method)::PCode = !isdefined(m, :source) ? PCode(Op[op(O_REFUSED; x = "a method of this session without its code")], m.nargs, fill(:x, m.nargs)) : (local ci = Base.uncompressed_ast(m); compile_code(Any[lift_object(s) for s in ci.code], copy(ci.slotnames)))
+lift_code(m::Method)::PCode = !isdefined(m, :source) ? PCode(Op[op(O_REFUSED, "a method of this session without its code")], m.nargs, fill(:x, m.nargs)) : (local ci = Base.uncompressed_ast(m); compile_code(Any[lift_object(s) for s in ci.code], copy(ci.slotnames)))
 lift_generator(m::Method) = lift_object(m.generator)
 
 function init_values!()

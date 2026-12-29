@@ -75,7 +75,8 @@ function source_of(o::Op)
     c == O_PI && return PObj(T_.PiNode, Any[source_of(o.args[1]), o.x])
     c == O_UNDEFCHECK && return make_expr(:throw_undef_if_not, Any[o.x, source_of(o.args[1])])
     if c == O_PHI
-        local vs = Any[v.code == O_REFUSED ? UNDEF : source_of(v) for v in o.args]
+        # (`b` holds the statement each comes from; and only optimized code merges values, where a slot is an argument)
+        local vs = Any[v.code == O_REFUSED ? UNDEF : source_of(Op(v.code, v.a, v.code == O_SLOT ? 1 : 0, v.x, v.args)) for v in o.args]
         return PObj(T_.PhiNode, Any[array_of(T_.prims[6], Any[v.b % Int32 for v in o.args]), array_of(NAMES.any, vs)])
     end
     c == O_UPSILON && return PObj(T_.UpsilonNode, Any[isempty(o.args) ? UNDEF : source_of(o.args[1])])
@@ -119,7 +120,8 @@ const CI_INVOKE, CI_SPECPTR = 19, 20
 "The instance a call of these types would run, of the types it is compiled for."
 function instance_for_call(@nospecialize(tt))::Union{Nothing,PObj}
     local ts = unwrap_all(tt)
-    ts isa PData && !isempty(ts.params) || return nothing
+    ts isa PData || return nothing
+    !isempty(ts.params) || return nothing
     local found = find_method(ts.params)
     found === nothing && return nothing
     local types = compilable_sig(tt, found.sparams, found.method, false)
@@ -300,7 +302,8 @@ function compiler_call(n::Symbol, a::Vector{Any})
     elseif n === :jl_normalize_to_compilable_mi
         local mi = a[2]::PObj
         local m = mi.f[MI_DEF]
-        m isa PMethod && (mi.f[MI_TYPES] isa PData) || return mi
+        m isa PMethod || return mi
+        (mi.f[MI_TYPES] isa PData) || return mi
         local types = compilable_sig(mi.f[MI_TYPES], (mi.f[MI_SPARAMS]::PSvec).v, m, false)
         return types === nothing || same_type(types, mi.f[MI_TYPES]) ? mi : method_instance(m, types, PSvec(compiler_env(types, m.sig)))
     elseif n === :jl_normalize_to_compilable_sig

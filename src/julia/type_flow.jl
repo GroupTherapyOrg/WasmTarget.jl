@@ -71,16 +71,19 @@ end
     push!(get!(BitSet, s.made, T), id)
     return s
 end
+@quarantine pin"pkg/vm/lib/transformations/type_flow/types.dart:1195 ConcreteType" "values of one concrete type, with which of its arrays they are" Base.union! function flow_instance!(s::FlowSet, @nospecialize(T), ids::BitSet)::FlowSet
+    push!(s.types, T)
+    s.made === nothing && (s.made = IdDict{DataType,BitSet}())
+    union!(get!(BitSet, s.made, T), ids)
+    return s
+end
 # which arrays of type T a set has, 0 alone for a type not told apart
 @quarantine pin"pkg/vm/lib/transformations/type_flow/types.dart:1195 ConcreteType" "what is known of the values of one type in a set" Base.get flow_made(s::FlowSet, @nospecialize(T))::BitSet =
     s.made === nothing ? BitSet((0,)) : get(() -> BitSet((0,)), s.made, T)
 # type T of one set put in another as it is there; by itself where it is not
 @quarantine pin"pkg/vm/lib/transformations/type_flow/types.dart:1195 ConcreteType" "one type of a set, with what is known of its values" Base.push! function flow_keep!(out::FlowSet, from, @nospecialize(T))::FlowSet
     from isa FlowSet && flow_tracked(T) && T in from || return push!(out, T)
-    for id in flow_made(from, T)
-        flow_instance!(out, T, id)
-    end
-    return out
+    return flow_instance!(out, T, flow_made(from, T))
 end
 # how much a set says, which grows with it
 @quarantine pin"pkg/vm/lib/transformations/type_flow/types.dart:564 SetType" "whether a set grew" Base.length flow_size(s::FlowSet)::Int = length(s) + (s.made === nothing ? 0 : sum(length, values(s.made); init = 0))
@@ -121,6 +124,19 @@ end
     made::Int
     FieldSlot(@nospecialize(owner), index::Int, made::Int = 0) = new(owner, index, made)
 end
+
+"""
+The slots a read may go through where many arrays reach it (`made`, their numbers): the elements of each, or for an `index` that field. What
+they hold together is one set (flow_pool!), so a read of a hundred arrays is not a hundred reads.
+"""
+@quarantine pin"pkg/vm/lib/transformations/type_flow/analysis.dart:1173 _FieldValue" "a field read of any of several objects; Julia differs: dart's analysis has one value for every object of a class" Base.BitSet struct PooledSlot
+    owner::DataType
+    index::Int
+    made::BitSet
+    PooledSlot(@nospecialize(owner), index::Int, made::BitSet) = new(owner, index, made)
+end
+@quarantine pin"pkg/vm/lib/transformations/type_flow/analysis.dart:1173 _FieldValue" "two reads of the same objects are one" Base.isequal Base.isequal(a::PooledSlot, b::PooledSlot)::Bool = a.owner === b.owner && a.index == b.index && a.made == b.made
+@quarantine pin"pkg/vm/lib/transformations/type_flow/analysis.dart:1173 _FieldValue" "two reads of the same objects are one" Base.hash Base.hash(a::PooledSlot, h::UInt)::UInt = hash(a.made, hash(a.index, hash(objectid(a.owner), h)))
 
 """A body and the context it is walked in (flow_entered), dart's _Invocation: what reads a set."""
 @quarantine pin"pkg/vm/lib/transformations/type_flow/analysis.dart:83 _Invocation" "a body analysed for one of its callers' arguments" Core.CodeInstance mutable struct FlowNode
@@ -199,7 +215,8 @@ declared type, with the size it was found at (flow_fitting); `alive`, the statem
 `entries`, the program's roots, the runtime's ports, and the methods whose address it takes, `called`, the instances a body of `listed` calls, and `entered`, those a
 statement that may run does (flow_unreached); `rested`, whether the analysis came to its end; `walks`, how many times a body was walked, in all;
 `holders`, the types of Base's wrappers made over a tuple of open type (held_open); `values`, the constants a parameter of a body takes, or (0) it
-answers, each as the Val of it, where a type is made of one (flow_values!);
+answers, each as the Val of it, where a type is made of one (flow_values!); `pools`, what the slots of many arrays hold together, and `pooled`,
+the pools each set is part of (flow_pool!);
 `stopping`, whether a call it cannot resolve ends the program where it is reached (Julia's `--trim=unsafe-warn`) and does not refuse it.
 """
 @quarantine pin"pkg/vm/lib/transformations/type_flow/analysis.dart:2008 TypeFlowAnalysis" "dart's TypeFlowAnalysis holds the values of fields and invocations between passes; Julia differs: its bodies are inferred CodeInfos, whose concrete statement types are the answer already" Core.MethodInstance mutable struct TypeFlow
@@ -265,6 +282,8 @@ answers, each as the Val of it, where a type is made of one (flow_values!);
     walks::Int
     holders::Base.IdSet{DataType}
     values::Dict{Tuple{Core.MethodInstance,Int},FlowSet}
+    pools::Dict{PooledSlot,FlowSet}
+    pooled::IdDict{FlowSet,Vector{FlowSet}}
     TypeFlow(world::UInt, trim_patches::Bool, entries::Vector{Any}, apart::Bool, stopping::Bool, general::Base.IdSet{Method}) = new(world, trim_patches, Dict{FlowSlot,FlowSet}(),
         Dict{Union{Tuple{Core.MethodInstance,Int},Tuple{Core.CodeInstance,Int,Int}},FlowSet}(), Dict{Tuple{Core.MethodInstance,Int,Int},FlowSet}(), Set{Union{Tuple{Core.MethodInstance,Int},Tuple{Core.MethodInstance,Int,Int},FlowSlot}}(), Base.IdSet{Any}(), Base.IdSet{Core.MethodInstance}(), Pair{Type,String}[], Base.IdSet{Type}(), nothing, false, IdDict{Union{Type,Core.MethodInstance,Method},String}(), flow_given(entries),
         IdDict{FlowSet,Base.IdSet{FlowNode}}(), Base.IdSet{FlowNode}(), true, Base.IdSet{FlowNode}(), nothing, Set{Tuple{Core.MethodInstance,Int,Int}}(), apart, false, Base.IdSet{Any}(), stopping, Dict{Int,FlowSet}(), Dict{Int,Vector{DataType}}(),
@@ -273,7 +292,7 @@ answers, each as the Val of it, where a type is made of one (flow_values!);
         0, IdDict{Core.CodeInstance,Vector{FlowNode}}(), IdDict{Core.MethodInstance,Vector{Int}}(mi => [0] for mi in entries if mi isa Core.MethodInstance), Base.IdSet{Core.MethodInstance}(), IdDict{Core.MethodInstance,Int}(),
         Base.IdSet{Core.MethodInstance}(), IdDict{Core.MethodInstance,Base.IdSet{FlowNode}}(), IdDict{Core.MethodInstance,Type}(), FlowSet[], FlowSite[], Dict{Tuple{Core.CodeInstance,Int,Int,Type},Int}(), Dict{UInt,Int}(), Base.IdSet{DataType}(), IdDict{FlowSet,IdDict{Type,Pair{Int,FlowSet}}}(),
         Dict{Tuple{Core.CodeInstance,Int},BitSet}(), union!(Base.IdSet{Union{Core.MethodInstance,Method}}(), (mi for mi in entries if mi isa Core.MethodInstance)), Base.IdSet{Core.CodeInstance}(), Base.IdSet{Core.MethodInstance}(), Base.IdSet{Core.MethodInstance}(), false, 0, Base.IdSet{DataType}(),
-        Dict{Tuple{Core.MethodInstance,Int},FlowSet}())
+        Dict{Tuple{Core.MethodInstance,Int},FlowSet}(), Dict{PooledSlot,FlowSet}(), IdDict{FlowSet,Vector{FlowSet}}())
 end
 
 # a set's types in one order, their texts', so that a program compiles to the same module each time; each text is made once
@@ -361,6 +380,14 @@ end
 @quarantine pin"pkg/vm/lib/transformations/type_flow/analysis.dart:64 _DependencyTracker.invalidateDependentInvocations" "a value that grew has its readers processed again" Base.union! function flow_grown!(flow::TypeFlow, s::FlowSet)::Nothing
     flow.changed = true
     haskey(flow.readers, s) && union!(flow.stale, flow.readers[s])
+    haskey(flow.pooled, s) || return nothing
+    # what the pools it is part of hold, and only where one grew, their readers
+    for pool in flow.pooled[s]
+        local n = flow_size(pool)
+        haskey(flow.bare, s) && !haskey(flow.bare, pool) && (flow.bare[pool] = flow.bare[s])
+        union!(pool, s)
+        flow_size(pool) == n || flow_grown!(flow, pool)
+    end
     return nothing
 end
 
@@ -450,11 +477,40 @@ end
     return nothing
 end
 
+# what the slots of many arrays hold together, read by the body being walked. It is made once and grows with each of them (flow_grown!), so its
+# readers are walked again where it grows, not where any one of the arrays does
+@quarantine pin"pkg/vm/lib/transformations/type_flow/analysis.dart:54 _DependencyTracker.addDependentInvocation" "a value read makes its reader depend on it; Julia differs: the value is that of several objects" Base.get! function flow_pool!(flow::TypeFlow, slot::PooledSlot)::FlowSet
+    if !haskey(flow.pools, slot)
+        local pool = flow.pools[PooledSlot(slot.owner, slot.index, copy(slot.made))] = FlowSet()
+        local one(id::Int)::FlowSlot = slot.index == 0 ? MemorySlot(slot.owner, id) : FieldSlot(slot.owner, slot.index, id)
+        local parts = FlowSlot[one(id) for id in slot.made]
+        foreach(part -> push!(flow.asked, part), parts)
+        # one array holds what was stored in it, and what was in one that may be any (flow_read!)
+        any(>(0), slot.made) && push!(parts, slot.index == 0 ? MemorySlot(GenericMemory{:not_atomic,eltype(slot.owner),Core.CPU}, -1) : one(-1))
+        for part in parts
+            local held = get!(FlowSet, flow.slots, part)
+            haskey(flow.bare, held) && !haskey(flow.bare, pool) && (flow.bare[pool] = flow.bare[held])
+            union!(pool, held)
+            push!(get!(Vector{FlowSet}, flow.pooled, held), pool)
+        end
+    end
+    return flow_held(flow, flow.pools, slot)
+end
+@quarantine pin"pkg/vm/lib/transformations/type_flow/analysis.dart:1173 _FieldValue" "the types of several slots, each as flow_read! has it" Base.typeintersect function flow_read!(out::FlowSet, flow::TypeFlow, slot::PooledSlot)::Nothing
+    union!(out, flow_pool!(flow, slot))
+    local owner = slot.index == 0 ? MemoryRef{eltype(slot.owner)} : slot.owner
+    for (T, why) in flow.blurred
+        typeintersect(owner, T) === Union{} || flow_unknown!(out, why)
+    end
+    return nothing
+end
+
 # What a slot declared `declared` holds. Where that names its types, these are they, and the slot tells which arrays those among them are: any,
 # where a write the analysis could not follow, or an object made by the host or the runtime, may have put one there
-@quarantine pin"pkg/vm/lib/transformations/type_flow/analysis.dart:1173 _FieldValue" "the types a slot holds, dart's _FieldValue.getValue within the field's static type" Base.isvatuple function flow_take!(out::FlowSet, flow::TypeFlow, slot::FlowSlot, @nospecialize(declared))::Nothing
+@quarantine pin"pkg/vm/lib/transformations/type_flow/analysis.dart:1173 _FieldValue" "the types a slot holds, dart's _FieldValue.getValue within the field's static type" Base.isvatuple function flow_take!(out::FlowSet, flow::TypeFlow, slot::Union{FlowSlot,PooledSlot}, @nospecialize(declared))::Nothing
+    local field = slot isa FieldSlot || slot isa PooledSlot && slot.index > 0
     # a tuple of open length lists its elements' types itself (flow_gathered), a kind among them
-    (flow_settled(declared) || slot isa FieldSlot && Base.isvatuple(slot.owner)) && return flow_add!(out, declared)
+    (flow_settled(declared) || field && Base.isvatuple(slot.owner)) && return flow_add!(out, declared)
     if !flow_known(declared)
         Base.unwrap_unionall(declared) isa DataType && declared <: Tuple && declared !== Tuple || return flow_read!(out, flow, slot)
         local whole = FlowSet()
@@ -466,10 +522,10 @@ end
         return nothing
     end
     # a reference's memory is the one it points into
-    slot isa FieldSlot && slot.owner <: GenericMemoryRef && flow_tracked(declared) && (flow_instance!(out, declared, slot.made); return nothing)
+    field && slot.owner <: GenericMemoryRef && flow_tracked(declared) && (flow_instance!(out, declared, slot.made); return nothing)
     local held = FlowSet()
     flow_read!(held, flow, slot)
-    local unseen = slot isa FieldSlot && (slot.owner <: Array ? slot.made == 0 : slot.owner in flow.given || slot.owner !== Expr && parentmodule(slot.owner) === Core && !(slot.owner <: Union{Tuple,NamedTuple,Pair}))
+    local unseen = field && (slot.owner <: Array ? 0 in slot.made : slot.owner in flow.given || slot.owner !== Expr && parentmodule(slot.owner) === Core && !(slot.owner <: Union{Tuple,NamedTuple,Pair}))
     return flow_named!(out, held, declared, unseen)
 end
 # the values of a static type that names their types, by what was found to reach them: which arrays those among them are, any where one was lost
@@ -811,23 +867,25 @@ end
 # the slots a read or a write may touch, each with its declared type: an array's elements, or the named field of
 # each owner (every field where the index is computed); nothing where the owner itself is unknown. The owners of a value
 # inference left abstract are the types that reach it, dart's receiver set (`seen`: the statements being followed)
-@quarantine pin"pkg/vm/lib/transformations/type_flow/analysis.dart:1173 _FieldValue" "the slots of a field access, dart's _FieldValue per field; Julia differs: an array is a Memory, one slot per element type, and a tuple's field may be picked by a computed index" Base.fieldtype function flow_slots(flow::TypeFlow, @nospecialize(f), e::Expr, ci::Core.CodeInstance, src::Core.CodeInfo, sp::Vector{Core.Compiler.VarState}, seen::BitSet)::Union{Nothing,Vector{Pair{FlowSlot,Type}}}
+@quarantine pin"pkg/vm/lib/transformations/type_flow/analysis.dart:1173 _FieldValue" "the slots of a field access, dart's _FieldValue per field; Julia differs: an array is a Memory, one slot per element type, and a tuple's field may be picked by a computed index" Base.fieldtype function flow_slots(flow::TypeFlow, @nospecialize(f), e::Expr, ci::Core.CodeInstance, src::Core.CodeInfo, sp::Vector{Core.Compiler.VarState}, seen::BitSet)::Union{Nothing,Vector{Pair{Union{FlowSlot,PooledSlot},Type}}}
     local o = flow_type(e.args[2], src, sp)
     if !(f === Core.getfield || f === Core.setfield!)
         # one body for arrays of many types reads by a reference into any of them
-        local slots = Pair{FlowSlot,Type}[]
+        local slots = Pair{Union{FlowSlot,PooledSlot},Type}[]
         local reach = flow_owners(flow, ci, src, sp, e.args[2], seen)
         for S in flow_sorted(flow, reach)
             S isa DataType && S <: GenericMemoryRef || return nothing
             # (a loop: a generator that held the type would be one Julia compiles for each)
-            for id in flow_made(reach, S)
+            local ids = flow_made(reach, S)
+            f === Core.memoryrefget && length(ids) > 1 && (push!(slots, PooledSlot(GenericMemory{S.parameters...}, 0, ids) => S.parameters[2]); continue)
+            for id in ids
                 push!(slots, MemorySlot(GenericMemory{S.parameters...}, id) => S.parameters[2])
             end
         end
         return slots
     end
     local c = flow_const(e.args[3], src, sp)
-    local out = Pair{FlowSlot,Type}[]
+    local out = Pair{Union{FlowSlot,PooledSlot},Type}[]
     local owners = Any[covering_tuple(S) for S in Base.uniontypes(o)]
     local reach = FlowSet()
     if !all(S -> !flow_tracked(S) && isconcretetype(flow_owner(S)) || flow_settled(S), owners)
@@ -851,7 +909,9 @@ end
         T <: Module && return nothing
         for k in 1:fieldcount(T)
             c === nothing || c.value === k || c.value === fieldname(T, k) || continue
-            for id in flow_made(reach, T)
+            local ids = flow_made(reach, T)
+            f === Core.getfield && length(ids) > 1 && (push!(out, PooledSlot(T, k, ids) => fieldtype(Base.isType(S) ? T : S, k)); continue)
+            for id in ids
                 push!(out, FieldSlot(T, k, id) => fieldtype(Base.isType(S) ? T : S, k))
             end
         end
@@ -1235,11 +1295,9 @@ end
 # what these arrays of one type hold: an array's elements are its memory's
 @quarantine pin"pkg/vm/lib/transformations/type_flow/analysis.dart:1173 _FieldValue" "the types an array's elements are of" Core.GenericMemory function flow_elements!(out::FlowSet, flow::TypeFlow, @nospecialize(S), ids::BitSet)::Nothing
     local memories = FlowSet()
-    for id in ids
-        S <: Array ? flow_take!(memories, flow, FieldSlot(S, 1, id), fieldtype(S, 1)) : flow_instance!(memories, S, id)
-    end
-    for M in memories, id in flow_made(memories, M)
-        flow_take!(out, flow, MemorySlot(GenericMemory{M.parameters...}, id), eltype(S))
+    S <: Array ? flow_take!(memories, flow, PooledSlot(S, 1, ids), fieldtype(S, 1)) : flow_instance!(memories, S, ids)
+    for M in memories
+        flow_take!(out, flow, PooledSlot(GenericMemory{M.parameters...}, 0, flow_made(memories, M)), eltype(S))
     end
     return nothing
 end
@@ -1669,7 +1727,7 @@ end
                 flow_of!(given, flow, ci, src, sp, e.args[2], copy(seen))
                 for S in given
                     S <: UnknownFlow || S <: GenericMemoryRef ? flow_keep!(from, given, S) : S <: GenericMemory && isconcretetype(S) || continue
-                    S <: GenericMemory && flow_tracked(S) ? foreach(id -> flow_instance!(from, GenericMemoryRef{S.parameters...}, id), flow_made(given, S)) :
+                    S <: GenericMemory && flow_tracked(S) ? flow_instance!(from, GenericMemoryRef{S.parameters...}, flow_made(given, S)) :
                         S <: GenericMemory && push!(from, GenericMemoryRef{S.parameters...})
                 end
             elseif f.value === Core.memorynew && flow_tracked(t)
@@ -2555,7 +2613,7 @@ end
             for S in from, T in into
                 S <: Union{GenericMemory,GenericMemoryRef} && T <: Union{GenericMemory,GenericMemoryRef} && isconcretetype(S) && isconcretetype(T) && !flow_settled(eltype(memory(T))) || continue
                 local held = FlowSet()
-                foreach(id -> flow_take!(held, flow, MemorySlot(memory(S), id), eltype(memory(S))), flow_made(from, S))
+                flow_take!(held, flow, PooledSlot(memory(S), 0, flow_made(from, S)), eltype(memory(S)))
                 foreach(id -> flow_store!(flow, MemorySlot(memory(T), id), held), flow_made(into, T))
             end
         end

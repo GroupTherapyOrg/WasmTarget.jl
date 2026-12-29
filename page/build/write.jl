@@ -63,7 +63,8 @@ function op!(o::Out, x::Op)
     for a in x.args; op!(o, a); end
 end
 "A statement of optimized code, which no inference reads again: what only says something of the code is left out."
-plain(x::Op)::Op = x.code == O_CONST && (x.a != 0 || x.b != 0) ? Op(O_CONST, 0, 0, x.b == 1 ? nothing : x.x, NO_OPS) : x.code == O_FOREIGN ? Op(O_FOREIGN, 0, 0, PSvec(Any[(x.x::PSvec).v[1]]), Op[plain(a) for a in x.args]) :
+plain(x::Op)::Op = x.code == O_PHI ? x :                      # (its operands are marked with the statement each comes from)
+    x.code == O_CONST && (x.a != 0 || x.b != 0) ? Op(O_CONST, 0, 0, x.b == 1 ? nothing : x.x, NO_OPS) : x.code == O_FOREIGN ? Op(O_FOREIGN, 0, 0, PSvec(Any[(x.x::PSvec).v[1]]), Op[plain(a) for a in x.args]) :
     Op(x.code, x.a, x.b, x.x, Op[plain(a) for a in x.args])
 function code!(o::Out, c::PCode)
     number!(o, length(c.names)); for n in c.names; symbol!(o, n); end

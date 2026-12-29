@@ -188,7 +188,8 @@ function by_name(a::Vector{Any})::Vector{Any}
     length(a) > 1 || return a
     local f, p = a[1], a[2]
     f isa PObj && f.type === T_.GlobalRef && (f = binding_value(binding(f.f[1]::PModule, f.f[2]::Symbol)))
-    f isa PBuiltin && endswith(String(f.name), "_partition") || return a
+    f isa PBuiltin || return a
+    endswith(String(f.name), "_partition") || return a
     p isa PObj && p.type === T_.QuoteNode && (p = p.f[1])
     local b = p isa PObj ? (p.type === T_.GlobalRef ? binding(p.f[1]::PModule, p.f[2]::Symbol) : binding_of(p)) : p::PBinding
     local n = String(f.name)[1:end-10]

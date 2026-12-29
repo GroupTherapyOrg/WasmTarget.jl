@@ -311,7 +311,8 @@ function foreign(n::Symbol, a::Vector{Any}, fr::Frame)      # a[1] is the type o
         return new_module(a[2]::Symbol, ROOT.Main, flag(a[3]))
     elseif n === :jl_get_module_binding || n === :jl_get_binding || n === :jl_get_module_binding_or_nothing
         local b = binding(a[2]::PModule, a[3]::Symbol)
-        rt isa PData && rt.name === T_.Ptr || return b
+        rt isa PData || return b
+        rt.name === T_.Ptr || return b
         return PPtr(rt, b.kind == GUARD && length(a) > 3 && !flag(a[4]) ? nothing : b, 0)
     elseif n === :jl_get_module_of_binding
         local b = binding(a[2]::PModule, a[3]::Symbol)
@@ -372,7 +373,7 @@ function foreign(n::Symbol, a::Vector{Any}, fr::Frame)      # a[1] is the type o
     elseif n === :jl_get_world_counter || n === :jl_get_tls_world_age
         return NOW
     elseif n === :jl_is_in_pure_context || n === :jl_generating_output || n === :jl_is_debugbuild || n === :jl_is_assertsbuild
-        return rt === T_.prims[1] ? false : Int32(0)
+        return rt === T_.prims[1] ? false : n === :jl_is_assertsbuild ? Int8(0) : Int32(0)
     elseif n === :jl_threadid
         return Int16(0)
     elseif n === :jl_gc_safepoint || n === :jl_gc_enable || n === :jl_cpu_pause || n === :jl_set_newly_inferred
@@ -654,7 +655,8 @@ end
 function matching_methods(@nospecialize(tt), limit::Int, ambiguous::Bool, told::Union{Nothing,PPtr})
     local found = PMethod[]
     local seen = unwrap_all(tt)
-    seen isa PData && seen.name === NAMES.Tuple && !isempty(seen.params) && seen.params[1] !== BOTTOM || return new_vector(T_.ArrayAny, Any[])
+    seen isa PData || return new_vector(T_.ArrayAny, Any[])
+    seen.name === NAMES.Tuple && !isempty(seen.params) && seen.params[1] !== BOTTOM || return new_vector(T_.ArrayAny, Any[])
     if any_callee(seen.params[1])                             # (more of them than any limit, but for a few odd questions; the answer is then less sharp, not wrong)
         limit >= 0 && return nothing
         err(:ErrorException, "a page cannot list the methods of every function of a type")
