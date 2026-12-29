@@ -644,18 +644,20 @@ field (:1348 subtype_tuple), and the `Type{X}` of one or of a type that equals a
     return T <: Tuple && any(p -> p isa Core.TypeofVararg, T.parameters)
 end
 
-# whether no other type equals `X`: Tuple{Union{A,B}} and Union{Tuple{A},Tuple{B}} are two equal types, Union{}'s own and Type{Union{}}
-# (subtype.c:438 obviously_unequal) two more, and so are two of a name with such parameters
-@quarantine pin"julia/src/subtype.c:2511 jl_isa" "Julia's Type{X} holds every type equal to X (jl_types_equal), of which a tuple with a Union has several" Core.Union function only_equal_to_itself(@nospecialize(X))::Bool
-    X isa Union && return !(X.a isa Type && X.a <: Tuple || X.b isa Type && X.b <: Tuple) && only_equal_to_itself(X.a) && only_equal_to_itself(X.b)
+# whether no other type equals `X`: a tuple type with fields equals the UnionAll Tuple{<:A} (a tuple's fields are covariant, subtype.c:1348
+# subtype_tuple), and Tuple{Union{A,B}} the Union of Tuple{A} and Tuple{B}; Union{}'s own and Type{Union{}} (subtype.c:438 obviously_unequal)
+# are two equal types, and so are two of a name with such parameters
+@quarantine pin"julia/src/subtype.c:2511 jl_isa" "Julia's Type{X} holds every type equal to X (jl_types_equal), of which a tuple with fields has several" Core.Union function only_equal_to_itself(@nospecialize(X))::Bool
+    X isa Union && return only_equal_to_itself(X.a) && only_equal_to_itself(X.b)
     X isa UnionAll && return false
     X isa DataType || return true
     (X === Core.TypeofBottom || X === Core.TypeofBottom.super) && return false
-    return all(p -> !(X <: Tuple && p isa Union) && only_equal_to_itself(p), X.parameters)
+    X <: Tuple && return isempty(X.parameters)
+    return all(only_equal_to_itself, X.parameters)
 end
 
-# the class of the values of `Type{X}`: X's kind, or the open Type where a type equal to X is of another kind, as Union{Tuple{A},Tuple{B}}
-# is a Union and Tuple{Union{A,B}} a DataType
+# the class of the values of `Type{X}`: X's kind, or the open Type where a type equal to X is of another kind, as Tuple{<:A}
+# is a UnionAll and Tuple{A} a DataType
 @quarantine pin"julia/src/subtype.c:2511 jl_isa" "Julia's Type{X} holds every type equal to X, of whatever kind; a WasmGC reference is of one class" Core.DataType function type_value_class(@nospecialize(X))::DataType
     local one_kind = only_equal_to_itself(X) || X === Core.TypeofBottom || X === Core.TypeofBottom.super
     if X isa UnionAll

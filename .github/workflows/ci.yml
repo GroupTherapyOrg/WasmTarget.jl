@@ -181,9 +181,9 @@ jobs:
           # (`javac` on the PATH is Apple's stand-in, in /usr/bin)
           home=$(cd "${JAVA_HOME_21_arm64:-$(/usr/libexec/java_home)}" && pwd -P)
           test -f "$home/release"
-          sudo ditto "$home" /opt/wt-jdk
-          /opt/wt-jdk/bin/java -version
-          echo /opt/wt-jdk/bin >> "$GITHUB_PATH"
+          sudo ditto "$home" /opt/homebrew/wt-jdk
+          /opt/homebrew/wt-jdk/bin/java -version
+          echo /opt/homebrew/wt-jdk/bin >> "$GITHUB_PATH"
 
       - name: Install and precompile dependencies
         shell: bash
