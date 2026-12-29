@@ -1,6 +1,6 @@
 # Changelog
 
-## 0.9.0 (unreleased)
+## [0.9.0](https://github.com/GroupTherapyOrg/WasmTarget.jl/compare/v0.8.2...v0.9.0) (2026-12-28)
 
 Most of Julia, its standard library and its most used packages now compile. A program WasmTarget cannot compile is refused, with the reason and the line. The documentation has a table of what works, and the test that checks each row.
 
