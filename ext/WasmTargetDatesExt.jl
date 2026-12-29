@@ -4,7 +4,7 @@ using Base.Experimental: @consistent_overlay, @overlay
 using Dates
 using Dates: AbstractDateToken, CONVERSION_SPECIFIERS, DateFormat, DateLocale, DatePart, Delim, ENGLISH, LOCALES, Locale
 using WasmTarget
-using WasmTarget: EXT_METHOD_TABLE, known_constant
+using WasmTarget: EXT_METHOD_TABLE, bitmix, datatype_hash, immut_field_id, immut_id_, known_constant
 
 # A DateFormat's type holds its text and its tokens' types, and Dates generates code for each. A format whose text is a constant is read
 # as the program is compiled, as `dateformat"..."` is read as Julia parses it, and a module holds the code for that format alone.
@@ -98,8 +98,35 @@ same_format(a::DateFormat, b::DateFormat)::Bool = text_of(a) == text_of(b) && a.
 @overlay EXT_METHOD_TABLE Base.:(==)(a::RunTimeFormat, b::RunTimeFormat) = same_format(a, b)
 @overlay EXT_METHOD_TABLE Base.:(==)(a::RunTimeFormat, b::DateFormat) = same_format(a, b)
 @overlay EXT_METHOD_TABLE Base.:(==)(a::DateFormat, b::RunTimeFormat) = same_format(a, b)
-# (equal ones have one hash: by the text, which the two kinds share)
-@overlay EXT_METHOD_TABLE Base.hash(df::DateFormat, h::UInt) = hash(text_of(df), h)
+# Equal ones have one hash, which Base makes from `objectid`: of a format made at run time it is that of the format Dates would have made,
+# whose type holds its text and its tokens' types. A constant Dict of formats was laid out by it as the program was compiled.
+@overlay EXT_METHOD_TABLE Base.objectid(df::RunTimeFormat) = format_id(df)
+const NAMES = map(T -> UInt64(Base.unwrap_unionall(T).name.hash), (DateFormat, Tuple, Delim))
+# a type's hash from its name's and its parameters' (julia/src/jltypes.c typekey_hash): from 3, each parameter mixed in, then the name
+with_parameter(h::UInt32, p::UInt32)::UInt32 = bitmix(UInt64(p), UInt64(h)) % UInt32
+type_hash(name::Int, h::UInt32)::UInt32 = (t = bitmix(~NAMES[name], UInt64(h)) % UInt32; t == 0 ? UInt32(1) : t)
+function format_id(df::RunTimeFormat)::UInt64
+    tokens = df.tokens[1]
+    types, id = UInt32(3), UInt64(0)                         # the tuple of the tokens: its type's parameters, its fields' ids in turn (builtins.c immut_id_)
+    for t in tokens
+        type, own = token_id(t)
+        types, id = with_parameter(types, type), bitmix(id, own)
+    end
+    isempty(tokens) && (id = ~UInt64(0))
+    length(tokens) == 1 && is_character(tokens[1]) && (id = token_id(tokens[1])[2])      # (a tuple without a gap: its bytes)
+    type = type_hash(1, with_parameter(with_parameter(UInt32(3), objectid(Symbol(text_of(df))) % UInt32), type_hash(2, types)))
+    return bitmix(bitmix(UInt64(type), id), immut_field_id(df, Val(2)))
+end
+is_character(t::Token)::Bool = t.letter == '\0' && t.width == 1
+function token_id(t::Token)::Tuple{UInt32,UInt64}
+    if t.letter == '\0'
+        t.width == 1 && return datatype_hash(Delim{Char,1}) % UInt32, immut_id_(Delim{Char,1}(first(t.text)), UInt64(0))
+        type = type_hash(3, with_parameter(with_parameter(UInt32(3), datatype_hash(String) % UInt32), objectid(t.width) % UInt32))
+        return type, immut_id_(Delim{String,2}(t.text), UInt64(0))
+    end
+    ids(p) = (datatype_hash(typeof(p)) % UInt32, immut_id_(p, UInt64(0)))
+    return t.letter == 'p' ? ids(DatePart{'p'}(t.width, t.fixed)) : with_part(ids, t)
+end
 @overlay EXT_METHOD_TABLE Base.show(io::IO, df::RunTimeFormat) = print(io, "dateformat\"", text_of(df), '"')
 
 # `with(part)` for the token Dates has for a letter
