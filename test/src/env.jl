@@ -20,7 +20,8 @@ end
 end
 
 @testset "ENV answers as native Julia" begin
-    texts_match(Texts; inputs = 1:1)
+    # Windows has its own rules for a name, and its own words for the C library's errors
+    texts_match(Texts; inputs = 1:1, except = Sys.iswindows() ? (:e2,) : ())
 end
 
 end # module

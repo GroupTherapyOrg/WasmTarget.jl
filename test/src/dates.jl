@@ -50,7 +50,8 @@ end
 end
 
 @testset "local time" begin
-    texts_match(Calendar; inputs = 1:3)
+    # Windows' own C library, which native Julia asks there, has no local time before 1970
+    texts_match(Calendar; inputs = 1:3, except = Sys.iswindows() ? (:c1,) : ())
 end
 
 module Sizes

@@ -31,7 +31,7 @@ function texts_match(M::Module; inputs = 1:3, except = ())
         local (plain, optimized) = Main.WTVerdict._modules(W.compile, f, (Int64(1), Int64(1)))
         local cases = [Main.WTChild.RunCase("$(nameof(M))/$name($n)", plain, (k, Int64(n)), Main.WTChild.native_answer(f, (k, Int64(n))); optimized)
                        for (k, name) in enumerate(programs) for n in inputs]
-        for r in Main.WTChild.run_cases(cases)
+        for r in Main.WTChild.run_cases(cases; run_budget = Sys.iswindows() ? 30.0 : Main.WTChild.RUN_BUDGET)      # (CI's Windows machines are slow)
             @test r.ok || (@info r.label r.why; false)
         end
     end

@@ -66,7 +66,7 @@ end
 
 @testset "big numbers answer as native Julia" begin
     # Julia on Windows holds a BigFloat's exponent in 32 bits, the module's MPFR in 64: a program with one is refused there
-    local floats = Sys.iswindows() ? (:f1, :f2, :f3, :f4, :f5, :f6, :f7, :f8, :c1) : ()
+    local floats = Sys.iswindows() ? (:b6, :f1, :f2, :f3, :f4, :f5, :f6, :f7, :f8, :c1) : ()
     texts_match(Texts; inputs = (5, 7), except = floats)
     for name in floats
         @test_throws "BigFloat cannot be compiled by Julia on Windows" WasmTarget.compile(getfield(Texts, name), (Int64,))
