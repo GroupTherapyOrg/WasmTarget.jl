@@ -598,8 +598,9 @@ end
 end
 
 # the DataType one type implies, or nothing (the foreign call jl_argument_datatype, which fieldnames and fieldcount of a
-# type only run time knows make): itself, a variable's bound's, a UnionAll's body's, or a Union's where its members' have
-# one name
+# type only run time knows make): itself, a variable's bound's, a UnionAll's body's, or before
+# Julia 1.14 a Union's where its members' have one name
+@static if VERSION < v"1.14-"
 @quarantine pin"julia/src/rtutils.c:678 jl_argument_datatype" "Julia's runtime finds the DataType a type implies" Core.DataType function jl_argument_datatype(@nospecialize(t::Any))::Union{Nothing,DataType}
     if t isa DataType
         return t
@@ -614,6 +615,25 @@ end
         return b === nothing || !jl_datatype_same_name(a, b) ? nothing : a
     end
     return nothing
+end
+else
+# (Julia 1.14's answers for `Type{T}` what T implies, and nothing for a Union)
+@quarantine pin"julia/src/rtutils.c:678 jl_argument_datatype" "Julia's runtime finds the DataType a type implies" Core.DataType function jl_argument_datatype(@nospecialize(t::Any))::Union{Nothing,DataType}
+    if t isa DataType
+        return t
+    elseif t isa Core.TypeEq
+        local T = t.T
+        T === Union{} && return Core.TypeofBottom
+        T isa TypeVar && return jl_argument_datatype(T.ub)
+        T isa UnionAll && return jl_argument_datatype(T.body)
+        return T isa DataType ? T : nothing
+    elseif t isa TypeVar
+        return jl_argument_datatype(t.ub)
+    elseif t isa UnionAll
+        return jl_argument_datatype(t.body)
+    end
+    return nothing
+end
 end
 
 # Julia's test of whether a DataType is a tuple type (julia.h:1837 jl_is_tuple_type, its name the tuple's

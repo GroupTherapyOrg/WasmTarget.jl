@@ -44,7 +44,7 @@ end
 # such a format: a type of Dates' own, its tokens in one vector, then its text
 const RunTimeFormat = DateFormat{Symbol("a format made at run time"),Tuple{Vector{Token},String}}
 
-const LETTERS = ('y', 'Y', 'm', 'u', 'U', 'e', 'E', 'd', 'H', 'I', 'M', 'S', 's', 'p')
+const LETTERS = ('y', 'Y', 'm', 'u', 'U', 'e', 'E', 'd', 'H', 'I', 'M', 'S', 's', 'p', (VERSION < v"1.14-" ? () : ('n',))...)
 is_letter(c::Char)::Bool = c in LETTERS
 
 # the text between two letters, with the backslash of each escaped character taken off (DateFormat's `replace(…, r"\\(.)" => s"\1")`)
@@ -115,6 +115,8 @@ same_format(a::DateFormat, b::DateFormat)::Bool = text_of(a) == text_of(b) && a.
     c == 'I' && return with(DatePart{'I'}(w, x))
     c == 'M' && return with(DatePart{'M'}(w, x))
     c == 'S' && return with(DatePart{'S'}(w, x))
+    # Julia 1.14's letter for nanoseconds
+    @static VERSION < v"1.14-" || c == 'n' && return with(DatePart{'n'}(w, x))
     return with(DatePart{'s'}(w, x))
 end
 
@@ -147,8 +149,8 @@ end
 end
 
 # the values a text gives a format's letters, each letter's in its period's place (Dates.tryparsenext_core), the rest their defaults
-function run_time_values(str::AbstractString, pos::Int, len::Int, df::RunTimeFormat, raise::Bool)::Union{Nothing,Tuple{NTuple{7,Int64},Dates.AMPM,Int}}
-    year, month, day, hour, minute, second, milli = Int64(1), Int64(1), Int64(1), Int64(0), Int64(0), Int64(0), Int64(0)
+function run_time_values(str::AbstractString, pos::Int, len::Int, df::RunTimeFormat, raise::Bool)::Union{Nothing,Tuple{NTuple{8,Int64},Dates.AMPM,Int}}
+    year, month, day, hour, minute, second, milli, nano = Int64(1), Int64(1), Int64(1), Int64(0), Int64(0), Int64(0), Int64(0), Int64(0)
     half = Dates.TWENTYFOURHOUR
     tokens = df.tokens[1]
     for t in tokens
@@ -171,13 +173,13 @@ function run_time_values(str::AbstractString, pos::Int, len::Int, df::RunTimeFor
         end
         v, pos = found
         c in ('y', 'Y') ? (year = v) : c in ('m', 'u', 'U') ? (month = v) : c == 'd' ? (day = v) : c in ('H', 'I') ? (hour = v) :
-            c == 'M' ? (minute = v) : c == 'S' ? (second = v) : c == 's' ? (milli = v) : nothing
+            c == 'M' ? (minute = v) : c == 'S' ? (second = v) : c == 's' ? (milli = v) : c == 'n' ? (nano = v) : nothing
     end
     if pos <= len
         raise && throw(ArgumentError("Found extra characters at the end of date time string"))
         return nothing
     end
-    return (year, month, day, hour, minute, second, milli), half, pos
+    return (year, month, day, hour, minute, second, milli, nano), half, pos
 end
 number(::Nothing)::Nothing = nothing
 number(x::Tuple{Integer,Int})::Tuple{Int64,Int} = (Int64(x[1]), x[2])
@@ -199,13 +201,18 @@ end
     got = run_time_values(str, pos, len, df, raise)
     got === nothing && return nothing
     v, half, pos = got
-    return (v[1], v[2], v[3], v[4], v[5], v[6], v[7], half), pos
+    # (a DateTime holds whole milliseconds)
+    if v[8] % 1000000 != 0
+        raise && throw(ArgumentError("Fractional second is not exactly representable as a DateTime"))
+        return nothing
+    end
+    return (v[1], v[2], v[3], v[4], v[5], v[6], v[7] + v[8] ÷ 1000000, half), pos
 end
 @overlay EXT_METHOD_TABLE function Dates.tryparsenext_internal(::Type{Time}, str::AbstractString, pos::Int, len::Int, df::RunTimeFormat, raise::Bool)
     got = run_time_values(str, pos, len, df, raise)
     got === nothing && return nothing
     v, half, pos = got
-    return (v[4], v[5], v[6], v[7], Int64(0), Int64(0), half), pos
+    return (v[4], v[5], v[6], v[7], Int64(0), v[8], half), pos
 end
 
 # the calls that take a format's text

@@ -68,7 +68,7 @@ writes(f, rt, args) = get(WRITES, f) do
         startswith(s, "__gmpq") ? Int(rt === Nothing) :
         Int(f === :mpfr_get_z || rt === Int32 && !endswith(s, "_p") && !startswith(s, "mpfr_cmp") && !startswith(s, "mpfr_set_em"))
 end
-# functions C declares void where Base's call reads an Int32 it never uses (julia/base/mpfr.jl nextfloat!, prevfloat!)
+# functions C declares void where Base's call reads an Int32 it never uses before Julia 1.14 (julia/base/mpfr.jl nextfloat!, prevfloat!)
 const VOID = Set([:mpfr_nextabove, :mpfr_nextbelow])
 # where GMP raises a division by zero (gmp-6.3.0/errno.c __gmp_divide_by_zero, and __gmp_sqrt_of_negative, both the one signal),
 # which Julia's signal handler makes a DivideError: the operands it raises for, tested before the call
@@ -113,9 +113,9 @@ function port(io, f, rt, args)
     if isempty(taken)
         println(io, "$f($params)::$(jl(rt)) =\n    $call")
     else
-        println(io, "function $f($params)::$(jl(rt))\n    ", haskey(RAISES, f) ? "$(contains(RAISES[f], "||") ? "($(RAISES[f]))" : RAISES[f]) && throw_divide_error()\n    " : "", rt === Nothing || f in VOID ? "" : "local r = ", call)
+        println(io, "function $f($params)::$(f in VOID ? "(VERSION < v\"1.14-\" ? Int32 : Nothing)" : jl(rt))\n    ", haskey(RAISES, f) ? "$(contains(RAISES[f], "||") ? "($(RAISES[f]))" : RAISES[f]) && throw_divide_error()\n    " : "", rt === Nothing || f in VOID ? "" : "local r = ", call)
         foreach(t -> println(io, "    ", t), taken)
-        println(io, "    return ", rt === Nothing ? "nothing" : f in VOID ? "Int32(0)" : "r", "\nend")
+        println(io, "    return ", rt === Nothing ? "nothing" : f in VOID ? "VERSION < v\"1.14-\" ? Int32(0) : nothing" : "r", "\nend")
     end
 end
 

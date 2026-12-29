@@ -646,7 +646,7 @@ end
 # whether a static type names every concrete type of its values. A tuple of a length only run time knows, each element of a
 # known type, counts as one: its values differ in length alone, and what a method does with one is the same for each
 @quarantine pin"julia/base/runtime_internals.jl:918 isdispatchelem" "whether a static type names every concrete type of its values" Base.isdispatchelem flow_known(@nospecialize(t))::Bool =
-    t === Union{} || Base.isdispatchelem(exact_type(t)) || (t isa Union && flow_known(t.a) && flow_known(t.b)) ||
+    t === Union{} || t isa Type && Base.isdispatchelem(exact_type(t)) || (t isa Union && flow_known(t.a) && flow_known(t.b)) ||
     t isa DataType && t <: Tuple && Base.isvatuple(t) && all(p -> flow_known(Base.unwrapva(p)), t.parameters)
 
 # whether a type is one of the kinds of types, which stands for a type value nothing more is known of
@@ -1598,6 +1598,9 @@ end
             if callee.def === only(methods(PACKAGE.Runtime.unsafe_cast))
                 # the runtime's unchecked cast answers the value it is given
                 flow_of!(from, flow, ci, src, sp, e.args[4], copy(seen))
+            elseif callee.def === only(methods(PACKAGE.jl_new_unionall))
+                # the new UnionAll, which the code generator makes: the body read here asks Julia's runtime for one, whose port is its caller
+                push!(from, UnionAll)
             elseif made === nothing
                 for (c, _) in flow_entered(flow, callee, k -> flow_owners(flow, ci, src, sp, e.args[k + 1], seen), ci, a.id)
                     push!(flow.asked, (callee, c))

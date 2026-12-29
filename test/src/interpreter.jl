@@ -125,7 +125,8 @@ end
 
 @testset "a call whose answer turns on types its signature does not give only stands in for one" begin
     local m = only(methods(WI.static_parameter))
-    local asked = (typeof(WI.static_parameter), Val{1}, Type{Tuple{typeof(eltype),Type{<:AbstractArray{E}}} where E}, typeof(eltype))
+    # (`Core.Typeof`: the type a call gives a type value, which Julia 1.14 tells from `Type{T}`)
+    local asked = (typeof(WI.static_parameter), Val{1}, Core.Typeof(Tuple{typeof(eltype),Type{<:AbstractArray{E}}} where E), typeof(eltype))
     @test WI.stands_in(m, Tuple{asked..., DataType})
     @test !WI.stands_in(m, Tuple{asked..., Type{Vector{Int}}})
     @test WI.stands_in(which(typejoin, (Any, Any)), Tuple{typeof(typejoin), DataType, Type{Int}})

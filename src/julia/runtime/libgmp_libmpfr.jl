@@ -604,15 +604,15 @@ end
     mpfr_take(a1, UInt32(0))
     return r
 end
-@quarantine pin"julia/base/mpfr.jl:246 rounding_raw" "libmpfr's mpfr_nextabove, its own code over copies of its operands" Core.UInt32 @noinline function mpfr_nextabove(a1::Ptr{BigFloat})::Int32
+@quarantine pin"julia/base/mpfr.jl:246 rounding_raw" "libmpfr's mpfr_nextabove, its own code over copies of its operands" Core.UInt32 @noinline function mpfr_nextabove(a1::Ptr{BigFloat})::(VERSION < v"1.14-" ? Int32 : Nothing)
     ccall((:mpfr_nextabove, "julia_c"), Cvoid, (UInt32,), mpfr_operand(UInt32(0), a1))
     mpfr_take(a1, UInt32(0))
-    return Int32(0)
+    return VERSION < v"1.14-" ? Int32(0) : nothing
 end
-@quarantine pin"julia/base/mpfr.jl:246 rounding_raw" "libmpfr's mpfr_nextbelow, its own code over copies of its operands" Core.UInt32 @noinline function mpfr_nextbelow(a1::Ptr{BigFloat})::Int32
+@quarantine pin"julia/base/mpfr.jl:246 rounding_raw" "libmpfr's mpfr_nextbelow, its own code over copies of its operands" Core.UInt32 @noinline function mpfr_nextbelow(a1::Ptr{BigFloat})::(VERSION < v"1.14-" ? Int32 : Nothing)
     ccall((:mpfr_nextbelow, "julia_c"), Cvoid, (UInt32,), mpfr_operand(UInt32(0), a1))
     mpfr_take(a1, UInt32(0))
-    return Int32(0)
+    return VERSION < v"1.14-" ? Int32(0) : nothing
 end
 @quarantine pin"julia/base/mpfr.jl:246 rounding_raw" "libmpfr's mpfr_overflow_p, its own code over copies of its operands" Core.Int32 @noinline mpfr_overflow_p()::Int32 =
     ccall((:mpfr_overflow_p, "julia_c"), Int32, ())

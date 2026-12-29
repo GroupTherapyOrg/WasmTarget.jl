@@ -69,3 +69,11 @@ end
     end
     return v
 end
+
+@static if VERSION >= v"1.14-"
+# Julia 1.14 reads a tuple's element type as a static parameter, which the empty tuple leaves with no value and a module would ask of
+# Julia's type system as it runs; the tuple's `eltype`, which Julia 1.13 reads here, is known as the program is compiled
+@quarantine pin"julia/base/reduce.jl:374 reduce_empty_iter" "the element type of a tuple is read from its type, known as the program is compiled" Base.reduce_empty_iter @overlay METHOD_TABLE @inline function Base.reduce_empty_iter(op, itr::Tuple{Vararg{T}}, ::Base.HasEltype)::Any where {T}
+    return Base.reduce_empty(op, eltype(itr))
+end
+end
