@@ -110,3 +110,11 @@ end
     end
     return 0
 end
+@quarantine pin"julia/base/cmem.jl:40 memset" "julia/base/cmem.jl:40 calls C's memset, which no host supplies; over managed pointers the bytes are written one by one" Base.memset @overlay METHOD_TABLE function Base.memset(p::Ptr, val::Any, n::Integer)::Ptr{Cvoid}
+    Base.@_terminates_globally_meta
+    local (to, x) = Ptr{UInt8}(p), convert(Cint, val) % UInt8
+    for i in 1:Int(n)
+        Base.unsafe_store!(to, x, i)
+    end
+    return Ptr{Cvoid}(p)
+end

@@ -148,7 +148,7 @@ unmade exactly where constant_unmade rejects its class, the one source of which 
         if x isa Union
             local a = walk(x.a)
             return a === nothing ? walk(x.b) : a
-        elseif x isa DataType
+        elseif x isa DataType || Base.isType(x)
             for p in x.parameters
                 local r = walk(p)
                 r === nothing || return r
@@ -577,7 +577,7 @@ Julia's differs: a program declares no class list, so the list is the types Juli
 values, each met once, and a parametric instance (`Vector{Int64}`) is a class of its own, as Julia's
 `supertype` gives it.
 
-The world's `named_types` are left each `Union`, `UnionAll` and `TypeName` the program's constants hold, in the order met: the values of
+The world's `named_types` are left each type that is no `DataType` (a `Union`, a `UnionAll`, Julia 1.14's type of one type) and `TypeName` the program's constants hold, in the order met: the values of
 those kinds a module holds before it runs. The numbering of the classes walks the world, and code generation reads them from there.
 
 formal(dev/formal/ValueClasses.tla) Once, ValuesCovered, SupertypeClosed, FieldsClosed, NothingExtra: every class a value can have listed once, closed under supertype and fields, nothing extra
@@ -721,7 +721,7 @@ formal(dev/formal/TypeParamClasses.tla) ParamsClosed, NothingExtra, Terminates: 
             _meet_value!(out, seen, Core.GenericMemoryRef{c.parameters...}, at)
         end
     end
-    copy!(world.named_types, Union{Type,Core.TypeName}[k.c.val for k in objs if k.c.val isa Union || k.c.val isa UnionAll || k.c.val isa Core.TypeName])
+    copy!(world.named_types, Union{Type,Core.TypeName}[k.c.val for k in objs if k.c.val isa Type && !(k.c.val isa DataType) && k.c.val !== Union{} || k.c.val isa Core.TypeName])
     for T in world.named_types
         T isa Type && get!(world.met_types, T, T)
     end

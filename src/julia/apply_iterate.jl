@@ -122,13 +122,12 @@ end
 
 # whether a static parameter is open that the method's code reads: `N` of a `Vararg{Any,N}` written to have a method
 # specialized on each length, and seldom read, is the number of arguments, which only run time knows
-@quarantine pin"julia/base/meta.jl:325 partially_inline!" "a static parameter with no value yet, which the lowered code names by its position" Core.TypeVar function reads_open_parameter(m::Core.MethodMatch, world::UInt)::Bool
+@quarantine pin"julia/base/meta.jl:325 partially_inline!" "a static parameter with no value yet, which the lowered code names by its position" Core.MethodMatch function reads_open_parameter(m::Core.MethodMatch, world::UInt)::Bool
     # the number of arguments left open is bound to a bare Vararg, which is no value of the program's either
-    local unbound(@nospecialize(t)) = t isa Union{TypeVar,Core.TypeofVararg}
-    any(unbound, m.sparams) || return false
+    any(open_parameter, m.sparams) || return false
     local source = Core.Compiler.retrieve_code_info(Core.Compiler.specialize_method(m), world)
     source isa Core.CodeInfo || return true
-    local reads(@nospecialize(x)) = Meta.isexpr(x, :static_parameter) ? unbound(m.sparams[x.args[1]]) : x isa Expr ? any(reads, x.args) :
+    local reads(@nospecialize(x)) = Meta.isexpr(x, :static_parameter) ? open_parameter(m.sparams[x.args[1]]) : x isa Expr ? any(reads, x.args) :
         x isa Core.ReturnNode ? isdefined(x, :val) && reads(x.val) : x isa Core.GotoIfNot ? reads(x.cond) : x isa Core.EnterNode && isdefined(x, :scope) && reads(x.scope)
     return any(reads, source.code)
 end
@@ -181,7 +180,7 @@ end
     # arguments the signature takes none of have no environment
     met === Union{} && return nothing
     local found = env[asked[2].parameters[1]]
-    return found isa TypeVar ? nothing : Some(found)
+    return open_parameter(found) && !Core.Compiler.isvarargtype(found) ? nothing : Some(found)
 end
 # A parameter that is a value, a tuple's length, which the arguments' types give though they are not all known: `NTuple{2,Any}` is of
 # length 2 whatever it holds. Julia's inference takes one for a constant so. Not a type, which a value of a narrower type may change
@@ -623,7 +622,7 @@ end
     # a static parameter still open is read nowhere (reads_open_parameter), and is given no value
     local known = Vector{Any}(undef, length(match.sparams))
     for i in eachindex(known)
-        match.sparams[i] isa Union{TypeVar,Core.TypeofVararg} || (known[i] = match.sparams[i])
+        open_parameter(match.sparams[i]) || (known[i] = match.sparams[i])
     end
     local inlined(body::Vector{Any}) = Base.Meta.partially_inline!(body, Any[], method.sig, known, own, before, :propagate)
     # the scope a try region enters is a value of the body too: Julia 1.12's partially_inline! moves the region's catch alone, later ones both
@@ -667,7 +666,7 @@ end
     # A type with more than one representation (AbstractVector) is a Type in the arguments' tuple, as Julia's inference has it; the signature
     # beside it says which
     local known = isdispatchtuple(mi.specTypes) || (called === apply_args || called === enter_varargs) && Base.isvarargtype(last(mi.specTypes.parameters)) === false &&
-        isdispatchtuple(Tuple{mi.specTypes.parameters[1:3]...,Tuple{(T === Type ? DataType : T for T in fieldtypes(mi.specTypes.parameters[4]))...},mi.specTypes.parameters[5:end]...})
+        isdispatchtuple(Tuple{mi.specTypes.parameters[1:3]...,Tuple{(T === Type || T === supertype(DataType) ? DataType : T for T in fieldtypes(mi.specTypes.parameters[4]))...},mi.specTypes.parameters[5:end]...})
     # a body for any type, which no program enters: the method's own
     called === field_offsets && !known &&
         return @invoke Core.Compiler.InferenceState(result::Core.Compiler.InferenceResult, cache_mode::UInt8, interp::Core.Compiler.AbstractInterpreter)

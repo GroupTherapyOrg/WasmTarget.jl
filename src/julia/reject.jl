@@ -454,7 +454,7 @@ end
                                     ct isa DataType && ct <: Tuple && !isconcretetype(ct)
                 if ct === Function
                     add_note!("unspecialized Function parameter `$(sname)` (specialize with `$(sname)::F where {F}` or a `@wasm_overlay`)")
-                elseif ct === DataType || ct === Type || (ct isa UnionAll && ct <: Type)
+                elseif ct === DataType || ct === Type || ct === supertype(DataType) || (ct isa UnionAll && ct <: Type)
                     add_note!("unspecialized $(julia_text(ct)) parameter `$(sname)` (specialize with `::Type{T} where {T}` or a `@wasm_overlay`)")
                 elseif is_va_param
                     local va_detail = ""

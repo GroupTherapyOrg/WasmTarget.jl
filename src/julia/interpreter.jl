@@ -137,11 +137,13 @@
 @quarantine pin"julia/Compiler/src/types.jl:380 NativeInterpreter" "the type of an inference's cache of results" WasmInterpreterPackage.InferenceResults const InferenceResults = WasmInterpreterPackage.InferenceResults
 @quarantine pin"julia/src/method.c:695 jl_code_for_staged" "the lowered code of a body the interpreter gives" WasmInterpreterPackage.lowered_body const lowered_body = WasmInterpreterPackage.lowered_body
 @static if VERSION >= v"1.14-"
+@quarantine pin"julia/Compiler/src/typeinfer.jl:1451 compile!" "the bodies with a static parameter left open, which Julia 1.14's compile! passes over" WasmInterpreterPackage.open_parameter_bodies! const open_parameter_bodies! = WasmInterpreterPackage.open_parameter_bodies!
 @quarantine pin"julia/Compiler/src/typeutils.jl:12 hasuniquerep" "whether every type equal to one is that one" WasmInterpreterPackage.has_one_form const has_one_form = WasmInterpreterPackage.has_one_form
 @quarantine pin"julia/src/codegen.cpp:3247 emit_globalref" "the builtins of a binding's partition" WasmInterpreterPackage.PARTITION_BUILTINS const PARTITION_BUILTINS = WasmInterpreterPackage.PARTITION_BUILTINS
 @quarantine pin"julia/src/codegen.cpp:3247 emit_globalref" "a use of a binding's partition as that of its name" WasmInterpreterPackage.with_names const with_names = WasmInterpreterPackage.with_names
 @quarantine pin"julia/src/codegen.cpp:3247 emit_globalref" "the bodies read with the names of their globals" WasmInterpreterPackage.name_globals! const name_globals! = WasmInterpreterPackage.name_globals!
 end
+@quarantine pin"julia/Compiler/src/inferencestate.jl:689 sptypes_from_meth_instance" "a static parameter only the arguments' run-time types give" WasmInterpreterPackage.open_parameter const open_parameter = WasmInterpreterPackage.open_parameter
 @quarantine pin"julia/Compiler/src/typeutils.jl:12 hasuniquerep" "the type of one type value a static type names" WasmInterpreterPackage.exact_type const exact_type = WasmInterpreterPackage.exact_type
 @quarantine pin"julia/Compiler/src/typeutils.jl:12 hasuniquerep" "whether a type holds one type value" WasmInterpreterPackage.one_type const one_type = WasmInterpreterPackage.one_type
 @quarantine pin"julia/src/ccall.cpp:571 interpret_symbol_arg" "the name of a library a foreign call names" WasmInterpreterPackage.library_text const library_text = WasmInterpreterPackage.library_text

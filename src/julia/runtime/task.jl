@@ -259,9 +259,9 @@ switch to the next task, which leaves this stack for good.
     jl_unpin_previous()
     if !ct._isexception
         try
-            ct.result = ct.code()
+            Core.setfield!(ct, :result, ct.code())
         catch e
-            ct.result = e
+            Core.setfield!(ct, :result, e)
             ct._isexception = true
         end
     end

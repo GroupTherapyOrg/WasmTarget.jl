@@ -87,6 +87,10 @@ end
     own::IdDict{Core.MethodInstance,Core.CodeInstance}
 end
 
+# what a method's environment holds for a static parameter the call's types leave open: its variable or a bare Vararg, and from Julia 1.14
+# a pair of the variable and whether every call gives it a value
+@quarantine pin"julia/Compiler/src/inferencestate.jl:689 sptypes_from_meth_instance" "a static parameter only the arguments' run-time types give" Core.TypeVar open_parameter(@nospecialize(held))::Bool =
+    held isa TypeVar || Core.Compiler.isvarargtype(held) || VERSION >= v"1.14-" && held isa Core.SimpleVector
 # The type of one type value a static type names. Julia 1.14's `Type{Int}` is the type of every type equal to Int, and `Core.TypeEgal{Int}`
 # that of Int alone, the one a value's own type and a method's signature are written with. They hold the same where Int has one
 # representation; before, `Type{Int}` is both
@@ -320,7 +324,7 @@ end
                                                                       et::Core.Compiler.InliningEdgeTracker, info::Core.Compiler.CallInfo, state::Core.Compiler.InliningState)
     local mi = code isa Core.CodeInstance ? Core.Compiler.get_ci_mi(code) : code
     local method = mi.def::Method
-    (any(m -> m === method, state.interp.leaves) || Base.isvatuple(mi.specTypes) || any(t -> t isa TypeVar, mi.sparam_vals)) && return julias()
+    (any(m -> m === method, state.interp.leaves) || Base.isvatuple(mi.specTypes) || any(t -> open_parameter(t) && !Core.Compiler.isvarargtype(t), mi.sparam_vals)) && return julias()
     local widened = Core.Compiler.get_compileable_sig(method, mi.specTypes, mi.sparam_vals)
     widened isa DataType && widened !== mi.specTypes || return julias()
     local exact, shared = (mi.specTypes::DataType).parameters, widened.parameters
@@ -596,6 +600,10 @@ end
 @quarantine pin"julia/Compiler/src/abstractinterpretation.jl:3083 abstract_eval_new" "the values an object is made with are stores to its fields, met before the optimizer may remove the object" Core.Compiler.abstract_eval_new function Core.Compiler.abstract_eval_new(interp::WasmInterpreter, e::Expr, sstate::Core.Compiler.StatementState,
                                           sv::Core.Compiler.AbsIntState)::Core.Compiler.RTEffects
     local made = @invoke Core.Compiler.abstract_eval_new(interp::Core.Compiler.AbstractInterpreter, e::Expr, sstate::Core.Compiler.StatementState, sv::Core.Compiler.AbsIntState)
+    # A Task is made by a port here (src/julia/runtime/task.jl), which gives every field. Julia 1.14 holds that only its run time makes a
+    # value of a type with fields it does not show, and infers `new` of one to throw
+    @static VERSION < v"1.14-" || made.rt === Union{} && Core.Compiler.singleton_type(Core.Compiler.abstract_eval_value(interp, e.args[1], sstate, sv)) === Task &&
+        (made = Core.Compiler.RTEffects(Task, Any, Core.Compiler.EFFECTS_UNKNOWN))
     local owner = interp.answers === nothing ? Union{} : Core.Compiler.widenconst(made.rt)
     owner === Union{} && return made
     for i in 2:length(e.args)
@@ -746,6 +754,7 @@ end
     end
     local walked = length(codeinfos)
     foreach(item -> push!(workqueue, item), queue)
+    local waiting = copy(queue)
     while !isempty(workqueue)
         @static if VERSION >= v"1.14-"
             # (each body once, whichever queue reaches it)
@@ -753,6 +762,7 @@ end
             foreach(ci -> ci isa Core.CodeInstance && push!(emitted, ci), codeinfos)
             Core.Compiler.compile!(codeinfos, workqueue; invokelatest_queue, external_linkage = false, emitted)
             Core.Compiler.compile!(codeinfos, invokelatest_queue; invokelatest_queue, external_linkage = false, emitted)
+            open_parameter_bodies!(codeinfos, walked + 1, waiting, workqueue, emitted)
         elseif VERSION >= v"1.13-"
             Core.Compiler.compile!(codeinfos, workqueue; invokelatest_queue, external_linkage = false)
             Core.Compiler.compile!(codeinfos, invokelatest_queue; invokelatest_queue, external_linkage = false)
@@ -773,6 +783,45 @@ end
         _resolve_invokes!(codeinfos, from, workqueue)
     end
     return codeinfos
+end
+
+# Julia 1.14 compiles no body with a static parameter the call's types leave open, whose value its run time gives the interpreter. Here
+# it is compiled as Julia 1.13 compiles it: one that reads the parameter is refused or resolved where it is called (reads_open_parameter)
+@static if VERSION >= v"1.14-"
+@quarantine pin"julia/Compiler/src/typeinfer.jl:1451 compile!" "the bodies with a static parameter left open, which Julia 1.14's compile! passes over" Core.Compiler.collectinvokes! function open_parameter_bodies!(codeinfos::Vector{Any}, from::Int, waiting::Vector{Any}, workqueue::Core.Compiler.CompilationQueue, emitted::Core.Compiler.IdSet{Core.CodeInstance})::Nothing
+    local interp = workqueue.interp
+    local later = Any[]
+    local i = from
+    while true
+        while !isempty(waiting)
+            local item = pop!(waiting)
+            local mi = item isa Core.CodeInstance ? Core.Compiler.get_ci_mi(item) : item
+            mi isa Core.MethodInstance && !Core.Compiler.has_valid_abi_sparams(mi) || continue
+            local ci = item isa Core.CodeInstance && (Core.Compiler.use_const_api(item) || haskey(interp.codegen, item)) ? item : get(Core.Compiler.code_cache(interp), mi, nothing)
+            if !(ci isa Core.CodeInstance) || !Core.Compiler.use_const_api(ci) && !haskey(interp.codegen, ci)
+                # compile! infers it, and it is met here again
+                Core.Compiler.isinspected(workqueue, mi) || (push!(workqueue, mi); push!(later, mi))
+                continue
+            end
+            ci in emitted && continue
+            local src = Core.Compiler.use_const_api(ci) ?
+                Core.Compiler.codeinfo_for_const(interp, mi, Core.Compiler.WorldRange(ci.min_world, ci.max_world), ci.edges, ci.rettype_const) : interp.codegen[ci]
+            push!(emitted, ci)
+            push!(codeinfos, ci, src)
+            Core.Compiler.collectinvokes!(workqueue, src, Core.Compiler.sptypes_from_meth_instance(mi); external_linkage = false)
+        end
+        i <= length(codeinfos) || break
+        local body = codeinfos[i]
+        i += 1
+        body isa Core.CodeInfo || continue
+        for st in body.code
+            local e = Meta.isexpr(st, :(=)) ? st.args[2] : st
+            Meta.isexpr(e, (:invoke, :invoke_modify)) && e.args[1] isa Core.CodeInstance && push!(waiting, e.args[1])
+        end
+    end
+    append!(waiting, later)
+    return nothing
+end
 end
 
 # the field at a position, of a value whose type only run time knows: a method, so each type it may be gets its own body
@@ -1141,6 +1190,18 @@ end
     local at = x.head === :call ? 1 : x.head === :invoke_modify ? 2 : 0
     local f = at > 0 && length(args) >= at && args[at] isa GlobalRef && (args[at]::GlobalRef).mod === Core ? (args[at]::GlobalRef).name : :_
     f === :depwarn_binding && return nothing
+    # the address of a C function or variable, a statement of its own where it was the intrinsic's call
+    if x.head === :foreignglobal
+        local name = args[1]
+        if Meta.isexpr(name, :tuple, 1)
+            name = only(name.args)
+        elseif Meta.isexpr(name, :tuple, 2)
+            local lib = named_library(name.args[2])
+            # (a library computed as the program runs stays the call it is, refused where it stands)
+            lib === nothing || (name = QuoteNode((something(named_library(name.args[1])), lib isa Symbol ? String(lib) : lib)))
+        end
+        return Expr(:call, GlobalRef(Core.Intrinsics, :cglobal), name)
+    end
     if f === :getglobal_partition
         local ref = args[2].value::GlobalRef
         return Expr(:call, GlobalRef(Core, :getglobal), QuoteNode(ref.mod), QuoteNode(ref.name), args[4:end]...)
@@ -1481,7 +1542,7 @@ end
             local callee = rhs.args[1]::Core.MethodInstance
             local leaf = any(m -> m === callee.def, interp.leaves)
             leaf || callee.def isa Method &&
-                !any(sp -> sp isa Core.SimpleVector || Core.Compiler.isvarargtype(sp), callee.sparam_vals) &&
+                !any(sp -> VERSION < v"1.14-" && sp isa Core.SimpleVector || Core.Compiler.isvarargtype(sp), callee.sparam_vals) &&
                 !reads_open_parameter(Core.MethodMatch(callee.specTypes, callee.sparam_vals, callee.def, true), interp.world) || continue
             local ci = leaf ? Core.Compiler.typeinf_ext(Core.Compiler.NativeInterpreter(interp.world), callee, Core.Compiler.SOURCE_MODE_NOT_REQUIRED) :
                               Core.Compiler.typeinf_ext(interp, callee, Core.Compiler.SOURCE_MODE_GET_SOURCE)

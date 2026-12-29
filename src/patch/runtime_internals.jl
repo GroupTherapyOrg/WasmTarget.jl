@@ -159,6 +159,10 @@ end
 end
 
 @static if VERSION >= v"1.14-"
+# Julia 1.14 makes a task by a builtin the optimizer gives the task's compiled code: here by the C function Julia 1.13 calls, whose port
+# finds the function's code as every call does
+@quarantine pin"julia/base/boot.jl:577 _Task" "a task is made by the port of jl_new_task" Core.Task @overlay METHOD_TABLE Core.Task(@nospecialize(f::Any), reserved_stack::Int)::Task =
+    ccall(:jl_new_task, Ref{Task}, (Any, Any, Int), f, Base.ThreadSynchronizer(), reserved_stack)
 # Julia 1.14 gives up the processor while another thread holds a task it would run next: a module has one thread
 @quarantine pin"julia/base/partr.jl:175 multiq_deletemin" "a module's one thread has no other to give the processor to" Base.Partr.yield_os_thread @overlay METHOD_TABLE Base.Partr.yield_os_thread()::Cint = Cint(0)
 end
