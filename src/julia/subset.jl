@@ -551,6 +551,7 @@ package loads (construction_check(::Val{:RUNTIME_PORTS}), check_runtime_ports).
     :jl_set_task_threadpoolid => (:library_port, (jl_set_task_threadpoolid,)),
     :jl_task_get_next => (:library_port, (jl_task_get_next,)),
     :jl_wakeup_thread => (:library_port, (jl_wakeup_thread,)),
+    :jl_wakeup_threadpool => (:library_port, (jl_wakeup_threadpool,)),
     :jl_threadpoolid => (:library_port, (jl_threadpoolid,)),
     :jl_get_ptls_rng => (:library_port, (jl_get_ptls_rng,)),
     :jl_set_ptls_rng => (:library_port, (jl_set_ptls_rng,)),

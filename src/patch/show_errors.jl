@@ -425,6 +425,9 @@ end
         end
     elseif uncallable(f)
         print(io, "objects of type ", typeof(f), " are not callable")
+        # the sentences Julia 1.13 adds or words otherwise, here and below
+        VERSION < v"1.13-" || print(io, ".\nIn case you did not try calling it explicitly, check if a ", typeof(f),
+                                    " has been passed as an argument to a method that expects a callable instead.")
     else
         print(io, is_arg_types ? "no method matching invoke " : "no method matching ")
         print(io, Base.type_limited_string_from_context(io, sprint(_show_call, f, params, named, first_arg, kwargs; context = io)))
@@ -436,12 +439,14 @@ end
                   left isa Number ? "scalar" : "array", " .", f === Base.:+ ? "+" : "-", " ", left isa Number ? "array" : "scalar")
         end
     end
-    f isa AbstractArray && print(io, "\nUse square brackets [] for indexing an Array.")
+    f isa AbstractArray && print(io, VERSION < v"1.13-" ? "\nUse square brackets [] for indexing an Array." :
+                                     "\nIn case you're trying to index into the array, use square brackets [] instead of parentheses ().")
     if ex.world == typemax(UInt)
         isempty(kwargs) || print(io, "\nThis method does not support all of the given keyword arguments (and may not support any).")
         print(io, "\nThis error has been manually thrown, explicitly, so the method may exist but be intentionally marked as unimplemented.")
     elseif f isa Function
-        print(io, "\nThe function `", f, "` exists, but no method is defined for this combination of argument types.")
+        local anonymous = VERSION >= v"1.13-" && occursin('#', String(((typeof(f)::DataType).name::Core.TypeName).singletonname::Symbol))
+        print(io, anonymous ? "\nThe anonymous function `" : "\nThe function `", f, "` exists, but no method is defined for this combination of argument types.")
     elseif f isa Type
         print(io, "\nThe type `", f, "` exists, but no method is defined for this combination of argument types when trying to construct it.")
     else

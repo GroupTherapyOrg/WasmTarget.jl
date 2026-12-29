@@ -119,7 +119,12 @@ end
     return Cint(1)
 end
 # one thread, never asleep while another could wake it
+@static if VERSION < v"1.13-"
 @quarantine pin"julia/src/scheduler.c:299 jl_wakeup_thread" "wakes a thread for new work; the one thread is awake" Core.Nothing @noinline jl_wakeup_thread(tid::Int16)::Nothing = nothing
+else    # 1.13's says whether the thread slept
+@quarantine pin"julia/src/scheduler.c:299 jl_wakeup_thread" "wakes a thread for new work; the one thread is awake" Base.Cint @noinline jl_wakeup_thread(tid::Int16)::Cint = Cint(0)
+end
+@quarantine pin"julia/src/scheduler.c:299 jl_wakeup_thread" "Julia 1.13 wakes a thread of a pool for new work; the one thread is awake" Core.Nothing @noinline jl_wakeup_threadpool(tpid::Int8)::Nothing = nothing
 
 @quarantine pin"julia/src/threading.c:292 jl_threadpoolid" "a thread's pool: the one thread is of the default pool" Core.Int8 @noinline function jl_threadpoolid(tid::Int16)::Int8
     tid == 0 || jl_error("invalid tid")
@@ -232,7 +237,12 @@ end
             unlock(donenotify)
         end
     end
-    Base.poptask(Base.workqueue_for(1))
+    @static if VERSION < v"1.13-"
+        Base.poptask(Base.workqueue_for(1))
+    else    # 1.13 has poptask's body in `wait`
+        local next = Base.trypoptask(Base.workqueue_for(1))
+        Base.set_next_task(next === nothing ? jl_task_get_next(Base.trypoptask, Base.workqueue_for(1), Base.Partr.multiq_check_empty) : next)
+    end
     return jl_get_next_task()
 end
 

@@ -780,7 +780,8 @@ end
         f === :jl_get_task_threadpoolid ? (Int8, Core.svec(Any)) :
         f === :jl_set_task_threadpoolid ? (Cint, Core.svec(Any, Int8)) :
         f === :jl_task_get_next ? (Ref{Task}, Core.svec(Any, Any, Any)) :
-        f === :jl_wakeup_thread ? (Nothing, Core.svec(Int16)) :
+        f === :jl_wakeup_thread ? (VERSION < v"1.13-" ? Nothing : Cint, Core.svec(Int16)) :
+        f === :jl_wakeup_threadpool ? (Nothing, Core.svec(Int8)) :
         f === :jl_threadpoolid ? (Int8, Core.svec(Int16)) :
         f === :jl_get_ptls_rng ? (UInt64, Core.svec()) :
         f === :jl_set_ptls_rng ? (Nothing, Core.svec(UInt64)) :

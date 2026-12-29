@@ -212,6 +212,8 @@ end
 
 # a value of the host's random bits (src/julia/runtime/rtutils.jl jl_rand)
 @quarantine pin"julia/base/libc.jl:426 getrandom!" "libuv fills a buffer with the OS's random bytes; a wasm array is written a value at a time" Base.reinterpret function random_bits(::Type{T})::T where {T}
+    # Julia 1.13 seeds a generator with a tuple
+    T <: NTuple && return ntuple(_ -> random_bits(eltype(T)), Val(fieldcount(T)))
     sizeof(T) == 1 && return reinterpret(T, jl_rand() % UInt8)
     sizeof(T) == 2 && return reinterpret(T, jl_rand() % UInt16)
     sizeof(T) == 4 && return reinterpret(T, jl_rand() % UInt32)

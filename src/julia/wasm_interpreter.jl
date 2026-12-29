@@ -543,6 +543,8 @@ end
 @quarantine pin"julia/Compiler/src/tfuncs.jl:2759 builtin_tfunction" "an untyped read returns what the program's type flow found stored, dart's inferred type of a field" Core.Compiler.builtin_tfunction function Core.Compiler.builtin_tfunction(interp::WasmInterpreter, @nospecialize(f), argtypes::Vector{Any},
                                           sv::Union{Core.Compiler.AbsIntState,Nothing})::Any
     local rt = @invoke Core.Compiler.builtin_tfunction(interp::Core.Compiler.AbstractInterpreter, f::Any, argtypes::Vector{Any}, sv::Union{Core.Compiler.AbsIntState,Nothing})
+    # Julia 1.13 answers a constant memory's address, which is one of the process that compiles and no constant of the program
+    f === Core.getfield && rt isa Core.Const && rt.val isa Ptr && Core.Compiler.widenconst(argtypes[1]) <: GenericMemory && return typeof(rt.val)
     interp.answers !== nothing && f === Core.setfield! && length(argtypes) >= 3 &&
         note_store!(interp.answers, Core.Compiler.widenconst(argtypes[1]), argtypes[2] isa Core.Const ? argtypes[2].val : nothing, Core.Compiler.widenconst(argtypes[3]))
     if answers_calls(interp, sv) && rt === Any
