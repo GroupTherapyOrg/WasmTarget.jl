@@ -18,7 +18,7 @@ like(@nospecialize(x), u::UInt128) = (local c = prim_code(x); c > 0 ? of_code(c,
 wants(f::Symbol) = err(:ErrorException, string(f, ": value is not a primitive type"))
 is_prim(@nospecialize(x))::Bool = x isa Prim || x isa PBits || x isa PPtr
 
-pointee(@nospecialize(x))::PData = (x::PPtr).type.params[1]::PData
+pointee(p::PPtr)::PData = p.type.params[1]::PData
 function intrinsic(c::Int, a::Vector{Any})       # a[1] is the intrinsic itself; the codes are Julia's, from 0
     local x = length(a) > 1 ? a[2] : nothing
     if c == 0
@@ -39,32 +39,35 @@ function intrinsic(c::Int, a::Vector{Any})       # a[1] is the intrinsic itself;
         local p = x::PPtr
         return PPtr(p.type, p.base, c == 79 ? p.at + n : p.at - n)
     elseif c == 81
-        return load(x::PPtr, pointee(x), a[3]::Int - 1)
+        local p = x::PPtr
+        return load(p, pointee(p), a[3]::Int - 1)
     elseif c == 82
-        local E = (x::PPtr).type.params[1]
+        local p = x::PPtr; local E = p.type.params[1]
         is_a(a[3], E) || type_error(:pointerset, E, a[3])
-        store!(x::PPtr, E::PData, a[3], a[4]::Int - 1)
+        store!(p, E::PData, a[3], a[4]::Int - 1)
         return x
     elseif c == 83
         return nothing
     elseif c == 84
-        return load(x::PPtr, pointee(x), 0)
+        local p = x::PPtr
+        return load(p, pointee(p), 0)
     elseif c == 85
-        store!(x::PPtr, pointee(x), a[3], 0)
-        return x
+        local p = x::PPtr
+        store!(p, pointee(p), a[3], 0)
+        return p
     elseif 86 <= c <= 88
-        local E = pointee(x)
-        local old = load(x::PPtr, E, 0)
+        local p = x::PPtr; local E = pointee(p)
+        local old = load(p, E, 0)
         if c == 86
-            store!(x::PPtr, E, a[3], 0)
+            store!(p, E, a[3], 0)
             return old
         elseif c == 87
             local new = call(Any[a[3], old, a[4]])
-            store!(x::PPtr, E, new, 0)
+            store!(p, E, new, 0)
             return pair_of(E, old, new)
         end
         local same = values_egal(old, a[3])
-        same && store!(x, E, a[4], 0)
+        same && store!(p, E, a[4], 0)
         return replaced(E, old, same)
     elseif c == 91 || c == 92
         return false
@@ -152,10 +155,15 @@ function float(c::Int, a::Vector{Any})
     x isa Float16 && return float_op(c, x, length(a) > 2 ? a[3]::Float16 : x, length(a) > 3 ? a[4]::Float16 : x)
     wants(INTRINSICS[c + 1])
 end
+# (a half is compared as a Float32: wasm has no halves, and which NaN comes out is the platform's own)
+larger(x::F, y::F) where {F<:Union{Float32,Float64}} = max(x, y)
+larger(x::Float16, y::Float16) = isnan(x) || isnan(y) ? x + y : Float16(max(Float32(x), Float32(y)))
+smaller(x::F, y::F) where {F<:Union{Float32,Float64}} = min(x, y)
+smaller(x::Float16, y::Float16) = isnan(x) || isnan(y) ? x + y : Float16(min(Float32(x), Float32(y)))
 function float_op(c::Int, x::F, y::F, z::F) where {F<:Union{Float16,Float32,Float64}}
     c == 10 || c == 19 ? x + y : c == 11 || c == 20 ? x - y : c == 12 || c == 21 ? x * y : c == 13 || c == 22 ? x / y :
     c == 33 || c == 37 ? x < y : c == 34 || c == 38 ? x <= y : c == 31 || c == 35 ? x == y : c == 32 || c == 36 ? x != y :
-    c == 9 || c == 18 ? -x : c == 14 || c == 23 ? min(x, y) : c == 15 || c == 24 ? max(x, y) : c == 16 ? fma(x, y, z) : c == 17 ? x * y + z :
+    c == 9 || c == 18 ? -x : c == 14 || c == 23 ? smaller(x, y) : c == 15 || c == 24 ? larger(x, y) : c == 16 ? fma(x, y, z) : c == 17 ? x * y + z :
     c == 39 ? isequal(x, y) : c == 70 ? abs(x) : c == 71 ? copysign(x, y) : c == 73 ? ceil(x) : c == 74 ? floor(x) :
     c == 75 ? trunc(x) : c == 76 ? round(x) : x < 0 ? F(NaN) : sqrt(x)
 end
