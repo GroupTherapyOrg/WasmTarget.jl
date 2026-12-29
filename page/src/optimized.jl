@@ -35,7 +35,7 @@ function run_spec(s::PSpec, a::Vector{Any})
     if any(p -> p isa PVar || p isa PSvec, ps)               # (values that only the arguments tell)
         ps = subtype_env(tuple_type(Any[call_type(x) for x in a]), m.sig)[2]
     end
-    s.valid && s.code !== nothing && return run_code(m, spec_code(s), a, ps)
+    s.valid && s.code !== nothing && return run_code(m, spec_code(s), a, ps, true)
     return run_method(m, a, ps)
 end
 
@@ -198,13 +198,17 @@ function by_name(a::Vector{Any})::Vector{Any}
     return append!(Any[global_value(ROOT.Core, Symbol(n == "getglobal" ? n : n * "!")), b.mod, quoted], a[3:end])
 end
 refused(o::Op)::Bool = o.code == O_REFUSED && o.x isa String && startswith(o.x, "a page cannot") || any(refused, o.args)
+"The types of a method's arguments, the last a tuple's where it takes any number."
+arguments(m::PMethod, types::PData)::Vector{Any} = Any[m.isva && i == m.nargs || i > length(types.params) ? nothing : types.params[i] for i in 1:m.nargs]
 "Take over finished code (`jl_add_codeinsts_to_jit`): the interpreter runs it where the method's own code ran."
 function take_code!(ci::PObj, src::PObj)::Nothing
     ci.f[CI_INVOKE] = PPtr(T_.PtrNothing, nothing, 1)
     local mi = instance_in(ci)
     mi.f[MI_DEF] isa PMethod || return nothing
     local code = compile_code(array_elems(src.f[1]::PObj), symbols(array_elems(src.f[5]::PObj)))
-    any(refused, code.ops) || (spec_of(mi).code = code)
+    any(refused, code.ops) && return nothing
+    spec_of(mi).code = code
+    src.f[3] isa PObj && mi.f[MI_TYPES] isa PData && make_fast!(code, array_elems(src.f[3]::PObj), arguments(mi.f[MI_DEF]::PMethod, mi.f[MI_TYPES]::PData))
     return nothing
 end
 "After how many calls with arguments of the same types a method is compiled, 0 for never."

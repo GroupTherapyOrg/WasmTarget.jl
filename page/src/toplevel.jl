@@ -21,7 +21,7 @@ function resolve_refs(@nospecialize(t), to::IdDict{Any,Any})
         end
         return to[t] = apply_type(head, ps)
     elseif t isa PAll
-        local v, b = resolve_refs(t.var, to), resolve_refs(t.body, to)
+        local v, b = resolve_refs(t.var, to)::PVar, resolve_refs(t.body, to)
         return v === t.var && b === t.body ? t : PAll(v, b)
     elseif t isa PUnion
         local a, b = resolve_refs(t.a, to), resolve_refs(t.b, to)

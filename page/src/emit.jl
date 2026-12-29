@@ -1,0 +1,594 @@
+# WebAssembly for the code Julia's compiler makes in the page. One pass over the statements, as V8's baseline compiler Liftoff makes code:
+# a number is in a local of its function, any other value stays in the interpreter's frame, and a statement this file has no code for is
+# left to the interpreter, alone, at its place. Gotos become blocks and loops by the tree of dominators (Ramsey, "Beyond Relooper", 2022).
+
+const I32, I64, F32, F64 = 0x7f, 0x7e, 0x7d, 0x7c
+"The local that holds a number, by its type's place in `PRIMS`; 0 where the frame holds it."
+const HELD = UInt8[I32, I32, I32, I32, I32, I32, I32, I64, I64, 0, 0, 0, F32, F64, I32]
+signed(k::Int)::Bool = k == 2 || k == 4 || k == 6 || k == 8
+"What the frame does for a function: the name of each import, its parameters and its result."
+const HELPERS = Tuple{Symbol,Vector{UInt8},Vector{UInt8}}[(:fast_step, [I32], []), (:fast_i32, [I32], [I32]), (:fast_i64, [I32], [I64]), (:fast_f32, [I32], [F32]), (:fast_f64, [I32], [F64]),
+    (:fast_put_i32, [I32, I32, I32], []), (:fast_put_i64, [I32, I32, I64], []), (:fast_put_f32, [I32, F32], []), (:fast_put_f64, [I32, F64], []), (:fast_test, [I32], [I32]),
+    (:fast_phi, [I32, I32], []), (:fast_merge, [I32], []), (:fast_return, [I32], []), (:fast_return_i32, [I32, I32], []), (:fast_return_i64, [I32, I64], []), (:fast_return_f32, [F32], []),
+    (:fast_return_f64, [F64], [])]
+const H_STEP, H_I32, H_I64, H_F32, H_F64, H_PUT_I32, H_PUT_I64, H_PUT_F32, H_PUT_F64, H_TEST, H_PHI, H_MERGE, H_RETURN, H_RETURN_I32, H_RETURN_I64, H_RETURN_F32, H_RETURN_F64 = 0:16
+
+mutable struct Emitter
+    const ops::Vector{Op}
+    const kinds::Vector{Int}       # of each statement's value, its type's place in PRIMS where a local holds it
+    const slots::Vector{Int}       # of each argument
+    const places::Vector{Int}      # the locals of the statements
+    const slot_places::Vector{Int}
+    const how::Vector{Int}         # 0: the interpreter's, 1: code of its own, 2: either, as the numbers are
+    const asked::Vector{Bool}      # whether the frame must hold a statement's number too
+    const out::Vector{UInt8}
+    const first::Vector{Int}       # the blocks
+    const last::Vector{Int}
+    const next::Vector{Vector{Int}}
+    const block_of::Vector{Int}
+    const order::Vector{Int}       # a block's place in reverse postorder, 0 for one never reached
+    const above::Vector{Int}       # its immediate dominator
+    const entered::Vector{Int}     # how many blocks before it lead to it
+    const loops::Vector{Bool}
+    const around::Vector{Int}      # what the code is inside of, the innermost last: a block that ends before `b` (b), the loop of `b` (-b), an `if` (0)
+end
+
+# ---- bytes --------------------------------------------------------------------------------------------------------------------------
+
+byte!(e::Emitter, b::UInt8)::Nothing = (push!(e.out, b); nothing)
+function unsigned!(out::Vector{UInt8}, n::Int)::Nothing
+    while n >= 128; push!(out, (n & 127) % UInt8 | 0x80); n >>= 7; end
+    push!(out, n % UInt8)
+    return nothing
+end
+function signed!(out::Vector{UInt8}, n::Int64)::Nothing
+    while !(-64 <= n < 64); push!(out, (n & 127) % UInt8 | 0x80); n >>= 7; end
+    push!(out, (n & 127) % UInt8)
+    return nothing
+end
+index!(e::Emitter, code::UInt8, n::Int)::Nothing = (push!(e.out, code); unsigned!(e.out, n))
+i32!(e::Emitter, n::Int)::Nothing = (push!(e.out, 0x41); signed!(e.out, n))
+i64!(e::Emitter, n::Int64)::Nothing = (push!(e.out, 0x42); signed!(e.out, n))
+help!(e::Emitter, h::Int)::Nothing = index!(e, 0x10, h)
+of_two(k::Int, narrow::UInt8, wide::UInt8)::UInt8 = HELD[k] == I64 || HELD[k] == F64 ? wide : narrow
+
+# ---- numbers -------------------------------------------------------------------------------------------------------------------------
+
+"The place in `PRIMS` of a type that inference gave a value, where a local can hold it."
+function local_kind(@nospecialize(t))::Int
+    local k = t isa PData ? code_of(t) : t isa PObj && t.type.name.name === :Const ? prim_code(t.f[1]) : 0
+    return k > 0 && HELD[k] != 0 ? k : 0
+end
+function kind_of(e::Emitter, o::Op)::Int
+    o.code == O_SSA && return e.kinds[o.a]
+    o.code == O_SLOT && return e.slots[o.a]
+    o.code == O_CONST || return 0
+    o.a == 1 && return 1                                     # (whether bounds are checked: they are)
+    local k = prim_code(o.x)
+    return k > 0 && HELD[k] != 0 ? k : 0
+end
+function number!(e::Emitter, o::Op)::Nothing
+    o.code == O_SSA && return index!(e, 0x20, e.places[o.a])
+    o.code == O_SLOT && return index!(e, 0x20, e.slot_places[o.a])
+    return constant!(e, o.a == 1 ? 1 : prim_code(o.x), o.a == 1 ? UInt128(1) : prim_bits(o.x))
+end
+function constant!(e::Emitter, k::Int, u::UInt128)::Nothing
+    local w = HELD[k]
+    if w == I64
+        i64!(e, (u % UInt64) % Int64)
+    elseif w == I32
+        i32!(e, signed(k) ? sign(u, WIDTHS[k]) % Int : Int((u % UInt32) % Int32))
+    else
+        byte!(e, w == F64 ? 0x44 : 0x43)
+        for i in 0:(w == F64 ? 7 : 3); byte!(e, (u >> (8i)) % UInt8); end
+    end
+    return nothing
+end
+"Bring a result back to the form its type is held in: a signed number narrower than its local by its sign, any other by zeros."
+function form!(e::Emitter, k::Int)::Nothing
+    if k == 1; i32!(e, 1); byte!(e, 0x71)
+    elseif k == 2; byte!(e, 0xc0)
+    elseif k == 3; i32!(e, 255); byte!(e, 0x71)
+    elseif k == 4; byte!(e, 0xc1)
+    elseif k == 5; i32!(e, 65535); byte!(e, 0x71)
+    end
+    return nothing
+end
+by_sign!(e::Emitter, o::Op, k::Int)::Nothing = (number!(e, o); k == 3 ? byte!(e, 0xc0) : k == 5 ? byte!(e, 0xc1) : nothing)
+by_zeros!(e::Emitter, o::Op, k::Int)::Nothing = (number!(e, o); k == 2 ? form!(e, 3) : k == 4 ? form!(e, 5) : nothing)
+is_integer(k::Int)::Bool = k > 0 && (HELD[k] == I32 || HELD[k] == I64)
+is_float(k::Int)::Bool = k == 13 || k == 14
+
+"The code of an intrinsic on numbers held in locals, its result left on the stack: 0 where there is none, 2 where some numbers are the interpreter's."
+function intrinsic!(e::Emitter, i::Int, c::Int, a::Vector{Op}, k::Int)::Int
+    k == 0 && return 0
+    local n = length(a) - 1
+    if c == 0 || 51 <= c <= 59
+        n == 2 || return 0
+        return converted!(e, c, a[3], kind_of(e, a[3]), k)
+    end
+    local x = a[2]; local p = kind_of(e, x)
+    p == 0 && return 0
+    local y = n > 1 ? a[3] : x; local q = n > 1 ? kind_of(e, y) : p
+    q == 0 && return 0
+    if is_float(p)
+        local z = n > 2 ? a[4] : x
+        return p == q && kind_of(e, z) == p ? float!(e, c, x, y, z, p) : 0
+    end
+    44 <= c <= 46 && return is_integer(q) ? shift!(e, c, x, y, p, q) : 0
+    is_integer(q) && WIDTHS[p] == WIDTHS[q] && HELD[p] == HELD[q] || return 0
+    if c == 2 || c == 3 || c == 4 || 40 <= c <= 42
+        number!(e, x); number!(e, y)
+        byte!(e, c == 2 ? of_two(p, 0x6a, 0x7c) : c == 3 ? of_two(p, 0x6b, 0x7d) : c == 4 ? of_two(p, 0x6c, 0x7e) : c == 40 ? of_two(p, 0x71, 0x83) : c == 41 ? of_two(p, 0x72, 0x84) : of_two(p, 0x73, 0x85))
+        form!(e, p)
+    elseif c == 1
+        constant!(e, p, UInt128(0)); number!(e, x); byte!(e, of_two(p, 0x6b, 0x7d)); form!(e, p)
+    elseif c == 43
+        number!(e, x)
+        HELD[p] == I64 ? i64!(e, -1) : i32!(e, p == 1 ? 1 : -1)
+        byte!(e, of_two(p, 0x73, 0x85)); form!(e, p)
+    elseif c == 25 || c == 26
+        p == q || return 0
+        number!(e, x); number!(e, y); byte!(e, c == 25 ? of_two(p, 0x46, 0x51) : of_two(p, 0x47, 0x52))
+    elseif c == 27 || c == 29
+        p == 1 && return 0
+        by_sign!(e, x, p); by_sign!(e, y, q); byte!(e, c == 27 ? of_two(p, 0x48, 0x53) : of_two(p, 0x4c, 0x57))
+    elseif c == 28 || c == 30
+        by_zeros!(e, x, p); by_zeros!(e, y, q); byte!(e, c == 28 ? of_two(p, 0x49, 0x54) : of_two(p, 0x4d, 0x58))
+    elseif c == 48 && p != 1
+        by_zeros!(e, x, p); byte!(e, of_two(p, 0x69, 0x7b))
+    elseif c == 49 && p != 1
+        by_zeros!(e, x, p); byte!(e, of_two(p, 0x67, 0x79))
+        HELD[p] == I32 && WIDTHS[p] < 32 && (i32!(e, 32 - WIDTHS[p]); byte!(e, 0x6b))
+    elseif c == 50 && p != 1
+        by_zeros!(e, x, p)
+        HELD[p] == I32 && WIDTHS[p] < 32 && (i32!(e, 1 << WIDTHS[p]); byte!(e, 0x72))
+        byte!(e, of_two(p, 0x68, 0x7a))
+    elseif c == 72 && signed(p)
+        local s = WIDTHS[HELD[p] == I64 ? 8 : 6] - 1
+        number!(e, x)
+        for r in 1:2
+            number!(e, y); HELD[p] == I64 ? i64!(e, s) : i32!(e, s); byte!(e, of_two(p, 0x75, 0x87))
+            byte!(e, r == 1 ? of_two(p, 0x73, 0x85) : of_two(p, 0x6b, 0x7d))
+        end
+        form!(e, p)
+    elseif 5 <= c <= 8 || 66 <= c <= 69
+        return divided!(e, i, 5 <= c <= 8 ? c : c - 61, x, y, p, q)
+    else
+        return 0
+    end
+    return 1
+end
+"Division: by zero, and of the least number by -1, is the interpreter's, which throws."
+function divided!(e::Emitter, i::Int, c::Int, x::Op, y::Op, p::Int, q::Int)::Int
+    p == 1 && return 0
+    local by_signs = c == 5 || c == 7
+    local safe = y.code == O_CONST && prim_bits(y.x) != 0 && !(by_signs && low(prim_bits(y.x), WIDTHS[q]) == low(~UInt128(0), WIDTHS[q]))
+    if !safe
+        # (the divisor as a number without a sign, and one more: -1 becomes 0, 0 becomes 1)
+        number!(e, y); byte!(e, of_two(q, 0x45, 0x50))
+        if by_signs
+            number!(e, y); constant!(e, q, low(~UInt128(0), WIDTHS[q])); byte!(e, of_two(q, 0x46, 0x51)); byte!(e, 0x72)
+        end
+        byte!(e, 0x04); byte!(e, HELD[p])
+        i32!(e, i); help!(e, H_STEP); fetch!(e, i, p)
+        byte!(e, 0x05)
+    end
+    by_signs ? (by_sign!(e, x, p); by_sign!(e, y, q)) : (by_zeros!(e, x, p); by_zeros!(e, y, q))
+    byte!(e, c == 5 ? of_two(p, 0x6d, 0x7f) : c == 6 ? of_two(p, 0x6e, 0x80) : c == 7 ? of_two(p, 0x6f, 0x81) : of_two(p, 0x70, 0x82))
+    form!(e, p)
+    safe || byte!(e, 0x0b)
+    return safe ? 1 : 2
+end
+"Shifts, by any number: all bits are gone, or all are the sign, past the number's width."
+function shift!(e::Emitter, c::Int, x::Op, y::Op, p::Int, q::Int)::Int
+    p == 1 && return 0
+    local w = WIDTHS[p]; local wide = HELD[p] == I64
+    local code = c == 44 ? of_two(p, 0x74, 0x86) : c == 45 ? of_two(p, 0x76, 0x88) : of_two(p, 0x75, 0x87)
+    if y.code == O_CONST
+        local n = y.a == 1 ? UInt128(1) : low(prim_bits(y.x), WIDTHS[q])
+        n >= w && c != 46 && (constant!(e, p, UInt128(0)); return 1)
+        c == 46 ? by_sign!(e, x, p) : by_zeros!(e, x, p)
+        local by = Int(min(n, UInt128(w - 1)))
+        wide ? i64!(e, by) : i32!(e, by)
+        byte!(e, code); form!(e, p)
+        return 1
+    end
+    c == 46 ? by_sign!(e, x, p) : by_zeros!(e, x, p)
+    by_zeros!(e, y, q)
+    if c == 46                                               # by the width less one at most
+        HELD[q] == I64 ? i64!(e, w - 1) : i32!(e, w - 1)
+        below!(e, y, q, w); byte!(e, 0x1b)
+    end
+    wide && HELD[q] == I32 ? byte!(e, 0xad) : !wide && HELD[q] == I64 && byte!(e, 0xa7)
+    byte!(e, code); form!(e, p)
+    c == 46 || (constant!(e, p, UInt128(0)); below!(e, y, q, w); byte!(e, 0x1b))
+    return 1
+end
+below!(e::Emitter, y::Op, q::Int, w::Int)::Nothing = (by_zeros!(e, y, q); HELD[q] == I64 ? i64!(e, w) : i32!(e, w); byte!(e, of_two(q, 0x49, 0x54)))
+function float!(e::Emitter, c::Int, x::Op, y::Op, z::Op, p::Int)::Int
+    c == 18 ? (c = 9) : 19 <= c <= 24 ? (c -= 9) : 35 <= c <= 38 ? (c -= 4) : c == 78 && (c = 77)      # (the fast ones, as exact ones)
+    if c == 17
+        number!(e, x); number!(e, y); byte!(e, of_two(p, 0x94, 0xa2)); number!(e, z); byte!(e, of_two(p, 0x92, 0xa0))
+        return 1
+    end
+    local code = c == 10 ? of_two(p, 0x92, 0xa0) : c == 11 ? of_two(p, 0x93, 0xa1) : c == 12 ? of_two(p, 0x94, 0xa2) : c == 13 ? of_two(p, 0x95, 0xa3) : c == 14 ? of_two(p, 0x96, 0xa4) :
+        c == 15 ? of_two(p, 0x97, 0xa5) : c == 71 ? of_two(p, 0x98, 0xa6) : c == 31 ? of_two(p, 0x5b, 0x61) : c == 32 ? of_two(p, 0x5c, 0x62) : c == 33 ? of_two(p, 0x5d, 0x63) :
+        c == 34 ? of_two(p, 0x5f, 0x65) : 0x00
+    if code != 0
+        number!(e, x); number!(e, y); byte!(e, code)
+        return 1
+    end
+    code = c == 9 ? of_two(p, 0x8c, 0x9a) : c == 70 ? of_two(p, 0x8b, 0x99) : c == 73 ? of_two(p, 0x8d, 0x9b) : c == 74 ? of_two(p, 0x8e, 0x9c) : c == 75 ? of_two(p, 0x8f, 0x9d) :
+        c == 76 ? of_two(p, 0x90, 0x9e) : c == 77 ? of_two(p, 0x91, 0x9f) : 0x00
+    code == 0 && return 0
+    number!(e, x); byte!(e, code)
+    return 1
+end
+"A number of one type from that of another (`T` is the result's own)."
+function converted!(e::Emitter, c::Int, x::Op, p::Int, k::Int)::Int
+    p == 0 && return 0
+    local from, to = HELD[p], HELD[k]
+    if c == 0
+        WIDTHS[p] == WIDTHS[k] || return 0
+        number!(e, x)
+        from == to || byte!(e, to == F64 ? 0xbf : to == F32 ? 0xbe : to == I64 ? 0xbd : 0xbc)
+        is_integer(k) && form!(e, k)
+    elseif 51 <= c <= 53
+        is_integer(p) && is_integer(k) || return 0
+        c == 51 && p == 1 && return 0
+        c == 51 ? by_sign!(e, x, p) : by_zeros!(e, x, p)
+        from == I32 && to == I64 ? byte!(e, c == 51 ? 0xac : 0xad) : from == I64 && to == I32 && byte!(e, 0xa7)
+        form!(e, k)
+    elseif c == 54 || c == 55
+        is_float(p) && is_integer(k) && k != 1 || return 0
+        number!(e, x)
+        byte!(e, 0xfc); byte!(e, (to == I64 ? 0x04 : 0x00) + (from == F64 ? 0x02 : 0x00) + (c == 54 ? 0x01 : 0x00))
+        form!(e, k)
+    elseif c == 56 || c == 57
+        is_integer(p) && is_float(k) || return 0
+        c == 57 && p == 1 && return 0
+        c == 57 ? by_sign!(e, x, p) : by_zeros!(e, x, p)
+        byte!(e, (to == F64 ? 0xb7 : 0xb2) + (from == I64 ? 0x02 : 0x00) + (c == 56 ? 0x01 : 0x00))
+    else
+        is_float(p) && is_float(k) && p != k || return 0
+        number!(e, x); byte!(e, k == 13 ? 0xb6 : 0xbb)
+    end
+    return 1
+end
+
+# ---- statements -----------------------------------------------------------------------------------------------------------------------
+
+"The number the frame holds for a statement, or for an argument where `i` is below 0."
+fetch!(e::Emitter, i::Int, k::Int)::Nothing = (i32!(e, i); help!(e, HELD[k] == I32 ? H_I32 : HELD[k] == I64 ? H_I64 : HELD[k] == F32 ? H_F32 : H_F64))
+function keep!(e::Emitter, i::Int)::Nothing
+    local k = e.kinds[i]; local w = HELD[k]
+    i32!(e, i)
+    w == I32 || w == I64 ? i32!(e, k) : nothing
+    index!(e, 0x20, e.places[i])
+    return help!(e, w == I32 ? H_PUT_I32 : w == I64 ? H_PUT_I64 : w == F32 ? H_PUT_F32 : H_PUT_F64)
+end
+"The code that leaves a statement's number on the stack, and how it does (`Emitter.how`)."
+function own_code!(e::Emitter, i::Int)::Int
+    local o = e.ops[i]; local k = e.kinds[i]
+    k == 0 && return 0
+    if o.code == O_SSA || o.code == O_SLOT || o.code == O_CONST
+        kind_of(e, o) == k || return 0
+        number!(e, o)
+        return 1
+    end
+    o.code == O_CALL || return 0
+    local f = callee(o.args[1])
+    f isa PIntrinsic && return intrinsic!(e, i, f.code, o.args, k)
+    f isa PBuiltin || return 0
+    if f.name === :(===) && length(o.args) == 3
+        local p = kind_of(e, o.args[2])
+        p > 0 && p == kind_of(e, o.args[3]) || return 0
+        for j in 2:3; number!(e, o.args[j]); is_float(p) && byte!(e, of_two(p, 0xbc, 0xbd)); end
+        byte!(e, of_two(p, 0x46, 0x51))
+        return 1
+    elseif f.name === :ifelse && length(o.args) == 4
+        kind_of(e, o.args[2]) == 1 && kind_of(e, o.args[3]) == k && kind_of(e, o.args[4]) == k || return 0
+        number!(e, o.args[3]); number!(e, o.args[4]); number!(e, o.args[2]); byte!(e, 0x1b)
+        return 1
+    end
+    return 0
+end
+"The interpreter reads these from the frame."
+function ask!(e::Emitter, o::Op)::Nothing
+    o.code == O_SSA && e.kinds[o.a] > 0 && (e.asked[o.a] = true)
+    for a in o.args; ask!(e, a); end
+    return nothing
+end
+function statement!(e::Emitter, i::Int)::Nothing
+    local k = e.kinds[i]
+    if e.how[i] == 0
+        i32!(e, i); help!(e, H_STEP)
+        k > 0 && (fetch!(e, i, k); index!(e, 0x21, e.places[i]))
+        return nothing
+    end
+    own_code!(e, i)
+    index!(e, 0x21, e.places[i])
+    e.asked[i] && keep!(e, i)
+    return nothing
+end
+
+# ---- control ----------------------------------------------------------------------------------------------------------------------------
+
+ends_block(c::Int)::Bool = c == O_GOTO || c == O_IFNOT || c == O_RETURN || c == O_REFUSED
+function find_blocks!(e::Emitter)::Nothing
+    local n = length(e.ops)
+    local starts = fill(false, n + 1); starts[1] = true
+    for (i, o) in enumerate(e.ops)
+        (o.code == O_GOTO || o.code == O_IFNOT) && (starts[o.a] = true)
+        ends_block(o.code) && (starts[i+1] = true)
+    end
+    for i in 1:n
+        starts[i] && (push!(e.first, i); push!(e.last, i))
+        e.last[end] = i
+        push!(e.block_of, length(e.first))
+    end
+    for b in eachindex(e.first)
+        local i = e.last[b]; local o = e.ops[i]
+        local to = Int[]
+        o.code == O_GOTO || o.code == O_RETURN || o.code == O_REFUSED || i < n && push!(to, e.block_of[i+1])
+        (o.code == O_GOTO || o.code == O_IFNOT) && push!(to, e.block_of[o.a])
+        push!(e.next, to)
+        push!(e.order, 0); push!(e.above, 0); push!(e.entered, 0); push!(e.loops, false)
+    end
+    return nothing
+end
+"Reverse postorder, the dominators (Cooper, Harvey and Kennedy, 2001), and which blocks begin a loop. Whether every loop is entered at one place."
+function find_order!(e::Emitter)::Bool
+    local n = length(e.first)
+    local done, stack, at = Int[], Int[1], Int[1]
+    local seen = fill(false, n); seen[1] = true
+    while !isempty(stack)
+        local b = last(stack)
+        if last(at) <= length(e.next[b])
+            local to = e.next[b][last(at)]
+            at[end] += 1
+            seen[to] || (seen[to] = true; push!(stack, to); push!(at, 1))
+        else
+            push!(done, b); pop!(stack); pop!(at)
+        end
+    end
+    reverse!(done)
+    for (k, b) in enumerate(done); e.order[b] = k; end
+    e.above[1] = 1
+    local changed = true
+    while changed
+        changed = false
+        for b in done, to in e.next[b]
+            to == 1 && continue
+            local had = e.above[to]
+            local new = had == 0 ? b : meeting(e, had, b)
+            new == had || (e.above[to] = new; changed = true)
+        end
+    end
+    for b in done, to in e.next[b]
+        if e.order[to] > e.order[b]
+            e.entered[to] += 1
+        else
+            meeting(e, to, b) == to || return false
+            e.loops[to] = true
+        end
+    end
+    return true
+end
+function meeting(e::Emitter, a::Int, b::Int)::Int
+    while a != b
+        while e.order[a] > e.order[b]; a = e.above[a]; end
+        while e.order[b] > e.order[a]; b = e.above[b]; end
+    end
+    return a
+end
+"The code of a block and of every block it dominates."
+function tree!(e::Emitter, b::Int)::Nothing
+    local after = Int[]                                      # those entered from more than one place, each behind a block of code that ends at it
+    for d in eachindex(e.first)
+        d != b && e.order[d] > 0 && e.above[d] == b && e.entered[d] > 1 && push!(after, d)
+    end
+    sort!(after; by = d -> -e.order[d])
+    if e.loops[b]
+        byte!(e, 0x03); byte!(e, 0x40); push!(e.around, -b)
+    end
+    for d in after; byte!(e, 0x02); byte!(e, 0x40); push!(e.around, d); end
+    block!(e, b)
+    for d in Iterators.reverse(after); byte!(e, 0x0b); pop!(e.around); tree!(e, d); end
+    if e.loops[b]
+        byte!(e, 0x0b); pop!(e.around)
+    end
+    return nothing
+end
+function block!(e::Emitter, b::Int)::Nothing
+    local i, stop = e.first[b], e.last[b]
+    while i <= stop
+        local o = e.ops[i]
+        if o.code == O_GOTO
+            branch!(e, b, e.next[b][1])
+            return nothing
+        elseif o.code == O_IFNOT
+            kind_of(e, o.args[1]) == 1 ? number!(e, o.args[1]) : (i32!(e, i); help!(e, H_TEST))
+            byte!(e, 0x04); byte!(e, 0x40); push!(e.around, 0)
+            branch!(e, b, e.next[b][1])
+            byte!(e, 0x05)
+            branch!(e, b, e.next[b][2])
+            byte!(e, 0x0b); pop!(e.around)
+            return nothing
+        elseif o.code == O_RETURN
+            local k = kind_of(e, o.args[1])
+            if k == 0
+                i32!(e, i); help!(e, H_RETURN)
+            else
+                is_integer(k) && i32!(e, k)
+                number!(e, o.args[1]); help!(e, HELD[k] == I32 ? H_RETURN_I32 : HELD[k] == I64 ? H_RETURN_I64 : HELD[k] == F32 ? H_RETURN_F32 : H_RETURN_F64)
+            end
+            byte!(e, 0x0f)
+            return nothing
+        elseif o.code == O_REFUSED
+            i32!(e, i); help!(e, H_STEP); byte!(e, 0x00)
+            return nothing
+        elseif o.code != O_PHI
+            statement!(e, i)
+        end
+        i += 1
+    end
+    isempty(e.next[b]) ? byte!(e, 0x00) : branch!(e, b, e.next[b][1])
+    return nothing
+end
+"The operand a merge takes where the code comes from block `b`."
+function taken(e::Emitter, o::Op, b::Int)::Int
+    for (j, v) in enumerate(o.args); e.first[b] <= v.b <= e.last[b] && return j; end
+    return 0
+end
+function branch!(e::Emitter, b::Int, to::Int)::Nothing
+    local ps = Int[]                                         # all merges take their values at once
+    for i in e.first[to]:e.last[to]
+        local o = e.ops[i]
+        o.code == O_PHI ? push!(ps, i) : o.code == O_CONST || o.code == O_GLOBAL || break
+    end
+    for i in ps
+        local o = e.ops[i]; local j = taken(e, o, b); local k = e.kinds[i]
+        k == 0 ? (i32!(e, i); i32!(e, j); help!(e, H_PHI)) : j == 0 || o.args[j].code == O_REFUSED ? constant!(e, k, UInt128(0)) : number!(e, o.args[j])
+    end
+    for i in Iterators.reverse(ps)
+        e.kinds[i] == 0 ? (i32!(e, i); help!(e, H_MERGE)) : index!(e, 0x21, e.places[i])
+    end
+    for i in ps; e.kinds[i] > 0 && e.asked[i] && keep!(e, i); end
+    if e.order[to] <= e.order[b] || e.entered[to] > 1
+        local want = e.order[to] <= e.order[b] ? -to : to
+        for (depth, x) in enumerate(Iterators.reverse(e.around)); x == want && return index!(e, 0x0c, depth - 1); end
+        err(:ErrorException, "a branch to nowhere")
+    end
+    return tree!(e, to)
+end
+
+# ---- a function ---------------------------------------------------------------------------------------------------------------------------
+
+"The bytes of a module with one function `f` that runs this code on the frame, or none where the code is the interpreter's."
+function emit(ops::Vector{Op}, types::Vector{Any}, args::Vector{Any})::Vector{UInt8}
+    local none = UInt8[]
+    local n = length(ops)
+    n == length(types) && 0 < n < 5000 || return none
+    for o in ops
+        o.code in (O_ENTER, O_LEAVE, O_POPEXC, O_PHIC, O_UPSILON, O_ASSIGN, O_NEWVAR, O_EXC, O_CFUNCTION, O_LATEST, O_DEFINED) && return none
+    end
+    ops[1].code == O_PHI && return none
+    local e = Emitter(ops, Int[local_kind(t) for t in types], Int[local_kind(t) for t in args], zeros(Int, n), zeros(Int, length(args)), zeros(Int, n), fill(false, n), UInt8[],
+        Int[], Int[], Vector{Int}[], Int[], Int[], Int[], Int[], Bool[], Int[])
+    find_blocks!(e)
+    find_order!(e) || return none
+    local held = UInt8[]
+    for (i, k) in enumerate(e.slots); k > 0 && (e.slot_places[i] = length(held); push!(held, HELD[k])); end
+    for (i, k) in enumerate(e.kinds)
+        ends_block(ops[i].code) && (e.kinds[i] = 0; continue)
+        k > 0 && (e.places[i] = length(held); push!(held, HELD[k]))
+    end
+    local own = 0
+    for (i, o) in enumerate(ops)
+        ends_block(o.code) && continue
+        if o.code == O_PHI
+            for v in o.args
+                e.kinds[i] == 0 || v.code == O_REFUSED || kind_of(e, v) == e.kinds[i] || return none
+            end
+            continue
+        end
+        e.how[i] = own_code!(e, i)
+        own += e.how[i] > 0
+        empty!(e.out)
+    end
+    own == 0 && return none                                  # nothing gained
+    for (i, o) in enumerate(ops)
+        (o.code == O_PHI ? e.kinds[i] == 0 : o.code == O_IFNOT || o.code == O_RETURN ? kind_of(e, o.args[1]) == 0 : e.how[i] != 1) && ask!(e, o)
+    end
+    for (i, k) in enumerate(e.slots); k > 0 && (fetch!(e, -i, k); index!(e, 0x21, e.slot_places[i])); end
+    tree!(e, 1)
+    return module_of(held, e.out)
+end
+function section!(out::Vector{UInt8}, id::UInt8, body::Vector{UInt8})::Nothing
+    push!(out, id); unsigned!(out, length(body)); append!(out, body)
+    return nothing
+end
+function text!(out::Vector{UInt8}, s::String)::Nothing
+    unsigned!(out, ncodeunits(s)); append!(out, codeunits(s))
+    return nothing
+end
+function module_of(held::Vector{UInt8}, code::Vector{UInt8})::Vector{UInt8}
+    local out = UInt8[0x00, 0x61, 0x73, 0x6d, 0x01, 0x00, 0x00, 0x00]
+    local b = UInt8[]
+    unsigned!(b, length(HELPERS) + 1)
+    append!(b, UInt8[0x60, 0x00, 0x00])                      # type 0, the function's own
+    for (_, ps, rs) in HELPERS; push!(b, 0x60); unsigned!(b, length(ps)); append!(b, ps); unsigned!(b, length(rs)); append!(b, rs); end
+    section!(out, 0x01, b)
+    b = UInt8[]
+    unsigned!(b, length(HELPERS))
+    for (k, h) in enumerate(HELPERS); text!(b, "p"); text!(b, String(h[1])); push!(b, 0x00); unsigned!(b, k); end
+    section!(out, 0x02, b)
+    section!(out, 0x03, UInt8[0x01, 0x00])
+    b = UInt8[0x01]; text!(b, "f"); push!(b, 0x00); unsigned!(b, length(HELPERS))
+    section!(out, 0x07, b)
+    b = UInt8[]
+    unsigned!(b, length(held)); for w in held; push!(b, 0x01); push!(b, w); end
+    append!(b, code); push!(b, 0x0b)
+    local whole = UInt8[0x01]; unsigned!(whole, length(b)); append!(whole, b)
+    section!(out, 0x0a, whole)
+    return out
+end
+
+# ---- the frame's side ------------------------------------------------------------------------------------------------------------------------
+
+const FRAME = Ref{Union{Nothing,Frame}}(nothing)             # of the function that runs
+const RESULT = Ref{Any}(nothing)
+const MERGING = Any[]
+const FAST = Ref(false)                                      # whether a page's JavaScript is there to make functions of bytes
+fast_step(i::Int32)::Nothing = (local fr = FRAME[]::Frame; fr.ssa[i] = value(fr.code.ops[i], fr); FRAME[] = fr; nothing)
+held_at(i::Int32) = (local fr = FRAME[]::Frame; i > 0 ? fr.ssa[i] : fr.slots[-i])
+fast_i32(i::Int32)::Int32 = (local x = held_at(i); x isa Bool ? Int32(x) : x isa Int32 ? x : (local k = prim_code(x); signed(k) ? sign(prim_bits(x), WIDTHS[k]) % Int32 : prim_bits(x) % Int32))
+fast_i64(i::Int32)::Int64 = (local x = held_at(i); x isa Int64 ? x : (x::UInt64) % Int64)
+fast_f32(i::Int32)::Float32 = held_at(i)::Float32
+fast_f64(i::Int32)::Float64 = held_at(i)::Float64
+fast_put_i32(i::Int32, k::Int32, x::Int32)::Nothing = ((FRAME[]::Frame).ssa[i] = small(k, x); nothing)
+fast_put_i64(i::Int32, k::Int32, x::Int64)::Nothing = ((FRAME[]::Frame).ssa[i] = k == 8 ? x : x % UInt64; nothing)
+fast_put_f32(i::Int32, x::Float32)::Nothing = ((FRAME[]::Frame).ssa[i] = x; nothing)
+fast_put_f64(i::Int32, x::Float64)::Nothing = ((FRAME[]::Frame).ssa[i] = x; nothing)
+small(k::Int32, x::Int32) = k == 1 ? x != 0 : k == 6 ? x : of_code(Int(k), (x % UInt32) % UInt128)
+function fast_test(i::Int32)::Int32
+    local fr = FRAME[]::Frame
+    local v = value(fr.code.ops[i].args[1], fr)
+    v isa Bool || type_error(:if, T_.prims[1], v)
+    return Int32(v)
+end
+function fast_phi(i::Int32, j::Int32)::Nothing
+    local fr = FRAME[]::Frame
+    local v = j == 0 ? NOTHING_OP : fr.code.ops[i].args[j]
+    push!(MERGING, j == 0 || v.code == O_REFUSED || v.code == O_SSA && !isassigned(fr.ssa, v.a) ? UNDEF : value(v, fr))
+    return nothing
+end
+fast_merge(i::Int32)::Nothing = (local v = pop!(MERGING); v isa Undef || ((FRAME[]::Frame).ssa[i] = v); nothing)
+fast_return(i::Int32)::Nothing = (local fr = FRAME[]::Frame; RESULT[] = value(fr.code.ops[i].args[1], fr); nothing)
+fast_return_i32(k::Int32, x::Int32)::Nothing = (RESULT[] = small(k, x); nothing)
+fast_return_i64(k::Int32, x::Int64)::Nothing = (RESULT[] = k == 8 ? x : x % UInt64; nothing)
+fast_return_f32(x::Float32)::Nothing = (RESULT[] = x; nothing)
+fast_return_f64(x::Float64)::Nothing = (RESULT[] = x; nothing)
+
+@noinline host_byte(x::Int32)::Nothing = ccall((:byte, "julia_fast"), Cvoid, (Int32,), x)
+@noinline host_make()::Int32 = ccall((:make, "julia_fast"), Int32, ())
+@noinline host_run(k::Int32)::Nothing = ccall((:run, "julia_fast"), Cvoid, (Int32,), k)
+"Make the function of this code, where it has one."
+function make_fast!(code::PCode, types::Vector{Any}, args::Vector{Any})::Nothing
+    FAST[] || return nothing
+    local bytes = emit(code.ops, types, args)
+    isempty(bytes) && return nothing
+    for b in bytes; host_byte(Int32(b)); end
+    code.fast = Int(host_make())
+    return nothing
+end
+"Run a frame by its function."
+function run_fast(fr::Frame)
+    local before = FRAME[]
+    FRAME[] = fr
+    host_run(Int32(fr.code.fast))
+    FRAME[] = before
+    return RESULT[]
+end

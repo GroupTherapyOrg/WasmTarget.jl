@@ -60,7 +60,8 @@ end
 PBinding(m::PModule, n::Symbol, kind::Int, @nospecialize(v), @nospecialize(T), target, exported::Bool, public::Bool, how::Int) = PBinding(m, n, kind, v, T, target, exported, public, how, nothing)
 "A statement or an operand of lowered code."
 struct Op; code::Int; a::Int; b::Int; x::Any; args::Vector{Op}; end
-mutable struct PCode; const ops::Vector{Op}; const nslots::Int; const names::Vector{Symbol}; end
+mutable struct PCode; const ops::Vector{Op}; const nslots::Int; const names::Vector{Symbol}; fast::Int; end      # `fast`: its WebAssembly function, or 0 (emit.jl)
+PCode(ops::Vector{Op}, nslots::Int, names::Vector{Symbol}) = PCode(ops, nslots, names, 0)
 mutable struct PMethod
     const name::Symbol
     const mod::PModule

@@ -139,6 +139,11 @@ function foreign_op(a::Vector{Any})::Op
     return op(O_FOREIGN, PSvec(Any[name, target, a[3], a[4], a[5]]), Op[op(O_CONST, a[2]); Op[operand(x) for x in a[6:5+n]]])
 end
 
+"What a call in the code last meant: most mean the same each time (an inline cache, as V8 and Smalltalk have)."
+mutable struct Cached; const types::Vector{Any}; const method::PMethod; const sparams::Vector{Any}; spec::Union{Nothing,PSpec}; runs::Int; end
+"A place that calls: what it last meant, and in which world; how it is run without a list of arguments (`quick_of`); the type whose field it last read, and which."
+mutable struct Site; last::Union{Nothing,Cached}; world::Int; quick::Int; type::Union{Nothing,PData}; at::Int; end
+Site() = Site(nothing, 0, 0, nothing, 0)
 mutable struct Frame
     const code::PCode
     const slots::Vector{Any}
@@ -166,11 +171,14 @@ function value(o::Op, fr::Frame)
         return o.x
     elseif c == O_GLOBAL
         local b = o.x::PBinding
+        b.kind == IMPORT && (b = b.target::PBinding)
         local v = b.kind == CONST ? b.value : binding_value(b)
-        v isa Undef && undef_var(b)
+        v isa Undef && undef_var(o.x::PBinding)
         return v
     elseif c == O_CALL
-        return call_at(o.x::Site, values_of(o.args, fr))
+        local s = o.x::Site
+        s.quick == 0 && (s.quick = quick_of(o.args))
+        return s.quick > 0 ? quick(s, o.args, fr) : call_at(s, values_of(o.args, fr))
     elseif c == O_INVOKE
         return run_spec(o.x::PSpec, values_of(o.args, fr))
     elseif c == O_NEW
@@ -203,10 +211,107 @@ function value(o::Op, fr::Frame)
     c == O_FOREIGNGLOBAL && return foreign_global((o.x::PSvec).v[1]::Symbol)
     err(:ErrorException, o.x isa String ? o.x : "a page cannot run this statement")
 end
-function values_of(args::Vector{Op}, fr::Frame)::Vector{Any}
-    local out = Vector{Any}(undef, length(args))
-    for i in eachindex(args); out[i] = value(args[i], fr); end
+function values_of(args::Vector{Op}, fr::Frame, from::Int = 1)::Vector{Any}
+    local out = Vector{Any}(undef, length(args) - from + 1)
+    for i in from:length(args)
+        local o = args[i]
+        out[i-from+1] = o.code == O_SSA ? fr.ssa[o.a] : o.code == O_CONST ? o.x : value(o, fr)
+    end
     return out
+end
+"The builtin or intrinsic a call names, where it is the same each time."
+function callee(o::Op)
+    o.code == O_CONST && return o.x
+    o.code == O_GLOBAL || return nothing
+    local b = o.x::PBinding
+    while b.kind == IMPORT && b.target !== nothing; b = b.target::PBinding; end
+    local f = b.kind == CONST ? b.value : nothing          # (a constant of another name may be defined anew)
+    return f isa PBuiltin && f.name === b.name || f isa PIntrinsic && f.name === b.name ? f : nothing
+end
+"""How a call is run with no list of its arguments made (`Site.quick`): by the number of a builtin, by 100 and that of an intrinsic; -1 where it
+needs the list. A place keeps the answer, as an interpreter with inline caches rewrites its instruction (Brunthaler, "Efficient interpretation
+using quickening", 2010)."""
+function quick_of(args::Vector{Op})::Int
+    local f = callee(args[1]); local n = length(args) - 1
+    if f isa PBuiltin
+        local c = f.code
+        (c == 1 || c == 4 || c == 16 || c == 31) && return n == 2 ? c : -1
+        c == 2 && return n >= 2 ? c : -1
+        c == 3 && return c
+        (c == 5 || c == 24 || c == 30) && return n == 1 ? c : -1
+        (c == 6 || c == 66) && return n >= 1 ? 6 : -1
+        c == 7 && return n >= 2 ? c : -1
+        c == 8 && return n >= 2 ? c : -1
+        c == 17 && return n == 3 ? c : -1
+    elseif f isa PIntrinsic
+        local c = f.code
+        (25 <= c <= 30 || 1 <= c <= 8 || 40 <= c <= 50 || c == 72 || 60 <= c <= 69) && 1 <= n <= 2 && return 100 + c
+        51 <= c <= 59 && n == 2 && return 100 + c
+    end
+    return -1
+end
+function quick(s::Site, args::Vector{Op}, fr::Frame)
+    local q = s.quick
+    q == 3 && return PTuple(values_of(args, fr, 2))
+    local x = value(args[2], fr)
+    if q > 100
+        local c = q - 100
+        local y = length(args) > 2 ? value(args[3], fr) : x
+        return 51 <= c <= 59 ? converted(c, x::PData, y) : integer(c, x, y)
+    elseif q == 2
+        local name = value(args[3], fr)
+        if x isa PObj && args[3].code == O_CONST && name isa Symbol      # (most places read a field of one type)
+            if s.type !== x.type
+                local i = field_at(x.type, name)
+                1 <= i <= length(x.f) || return get_field(x, name)
+                s.type = x.type; s.at = i
+            end
+            local v = x.f[s.at]
+            return v isa Undef ? get_field(x, name) : v
+        end
+        return x isa PModule ? global_value(x, name::Symbol) : get_field(x, name)
+    elseif q == 1
+        return values_egal(x, value(args[3], fr))
+    elseif q == 4
+        local T = value(args[3], fr)
+        ptype(T) || type_error(:isa, TYPE[], T)
+        return is_a(x, T)
+    elseif q == 5
+        return type_of(x)
+    elseif q == 6
+        local r = x::PRef
+        r.at < r.mem.n || bounds(r.mem, 1)
+        local v = mem_get(r.mem, r.at)
+        v isa Undef && err(:UndefRefError)
+        return v
+    elseif q == 7
+        local r = x isa PMem ? ref_to(x) : x::PRef
+        local n = value(args[3], fr)
+        local i = r.at + n::Int - 1
+        0 <= i < r.mem.n || bounds(x, n)
+        return PRef(r.type, r.mem, i)
+    elseif q == 8
+        local r = x::PRef; local v = value(args[3], fr)
+        r.at < r.mem.n || bounds(r.mem, 1)
+        is_a(v, elem_type(r.mem)) || type_error(Symbol("memoryrefset!"), elem_type(r.mem), v)
+        mem_set!(r.mem, r.at, v)
+        return v
+    elseif q == 16
+        local T = value(args[3], fr)
+        is_a(x, T) || type_error(:typeassert, T, x)
+        return x
+    elseif q == 17
+        local y, z = value(args[3], fr), value(args[4], fr)
+        x isa Bool || type_error(:ifelse, T_.prims[1], x)
+        return x ? y : z
+    elseif q == 24
+        return (x::PRef).at + 1
+    elseif q == 30
+        return length((x::PSvec).v)
+    end
+    local v = (x::PSvec).v; local i = value(args[3], fr)::Int      # (_svec_ref)
+    1 <= i <= length(v) || bounds(x, i)
+    return v[i]
 end
 
 function run(fr::Frame, ip::Int)
@@ -299,11 +404,7 @@ copy_ast(@nospecialize(x)) = !(x isa PObj) ? x : x.type === T_.Expr ? PObj(x.typ
 
 # ---- calls ----------------------------------------------------------------------------------------------------------------------
 
-"What a call in the code last meant: most mean the same each time (an inline cache, as V8 and Smalltalk have)."
-mutable struct Cached; const types::Vector{Any}; const method::PMethod; const sparams::Vector{Any}; spec::Union{Nothing,PSpec}; runs::Int; end
 const CALLS = Dict{UInt,Vector{Cached}}()
-mutable struct Site; last::Union{Nothing,Cached}; world::Int; end
-Site() = Site(nothing, 0)
 const WORLD = Ref(1)                                         # another once a method is added
 forget_calls!()::Nothing = (isempty(CALLS) || empty!(CALLS); WORLD[] += 1; nothing)
 function same_call(ts::Vector{Any}, a::Vector{Any})::Bool
@@ -341,7 +442,7 @@ function run_cached(c::Cached, a::Vector{Any})
         c.runs += 1
         c.runs == COMPILE_AT[] && (s = compile_call!(c))
     end
-    s === nothing || return run_code(c.method, spec_code(s), a, c.sparams)
+    s === nothing || return run_code(c.method, spec_code(s), a, c.sparams, true)
     return run_method(c.method, a, c.sparams)
 end
 @each_count 0 6 call(@nospecialize(f), xs...) = call(Any[f, xs...])
@@ -452,10 +553,13 @@ end
 function run_method(m::PMethod, a::Vector{Any}, sparams::Vector{Any})
     return run_code(m, m.generator === nothing ? code_of_method(m) : generated_code(m, a, sparams), a, sparams)
 end
-function run_code(m::PMethod, code::PCode, a::Vector{Any}, sparams::Vector{Any})
-    local slots = Vector{Any}(undef, code.nslots)
-    fill!(slots, UNDEF)
-    if m.isva
+"Run code on a call's arguments. Optimized code has no variables but these (`optimized`)."
+function run_code(m::PMethod, code::PCode, a::Vector{Any}, sparams::Vector{Any}, optimized::Bool = false)
+    local as_given = !m.isva && (optimized || code.nslots == length(a))
+    local slots = as_given ? a : Vector{Any}(undef, optimized ? m.nargs : code.nslots)
+    as_given || optimized || fill!(slots, UNDEF)
+    if as_given
+    elseif m.isva
         for i in 1:m.nargs-1; slots[i] = a[i]; end
         slots[m.nargs] = PTuple(a[m.nargs:end])
     else
@@ -465,7 +569,8 @@ function run_code(m::PMethod, code::PCode, a::Vector{Any}, sparams::Vector{Any})
     COUNTS[4] > 0 && COUNTS[2] > COUNTS[4] && throw(InterruptException())
     push!(STACK, m)
     local depth = length(STACK)
-    local out = run(Frame(code, slots, Vector{Any}(undef, length(code.ops)), sparams, m, 0, 0), 1)
+    local fr = Frame(code, slots, Vector{Any}(undef, length(code.ops)), sparams, m, 0, 0)
+    local out = code.fast > 0 ? run_fast(fr) : run(fr, 1)
     resize!(STACK, depth - 1)
     return out
 end

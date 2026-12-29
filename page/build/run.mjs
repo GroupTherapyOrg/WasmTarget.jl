@@ -5,6 +5,7 @@ import { resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
 const [folder, image, ...sources] = process.argv.slice(2);
 const { makeJuliaHost } = await import(pathToFileURL(resolve(folder, 'julia_host.mjs')));
+const { makeFast } = await import(new URL('../src/fast.mjs', import.meta.url));
 const ms = (from) => `${Math.round(performance.now() - from)} ms`;
 const testing = sources[0] === '--test';
 let t = performance.now();
@@ -13,8 +14,10 @@ const data = readFileSync(image);
 async function start() {
   const out = [];
   const host = makeJuliaHost(module, { write: (fd, bytes) => out.push(Buffer.from(bytes)), print: (line) => out.push(Buffer.from(line + '\n')) });
-  const instance = await WebAssembly.instantiate(module, host.imports);
+  const fast = makeFast();
+  const instance = await WebAssembly.instantiate(module, { ...host.imports, ...fast.imports });
   host.bind(instance);
+  if (process.env.FAST !== '0') fast.bind(instance);
   const { reserve, put, boot, run_source } = instance.exports;
   const give = (bytes) => {
     reserve(BigInt(bytes.length));

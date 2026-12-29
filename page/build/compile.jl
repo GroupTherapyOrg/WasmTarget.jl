@@ -13,12 +13,15 @@ end
 boot()::Nothing = open_image!(INPUT[])
 run_source()::Nothing = (print(evaluate(String(copy(INPUT[])))); nothing)
 compile_after(n::Int64)::Nothing = (COMPILE_AT[] = n; nothing)
+fast()::Nothing = (FAST[] = true; nothing)
 run_prompt()::Nothing = (print(evaluate(String(copy(INPUT[])), true)); nothing)
 end
 const dir = ARGS[1]
 const quick = length(ARGS) > 1
-t = @elapsed bytes = WasmTarget.compile([Entry(Page.reserve, (Int64,)), Entry(Page.put, (Int64, Int64)), Entry(Page.boot, ()), Entry(Page.run_source, ()), Entry(Page.run_prompt, ()), Entry(Page.compile_after, (Int64,))];
-    config = Config(; optimize = !quick, opt_level = :O3, strip_names = !quick))
+const NUMBERS = Dict(Page.I32 => Int32, Page.I64 => Int64, Page.F32 => Float32, Page.F64 => Float64)
+const HELPERS = [Entry(getfield(Page, name), Tuple(NUMBERS[p] for p in params)) for (name, params, _) in Page.HELPERS]
+t = @elapsed bytes = WasmTarget.compile([Entry(Page.reserve, (Int64,)), Entry(Page.put, (Int64, Int64)), Entry(Page.boot, ()), Entry(Page.run_source, ()), Entry(Page.run_prompt, ()), Entry(Page.compile_after, (Int64,)), Entry(Page.fast, ()), HELPERS...];
+    config = Config(; optimize = !quick, opt_level = :O3, strip_names = !quick, host_modules = ["julia_fast"], show_errors = false))
 write(joinpath(dir, "page.wasm"), bytes)
 WasmTarget.write_host_files(dir)
 println(length(bytes), " bytes in ", round(t; digits = 1), " s")
