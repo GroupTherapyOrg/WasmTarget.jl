@@ -189,7 +189,7 @@ function value_hash(@nospecialize(x))::UInt
     (ptype(x) || x isa PVararg) && return hash_type(x)
     x isa PIntrinsic && return UInt(47) + x.code % UInt
     x isa Undef && return UInt(53)
-    x isa PModule && return x.id
+    (x isa PModule || x isa PName) && return x.id
     x isa PBuiltin && return x.type.id
     return get!(fresh_id, _object_ids, x)
 end
@@ -249,7 +249,7 @@ end
 
 # ---- pointers -----------------------------------------------------------------------------------------------------------------------------
 
-# What a program turns into a number needs an address: each thing pointed into has a range of its own
+# What a program turns into a number needs an address: each thing pointed into has a range of its own, past every address of a C library
 const ADDRESSES = Tuple{Int,Int,Any}[]
 const ADDRESS_OF = IdDict{Any,Int}()
 base_bytes(@nospecialize(b))::Int = b isa String ? ncodeunits(b) + 1 : b isa PMem ? b.n * mem_width(b) : 8
@@ -257,7 +257,7 @@ function address(p::PPtr)::Int
     p.base === nothing && return p.at
     local a = get(ADDRESS_OF, p.base, 0)
     if a == 0
-        a = isempty(ADDRESSES) ? 1 << 20 : last(ADDRESSES)[2]
+        a = isempty(ADDRESSES) ? 1 << 50 : last(ADDRESSES)[2]
         push!(ADDRESSES, (a, (a + base_bytes(p.base) + 32) & ~15, p.base))
         ADDRESS_OF[p.base] = a
     end
@@ -363,6 +363,7 @@ function get_byte(@nospecialize(b), at::Int)::UInt8
     elseif b isa PObj                                          # a Ref, a struct passed by its address
         return byte_of(b, at, b.type)
     end
+    b === nothing && at >= 4096 && return unsafe_load(Ptr{UInt8}(at % UInt))    # memory of a C library
     err(:ErrorException, "a pointer into nothing was read")
 end
 function byte_of(@nospecialize(x), at::Int, @nospecialize(T))::UInt8
@@ -401,7 +402,9 @@ function with_byte(@nospecialize(x), at::Int, u::UInt8)
     if !(x isa Prim || x isa PBits || x isa PPtr)
         local T = type_of(x)::PData
         is_bits(T) || err(:ErrorException, "a byte of a reference was written")
-        return from_bytes(k -> k == at ? u : byte_of(x, k, T), T)
+        local bytes = UInt8[byte_of(x, k, T) for k in 0:elem_width(T)-1]
+        bytes[at + 1] = u
+        return from_bytes(bytes, 0, T)
     end
     return of_bits(type_of(x)::PData, prim_bits(x) & ~(UInt128(0xff) << (8at)) | UInt128(u) << (8at))
 end
@@ -415,20 +418,20 @@ function load(p::PPtr, T::PData, i::Int)       # i from 0, in elements
     end
     local w = elem_width(T)
     w == 1 && return of_bits(T, UInt128(get_byte(b, p.at + i)))
-    return from_bytes(k -> get_byte(b, p.at + i * w + k), T)
+    return from_bytes(UInt8[get_byte(b, p.at + i * w + k) for k in 0:w-1], 0, T)
 end
-function from_bytes(byte::F, T::PData) where {F}
+"The value of type `T` whose bytes start at `from`."
+function from_bytes(bytes::Vector{UInt8}, from::Int, T::PData)
     local w = bit_width(T)
     if w > 0
         local u = UInt128(0)
-        for k in 0:(w >> 3)-1; u |= UInt128(byte(k)) << (8k); end
+        for k in 0:(w >> 3)-1; u |= UInt128(bytes[from + k + 1]) << (8k); end
         return of_bits(T, u)
     end
     local at = 0; local vs = Any[]
     for t in field_types(T)
         local a = align_of(t); at = (at + a - 1) ÷ a * a
-        local from = at
-        push!(vs, from_bytes(k -> byte(from + k), t::PData)); at += elem_width(t)
+        push!(vs, from_bytes(bytes, from + at, t::PData)); at += elem_width(t)
     end
     return T.name === NAMES.Tuple ? PTuple(vs, T) : T.instance === nothing ? PObj(T, vs) : T.instance
 end

@@ -110,6 +110,27 @@ function foreign(n::Symbol, a::Vector{Any}, fr::Frame)      # a[1] is the type o
         return Int32(0)
     elseif n === :jl_object_id
         return value_hash(a[2]) % UInt64
+    elseif n === :jl_eval_globalref
+        return global_value(a[2].f[1]::PModule, a[2].f[2]::Symbol)
+    elseif n === :jl_get_ptls_states
+        return PPtr(T_.PtrNothing, nothing, 0)
+    elseif n === :getenv                                     # a page has no environment
+        return PPtr(rt::PData, nothing, 0)
+    elseif n === :uv_os_homedir                              # nor a home: the error Base has for it
+        return Int32(Base.UV_ENOENT)
+    elseif n === :strcmp || n === :strncmp
+        local p, q = as_ptr(a[2]), as_ptr(a[3])
+        for i in 0:(n === :strcmp ? typemax(Int) - 1 : count_of(a[4]) - 1)
+            local x, y = get_byte(p.base, p.at + i), get_byte(q.base, q.at + i)
+            x == y || return Int32(x) - Int32(y)
+            x == 0x00 && break
+        end
+        return Int32(0)
+    elseif n === :jl_gc_enable
+        return Int32(1)
+    elseif n === :jl_gc_add_ptr_finalizer || n === :jl_gc_add_ptr_finalizer_th || n === :jl_gc_add_finalizer_th || n === :jl_gc_add_finalizer || n === :jl_finalize_th ||
+            n === :jl_gc_collect || n === :jl_gc_enable_finalizers_internal || n === :jl_gc_run_pending_finalizers
+        return nothing                                       # (a page's objects go without a word: nothing outside it is freed)
     elseif n === :jl_type_hash
         return hash_type(a[2]) % UInt64
     elseif n === :jl_alloc_string
@@ -319,6 +340,24 @@ function foreign(n::Symbol, a::Vector{Any}, fr::Frame)      # a[1] is the type o
         return a[2] ^ Int(a[3])
     elseif n === :jl_copy_ast
         return copy_ast(a[2])
+    elseif n === :utf8proc_decompose || n === :utf8proc_decompose_custom
+        local s = region(as_ptr(a[2]), count_of(a[3]))
+        if n === :utf8proc_decompose_custom                  # each character through the program's function first
+            local f = as_ptr(a[7]).base; local mapped = IOBuffer()
+            for c in s; isvalid(c) ? print(mapped, Char(call(Any[f, UInt32(c), a[8]])::UInt32)) : write(mapped, c); end
+            s = String(take!(mapped))
+        end
+        local out = as_ptr(a[4]); local room = count_of(a[5])
+        local b = zeros(UInt8, 4room)
+        local words = ccall(:utf8proc_decompose, Int, (Ptr{UInt8}, Int, Ptr{UInt8}, Int, Cint), s, ncodeunits(s), b, room, a[6]::Int32)
+        for i in 1:4min(room, max(words, 0)); set_byte!(out.base, out.at + i - 1, b[i]); end
+        return Int64(words)
+    elseif n === :utf8proc_reencode
+        local at = as_ptr(a[2]); local words = count_of(a[3])
+        local b = UInt8[get_byte(at.base, at.at + i) for i in 0:4words-1]; push!(b, 0x00, 0x00, 0x00, 0x00)
+        local bytes = GC.@preserve b ccall(:utf8proc_reencode, Int, (Ptr{UInt8}, Int, Cint), pointer(b), words, a[4]::Int32)
+        for i in 1:max(bytes, 0); set_byte!(at.base, at.at + i - 1, b[i]); end
+        return Int64(bytes)
     elseif n === :utf8proc_category
         return Base.Unicode.category_code(a[2] % UInt32) % Int32
     elseif n === :utf8proc_charwidth
@@ -330,6 +369,9 @@ function foreign(n::Symbol, a::Vector{Any}, fr::Frame)      # a[1] is the type o
         local ch = Char(a[2] % UInt32)
         return Int32(n === :utf8proc_islower ? islowercase(ch) : isuppercase(ch))
     end
+    local s = String(n)
+    startswith(s, "__gmp") && return gmp(n, a)
+    startswith(s, "pcre2_") && return pcre(n, a)
     err(:ErrorException, string("the page has no C function `", n, "`"))
 end
 const TASK = Ref{Any}(nothing)

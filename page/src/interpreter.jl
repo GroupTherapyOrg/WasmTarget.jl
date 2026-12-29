@@ -71,6 +71,11 @@ function operand(@nospecialize(s))::Op
     h === :splatnew && return op(O_SPLATNEW; args = Op[operand(x) for x in a])
     h === :foreigncall && return foreign_op(a)
     h === :foreignglobal && return (local f = foreign_op(Any[a[1], T_.PtrNothing, PSvec(Any[]), 0, nothing]); f.code == O_FOREIGN ? op(O_FOREIGNGLOBAL; x = f.x) : f)
+    if h === :cfunction                                      # its pointer points to the function itself
+        local f = a[2]
+        while f isa PObj && f.type === T_.QuoteNode; f = f.f[1]; end
+        return f isa Symbol ? op(O_CFUNCTION; x = f) : op(O_CFUNCTION; args = Op[operand(a[2])])
+    end
     h === :tuple && return op(O_TUPLE; args = Op[operand(x) for x in a])
     h === :throw_undef_if_not && return op(O_UNDEFCHECK; x = a[1], args = Op[operand(a[2])])
     (h === :meta || h === :inbounds || h === :loopinfo || h === :gc_preserve_begin || h === :gc_preserve_end || h === :coverageeffect || h === :aliasscope ||
@@ -151,6 +156,7 @@ function value(o::Op, fr::Frame)
         value(o.args[1], fr)::Bool || (o.x === Symbol("##getfield##") ? err(:UndefRefError) : err(:UndefVarError, o.x, UInt64(1), :local))
         return nothing
     end
+    c == O_CFUNCTION && return PPtr(T_.PtrNothing, isempty(o.args) ? global_value((fr.method::PMethod).mod, o.x::Symbol) : value(o.args[1], fr), 0)
     c == O_FOREIGNGLOBAL && return foreign_global(o.x::Symbol)
     err(:ErrorException, o.x isa String ? o.x : "a page cannot run this statement")
 end

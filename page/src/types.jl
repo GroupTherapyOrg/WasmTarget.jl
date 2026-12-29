@@ -365,26 +365,26 @@ function exists(@nospecialize(x), @nospecialize(y), e::SEnv, inv::Bool)::Bool
     return found
 end
 # a question of its own, inside another: its unions are chosen for it alone
-function apart(f::F, e::SEnv)::Bool where {F}
+function apart(@nospecialize(x), @nospecialize(y), e::SEnv, inv::Bool)::Bool
     local L, R = e.L, e.R
     e.L, e.R = UnionState(), UnionState()
-    local ok = f()
+    local ok = forall_exists(x, y, e, inv)
     e.L, e.R = L, R
     return ok
 end
-check(@nospecialize(x), @nospecialize(y), e::SEnv)::Bool = apart(e) do
+function check(@nospecialize(x), @nospecialize(y), e::SEnv)::Bool
     # (what a variable's bound holds counts apart from where the variable is)
-    local counts = Int[v.cov for v in e.vars]
-    foreach(v -> v.cov = 0, e.vars)
-    local ok = forall_exists(x, y, e, false)
-    for (i, v) in enumerate(e.vars); v.cov = max(v.cov, counts[i]); end
-    ok
+    local counts = Int[]
+    for v in e.vars; push!(counts, v.cov); v.cov = 0; end
+    local ok = apart(x, y, e, false)
+    for i in eachindex(counts); local v = e.vars[i]; v.cov = max(v.cov, counts[i]); end
+    return ok
 end
 function equal(@nospecialize(x), @nospecialize(y), e::SEnv)::Bool
     x === y && return true
     ptype(x) || x isa PVar || ptype(y) || y isa PVar || return same_type(x, y)
     e.depth += 1
-    local ok = (apart(() -> forall_exists(x, y, e, true), e)) && apart(() -> forall_exists(y, x, e, true), e)
+    local ok = apart(x, y, e, true) && apart(y, x, e, true)
     e.depth -= 1
     return ok
 end
