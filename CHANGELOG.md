@@ -1,5 +1,30 @@
 # Changelog
 
+## 0.9.0 (unreleased)
+
+Most of Julia, its standard library and its most used packages now compile. A program WasmTarget cannot compile is refused, with the reason and the line. The documentation has a table of what works, and the test that checks each row.
+
+### Before you update
+
+* **Hosts:** a module may now import from `julia` (output, clock, random seed), `julia_task` (tasks) and `julia_event` (waiting), besides `dart`. The JavaScript WasmTarget writes gives them all. A page that writes its own must add them. Therapy islands need Therapy 0.5.5.
+* **Undefined names:** a program whose every call ends at a name nothing defines is refused. Before, it compiled and always failed as it ran.
+
+### New
+
+* **Types known only as the program runs:** calls, arrays, tuples, broadcasts and splats of mixed types compile. The compiler follows the types through the whole program, as Dart's compiler does.
+* **Tasks:** `@async`, `@sync`, `Channel`, locks, `sleep` and `Timer`, by JavaScript Promise Integration. `Threads.@threads` and `Threads.@spawn` run on one thread.
+* **Text:** `print`, `show`, `display`, Julia's error messages, regular expressions, Markdown, styled text, dates and logging.
+* **Numbers:** random numbers with Julia's own generators, `BigInt`, `BigFloat`, and gamma, error and Bessel functions.
+* **Linear algebra:** solves, factorizations, eigenvalues and matrix functions, with OpenBLAS and LAPACK compiled to wasm.
+* **`Meta.parse`:** Julia's own parser, compiled by WasmTarget.
+* **Packages:** StaticArrays, ForwardDiff, StatsBase, Distributions, Interpolations, JSON, CSV, DataFrames and OrdinaryDiffEq, each with programs compared with native Julia in `test/packages`. `combine` and the joins of DataFrames are refused.
+* **Reactant:** `compile_reactant` runs and trains Reactant models in the page, with wasm SIMD or WebGPU.
+* **Options:** `trim = :unsafe_warn` compiles past a call that cannot be resolved and ends the program if it is reached. `show_errors = true` prints an error no code catches. `assert_types = true` checks the compiler's types as the program runs.
+
+### Licences
+
+* A program that uses `BigInt` or `BigFloat` contains GMP and MPFR, which are under the LGPL v3. `src/lib/README.md` lists every library and its licence.
+
 ## [0.8.2](https://github.com/GroupTherapyOrg/WasmTarget.jl/compare/v0.8.1...v0.8.2) (2026-12-15)
 
 ### Bug Fixes

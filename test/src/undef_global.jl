@@ -68,4 +68,25 @@ const UC = UndefGlobalCases
     end
 end
 
+
+# a name nothing defines: refused where every call ends at it, and Julia's UndefVarError as the program runs where one may not
+module NameOfNothing
+always(n::Int64) = no_such_function(n)
+called(n::Int64) = length(string(n, always(n)))
+after_loop(n::Int64) = (s = 0; for i in 1:n; s += i; end; NoSuchModule.f(s))
+both(n::Int64) = n > 3 ? error("large") : no_such_value
+sometimes(n::Int64) = n > 3 ? no_such_function(n) : n
+caught(n::Int64) = try; always(n); catch e; e isa UndefVarError ? n + 1 : 0; end
+end
+
+@testset "a name nothing defines" begin
+    for (f, name, line) in ((NameOfNothing.always, "no_such_function", "always"), (NameOfNothing.called, "no_such_function", "always"),
+        (NameOfNothing.after_loop, "NoSuchModule", "after_loop"), (NameOfNothing.both, "no_such_value", "both"))
+        text = try; WasmTarget.compile(f, (Int64,); optimize = false); ""; catch e; sprint(showerror, e); end
+        @test occursin("ends in an UndefVarError: $name is not defined in", text) && occursin("read in $line at", text) && occursin("undef_global.jl:", text)
+    end
+    @test WasmTarget.compile(NameOfNothing.sometimes, (Int64,); optimize = false) isa Vector{UInt8}
+    @test WasmTarget.compile(NameOfNothing.caught, (Int64,); optimize = false) isa Vector{UInt8}
+end
+
 end # module

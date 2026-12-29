@@ -1823,6 +1823,8 @@ end
             # and so does a field of a kind that Julia declares Any: a variable's bounds, a body, a Union's members
             isempty(s) && key == FieldSlot(typeof(Vararg), 2) && (push!(s, Int, TypeVar); flow_grown!(flow, s); continue)
             isempty(s) && key isa FieldSlot && (key.owner, key.index) in KIND_TYPE_FIELDS && (push!(union!(s, flow_kinds(Type)), TypeVar); flow_grown!(flow, s); continue)
+            # a part of one type for many tuples (flow_within) holds what the whole does
+            isempty(s) && key isa FieldSlot && key.owner <: Tuple && !isconcretetype(key.owner) && !isempty(flow_from_joins(flow, key)) && continue
             declared <: Type && (union!(s, flow_kinds(declared)); get!(flow.bare, s, "$what, which no visible code fills"); flow_grown!(flow, s); continue)
             # Outside the program's code only the runtime makes objects, of Core's types but a WeakRef, a MethodError (its thrower's), a NamedTuple, a Pair (boot.jl's, which no C code makes) and the nodes of code (CODE_NODES), and a host passes only those an
             # entry point takes: a field of any

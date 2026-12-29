@@ -248,6 +248,11 @@ road past it is `Expr(:new)` through `eval`, Julia's counterpart of rust's `tran
             end
         end
         local codeinfos, notes, parents, open, flow, reached = grown
+        # an entry whose every call ends at a name that nothing defines is a mistake in the program (a misspelled name, a package not loaded)
+        trim === :safe && for emi in entry_mis
+            local (name, ci, k) = @something undefined_name(emi, codeinfos, world) continue
+            reject!(ProgramError("every call of $(emi.def.name) ends in an UndefVarError: $(name.name) is not defined in $(julia_text(name.mod)), read in $(_exception_mode_location(ci, k, parents))"), at)
+        end
         local stops = isempty(open) && flow.lost !== nothing ? String[] : rewrite_open_calls!(flow, codeinfos, assert_types)
         trim === :unsafe_warn && stop_unmade!(stops, codeinfos)
         _rewrite_must_throw_calls!(codeinfos, world, trim_patches)
@@ -276,6 +281,49 @@ road past it is `Expr(:new)` through `eval`, Julia's counterpart of rust's `tran
         end
         return new(entry, resolved, codeinfos, notes, parents, world, reached, standalone, host_modules, trim_patches, exception_mode, ir_cache, trim === :unsafe_warn ? stops : nothing)
     end
+end
+
+# The read of a name nothing defines that every call of `entry` comes to, with the body and the statement of it, where no call returns without one:
+# no path from the body's first statement to a return passes by them all, a call of a body that cannot return for the same reason being one. A
+# program is closed, so the name stays undefined. One read in a `try`, or on some paths only, is Julia's UndefVarError as the program runs
+@quarantine pin"julia/src/rtutils.c:142 jl_undefined_var_error" "a name no module defines, dart's compile-time error, which Julia raises as the read runs" Base.lookup_binding_partition function undefined_name(entry::Core.MethodInstance, codeinfos::Vector{Any}, world::UInt)::Union{Nothing,Tuple{GlobalRef,Core.CodeInstance,Int}}
+    local undefined(@nospecialize(x))::Bool = x isa GlobalRef && Base.is_some_guard(Base.binding_kind(Base.lookup_binding_partition(world, x)))
+    local named(@nospecialize(e)) = undefined(e) ? e : e isa Core.ReturnNode && isdefined(e, :val) ? named(e.val) : !(e isa Expr) ? nothing :
+        e.head === :(=) ? named(e.args[2]) : (k = findfirst(undefined, e.args); k === nothing ? nothing : e.args[k])
+    any(((_, _, src),) -> any(e -> named(e) !== nothing, src.code), flow_bodies(codeinfos)) || return nothing
+    local bodies = IdDict{Core.MethodInstance,Tuple{Core.CodeInstance,Core.CodeInfo}}(Core.Compiler.get_ci_mi(ci) => (ci, src) for (_, ci, src) in flow_bodies(codeinfos))
+    local seen = Base.IdSet{Core.MethodInstance}()
+    local ends_at(mi::Core.MethodInstance) = begin
+        # (a body met again calls itself, or was found to return)
+        (mi in seen || !haskey(bodies, mi)) && return nothing
+        push!(seen, mi)
+        local ci, src = bodies[mi]
+        local found, todo, walked = nothing, Int[1], BitSet()
+        while !isempty(todo)
+            local pc = pop!(todo)
+            pc in walked && continue
+            push!(walked, pc)
+            local e = src.code[pc]
+            local name = named(e)
+            local at = name === nothing ? nothing : (name, ci, pc)
+            local call = Meta.isexpr(e, :(=)) ? e.args[2] : e
+            at === nothing && Meta.isexpr(call, :invoke) &&
+                (at = ends_at(call.args[1] isa Core.CodeInstance ? Core.Compiler.get_ci_mi(call.args[1]) : call.args[1]::Core.MethodInstance))
+            at === nothing || (found = something(found, at); continue)
+            if e isa Core.ReturnNode
+                isdefined(e, :val) && return nothing
+            elseif e isa Core.GotoNode
+                push!(todo, e.label)
+            elseif e isa Core.GotoIfNot
+                push!(todo, e.dest, pc + 1)
+            elseif src.ssavaluetypes[pc] !== Union{}
+                e isa Core.EnterNode && e.catch_dest > 0 && push!(todo, e.catch_dest)
+                push!(todo, pc + 1)
+            end
+        end
+        return found
+    end
+    return ends_at(entry)
 end
 
 # Julia's closed-world inference for trimming at `world`, of its queue: the entry's MethodInstance and
