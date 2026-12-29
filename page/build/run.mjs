@@ -35,7 +35,7 @@ if (testing) {
   const texts = (name) => readFileSync(new URL(`../test/${name}`, import.meta.url), 'utf8').split(/^-- .*\n/m).slice(1).map((x) => x.trim());
   const programs = texts('programs.txt'), answers = texts('answers.txt'), these = sources.slice(1).map(Number);
   // (native ran each program in a module of its own, whose name it writes; and a test's seconds differ)
-  const plain = (s) => s.trim().replaceAll(/Main\.|Dates\./g, '').replaceAll(/\d+\.\ds/g, '0.0s');
+  const plain = (s) => s.trim().replaceAll(/Main\.|Dates\./g, '').replaceAll(/\d+\.\ds/g, '0.0s').replaceAll(/#\d+#/g, '#0#');
   let alike = 0, asked = 0;
   for (const [i, program] of programs.entries()) {
     if (these.length && !these.includes(i + 1)) continue;

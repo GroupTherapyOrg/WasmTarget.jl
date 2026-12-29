@@ -1,1 +1,1 @@
-for f in ("types", "intersect", "values", "intrinsics", "modules", "interpreter", "optimized", "builtins", "tasks", "foreign", "toplevel", "clibs", "macros", "image", "page"); include(joinpath(@__DIR__, f * ".jl")); end
+for f in ("types", "intersect", "values", "intrinsics", "modules", "interpreter", "optimized", "builtins", "tasks", "foreign", "toplevel", "clibs", "macros", "hygiene", "image", "page"); include(joinpath(@__DIR__, f * ".jl")); end

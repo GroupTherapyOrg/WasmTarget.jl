@@ -1,6 +1,15 @@
 # What native Julia 1.14 answers to programs.txt, as `evaluate` writes it: `julia +rc --startup-file=no page/build/answers.jl`
-programs = [String(strip(s)) for s in split(read(joinpath(@__DIR__, "..", "test", "programs.txt"), String), r"^-- .*\n"m; keepempty = false)]
-open(joinpath(@__DIR__, "..", "test", "answers.txt"), "w") do out
+# (those of redefine.txt change Base itself, so each runs in a session of its own: with a number, only that one)
+const HERE = joinpath(@__DIR__, "..", "test")
+texts(name) = [String(strip(s)) for s in split(read(joinpath(HERE, name), String), r"^-- .*\n"m; keepempty = false)]
+if isempty(ARGS)
+    n = length(texts("redefine.txt"))
+    each = [readchomp(`$(Base.julia_cmd()) --startup-file=no $(@__FILE__) $i`) for i in 1:n]
+    write(joinpath(HERE, "redefine_answers.txt"), join(["-- $i\n$a\n" for (i, a) in enumerate(each)]))
+end
+programs = isempty(ARGS) ? texts("programs.txt") : texts("redefine.txt")[parse(Int, ARGS[1]):parse(Int, ARGS[1])]
+answers = isempty(ARGS) ? joinpath(HERE, "answers.txt") : tempname()
+open(answers, "w") do out
     for (i, src) in enumerate(programs)
         m = Module(:Main); Base.include_string(m, "const eval = Core.EvalInto(@__MODULE__)")
         path = tempname()
@@ -17,3 +26,4 @@ open(joinpath(@__DIR__, "..", "test", "answers.txt"), "w") do out
         print(out, "-- ", i, "\n", replace(read(path, String) * shown, "Main.Main" => "Main"), "\n")
     end
 end
+isempty(ARGS) || print(replace(read(answers, String), r"\A-- .*\n" => ""))

@@ -1,0 +1,8 @@
+-- 1
+Base.:(+)(a::Int, b::String) = "patched"; 1 + "x", string(1 + 2, "ab")
+-- 2
+before = string(12); Base.string(x::Int64) = "int"; before, string(12), string(1.5), "$(3)"
+-- 3
+Base.length(s::String) = 7; length("abc"), rpad("ab", 9), collect("ab")
+-- 4
+Base.isless(a::Int, b::Int) = a > b; sort([3, 1, 2]), max(1, 2)

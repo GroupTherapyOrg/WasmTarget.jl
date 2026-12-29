@@ -127,13 +127,13 @@ function foreign(n::Symbol, a::Vector{Any}, fr::Frame)      # a[1] is the type o
     elseif n === :jl_module_names
         return new_vector(rt::PData, module_names(a[2]::PModule, flag(a[3]), flag(a[4]), flag(a[5])))
     elseif n === :jl_operator_precedence
-        return Int32(Base.operator_precedence(Symbol(text_of(a[2]))))
+        return Int32(wrapping_precedence(text_of(a[2])))
     elseif n === :jl_is_operator
-        return Int32(Base.isoperator(Symbol(text_of(a[2]))))
+        return Int32(is_wrapping(text_of(a[2])) || Base.isoperator(Symbol(text_of(a[2]))))
     elseif n === :jl_is_unary_operator
         return Int32(Base.isunaryoperator(Symbol(text_of(a[2]))))
     elseif n === :jl_is_binary_operator
-        return Int32(Base.isbinaryoperator(Symbol(text_of(a[2]))))
+        return Int32(is_wrapping(text_of(a[2])) || Base.isbinaryoperator(Symbol(text_of(a[2]))))
     elseif n === :jl_is_unary_and_binary_operator
         return Int32(Base.is_unary_and_binary_operator(Symbol(text_of(a[2]))))
     elseif n === :jl_is_syntactic_operator
@@ -604,6 +604,9 @@ function free_vars!(out::Vector{Any}, @nospecialize(t), bound::Union{Nothing,Bou
     return out
 end
 
+"An operator's precedence. The wrapping ones came with 1.14, after the Julia this runtime is compiled by."
+is_wrapping(s::String)::Bool = s in ("+%", "-%", ".+%", ".-%", "*%", ".*%", "+%=", "-%=", "*%=")
+wrapping_precedence(s::String)::Int = s in ("+%", "-%", ".+%", ".-%") ? 11 : s in ("*%", ".*%") ? 12 : s in ("+%=", "-%=", "*%=") ? 1 : Base.operator_precedence(Symbol(s))
 "The operators that are syntax, not names of functions (julia-parser.scm syntactic-operators)."
 const SYNTACTIC = let ops = ["&&", "||", "=", "+=", "-=", "*=", "/=", "//=", "\\=", "^=", "÷=", "%=", "<<=", ">>=", ">>>=", "|=", "&=", "⊻="]
     String[ops; "." .* ops; ":="; "\$="; "."; "..."; "->"]

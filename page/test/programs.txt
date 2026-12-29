@@ -229,3 +229,29 @@ round(3.14159; digits = 2), ceil(Int, 2.1), div(7, 2), mod(-1, 3), gcd(12, 18), 
 using TOML; TOML.parse("a = 1\n[b]\nc = [1, 2]\n")
 -- 106
 "The docs of f." f(x) = x; @doc f
+-- 107
+struct P0; x; end; Base.show(io::IO, p::P0) = print(io, "<", p.x, ">"); (P0(1), [P0(2)], Dict(:a => P0(3)))
+-- 108
+struct Q <: AbstractVector{Int}; n::Int; end; Base.size(q::Q) = (q.n,); Base.getindex(q::Q, i::Int) = i^2; sum(Q(4)), Q(3), sort(Q(3); rev = true), maximum(Q(5))
+-- 109
+struct W <: Number; v::Int; end; Base.:(+)(a::W, b::W) = W(a.v + b.v); Base.zero(::Type{W}) = W(0); sum([W(1), W(2)]), reduce(+, [W(3), W(4)])
+-- 110
+macro m1(x); quote; t = $(esc(x)); println(t); t + 1; end; end; Base.remove_linenums!(@macroexpand @m1 f(y))
+-- 111
+macro m2(x); :(let a = 1, b = $(esc(x)); a + b; end); end; Base.remove_linenums!(@macroexpand @m2 z)
+-- 112
+macro m3(f, x); quote; function $(esc(f))(a::T, b = 2; kw = 3) where T; a + b + kw + $x; end; end; end; Base.remove_linenums!(@macroexpand @m3 g q)
+-- 113
+macro m4(); :([i * j for i in 1:3, j in 1:2 if i > j]); end; Base.remove_linenums!(@macroexpand @m4)
+-- 114
+macro m5(); quote; global gg = 1; local ll = 2; for k in 1:3; ll += k; end; x -> x + ll; end; end; Base.remove_linenums!(@macroexpand @m5)
+-- 115
+macro m6(n); quote; struct S6{T} <: Number; x::T; $(esc(n))::Int; end; end; end; Base.remove_linenums!(@macroexpand @m6 yy)
+-- 116
+Base.remove_linenums!(@macroexpand @assert x > 1 "no")
+-- 117
+Base.remove_linenums!(@macroexpand @show a + b)
+-- 118
+Base.remove_linenums!(@macroexpand @elapsed work())
+-- 119
+macro m7(e); quote; try; $(esc(e)); catch err; (a, b) = (err, 1); f(; k = a, b); end; end; end; Base.remove_linenums!(@macroexpand @m7 risky())

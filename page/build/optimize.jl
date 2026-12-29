@@ -21,7 +21,12 @@ end
 "1.14's builtins of a binding's partition, as those of its module and name."
 function by_name(@nospecialize(s))
     s isa Expr || return s
-    s.head === :(=) && return Expr(:(=), s.args[1], by_name(s.args[2]))
+    if s.head === :(=)                                       # a global is written: optimized code has no other names
+        local to = s.args[1]
+        while to isa Core.BindingPartition; to = to.next; end
+        to isa Core.Binding && (to = to.globalref)
+        return Expr(:call, Core.setglobal!, (to::GlobalRef).mod, QuoteNode(to.name), s.args[2])
+    end
     s.head === :call && length(s.args) > 1 || return s
     local f, p = s.args[1], s.args[2]
     while f isa Core.BindingPartition || f isa Core.Binding; f = f isa Core.Binding ? f.globalref : f.next; end
@@ -41,7 +46,8 @@ function optimize!()
     page_display!()
     local work, asked = Core.MethodInstance[], IdDict{Any,Bool}()
     local add!(mi) = mi isa Core.MethodInstance && mi.def isa Method && of_session(mi.specTypes) && of_session(mi.def.module) && !haskey(asked, mi) && (asked[mi] = true; push!(work, mi))
-    for bucket in values(Trainer.CALLS), c in bucket
+    Trainer.keep_calls!()
+    for bucket in values(Trainer.MADE), c in bucket
         # (a type is passed as itself, which 1.14 tells from the types equal to it)
         local tt = try; Tuple{Any[t isa Trainer.PTypeOf ? Core.TypeEgal{Trainer.native_of(t.T)} : Trainer.native_of(t) for t in c.types]...}; catch; continue; end
         of_session(tt) && add!(instance_for(tt))

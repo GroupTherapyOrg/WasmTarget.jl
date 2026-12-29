@@ -38,7 +38,7 @@ onmessage = async ({ data }) => {
   const from = performance.now();
   try {
     give(new TextEncoder().encode(data));
-    host.tasks ? await host.call(exports.run_source) : exports.run_source();
+    host.tasks ? await host.call(exports.run_prompt) : exports.run_prompt();
   } catch (e) {
     say('output', `\nThe runtime stopped: ${e.message ?? e}`);
   }

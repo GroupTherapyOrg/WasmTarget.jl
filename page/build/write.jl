@@ -165,6 +165,9 @@ function write_module!(o::Out, m::PModule)
 end
 
 @eval Trainer begin
+const MADE = Dict{UInt,Vector{Cached}}()                     # every call the programs made: a method added forgets them
+keep_calls!() = for (h, cs) in CALLS; append!(get!(() -> Cached[], MADE, h), cs); end
+forget_calls!() = (keep_calls!(); empty!(CALLS); WORLD[] += 1; nothing)
 function train!(programs::Vector{String})
     for src in programs
         local m = new_module(:Main, nothing, true); m.edition = ROOT.Main.edition
@@ -172,6 +175,7 @@ function train!(programs::Vector{String})
         try
             local v = call(Any[lift_object(Base.include_string), m, src, "p"])
             call(Any[lift_object(repr), v])
+            call(Any[lift_object(Base.page_display), v])
         catch e
             e isa PageThrow || rethrow()
             try; call(Any[lift_object(sprint), lift_object(showerror), e.value]); catch e; e isa PageThrow || rethrow(); end

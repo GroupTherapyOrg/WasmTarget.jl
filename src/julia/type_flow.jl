@@ -2787,7 +2787,8 @@ pass and the last walk every body, so what the analysis answers is at rest howev
         flow_refused!(flow)
         flow.lost === nothing || return false
         length(flow.reached) > 10 * MAX_CASES_PER_CALL && (flow_lost!(flow, "more than $(10 * MAX_CASES_PER_CALL) methods reached by run-time calls, $(flow_most(flow))"); return false)
-        flow.walks > MAX_WALKS && (flow_lost!(flow, "a program whose types still grew after $MAX_WALKS readings of its $(length(codeinfos) ÷ 2) method bodies, $(flow_most(flow))"); return false)
+        # (each body is read again as the types that reach it grow, so a larger program has more to read)
+        flow.walks > MAX_WALKS + 100 * length(codeinfos) && (flow_lost!(flow, "a program whose types still grew after $(flow.walks) readings of its $(length(codeinfos) ÷ 2) method bodies, $(flow_most(flow))"); return false)
         isempty(met) && !flow.changed && !whole && (flow.whole = true; continue)
         isempty(met) && !flow.changed && flow_close!(flow, codeinfos)
         isempty(met) && !flow.changed && return (flow.rested = true)

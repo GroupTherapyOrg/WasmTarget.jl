@@ -99,7 +99,5 @@ has_scope(@nospecialize(x))::Bool = is_expr(x) && (x.f[1] in (Symbol("hygienic-s
 function macroexpand(@nospecialize(x), m::PModule, recursive::Bool, inplace::Bool, scope::Bool)
     inplace || (x = copy_ast(x))
     x = expand_macros(x, m, nothing, !recursive)
-    # jl-expand-macroscope renames what a macro introduced; with no scope left in the expression there is nothing to rename
-    scope && has_scope(x) && err(:ErrorException, "a page's macroexpand cannot yet rename the variables a macro introduces (legacyscope = true)")
-    return x
+    return scope && has_scope(x) ? without_scopes(x) : x
 end
