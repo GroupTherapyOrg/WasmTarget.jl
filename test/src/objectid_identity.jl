@@ -141,7 +141,8 @@ const IC = IdentityCases
         local (p, o) = both(f, (Int64(1),))
         local fatal = only(Main.WTChild.run_cases([Main.WTChild.RunCase("objectid_identity/$label", p, (Int64(1),), native; optimized = o)]))
         @test fatal.outcome === :unported
-        @test occursin("unported: the Julia-only definition julia/src/task.c:727 jl_no_exc_handler: WasmTarget: an object's identity", fatal.why)
+        @test occursin("WasmTarget: an object's identity", fatal.why) &&
+              occursin("(unported: the Julia-only definition julia/src/task.c:727 jl_no_exc_handler)", fatal.why)
         @test occursin("(at run time, ", fatal.why) && occursin("object_patch.jl:", fatal.why) && occursin(", statement %", fatal.why)
     end
     # natively the identity arm raises: Base's own objectid is the answer there
