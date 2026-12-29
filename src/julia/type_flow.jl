@@ -2368,7 +2368,7 @@ end
     flow_untaken!(operands, flow, table)
     local shared = flow_shared!(operands, flow, table)
     if flow_count(operands) > MAX_CASES_PER_CALL
-        lose!("a call with $(join(length.(operands), " x ")) type combinations in $(flow_text(flow, Core.Compiler.get_ci_mi(ci)))")
+        lose!("a call of $(first(operands[1])) with $(join(length.(operands), " x ")) type combinations in $(flow_text(flow, Core.Compiler.get_ci_mi(ci)))")
         return out
     end
     local entered = flow_const(e.args[1], src, sp) == Some{Any}(Base.Broadcast.broadcasted) ? broadcast_entry(Any[flow_type(a, src, sp) for a in e.args[2:end]]) : nothing
@@ -2604,8 +2604,11 @@ end
                 pass!(callee, e.args[2:end], pc)
                 # these two store in the memory they are given, lowered where they are called
                 callee.def === only(methods(PACKAGE.wasm_memory_copy!)) && copied!(types_of(e.args[3]), types_of(e.args[4]))
-                callee.def === only(methods(PACKAGE.wasm_memory_fill!)) && foreach(((key, declared),) -> flow_settled(declared) || flow_store!(flow, key, types_of(e.args[4])),
-                    flow_slots(flow, Core.memoryrefset!, Expr(:call, Core.memoryrefset!, e.args[3:4]...), ci, src, sp, BitSet()))
+                if callee.def === only(methods(PACKAGE.wasm_memory_fill!))
+                    local filled = flow_slots(flow, Core.memoryrefset!, Expr(:call, Core.memoryrefset!, e.args[3:4]...), ci, src, sp, BitSet())
+                    filled === nothing ? flow_blur!(flow, flow_type(e.args[3], src, sp), "a write to a value of type $(flow_text(flow, flow_type(e.args[3], src, sp))) in $(flow_text(flow, mi.def))") :
+                        foreach(((key, declared),) -> flow_settled(declared) || flow_store!(flow, key, types_of(e.args[4])), filled)
+                end
             elseif flow_is_open(table, e, src, sp, pc)
                 local cases = flow_cases(flow, ci, src, sp, e, pc)
                 local drops, sets = copy(flow.drops), copy(flow.operands)

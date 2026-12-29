@@ -4247,7 +4247,8 @@ end
     # compares its fields (builtins.c compare_fields: the bits of an inline field, jl_egal on each
     # pointer field), so each field pair's ref.eq or integer eq, all of them
     local by_reference(F::Type) = a_data_type(F) || egal_by_identity(F)
-    local by_bits(F::Type) = F isa DataType && (F <: Base.BitInteger || F === Bool)
+    # (not an integer of 128 bits, held as an object of its two halves: jl_egal compares those)
+    local by_bits(F::Type) = F isa DataType && (F <: Base.BitInteger && sizeof(F) <= 8 || F === Bool)
     if first_type === second_type && first_type isa DataType && isconcretetype(first_type) && !ismutabletype(first_type) &&
             !isprimitivetype(first_type) && fieldcount(first_type) > 0
         local t = translator(self)
@@ -4871,6 +4872,9 @@ end
         emit = WasmBuilder.i64_extend_i32_s
     elseif f === Core.Intrinsics.zext_int && (full(from, from_w) || from === Bool) && full(to, to_w) && from_w == i32 && to_w == i64
         emit = WasmBuilder.i64_extend_i32_u
+    elseif f === Core.Intrinsics.sext_int && from === Bool && from_w == i32 && (full(to, to_w) || narrow(to)) && int(to_w)
+        # (a Bool is one bit, an i1 of LLVM: its true sign-extended is -1)
+        emit = b -> (LLVM.promote_int_op_sign_extend(b, i32, 1); to_w == i64 && WasmBuilder.i64_extend_i32_s(b); narrow(to) && put_form(to); nothing)
     elseif (f === Core.Intrinsics.zext_int || f === Core.Intrinsics.bitcast && sizeof(to) == 1) && from === Bool && (full(to, to_w) || narrow(to)) && to_w == i32
         # (a Bool is held as its 0 or 1, the form of an 8-bit integer of either sign)
         emit = _ -> nothing
@@ -7609,6 +7613,7 @@ end
             local w = translate_type(t, from)
             translate_expression(code_gen, x, w)
             generate_static_intrinsic(Val(:narrow), from) && (s ? generate_static_intrinsic(self, Val(:signed_view), b, from) : generate_static_intrinsic(self, Val(:unsigned_view), b, from))
+            from === Bool && s && LLVM.promote_int_op_sign_extend(b, w, 1)     # (one bit, as above)
             (w == i64 ? (s ? WasmBuilder.f32_convert_i64_s : WasmBuilder.f32_convert_i64_u) : (s ? WasmBuilder.f32_convert_i32_s : WasmBuilder.f32_convert_i32_u))(b)
             truncate(f32)
             return i32
@@ -7768,6 +7773,8 @@ end
             local from_w = type_of_exp(self, x)
             translate_expression(code_gen, x, from_w)
             narrow(from) && (f === I.sext_int ? signed_view(from) : unsigned_view(from))
+            # (a Bool is one bit, an i1 of LLVM: its true sign-extended is -1)
+            from === Bool && f === I.sext_int && LLVM.promote_int_op_sign_extend(b, from_w, 1)
             local op = add_local(code_gen, from_w)
             WasmBuilder.local_set(b, op)
             return make(to, f === I.sext_int ? LLVM.expand_int_res_sign_extend(b, op) : LLVM.expand_int_res_zero_extend(b, op))
