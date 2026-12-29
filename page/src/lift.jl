@@ -121,6 +121,11 @@ function lift_object(@nospecialize(x))
     x isa Module && return lift_module(x)
     x isa Core.Binding && return binding(lift_module(x.globalref.mod), x.globalref.name)
     x isa GlobalRef && return PObj(T_.GlobalRef, Any[lift_module(x.mod), x.name, UNDEF])
+    if LIFTING_CODE[] && x isa Core.BindingPartition       # how optimized code names a global
+        while x isa Core.BindingPartition; x = x.next; end
+        return lift_object((x::Core.Binding).globalref)
+    end
+    LIFTING_CODE[] && x isa Union{Core.MethodInstance,Core.CodeInstance} && return lift_spec(x isa Core.CodeInstance ? Base.get_ci_mi(x) : x)
     (x isa Core.MethodInstance || x isa Core.CodeInstance || x isa Core.MethodTable || x isa Core.MethodCache || x isa Core.TypeMapEntry || x isa Core.TypeMapLevel || x isa Task) && return UNDEF
     x isa Core.SimpleVector && return PSvec(Any[isassigned(x, i) ? lift_object(x[i]) : UNDEF for i in 1:length(x)])
     x isa Tuple && return PTuple(Any[lift_object(y) for y in x], lift(typeof(x)))
@@ -150,7 +155,7 @@ function lift_object(@nospecialize(x))
     local f = Vector{Any}(undef, fieldcount(T)); fill!(f, UNDEF)
     local o = PObj(t, f)
     keep && (OBJECTS[x] = o)
-    for i in eachindex(f); isdefined(x, i) && (f[i] = lift_object(getfield(x, i))); end
+    for i in eachindex(f); isdefined(x, i) && (f[i] = lift_field(getfield(x, i), fieldtype(T, i))); end
     if x isa IdDict && x.count > 0
         local t = new_mem(lift(Memory{Any})::PData, length(x.ht))
         for (k, v) in x; t = table_put(t, lift_object(k), lift_object(v), nothing); end
@@ -167,6 +172,8 @@ function lift_object(@nospecialize(x))
     return o
 end
 
+"A field's value; a task of the building session is none of a page's, as in a queue of those waiting."
+lift_field(@nospecialize(v), @nospecialize(F)) = v isa Task && Nothing <: F ? nothing : lift_object(v)
 const MODULES = IdDict{Module,PModule}()
 function lift_module(m::Module)::PModule
     local had = get(MODULES, m, nothing)
@@ -207,6 +214,11 @@ function lift_method(m::Method)::PMethod
             Session(_ -> lift_code(m)), isdefined(m, :generator) ? lift_generator(m) : nothing, Dict{UInt,Any}())
     end
 end
+const LIFTING_CODE = Ref(false)                              # while optimized code is read, which names the code it calls
+const LIFTED_SPECS = IdDict{Any,PSpec}()
+lift_spec(mi::Core.MethodInstance)::PSpec = get!(() -> PSpec(lift_method(mi.def), lift(mi.specTypes), Any[lift_parameter(p) for p in mi.sparam_vals], nothing, Any[], true), LIFTED_SPECS, mi)
+"A static parameter's value; 1.14 gives a pair where it is any type equal to one."
+lift_parameter(@nospecialize(p)) = p isa Core.SimpleVector ? (local v = p[1]; v isa TypeVar && v.lb === v.ub ? lift(v.lb) : lift(v)) : lift(p)
 sig_vars(@nospecialize(s)) = (local v = TypeVar[]; while s isa UnionAll; push!(v, s.var); s = s.body; end; v)
 lift_code(m::Method)::PCode = !isdefined(m, :source) ? PCode(Op[op(O_REFUSED; x = "a method of this session without its code")], m.nargs, fill(:x, m.nargs)) : (local ci = Base.uncompressed_ast(m); compile_code(Any[lift_object(s) for s in ci.code], copy(ci.slotnames)))
 lift_generator(m::Method) = lift_object(m.generator)
@@ -219,7 +231,7 @@ function init_values!()
     T_.Binding = lift(Core.Binding); T_.PtrNothing = lift(Ptr{Cvoid}); T_.ArrayAny = lift(Vector{Any}); T_.ArrayPtr = lift(Vector{Ptr{Cvoid}}); T_.MemoryAny = lift(Memory{Any}); T_.MemoryUInt8 = lift(Memory{UInt8})
     T_.SSAValue = lift(Core.SSAValue); T_.SlotNumber = lift(Core.SlotNumber); T_.Argument = lift(Core.Argument); T_.GotoNode = lift(Core.GotoNode); T_.GotoIfNot = lift(Core.GotoIfNot)
     T_.ReturnNode = lift(Core.ReturnNode); T_.EnterNode = lift(Core.EnterNode); T_.NewvarNode = lift(Core.NewvarNode); T_.QuoteNode = lift(QuoteNode); T_.GlobalRef = lift(GlobalRef)
-    T_.CodeInfo = lift(Core.CodeInfo); T_.LineNumberNode = lift(LineNumberNode)
+    T_.CodeInfo = lift(Core.CodeInfo); T_.LineNumberNode = lift(LineNumberNode); T_.PhiNode = lift(Core.PhiNode); T_.PhiCNode = lift(Core.PhiCNode); T_.UpsilonNode = lift(Core.UpsilonNode); T_.PiNode = lift(Core.PiNode)
     T_.CPU = lift_object(Core.CPU); T_.BindingPartition = lift(Core.BindingPartition); T_.MethodMatch = lift(Core.MethodMatch)
     for E in (ErrorException, TypeError, BoundsError, FieldError, UndefRefError, UndefVarError, MethodError, DivideError, ArgumentError, StackOverflowError, InitError, Pair)
         KNOWN[nameof(E)] = E === Pair ? lift(Pair{Int,Int}) : lift(E)

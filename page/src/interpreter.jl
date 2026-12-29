@@ -2,7 +2,7 @@
 # turned into records with a number for each kind of statement, its names resolved to their bindings.
 
 const O_CONST, O_SLOT, O_SSA, O_GLOBAL, O_CALL, O_NEW, O_SPLATNEW, O_SPARAM, O_DEFINED, O_COPYAST, O_EXC, O_FOREIGN, O_TUPLE, O_ASSIGN, O_GOTO, O_IFNOT, O_RETURN, O_ENTER,
-    O_LEAVE, O_POPEXC, O_LATEST, O_NEWVAR, O_REFUSED, O_UNDEFCHECK, O_SPDEFINED, O_CFUNCTION, O_INVOKE, O_FOREIGNGLOBAL = 1:28
+    O_LEAVE, O_POPEXC, O_LATEST, O_NEWVAR, O_REFUSED, O_UNDEFCHECK, O_SPDEFINED, O_CFUNCTION, O_INVOKE, O_FOREIGNGLOBAL, O_PHI, O_PHIC, O_UPSILON = 1:31
 const NO_OPS = Op[]
 op(c::Int; a::Int = 0, b::Int = 0, @nospecialize(x = nothing), args::Vector{Op} = NO_OPS) = Op(c, a, b, x, args)
 const NOTHING_OP = op(O_CONST)
@@ -24,7 +24,12 @@ ref_to(m::PMem)::PRef = (local r = m.ref; r === nothing ? (m.ref = PRef(make_typ
 struct Body <: Lazy; code::Vector{Any}; names::Vector{Symbol}; end
 fill_code(b::Body, ::PMethod)::PCode = compile_code(b.code, b.names)
 function compile_code(code::Vector{Any}, names::Vector{Symbol})::PCode
-    return PCode(Op[statement(s) for s in code], length(names), names)
+    local ops = Op[statement(s) for s in code]
+    for (i, s) in pairs(code)                                # each store for a handler names the place it stores to
+        s isa PObj && s.type === T_.PhiCNode || continue
+        for u in array_elems(s.f[1]::PObj); local at = (u::PObj).f[1]::Int; ops[at] = op(O_UPSILON; a = i, args = ops[at].args); end
+    end
+    return PCode(ops, length(names), names)
 end
 count_objects(xs::Vector{Any})::Int = (local n = 0; for x in xs; x isa PObj && (n += 1); end; n)
 function statement(@nospecialize(s))::Op
@@ -36,6 +41,9 @@ function statement(@nospecialize(s))::Op
         t === T_.EnterNode && return op(O_ENTER; a = s.f[1]::Int, args = s.f[2] isa Undef ? NO_OPS : Op[operand(s.f[2])])
         t === T_.NewvarNode && return op(O_NEWVAR; a = (s.f[1]::PObj).f[1]::Int)
         t === T_.LineNumberNode && return NOTHING_OP
+        t === T_.PhiNode && return op(O_PHI; args = phi_values(array_elems(s.f[1]::PObj), array_elems(s.f[2]::PObj)))
+        t === T_.PhiCNode && return op(O_PHIC)
+        t === T_.UpsilonNode && return op(O_UPSILON; args = s.f[1] isa Undef ? NO_OPS : Op[operand(s.f[1])])
         if t === T_.Expr
             local h = s.f[1]::Symbol
             if h === :(=)
@@ -59,10 +67,13 @@ function operand(@nospecialize(s))::Op
     (t === T_.SlotNumber || t === T_.Argument) && return op(O_SLOT; a = s.f[1]::Int)
     t === T_.QuoteNode && return op(O_CONST; x = s.f[1])
     t === T_.GlobalRef && return op(O_GLOBAL; x = binding(s.f[1]::PModule, s.f[2]::Symbol))
+    t === T_.PiNode && return operand(s.f[1])
     t === T_.Expr || return op(O_CONST; x = s)
     local h = s.f[1]::Symbol
     local a = array_elems(s.f[2]::PObj)
-    h === :call && return op(O_CALL; args = Op[operand(x) for x in a])
+    h === :call && return op(O_CALL; x = Site(), args = Op[operand(x) for x in a])
+    h === :invoke && return a[1] isa PSpec ? op(O_INVOKE; x = a[1], args = Op[operand(x) for x in a[2:end]]) : op(O_CALL; x = Site(), args = Op[operand(x) for x in a[2:end]])
+    h === :invoke_modify && return op(O_CALL; x = Site(), args = Op[operand(x) for x in a[2:end]])
     h === :new && return op(O_NEW; args = Op[operand(x) for x in a])
     h === :static_parameter && return op(O_SPARAM; a = a[1]::Int)
     h === :boundscheck && return op(O_CONST; x = true)
@@ -131,7 +142,9 @@ function value(o::Op, fr::Frame)
         v isa Undef && undef_var(b)
         return v
     elseif c == O_CALL
-        return call(values_of(o.args, fr))
+        return call_at(o.x::Site, values_of(o.args, fr))
+    elseif c == O_INVOKE
+        return run_spec(o.x::PSpec, values_of(o.args, fr))
     elseif c == O_NEW
         local a = values_of(o.args, fr)
         return new_object(popfirst!(a), a)
@@ -182,11 +195,11 @@ function run(fr::Frame, ip::Int)
             fr.ssa[ip] = v
             ip += 1
         elseif c == O_GOTO
-            ip = o.a
+            ip = ops[o.a].code == O_PHI ? take_phis!(fr, ip, o.a) : o.a
         elseif c == O_IFNOT
             local v = value(o.args[1], fr)
             v isa Bool || type_error(:if, T_.prims[1], v)
-            ip = v ? ip + 1 : o.a
+            ip = v ? ip + 1 : ops[o.a].code == O_PHI ? take_phis!(fr, ip, o.a) : o.a
         elseif c == O_RETURN
             return value(o.args[1], fr)
         elseif c == O_ENTER
@@ -225,6 +238,13 @@ function run(fr::Frame, ip::Int)
         elseif c == O_POPEXC
             resize!(EXCEPTIONS, value(o.args[1], fr)::Int)
             ip += 1
+        elseif c == O_PHI
+            ip = take_phis!(fr, ip - 1, ip)
+        elseif c == O_UPSILON
+            isempty(o.args) || (fr.ssa[o.a] = value(o.args[1], fr))
+            ip += 1
+        elseif c == O_PHIC
+            ip += 1
         elseif c == O_NEWVAR
             fr.slots[o.a] = UNDEF
             ip += 1
@@ -251,8 +271,31 @@ copy_ast(@nospecialize(x)) = !(x isa PObj) ? x : x.type === T_.Expr ? PObj(x.typ
 
 # ---- calls ----------------------------------------------------------------------------------------------------------------------
 
-struct Cached; types::Vector{Any}; method::PMethod; sparams::Vector{Any}; end
+"What a call in the code last meant: most mean the same each time (an inline cache, as V8 and Smalltalk have)."
+struct Cached; types::Vector{Any}; method::PMethod; sparams::Vector{Any}; spec::Union{Nothing,PSpec}; end
 const CALLS = Dict{UInt,Vector{Cached}}()
+mutable struct Site; last::Union{Nothing,Cached}; world::Int; end
+Site() = Site(nothing, 0)
+const WORLD = Ref(1)                                         # another once a method is added
+forget_calls!()::Nothing = (isempty(CALLS) || empty!(CALLS); WORLD[] += 1; nothing)
+function same_call(ts::Vector{Any}, a::Vector{Any})::Bool
+    length(ts) == length(a) || return false
+    for i in eachindex(a)
+        local x, t = a[i], ts[i]
+        (ptype(x) ? t isa PTypeOf && same_type(t.T, x) : type_of(x) === t) || return false
+    end
+    return true
+end
+function call_at(s::Site, a::Vector{Any})
+    local f = a[1]
+    f isa PBuiltin && return builtin(f.code, a)
+    f isa PIntrinsic && return intrinsic(f.code, a)
+    local c = s.last
+    c !== nothing && s.world == WORLD[] && same_call(c.types, a) && return run_cached(c, a)
+    c = dispatch(a)
+    s.last = c; s.world = WORLD[]
+    return run_cached(c, a)
+end
 "The methods of a call of anything (`(f::F)(x) where F`), which no one type's name leads to."
 const OPEN_METHODS = Any[]
 methods_of(n::PName)::Union{Nothing,Vector{Any}} = (local ms = n.methods; ms isa Lazy ? (n.methods = fill_methods(ms, n)) : ms)
@@ -262,7 +305,11 @@ function call(a::Vector{Any})
     local f = a[1]
     f isa PBuiltin && return builtin(f.code, a)
     f isa PIntrinsic && return intrinsic(f.code, a)
-    local c = dispatch(a)
+    return run_cached(dispatch(a), a)
+end
+function run_cached(c::Cached, a::Vector{Any})
+    local s = c.spec
+    s === nothing || return run_code(c.method, spec_code(s), a, s.sparams)
     return run_method(c.method, a, c.sparams)
 end
 call(@nospecialize(f), @nospecialize(xs...)) = call(Any[f, xs...])
@@ -274,21 +321,14 @@ function dispatch(a::Vector{Any})::Cached
     local bucket = get(CALLS, h, nothing)
     if bucket !== nothing
         for c in bucket
-            local ts = c.types
-            length(ts) == length(a) || continue
-            local same = true
-            for i in eachindex(a)
-                local x, t = a[i], ts[i]
-                (ptype(x) ? t isa PTypeOf && same_type(t.T, x) : type_of(x) === t) || (same = false; break)
-            end
-            same && return c
+            same_call(c.types, a) && return c
         end
     end
     COUNTS[1] += 1
     local ts = Any[call_type(x) for x in a]
     local found = find_method(ts)
     found === nothing && err(:MethodError, a[1], PTuple(a[2:end]), UInt64(1))
-    local c = Cached(ts, found.method, found.sparams)
+    local c = Cached(ts, found.method, found.sparams, find_spec(found.method, ts))
     push!(get!(() -> Cached[], CALLS, h), c)
     return c
 end
@@ -365,7 +405,9 @@ function find_method(ts::Vector{Any})::Union{Nothing,Found}
 end
 
 function run_method(m::PMethod, a::Vector{Any}, sparams::Vector{Any})
-    local code = m.generator === nothing ? code_of_method(m) : generated_code(m, a, sparams)
+    return run_code(m, m.generator === nothing ? code_of_method(m) : generated_code(m, a, sparams), a, sparams)
+end
+function run_code(m::PMethod, code::PCode, a::Vector{Any}, sparams::Vector{Any})
     local slots = Vector{Any}(undef, code.nslots)
     fill!(slots, UNDEF)
     if m.isva
@@ -428,6 +470,7 @@ lower_generated(m::PMethod, e::PObj) = err(:ErrorException, string("the generato
 function add_method!(m::PMethod)::PMethod
     local f = (unwrap_all(m.sig)::PData).params[1]
     f = unwrap_all(f)
+    drop_specs!(f, m.sig)
     local list = if f isa PData
         local had = methods_of(f.name)
         had === nothing ? (f.name.methods = Any[]) : had
@@ -441,10 +484,10 @@ function add_method!(m::PMethod)::PMethod
     for i in eachindex(list)
         same_type((list[i]::PMethod).sig, m.sig) || continue
         list[i] = m
-        empty!(CALLS)
+        forget_calls!()
         return m
     end
     push!(list, m)
-    isempty(CALLS) || empty!(CALLS)
+    forget_calls!()
     return m
 end

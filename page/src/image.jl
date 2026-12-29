@@ -3,9 +3,9 @@
 #
 # A reference is a number whose two low bits say what it is: a record, a symbol, a small integer, or one of the few values below.
 
-const IMAGE_FORMAT = 2
+const IMAGE_FORMAT = 3
 const R_STRING, R_PRIM, R_BITS, R_PTR, R_VAR, R_DATA, R_UNION, R_ALL, R_VARARG, R_TYPEOF, R_TUPLE, R_SVEC, R_OBJ, R_MEM, R_REF, R_MODULE, R_BINDING, R_METHOD,
-    R_NAME, R_INTRINSIC, R_BUILTIN, R_INSTANCE, R_BYTES, R_NUMBERS = 1:24
+    R_NAME, R_INTRINSIC, R_BUILTIN, R_INSTANCE, R_BYTES, R_NUMBERS, R_SPEC = 1:25
 
 mutable struct Image
     bytes::Vector{UInt8}
@@ -173,7 +173,11 @@ function read_plain!(r::Reader, kind::Int)
         local file = symbol!(r); local line = Int(number!(r)); local code = Int(number!(r)); local gen = value!(r)
         local x = PMethod(name, m, sig, nargs, isva, nparams, file, line, AtImage(code), gen, Dict{UInt,Any}())
         for _ in 1:Int(number!(r)); local h = word!(r); x.expanded[h] = AtImage(Int(number!(r))); end
+        local specs = Int(number!(r)); specs == 0 || (x.specs = AtImage(specs))
         return x
+    elseif kind == R_SPEC
+        local m = value!(r)::Union{Nothing,PMethod}; local types = value!(r); local ps = values!(r); local code, callers = Int(number!(r)), Int(number!(r))
+        return PSpec(m, types, ps, code == 0 ? nothing : AtImage(code), callers == 0 ? nothing : AtImage(callers), true)
     end
     err(:ErrorException, string("a damaged image: a record of kind ", kind))
 end
@@ -243,6 +247,8 @@ end
 "Every name of a module read from the image."
 all_names!(m::PModule)::Nothing = (local l = m.fill; l isa ModuleImage && for n in keys(l.places); binding(m, n); end; nothing)
 fill_code(l::AtImage, ::PMethod)::PCode = read_code!(Reader(place(l.record)))
+fill_code(l::AtImage, ::PSpec)::PCode = read_code!(Reader(place(l.record)))
+fill_specs(l::AtImage)::Vector{Any} = values!(Reader(place(l.record)))
 function read_code!(r::Reader)::PCode
     local names = Vector{Symbol}(undef, Int(number!(r)))
     for i in eachindex(names); names[i] = symbol!(r); end
@@ -254,6 +260,7 @@ function read_op!(r::Reader)::Op
     local code = Int(number!(r))
     local a, b = int!(r), int!(r)
     local x = value!(r)
+    code == O_CALL && (x = Site())
     local n = Int(number!(r))
     n == 0 && return Op(code, a, b, x, NO_OPS)
     local args = Vector{Op}(undef, n)
@@ -299,5 +306,6 @@ function open_image!(bytes::Vector{UInt8})::Nothing
     read_roots!(r)
     append!(OPEN_METHODS, values!(r))
     for _ in 1:Int(number!(r)); local h = word!(r); ANSWERS[h] = Int(number!(r)); end
+    for _ in 1:Int(number!(r)); local h = word!(r); WATCHED[h] = AtImage(Int(number!(r))); end
     return nothing
 end

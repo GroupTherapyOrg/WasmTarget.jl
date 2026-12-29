@@ -5,7 +5,7 @@ include("../src/kernel.jl"); include("../src/lift.jl")
 module Trainer; include("../src/kernel.jl"); include("../src/lift.jl"); end
 # the standard packages a page can load, beside those Julia's own image holds (Random, LinearAlgebra, SHA, ...)
 import Dates, Printf, Statistics, Test, Markdown, InteractiveUtils, Base64, UUIDs, Unicode, Logging, DelimitedFiles, TOML, LinearAlgebra, Random
-include("pure.jl")
+include("pure.jl"); include("optimize.jl")
 # a page has no folders to look for a package in: the packages it has are those of its image
 @eval Base identify_package_env(where::PkgId, name::String) = (for key in keys(loaded_modules); key.name == name && return key, nothing; end; nothing)
 empty!(LOAD_PATH); empty!(DEPOT_PATH)
@@ -59,7 +59,7 @@ blob_or_none!(o::Out, @nospecialize(xs)) = xs === nothing || isempty(xs) ? numbe
 own_id!(o::Out, @nospecialize(x)) = haskey(_object_ids, x) ? (push!(o, 0x01); word!(o, _object_ids[x])) : push!(o, 0x00)
 
 function op!(o::Out, x::Op)
-    number!(o, x.code); int!(o, x.a); int!(o, x.b); value!(o, x.x); number!(o, length(x.args))
+    number!(o, x.code); int!(o, x.a); int!(o, x.b); value!(o, x.x isa Site ? nothing : x.x); number!(o, length(x.args))
     for a in x.args; op!(o, a); end
 end
 function code!(o::Out, c::PCode)
@@ -116,6 +116,10 @@ function write_record!(o::Out, @nospecialize(x))
         value!(o, x.generator)
         number!(o, length(x.expanded))
         for (h, c) in x.expanded; word!(o, h); blob!(o, q -> code!(q, c)); end
+        blob_or_none!(o, x.specs)
+    elseif x isa PSpec
+        number!(o, R_SPEC); value!(o, x.method); value!(o, x.types); values!(o, x.sparams)
+        x.code === nothing ? number!(o, 0) : blob!(o, q -> code!(q, x.code)); blob_or_none!(o, x.callers)
     elseif x isa PName
         filled(x)
         number!(o, R_NAME); symbol!(o, x.name); word!(o, x.id); value!(o, x.mod); number!(o, x.abstract | x.mutable << 1)
@@ -128,6 +132,7 @@ function write_record!(o::Out, @nospecialize(x))
         value!(o, x.wrapper)
     else error("no record for a ", typeof(x)) end
 end
+type_name(@nospecialize(t)) = t isa PData ? isempty(t.params) ? string(t.name.name) : string(t.name.name, "{", join(type_name.(t.params), ","), "}") : string(typeof(t))
 const BINDING_BLOBS = IdDict{PModule,Dict{Symbol,Int}}()       # the record of each name written
 const MODULE_RECORDS = Pair{Int,PModule}[]
 "A module's record: its names, and those its `using`s give that some code read so far asks for."
@@ -200,6 +205,7 @@ function write_image(path::String, inferred::Vector{Any})
     number!(o, length(KNOWN)); for (n, t) in KNOWN; symbol!(o, n); value!(o, t); end
     values!(o, own_methods(OPEN_METHODS))
     number!(o, length(inferred)); for (h, t) in inferred; word!(o, h); number!(o, new_record(Blob(q -> value!(q, t)))); end
+    number!(o, length(WATCH)); for (n, w) in WATCH; word!(o, n.id); number!(o, new_record(Blob(q -> values!(q, w)))); end
     local sizes = Dict{String,Int}()
     local at = 1
     while true
@@ -247,5 +253,12 @@ end
 if abspath(PROGRAM_FILE) == @__FILE__
     programs = [String(strip(s)) for s in split(read(joinpath(@__DIR__, "..", "test", "programs.txt"), String), r"^-- .*\n"m; keepempty = false)]
     println("trained in ", round(@elapsed((Trainer.init_types!(); Trainer.load_methods!(); Trainer.train!(programs))); digits = 1), " s: ", length(Trainer.EXPANDED), " expansions, ", length(Trainer.INFERRED), " answers of inference")
-    t = @elapsed write_image(ARGS[1], trained!()); println(round(t; digits = 1), " s")
+    inferred = trained!()
+    println("optimized in ", round(@elapsed(optimize!()); digits = 1), " s"); flush(stdout)
+    t = @elapsed try; write_image(ARGS[1], inferred)
+    catch e                                                  # (an error of the page's Julia, whose value leads to all of it)
+        e isa PageThrow || rethrow()
+        println("the page's Julia threw a ", e.value.type.name.name, ": ", [y isa PTuple ? [type_name(type_of(z)) for z in y.v] : type_name(type_of(y)) for y in e.value.f], " in ", [m.name for m in WHERE[]])
+        exit(1)
+    end; println(round(t; digits = 1), " s")
 end

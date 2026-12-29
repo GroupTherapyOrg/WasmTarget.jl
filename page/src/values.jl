@@ -66,6 +66,18 @@ mutable struct PMethod
     code::Any                      # a PCode, or what gives one
     generator::Any
     const expanded::Dict{UInt,Any}
+    specs::Any                     # its PSpecs, or what gives them
+end
+PMethod(name::Symbol, m::PModule, @nospecialize(sig), nargs::Int, isva::Bool, nparams::Int, file::Symbol, line::Int, @nospecialize(code), @nospecialize(gen), had::Dict{UInt,Any}) =
+    PMethod(name, m, sig, nargs, isva, nparams, file, line, code, gen, had, nothing)
+"Julia's optimized code of a method for some types of its arguments (`Core.CodeInstance`), and who was optimized counting on it."
+mutable struct PSpec
+    const method::Union{Nothing,PMethod}     # or nothing: only a call's types, that some code was optimized by
+    const types::Any
+    const sparams::Vector{Any}
+    code::Any                      # a PCode, what gives one, or nothing: the method's own code answers
+    callers::Any
+    valid::Bool
 end
 const STACK = PMethod[]                                    # the methods running, for an error's message
 const WHERE = Ref{Vector{PMethod}}(PMethod[])
@@ -88,7 +100,7 @@ mutable struct Wellknown
     prims::Vector{PData}
     String::PData; Symbol::PData; Nothing::PData; Module::PData; svec::PData; Ptr::PName; Memory::PName; MemoryRef::PName; Array::PName
     TypeName::PData; BindingPartition::PData; MethodMatch::PData; Intrinsic::PData; Expr::PData; Function::PData; Builtin::PData; Method::PData; Task::PData; Binding::PData; PtrNothing::PData; MemoryUInt8::PData; CPU::PBits; ArrayAny::PData; ArrayPtr::PData; MemoryAny::PData; SSAValue::PData; SlotNumber::PData; Argument::PData; GotoNode::PData
-    GotoIfNot::PData; ReturnNode::PData; EnterNode::PData; NewvarNode::PData; QuoteNode::PData; GlobalRef::PData; CodeInfo::PData; LineNumberNode::PData
+    GotoIfNot::PData; ReturnNode::PData; EnterNode::PData; NewvarNode::PData; QuoteNode::PData; GlobalRef::PData; CodeInfo::PData; LineNumberNode::PData; PhiNode::PData; PhiCNode::PData; UpsilonNode::PData; PiNode::PData
     Wellknown() = new()
 end
 const T_ = Wellknown()
