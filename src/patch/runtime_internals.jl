@@ -46,6 +46,8 @@ end
 # and write of its field, as LLVM's own WebAssembly backend makes them for a target without threads (atomic_access_plain,
 # src/julia/nir.jl). A read is consistent: natively Base's own answers it. Base's atomic_add!, atomic_sub!, atomic_max! and
 # atomic_min! of a float are its own loops over atomic_cas!
+# (Julia 1.13 writes them as operations of the field itself)
+@static if VERSION < v"1.13-"
 @quarantine pin"julia/base/atomics.jl:123 atomic_cas!" "an atomic's read, Base's llvmcall load, is the field's" Base.getindex @consistent_overlay METHOD_TABLE @inline function Base.getindex(x::Base.Threads.Atomic{T})::T where {T<:Base.Threads.AtomicTypes}
     return getfield(x, :value)
 end
@@ -104,6 +106,7 @@ end
     setfield!(x, :value, min(old, v))
     return old
 end
+end
 
 # No finalizer runs in a module but where the program asks (finalize, src/julia/runtime/gc.jl
 # ptls_finalizers), so there is none to hold back while a lock is held, and no thread to stop at a safepoint or to wake
@@ -127,6 +130,7 @@ end
 @quarantine pin"julia/base/task.jl:940 StickyWorkqueue" "the tasks ready to run on the module's one thread" Base.StickyWorkqueue const _workqueue = Base.StickyWorkqueue()
 @quarantine pin"julia/base/task.jl:945 workqueue_for" "a module runs one thread, whose queue this is, where Base keeps one per thread" Base.workqueue_for @overlay METHOD_TABLE @inline Base.workqueue_for(tid::Int)::Base.StickyWorkqueue = _workqueue
 
+@static if VERSION < v"1.13-"
 # Base's own body, its global `checktaskempty` read as the function Base sets it to
 @quarantine pin"julia/base/task.jl:1213 poptask" "Base passes the global checktaskempty, which a program may set again; a module passes the function it is set to" Base.poptask @overlay METHOD_TABLE @noinline function Base.poptask(W::Base.StickyWorkqueue)::Nothing
     local task = Base.trypoptask(W)
@@ -135,6 +139,23 @@ end
     end
     Base.set_next_task(task)
     return nothing
+end
+else
+# Julia 1.13 has poptask's body in `wait` itself. Left out is its switch to a scheduler's task from one that is done, which frees that one's
+# stack while the thread sleeps: here a stack is the host's, and a task that ends leaves it
+@quarantine pin"julia/base/task.jl:1222 wait" "Base passes the global checktaskempty, which a program may set again; a module passes the function it is set to" Base.wait @overlay METHOD_TABLE function Base.wait()::Any
+    local ct = current_task()
+    Base.record_running_time!(ct)
+    GC.safepoint()
+    istaskdone(ct) || Base.process_events()
+    local W = Base.workqueue_for(Threads.threadid())
+    local task = Base.trypoptask(W)
+    if task === nothing
+        task = ccall(:jl_task_get_next, Ref{Task}, (Any, Any, Any), Base.trypoptask, W, Base.Partr.multiq_check_empty)
+    end
+    Base.set_next_task(task)
+    return Base.try_yieldto(Base.ensure_rescheduled)
+end
 end
 
 # Base's own body, its warning written by print where Base calls C's printf

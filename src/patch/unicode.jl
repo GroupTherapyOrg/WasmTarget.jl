@@ -907,8 +907,14 @@ end
 # what `show` asks of an operator's name beside _isoperator: Base's own bodies, each ccall the port of the C function it calls. The
 # parser's tables answer, and a name's suffix is stripped where operator-precedence strips it (julia-parser.scm:66
 # maybe-strip-op-suffix); the last table to name an operator gives its precedence, as put! writes over what was there
+@static if VERSION < v"1.13-"
 @quarantine pin"julia/base/show.jl:1575 is_op_suffix_char" "Base's is_op_suffix_char is a jl_op_suffix_char foreigncall into libjulia's flisp extensions; a module holds the set itself" Base.is_op_suffix_char @consistent_overlay METHOD_TABLE Base.is_op_suffix_char(c::AbstractChar)::Bool =
     in_runs(Base.cconvert(UInt32, c), OP_SUFFIX_RUNS)
+else
+# (Julia 1.13 has it in Base.Meta)
+@quarantine pin"julia/base/show.jl:1575 is_op_suffix_char" "Base's is_op_suffix_char is a jl_op_suffix_char foreigncall into libjulia's flisp extensions; a module holds the set itself" Base.Meta.is_op_suffix_char @consistent_overlay METHOD_TABLE Base.Meta.is_op_suffix_char(c::AbstractChar)::Bool =
+    in_runs(Base.cconvert(UInt32, c), OP_SUFFIX_RUNS)
+end
 @quarantine pin"julia/src/julia-parser.scm:107 unary-and-binary-ops" "the femtolisp parser's operators of one value and of two, copied from its define; a wasm module has no libjulia whose parser holds it" Base.vcat const UNARY_AND_BINARY_OPS::Vector{String} =
     vcat(String["\$", "&", "~"], add_dots(String["+", "-", "⋆", "±", "∓"]))
 @quarantine pin"julia/base/show.jl:1603 isunaryoperator" "Base's isunaryoperator is a jl_is_unary_operator foreigncall into libjulia's flisp parser; a module holds the parser's list" Base.isunaryoperator @consistent_overlay METHOD_TABLE Base.isunaryoperator(s::Symbol)::Bool =

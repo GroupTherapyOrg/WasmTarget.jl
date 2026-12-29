@@ -44,6 +44,7 @@ end
 end
 
 # Base's own loop, whose state no closure shares: shared, it is a box of any type. The state is of no known type to the caller, as Base's is
+@static if VERSION < v"1.13-"    # 1.13 writes the loop in place
 @quarantine pin"julia/base/weakkeydict.jl:191 iterate" "Base's loop runs in a function given to `lock`, which boxes its state and hides the state's type" Base.iterate @overlay METHOD_TABLE function Base.iterate(t::WeakKeyDict{K,V}, state...)::Union{Nothing,Tuple{Pair,Any}} where {K,V}
     lock(t)
     try
@@ -58,4 +59,5 @@ end
     finally
         unlock(t)
     end
+end
 end
