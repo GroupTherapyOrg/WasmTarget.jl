@@ -167,6 +167,12 @@ jobs:
         shell: bash
         run: bash dev/fetch_julia.sh
 
+      # TLC, the model checker L228 runs, at the release and hash dev/formal/run_tlc.sh pins (a cached copy is checked again).
+      - name: Pinned TLA+ tools
+        if: matrix.slice == 'ratchet-probes'
+        shell: bash
+        run: bash dev/formal/run_tlc.sh --fetch
+
       - name: Install and precompile dependencies
         shell: bash
         env:
