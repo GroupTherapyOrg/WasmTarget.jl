@@ -1816,8 +1816,12 @@ end
             local named = key isa FieldSlot ? fieldtype(key.owner, key.index) : key.eltype
             flow_known(named) && (isempty(s) && key.made >= 0 && push!(unfilled, key => named); continue)
             local what = key isa FieldSlot ? "field $(key.index) of $(flow_text(flow, key.owner))" : "an array of $(flow_text(flow, key.eltype))"
-            # an array no code stores in has no element to read: each read of one raises UndefRefError
-            key isa MemorySlot && continue
+            # an array no code stores in has no element to read: each read of one raises UndefRefError. One an entry point is given is the host's
+            if key isa MemorySlot
+                isempty(s) && key.made <= 0 && any(T -> T <: GenericMemory && eltype(T) === key.eltype, flow.given) &&
+                    (flow_unknown!(s, "an element of $what an entry point is given, which no visible code fills"); flow_grown!(flow, s))
+                continue
+            end
             # a field that holds types, of a tuple made elsewhere or of a type the runtime keeps, holds some kind of type
             local declared = isempty(s) && key isa FieldSlot && !Base.isvatuple(key.owner) ? fieldtype(key.owner, key.index) : Any
             # and so does a field of a kind that Julia declares Any: a variable's bounds, a body, a Union's members

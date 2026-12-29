@@ -8194,7 +8194,7 @@ end
     # So a nonzero constant divisor, and for checked_sdiv_int one that is not -1, emits no test and no raise; any
     # other divisor emits Julia's condition and raise
     local ycon = args[2] isa NirConst ? args[2].c.val : nothing
-    local never = ycon isa Integer && ycon != 0 && !(f === I.checked_sdiv_int && ycon == -1)
+    local never = ycon isa Integer && ycon != 0 && !(f === I.checked_sdiv_int && ycon % Base.signed(t) == -1)
     if !never
         WasmBuilder.local_get(b, y)
         eqz()
@@ -8203,7 +8203,8 @@ end
             konst(-1)
             eq()
             WasmBuilder.local_get(b, x)
-            konst(typemin(t))
+            # (an unsigned type's bits are divided as the signed one's of its size)
+            konst(typemin(Base.signed(t)))
             eq()
             WasmBuilder.i32_and(b)
             WasmBuilder.i32_or(b)
@@ -8257,7 +8258,7 @@ end
         local is_add = f === I.checked_uadd_int
         local res_l = add_local(code_gen, w)
         local ovf_l = add_local(code_gen, WasmBuilder.IR.NumType_i32)
-        local emit_y() = y isa Int64 ? (w == WasmBuilder.IR.NumType_i64 ? WasmBuilder.i64_const(b, y) : WasmBuilder.i32_const(b, Int32(y))) : WasmBuilder.local_get(b, y)
+        local emit_y() = y isa Int64 ? (w == WasmBuilder.IR.NumType_i64 ? WasmBuilder.i64_const(b, y) : WasmBuilder.i32_const(b, y)) : WasmBuilder.local_get(b, y)
         WasmBuilder.local_get(b, x)
         emit_y()
         if w == WasmBuilder.IR.NumType_i64

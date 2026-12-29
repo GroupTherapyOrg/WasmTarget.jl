@@ -1009,8 +1009,8 @@ end
 
 # Whether a type made as the program runs is the type of `x` itself: a field's, of a struct whose parameter the statement filled in with
 # `typeof(x)`, as the constructor of a wrapper does (`new{typeof(f)}(f)`), which lowering has test for its type and convert to it. The
-# test is true and the convert answers `x` (convert(::Type{T}, x::T)); by its operands' types alone it would be a call of each type with each other
-@quarantine pin"julia/base/Base_compiler.jl:133 convert" "a value converted to its own type is itself, which the statements that made the type show" Base.unwrap_unionall function to_own_type(@nospecialize(T), @nospecialize(x), value::Function, made::Function)::Bool
+# test is true, so the convert, run where it is not, is never reached; by its operands' types alone it would be a call of each type with each other
+@quarantine pin"julia/base/Base_compiler.jl:133 convert" "a value converted to its own type is itself, which the statements that made the type show" Core.fieldtype function to_own_type(@nospecialize(T), @nospecialize(x), value::Function, made::Function)::Bool
     local calls(@nospecialize(st), f::Core.Builtin, n::Int) = Meta.isexpr(st, :call) && length(st.args) == n && Core.Compiler.singleton_type(value(st.args[1])) === f
     local field = made(T)
     calls(field, Core.fieldtype, 3) || return false
@@ -1018,9 +1018,14 @@ end
     at isa Core.Const && at.val isa Int && Meta.isexpr(applied, :call) && length(applied.args) >= 3 || return false
     local whole = value(applied.args[2])
     whole isa Core.Const && whole.val isa UnionAll || return false
-    local parts = Base.unwrap_unionall(whole.val)
-    calls(applied, Core.apply_type, 2 + length(parts.parameters)) && at.val in 1:fieldcount(parts) || return false
-    local k = findfirst(P -> P === fieldtype(parts, at.val), collect(Any, parts.parameters))
+    # the parameters in the order they are given in, an alias's own (`const Pair2{B,A} = Pair{A,B}`)
+    local parts, order = whole.val, Any[]
+    while parts isa UnionAll
+        push!(order, parts.var)
+        parts = parts.body
+    end
+    parts isa DataType && calls(applied, Core.apply_type, 2 + length(order)) && at.val in 1:fieldcount(parts) || return false
+    local k = findfirst(P -> P === fieldtype(parts, at.val), order)
     k === nothing && return false
     local given = made(applied.args[2 + k])
     return calls(given, Core.typeof, 2) && given.args[2] == x
@@ -1189,7 +1194,8 @@ end
                     Core.Compiler.widenconst(Core.Compiler.argextype(e.args[3], src, sp)) === Core.Compiler.widenconst(Core.Compiler.argextype(e.args[2], src, sp)).parameters[1]
                 local P = Core.Compiler.widenconst(Core.Compiler.argextype(e.args[2], src, sp))
                 Expr(:invoke, Core.Compiler.specialize_method(Base._which(Tuple{typeof(store_element),P,P.parameters[1],Int}; world = world)), store_element, e.args[2:4]...)
-            elseif f === Base.convert && length(e.args) == 3 && to_own_type(e.args[2], e.args[3], a -> Core.Compiler.argextype(a, src, sp), a -> a isa Core.SSAValue ? src.code[a.id] : nothing)
+            elseif f === Base.convert && length(e.args) == 3 && any(t -> Meta.isexpr(t, :call) && length(t.args) == 3 && t.args[2] == e.args[3] && t.args[3] == e.args[2] &&
+                    Core.Compiler.singleton_type(Core.Compiler.argextype(t.args[1], src, sp)) === Core.isa, src.code) && to_own_type(e.args[2], e.args[3], a -> Core.Compiler.argextype(a, src, sp), a -> a isa Core.SSAValue ? src.code[a.id] : nothing)
                 Core.PiNode(e.args[3], Core.Compiler.widenconst((src.ssavaluetypes::Vector{Any})[pc]))
             elseif f === Core.isa && length(e.args) == 3 && to_own_type(e.args[3], e.args[2], a -> Core.Compiler.argextype(a, src, sp), a -> a isa Core.SSAValue ? src.code[a.id] : nothing)
                 Core.PiNode(true, Bool)

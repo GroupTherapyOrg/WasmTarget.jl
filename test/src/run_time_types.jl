@@ -70,6 +70,39 @@ a2(n::Int64) = (a = TV[n]::Type; b = TV[n+1]::Type; string(a == b, a === b, a <:
 a3(n::Int64) = (d = IdDict{Any,Int}(); for T in TV; d[T] = get(d, T, 0) + 1; end; string(length(d)))
 end
 
+# a field's type made of the types of values: an alias takes them in its own order, and a program's own `convert` runs
+module Applied
+struct Two{A,B}; a::A; b::B; end
+const Swapped{B,A} = Two{A,B}
+struct Odd; k::Int; end
+Base.convert(::Type{Odd}, x::Odd) = Odd(x.k + 1)
+struct Hold{T}; v::T; end
+@noinline converted(@nospecialize(x)) = (T = Hold{typeof(x)}; convert(fieldtype(T, 1), x))
+a1(n::Int64) = (v = Any[Odd(n), n, "a"]; string(converted(v[n]), Hold(v[n]).v))
+# and a constant IdSet, whose index C made
+const NAMES = Base.IdSet{Symbol}([:alpha, :beta])
+a2(n::Int64) = string(:beta in NAMES, Symbol("al", "pha") in NAMES, :gamma in NAMES, length(NAMES), n)
+@noinline swapped(@nospecialize(y), @nospecialize(x)) = (T = Swapped{typeof(y),typeof(x)}; y isa fieldtype(T, 1))
+of_alias(n::Int64) = (v = Any[n, "s", 2.5]; swapped(v[n], v[n+1]))
+end
+
+# an array only a host makes: what its elements are no code of the program says
+module Given
+struct Row; cells::Vector{Any}; end
+text(v::Vector{Any}) = ncodeunits(string(v[1]))
+row(r::Row) = ncodeunits(string(r.cells[1]))
+end
+@testset "a field's type made of the types of values, as native Julia" begin
+    texts_match(Applied)
+    # refused, where the alias's order was once not seen and the test answered true
+    @test_throws WasmTarget.RejectionError WasmTarget.compile(Applied.of_alias, (Int64,); optimize = false)
+end
+@testset "an array only a host makes is refused where its elements' types matter" begin
+    for (f, T) in ((Given.text, Vector{Any}), (Given.row, Given.Row))
+        why = try; WasmTarget.compile(f, (T,); optimize = false); ""; catch e; sprint(showerror, e); end
+        @test occursin("an entry point is given, which no visible code fills", why)
+    end
+end
 @testset "two spellings of one type, as native Julia" begin
     texts_match(Spelled; inputs = 1:2)
 end

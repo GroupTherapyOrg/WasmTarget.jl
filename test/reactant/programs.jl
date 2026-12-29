@@ -3,6 +3,8 @@
 using Lux, Enzyme
 const NNlib = Lux.NNlib
 
+struct Holder{A,B}; first::A; second::B; end
+
 @testset "programs" begin
     rng = Xoshiro(21)
     v = randn(rng, Float32, 7)
@@ -27,6 +29,16 @@ const NNlib = Lux.NNlib
         art = WasmTarget.compile_reactant((a, b) -> (b .+= a; sum(b)), copy(v), copy(v))
         total, b = run_artifact(art, [Any[v, v]])[1]
         @test b ≈ 2v && total[] ≈ 2sum(v)    # the result, then the changed argument
+    end
+    @testset "a struct of arrays" begin
+        art = WasmTarget.compile_reactant((a, h) -> Holder(a .+ 1f0, 2 .* h.first), v, Holder(copy(v), copy(v)))
+        first_out, second_out = run_artifact(art, [Any[v, v, v]])[1]
+        @test first_out ≈ v .+ 1 && second_out ≈ 2v
+        # Reactant leaves out an argument returned as it came and an array's second place, and returns a view's whole array
+        for (f, why) in ((a -> Holder(a, a .+ 1f0), "is an argument"), (a -> (b = a .+ 1f0; Holder(b, b)), "occurs twice"), (a -> Holder(a .+ 1f0, (a .* 2f0)'), "is a view"))
+            text = try; WasmTarget.lower_reactant(f, v); ""; catch e; sprint(showerror, e); end
+            @test occursin(why, text)
+        end
     end
     @testset "Statistics" begin
         check(a -> median(a), x[:, 1]; label = "median")

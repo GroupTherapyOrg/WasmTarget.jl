@@ -147,9 +147,12 @@ struct _DistinctResults{F}
 end
 function (w::_DistinctResults)(args...)
     before = IdDict{Any,Any}()
-    _each_traced(x -> before[x] = Reactant.TracedUtils.get_mlir_data(x), args)
-    returned = Base.IdSet{Any}()
-    r = _distinct(w.f(args...), returned)
+    _each_traced(args) do x
+        x isa Union{Reactant.TracedRArray,Reactant.TracedRNumber} && (before[x] = Reactant.TracedUtils.get_mlir_data(x))
+        return true
+    end
+    returned, kept = Base.IdSet{Any}(), Base.IdSet{Any}()
+    r = _distinct(w.f(args...), returned, x -> _keep!(kept, before, x))
     # an argument changed in place and returned is one output, not two: the argument gets its old value back
     for (x, data) in before
         x in returned && Reactant.TracedUtils.set_mlir_data!(x, data)
@@ -157,23 +160,47 @@ function (w::_DistinctResults)(args...)
     return r
 end
 
-function _distinct(x::Reactant.TracedRArray{T,N}, returned) where {T,N}
+function _distinct(x::Reactant.TracedRArray{T,N}, returned, keep) where {T,N}
     push!(returned, x)
     return Reactant.TracedRArray{T,N}((), Reactant.TracedUtils.get_mlir_data(x), size(x))
 end
-function _distinct(x::Reactant.TracedRNumber{T}, returned) where {T}
+function _distinct(x::Reactant.TracedRNumber{T}, returned, keep) where {T}
     push!(returned, x)
     return Reactant.TracedRNumber{T}((), Reactant.TracedUtils.get_mlir_data(x))
 end
-function _distinct(x::AbstractArray{<:Reactant.TracedRNumber}, returned)
-    return _distinct(Reactant.TracedUtils.materialize_traced_array(x), returned)
+function _distinct(x::AbstractArray{<:Reactant.TracedRNumber}, returned, keep)
+    return _distinct(Reactant.TracedUtils.materialize_traced_array(x), returned, keep)
 end
-_distinct(x::Union{Tuple,NamedTuple,Array}, returned) = map(v -> _distinct(v, returned), x)
-_distinct(x, returned) = x
+_distinct(x::Union{Tuple,NamedTuple,Array}, returned, keep) = map(v -> _distinct(v, returned, keep), x)
+# any other value is returned as it is, for its type may not be made again with new arrays
+_distinct(x, returned, keep) = (_each_traced(keep, x); x)
 
-_each_traced(f, x::Union{Reactant.TracedRArray,Reactant.TracedRNumber}) = (f(x); nothing)
-_each_traced(f, x::Union{Tuple,NamedTuple}) = foreach(v -> _each_traced(f, v), x)
-_each_traced(f, x) = nothing
+# An array inside a struct of the result, which Reactant returns in its place only where it is one of its own: new, and there once
+function _keep!(kept::Base.IdSet{Any}, before::IdDict{Any,Any}, x)::Bool
+    why = x isa Union{Reactant.TracedRArray,Reactant.TracedRNumber} ? (haskey(before, x) ? "is an argument" : x in kept ? "occurs twice" : nothing) :
+        "is a view of another array, a `$(nameof(typeof(x)))`"
+    why === nothing || throw(ArgumentError("WasmTarget.lower_reactant: the function returns a struct with an array that $why. Return such an array in a tuple or a named tuple, or a `copy` of it."))
+    push!(kept, x)
+    return false
+end
+
+# `f` of each traced array and number in `x`, whatever holds it, and of each array made of another, whose own is looked at where `f` answers true
+_each_traced(f, x) = _each_traced(f, x, Base.IdSet{Any}())
+function _each_traced(f, x, seen::Base.IdSet{Any})::Nothing
+    if x isa Union{Reactant.TracedRArray,Reactant.TracedRNumber}
+        f(x)
+    elseif x isa AbstractArray{<:Reactant.TracedRNumber} && !(x isa Array) && !f(x)
+        return nothing
+    elseif x isa Union{Tuple,NamedTuple,Array}
+        eltype(x) <: Union{_Primitive,AbstractString,Symbol} || foreach(v -> _each_traced(f, v, seen), x)
+    elseif !(x isa Union{AbstractString,Symbol,Number,Module,Type}) && isstructtype(typeof(x)) && !(x in seen)
+        ismutable(x) && push!(seen, x)
+        for i in 1:fieldcount(typeof(x))
+            isdefined(x, i) && _each_traced(f, getfield(x, i), seen)
+        end
+    end
+    return nothing
+end
 
 # ---- Tracing ----------------------------------------------------------------------------------------
 
@@ -414,6 +441,9 @@ function _compile_reactant(
             ir_cache = cfg.ir_cache,
             strip_names = cfg.strip_names,
             unsafe_traps_never_happen = cfg.unsafe_traps_never_happen,
+            trim = cfg.trim,
+            assert_types = cfg.assert_types,
+            show_errors = cfg.show_errors,
         )
     end
 

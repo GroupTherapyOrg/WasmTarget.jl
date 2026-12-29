@@ -2706,13 +2706,20 @@ end
     get!(statics.live_memories, m, (m, eachindex(m)))
     return m
 end
+# an IdSet's `idxs`: C fills the memory with 0 as it makes it (smallintset.c), then writes each key's number, so every element is the set's.
+# A module looks for a key in `list` itself (src/patch/iddict.jl) and never reads it
+@quarantine pin"julia/base/idset.jl:44 haskey" "an IdSet's index of its keys, each element of it written by C" Base.eachindex function _idset_index_owned(statics::CompileStatics, d::IdSet, name::String, at::String)::GenericMemory
+    local m = getfield(d, :idxs)
+    get!(statics.live_memories, m, (m, eachindex(m)))
+    return m
+end
 """
     MEMORY_OWNERS
 
 The owners of a constant's memory (spec v17 Y6), the one table: each a type, a field of it whose memory it defines,
 and the function that gives that memory with its live elements alone, each pinned to Julia's own definition (an
 Array's size from its ref's offset, _array_owned; a Dict's filled slots, _dict_owned, and its `slots` bytes, every
-one its Dict's, _dict_slots_owned; a Set is its Dict). A constant
+one its Dict's, _dict_slots_owned; a Set is its Dict; an IdSet's `idxs`, _idset_index_owned). A constant
 reaches an isbits memory through no owner here (a bare Memory{T}(undef, n), IOBuffer's `data`, a MemoryRef, any other
 struct's field) only as a refusal, located (_unowned_memory): Julia records nowhere which of its elements a write
 defined, so its bytes are no value to emit. A boxed element type keeps #undef as the null. Julia differs: its image
@@ -2720,7 +2727,7 @@ writer (src/staticdata.c jl_write_values) copies such bytes as they are.
 """
 @quarantine pin"precedent(julia: base/array.jl:194 size)" "a memory's live elements are its owner's to define; Julia keeps no other record of them" Base.Dict const MEMORY_OWNERS =
     ((Array, "ref", (s, v, f, at) -> _array_owned(s, v, at)), (Dict, "keys", _dict_owned), (Dict, "vals", _dict_owned),
-     (Dict, "slots", _dict_slots_owned))
+     (Dict, "slots", _dict_slots_owned), (IdSet, "idxs", _idset_index_owned))
 """    memory_owner(v, name) -> the owner's function, or nothing (MEMORY_OWNERS)"""
 @quarantine pin"precedent(julia: base/array.jl:194 size)" "MEMORY_OWNERS read: the owner of a constant's field, the one dispatch" Core.isa function memory_owner(v, name::String)::Union{Function,Nothing}
     for (T, f, g) in MEMORY_OWNERS
