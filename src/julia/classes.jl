@@ -1490,8 +1490,9 @@ value, or for an isbits union the first of its types' (its selector byte 0 too, 
 `zi = 1`, which genericmemory.c:71 and cgutils.cpp:4362 clear a memory and an object by).
 """
 @quarantine pin"julia/src/genericmemory.c:55 _new_genericmemory_" "julia/src/genericmemory.c:71 _new_genericmemory_ clears a memory's data and selector bytes: an element reads as its type's zero bits, a union's of its selector 0" Base.uniontypes function zero_bits(@nospecialize(T))::NirConst
-    local C = first(Base.uniontypes(T))::DataType
-    return NirConst(Core.Const(Base.issingletontype(C) ? C.instance : only(reinterpret(C, zeros(UInt8, sizeof(C))))))
+    # an object whose fields are not stored, which the runtime clears (datatype.c:1713), a singleton's one value: a type
+    # of bits may hold a union's selector in a field, so no array of bytes is reinterpreted as it
+    return NirConst(Core.Const(ccall(:jl_new_struct_uninit, Any, (Any,), first(Base.uniontypes(T))::DataType)))
 end
 
 """

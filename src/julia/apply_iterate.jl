@@ -186,7 +186,8 @@ end
 # A parameter that is a value, a tuple's length, which the arguments' types give though they are not all known: `NTuple{2,Any}` is of
 # length 2 whatever it holds. Julia's inference takes one for a constant so. Not a type, which a value of a narrower type may change
 @quarantine pin"julia/Compiler/src/inferencestate.jl:689 sptypes_from_meth_instance" "a parameter of a method that the types of its arguments give, some of them not known" Core.SimpleVector function settled_parameter(asked::Core.SimpleVector)::Union{Some,Nothing}
-    length(asked) > 3 && all(T -> Base.isconcretetype(T) || Base.isType(T), (asked[2], asked[3])) && !any(Base.isvarargtype, asked) || return nothing
+    # (a signature known by its kind alone, one of many a call may have, names no parameter)
+    length(asked) > 3 && Base.isconcretetype(asked[2]) && Base.isType(asked[3]) && !(asked[3].parameters[1] isa TypeVar) && !any(Base.isvarargtype, asked) || return nothing
     local found = static_parameter_of(asked)
     return found === nothing || something(found) isa Type ? nothing : found
 end

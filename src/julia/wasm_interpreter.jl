@@ -717,6 +717,13 @@ end
 end
 @quarantine pin"julia/src/intrinsics.cpp:742 emit_pointerref" "whether an access is one of a known plain type at an Int index" Base.isbitstype accessed_by_call(@nospecialize(P), @nospecialize(I))::Bool =
     P isa DataType && P <: Ptr && isconcretetype(P) && isbitstype(P.parameters[1]) && sizeof(P.parameters[1]) > 0 && I === Int
+# An intrinsic of a number that is one of several types, as in `leading_zeros(x)` of an `x` of unknown type, whose one method takes any
+# integer of Base's: called by the number's type, once for each. Julia's own finds the type as it runs (runtime_intrinsics.c)
+@quarantine pin"julia/src/runtime_intrinsics.c:967 jl_iintrinsic_1" "an intrinsic of one number, by the type it has as it runs" Core.IntrinsicFunction @noinline function intrinsic_of(::Val{F}, x::X)::X where {F,X}
+    return (F::Core.IntrinsicFunction)(x)
+end
+@quarantine pin"julia/src/runtime_intrinsics.c:967 jl_iintrinsic_1" "an intrinsic's operand of several number types" Base.uniontypes one_of_numbers(@nospecialize(T))::Bool =
+    T isa Union && all(S -> S isa DataType && isprimitivetype(S), Base.uniontypes(T))
 # `x.f = v` where the type of `x` or of `v` is one only run time knows: the call by the property's name, which the program writes and a
 # call resolved by its operands' types alone would lose
 @quarantine pin"julia/base/Base_compiler.jl:55 setproperty!" "x.f = v is setproperty!(x, :f, v), of a value of unknown type" Base.setproperty! function set_property_at(x::X, ::Val{K}, v::V)::Any where {X,K,V}
@@ -1238,6 +1245,9 @@ end
                 local call = splat_call(e.args[2:end], a -> Core.Compiler.argextype(a, src, sp), a -> a isa Core.SSAValue ? src.code[a.id] : nothing, world, S -> answers !== nothing && haskey(answers.counted, S))
                 # open even in the method made for it: no type was found, and the splat stays the verifier's error
                 call !== nothing && call.args[1] === apply_open && Core.Compiler.get_ci_mi(codeinfos[i]).def === only(methods(apply_open)) ? nothing : call
+            elseif f isa Core.IntrinsicFunction && length(e.args) == 2 && e.args[2] isa Union{Core.SSAValue,Core.Argument} && own !== only(methods(intrinsic_of)) &&
+                    one_of_numbers(Core.Compiler.widenconst(Core.Compiler.argextype(e.args[2], src, sp)))
+                Expr(:call, intrinsic_of, Val(f), e.args[2])
             else
                 local least = findfirst(x -> first(x) === f, EXCHANGES)
                 least === nothing || length(e.args) - 1 < last(EXCHANGES[least]) ? nothing :

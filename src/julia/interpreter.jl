@@ -58,6 +58,8 @@ The method table [`@wasm_overlay`](@ref) and the package extensions write to: it
 @quarantine pin"julia/src/intrinsics.cpp:742 emit_pointerref" "a load through a pointer, once for each type loaded" WasmInterpreterPackage.load_element const load_element = WasmInterpreterPackage.load_element
 @quarantine pin"julia/src/intrinsics.cpp:817 emit_pointerset" "a store through a pointer, once for each type stored" WasmInterpreterPackage.store_element const store_element = WasmInterpreterPackage.store_element
 @quarantine pin"julia/src/intrinsics.cpp:742 emit_pointerref" "whether an access is one of a known plain type at an Int index" WasmInterpreterPackage.accessed_by_call const accessed_by_call = WasmInterpreterPackage.accessed_by_call
+@quarantine pin"julia/src/runtime_intrinsics.c:967 jl_iintrinsic_1" "an intrinsic of one number, by the type it has as it runs" WasmInterpreterPackage.intrinsic_of const intrinsic_of = WasmInterpreterPackage.intrinsic_of
+@quarantine pin"julia/src/runtime_intrinsics.c:967 jl_iintrinsic_1" "an intrinsic's operand of several number types" WasmInterpreterPackage.one_of_numbers const one_of_numbers = WasmInterpreterPackage.one_of_numbers
 @quarantine pin"julia/base/Base_compiler.jl:54 getproperty" "whether inference knows a property's name" WasmInterpreterPackage.names_property const names_property = WasmInterpreterPackage.names_property
 
 @quarantine pin"julia/src/codegen.cpp:4064 emit_builtin_call" "whether a value's static type leaves the field at a position open" WasmInterpreterPackage.reads_open_field const reads_open_field = WasmInterpreterPackage.reads_open_field

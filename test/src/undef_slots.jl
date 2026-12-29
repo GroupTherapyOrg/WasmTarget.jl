@@ -24,6 +24,18 @@ const HELD = Part(4)
 held(n::Int64)::Int64 = (HELD.x === missing) + 2 * (HELD.y isa Float64) + HELD.a * n
 struct Fixed; a::Int64; x::Opt; Fixed(a) = new(a); end
 same(n::Int64)::Int64 = (Fixed(n) === Fixed(n)) + 2 * (Fixed(n).x === missing) + 4 * (Fixed(n) === Fixed(n + 1))
+# a type of bits with a union in a field, the first of a union too
+struct Row; id::Int64; val::Opt; n::Union{Nothing,Int8}; end
+struct Deep; r::Row; c::ComplexF32; s::Union{Row,Nothing}; end
+struct Opted; x::Opt; end
+mutable struct Box; a::Int64; b::Opted; d::Deep; Box(a) = new(a); end
+pairs_of(n::Int64)::Int64 = (v = [1 => Float64(n), 2 => missing]; length(v) + 4 * (v[2].second === missing) + 8 * (v[1].second === Float64(n)))
+collected(n::Int64)::Int64 = sum(p -> p.second === missing ? 10 : p.first, collect(Dict{Int64,Opt}(1 => 2.0, 2 => missing, 3 => n)))
+rows(n::Int64)::Int64 = (v = Vector{Row}(undef, n + 1); v[1] = Row(1, 2.0, Int8(4)); (v[1].val === 2.0) + 2 * (v[2].val === missing) + 4 * (v[2].n === nothing) + 8 * (v[1].n === Int8(4)) + 16 * length(copy(v)))
+deep(n::Int64)::Int64 = (v = Vector{Deep}(undef, n); (v[1].r.val === missing) + 2 * (v[1].s === nothing) + 4 * (v[1].r.n === nothing))
+boxed(n::Int64)::Int64 = (b = Box(n); (b.b.x === missing) + 2 * (b.d.r.val === missing) + 4 * (b.d.s === nothing))
+first_of(n::Int64)::Int64 = (v = Vector{Union{Opted,Int64}}(undef, n); x = v[1]; x isa Opted ? 1 + (x.x === missing) : 3)
+wrapped(n::Int64)::Int64 = (v = Some{Opt}[Some{Opt}(1.0)]; resize!(v, n + 2); (v[n+2].value === missing) + 2 * (v[1].value === 1.0))
 mutable struct Address; p::Ptr{Int64}; n::Int64; Address() = new(); end
 address(n::Int64)::Int64 = (q = Address(); (q.p == C_NULL || q.p != C_NULL) + 2 * isdefined(q, :p))
 
@@ -39,7 +51,7 @@ elements(n::Int64)::Int64 = (m = Core.GenericMemory{:atomic,Union{Nothing,Int64}
 end
 
 @testset "$f answers as native Julia" for (f, n) in ((Cases.read, 2), (Cases.splat, 2), (Cases.grown, 2), (Cases.alike, 2), (Cases.shown, 2), (Cases.three, 2), (Cases.square, 2), (Cases.copied, 2),
-        (Cases.field, 2), (Cases.given, 2), (Cases.held, 2), (Cases.same, 2), (Cases.address, 1), (Cases.cell, 1), (Cases.filled, 2), (Cases.empty, 1), (Cases.once, 2), (Cases.elements, 2))
+        (Cases.field, 2), (Cases.given, 2), (Cases.held, 2), (Cases.same, 2), (Cases.address, 1), (Cases.pairs_of, 2), (Cases.collected, 2), (Cases.rows, 2), (Cases.deep, 1), (Cases.boxed, 1), (Cases.first_of, 1), (Cases.wrapped, 2), (Cases.cell, 1), (Cases.filled, 2), (Cases.empty, 1), (Cases.once, 2), (Cases.elements, 2))
     local plain, optimized = WasmTarget.compile(f, (Int64,); optimize = false), WasmTarget.compile(f, (Int64,))
     for r in Main.WTChild.run_cases([Main.WTChild.RunCase("$f($k)", plain, (k,), Main.WTChild.native_answer(f, (k,)); optimized) for k in Int64.(1:n)])
         @test r.ok
