@@ -8,10 +8,23 @@ mutable struct PVar
     lb::Any
     ub::Any
 end
+"What reads the rest of a record when it is first asked for: `fill_name!`, `fill_binding!`, `fill_methods`, `fill_code`. The image has one kind, the session that builds it another."
+abstract type Lazy end
+
+const _ids = Ref{UInt}(0)
+"An identity no other object has. (The low bits are spread: tables take a hash modulo their size.)"
+fresh_id()::UInt = mix(_ids[] += 1, UInt(0x517cc1b727220a95))
+"A hash of a text's bytes, the same wherever it is computed (FNV-1a, mixed)."
+function text_hash(s::String)::UInt
+    local h = 0xcbf29ce484222325
+    for i in 1:ncodeunits(s); h = (h ⊻ codeunit(s, i)) * 0x100000001b3; end
+    return mix(h, UInt(ncodeunits(s)))
+end
+
 "What the types of one name share (`Core.TypeName`): `vars`, the variables its fields' types and its supertype are written over."
 mutable struct PName
     const name::Symbol
-    const mod::Any
+    mod::Any
     vars::Vector{PVar}
     super::Any                     # over `vars`
     types::Vector{Any}             # over `vars`
@@ -23,11 +36,14 @@ mutable struct PName
     wrapper::Any
     const made::Dict{UInt,Vector{Any}}
     singleton::Any                 # for a function's type: the name of the function
-    fill::Any                      # what reads the rest of this record from the image, until it has
+    fill::Union{Nothing,Lazy}      # what reads the rest of this record, until it has
+    const id::UInt                 # its identity: the same in the session that builds the image and in the page
+    methods::Union{Nothing,Lazy,Vector{Any}}       # of the functions of this type,
+    constructors::Union{Nothing,Lazy,Vector{Any}}  # and of the type itself (a call of `T(…)`)
     const consts::Vector{Int}      # a mutable type's fields declared `const`,
     const atomics::Vector{Int}     # and those `@atomic`
 end
-PName(name::Symbol, mod) = PName(name, mod, PVar[], nothing, Any[], Symbol[], false, false, 0, 0, nothing, Dict{UInt,Vector{Any}}(), nothing, nothing, Int[], Int[])
+PName(name::Symbol, mod, id::UInt = fresh_id()) = PName(name, mod, PVar[], nothing, Any[], Symbol[], false, false, 0, 0, nothing, Dict{UInt,Vector{Any}}(), nothing, nothing, id, nothing, nothing, Int[], Int[])
 "A type of a name: `Int64`, `Array{Float64,1}`, `Tuple{Int64,Vararg{Any}}`, `Integer`."
 mutable struct PData
     const name::PName
@@ -57,8 +73,6 @@ ptype(@nospecialize(x)) = x isa PType
 
 # ---- identity ---------------------------------------------------------------------------------------------------------------
 
-const _ids = Ref{UInt}(0)
-fresh_id()::UInt = (_ids[] += 1)
 
 has_free(@nospecialize(x))::Bool = has_free(x, nothing)
 struct Bound; var::PVar; up::Union{Nothing,Bound}; end
@@ -116,7 +130,7 @@ function same_type(@nospecialize(a), @nospecialize(b), env::Vector{Pair{PVar,PVa
 end
 hash_type(@nospecialize(x))::UInt = hash_type(x, UInt(17))
 function hash_type(@nospecialize(x), h::UInt)::UInt
-    x isa PData && return !x.free && x.name !== NAMES.Tuple ? mix(x.id, h) : foldl((h, p) -> hash_type(p, h), x.params; init = mix(objectid(x.name.name), h))
+    x isa PData && return !x.free && x.name !== NAMES.Tuple ? mix(x.id, h) : foldl((h, p) -> hash_type(p, h), x.params; init = mix(x.name.id, h))
     x isa PVar && return mix(UInt(3), h)
     x isa PUnion && return mix(reduce(⊻, (hash_type(p, UInt(5)) for p in union_parts(x))), h)
     x isa PAll && return hash_type(x.body, mix(UInt(7), h))
@@ -132,7 +146,7 @@ union_parts!(out::Vector{Any}, @nospecialize(x)) = x isa PUnion ? union_parts!(u
 
 # ---- making types ------------------------------------------------------------------------------------------------------------
 
-filled(n::PName)::PName = (local f = n.fill; f === nothing || (n.fill = nothing; f(n)); n)
+filled(n::PName)::PName = (local f = n.fill; f === nothing || (n.fill = nothing; fill_name!(f, n)); n)
 "The type of a name with these parameters, one object for each where no variable is free."
 function make_type(n::PName, params::Vector{Any})::PData
     n === NAMES.Tuple && (params = tuple_params(params))
@@ -144,7 +158,7 @@ function make_type(n::PName, params::Vector{Any})::PData
         local p = (d::PData).params
         length(p) == length(params) && all(i -> same_type(p[i], params[i]), eachindex(p)) && return d
     end
-    local d = PData(n, params, false, nothing, nothing, Int8(-1), nothing, nothing, fresh_id())
+    local d = PData(n, params, false, nothing, nothing, Int8(-1), nothing, nothing, mix(n.id, h))
     push!(bucket, d)
     return d
 end

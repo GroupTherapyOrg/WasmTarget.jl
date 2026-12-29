@@ -29,7 +29,7 @@ mutable struct PModule
     parent::Any
     const bindings::Dict{Symbol,Any}
     const usings::Vector{Any}
-    fill::Any                      # what finds a name the image has not given yet
+    fill::Union{Nothing,Lazy}      # what finds a name the image has not given yet
     const id::UInt
     counter::Int                   # numbers for the names made in it
     edition::UInt32                # of Julia's syntax
@@ -176,7 +176,7 @@ end
 const _object_ids = IdDict{Any,UInt}()
 function value_hash(@nospecialize(x))::UInt
     x isa Prim && return mix(prim_bits(x) % UInt, UInt(prim_code(x)))
-    x isa String && return hash(x) % UInt
+    x isa String && return text_hash(x)
     x isa Symbol && return objectid(x)
     x isa PObj && return filled(x.type.name).mutable ? get!(fresh_id, _object_ids, x) : foldl((h, y) -> mix(value_hash(y), h), x.f; init = x.type.id)
     x isa PTuple && return foldl((h, y) -> mix(value_hash(y), h), x.v; init = UInt(29))

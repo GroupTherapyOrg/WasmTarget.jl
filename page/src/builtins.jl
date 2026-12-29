@@ -408,5 +408,5 @@ function define_method!(m::PModule, data::PSvec, code::PObj)::PMethod
         length(xs) == 1 && xs[1] === :generated_only && (code_ = Any[PObj(T_.ReturnNode, Any[UNDEF])])
     end
     return add_method!(PMethod(name, m, sig, length(types), last(types) isa PVararg, length(sparams), file isa Symbol ? file : :none, loc.f[1]::Int,
-        (_) -> compile_code(code_, names), generator, Dict{UInt,Any}()))
+        Body(code_, names), generator, Dict{UInt,Any}()))
 end

@@ -1,9 +1,12 @@
 # The image: Julia's own types, functions and methods, read from the session that builds the page's module.
 
 const OVERRIDES = Dict{Tuple{Module,Symbol},Any}()
-const NATIVE_OUT, PAGE_OUT = IOBuffer(), Ref{Any}(nothing)
-"What the page's program printed since the last time."
-printed()::String = call(Any[lift_object(String), call(Any[lift_object(take!), PAGE_OUT[]])])
+const NATIVE_OUT = IOBuffer()
+"What this session reads a record's rest by."
+struct Session <: Lazy; f::Function; end
+fill_name!(l::Session, n::PName) = l.f(n)
+fill_binding!(l::Session, b::PBinding) = l.f(b)
+fill_code(l::Session, m::PMethod) = l.f(m)
 const LIFTED = IdDict{Any,Any}()
 const NAMES_NT = Ref{Any}(nothing)
 const LIFTED_NAMES = IdDict{Any,PName}()
@@ -57,7 +60,7 @@ function lift_name(tn::Core.TypeName)::PName
     n.wrapper = nothing
     n.abstract = isabstracttype(w); n.mutable = ismutabletype(w)
     n.singleton = tn.singletonname
-    n.fill = function (n::PName)
+    n.fill = Session() do n
         local T = w; local env = nothing; local vars = PVar[]
         while T isa UnionAll
             local v = PVar(T.var.name, lift_type(T.var.lb, env), lift_type(T.var.ub, env))
@@ -85,7 +88,7 @@ function init_types!()
     # Any and Tuple come first: every type is made of them
     local a = PName(:Any, lift_module(Core)); a.abstract = true
     LIFTED_NAMES[Any.name] = a; NATIVE_NAMES[a] = Any.name
-    NAMES.any = PData(a, Any[], false, nothing, nothing, Int8(0), nothing, Any, fresh_id())
+    NAMES.any = PData(a, Any[], false, nothing, nothing, Int8(0), nothing, Any, mix(a.id, UInt(1)))
     push!(get!(() -> Any[], a.made, UInt(1)), NAMES.any)
     a.wrapper = NAMES.any; a.super = NAMES.any
     LIFTED[Any] = NAMES.any
@@ -117,7 +120,7 @@ function lift_object(@nospecialize(x))
     x isa Module && return lift_module(x)
     x isa Core.Binding && return binding(lift_module(x.globalref.mod), x.globalref.name)
     x isa GlobalRef && return PObj(T_.GlobalRef, Any[lift_module(x.mod), x.name, UNDEF])
-    (x isa Core.MethodInstance || x isa Core.CodeInstance) && return UNDEF
+    (x isa Core.MethodInstance || x isa Core.CodeInstance || x isa Core.MethodTable || x isa Core.MethodCache || x isa Core.TypeMapEntry || x isa Core.TypeMapLevel || x isa Task) && return UNDEF
     x isa Core.SimpleVector && return PSvec(Any[isassigned(x, i) ? lift_object(x[i]) : UNDEF for i in 1:length(x)])
     x isa Tuple && return PTuple(Any[lift_object(y) for y in x], lift(typeof(x)))
     x isa Method && return lift_method(x)
@@ -147,6 +150,11 @@ function lift_object(@nospecialize(x))
     local o = PObj(t, f)
     keep && (OBJECTS[x] = o)
     for i in eachindex(f); isdefined(x, i) && (f[i] = lift_object(getfield(x, i))); end
+    if x isa IdDict && x.count > 0
+        local t = new_mem(lift(Memory{Any})::PData, length(x.ht))
+        for (k, v) in x; t = table_put(t, lift_object(k), lift_object(v), nothing); end
+        f[1] = t
+    end
     # a table by the hash of its keys: another here, where the key's hash is its identity's
     if x isa Dict && !(keytype(x) <: Union{Prim,String,Symbol}) && x.count > 0
         for i in 1:length(x.slots)                            # (`rehash!` keeps each short hash)
@@ -165,7 +173,7 @@ function lift_module(m::Module)::PModule
     local p = PModule(nameof(m), nothing, Dict{Symbol,Any}(), Any[], nothing, fresh_id(), 0, ccall(:jl_get_module_edition, UInt32, (Any,), m))
     MODULES[m] = p
     p.parent = parentmodule(m) === m ? p : lift_module(parentmodule(m))
-    p.fill = b -> lift_binding!(b, m)
+    p.fill = Session(b -> lift_binding!(b, m))
     return p
 end
 function lift_binding!(b::PBinding, m::Module)::Nothing
@@ -176,7 +184,8 @@ function lift_binding!(b::PBinding, m::Module)::Nothing
         return nothing
     end
     isdefinedglobal(m, n) || (isbindingresolved_(m, n) && (b.kind = GLOBAL); return nothing)
-    local owner = Base.binding_module(m, n)
+    # (the same constant from several modules has no one owner)
+    local owner = try; Base.binding_module(m, n); catch; m; end
     if owner !== m
         b.how = Int(Base.binding_kind(m, n))
         b.kind = IMPORT; b.target = binding(lift_module(owner), n)
@@ -193,11 +202,11 @@ const LIFTED_METHODS = IdDict{Method,PMethod}()
 function lift_method(m::Method)::PMethod
     get!(LIFTED_METHODS, m) do
         PMethod(m.name, lift_module(m.module), lift(m.sig), Int(m.nargs), m.isva, length(sig_vars(m.sig)), m.file, Int(m.line),
-            _ -> lift_code(m), isdefined(m, :generator) ? lift_generator(m) : nothing, Dict{UInt,Any}())
+            Session(_ -> lift_code(m)), isdefined(m, :generator) ? lift_generator(m) : nothing, Dict{UInt,Any}())
     end
 end
 sig_vars(@nospecialize(s)) = (local v = TypeVar[]; while s isa UnionAll; push!(v, s.var); s = s.body; end; v)
-lift_code(m::Method)::PCode = (local ci = Base.uncompressed_ast(m); compile_code(Any[lift_object(s) for s in ci.code], copy(ci.slotnames)))
+lift_code(m::Method)::PCode = !isdefined(m, :source) ? PCode(Op[op(O_REFUSED; x = "a method of this session without its code")], m.nargs, fill(:x, m.nargs)) : (local ci = Base.uncompressed_ast(m); compile_code(Any[lift_object(s) for s in ci.code], copy(ci.slotnames)))
 lift_generator(m::Method) = lift_object(m.generator)
 
 function init_values!()
@@ -254,11 +263,14 @@ end
 "What `Base._return_type` says. The building session's inference answers until the page runs Julia's own."
 function native_return_type(@nospecialize(sig))
     local tt = try; native_of(sig); catch; return NAMES.any; end        # a type of the page's own: inference may always answer `Any`
-    push!(INFERRED, tt)
-    return lift(Base.Compiler.return_type(tt, Base.get_world_counter()))
+    local out = lift(Base.Compiler.return_type(tt, Base.get_world_counter()))
+    INFERRED[hash_type(sig)] = out
+    return out
 end
-const INFERRED = Any[]
-RETURN_TYPE[] = native_return_type
+const INFERRED = Dict{UInt,Any}()
+struct Inferred <: ReturnTypes end
+return_type(::Inferred, @nospecialize(sig)) = native_return_type(sig)
+RETURN_TYPES[] = Inferred()
 const NATIVE_METHODS = IdDict{PMethod,Method}()
 const EXPANDED = Any[]                                       # the expansions the image has to hold
 function native_expansion(m::PMethod, ts::Vector{Any}, sparams::Vector{Any})
@@ -273,4 +285,6 @@ function native_expansion(m::PMethod, ts::Vector{Any}, sparams::Vector{Any})
     push!(EXPANDED, (n, tt))
     return compile_code(Any[lift_object(s) for s in ci.code], copy(ci.slotnames))
 end
-EXPAND[] = native_expansion
+struct ByNative <: Expander end
+ready_expansion(::ByNative, m::PMethod, ts::Vector{Any}, sparams::Vector{Any}) = native_expansion(m, ts, sparams)
+EXPAND[] = ByNative()

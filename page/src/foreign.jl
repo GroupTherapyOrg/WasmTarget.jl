@@ -55,7 +55,7 @@ function foreign(n::Symbol, a::Vector{Any}, fr::Frame)      # a[1] is the type o
         return matching_methods(a[2], Int(a[4]), rt)
     elseif n === :jl_call_in_typeinf_world
         local args = Any[load(as_ptr(a[2]), NAMES.any, i) for i in 0:Int(a[3])-1]
-        args[1] isa PObj && args[1].type.name.name === Symbol("#_return_type") && return RETURN_TYPE[](args[3])
+        args[1] isa PObj && args[1].type.name.name === Symbol("#_return_type") && return return_type(RETURN_TYPES[]::ReturnTypes, args[3])
         return call(args)
     elseif n === :jl_get_binding_partition || n === :jl_get_binding_partition_with_hint
         local b = a[2]::PBinding
@@ -437,14 +437,20 @@ const C_GLOBALS = Dict{Symbol,PMem}()
 idset_find(m::PMem, @nospecialize(k))::Int = (for i in 1:m.n; local e = m.v[i]; e isa Undef || values_egal(e, k) && return i - 1; end; -1)
 function module_names(m::PModule, all::Bool, imported::Bool, usings::Bool)::Vector{Any}
     local out = Any[]
+    all_names!(m)
     for b in values(m.bindings)
         b.kind == GUARD && continue
         (b.exported || b.public || all && b.kind != IMPORT || imported && b.kind == IMPORT) && push!(out, b.name)
     end
     return out
 end
+"Who says what a call returns: the image, or the session that builds one."
+abstract type ReturnTypes end
+struct Recorded <: ReturnTypes end
+return_type(::Recorded, @nospecialize(sig)) = recorded_return_type(sig)
+const RETURN_TYPES = Ref{ReturnTypes}(Recorded())
 const OPTIONS = Ref{Any}(nothing)                            # Base.JLOptions, a value of the image
-const RETURN_TYPE = Ref{Any}(nothing)
+const PAGE_OUT = Ref{Any}(nothing)                           # what the page's `stdout` is
 function free_vars!(out::Vector{Any}, @nospecialize(t), bound = ())
     if t isa PVar; t in bound || t in out || push!(out, t)
     elseif t isa PAll; free_vars!(out, t.var.lb, bound); free_vars!(out, t.var.ub, bound); free_vars!(out, t.body, (bound..., t.var))
@@ -462,7 +468,7 @@ function matching_methods(@nospecialize(tt), limit::Int, @nospecialize(rt))
     local seen = unwrap_all(tt)
     seen isa PData && !isempty(seen.params) || err(:ErrorException, "methods of a type that is no call")
     each_candidate(seen.params[1]) do ms
-        ms === nothing || for m in ms::Vector{PMethod}; meet(tt, m.sig) isa PBottomType || push!(found, m); end
+        ms === nothing || for m_ in ms::Vector{Any}; local m = m_::PMethod; meet(tt, m.sig) isa PBottomType || push!(found, m); end
     end
     sort!(found; lt = (x, y) -> more_specific(x.sig, y.sig), alg = InsertionSort)
     local out = Any[]

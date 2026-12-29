@@ -20,6 +20,9 @@ function new_vector(T::PData, xs::Vector{Any})::PObj       # T an Array type
 end
 ref_to(m::PMem)::PRef = (local r = m.ref; r === nothing ? (m.ref = PRef(make_type(T_.MemoryRef, m.type.params), m, 0)) : r)::PRef
 
+"Lowered code not yet turned into records."
+struct Body <: Lazy; code::Vector{Any}; names::Vector{Symbol}; end
+fill_code(b::Body, ::PMethod)::PCode = compile_code(b.code, b.names)
 function compile_code(code::Vector{Any}, names::Vector{Symbol})::PCode
     return PCode(Op[statement(s) for s in code], length(names), names)
 end
@@ -242,8 +245,10 @@ copy_ast(@nospecialize(x)) = !(x isa PObj) ? x : x.type === T_.Expr ? PObj(x.typ
 
 struct Cached; types::Vector{Any}; method::PMethod; sparams::Vector{Any}; end
 const CALLS = Dict{UInt,Vector{Cached}}()
-struct Table; by_name::Dict{PName,Vector{PMethod}}; by_type::Dict{PName,Vector{PMethod}}; rest::Vector{PMethod}; end
-const METHODS = Table(Dict{PName,Vector{PMethod}}(), Dict{PName,Vector{PMethod}}(), PMethod[])
+"The methods of a call of anything (`(f::F)(x) where F`), which no one type's name leads to."
+const OPEN_METHODS = Any[]
+methods_of(n::PName)::Union{Nothing,Vector{Any}} = (local ms = n.methods; ms isa Lazy ? (n.methods = fill_methods(ms, n)) : ms)
+constructors_of(n::PName)::Union{Nothing,Vector{Any}} = (local ms = n.constructors; ms isa Lazy ? (n.constructors = fill_methods(ms, n)) : ms)
 
 function call(a::Vector{Any})
     local f = a[1]
@@ -284,16 +289,16 @@ end
 function each_candidate(f::F, @nospecialize(ft)) where {F}
     if ft isa PTypeOf
         local b = unwrap_all(ft.T)
-        b isa PData && f(get(METHODS.by_type, b.name, nothing))
-        f(get(METHODS.by_name, (kind_of(ft.T)::PData).name, nothing))
+        b isa PData && f(constructors_of(b.name))
+        f(methods_of((kind_of(ft.T)::PData).name))
     else
         local d = ft
         while d isa PData && d !== NAMES.any
-            f(get(METHODS.by_name, d.name, nothing))
+            f(methods_of(d.name))
             d = super_of(d)
         end
     end
-    f(METHODS.rest)
+    f(OPEN_METHODS)
     return nothing
 end
 "Whether an argument of type `t` can be of the declared `p`, by names alone: false only where it cannot."
@@ -325,7 +330,8 @@ function find_method(ts::Vector{Any})::Union{Nothing,Tuple{PMethod,Vector{Any}}}
     local best = nothing; local env = Any[]; local rivals = PMethod[]
     each_candidate(ts[1]) do ms
         ms === nothing && return
-        for m in ms::Vector{PMethod}
+        for m_ in ms::Vector{Any}
+            local m = m_::PMethod
             may_match(ts, m) || continue
             local ok, e = subtype_env(tt, m.sig)
             ok || continue
@@ -365,21 +371,28 @@ end
 function code_of_method(m::PMethod)::PCode
     local c = m.code
     c isa PCode && return c
-    return m.code = (c::Function)(m)::PCode
+    return m.code = fill_code(c::Lazy, m)::PCode
 end
 const EXPANDING = Ref(false)
-const EXPAND = Ref{Any}((m, ts, sparams) -> nothing)
+"Who has the expansions of the generated functions that lowering itself calls: the image, or the session that builds one."
+abstract type Expander end
+struct InImage <: Expander end
+ready_expansion(::InImage, ::PMethod, ::Vector{Any}, ::Vector{Any}) = nothing
+const EXPAND = Ref{Expander}(InImage())
 "What a generated function's generator gives for these argument types (`jl_code_for_staged`)."
 function generated_code(m::PMethod, a::Vector{Any}, sparams::Vector{Any})::PCode
     local h = UInt(length(a))
     for x in a; h = mix(arg_id(x), h); end
     local had = get(m.expanded, h, nothing)
-    had === nothing || return had::PCode
+    if had !== nothing
+        had isa Lazy && (had = m.expanded[h] = fill_code(had, m))
+        return had::PCode
+    end
     local ts = Any[ptype(x) ? PTypeOf(x) : type_of(x) for x in a]
     local given = m.isva ? Any[ts[1:m.nargs-1]; PTuple(ts[m.nargs:end])] : ts
     # what lowering itself calls is in the image, as native Julia's system image holds it: to lower it would ask for itself
     if EXPANDING[]
-        local ready = EXPAND[](m, ts, sparams)
+        local ready = ready_expansion(EXPAND[], m, ts, sparams)
         ready === nothing || return m.expanded[h] = ready
     end
     local outer = EXPANDING[]
@@ -400,14 +413,17 @@ function add_method!(m::PMethod)::PMethod
     local f = (unwrap_all(m.sig)::PData).params[1]
     f = unwrap_all(f)
     local list = if f isa PData
-        get!(() -> PMethod[], METHODS.by_name, f.name)
+        local had = methods_of(f.name)
+        had === nothing ? (f.name.methods = Any[]) : had
     elseif f isa PTypeOf && unwrap_all(f.T) isa PData
-        get!(() -> PMethod[], METHODS.by_type, unwrap_all(f.T).name)
+        local n = unwrap_all(f.T).name::PName
+        local had = constructors_of(n)
+        had === nothing ? (n.constructors = Any[]) : had
     else
-        METHODS.rest
+        OPEN_METHODS
     end
     for i in eachindex(list)
-        same_type(list[i].sig, m.sig) || continue
+        same_type((list[i]::PMethod).sig, m.sig) || continue
         list[i] = m
         empty!(CALLS)
         return m

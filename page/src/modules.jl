@@ -6,7 +6,7 @@ function binding(m::PModule, n::Symbol)::PBinding
     b === nothing || return b
     b = PBinding(m, n, GUARD, UNDEF, NAMES.any, nothing, false, false, -1)
     m.bindings[n] = b
-    m.fill === nothing || m.fill(b)
+    m.fill === nothing || fill_binding!(m.fill::Lazy, b)
     return b
 end
 "The binding a name stands for: itself, what it imports, or what a module it uses exports."
@@ -17,7 +17,9 @@ function resolve(b::PBinding)::PBinding
         local t = binding(u::PModule, b.name)
         t.exported || continue
         t = t === b ? b : resolve(t)
-        t.kind == GUARD || return t
+        t.kind == GUARD && continue
+        b.kind = IMPORT; b.target = t; b.how = t.kind == CONST ? 4 : 3   # (an implicit import: a definition of the module's own takes its place)
+        return t
     end
     return b
 end

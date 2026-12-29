@@ -1,0 +1,228 @@
+# Writes the image: `julia +rc --startup-file=no page/build/write.jl <file>`. What is in it is what this session's Core and Base are, their
+# parser and lowering among them, and what running the programs below asked its own inference and lowering for.
+include("../src/kernel.jl"); include("../src/lift.jl")
+init_types!()
+load_methods!()
+
+const INDEX = IdDict{Any,Int}()                              # a record for each object,
+const QUEUE = Any[]
+const BYTES = Dict{Int,Vector{UInt8}}()
+const PLAIN = Dict{Any,Int}()                                # one for each value of a plain kind
+const SYMBOLS = Dict{Symbol,Int}(); const SYMBOL_LIST = Symbol[]
+const NATIVE_MODULES = IdDict{PModule,Module}()
+struct Blob; write::Function; end
+mutable struct Count; n::Int; end
+const RECORDS = Count(0)
+const SEEN = IdDict{PModule,Int}()
+new_record(@nospecialize(x))::Int = (push!(QUEUE, (RECORDS.n += 1) => x); RECORDS.n)
+
+const Out = Vector{UInt8}
+function number!(o::Out, x::Integer)
+    local u = x % UInt64
+    while u >= 0x80; push!(o, (u % UInt8) | 0x80); u >>= 7; end
+    push!(o, u % UInt8); nothing
+end
+int!(o::Out, x::Int) = number!(o, (x << 1) ⊻ (x >> 63))
+word!(o::Out, x::UInt) = append!(o, reinterpret(UInt8, [x]))
+symbol!(o::Out, s::Symbol) = number!(o, get!(() -> (push!(SYMBOL_LIST, s); length(SYMBOL_LIST)), SYMBOLS, s))
+function value!(o::Out, @nospecialize(x))
+    x === nothing && return number!(o, 3)
+    x === true && return number!(o, 1 << 2 | 3)
+    x === false && return number!(o, 2 << 2 | 3)
+    x === UNDEF && return number!(o, 3 << 2 | 3)
+    x === BOTTOM && return number!(o, 4 << 2 | 3)
+    x === NOLENGTH && return number!(o, 5 << 2 | 3)
+    x === GONE && return number!(o, 6 << 2 | 3)
+    x isa Symbol && return number!(o, get!(() -> (push!(SYMBOL_LIST, x); length(SYMBOL_LIST)), SYMBOLS, x) << 2 | 1)
+    x isa Int && -(1 << 40) < x < (1 << 40) && return number!(o, ((x << 1) ⊻ (x >> 63)) << 2 | 2)
+    local i = x isa Union{Prim,String} ? get!(() -> new_record(x), PLAIN, (typeof(x), x isa AbstractFloat ? reinterpret(Unsigned, x) : x)) :
+        x isa PBits || x isa PIntrinsic || x isa PPtr || x isa PRef || x isa PVararg || x isa PTypeOf || x isa PBuiltin ? new_record(x) : get!(() -> new_record(x), INDEX, x)
+    number!(o, i << 2)
+end
+values!(o::Out, xs) = (number!(o, length(xs)); for x in xs; value!(o, x); end)
+blob!(o::Out, f) = number!(o, new_record(Blob(f)))
+"Of this session, and not of a program it was trained by."
+own_method(m::PMethod)::Bool = (for x in values(MODULES); x === m.mod && return true; end; false)
+own_methods(xs) = xs === nothing ? nothing : Any[m for m in xs if own_method(m::PMethod)]
+blob_or_none!(o::Out, @nospecialize(xs)) = xs === nothing || isempty(xs) ? number!(o, 0) : blob!(o, q -> values!(q, xs))
+own_id!(o::Out, @nospecialize(x)) = haskey(_object_ids, x) ? (push!(o, 0x01); word!(o, _object_ids[x])) : push!(o, 0x00)
+
+function op!(o::Out, x::Op)
+    number!(o, x.code); int!(o, x.a); int!(o, x.b); value!(o, x.x); number!(o, length(x.args))
+    for a in x.args; op!(o, a); end
+end
+function code!(o::Out, c::PCode)
+    number!(o, length(c.names)); for n in c.names; symbol!(o, n); end
+    c.nslots == length(c.names) || error("slots without names")
+    number!(o, length(c.ops)); for x in c.ops; op!(o, x); end
+end
+prim_code_of(@nospecialize(x)) = findfirst(==(typeof(x)), PRIMS)::Int
+function write_record!(o::Out, @nospecialize(x))
+    if x isa Blob; x.write(o)
+    elseif x isa String; number!(o, R_STRING); number!(o, ncodeunits(x)); append!(o, codeunits(x))
+    elseif x isa Prim; number!(o, R_PRIM); number!(o, prim_code_of(x)); append!(o, reinterpret(UInt8, [prim_bits(x)]))
+    elseif x isa PBits; number!(o, R_BITS); value!(o, x.type); append!(o, reinterpret(UInt8, [x.bits]))
+    elseif x isa PPtr; number!(o, R_PTR); value!(o, x.type); value!(o, x.base); int!(o, x.at)
+    elseif x isa PVar; number!(o, R_VAR); symbol!(o, x.name); value!(o, x.lb); value!(o, x.ub)
+    elseif x isa PData
+        number!(o, R_DATA); value!(o, x.name); values!(o, x.params)
+        x.instance isa PBuiltin ? (number!(o, x.instance.code + 1); symbol!(o, x.instance.name)) : number!(o, 0)
+    elseif x isa PUnion; number!(o, R_UNION); value!(o, x.a); value!(o, x.b)
+    elseif x isa PAll; number!(o, R_ALL); value!(o, x.var); value!(o, x.body)
+    elseif x isa PVararg; number!(o, R_VARARG); value!(o, x.T); value!(o, x.N)
+    elseif x isa PTypeOf; number!(o, R_TYPEOF); value!(o, x.T)
+    elseif x isa PTuple; number!(o, R_TUPLE); values!(o, x.v)
+    elseif x isa PSvec; number!(o, R_SVEC); values!(o, x.v)
+    elseif x isa PObj
+        if x.type.instance === x; number!(o, R_INSTANCE); value!(o, x.type)
+        else
+            number!(o, R_OBJ); value!(o, x.type); number!(o, length(x.f)); own_id!(o, x); for y in x.f; value!(o, y); end
+        end
+    elseif x isa PMem
+        if isempty(x.v) && x.n > 0
+            number!(o, R_BYTES); value!(o, x.type); number!(o, x.n); own_id!(o, x); append!(o, x.b)
+        elseif x.n > 0 && x.type.params[2] in T_.prims
+            local w = bit_width(x.type.params[2]) >> 3
+            number!(o, R_NUMBERS); value!(o, x.type); number!(o, x.n); own_id!(o, x)
+            for y in x.v, k in 0:w-1; push!(o, (prim_bits(y) >> 8k) % UInt8); end
+        else
+            number!(o, R_MEM); value!(o, x.type); number!(o, x.n); own_id!(o, x)
+            local k = 1
+            while k <= x.n
+                local n = 1; while k + n <= x.n && x.v[k+n] === x.v[k]; n += 1; end
+                number!(o, n); value!(o, x.v[k]); k += n
+            end
+        end
+    elseif x isa PRef; number!(o, R_REF); value!(o, x.type); value!(o, x.mem); int!(o, x.at)
+    elseif x isa PModule; write_module!(o, x)
+    elseif x isa PBinding; number!(o, R_BINDING); value!(o, x.mod); symbol!(o, x.name)
+    elseif x isa PIntrinsic; number!(o, R_INTRINSIC); number!(o, x.code); symbol!(o, x.name)
+    elseif x isa PBuiltin; number!(o, R_BUILTIN); value!(o, x.type)
+    elseif x isa PMethod
+        number!(o, R_METHOD); symbol!(o, x.name); value!(o, x.mod); value!(o, x.sig); number!(o, x.nargs); number!(o, x.isva); number!(o, x.nparams)
+        symbol!(o, x.file); number!(o, max(x.line, 0))
+        blob!(o, q -> code!(q, code_of_method(x)))
+        value!(o, x.generator)
+        number!(o, length(x.expanded))
+        for (h, c) in x.expanded; word!(o, h); blob!(o, q -> code!(q, c)); end
+    elseif x isa PName
+        filled(x)
+        number!(o, R_NAME); symbol!(o, x.name); word!(o, x.id); value!(o, x.mod); number!(o, x.abstract | x.mutable << 1)
+        blob_or_none!(o, own_methods(methods_of(x))); blob_or_none!(o, own_methods(constructors_of(x)))
+        value!(o, x.singleton)
+        blob!(o, function (q)
+            values!(q, x.vars); value!(q, x.super); values!(q, x.names); values!(q, x.types); number!(q, x.primitive); number!(q, x.ninit)
+            values!(q, x.consts); values!(q, x.atomics)
+        end)
+        value!(o, x.wrapper)
+    else error("no record for a ", typeof(x)) end
+end
+const BINDING_BLOBS = IdDict{PModule,Dict{Symbol,Int}}()       # the record of each name written
+const MODULE_RECORDS = Pair{Int,PModule}[]
+"A module's record: its names, and those its `using`s give that some code read so far asks for."
+function write_module!(o::Out, m::PModule)
+    number!(o, R_MODULE); symbol!(o, m.name); word!(o, m.id); number!(o, m.edition); number!(o, m.counter); value!(o, m.parent)
+    local main = m === ROOT.Main
+    local native = get(NATIVE_MODULES, m, nothing)
+    native === nothing && !main && println("a module of no session: ", m.name)
+    local names_ = main ? [:Base, :Core, :Main, :include, :eval] : native === nothing ? collect(keys(m.bindings)) : collect(union(names(native; all = true, imported = true), keys(m.bindings)))
+    local using_ = main ? Any[ROOT.Base, ROOT.Core] : native === nothing ? m.usings : Any[lift_module(u) for u in ccall(:jl_module_usings, Any, (Any,), native) if u isa Module && u !== native]
+    values!(o, using_)
+    local bs = Pair{Symbol,PBinding}[]
+    for n in names_
+        if main && (n === :include || n === :eval)
+            local b = PBinding(m, n, CONST, PObj(n === :eval ? global_value(ROOT.Core, :EvalInto) : global_value(ROOT.Base, :IncludeInto), Any[m]), NAMES.any, nothing, false, false, -1)
+            push!(bs, n => b); continue
+        end
+        local b = binding(m, n)
+        b.kind == GUARD && !b.exported && !b.public || push!(bs, n => b)
+    end
+    number!(o, length(bs))
+    local had = get!(() -> Dict{Symbol,Int}(), BINDING_BLOBS, m)
+    for (n, b) in bs
+        symbol!(o, n)
+        number!(o, get!(had, n) do; new_record(Blob(function (q)
+            number!(q, b.kind | b.exported << 3 | b.public << 4); int!(q, b.how)
+            b.kind == IMPORT ? (value!(q, b.target.mod); symbol!(q, b.target.name)) : (value!(q, b.type); value!(q, b.value))
+        end)); end)
+    end
+end
+
+"Run programs so that what they ask of this session (inference, the expansions lowering itself calls) is in the image."
+function train!(programs::Vector{String})
+    for src in programs
+        local m = new_module(:Main, nothing, true); m.edition = ROOT.Main.edition
+        for (n, T) in ((:include, global_value(ROOT.Base, :IncludeInto)), (:eval, global_value(ROOT.Core, :EvalInto))); declare_const!(m, n, PObj(T, Any[m])); end
+        try
+            local v = call(Any[lift_object(Base.include_string), m, src, "p"])
+            call(Any[lift_object(repr), v])
+        catch e
+            e isa PageThrow || rethrow()
+            try; call(Any[lift_object(sprint), lift_object(showerror), e.value]); catch e; e isa PageThrow || rethrow(); end
+        end
+        empty!(EXCEPTIONS); empty!(STACK); printed()
+    end
+end
+function write_image(path::String)
+    # what training made is not the image's: the methods it defined, and the types whose module is none of the session's
+    local o = UInt8[]
+    for (n, m) in MODULES; NATIVE_MODULES[m] = n; end
+    value!(o, NAMES.any.name); value!(o, NAMES.Tuple)
+    for x in roots_of(Names); value!(o, x); end
+    for x in roots_of(Kinds); value!(o, x); end
+    values!(o, T_.prims)
+    for x in roots_of(Wellknown); value!(o, x); end
+    for x in roots_of(Root); value!(o, x); end
+    value!(o, TYPE[]); value!(o, OPTIONS[]); value!(o, PAGE_OUT[])
+    number!(o, length(KNOWN)); for (n, t) in KNOWN; symbol!(o, n); value!(o, t); end
+    values!(o, own_methods(OPEN_METHODS))
+    number!(o, length(INFERRED)); for (h, t) in INFERRED; word!(o, h); number!(o, new_record(Blob(q -> value!(q, t)))); end
+    local sizes = Dict{String,Int}()
+    local at = 1
+    while true
+        if at > length(QUEUE)
+            # the modules last, and again while what they hold has led to more of their names
+            local before = length(QUEUE)
+            for (i, m) in copy(MODULE_RECORDS)
+                haskey(BINDING_BLOBS, m) && length(m.bindings) == SEEN[m] && continue
+                local q = UInt8[]; write_module!(q, m); BYTES[i] = q; SEEN[m] = length(m.bindings)
+            end
+            length(QUEUE) == before && break
+            continue
+        end
+        local (i, x) = QUEUE[at]; QUEUE[at] = nothing; at += 1
+        local q = UInt8[]
+        for (n, m) in MODULES; haskey(NATIVE_MODULES, m) || (NATIVE_MODULES[m] = n); end
+        x isa PModule && (push!(MODULE_RECORDS, i => x); continue)
+        local t0 = time()
+        write_record!(q, x)
+        haskey(ENV, "IMAGE_TRACE") && time() - t0 > 1 && println("slow ", round(time() - t0; digits = 1), " s ", typeof(x), " ", x isa PMethod || x isa PName || x isa PModule ? x.name : x isa PObj ? x.type.name.name : "", " ", length(q))
+        BYTES[i] = q
+        if haskey(ENV, "IMAGE_TRACE") && at % 200_000 == 0
+            local k = Dict{String,Int}(); for e in QUEUE[at:end]; local y = last(e); local n = y isa PObj ? string("PObj ", y.type.name.name) : string(typeof(y)); k[n] = get(k, n, 0) + 1; end
+            println(at, " of ", length(QUEUE), " ", first(sort!(collect(k); by = p -> -last(p)), 6)); flush(stdout)
+            at > 3_000_000 && exit(1)
+        end
+        local k = x isa Blob ? "Blob" : string(nameof(typeof(x))); sizes[k] = get(sizes, k, 0) + length(q)
+    end
+    local file = UInt8[]; append!(file, codeunits("JLPG")); number!(file, IMAGE_FORMAT); word!(file, _ids[])
+    local header = length(file)
+    local u32(x) = append!(file, reinterpret(UInt8, [UInt32(x)]))
+    for _ in 1:5; u32(0); end
+    local put(k, x) = copyto!(file, header + 4(k - 1) + 1, reinterpret(UInt8, [UInt32(x)]))
+    local places = UInt32[]
+    for s in SYMBOL_LIST; push!(places, length(file)); number!(file, ncodeunits(String(s))); append!(file, codeunits(String(s))); end
+    put(1, length(file)); foreach(u32, places)
+    empty!(places)
+    for i in 1:RECORDS.n; push!(places, length(file)); append!(file, BYTES[i]); end
+    put(2, length(file)); foreach(u32, places)
+    put(3, length(SYMBOL_LIST)); put(4, RECORDS.n)
+    put(5, length(file)); append!(file, o)
+    write(path, file)
+    println(length(file), " bytes, ", RECORDS.n, " records, ", length(SYMBOL_LIST), " symbols; ", join(["$k $(v ÷ 1000)k" for (k, v) in sort!(collect(sizes); by = p -> -last(p))], ", "))
+end
+if abspath(PROGRAM_FILE) == @__FILE__
+    programs = [String(strip(s)) for s in split(read(joinpath(@__DIR__, "..", "test", "programs.txt"), String), r"^-- .*\n"m; keepempty = false)]
+    println("trained in ", round(@elapsed(train!(programs)); digits = 1), " s: ", length(EXPANDED), " expansions, ", length(INFERRED), " answers of inference")
+    t = @elapsed write_image(ARGS[1]); println(round(t; digits = 1), " s")
+end
