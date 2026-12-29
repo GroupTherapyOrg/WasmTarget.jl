@@ -664,6 +664,9 @@ function inter(@nospecialize(x), @nospecialize(y), e::IEnv, pos::Int)
         pos == INV && return BOTTOM
         return x isa PTypeOf ? inter_type_kind(x, y, e) : inter_type_kind(y, x, e)
     end
+    return inter_data(x::PData, y::PData, e, pos)
+end
+function inter_data(x::PData, y::PData, e::IEnv, pos::Int)
     if x.name === y.name
         x.name === NAMES.Tuple && return inter_tuple(x, y, e, pos)
         local new = Any[]

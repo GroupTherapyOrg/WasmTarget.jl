@@ -76,7 +76,7 @@ ptype(@nospecialize(x)) = x isa PType
 
 has_free(@nospecialize(x))::Bool = has_free(x, nothing)
 struct Bound; var::PVar; up::Union{Nothing,Bound}; end
-bound_in(v::PVar, env)::Bool = (while env !== nothing; env.var === v && return true; env = env.up; end; false)
+bound_in(v::PVar, env::Union{Nothing,Bound})::Bool = (while env !== nothing; env.var === v && return true; env = env.up; end; false)
 any_free(ps::Vector{Any}, env::Union{Nothing,Bound})::Bool = (for p in ps; has_free(p, env) && return true; end; false)
 function has_free(@nospecialize(x), env::Union{Nothing,Bound})::Bool
     x isa PVar && return !bound_in(x, env)
@@ -111,7 +111,8 @@ in_types(@nospecialize(t), ts::Vector{Any})::Bool = (for u in ts; same_type(t, u
 function same_type(@nospecialize(a), @nospecialize(b), env::Vector{Pair{PVar,PVar}} = Pair{PVar,PVar}[])::Bool
     a === b && return true
     if a isa PData
-        b isa PData && a.name === b.name && length(a.params) == length(b.params) || return false
+        b isa PData || return false
+        a.name === b.name && length(a.params) == length(b.params) || return false
         !a.free && !b.free && a.name !== NAMES.Tuple && return false      # one object each
         return same_types(a.params, b.params, env)
     elseif a isa PVar
@@ -131,7 +132,8 @@ function same_type(@nospecialize(a), @nospecialize(b), env::Vector{Pair{PVar,PVa
         end
         return true
     elseif a isa PAll
-        b isa PAll && a.var.name === b.var.name || return false
+        b isa PAll || return false
+        a.var.name === b.var.name || return false
         same_type(a.var.lb, b.var.lb, env) && same_type(a.var.ub, b.var.ub, env) || return false
         push!(env, a.var => b.var)
         local ok = same_type(a.body, b.body, env)
@@ -522,7 +524,8 @@ function join_types(@nospecialize(a), @nospecialize(b))
     return PUnion(a, b)
 end
 
-kinds_of(@nospecialize(t)) = make_union(Any[p isa PTypeOf ? something(kind_of(p.T), p) : p for p in union_parts(t)])
+kind_or_self(@nospecialize(t)) = (local k = t isa PTypeOf ? kind_of(t.T) : nothing; k === nothing ? t : k)
+kinds_of(@nospecialize(t)) = make_union(Any[kind_or_self(p) for p in union_parts(t)])
 function in_invariant(@nospecialize(x), v::PVar, inv::Bool)::Bool
     x isa PVar && return x === v && inv
     x isa PData && return x.free && (for p in x.params; in_invariant(p, v, inv || x.name !== NAMES.Tuple) && return true; end; false)
@@ -563,7 +566,7 @@ function with_var_(u::PAll, @nospecialize(t), e::SEnv, inv::Bool, right::Bool)::
             end
         end
     end
-    outermost && ok && at <= length(e.out) && (e.out[at] = same_type(b.lb, b.ub) ? b.lb : b.lb isa PTypeOf ? something(kind_of(b.lb.T), b.lb) : !(b.lb isa PBottomType) ? b.lb : u.var)
+    outermost && ok && at <= length(e.out) && (e.out[at] = same_type(b.lb, b.ub) ? b.lb : !(b.lb isa PBottomType) ? kind_or_self(b.lb) : u.var)
     # what others were found to be may name this variable, which ends here
     ok && for o in e.vars
         o.exists || continue
@@ -638,7 +641,7 @@ end
 # ---- the more specific of two methods (julia/src/subtype.c:7365-7843 jl_type_morespecific) -------------------------------------------
 
 struct Occ; var::PVar; n::Int; up::Union{Nothing,Occ}; end
-num_occurs(v::PVar, env)::Int = (while env !== nothing; env.var === v && return env.n; env = env.up; end; 0)
+num_occurs(v::PVar, env::Union{Nothing,Occ})::Int = (while env !== nothing; env.var === v && return env.n; env = env.up; end; 0)
 function count_occurs(@nospecialize(t), v::PVar)::Int
     t === v && return 1
     t isa PUnion && return max(count_occurs(t.a, v), count_occurs(t.b, v))
@@ -648,10 +651,10 @@ function count_occurs(@nospecialize(t), v::PVar)::Int
     t isa PData && return t.free ? (local n = 0; for p in t.params; n += count_occurs(p, v); end; n) : 0
     return 0
 end
-wrapped(@nospecialize(x), env) = (while env !== nothing; (ptype(x) || x isa PVar) && (x = make_all(env.var, x)); env = env.up; end; x)
-sub_msp(@nospecialize(x), @nospecialize(y), @nospecialize(y0), env)::Bool =
+wrapped(@nospecialize(x), env::Union{Nothing,Occ}) = (while env !== nothing; (ptype(x) || x isa PVar) && (x = make_all(env.var, x)); env = env.up; end; x)
+sub_msp(@nospecialize(x), @nospecialize(y), @nospecialize(y0), env::Union{Nothing,Occ})::Bool =
     ptype(x) || x isa PVar ? (ptype(y) || y isa PVar) && subtype(wrapped(x, env), wrapped(y, env)) : same_type(x, y)
-eq_msp(@nospecialize(a), @nospecialize(b), @nospecialize(a0), @nospecialize(b0), env)::Bool =
+eq_msp(@nospecialize(a), @nospecialize(b), @nospecialize(a0), @nospecialize(b0), env::Union{Nothing,Occ})::Bool =
     a === b || (!(ptype(a) || a isa PVar) || !(ptype(b) || b isa PVar) ? same_type(a, b) : sub_msp(a, b, b0, env) && sub_msp(b, a, a0, env))
 
 function nth(ps::Vector{Any}, i::Int)
@@ -659,12 +662,17 @@ function nth(ps::Vector{Any}, i::Int)
     n == 0 && return nothing
     i < n && return ps[i]
     local l = ps[n]
-    l isa PVararg && return l.N isa Int && i >= n + l.N ? nothing : l.T
+    if l isa PVararg
+        local k = l.N
+        return k isa Int && i >= n + k ? nothing : l.T
+    end
     return i == n ? ps[i] : nothing
 end
-va_kind(ps::Vector{Any})::Int = isempty(ps) || !(last(ps) isa PVararg) ? 0 : last(ps).N isa Int ? 1 : last(ps).N isa PVar ? 2 : 3      # none, a number, bound, unbound
+"The Vararg a tuple type's parameters end with."
+va_of(ps::Vector{Any})::Union{Nothing,PVararg} = isempty(ps) ? nothing : (local l = ps[end]; l isa PVararg ? l : nothing)
+va_kind(ps::Vector{Any})::Int = (local l = va_of(ps); l === nothing ? 0 : l.N isa Int ? 1 : l.N isa PVar ? 2 : 3)      # none, a number, bound, unbound
 
-function tuple_specific(c::PData, p::PData, @nospecialize(c0), @nospecialize(p0), inv::Bool, env)::Bool
+function tuple_specific(c::PData, p::PData, @nospecialize(c0), @nospecialize(p0), inv::Bool, env::Union{Nothing,Occ})::Bool
     local cs, ps = c.params, p.params
     local plen, clen = length(ps), length(cs)
     plen == 0 && return false
@@ -689,7 +697,7 @@ function tuple_specific(c::PData, p::PData, @nospecialize(c0), @nospecialize(p0)
         !pdiag && pe isa PVar && num_occurs(pe, env) > 1 && (pdiag = true)
         cva && pva && i >= clen && i >= plen && (some || cdiag && !pdiag) && return true
         local cms = specific(ce, pe, c0, p0, inv, env)
-        !cms && !sub_msp(ce, pe, p0, env) && return some && cva && ck == 2 && num_occurs(last(cs).N, env) > 1
+        !cms && !sub_msp(ce, pe, p0, env) && return some && cva && ck == 2 && num_occurs((va_of(cs)::PVararg).N::PVar, env) > 1
         !cms && i == clen && clen == plen && !cva && pva && eq_msp(ce, pe, c0, p0, env) && ce isa PVar && pe isa PVar && !cdiag && pdiag && return false
         cms && (some = true)
         i += 1
@@ -698,16 +706,19 @@ function tuple_specific(c::PData, p::PData, @nospecialize(c0), @nospecialize(p0)
     cva && !pva && !some && return false
     return some || cdiag && !pdiag
 end
-full_length(ps::Vector{Any})::Int = isempty(ps) ? 0 : last(ps) isa PVararg && last(ps).N isa Int ? length(ps) + last(ps).N - 1 : length(ps)
-function fix_length(a::PData, b::PData, @nospecialize(a0), @nospecialize(b0), swap::Bool, env)::Int
+full_length(ps::Vector{Any})::Int = (local l = va_of(ps); local n = l === nothing ? nothing : l.N; n isa Int ? length(ps) + n - 1 : length(ps))
+function fix_length(a::PData, b::PData, @nospecialize(a0), @nospecialize(b0), swap::Bool, env::Union{Nothing,Occ})::Int
     local n = length(a.params)
     local tail = full_length(b.params) - n + 1
     tail <= 0 && return -1
-    local new = subst(a, last(a.params).N::PVar, tail)::PData
-    any(i -> a.params[i] !== new.params[i], 1:n-1) || return -1
+    local new = subst(a, (va_of(a.params)::PVararg).N::PVar, tail)::PData
+    local changed = false
+    for i in 1:n-1; a.params[i] === new.params[i] || (changed = true; break); end
+    changed || return -1
     eq_msp(b, new, b0, a0, env) && return swap
     return swap ? specific(b, new, b0, a0, false, env) : specific(new, b, a0, b0, false, env)
 end
+plain_param(@nospecialize(p)) = p isa PVararg ? p.T : p
 function bottom_param(@nospecialize(t))::Bool
     while true
         t = unwrap_all(t)
@@ -718,12 +729,13 @@ function bottom_param(@nospecialize(t))::Bool
     end
 end
 is_bottom(@nospecialize(t))::Bool = t isa PBottomType || t isa PVar && is_bottom(t.ub)
+under(u::PAll, env::Union{Nothing,Occ})::Occ = Occ(u.var, count_occurs(u.body, u.var), env)
 function specific(@nospecialize(a), @nospecialize(b), @nospecialize(a0), @nospecialize(b0), inv::Bool, env::Union{Nothing,Occ})::Bool
     a === b && return false
     if a isa PData && b isa PData && a.name === NAMES.Tuple && b.name === NAMES.Tuple
         for i in 1:max(length(a.params), length(b.params))
-            local xa = i <= length(a.params) && bottom_param(a.params[i] isa PVararg ? a.params[i].T : a.params[i])
-            local xb = i <= length(b.params) && bottom_param(b.params[i] isa PVararg ? b.params[i].T : b.params[i])
+            local xa = i <= length(a.params) && bottom_param(plain_param(a.params[i]))
+            local xb = i <= length(b.params) && bottom_param(plain_param(b.params[i]))
             xa == xb || return xa
         end
         local ka, kb = va_kind(a.params), va_kind(b.params)
@@ -735,9 +747,8 @@ function specific(@nospecialize(a), @nospecialize(b), @nospecialize(a0), @nospec
         a === NAMES.any && return false
         b === NAMES.any && !(a isa PVar) && return true
     end
-    under(u::PAll) = Occ(u.var, count_occurs(u.body, u.var), env)
     if a isa PUnion
-        b isa PAll && return specific(a, b.body, a0, b0, inv, under(b))
+        b isa PAll && return specific(a, b.body, a0, b0, inv, under(b, env))
         sub_msp(b, a, a0, env) && return false
         if specific(a.a, b, a0, b0, inv, env) || specific(a.b, b, a0, b0, inv, env)
             return !(b isa PUnion && (specific(b.a, a, b0, a0, inv, env) || specific(b.b, a, b0, a0, inv, env)))
@@ -746,16 +757,17 @@ function specific(@nospecialize(a), @nospecialize(b), @nospecialize(a0), @nospec
     end
     if a isa PTypeOf && !inv
         b === KINDS.TypeofBottom && return false
-        if a.T isa PVar
-            b isa PData && is_kind(b) && !sub_msp(NAMES.any, a.T.ub, b0, env) && return true
-        elseif a.T isa PBottomType
+        local T = a.T
+        if T isa PVar
+            b isa PData && is_kind(b) && !sub_msp(NAMES.any, T.ub, b0, env) && return true
+        elseif T isa PBottomType
             sub_msp(b, TYPE[], TYPE[], env) && return true
         elseif b isa PData && is_kind(b)
             return true
         end
     end
     if b isa PUnion
-        a isa PAll && return specific(a.body, b, a0, b0, inv, under(a))
+        a isa PAll && return specific(a.body, b, a0, b0, inv, under(a, env))
         (specific(a, b.a, a0, b0, inv, env) || specific(a, b.b, a0, b0, inv, env)) && return !specific(b, a, b0, a0, inv, env)
         return false
     end
@@ -766,7 +778,7 @@ function specific(@nospecialize(a), @nospecialize(b), @nospecialize(a0), @nospec
         specific(b.T, a.T, b0, a0, true, env) && (b.T isa PVar || !bf || af) && return false
         return eq_msp(a.T, b.T, a0, b0, env) && !af && bf
     end
-    a isa PData && is_kind(a) && b isa PTypeOf && !inv && b.T isa PVar && sub_msp(NAMES.any, b.T.ub, b0, env) && return true
+    a isa PData && is_kind(a) && b isa PTypeOf && !inv && (local V = b.T; V isa PVar && sub_msp(NAMES.any, V.ub, b0, env)) && return true
     if a isa PData && b isa PData
         a === KINDS.TypeofBottom && is_kind(b) && return true
         local t, up = a, false
@@ -807,8 +819,8 @@ function specific(@nospecialize(a), @nospecialize(b), @nospecialize(a0), @nospec
         end
         return specific(a, b.ub, a0, b0, false, env)
     end
-    a isa PAll && return specific(a.body, b, a0, b0, inv, under(a))
-    b isa PAll && return specific(a, b.body, a0, b0, inv, under(b))
+    a isa PAll && return specific(a.body, b, a0, b0, inv, under(a, env))
+    b isa PAll && return specific(a, b.body, a0, b0, inv, under(b, env))
     return false
 end
 function params_specific(a::PData, b::PData, @nospecialize(a0), @nospecialize(b0), env)::Bool

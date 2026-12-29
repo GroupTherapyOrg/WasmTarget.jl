@@ -33,8 +33,9 @@ function quote_expansion(@nospecialize(x), d::Int)                # julia-bq-exp
         contains_interpolation(x) || return make_expr(:copyast, quoted(x))
         return make_expr(:call, pushfirst!(quote_args(Any[x.f[1]], d), core_ref(:QuoteNode)))
     end
-    x isa PObj && x.type === T_.LineNumberNode && return quoted(x)
-    x isa PObj && x.type === T_.Expr || return x
+    x isa PObj || return x
+    x.type === T_.LineNumberNode && return quoted(x)
+    x.type === T_.Expr || return x
     local h = x.f[1]::Symbol; local a = args_of(x)
     if d == 0 && h === :$
         length(a) == 1 || return Splat(a)
@@ -55,7 +56,8 @@ end
 need_escape(@nospecialize(x))::Bool = x isa PObj && x.type === T_.Expr && !plain_expr(x) || x isa Symbol                                            # need_esc_node: what a scope could mean something else in
 struct MacroScope; mod::PModule; up::Union{Nothing,MacroScope}; end
 function expand_macros(@nospecialize(x), m::PModule, scope::Union{Nothing,MacroScope}, once::Bool)
-    x isa PObj && x.type === T_.Expr || return x
+    x isa PObj || return x
+    x.type === T_.Expr || return x
     local h, list = x.f[1]::Symbol, x.f[2]::PObj
     local a = array_elems(list)
     (h === :inert || h === :module || h === :toplevel || h === :meta) && return x

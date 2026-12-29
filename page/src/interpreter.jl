@@ -316,7 +316,8 @@ function may_match(@nospecialize(t), @nospecialize(p))::Bool
     p isa PAll && (p = unwrap_all(p))
     p isa PVar && return p.ub === NAMES.any || may_match(t, p.ub)
     p isa PUnion && return may_match(t, p.a) || may_match(t, p.b)
-    p isa PData && t isa PData || return t isa PData && p isa PTypeOf ? is_kind(t) : true
+    t isa PData || return true
+    p isa PData || return p isa PTypeOf ? is_kind(t) : true
     local up = t
     while up !== NAMES.any
         up.name === p.name && return true
@@ -401,7 +402,7 @@ function generated_code(m::PMethod, a::Vector{Any}, sparams::Vector{Any})::PCode
         return had::PCode
     end
     local ts = Any[ptype(x) ? PTypeOf(x) : type_of(x) for x in a]
-    local given = m.isva ? Any[ts[1:m.nargs-1]; PTuple(ts[m.nargs:end])] : ts
+    local given = m.isva ? push!(ts[1:m.nargs-1], PTuple(ts[m.nargs:end])) : ts
     # what lowering itself calls is in the image, as native Julia's system image holds it: to lower it would ask for itself
     if EXPANDING[]
         local ready = ready_expansion(EXPAND[], m, ts, sparams)
@@ -410,12 +411,13 @@ function generated_code(m::PMethod, a::Vector{Any}, sparams::Vector{Any})::PCode
     local outer = EXPANDING[]
     EXPANDING[] = true
     local out = try
-        call(Any[m.generator, UInt64(1), m, sparams..., given...])
+        call(append!(append!(Any[m.generator, UInt64(1), m], sparams), given))
     finally
         EXPANDING[] = outer
     end
     out isa PObj && out.type === T_.Expr && (out = lower_generated(m, out))
-    local code = compile_code(array_elems((out::PObj).f[1]), Symbol[array_elems(out.f[5])...])
+    local info = out::PObj
+    local code = compile_code(array_elems(info.f[1]::PObj), symbols(array_elems(info.f[5]::PObj)))
     m.expanded[h] = code
     return code
 end

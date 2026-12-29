@@ -127,7 +127,8 @@ function builtin(c::Int, a::Vector{Any})
     elseif c == 24
         return (x::PRef).at + 1
     elseif c == 25
-        return (x::PRef).at < x.mem.n && !(mem_get(x.mem, x.at) isa Undef)
+        local r = x::PRef
+        return r.at < r.mem.n && !(mem_get(r.mem, r.at) isa Undef)
     elseif c == 26
         return find_method(Any[call_type(y) for y in a[2:end]]) !== nothing
     elseif c == 27
@@ -364,7 +365,8 @@ end
 add_using!(m::PModule, u::PModule)::Nothing = (for v in m.usings; v === u && return nothing; end; pushfirst!(m.usings, u); nothing)
 function same_definition(@nospecialize(a), @nospecialize(b))::Bool
     local x, y = unwrap_all(a), unwrap_all(b)
-    x isa PData && y isa PData || return false
+    x isa PData || return false
+    y isa PData || return false
     local m, n = filled(x.name), filled(y.name)
     m.name === n.name && m.mod === n.mod && m.abstract == n.abstract && m.mutable == n.mutable && m.primitive == n.primitive && m.ninit == n.ninit && m.names == n.names &&
         length(m.vars) == length(n.vars) || return false

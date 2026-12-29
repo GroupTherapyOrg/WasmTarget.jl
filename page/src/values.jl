@@ -134,42 +134,34 @@ function is_a(@nospecialize(x), @nospecialize(T))::Bool
     T === NAMES.any && return true
     if ptype(x)
         T isa PTypeOf && return types_equal(x, T.T)
-        T isa PData && return T === kind_of(x) || subtype(kind_of(x), T)
+        T isa PData && return (local k = kind_of(x)::PData; T === k || subtype(k, T))
         T isa PUnion && return is_a(x, T.a) || is_a(x, T.b)
         return subtype(PTypeOf(x), T)
     end
-    local t = type_of(x)
+    local t = type_of(x)::PData
     return t === T || (T isa PData && T.name === t.name && !T.free && concrete(T) ? false : subtype(t, T))
 end
 
 # ---- `===` and object ids ------------------------------------------------------------------------------------------------------
 
+all_egal(a::Vector{Any}, b::Vector{Any})::Bool = length(a) == length(b) && (for i in eachindex(a); values_egal(a[i], b[i]) || return false; end; true)
 function values_egal(@nospecialize(a), @nospecialize(b))::Bool
     a === b && return true
     if a isa PObj
-        b isa PObj && a.type === b.type && !filled(a.type.name).mutable || return false
-        for i in eachindex(a.f); values_egal(a.f[i], b.f[i]) || return false; end
-        return true
+        b isa PObj || return false
+        return a.type === b.type && !filled(a.type.name).mutable && all_egal(a.f, b.f)
     elseif a isa PTuple
-        b isa PTuple && length(a.v) == length(b.v) || return false
-        for i in eachindex(a.v); values_egal(a.v[i], b.v[i]) || return false; end
-        return true
+        return b isa PTuple && all_egal(a.v, b.v)
     elseif a isa PRef
         return b isa PRef && a.type === b.type && a.mem === b.mem && a.at == b.at
     elseif a isa PPtr
         return b isa PPtr && a.type === b.type && address(a) == address(b)
     elseif a isa PSvec
-        b isa PSvec && length(a) == length(b) || return false
-        for i in 1:length(a); values_egal(a[i], b[i]) || return false; end
-        return true
+        return b isa PSvec && all_egal(a.v, b.v)
     elseif ptype(a)
         return ptype(b) && same_type(a, b)
     elseif a isa PVararg
         return b isa PVararg && same_type(a, b)
-    elseif a isa Tuple                                        # (a value in a type's parameters)
-        b isa Tuple && length(a) == length(b) || return false
-        for i in 1:length(a); values_egal(a[i], b[i]) || return false; end
-        return true
     end
     return false
 end
@@ -241,7 +233,7 @@ bit_width(T::PData)::Int = (local c = code_of(T); c > 0 ? WIDTHS[c] : filled(T.n
 function of_bits(T::PData, u::UInt128)
     local c = code_of(T)
     c > 0 && return of_code(c, u)
-    T.name === T_.Ptr && return PPtr(T, pointed(u % Int64)...)
+    T.name === T_.Ptr && return pointed(T, u % Int64)
     local w = bit_width(T)
     w == 0 && throw(ArgumentError("not a primitive type: $(show_type(T))"))
     return PBits(T, w >= 128 ? u : u & ((UInt128(1) << w) - 1))
@@ -250,27 +242,28 @@ end
 # ---- pointers -----------------------------------------------------------------------------------------------------------------------------
 
 # What a program turns into a number needs an address: each thing pointed into has a range of its own, past every address of a C library
-const ADDRESSES = Tuple{Int,Int,Any}[]
+struct Pointed; from::Int; to::Int; base::Any; end
+const ADDRESSES = Pointed[]
 const ADDRESS_OF = IdDict{Any,Int}()
 base_bytes(@nospecialize(b))::Int = b isa String ? ncodeunits(b) + 1 : b isa PMem ? b.n * mem_width(b) : 8
 function address(p::PPtr)::Int
     p.base === nothing && return p.at
     local a = get(ADDRESS_OF, p.base, 0)
     if a == 0
-        a = isempty(ADDRESSES) ? 1 << 50 : last(ADDRESSES)[2]
-        push!(ADDRESSES, (a, (a + base_bytes(p.base) + 32) & ~15, p.base))
+        a = isempty(ADDRESSES) ? 1 << 50 : last(ADDRESSES).to
+        push!(ADDRESSES, Pointed(a, (a + base_bytes(p.base) + 32) & ~15, p.base))
         ADDRESS_OF[p.base] = a
     end
     return a + p.at
 end
-function pointed(a::Int)::Tuple{Any,Int}
+function pointed(T::PData, a::Int)::PPtr
     local lo, hi = 1, length(ADDRESSES)
     while lo <= hi
         local m = (lo + hi) >> 1
-        local s, e, b = ADDRESSES[m]
-        a < s ? (hi = m - 1) : a >= e ? (lo = m + 1) : return (b, a - s)
+        local p = ADDRESSES[m]
+        a < p.from ? (hi = m - 1) : a >= p.to ? (lo = m + 1) : return PPtr(T, p.base, a - p.from)
     end
-    return (nothing, a)
+    return PPtr(T, nothing, a)
 end
 elem_type(m::PMem) = m.type.params[2]
 elem_width(@nospecialize(T))::Int = T isa PData ? (local w = bit_width(T); w > 0 ? w >> 3 : T === NAMES.any || filled(T.name).abstract || filled(T.name).mutable ? 8 : size_of(T)) : T isa PUnion && isbits_union(T) ? maximum(elem_width, union_parts(T)) : 8
@@ -371,7 +364,9 @@ function byte_of(@nospecialize(x), at::Int, @nospecialize(T))::UInt8
     (x isa Prim || x isa PBits || x isa PPtr) && return (prim_bits(x) >> (8at)) % UInt8
     local off = 0
     local fs = x isa PTuple ? x.v : (x::PObj).f
-    for (t, y) in zip(field_types(type_of(x)::PData), fs)
+    local ts = field_types(type_of(x)::PData)
+    for i in 1:min(length(ts), length(fs))
+        local t, y = ts[i], fs[i]
         local a, s = align_of(t), elem_width(t)
         off = (off + a - 1) ÷ a * a
         off <= at < off + s && return byte_of(y, at - off, t)

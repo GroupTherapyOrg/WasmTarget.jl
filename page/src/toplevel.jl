@@ -154,9 +154,8 @@ function begin_module(parent::PModule, name::Symbol, std::Bool)::PModule
     local b = binding(m, name); b.kind = CONST; b.value = m; b.exported = true
     if std
         push!(m.usings, ROOT.Base)
-        for (n, T) in ((:include, global_value(ROOT.Base, :IncludeInto)), (:eval, global_value(ROOT.Core, :EvalInto)))
-            local c = binding(m, n); c.kind = CONST; c.value = PObj(T, Any[m])
-        end
+        local c = binding(m, :include); c.kind = CONST; c.value = PObj(global_value(ROOT.Base, :IncludeInto)::PData, Any[m])
+        c = binding(m, :eval); c.kind = CONST; c.value = PObj(global_value(ROOT.Core, :EvalInto)::PData, Any[m])
     else
         push!(m.usings, ROOT.Core)
     end

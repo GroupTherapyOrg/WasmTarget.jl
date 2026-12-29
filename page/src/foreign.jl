@@ -61,7 +61,8 @@ function foreign(n::Symbol, a::Vector{Any}, fr::Frame)      # a[1] is the type o
         return matching_methods(a[2], count_of(a[4]), rt)
     elseif n === :jl_call_in_typeinf_world
         local args = Any[load(as_ptr(a[2]), NAMES.any, i) for i in 0:count_of(a[3])-1]
-        args[1] isa PObj && args[1].type.name.name === Symbol("#_return_type") && return return_type(RETURN_TYPES[]::ReturnTypes, args[3])
+        local f = args[1]
+        f isa PObj && f.type.name.name === Symbol("#_return_type") && return return_type(RETURN_TYPES[]::ReturnTypes, args[3])
         return call(args)
     elseif n === :jl_get_binding_partition || n === :jl_get_binding_partition_with_hint
         local b = a[2]::PBinding
@@ -190,9 +191,9 @@ function foreign(n::Symbol, a::Vector{Any}, fr::Frame)      # a[1] is the type o
     elseif n === :jl_symbol
         return Symbol(text_of(a[2]))
     elseif n === :jl_gensym
-        return gensym()
+        return Symbol(string("##", COUNTS[3] += 1))
     elseif n === :jl_tagged_gensym
-        return gensym(bytes_string(as_ptr(a[2]), count_of(a[3])))
+        return Symbol(string("##", bytes_string(as_ptr(a[2]), count_of(a[3])), "#", COUNTS[3] += 1))
     elseif n === :jl_type_unionall
         local v, t = a[2]::PVar, a[3]
         return t isa PVararg ? PVararg(make_all(v, t.T), t.N) : PAll(v, t)
@@ -293,7 +294,8 @@ function foreign(n::Symbol, a::Vector{Any}, fr::Frame)      # a[1] is the type o
     elseif n === :jl_base_relative_to
         return base_relative_to(a[2]::PModule)
     elseif n === :jl_module_getloc
-        a[3] isa PPtr && a[3].base !== nothing && store!(a[3], T_.prims[6], Int32(1), 0)
+        local line = a[3]
+        line isa PPtr && line.base !== nothing && store!(line, T_.prims[6], Int32(1), 0)
         return :none
     elseif n === :jl_get_module_edition
         return (a[2]::PModule).edition
@@ -366,10 +368,10 @@ function foreign(n::Symbol, a::Vector{Any}, fr::Frame)      # a[1] is the type o
         for i in 1:max(bytes, 0); set_byte!(at.base, at.at + i - 1, b[i]); end
         return Int64(bytes)
     elseif n === :utf8proc_grapheme_break
-        return ccall(:utf8proc_grapheme_break, Bool, (UInt32, UInt32), a[2]::UInt32, a[3]::UInt32)
+        return Base.Unicode.isgraphemebreak(char_of(a[2]), char_of(a[3]))
     elseif n === :utf8proc_grapheme_break_stateful
         local at = as_ptr(a[4]); local state = Ref(load(at, T_.prims[6]::PData, 0)::Int32)
-        local out = ccall(:utf8proc_grapheme_break_stateful, Bool, (UInt32, UInt32, Ref{Int32}), a[2]::UInt32, a[3]::UInt32, state)
+        local out = Base.Unicode.isgraphemebreak!(state, char_of(a[2]), char_of(a[3]))
         store!(at, T_.prims[6]::PData, state[], 0)
         return out
     elseif n === :utf8proc_category
@@ -530,7 +532,8 @@ end
 function matching_methods(@nospecialize(tt), limit::Int, @nospecialize(rt))
     local found = PMethod[]
     local seen = unwrap_all(tt)
-    seen isa PData && !isempty(seen.params) || err(:ErrorException, "methods of a type that is no call")
+    seen isa PData || err(:ErrorException, "methods of a type that is no call")
+    isempty(seen.params) && err(:ErrorException, "methods of a type that is no call")
     for ms in candidates(seen.params[1]), m_ in ms
         local m = m_::PMethod
         meet(tt, m.sig) isa PBottomType || push!(found, m)

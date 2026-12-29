@@ -196,7 +196,7 @@ function pcre(n::Symbol, a::Vector{Any})
         return ccall((:pcre2_substring_number_from_name_8, PCRE), Cint, (Ptr{Cvoid}, Cstring), c_ptr(a[2]), text_of(a[3]))
     elseif n === :pcre2_substring_length_bynumber_8
         local x = Ref{Csize_t}(0)
-        local rc = ccall((:pcre2_substring_length_bynumber_8, PCRE), Cint, (Ptr{Cvoid}, UInt32, Ref{Csize_t}), c_ptr(a[2]), prim_bits(a[3]) % UInt32, x)
+        local rc = ccall((:pcre2_substring_length_bynumber_8, PCRE), Cint, (Ptr{Cvoid}, Cint, Ref{Csize_t}), c_ptr(a[2]), count_of(a[3]) % Cint, x)
         store!(as_ptr(a[4]), T_.prims[9]::PData, x[] % UInt64, 0)
         return rc
     elseif n === :pcre2_jit_stack_create_8 || n === :pcre2_match_context_create_8

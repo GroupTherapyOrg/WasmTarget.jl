@@ -18,6 +18,7 @@ like(@nospecialize(x), u::UInt128) = (local c = prim_code(x); c > 0 ? of_code(c,
 wants(f::Symbol) = err(:ErrorException, string(f, ": value is not a primitive type"))
 is_prim(@nospecialize(x))::Bool = x isa Prim || x isa PBits || x isa PPtr
 
+pointee(@nospecialize(x))::PData = (x::PPtr).type.params[1]::PData
 function intrinsic(c::Int, a::Vector{Any})       # a[1] is the intrinsic itself; the codes are Julia's, from 0
     local x = length(a) > 1 ? a[2] : nothing
     if c == 0
@@ -35,30 +36,31 @@ function intrinsic(c::Int, a::Vector{Any})       # a[1] is the intrinsic itself;
         return converted(c, x::PData, a[3])
     elseif c == 79 || c == 80
         local n = (prim_bits(a[3]) % UInt64) % Int64
-        return PPtr((x::PPtr).type, x.base, c == 79 ? x.at + n : x.at - n)
+        local p = x::PPtr
+        return PPtr(p.type, p.base, c == 79 ? p.at + n : p.at - n)
     elseif c == 81
-        return load(x::PPtr, x.type.params[1]::PData, a[3]::Int - 1)
+        return load(x::PPtr, pointee(x), a[3]::Int - 1)
     elseif c == 82
         local E = (x::PPtr).type.params[1]
         is_a(a[3], E) || type_error(:pointerset, E, a[3])
-        store!(x, E::PData, a[3], a[4]::Int - 1)
+        store!(x::PPtr, E::PData, a[3], a[4]::Int - 1)
         return x
     elseif c == 83
         return nothing
     elseif c == 84
-        return load(x::PPtr, x.type.params[1]::PData, 0)
+        return load(x::PPtr, pointee(x), 0)
     elseif c == 85
-        store!(x::PPtr, x.type.params[1]::PData, a[3], 0)
+        store!(x::PPtr, pointee(x), a[3], 0)
         return x
     elseif 86 <= c <= 88
-        local E = (x::PPtr).type.params[1]::PData
-        local old = load(x, E, 0)
+        local E = pointee(x)
+        local old = load(x::PPtr, E, 0)
         if c == 86
-            store!(x, E, a[3], 0)
+            store!(x::PPtr, E, a[3], 0)
             return old
         elseif c == 87
             local new = call(Any[a[3], old, a[4]])
-            store!(x, E, new, 0)
+            store!(x::PPtr, E, new, 0)
             return pair_of(E, old, new)
         end
         local same = values_egal(old, a[3])
