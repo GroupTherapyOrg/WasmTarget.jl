@@ -10,13 +10,13 @@ const INTRINSICS = Symbol[:bitcast, :neg_int, :add_int, :sub_int, :mul_int, :sdi
     :trunc_llvm, :rint_llvm, :sqrt_llvm, :sqrt_llvm_fast, :add_ptr, :sub_ptr, :pointerref, :pointerset, :atomic_fence, :atomic_pointerref, :atomic_pointerset,
     :atomic_pointerswap, :atomic_pointermodify, :atomic_pointerreplace, :cglobal, :llvmcall, :have_fma, :cpu_supports, :cglobal_auto]
 
-width(@nospecialize(x))::Int = (local c = prim_code(x); c > 0 ? WIDTHS[c] : x isa PBits ? bit_width(x.type) : 64)
+width(@nospecialize(x))::Int = (local c = prim_code(x); c > 0 ? WIDTHS[c] : x isa PBits ? bit_width(x.type) : x isa PIntrinsic ? 32 : 64)
 low(u::UInt128, w::Int)::UInt128 = w >= 128 ? u : u & ((UInt128(1) << w) - UInt128(1))
 sign(u::UInt128, w::Int)::Int128 = w >= 128 ? u % Int128 : ((u << (128 - w)) % Int128) >> (128 - w)
 "The bits `u` as a number of the type of `x`."
 like(@nospecialize(x), u::UInt128) = (local c = prim_code(x); c > 0 ? of_code(c, u) : of_bits(type_of(x)::PData, low(u, width(x))))
 wants(f::Symbol) = err(:ErrorException, string(f, ": value is not a primitive type"))
-is_prim(@nospecialize(x))::Bool = x isa Prim || x isa PBits || x isa PPtr
+is_prim(@nospecialize(x))::Bool = x isa Prim || x isa PBits || x isa PPtr || x isa PIntrinsic
 
 pointee(p::PPtr)::PData = p.type.params[1]::PData
 function intrinsic(c::Int, a::Vector{Any})       # a[1] is the intrinsic itself; the codes are Julia's, from 0

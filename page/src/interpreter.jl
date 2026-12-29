@@ -20,6 +20,25 @@ function new_vector(T::PData, xs::Vector{Any})::PObj       # T an Array type
 end
 ref_to(m::PMem)::PRef = (local r = m.ref; r === nothing ? (m.ref = PRef(make_type(T_.MemoryRef, m.type.params), m, 0)) : r)::PRef
 
+"The types of the C calls in new code, worked out as the method is defined (method.c resolve_definition_effects)."
+function resolve_calls!(code::Vector{Any}, @nospecialize(sig))::Vector{Any}
+    local vars = Any[]
+    while sig isa PAll; push!(vars, sig.var); sig = sig.body; end
+    local fr = nothing
+    for s in code
+        s isa PObj && s.type === T_.Expr && s.f[1] === :(=) && (s = array_elems(s.f[2]::PObj)[2])
+        s isa PObj && s.type === T_.Expr && s.f[1] === :foreigncall || continue
+        local xs = s.f[2]::PObj
+        for i in 2:3
+            local x = array_elems(xs)[i]
+            (ptype(x) || x isa PSvec) && continue
+            fr === nothing && (fr = Frame(PCode(Op[], 0, Symbol[]), Any[], Any[], vars, nothing, 0, 0))
+            local r = xs.f[1]::PRef
+            mem_set!(r.mem, r.at + i - 1, value(operand(x), fr::Frame))
+        end
+    end
+    return code
+end
 "Lowered code not yet turned into records."
 struct Body <: Lazy; code::Vector{Any}; names::Vector{Symbol}; end
 fill_code(b::Body, ::PMethod)::PCode = compile_code(b.code, b.names)
@@ -50,11 +69,11 @@ function statement(@nospecialize(s))::Op
                 local a = array_elems(s.f[2]::PObj)
                 return op(O_ASSIGN; a = (a[1]::PObj).f[1]::Int, args = Op[operand(a[2])])
             elseif h === :leave
-                return op(O_LEAVE; a = count_objects(array_elems(s.f[2]::PObj)))
+                return op(O_LEAVE; a = count_objects(array_elems(s.f[2]::PObj)), args = Op[operand(x) for x in array_elems(s.f[2]::PObj)])
             elseif h === :pop_exception
                 return op(O_POPEXC; args = Op[operand(x) for x in array_elems(s.f[2]::PObj)])
             elseif h === :latestworld
-                return NOTHING_OP
+                return op(O_CONST; b = 1, x = s)
             end
         end
     end
@@ -76,7 +95,7 @@ function operand(@nospecialize(s))::Op
     h === :invoke_modify && return op(O_CALL; x = Site(), args = Op[operand(x) for x in a[2:end]])
     h === :new && return op(O_NEW; args = Op[operand(x) for x in a])
     h === :static_parameter && return op(O_SPARAM; a = a[1]::Int)
-    h === :boundscheck && return op(O_CONST; x = true)
+    h === :boundscheck && return op(O_CONST; a = 1, x = true)
     h === :isdefined && return (a[1]::PObj).type === T_.Expr ? op(O_SPDEFINED; a = array_elems((a[1]::PObj).f[2]::PObj)[1]::Int) : op(O_DEFINED; a = (a[1]::PObj).f[1]::Int)
     h === :the_exception && return op(O_EXC)
     h === :copyast && return op(O_COPYAST; args = Op[operand(a[1])])
@@ -86,13 +105,13 @@ function operand(@nospecialize(s))::Op
     if h === :cfunction                                      # its pointer points to the function itself
         local f = a[2]
         while f isa PObj && f.type === T_.QuoteNode; f = f.f[1]; end
-        return f isa Symbol ? op(O_CFUNCTION; x = f) : op(O_CFUNCTION; args = Op[operand(a[2])])
+        return f isa Symbol ? op(O_CFUNCTION; b = 1, x = f, args = Op[op(O_CONST; x = s)]) : op(O_CFUNCTION; args = Op[operand(a[2]), op(O_CONST; x = s)])
     end
     h === :tuple && return op(O_TUPLE; args = Op[operand(x) for x in a])
     h === :throw_undef_if_not && return op(O_UNDEFCHECK; x = a[1], args = Op[operand(a[2])])
     (h === :meta || h === :inbounds || h === :loopinfo || h === :gc_preserve_begin || h === :gc_preserve_end || h === :coverageeffect || h === :aliasscope ||
-        h === :popaliasscope || h === :inline || h === :noinline || h === :latestworld) && return NOTHING_OP
-    return op(O_REFUSED; x = string("a page cannot run a `", h, "` expression"))
+        h === :popaliasscope || h === :inline || h === :noinline || h === :latestworld) && return op(O_CONST; b = 1, x = s)
+    return op(O_REFUSED; x = string("a page cannot run a `", h, "` expression"), args = Op[op(O_CONST; x = s)])
 end
 function foreign_op(a::Vector{Any})::Op
     local target = a[1]; local n = length(a[3]::PSvec)
@@ -107,8 +126,8 @@ function foreign_op(a::Vector{Any})::Op
     end
     name isa PTuple && (name = name.v[1])
     name isa String && (name = Symbol(name))
-    name isa Symbol || return op(O_REFUSED; x = "a page cannot call a C function through a pointer")
-    return op(O_FOREIGN; x = name, args = Op[op(O_CONST; x = a[2]); Op[operand(x) for x in a[6:5+n]]])
+    name isa Symbol || return op(O_REFUSED; x = "a page cannot call a C function through a pointer", args = Op[op(O_CONST; x = make_expr(:foreigncall, a))])
+    return op(O_FOREIGN; x = PSvec(Any[name, target, a[3], a[4], a[5]]), args = Op[op(O_CONST; x = a[2]); Op[operand(x) for x in a[6:5+n]]])
 end
 
 mutable struct Frame
@@ -132,7 +151,7 @@ function value(o::Op, fr::Frame)
         return fr.ssa[o.a]
     elseif c == O_SLOT
         local v = fr.slots[o.a]
-        v isa Undef && err(:UndefVarError, fr.code.names[o.a], UInt64(1), :local)
+        v isa Undef && err(:UndefVarError, fr.code.names[o.a], NOW, :local)
         return v
     elseif c == O_CONST
         return o.x
@@ -150,7 +169,7 @@ function value(o::Op, fr::Frame)
         return new_object(popfirst!(a), a)
     elseif c == O_SPARAM
         local v = fr.sparams[o.a]
-        v isa PVar && err(:UndefVarError, v.name, UInt64(1), :static_parameter)
+        v isa PVar && err(:UndefVarError, v.name, NOW, :static_parameter)
         return v
     elseif c == O_DEFINED
         return !(fr.slots[o.a] isa Undef)
@@ -161,18 +180,18 @@ function value(o::Op, fr::Frame)
     elseif c == O_COPYAST
         return copy_ast(value(o.args[1], fr))
     elseif c == O_FOREIGN
-        return foreign(o.x::Symbol, values_of(o.args, fr), fr)
+        return foreign((o.x::PSvec).v[1]::Symbol, values_of(o.args, fr), fr)
     elseif c == O_TUPLE
         return PTuple(values_of(o.args, fr))
     elseif c == O_SPLATNEW
         local a = values_of(o.args, fr)
         return new_object(a[1], copy((a[2]::PTuple).v))
     elseif c == O_UNDEFCHECK
-        value(o.args[1], fr)::Bool || (o.x === Symbol("##getfield##") ? err(:UndefRefError) : err(:UndefVarError, o.x, UInt64(1), :local))
+        value(o.args[1], fr)::Bool || (o.x === Symbol("##getfield##") ? err(:UndefRefError) : err(:UndefVarError, o.x, NOW, :local))
         return nothing
     end
-    c == O_CFUNCTION && return PPtr(T_.PtrNothing, isempty(o.args) ? global_value((fr.method::PMethod).mod, o.x::Symbol) : value(o.args[1], fr), 0)
-    c == O_FOREIGNGLOBAL && return foreign_global(o.x::Symbol)
+    c == O_CFUNCTION && return PPtr(T_.PtrNothing, o.b == 1 ? global_value((fr.method::PMethod).mod, o.x::Symbol) : value(o.args[1], fr), 0)
+    c == O_FOREIGNGLOBAL && return foreign_global((o.x::PSvec).v[1]::Symbol)
     err(:ErrorException, o.x isa String ? o.x : "a page cannot run this statement")
 end
 function values_of(args::Vector{Op}, fr::Frame)::Vector{Any}
@@ -327,19 +346,32 @@ function dispatch(a::Vector{Any})::Cached
     COUNTS[1] += 1
     local ts = Any[call_type(x) for x in a]
     local found = find_method(ts)
-    found === nothing && err(:MethodError, a[1], PTuple(a[2:end]), UInt64(1))
+    found === nothing && err(:MethodError, a[1], PTuple(a[2:end]), NOW)
     local c = Cached(ts, found.method, found.sparams, find_spec(found.method, ts))
     push!(get!(() -> Cached[], CALLS, h), c)
     return c
 end
 
+"Whether a callee known only by this type could be one of any number of functions, which no lists by name hold."
+function any_callee(@nospecialize(ft))::Bool
+    ft isa PAll && (ft = unwrap_all(ft))
+    ft isa PVar && return any_callee(ft.ub)
+    ft isa PUnion && return any_callee(ft.a) || any_callee(ft.b)
+    ft isa PTypeOf && return unwrap_all(ft.T) isa PVar
+    return ft isa PData && (ft === NAMES.any || filled(ft.name).abstract || is_kind(ft))
+end
 "The lists of methods a call of a function of this type could mean."
 function candidates(@nospecialize(ft))::Vector{Vector{Any}}
     local out = Vector{Any}[]
+    ft isa PAll && (ft = unwrap_all(ft))                        # (types only the compiler asks about)
+    ft isa PVar && (ft = ft.ub)
+    ft isa PUnion && return append!(candidates(ft.a), candidates(ft.b))
     if ft isa PTypeOf
         local b = unwrap_all(ft.T)
+        b isa PVar && (b = unwrap_all(b.ub))
         b isa PData && add_list!(out, constructors_of(b.name))
-        add_list!(out, methods_of((kind_of(ft.T)::PData).name))
+        local k = kind_of(ft.T)
+        k isa PData && add_list!(out, methods_of(k.name))
     else
         local d = ft
         while d isa PData && d !== NAMES.any
@@ -439,12 +471,20 @@ const EXPAND = Ref{Expander}(InImage())
 function generated_code(m::PMethod, a::Vector{Any}, sparams::Vector{Any})::PCode
     local h = UInt(length(a))
     for x in a; h = mix(arg_id(x), h); end
+    return generated_as(m, h, Any[ptype(x) ? PTypeOf(x) : type_of(x) for x in a], sparams)
+end
+"The same for the types of a call."
+function generated_for(m::PMethod, ts::Vector{Any}, sparams::Vector{Any})::PCode
+    local h = UInt(length(ts))
+    for t in ts; h = mix(t isa PTypeOf ? arg_id(t.T) : (t::PData).id, h); end
+    return generated_as(m, h, ts, sparams)
+end
+function generated_as(m::PMethod, h::UInt, ts::Vector{Any}, sparams::Vector{Any})::PCode
     local had = get(m.expanded, h, nothing)
     if had !== nothing
         had isa Lazy && (had = m.expanded[h] = fill_code(had, m))
         return had::PCode
     end
-    local ts = Any[ptype(x) ? PTypeOf(x) : type_of(x) for x in a]
     local given = m.isva ? push!(ts[1:m.nargs-1], PTuple(ts[m.nargs:end])) : ts
     # what lowering itself calls is in the image, as native Julia's system image holds it: to lower it would ask for itself. So is
     # what else the programs called that the image was trained on.
@@ -455,13 +495,13 @@ function generated_code(m::PMethod, a::Vector{Any}, sparams::Vector{Any})::PCode
     local outer = EXPANDING[]
     EXPANDING[] = true
     local out = try
-        call(append!(append!(Any[m.generator, UInt64(1), m], sparams), given))
+        call(append!(append!(Any[m.generator, NOW, m], sparams), given))
     finally
         EXPANDING[] = outer
     end
     out isa PObj && out.type === T_.Expr && (out = lower_generated(m, out))
     local info = out::PObj
-    local code = compile_code(array_elems(info.f[1]::PObj), symbols(array_elems(info.f[5]::PObj)))
+    local code = compile_code(resolve_calls!(array_elems(info.f[1]::PObj), m.sig), symbols(array_elems(info.f[5]::PObj)))
     m.expanded[h] = code
     return code
 end

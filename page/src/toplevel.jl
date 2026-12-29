@@ -193,7 +193,7 @@ end
 const TOPLEVEL = Ref{Any}(nothing)
 "Lowered top-level code run in a module (`jl_eval_thunk`)."
 function eval_thunk(m::PModule, info::PObj)
-    local code = compile_code(array_elems(info.f[1]::PObj), symbols(array_elems(info.f[5]::PObj)))
+    local code = compile_code(resolve_calls!(array_elems(info.f[1]::PObj), nothing), symbols(array_elems(info.f[5]::PObj)))
     local slots = Vector{Any}(undef, code.nslots); fill!(slots, UNDEF)
     return run(Frame(code, slots, Vector{Any}(undef, length(code.ops)), Any[], m, 0, 0), 1)
 end

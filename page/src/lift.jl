@@ -74,6 +74,7 @@ function lift_name(tn::Core.TypeName)::PName
             n.types = isdefined(T, :types) && !n.abstract ? Any[lift_type(x, env) for x in T.types] : Any[]
         end
         n.ninit = length(n.types) - tn.n_uninitialized
+        n.marks = Int(tn.max_methods) | Int(tn.constprop_heuristic) << 8 | Int(tn.concrete_only) << 16
         if n.mutable && T isa DataType
             for i in eachindex(n.types); isconst(T, i) && push!(n.consts, i); Base.isfieldatomic(T, i) && push!(n.atomics, i); end
         end
@@ -188,6 +189,10 @@ function lift_binding!(b::PBinding, m::Module)::Nothing
     local n = b.name
     m === Main && n !== :Base && n !== :Core && n !== :Main && return nothing      # (the runtime's own names, not a page's)
     b.exported = Base.isexported(m, n); b.public = Base.ispublic(m, n)
+    if m === Core && n === :methodtable                     # the table of all methods: only its name is an object here
+        b.kind = CONST; b.value = PObj(lift(Core.MethodTable), Any[nothing, UNDEF, n, lift_module(Core), UNDEF, UNDEF])
+        return nothing
+    end
     if haskey(OVERRIDES, (m, n))
         b.kind = GLOBAL; b.value = OVERRIDES[(m, n)]
         return nothing
@@ -201,6 +206,7 @@ function lift_binding!(b::PBinding, m::Module)::Nothing
         return nothing
     end
     b.kind = isconst(m, n) ? CONST : GLOBAL
+    Base.Compiler.world1_const(GlobalRef(m, n)) && (b.how = FROM_THE_START)
     b.kind == GLOBAL && (b.type = lift(Core.get_binding_type(m, n)))
     b.value = lift_object(getglobal(m, n))
     return nothing
@@ -211,8 +217,18 @@ const LIFTED_METHODS = IdDict{Method,PMethod}()
 function lift_method(m::Method)::PMethod
     get!(LIFTED_METHODS, m) do
         PMethod(m.name, lift_module(m.module), lift(m.sig), Int(m.nargs), m.isva, length(sig_vars(m.sig)), m.file, Int(m.line),
-            Session(_ -> lift_code(m)), isdefined(m, :generator) ? lift_generator(m) : nothing, Dict{UInt,Any}())
+            Session(_ -> lift_code(m)), isdefined(m, :generator) ? lift_generator(m) : nothing, Dict{UInt,Any}(), lift_facts(m))
     end
+end
+const FACTS = Dict{Any,PSvec}()
+function lift_facts(m::Method)::PSvec
+    isdefined(m, :source) || return NO_FACTS
+    local ci = Base.uncompressed_ast(m)
+    local marked = Any[]; for (i, x) in enumerate(ci.ssaflags); x == 0 || append!(marked, Any[i, Int(x)]); end
+    local r = isdefined(m, :recursion_relation) ? m.recursion_relation : nothing
+    local v = Any[Int(m.nospecialize), m.nospecializeinfer, Int(m.constprop), Int(m.purity), Int(m.max_varargs), Int(m.called), Int(m.nkw), Int(ci.inlining), ci.propagate_inbounds, ci.has_fcall,
+        String(copy(ci.slotflags)), Tuple(marked), r]
+    return get!(() -> PSvec(Any[v[1:11]; PSvec(marked); r === nothing ? nothing : lift_object(r)]), FACTS, v)
 end
 const LIFTING_CODE = Ref(false)                              # while optimized code is read, which names the code it calls
 const LIFTED_SPECS = IdDict{Any,PSpec}()

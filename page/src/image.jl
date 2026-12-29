@@ -3,7 +3,7 @@
 #
 # A reference is a number whose two low bits say what it is: a record, a symbol, a small integer, or one of the few values below.
 
-const IMAGE_FORMAT = 3
+const IMAGE_FORMAT = 4
 const R_STRING, R_PRIM, R_BITS, R_PTR, R_VAR, R_DATA, R_UNION, R_ALL, R_VARARG, R_TYPEOF, R_TUPLE, R_SVEC, R_OBJ, R_MEM, R_REF, R_MODULE, R_BINDING, R_METHOD,
     R_NAME, R_INTRINSIC, R_BUILTIN, R_INSTANCE, R_BYTES, R_NUMBERS, R_SPEC = 1:25
 
@@ -171,7 +171,7 @@ function read_plain!(r::Reader, kind::Int)
         local name = symbol!(r); local m = value!(r)::PModule; local sig = value!(r)
         local nargs, isva, nparams = Int(number!(r)), number!(r) == 1, Int(number!(r))
         local file = symbol!(r); local line = Int(number!(r)); local code = Int(number!(r)); local gen = value!(r)
-        local x = PMethod(name, m, sig, nargs, isva, nparams, file, line, AtImage(code), gen, Dict{UInt,Any}())
+        local x = PMethod(name, m, sig, nargs, isva, nparams, file, line, AtImage(code), gen, Dict{UInt,Any}(), value!(r)::PSvec)
         for _ in 1:Int(number!(r)); local h = word!(r); x.expanded[h] = AtImage(Int(number!(r))); end
         local specs = Int(number!(r)); specs == 0 || (x.specs = AtImage(specs))
         return x
@@ -210,7 +210,7 @@ function fill_name!(l::AtImage, n::PName)::Nothing
     n.names = symbols(values!(r))
     n.types = values!(r)
     n.primitive = Int(number!(r)); n.ninit = Int(number!(r))
-    append!(n.consts, Int[x::Int for x in values!(r)]); append!(n.atomics, Int[x::Int for x in values!(r)])
+    append!(n.consts, Int[x::Int for x in values!(r)]); append!(n.atomics, Int[x::Int for x in values!(r)]); n.marks = Int(number!(r))
     return nothing
 end
 function fill_methods(l::AtImage, ::PName)::Vector{Any}

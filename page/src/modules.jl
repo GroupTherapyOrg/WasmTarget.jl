@@ -1,6 +1,7 @@
 # Modules and their names (julia/src/module.c).
 
 const USING_EPOCH = Ref(0)
+const FROM_THE_START = 32                                    # a constant of Core that no world is without (1.14's `world1_const`)
 function binding(m::PModule, n::Symbol)::PBinding
     local had = get(m.bindings, n, nothing)
     had === nothing || return had::PBinding
@@ -25,7 +26,7 @@ function resolve(b::PBinding)::PBinding
 end
 binding_value(b::PBinding) = (b.kind == GLOBAL || b.kind == CONST ? b : resolve(b)).value
 global_value(m::PModule, n::Symbol) = (local b = binding(m, n); local v = binding_value(b); v isa Undef ? undef_var(b) : v)
-undef_var(b::PBinding) = err(:UndefVarError, b.name, UInt64(1), b.mod)
+undef_var(b::PBinding) = err(:UndefVarError, b.name, NOW, b.mod)
 global_defined(m::PModule, n::Symbol)::Bool = !(binding_value(binding(m, n)) isa Undef)
 function set_global!(m::PModule, n::Symbol, @nospecialize(v))
     local b = binding(m, n)

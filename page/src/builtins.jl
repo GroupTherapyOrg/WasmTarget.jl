@@ -172,7 +172,7 @@ function builtin(c::Int, a::Vector{Any})
     elseif c == 68
         return has_free(x)
     elseif c == 69
-        err(:MethodError, x, PTuple(a[3:end]), UInt64(1))
+        err(:MethodError, x, PTuple(a[3:end]), NOW)
     elseif c == 70
         return new_task(x)
     elseif c == 71
@@ -189,6 +189,8 @@ function size_value(@nospecialize(x))::Int
     x isa PMem && return x.n * mem_width(x)
     x isa PSvec && return 8 + 8length(x.v)
     if ptype(x)
+        local w = unwrap_all(x)                              # (every `Ptr` is of one size)
+        w isa PData && filled(w.name).primitive != 0 && return cld(w.name.primitive, 8)
         x isa PData && concrete(x) || (x isa PUnion && isbits_union(x) || err(:ErrorException, string("Argument is an abstract type and does not have a definite size.")))
         x isa PUnion && return elem_width(x)
         (x === T_.String || x.name === T_.Memory) && err(:ErrorException, string("Argument is an incomplete ", x.name.name, " type and does not have a definite size."))
@@ -219,11 +221,20 @@ function invoke_as(a::Vector{Any})
         ok || type_error(:invoke, how.sig, PTuple(args))
         return run_method(how, args, env)
     end
+    if how isa PObj && how.type.name.name === :CodeInstance   # (gf.c jl_f_invoke: the code compiled for some types; here its method runs)
+        local mi = get_field(how, :def)
+        mi isa PObj && mi.type.name.name === :ABIOverride && (mi = get_field(mi, :def))
+        local m = get_field(mi, :def)::PMethod
+        local given = tuple_type(Any[call_type(y) for y in args])
+        local types = get_field(mi, :specTypes)
+        subtype(given, types) || type_error(:invoke, types, PTuple(args))
+        return run_method(m, args, subtype_env(given, m.sig)[2])
+    end
     ptype(how) || type_error(:invoke, KINDS.DataType, how)
     local ft = call_type(f)
     local ts = pushfirst!(copy((unwrap_all(how)::PData).params), ft)
     local found = find_method(ts)
-    found === nothing && err(:MethodError, f, how, UInt64(1))
+    found === nothing && err(:MethodError, f, how, NOW)
     local ok, env = subtype_env(tuple_type(Any[call_type(y) for y in args]), found.method.sig)
     ok || type_error(:invoke, how, PTuple(args[2:end]))
     return run_method(found.method, args, env)
@@ -422,5 +433,5 @@ function define_method!(m::PModule, data::PSvec, code::PObj)::PMethod
         length(xs) == 1 && xs[1] === :generated_only && (code_ = Any[PObj(T_.ReturnNode, Any[UNDEF])])
     end
     return add_method!(PMethod(name, m, sig, length(types), last(types) isa PVararg, length(sparams), file isa Symbol ? file : :none, loc.f[1]::Int,
-        Body(code_, names), generator, Dict{UInt,Any}()))
+        Body(resolve_calls!(code_, sig), names), generator, Dict{UInt,Any}(), facts_of(code, length(types))))
 end

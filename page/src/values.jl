@@ -49,7 +49,7 @@ mutable struct PBinding
     target::Union{Nothing,PBinding}                    # where an imported one is
     exported::Bool
     public::Bool
-    how::Int                       # Base.PARTITION_KIND_*, or -1 for what `kind` says
+    how::Int                       # Base.PARTITION_KIND_*, or -1 for what `kind` says; and FROM_THE_START
 end
 "A statement or an operand of lowered code."
 struct Op; code::Int; a::Int; b::Int; x::Any; args::Vector{Op}; end
@@ -67,9 +67,11 @@ mutable struct PMethod
     generator::Any
     const expanded::Dict{UInt,Any}
     specs::Any                     # its PSpecs, or what gives them
+    const facts::PSvec             # what its code says of it (src/compiler.jl)
+    const instances::Vector{Any}   # its `MethodInstance`s
 end
-PMethod(name::Symbol, m::PModule, @nospecialize(sig), nargs::Int, isva::Bool, nparams::Int, file::Symbol, line::Int, @nospecialize(code), @nospecialize(gen), had::Dict{UInt,Any}) =
-    PMethod(name, m, sig, nargs, isva, nparams, file, line, code, gen, had, nothing)
+PMethod(name::Symbol, m::PModule, @nospecialize(sig), nargs::Int, isva::Bool, nparams::Int, file::Symbol, line::Int, @nospecialize(code), @nospecialize(gen), had::Dict{UInt,Any}, facts::PSvec) =
+    PMethod(name, m, sig, nargs, isva, nparams, file, line, code, gen, had, nothing, facts, Any[])
 "Julia's optimized code of a method for some types of its arguments (`Core.CodeInstance`), and who was optimized counting on it."
 mutable struct PSpec
     const method::Union{Nothing,PMethod}     # or nothing: only a call's types, that some code was optimized by
@@ -79,6 +81,7 @@ mutable struct PSpec
     callers::Any
     valid::Bool
 end
+const NOW = UInt64(2)                                       # the page's world: 1 is the one Julia starts in, which its compiler asks about
 const STACK = PMethod[]                                    # the methods running, for an error's message
 const WHERE = Ref{Vector{PMethod}}(PMethod[])
 const KNOWN = Dict{Symbol,Any}()
@@ -140,7 +143,7 @@ function type_of(@nospecialize(x))
     x isa PMethod && return T_.Method
     x isa PBuiltin && return x.type
     x isa PBinding && return T_.Binding
-    error("the page holds a value of no type of its own: ", typeof(x))
+    err(:ErrorException, string("the page holds a value of no type of its own: ", typeof(x)))
 end
 tuple_of(x::PTuple) = (local t = x.type; t === nothing ? (x.type = tuple_type(Any[type_of(e) for e in x.v])) : t)::PData
 "The type a value is called with: a type's is `Type{T}`."
@@ -220,6 +223,7 @@ function prim_bits(@nospecialize(x))::UInt128
     x isa UInt16 && return x % UInt128
     x isa Int128 && return x % UInt128
     x isa UInt128 && return x
+    x isa PIntrinsic && return x.code % UInt128
     x isa Float16 && return reinterpret(UInt16, x) % UInt128
     x isa Float32 && return reinterpret(UInt32, x) % UInt128
     x isa PBits && return x.bits
@@ -282,7 +286,7 @@ function pointed(T::PData, a::Int)::PPtr
     return PPtr(T, nothing, a)
 end
 elem_type(m::PMem) = m.type.params[2]
-elem_width(@nospecialize(T))::Int = T isa PData ? (local w = bit_width(T); w > 0 ? w >> 3 : T === NAMES.any || filled(T.name).abstract || filled(T.name).mutable ? 8 : size_of(T)) : T isa PUnion && isbits_union(T) ? maximum(elem_width, union_parts(T)) : 8
+elem_width(@nospecialize(T))::Int = T isa PData ? (local w = bit_width(T); w > 0 ? w >> 3 : T === NAMES.any || filled(T.name).abstract || filled(T.name).mutable || holds_itself(T) ? 8 : size_of(T)) : T isa PUnion && isbits_union(T) ? maximum(elem_width, union_parts(T)) : 8
 mem_width(m::PMem)::Int = isempty(m.b) && m.n > 0 ? elem_width(elem_type(m)) : 1
 isbits_union(u::PUnion)::Bool = (for p in union_parts(u); p isa PData && is_bits(p) || return false; end; true)
 function is_bits(T::PData)::Bool
@@ -300,6 +304,17 @@ function plain_bits(T::PData)::Bool
     for t in field_types(T); (t isa PData ? is_bits(t) : t isa PUnion && isbits_union(t)) || return false; end
     return true
 end
+"Whether an immutable type's values hold values of its own name, which are then kept by reference (jltypes.c `references_name`, `mayinlinealloc`)."
+holds_itself(T::PData)::Bool = get!(() -> (local seen = UInt[]; any(t -> holds_name(t, T.name, seen), field_types(T))), HOLDS_ITSELF, T.id)
+function holds_name(@nospecialize(t), n::PName, seen::Vector{UInt})::Bool
+    t isa PUnion && return holds_name(t.a, n, seen) || holds_name(t.b, n, seen)
+    t isa PData && t !== NAMES.any || return false
+    t.name === n && return true
+    (filled(t.name).abstract || filled(t.name).mutable || t.name.primitive > 0 || t.id in seen) && return false
+    push!(seen, t.id)
+    return any(x -> holds_name(x, n, seen), field_types(t))
+end
+const HOLDS_ITSELF = Dict{UInt,Bool}()
 function size_of(T::PData)::Int       # with C's padding (datatype.c jl_compute_field_offsets)
     local w = bit_width(T)
     w > 0 && return w >> 3
@@ -378,7 +393,7 @@ function get_byte(@nospecialize(b), at::Int)::UInt8
     err(:ErrorException, "a pointer into nothing was read")
 end
 function byte_of(@nospecialize(x), at::Int, @nospecialize(T))::UInt8
-    (x isa Prim || x isa PBits || x isa PPtr) && return (prim_bits(x) >> (8at)) % UInt8
+    (x isa Prim || x isa PBits || x isa PPtr || x isa PIntrinsic) && return (prim_bits(x) >> (8at)) % UInt8
     local off = 0
     local fs = x isa PTuple ? x.v : (x::PObj).f
     local ts = field_types(type_of(x)::PData)
@@ -427,6 +442,8 @@ function load(p::PPtr, T::PData, i::Int)       # i from 0, in elements
     if b isa PMem && isempty(b.b) && b.n > 0
         local w = mem_width(b); local at = p.at + i * elem_width(T)
         at % w == 0 && (elem_type(b) === T || !is_bits(T)) && return b.v[at ÷ w + 1]
+    elseif b isa PSvec                                         # (a length, then the values)
+        return b.v[(p.at + 8i) ÷ 8]
     elseif b isa PObj && p.at == 0 && i == 0 && length(b.f) == 1 && type_of(b.f[1]) === T
         return b.f[1]
     end
@@ -476,12 +493,17 @@ end
 bounds(@nospecialize(x), @nospecialize(i)) = err(:BoundsError, x, i)
 no_field(@nospecialize(x), name) = err(:FieldError, type_of(x), name)
 undef_ref() = err(:UndefRefError)
+"A field not set: a `GlobalRef`'s binding, which is looked up when it is asked for, or none."
+function late_field(x::PObj, i::Int)
+    x.type === T_.GlobalRef && i == 3 || undef_ref()
+    return x.f[3] = binding(x.f[1]::PModule, x.f[2]::Symbol)
+end
 function get_field(@nospecialize(x), @nospecialize(name))
     if x isa PObj
         local i = name isa Int ? name : field_at(x.type, name)
         1 <= i <= length(x.f) || (name isa Symbol ? no_field(x, name) : bounds(x, name))
         local v = x.f[i]
-        v isa Undef && undef_ref()
+        v isa Undef && return late_field(x, i)
         return v
     elseif x isa PTuple
         name isa Int || err(:FieldError, type_of(x), name)
@@ -490,7 +512,7 @@ function get_field(@nospecialize(x), @nospecialize(name))
     end
     local n = name isa Int ? (local ns = field_names(type_of(x)::PData); 1 <= name <= length(ns) ? ns[name] : bounds(x, name)) : name::Symbol
     local v = record_field(x, n)
-    v isa Undef && no_field(x, n)
+    v isa Undef && (n in field_names(type_of(x)::PData) ? undef_ref() : no_field(x, n))
     return v
 end
 # the fields of what the page holds as records of its own
@@ -517,10 +539,14 @@ function record_field(@nospecialize(x), n::Symbol)
         n === :wrapper && return x.wrapper
         n === :singletonname && return x.singleton === nothing ? x.name : x.singleton
         n === :n_uninitialized && return Int32(length(filled(x).types) - x.ninit)
-        n === :flags && return UInt8((filled(x).abstract ? 1 : 0) | (x.mutable ? 2 : 0))
-        n === :atomicfields && return PPtr(T_.PtrNothing, nothing, 0)
-        n === :constfields && return PPtr(T_.PtrNothing, nothing, 0)
-        n === :max_methods && return 0x00
+        n === :flags && return UInt8((filled(x).abstract ? 1 : 0) | (x.mutable ? 2 : 0) | (x.abstract || x.mutable ? 0 : 4))
+        n === :atomicfields && return field_bits(filled(x), x.atomics)
+        n === :constfields && return field_bits(filled(x), x.consts)
+        n === :max_methods && return UInt8(filled(x).marks & 0xff)
+        n === :constprop_heuristic && return UInt8(filled(x).marks >> 8 & 0xff)
+        n === :concrete_only && return filled(x).marks >> 16 != 0
+        n === :max_args && return Int32(0)
+        n === :hash && return (x.id % Int64)
     elseif x isa PUnion
         n === :a && return x.a
         n === :b && return x.b
@@ -533,7 +559,7 @@ function record_field(@nospecialize(x), n::Symbol)
         n === :ub && return x.ub
     elseif x isa PVararg
         n === :T && return x.T
-        n === :N && return x.N isa NoLength ? undef_ref() : x.N
+        n === :N && return x.N isa NoLength ? UNDEF : x.N
     elseif x isa PTypeOf
         n === :T && return x.T
     elseif x isa PModule
@@ -542,6 +568,7 @@ function record_field(@nospecialize(x), n::Symbol)
         n === :globalref && return PObj(T_.GlobalRef, Any[x.mod, x.name, x])
         n === :flags && return UInt8((x.exported ? 1 : 0) | (x.public ? 2 : 0))
         n === :value && return binding_value(x)
+        n === :partitions && return partition(x, NOW)
     elseif x isa PMethod
         n === :name && return x.name
         n === :module && return x.mod
@@ -552,24 +579,78 @@ function record_field(@nospecialize(x), n::Symbol)
         n === :line && return Int32(x.line)
         n === :slot_syms && return string(join(code_of_method(x).names, '\0'), '\0')
         n === :primary_world && return UInt64(1)
-        n === :nkw && return Int32(0)
+        n === :nkw && return Int32(fact(x, F_NKW))
+        n === :nospecialize && return Int32(fact(x, F_NOSPECIALIZE))
+        n === :nospecializeinfer && return x.facts.v[F_NOSPECIALIZEINFER]
+        n === :constprop && return UInt8(fact(x, F_CONSTPROP))
+        n === :purity && return UInt16(fact(x, F_PURITY))
+        n === :max_varargs && return UInt8(fact(x, F_VARARGS))
+        n === :called && return Int32(fact(x, F_CALLED))
+        n === :did_scan_source && return 0x03
+        n === :is_for_opaque_closure && return false
+        n === :dispatch_status && return 0x01
+        n === :source && return x.facts.v[F_SLOTS]::String   # (its slots' flags, which is what is asked of the string itself; its code, by jl_uncompress_ir)
+        n === :debuginfo && return no_lines(x)
+        n === :recursion_relation && return (local r = x.facts.v[F_RECURSION]; r === nothing ? UNDEF : r)
+        n === :generator && return x.generator === nothing ? UNDEF : x.generator
+        n === :interferences && return new_mem(T_.MemoryAny, 0)
     end
     return UNDEF
 end
-function type_flags(x::PData)::UInt16       # (datatype.c, julia.h jl_datatype_t: hasfreetypevars, isconcretetype, isdispatchtuple, isbitstype, zeroinit, …)
-    return UInt16((x.free ? 1 : 0) | (concrete(x) ? 2 : 0) | (x.name === NAMES.Tuple && concrete(x) ? 4 : 0) | (is_bits(x) ? 8 : 0))
+const MUTATION_FREE, IDENTITY_FREE = 0x0100, 0x0200
+"A bit for each field, as the C runtime keeps them, or no memory where none is marked."
+function field_bits(n::PName, marked::Vector{Int})::PPtr
+    isempty(marked) && return PPtr(T_.PtrNothing, nothing, 0)
+    local m = new_mem(T_.MemoryUInt8, 4 * cld(length(n.types), 32))
+    for i in marked; m.b[(i-1)>>3+1] |= 0x01 << ((i - 1) & 7); end
+    return PPtr(T_.PtrNothing, m, 0)
 end
+"A type's flags (julia.h jl_datatype_t: hasfreetypevars, isconcretetype, isdispatchtuple, isbitstype, has_concrete_subtype, ismutationfree, isidentityfree)."
+function type_flags(x::PData)::UInt16
+    x.flags >= 0 && return UInt16(x.flags)
+    local n = filled(x.name); local whole = concrete(x)
+    local out = UInt16((x.free ? 1 : 0) | (whole ? 2 : 0) | (is_bits(x) ? 8 : 0))
+    x.name === NAMES.Tuple && all(dispatched, x.params) && (out |= 0x0004)
+    x.flags = Int(out)                                       # (what a type that holds itself reads of itself)
+    x.name === NAMES.Tuple && !all(p -> p !== BOTTOM && (p isa PVararg ? p.T !== BOTTOM : ptype(p) || p isa PVar), x.params) || (out |= 0x0020)
+    if x === T_.String || x === T_.Symbol || x === T_.Module
+        out |= MUTATION_FREE | IDENTITY_FREE
+    elseif x === T_.svec
+        out |= IDENTITY_FREE
+    elseif x === KINDS.DataType || x === KINDS.Union || x === KINDS.UnionAll || x === T_.TypeName || x === KINDS.TypeEgal || x === KINDS.TypeEq || x.name === T_.Ptr && whole
+        out |= MUTATION_FREE
+    elseif whole && x.name !== T_.Memory
+        local ts = n.primitive != 0 ? Any[] : field_types(x)
+        local mutation, identity = true, !n.mutable
+        for (i, t) in enumerate(ts)
+            mutation &= (!n.mutable || i in n.consts) && free_of(t, MUTATION_FREE)
+            identity &= free_of(t, IDENTITY_FREE)
+            i <= n.ninit && (t === BOTTOM || t isa PData && type_flags(t) & 0x0020 == 0) && (out &= ~0x0020)
+        end
+        n.mutable && isempty(ts) && x === T_.Task && (mutation = false)
+        out |= (mutation ? MUTATION_FREE : 0x0000) | (identity ? IDENTITY_FREE : 0x0000)
+    end
+    x.flags = Int(out)
+    return out
+end
+dispatched(@nospecialize(p))::Bool = p isa PTypeOf ? isempty(free_vars!(Any[], p)) : p isa PData && !is_kind(p) && concrete(p)
+free_of(@nospecialize(t), what::UInt16)::Bool = (t = unwrap_all(t); t isa PUnion ? free_of(t.a, what) && free_of(t.b, what) : t isa PData && type_flags(t) & what != 0)
 function field_defined(@nospecialize(x), @nospecialize(name))::Bool
     if x isa PObj
         local i = name isa Int ? name : field_at(x.type, name)
-        return 1 <= i <= length(x.f) && !(x.f[i] isa Undef)
+        return 1 <= i <= length(x.f) && (!(x.f[i] isa Undef) || x.type === T_.GlobalRef)
     elseif x isa PTuple
         return name isa Int && 1 <= name <= length(x.v)
     end
     x isa PModule && return global_defined(x, name::Symbol)
     x isa PVararg && name === :N && return !(x.N isa NoLength)
     x isa PData && name === :instance && return !(instance_of(x) isa Undef)
-    name isa Int && return 1 <= name <= length(field_names(type_of(x)::PData))
+    if name isa Int
+        local ns = field_names(type_of(x)::PData)
+        1 <= name <= length(ns) || return false
+        name = ns[name]
+        x isa PData && name === :instance && return !(instance_of(x) isa Undef)
+    end
     return !(record_field(x, name::Symbol) isa Undef)
 end
 function set_field!(@nospecialize(x), @nospecialize(name), @nospecialize(v))
@@ -588,8 +669,15 @@ type_error(f::Symbol, @nospecialize(T), @nospecialize(v)) = err(:TypeError, f, "
 function instance_of(T::PData)
     T.instance === nothing || return T.instance
     T === T_.Nothing && return nothing
-    concrete(T) && T.name !== T_.Memory && !filled(T.name).mutable && T.name.primitive == 0 && isempty(field_types(T)) && !(T === T_.String || T === T_.Symbol || T === T_.Module || T === T_.svec) || return UNDEF
-    return T.instance = T.name === NAMES.Tuple ? PTuple(Any[], T) : PObj(T, Any[])
+    concrete(T) && T.name !== T_.Memory && !filled(T.name).mutable && !holds_itself(T) && T.name.primitive == 0 && !(T === T_.String || T === T_.Symbol || T === T_.Module || T === T_.svec) || return UNDEF
+    local fs = Any[]                                         # (the one value of a type whose fields' types have one value each)
+    for t in field_types(T)
+        t isa PData || return UNDEF
+        local f = instance_of(t)
+        f isa Undef && return UNDEF
+        push!(fs, f)
+    end
+    return T.instance = T.name === NAMES.Tuple ? PTuple(fs, T) : PObj(T, fs)
 end
 "`new(T, args...)` (`jl_new_structv`)."
 function new_object(@nospecialize(T), args::Vector{Any})

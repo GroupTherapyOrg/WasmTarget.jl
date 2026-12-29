@@ -42,8 +42,9 @@ mutable struct PName
     constructors::Union{Nothing,Lazy,Vector{Any}}  # and of the type itself (a call of `T(…)`)
     const consts::Vector{Int}      # a mutable type's fields declared `const`,
     const atomics::Vector{Int}     # and those `@atomic`
+    marks::Int                     # what inference is told of the function: max_methods, constprop_heuristic and concrete_only, a byte each
 end
-PName(name::Symbol, mod, id::UInt = fresh_id()) = PName(name, mod, PVar[], nothing, Any[], Symbol[], false, false, 0, 0, nothing, Dict{UInt,Vector{Any}}(), nothing, nothing, id, nothing, nothing, Int[], Int[])
+PName(name::Symbol, mod, id::UInt = fresh_id()) = PName(name, mod, PVar[], nothing, Any[], Symbol[], false, false, 0, 0, nothing, Dict{UInt,Vector{Any}}(), nothing, nothing, id, nothing, nothing, Int[], Int[], 0)
 "A type of a name: `Int64`, `Array{Float64,1}`, `Tuple{Int64,Vararg{Any}}`, `Integer`."
 mutable struct PData
     const name::PName
@@ -56,8 +57,9 @@ mutable struct PData
     native::Any                    # the module's own type, where it has one
     const id::UInt
     bits::Int8                     # whether its values are plain bits, -1 until asked
+    flags::Int                     # `DataType.flags`, -1 until asked
 end
-PData(n::PName, p::Vector{Any}, f::Bool, s, t, c::Int8, i, v, id::UInt) = PData(n, p, f, s, t, c, i, v, id, Int8(-1))
+PData(n::PName, p::Vector{Any}, f::Bool, s, t, c::Int8, i, v, id::UInt) = PData(n, p, f, s, t, c, i, v, id, Int8(-1), -1)
 mutable struct PUnion; const a::Any; const b::Any; end
 mutable struct PAll; const var::PVar; const body::Any; end
 struct PVararg; T::Any; N::Any; end
@@ -290,7 +292,7 @@ function field_types(d::PData)::Vector{Any}
     return d.types = Any[subst_all(t, n.vars, d.params) for t in n.types]
 end
 function field_names(d::PData)::Vector{Symbol}
-    d.name === NAMES.NamedTuple && return Symbol[s for s in (d.params[1]::PTuple).v]
+    d.name === NAMES.NamedTuple && return d.params[1] isa PTuple ? Symbol[s for s in (d.params[1]::PTuple).v] : Symbol[]
     return filled(d.name).names
 end
 

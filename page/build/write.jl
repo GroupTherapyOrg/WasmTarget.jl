@@ -62,6 +62,9 @@ function op!(o::Out, x::Op)
     number!(o, x.code); int!(o, x.a); int!(o, x.b); value!(o, x.x isa Site ? nothing : x.x); number!(o, length(x.args))
     for a in x.args; op!(o, a); end
 end
+"A statement of optimized code, which no inference reads again: what only says something of the code is left out."
+plain(x::Op)::Op = x.code == O_CONST && (x.a != 0 || x.b != 0) ? Op(O_CONST, 0, 0, x.b == 1 ? nothing : x.x, NO_OPS) : x.code == O_FOREIGN ? Op(O_FOREIGN, 0, 0, PSvec(Any[(x.x::PSvec).v[1]]), Op[plain(a) for a in x.args]) :
+    Op(x.code, x.a, x.b, x.x, Op[plain(a) for a in x.args])
 function code!(o::Out, c::PCode)
     number!(o, length(c.names)); for n in c.names; symbol!(o, n); end
     c.nslots == length(c.names) || error("slots without names")
@@ -113,13 +116,13 @@ function write_record!(o::Out, @nospecialize(x))
         number!(o, R_METHOD); symbol!(o, x.name); value!(o, x.mod); value!(o, x.sig); number!(o, x.nargs); number!(o, x.isva); number!(o, x.nparams)
         symbol!(o, x.file); number!(o, max(x.line, 0))
         blob!(o, q -> code!(q, code_of_method(x)))
-        value!(o, x.generator)
+        value!(o, x.generator); value!(o, x.facts)
         number!(o, length(x.expanded))
         for (h, c) in x.expanded; word!(o, h); blob!(o, q -> code!(q, c)); end
         blob_or_none!(o, x.specs)
     elseif x isa PSpec
         number!(o, R_SPEC); value!(o, x.method); value!(o, x.types); values!(o, x.sparams)
-        x.code === nothing ? number!(o, 0) : blob!(o, q -> code!(q, x.code)); blob_or_none!(o, x.callers)
+        x.code === nothing ? number!(o, 0) : blob!(o, q -> code!(q, PCode(Op[plain(s) for s in x.code.ops], x.code.nslots, x.code.names))); blob_or_none!(o, x.callers)
     elseif x isa PName
         filled(x)
         number!(o, R_NAME); symbol!(o, x.name); word!(o, x.id); value!(o, x.mod); number!(o, x.abstract | x.mutable << 1)
@@ -127,7 +130,7 @@ function write_record!(o::Out, @nospecialize(x))
         value!(o, x.singleton)
         blob!(o, function (q)
             values!(q, x.vars); value!(q, x.super); values!(q, x.names); values!(q, x.types); number!(q, x.primitive); number!(q, x.ninit)
-            values!(q, x.consts); values!(q, x.atomics)
+            values!(q, x.consts); values!(q, x.atomics); number!(q, x.marks)
         end)
         value!(o, x.wrapper)
     else error("no record for a ", typeof(x)) end

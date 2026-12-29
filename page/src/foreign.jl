@@ -31,12 +31,27 @@ function c_strtod(p::PPtr)::Tuple{Float64,Int}
     end
     return 0.0, 0
 end
+"What a name stands for in a world (`Core.BindingPartition`)."
+function partition(b::PBinding, world::UInt64)::PObj
+    b.kind == GUARD && resolve(b)                             # (a name that a `using` brings in: jl_resolve_implicit_import)
+    world == UInt64(1) && b.how & FROM_THE_START == 0 && return PObj(T_.BindingPartition, Any[nothing, UInt64(0), UInt64(1), b, UInt64(9)])
+    local how = b.how >= 0 ? b.how & 31 : b.kind == CONST ? 0 : b.kind == GLOBAL ? (b.value isa Undef ? 8 : 2) : b.kind == IMPORT ? 5 : 9
+    return PObj(T_.BindingPartition, Any[b.kind == IMPORT ? (b.how == 4 ? resolve(b).value : b.target) : b.kind == CONST ? b.value : b.type, UInt64(0), typemax(UInt64), b, UInt64(how)])
+end
 function foreign(n::Symbol, a::Vector{Any}, fr::Frame)      # a[1] is the type of the result
     local rt = a[1]
     if n === :jl_string_ptr || n === :jl_symbol_name
         return PPtr(ptype(rt) && rt isa PData && rt.name === T_.Ptr ? rt : T_.PtrNothing, a[2] isa Symbol ? String(a[2]) : a[2], 0)
+    elseif n === :jl_uv_puts                                 # (what Core prints, to the page's one stream)
+        call(Any[base(:write), PAGE_OUT[], bytes_string(as_ptr(a[3]), count_of(a[4]))])
+        return nothing
+    elseif n === :jl_uv_putb || n === :jl_uv_putc
+        call(Any[base(:write), PAGE_OUT[], a[3]])
+        return nothing
+    elseif n === :jl_static_show
+        return UInt64(call(Any[base(:write), PAGE_OUT[], call(Any[base(:repr), a[3]])])::Int)
     elseif n === :jl_lower
-        return call(global_value(ROOT.JuliaLowering, :_core_lowering_hook), a[2], a[3], UInt64(1), false, a[6] isa PObj ? a[6] : PObj(T_.LineNumberNode, Any[0, :none]))
+        return call(global_value(ROOT.JuliaLowering, :_core_lowering_hook), a[2], a[3], NOW, false, a[6] isa PObj ? a[6] : PObj(T_.LineNumberNode, Any[0, :none]))
     elseif n === :jl_stored_inline
         return Int32(a[2] isa PData && is_bits(a[2]) || a[2] isa PUnion && isbits_union(a[2]))
     elseif n === :jl_islayout_inline
@@ -49,9 +64,8 @@ function foreign(n::Symbol, a::Vector{Any}, fr::Frame)      # a[1] is the type o
     elseif n === :jl_compress_codelocs
         return compress_codelocs(count_of(a[2]), Int[count_of(x) for x in array_elems(a[3]::PObj)])
     elseif n === :jl_type_intersection_with_env
-        local both = meet(a[2], a[3])
-        local ok, e = subtype_env(both, a[3])
-        return PSvec(Any[both, PSvec(ok ? copy(e) : Any[])])
+        local both = subtype(a[2], a[3]) ? a[2] : meet(a[2], a[3])
+        return PSvec(Any[both, PSvec(both === BOTTOM ? Any[] : compiler_env(both, a[3]))])
     elseif n === :jl_gf_invoke_lookup
         local ts = unwrap_all(a[2])
         ts isa PData || return nothing
@@ -90,10 +104,7 @@ function foreign(n::Symbol, a::Vector{Any}, fr::Frame)      # a[1] is the type o
         f isa PObj && f.type.name.name === Symbol("#_return_type") && return return_type(RETURN_TYPES[]::ReturnTypes, args[3])
         return call(args)
     elseif n === :jl_get_binding_partition || n === :jl_get_binding_partition_with_hint
-        local b = a[2]::PBinding
-
-        local how = b.how >= 0 ? b.how : b.kind == CONST ? 0 : b.kind == GLOBAL ? (b.value isa Undef ? 8 : 2) : b.kind == IMPORT ? 5 : 9
-        return PObj(T_.BindingPartition, Any[b.kind == IMPORT ? (b.how == 4 ? resolve(b).value : b.target) : b.kind == CONST ? b.value : b.type, UInt64(0), typemax(UInt64), b, UInt64(how)])
+        return partition(a[2]::PBinding, a[3]::UInt64)
     elseif n === :jl_bpart_get_restriction_value
         return (a[2]::PObj).f[1]
     elseif n === :jl_find_free_typevars
@@ -202,6 +213,10 @@ function foreign(n::Symbol, a::Vector{Any}, fr::Frame)      # a[1] is the type o
         return a[2]
     elseif n === :memset
         local p = as_ptr(a[2]); local u = (prim_bits(a[3]) % UInt8)
+        if p.base isa PMem && !isempty((p.base::PMem).v) && u == 0x00 && !(code_of_held(p.base::PMem))       # objects: none is set after this
+            for i in p.at:8:p.at+count_of(a[4])-1; (p.base::PMem).v[i>>3+1] = UNDEF; end
+            return a[2]
+        end
         for i in 0:count_of(a[4])-1; set_byte!(p.base, p.at + i, u); end
         return a[2]
     elseif n === :memcmp
@@ -237,7 +252,7 @@ function foreign(n::Symbol, a::Vector{Any}, fr::Frame)      # a[1] is the type o
         return Symbol(string("##", bytes_string(as_ptr(a[2]), count_of(a[3])), "#", COUNTS[3] += 1))
     elseif n === :jl_type_unionall
         local v, t = a[2]::PVar, a[3]
-        return t isa PVararg ? PVararg(make_all(v, t.T), t.N) : PAll(v, t)
+        return t isa PVararg ? PVararg(make_all(v, t.T), t.N) : make_all(v, t)
     elseif n === :jl_type_intersection
         return meet(a[2], a[3])
     elseif n === :jl_has_empty_intersection
@@ -353,7 +368,7 @@ function foreign(n::Symbol, a::Vector{Any}, fr::Frame)      # a[1] is the type o
     elseif n === :jl_binding_resolved_p || n === :jl_boundp
         return Int32(global_defined(a[2]::PModule, a[3]::Symbol))
     elseif n === :jl_get_world_counter || n === :jl_get_tls_world_age
-        return UInt64(1)
+        return NOW
     elseif n === :jl_is_in_pure_context || n === :jl_generating_output || n === :jl_is_debugbuild || n === :jl_is_assertsbuild
         return rt === T_.prims[1] ? false : Int32(0)
     elseif n === :jl_threadid
@@ -465,8 +480,12 @@ function foreign(n::Symbol, a::Vector{Any}, fr::Frame)      # a[1] is the type o
     local s = String(n)
     startswith(s, "__gmp") && return gmp(n, a)
     startswith(s, "pcre2_") && return pcre(n, a)
-    err(:ErrorException, string("the page has no C function `", n, "`"))
+    local out = compiler_call(n, a)
+    out === NOT_OURS && err(:ErrorException, string("the page has no C function `", n, "`"))
+    return out
 end
+"Whether a memory holds numbers, which a page keeps one by one."
+code_of_held(m::PMem)::Bool = (local T = m.type.params[2]; T isa PData && is_bits(T))
 const GONE = PIntrinsic(-1, :gone)
 count_of(@nospecialize(x))::Int = (prim_bits(x) % UInt64) % Int64
 flag(@nospecialize(x))::Bool = x isa Bool ? x : prim_bits(x) != 0
@@ -633,10 +652,14 @@ end
 function matching_methods(@nospecialize(tt), limit::Int, ambiguous::Bool, told::Union{Nothing,PPtr})
     local found = PMethod[]
     local seen = unwrap_all(tt)
-    seen isa PData || err(:ErrorException, "methods of a type that is no call")
-    isempty(seen.params) && err(:ErrorException, "methods of a type that is no call")
+    seen isa PData && seen.name === NAMES.Tuple && !isempty(seen.params) && seen.params[1] !== BOTTOM || return new_vector(T_.ArrayAny, Any[])
+    if any_callee(seen.params[1])                             # (more of them than any limit, but for a few odd questions; the answer is then less sharp, not wrong)
+        limit >= 0 && return nothing
+        err(:ErrorException, "a page cannot list the methods of every function of a type")
+    end
     for ms in candidates(seen.params[1]), m_ in ms
         local m = m_::PMethod
+        m in found && continue
         meet(tt, m.sig) isa PBottomType || push!(found, m)
     end
     reverse!(found)                                           # (the last one defined first, as in Julia's table)
@@ -657,9 +680,9 @@ function matching_methods(@nospecialize(tt), limit::Int, ambiguous::Bool, told::
         covered && continue
         rival && told !== nothing && told.base !== nothing && store!(told, T_.prims[6]::PData, Int32(1), 0)
         rival && !ambiguous && continue
-        local both = meet(tt, m.sig)
-        local ok, e = subtype_env(both, m.sig)
-        push!(out, PObj(T_.MethodMatch, Any[both, PSvec(ok ? copy(e) : Any[]), m, subtype(tt, m.sig)]))
+        local whole = subtype(tt, m.sig)
+        local both = whole ? tt : meet(tt, m.sig)
+        push!(out, PObj(T_.MethodMatch, Any[both, PSvec(compiler_env(both, m.sig)), m, whole]))
     end
     limit >= 0 && length(out) > limit && return nothing
     return new_vector(T_.ArrayAny, out)

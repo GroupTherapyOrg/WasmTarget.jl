@@ -42,6 +42,23 @@ function by_name(@nospecialize(s))
     return Expr(:call, getglobal(Core, Symbol(chopsuffix(string(n), "_partition"), n === :setglobalonce_partition ? "!" : "!")), r.mod, QuoteNode(r.name), s.args[3:end]...)
 end
 refused(o::Op)::Bool = o.code == O_REFUSED && o.x isa String && startswith(o.x, "a page cannot") || any(refused, o.args)
+"Each function of Julia's compiler that this Julia comes with compiled, for the types it was compiled for."
+function compiler_instances()::Vector{Core.MethodInstance}
+    local mods, work = Set{Module}([C]), Module[C]
+    while !isempty(work)
+        local m = pop!(work)
+        for n in names(m; all = true)
+            isdefined(m, n) || continue
+            local x = getglobal(m, n)
+            x isa Module && parentmodule(x) === m && !(x in mods) && (push!(mods, x); push!(work, x))
+        end
+    end
+    local out = Core.MethodInstance[]
+    Base.visit(Core.methodtable) do m
+        m isa Method && m.module in mods && for mi in Base.specializations(m); isdefined(mi, :cache) && push!(out, mi); end
+    end
+    return out
+end
 function optimize!()
     page_display!()
     local work, asked = Core.MethodInstance[], IdDict{Any,Bool}()
@@ -52,6 +69,7 @@ function optimize!()
         local tt = try; Tuple{Any[t isa Trainer.PTypeOf ? Core.TypeEgal{Trainer.native_of(t.T)} : Trainer.native_of(t) for t in c.types]...}; catch; continue; end
         of_session(tt) && add!(instance_for(tt))
     end
+    get(ENV, "IMAGE_COMPILER", "1") == "1" && foreach(add!, compiler_instances())
     local trained, n, no = length(work), 0, 0
     local at = 0
     LIFTING_CODE[] = true
