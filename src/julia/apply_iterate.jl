@@ -255,6 +255,18 @@ end
 # the name or the library a foreign call names, a Symbol or a String; nothing where it is neither. Julia computes a library that is no
 # constant once, when the call is first made (`lib_expr`): a binary package's is a global its `__init__` gives a value, read here
 # as every global a module starts with is, and `Base.MPFR.libmpfr` is a call of getproperty
+# the name operand of a foreign call, in the one form the readers here take: a quoted name, or a call of Core.tuple on the name and
+# its library. Julia 1.13 writes both as the tuple's syntax, `(:name,)` and `(:name, library)`. Nothing for a call through a pointer
+@quarantine pin"julia/src/ccall.cpp:571 interpret_symbol_arg" "a foreign call names its function in two forms, by Julia's version" Core.QuoteNode function foreign_target(e::Expr)::Union{Nothing,Expr,QuoteNode}
+    local x = e.args[1]
+    Meta.isexpr(x, :tuple, 1) && (x = x.args[1])
+    Meta.isexpr(x, :tuple, 2) && return Expr(:call, GlobalRef(Core, :tuple), x.args...)
+    return x isa Union{Expr,QuoteNode} ? x : x isa Tuple ? QuoteNode(x) : nothing
+end
+@quarantine pin"julia/src/ccall.cpp:571 interpret_symbol_arg" "the name of a foreign call of Julia's own runtime, nothing for any other" Core.QuoteNode function foreign_name(e::Expr)::Union{Nothing,Symbol}
+    local x = foreign_target(e)
+    return x isa QuoteNode && x.value isa Symbol ? x.value : nothing
+end
 @quarantine pin"julia/src/ccall.cpp:571 interpret_symbol_arg" "the library of a foreign call Julia computes when the call is first made" Core.Symbol function named_library(@nospecialize(x))::Union{Nothing,Symbol,String}
     local v = library_operand(x)
     return v isa Union{Symbol,String} ? v : nothing

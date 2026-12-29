@@ -1727,9 +1727,10 @@ end
 end
 
 # the port a foreign call of Julia's own runtime calls (src/julia/subset.jl libjulia_ports), nothing where it has none
-@quarantine pin"julia/src/ccall.cpp:1419 emit_ccall" "a foreign call of Julia's runtime is a call of its port, whose parameters take what the call passes" Core.QuoteNode function flow_port(flow::TypeFlow, e::Expr)::Union{Nothing,Core.MethodInstance}
-    e.args[1] isa QuoteNode && e.args[1].value isa Symbol || return nothing
-    local ports = libjulia_ports(e.args[1].value)
+@quarantine pin"julia/src/ccall.cpp:1419 emit_ccall" "a foreign call of Julia's runtime is a call of its port, whose parameters take what the call passes" Base.methods function flow_port(flow::TypeFlow, e::Expr)::Union{Nothing,Core.MethodInstance}
+    local name = foreign_name(e)
+    name === nothing && return nothing
+    local ports = libjulia_ports(name)
     return isempty(ports) ? nothing : _entry_specialization(only(methods(first(ports))).sig, flow.world)
 end
 
@@ -1746,7 +1747,7 @@ end
 # the name of the function of the host's `dart` module a statement calls, nothing where it calls none
 @quarantine pin"julia/src/ccall.cpp:571 interpret_symbol_arg" "a foreign call of the host's own functions names their module" Core.QuoteNode function flow_host_name(@nospecialize(e))::Union{Nothing,Symbol}
     Meta.isexpr(e, :foreigncall) || return nothing
-    local target = e.args[1]
+    local target = foreign_target(e)
     # `(name, "dart")`, a call of tuple in lowered code
     local parts = target isa QuoteNode ? target.value : Meta.isexpr(target, :call) && length(target.args) == 3 ? Tuple(a isa QuoteNode ? a.value : a for a in target.args[2:3]) : target
     return parts isa Tuple{Symbol,String} && parts[2] == "dart" ? parts[1] : nothing
@@ -2739,11 +2740,11 @@ end
             elseif Meta.isexpr(e, :invoke_modify)
                 flow_entering!(flow, flow_target(e.args[1]))
                 all(a -> flow_known(flow_type(a, src, sp)), e.args[2:end]) || flow_blur!(flow, Any, "a modifying write in $(flow_text(flow, mi.def))")
-            elseif Meta.isexpr(e, :foreigncall) && e.args[1] isa QuoteNode && e.args[1].value === :jl_genericmemory_copyto
+            elseif Meta.isexpr(e, :foreigncall) && foreign_name(e) === :jl_genericmemory_copyto
                 copied!(types_of(e.args[6]), types_of(e.args[8]))
             elseif Meta.isexpr(e, :foreigncall)
                 # a rethrow throws its operand and writes nothing
-                e.args[1] isa QuoteNode && e.args[1].value === :jl_rethrow_other && (flow_join!(flow, flow.slots, ThrownSlot(), types_of(e.args[6])); continue)
+                foreign_name(e) === :jl_rethrow_other && (flow_join!(flow, flow.slots, ThrownSlot(), types_of(e.args[6])); continue)
                 # the host's own functions keep what they are given and write to none of it
                 flow_host_name(e) === nothing || continue
                 local port = flow_port(flow, e)

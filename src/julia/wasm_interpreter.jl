@@ -1074,7 +1074,7 @@ end
                 body.code[pc] = Meta.isexpr(st, :(=)) ? Expr(:(=), st.args[1], asked) : asked
                 continue
             end
-            if Meta.isexpr(e, :foreigncall) && e.args[1] isa QuoteNode && e.args[1].value === :jl_type_unionall
+            if Meta.isexpr(e, :foreigncall) && foreign_name(e) === :jl_type_unionall
                 local whole = whole_type(e.args[6:7], a -> Core.Compiler.argextype(a, src, sp), a -> a isa Core.SSAValue ? src.code[a.id] : nothing)
                 whole === nothing && continue
                 body === src && (body = copy(src))
@@ -1083,15 +1083,16 @@ end
                 append!(parts, Int[a.id for a in e.args[6:7] if a isa Core.SSAValue])
                 continue
             end
-            if Meta.isexpr(e, :foreigncall) && (Meta.isexpr(e.args[1], :call, 3) || e.args[1] isa QuoteNode && e.args[1].value isa Symbol)
+            if Meta.isexpr(e, :foreigncall) && (Meta.isexpr(foreign_target(e), :call, 3) || foreign_name(e) !== nothing)
+                local target = foreign_target(e)
                 # a function of a library the program links, by the call that copies its operands (linked_call)
-                local names = e.args[1] isa QuoteNode ? Any[e.args[1].value, nothing] : Any[named_library(a) for a in e.args[1].args[2:3]]
-                names[1] isa Union{Symbol,String} && (names[2] !== nothing || e.args[1] isa QuoteNode) || continue
+                local names = target isa QuoteNode ? Any[target.value, nothing] : Any[named_library(a) for a in target.args[2:3]]
+                names[1] isa Union{Symbol,String} && (names[2] !== nothing || target isa QuoteNode) || continue
                 local (called, library) = names
                 local ported = PACKAGE.libjulia_func(library === nothing ? Symbol(called) : (Symbol(called), String(library))) !== nothing
                 local routine = ported ? nothing : linked_function(called, library)
                 # a library named by an expression, `Base.MPFR.libmpfr`, by its name
-                routine === nothing && (library === nothing || !(e.args[1].args[3] isa Expr)) && continue
+                routine === nothing && (library === nothing || !(target.args[3] isa Expr)) && continue
                 body === src && (body = copy(src))
                 if routine === nothing
                     e = copy(e)
