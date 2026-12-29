@@ -679,7 +679,7 @@ end
 # the length
 @quarantine pin"julia/src/gf.c:4207 jl_apply_generic" "the method a call's run-time types select, over the program's overlaid method table" Core.Compiler.findsup function flow_match(@nospecialize(sig), table::WasmMethodTable)::Union{Nothing,Vector{Pair{DataType,Core.MethodMatch}}}
     local out = Pair{DataType,Core.MethodMatch}[]
-    if isdispatchtuple(sig)
+    if known_signature(sig)
         local match = Core.Compiler.findsup(sig, table)[1]
         match === nothing || push!(out, sig => match)
         return out
@@ -1781,7 +1781,8 @@ end
 
 # the fields a kind of type declares Any that hold a type or a type variable
 @quarantine pin"julia/src/julia.h:508 jl_tvar_t" "Julia declares a variable's bounds, a UnionAll's body and a Union's members Any" Core.TypeVar const KIND_TYPE_FIELDS =
-    ((TypeVar, 2), (TypeVar, 3), (UnionAll, 2), (Union, 1), (Union, 2), (Core.TypeofVararg, 1))
+    ((TypeVar, 2), (TypeVar, 3), (UnionAll, 2), (Union, 1), (Union, 2), (Core.TypeofVararg, 1),
+     (VERSION < v"1.14-" ? () : ((Core.TypeEq, 1), (Core.TypeEgal, 1)))...)
 
 # the nodes of Julia's code, which a program makes or its constants hold, never the runtime
 @quarantine pin"julia/src/julia.h:508 jl_tvar_t" "Core declares the nodes of code as it does the runtime's objects" Core.QuoteNode const CODE_NODES =

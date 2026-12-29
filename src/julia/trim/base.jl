@@ -12,6 +12,11 @@
     return nothing
 end
 
+@static if VERSION >= v"1.14-"
+# Julia 1.14 warns by it of a read of a `Type{X}` as the DataType it was
+@quarantine pin"julia/base/deprecated.jl:251 depwarn" "Base asks libjulia whether a generated function is running, which none is in a module" Base.depwarn_if_not_pure @overlay TRIM_METHOD_TABLE Base.depwarn_if_not_pure(msg, funcsym)::Nothing = Base.depwarn(msg, funcsym)
+end
+
 @quarantine pin"julia/base/error.jl:247 _assert_tostring" "julia/base/error.jl:247 _assert_tostring wraps Base.string(msg) in a bootstrap compilerbarrier; in trimmed WasmGC call string(msg) directly so concrete @assert messages compile and match native Julia verbatim" Base._assert_tostring @overlay TRIM_METHOD_TABLE @inline function Base._assert_tostring(msg)::String
     return string(msg)
 end

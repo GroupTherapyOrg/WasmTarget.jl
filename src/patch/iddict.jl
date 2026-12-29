@@ -10,7 +10,7 @@
 # overlays of Base in its method table).
 # formal(dev/formal/IdTable.tla): LookupAgrees, CountAgrees
 
-@quarantine pin"julia/base/iddict.jl:61 rehash!" "Base's rehash! of an IdDict calls the runtime's jl_idtable_rehash through a ccall; WasmGC calls its port" Base.rehash! @consistent_overlay METHOD_TABLE function Base.rehash!(d::IdDict, newsz = length(d.ht)%UInt)::IdDict
+@quarantine pin"julia/base/iddict.jl:61 rehash!" "Base's rehash! of an IdDict calls the runtime's jl_idtable_rehash through a ccall; WasmGC calls its port" Base.rehash! @consistent_overlay METHOD_TABLE function Base.rehash!(d::IdDict, newsz::(VERSION < v"1.14-" ? Any : Integer) = length(d.ht)%UInt)::IdDict
     d.ht = jl_idtable_rehash(d.ht, Base.cconvert(Csize_t, newsz), keytype(d))
     d
 end

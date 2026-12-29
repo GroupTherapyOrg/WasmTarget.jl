@@ -145,6 +145,7 @@
 end
 @quarantine pin"julia/Compiler/src/inferencestate.jl:689 sptypes_from_meth_instance" "a static parameter only the arguments' run-time types give" WasmInterpreterPackage.open_parameter const open_parameter = WasmInterpreterPackage.open_parameter
 @quarantine pin"julia/Compiler/src/typeutils.jl:12 hasuniquerep" "the type of one type value a static type names" WasmInterpreterPackage.exact_type const exact_type = WasmInterpreterPackage.exact_type
+@quarantine pin"julia/Compiler/src/typeutils.jl:12 hasuniquerep" "whether a signature gives every argument's own type" WasmInterpreterPackage.known_signature const known_signature = WasmInterpreterPackage.known_signature
 @quarantine pin"julia/Compiler/src/typeutils.jl:12 hasuniquerep" "whether a type holds one type value" WasmInterpreterPackage.one_type const one_type = WasmInterpreterPackage.one_type
 @quarantine pin"julia/src/ccall.cpp:571 interpret_symbol_arg" "the name of a library a foreign call names" WasmInterpreterPackage.library_text const library_text = WasmInterpreterPackage.library_text
 @quarantine pin"julia/src/ccall.cpp:571 interpret_symbol_arg" "a foreign call names its function in two forms, by Julia's version" WasmInterpreterPackage.foreign_target const foreign_target = WasmInterpreterPackage.foreign_target

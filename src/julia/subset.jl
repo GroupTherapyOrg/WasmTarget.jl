@@ -1034,7 +1034,7 @@ end
     local m = match.method
     local nargs = length(rhs.args)
     (m.isva ? nargs >= m.nargs - 1 : nargs == m.nargs) || return nothing
-    (!isdefined(m, :generator) || Base.isdispatchtuple(match.spec_types)) || return nothing
+    (!isdefined(m, :generator) || known_signature(match.spec_types)) || return nothing
     lowered_primitive(m) === nothing || return nothing
     return Core.Compiler.specialize_method(match)
 end

@@ -402,7 +402,7 @@ end
     local f, method = value(env.args[1]), value(env.args[2])
     f isa Core.Const && f.val === Core._compute_sparams && method isa Core.Const && method.val isa Method || return nothing
     local given = Core.Compiler.argtypes_to_type(Any[value(a) for a in env.args[3:end]])
-    isdispatchtuple(given) && return nothing
+    known_signature(given) && return nothing
     # an argument of a type the signature writes out says nothing of its parameters: without it, the call is not told apart by its types
     local sig = Base.unwrap_unionall(method.val.sig)::DataType
     local given_of = env.args[3:end]
@@ -665,7 +665,7 @@ end
     # method_count or function_text of a value of unknown type is one of its answers, and the call one for type flow to resolve (_open_builtins!)
     # A type with more than one representation (AbstractVector) is a Type in the arguments' tuple, as Julia's inference has it; the signature
     # beside it says which
-    local known = isdispatchtuple(mi.specTypes) || (called === apply_args || called === enter_varargs) && Base.isvarargtype(last(mi.specTypes.parameters)) === false &&
+    local known = known_signature(mi.specTypes) || (called === apply_args || called === enter_varargs) && Base.isvarargtype(last(mi.specTypes.parameters)) === false &&
         isdispatchtuple(Tuple{mi.specTypes.parameters[1:3]...,Tuple{(T === Type || T === supertype(DataType) ? DataType : T for T in fieldtypes(mi.specTypes.parameters[4]))...},mi.specTypes.parameters[5:end]...})
     # a body for any type, which no program enters: the method's own
     called === field_offsets && !known &&
@@ -808,7 +808,7 @@ statement an argument is the result of: Julia's inliner gathers the arguments be
         return all(a -> listed_in(a) !== nothing || read(Core.Compiler.widenconst(value(a))), args[3:end]) ? nothing : opened()
     end
     # the first arguments of known types stay apart from the array, whose elements' types they would join
-    local P = joined_as_array(S) ? 0 : something(findfirst(k -> layout[k] || !Base.isdispatchelem(ps[k + 1]), eachindex(layout)), length(layout) + 1) - 1
+    local P = joined_as_array(S) ? 0 : something(findfirst(k -> layout[k] || !Base.isdispatchelem(exact_type(ps[k + 1])), eachindex(layout)), length(layout) + 1) - 1
     local E = Union{ps[P+2:end]..., open...}
     local call = Any[apply_segments, signature_mark(S), Val(E), Val((ntuple(_ -> nothing, P)..., layout[P+1:end]...)), args[2], operands...]
     local sig = Tuple{typeof(apply_segments),typeof(call[2]),Val{E},typeof(call[4]),F,type_of.(call[6:end])...}

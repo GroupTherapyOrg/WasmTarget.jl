@@ -52,7 +52,7 @@ end
 # Core.TypeofBottom against Type{Union{}}, equal by Julia's mutual subtyping (TypeofBottom's supertype is
 # Type{Union{}}, julia/src/subtype.c:1562 excludes it from the Type{Y} rule), beside types of other kinds; the bits of
 # KEYS[x] == KEYS[j] for every j (builder L's probe, 0f6cea07)
-const TB_KEYS = DataType[Core.TypeofBottom, Type{Union{}}, Int64, Tuple{Int64}, Type{Int64}, DataType]
+const TB_KEYS = (VERSION < v"1.14-" ? DataType : supertype(DataType))[Core.TypeofBottom, Type{Union{}}, Int64, Tuple{Int64}, Type{Int64}, DataType]
 function eqbits(x::Int64)::Int64
     local r = Int64(0)
     for j in 1:length(TB_KEYS)

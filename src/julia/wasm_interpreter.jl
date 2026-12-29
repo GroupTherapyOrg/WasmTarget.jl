@@ -115,6 +115,8 @@ end
 @quarantine pin"julia/Compiler/src/typeutils.jl:12 hasuniquerep" "whether a type holds one type value" Core.Compiler.isconstType one_type(@nospecialize(t))::Bool =
     t isa Type && Core.Compiler.isconstType(exact_type(t)) || t === Type{Union{}}
 end
+@quarantine pin"julia/Compiler/src/typeutils.jl:12 hasuniquerep" "whether a signature gives every argument's own type, a type value among them" Base.isdispatchtuple known_signature(S::Type)::Bool =
+    isdispatchtuple(S) || VERSION >= v"1.14-" && S isa DataType && !Base.isvatuple(S) && isdispatchtuple(Tuple{map(exact_type, fieldtypes(S))...})
 
 # whether a shared body may differ under an answer: one whose effects are all unknown may hold a run-time call (the
 # effects Julia gives a call it cannot infer), and one that returns no concrete type may return what one, or an untyped
@@ -438,7 +440,7 @@ end
     # (one handed on as an argument, `map(Cache, solvers)`, is known by its type, `Type{Cache}`, which Julia takes for no one value)
     local given = Core.Compiler.widenconst(first(arginfo.argtypes))
     local maker = func === nothing && Base.isType(given) && !(given.parameters[1] isa TypeVar) ? given.parameters[1] : func
-    maker isa Type && !(maker isa DataType && isconcretetype(maker)) && !Base.isdispatchtuple(atype) &&
+    maker isa Type && !(maker isa DataType && isconcretetype(maker)) && !known_signature(atype) &&
         !(maker <: NamedTuple && !any(T -> open_elements(Core.Compiler.widenconst(T)), arginfo.argtypes)) &&
         return Core.Compiler.Future{Core.Compiler.CallMeta}(opened_constructor, call, interp, sv)
     interp.answers !== nothing || return call
@@ -476,8 +478,8 @@ end
     end
     return nothing
 end
-@quarantine pin"julia/Compiler/src/inferencestate.jl:911 frame_instance" "whether a call is answered, by the body it is in and its statement" Base.isdispatchtuple answers_at(answers::FlowAnswers, at::Tuple{Core.MethodInstance,Int})::Bool =
-    !(at in answers.refused) && (Base.isdispatchtuple(first(at).specTypes) || first(at) in answers.bodies)
+@quarantine pin"julia/Compiler/src/inferencestate.jl:911 frame_instance" "whether a call is answered, by the body it is in and its statement" Core.MethodInstance answers_at(answers::FlowAnswers, at::Tuple{Core.MethodInstance,Int})::Bool =
+    !(at in answers.refused) && (known_signature(first(at).specTypes) || first(at) in answers.bodies)
 
 # whether the body under inference is one the program may run, whose run-time calls the type flow has seen: one of its own
 # bodies, or one of arguments of known types. Inference also reads a method for arguments of unknown types, to learn what
@@ -486,7 +488,7 @@ end
     interp.answers !== nothing && sv !== nothing || return false
     local mi = Core.Compiler.frame_instance(sv)
     # inferred for one caller's constants, a call still open is one the flow saw, inlined there
-    (Base.isdispatchtuple(mi.specTypes) || mi in interp.answers.bodies) || return false
+    (known_signature(mi.specTypes) || mi in interp.answers.bodies) || return false
     return !(sv isa Core.Compiler.InferenceState) || Core.Compiler.is_constproped(sv) || answers_at(interp.answers, (mi, sv.currpc))
 end
 
@@ -1104,15 +1106,15 @@ end
 
 # whether a call of `m` has its answer only from the types of its arguments, and `S`, its signature, does not give them: the
 # interpreter's body for it stands in until type flow has found them (InferenceState, src/julia/apply_iterate.jl), and answers nothing
-@quarantine pin"julia/Compiler/src/verifytrim.jl:169 verify_codeinstance!" "a call with no body to run, which the trim verifier names an unresolved call" Base.isdispatchtuple stands_in(m::Method, S::Type)::Bool =
-    !isdispatchtuple(S) && (joins_types(m) || any(f -> m === only(methods(f)), (method_count, function_text))) ||
-    !isdispatchtuple(S) && m === only(methods(static_parameter)) && settled_parameter(S.parameters) === nothing
+@quarantine pin"julia/Compiler/src/verifytrim.jl:169 verify_codeinstance!" "a call with no body to run, which the trim verifier names an unresolved call" Core.Method stands_in(m::Method, S::Type)::Bool =
+    !known_signature(S) && (joins_types(m) || any(f -> m === only(methods(f)), (method_count, function_text))) ||
+    !known_signature(S) && m === only(methods(static_parameter)) && settled_parameter(S.parameters) === nothing
 
 # whether a body is one Julia shares among all the types it is given, whose every call is resolved here for each type that reaches it:
 # a function of types alone, or `similar(array, S)`, which makes an array of a type worked out as the program runs. A closed
 # program's arrays are each of a type it knows
 @quarantine pin"julia/base/array.jl:372 similar" "a body Julia shares among the types it is given, called for each of them" Base.similar function called_by_types(mi::Core.MethodInstance)::Bool
-    mi.def isa Method && !isdispatchtuple(mi.specTypes) || return false
+    mi.def isa Method && !known_signature(mi.specTypes) || return false
     return joins_types(mi.def) || mi.def.module === Base && mi.def.name === nameof(similar) &&
         any(T -> T === Type || T === supertype(DataType) || T === DataType, (Base.unwrap_unionall(mi.specTypes)::DataType).parameters)
 end
@@ -1196,6 +1198,11 @@ end
     local at = x.head === :call ? 1 : x.head === :invoke_modify ? 2 : 0
     local f = at > 0 && length(args) >= at && args[at] isa GlobalRef && (args[at]::GlobalRef).mod === Core ? (args[at]::GlobalRef).name : :_
     f === :depwarn_binding && return nothing
+    # a store to a global, which was a call of the builtin
+    if x.head === :(=) && args[1] isa GlobalRef
+        local ref = args[1]::GlobalRef
+        return Expr(:call, GlobalRef(Core, :setglobal!), QuoteNode(ref.mod), QuoteNode(ref.name), args[2])
+    end
     # the address of a C function or variable, a statement of its own where it was the intrinsic's call
     if x.head === :foreignglobal
         local name = args[1]
@@ -1274,7 +1281,7 @@ end
                 local callee = e.args[1] isa Core.CodeInstance ? Core.Compiler.get_ci_mi(e.args[1]) : e.args[1]
                 local answered = callee.def === only(methods(method_count)) ? method_count : callee.def === only(methods(function_text)) ? function_text : nothing
                 local joins = answered === nothing && called_by_types(callee)
-                joins || answered !== nothing && !isdispatchtuple(callee.specTypes) || continue
+                joins || answered !== nothing && !known_signature(callee.specTypes) || continue
                 body === src && (body = copy(src))
                 local asked = joins ? Expr(:call, e.args[2:end]...) : Expr(:call, answered, e.args[3])
                 body.code[pc] = Meta.isexpr(st, :(=)) ? Expr(:(=), st.args[1], asked) : asked
