@@ -323,7 +323,8 @@ time with the type of v's value (julia/src/julia.h:117 jl_typeof): for a tuple t
 types of T's values: for a tuple member of T the split of its parameters' unions (Compiler/src/typeutils.jl:261
 switchtupleunion, as the inliner splits a call's argument tuple), for any other member itself; taken only where every
 one is a concrete type, whose every value's type is itself (a concrete type has no subtype). A member that is not (a
-Vararg, an element typed `Type{X}` whose value's type is DataType, an abstract element) answers nothing. The answers
+Vararg, an element typed `Type{X}` whose value's type is DataType, an abstract element) answers nothing, and so does a
+tuple of more types than Julia can hold in one union (NTuple{10} of a union of five is of 5^10). The answers
 WasmTarget's typeof gives are canonical constants of the same types (the to_typeof arm: a record's pinned type, a row
 of the world's tuple types, the table's entry), so a key's constant is ref.eq to typeof's answer of a value of it.
 
@@ -333,6 +334,7 @@ formal(dev/formal/TypeofKeys.tla) Covered, Exact: every type a value of T can ha
     local splits = Any[]
     for m in Base.uniontypes(T)
         if m isa DataType && m <: Tuple && !isempty(m.parameters) && !Base.isvarargtype(last(m.parameters))
+            prod(p -> Float64(length(Base.uniontypes(p))), m.parameters) > 4096 && return nothing
             append!(splits, Any[Tuple{s...} for s in Core.Compiler.switchtupleunion(Core.Compiler.fallback_lattice, Any[m.parameters...])])
         else
             push!(splits, m)
@@ -2049,8 +2051,9 @@ end
 
 # the fields Julia's trimmed image writer resets to NULL (julia/src/staticdata.c:841-842, `jl_options.trim`): a Binding's
 # backedges, the code that read it, which a trimmed image keeps none of; a constant Binding holds no value there
-# (src/constants.jl visitInstanceConstant). Each a field of its struct, checked when the package loads
-@quarantine pin"julia/src/staticdata.c:768 jl_insert_into_serialization_queue" "Julia's trimmed image writer resets a Binding's backedges to NULL (julia/src/staticdata.c:841-842)" Core.Binding const TRIM_RESET_FIELDS::Tuple{Tuple{DataType,Symbol}} = let fs = ((Core.Binding, :backedges),)
+# (src/constants.jl visitInstanceConstant). From Julia 1.14 a partition's `next` too: the last of the list holds the binding itself, a
+# circle, and the older ones are of worlds no program of one world asks for. Each a field of its struct, checked when the package loads
+@quarantine pin"julia/src/staticdata.c:768 jl_insert_into_serialization_queue" "Julia's trimmed image writer resets a Binding's backedges to NULL (julia/src/staticdata.c:841-842)" Core.Binding const TRIM_RESET_FIELDS::(VERSION < v"1.14-" ? Tuple{Tuple{DataType,Symbol}} : NTuple{2,Tuple{DataType,Symbol}}) = let fs = VERSION < v"1.14-" ? ((Core.Binding, :backedges),) : ((Core.Binding, :backedges), (Core.BindingPartition, :next))
     for (T, n) in fs
         n in fieldnames(T) ||
             throw(ConstructionViolation("TRIM_RESET_FIELDS", "$n is no field of $T in this Julia ($(join(fieldnames(T), ", "))): the field Julia's trimmed image writer resets (julia/src/staticdata.c:841-842) is not where src/julia/classes.jl reads it"))

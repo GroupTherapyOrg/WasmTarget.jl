@@ -1203,6 +1203,10 @@ end
         local ref = args[1]::GlobalRef
         return Expr(:call, GlobalRef(Core, :setglobal!), QuoteNode(ref.mod), QuoteNode(ref.name), args[2])
     end
+    # the calling convention, written with the method that makes the call, which is no value of the program's
+    if x.head === :foreigncall && args[5] isa QuoteNode && (args[5]::QuoteNode).value isa Core.SimpleVector
+        args[5] = QuoteNode((args[5]::QuoteNode).value[3])
+    end
     # the address of a C function or variable, a statement of its own where it was the intrinsic's call
     if x.head === :foreignglobal
         local name = args[1]

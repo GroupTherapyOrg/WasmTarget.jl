@@ -289,7 +289,10 @@ the partition of the program's world, made in the compiling process before the c
             break
         end
         isdefined(p, :next) || break
-        p = p.next
+        # (Julia 1.14 ends the list with its binding)
+        local older = p.next
+        older isa Core.BindingPartition || break
+        p = older
     end
     binding_partition_gap()
 end

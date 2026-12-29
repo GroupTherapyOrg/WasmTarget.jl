@@ -1168,11 +1168,6 @@ end
     reject!(Unquarantined("src/julia/nir.jl: a foreigncall through a function pointer computed at run time, $x"), at)
 end
 
-# A foreign call's operands after its name. Julia 1.14 writes the calling convention, the fourth of these, as `svec(method, n, convention)`, with
-# the method the call was written in
-@quarantine pin"julia/src/ccall.cpp:1419 emit_ccall" "a foreign call's operands, its calling convention by itself" Core.QuoteNode foreign_operands(st::Expr)::Vector{Any} =
-    Any[k == 5 && a isa QuoteNode && a.value isa Core.SimpleVector ? QuoteNode(a.value[3]) : a for (k, a) in enumerate(st.args) if k > 1]
-
 # a statement of Julia's optimized IR as its NirStmt kind; a form outside the census rejects, located
 @quarantine pin"precedent(julia: Compiler/src/abstractinterpretation.jl:3400 abstract_eval_statement_expr)" "Julia's optimized statement forms, read as they are, as Julia's inference reads each Expr head" Core.Expr function _nir_stmt(st, bindings::NirBindings, at::String)::NirStmt
     if st isa Expr
@@ -1199,7 +1194,7 @@ end
             return NirInvoke(t, ops(st.args[2:end]))
         end
         h === :new && return NirNew(ops(st.args))
-        h === :foreigncall && return NirForeignCall(NirValue[_nir_ccall_name(st.args[1], bindings, at); ops(foreign_operands(st))])
+        h === :foreigncall && return NirForeignCall(NirValue[_nir_ccall_name(st.args[1], bindings, at); ops(st.args[2:end])])
         h === :boundscheck && return NirBoundscheck(ops(st.args))
         h === :gc_preserve_begin && return NirGCPreserveBegin(ops(st.args))
         h === :gc_preserve_end && return NirGCPreserveEnd(ops(st.args))
@@ -1718,10 +1713,10 @@ end
 Whether a value of type `T` exists at run time, so a callee of that type is a parameter, dart's `this`:
 Julia's codegen passes no value for a singleton type (a function's type, `isdefined(T, :instance)`) nor for
 `Type{X}` with `X` free of type variables, the type of one type object (a constructor's callee), which it
-treats as a constant (`Core.Compiler.isconstType`). The one source every receiver test reads.
+treats as a constant (`Core.Compiler.isconstType`, which Julia 1.14 asks of the type's exact form, `one_type`). The one source every receiver test reads.
 """
-@quarantine pin"julia/Compiler/src/typeutils.jl:9 isconstType" "whether a value exists at run time, as Julia's codegen passes no value for a singleton type nor for a constant Type{X}, which isconstType tests; Julia differs: dart's receiver is always passed, so the one test every receiver reads decides whether a callee is a parameter" Core.Compiler.isconstType nir_carries_data(@nospecialize(T))::Bool =
-    !(Base.issingletontype(T) || Core.Compiler.isconstType(T))
+@quarantine pin"julia/Compiler/src/typeutils.jl:9 isconstType" "whether a value exists at run time, as Julia's codegen passes no value for a singleton type nor for a constant Type{X}, which isconstType tests; Julia differs: dart's receiver is always passed, so the one test every receiver reads decides whether a callee is a parameter" Base.issingletontype nir_carries_data(@nospecialize(T))::Bool =
+    !(Base.issingletontype(T) || one_type(T))
 
 @quarantine pin"precedent(julia: base/runtime_internals.jl:421 isconst)" "Base.isconst(::Module, ::Symbol) is this ccall (base/runtime_internals.jl:421), called here so no generic dispatch runs in the program's world" Base.Cint _binding_is_const(m::Module, s::Symbol)::Bool =
     ccall(:jl_is_const, Cint, (Any, Any), m, s) != 0
