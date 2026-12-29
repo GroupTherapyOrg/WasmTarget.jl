@@ -474,6 +474,9 @@
     padding: 0;
     accent-color: var(--accent);
   }
+  .wt-live .wt-example-input input.wt-range {
+    width: 5rem;
+  }
 
   /* A program beside what it makes: the other half sets the height, and the code scrolls in its own */
   .wt-live {
