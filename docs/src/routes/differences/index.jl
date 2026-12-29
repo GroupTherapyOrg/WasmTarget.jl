@@ -17,6 +17,8 @@
             "compiling", "Compiling",
             points(
                 ("The whole program is compiled before it runs. There is no ", code("eval"), ", and no new methods can be added later.", see("docs/checks/refused.jl")),
+                ("A name that nothing defines is refused where every call of the program would reach it. Elsewhere it raises an ", code("UndefVarError"), " as the program runs.", see("test/src/undef_global.jl")),
+                ("A call such as ", code("f(list...)"), " can take a list of any length where ", code("f"), " has a method for any number of arguments. Where the number decides which code runs, more than ten arguments past the fixed ones stop the program with a message.", see("src/julia/apply_iterate.jl")),
                 ("A type that the program makes only as it runs, such as a named tuple whose names come from data, can be refused. The error says which call.", see("test/src/trim_modes.jl")),
             ),
         ),

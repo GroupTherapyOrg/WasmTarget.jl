@@ -92,9 +92,10 @@ end
 """
     compile(entries::AbstractVector{Entry}; config::Config = Config()) -> Vector{UInt8}
     compile(entry::Entry; config::Config = Config()) -> Vector{UInt8}
-    compile(f, argtypes::Tuple; optimize = true, opt_level = :Os, world = Base.get_world_counter(), host_modules = String[]) -> Vector{UInt8}
+    compile(f, argtypes::Tuple; options...) -> Vector{UInt8}
 
-Compile one or more `Entry` callables (or a single `f` called with `argtypes`) to a wasm module.
+Compile one or more `Entry` callables (or a single `f` called with `argtypes`, its options those of `Config`
+but `host`, `pre_image_hooks` and `unsafe_traps_never_happen`) to a wasm module.
 The program is inferred once at `config.world` and judged by Julia's own trim verifier (`check_subset`):
 one outside the strict subset rejects with `OutsideSubset`, Julia's text; one Julia accepts that cannot
 be built as written (two exports of one name) rejects with `ProgramError`, the user's to fix.
@@ -117,9 +118,20 @@ end
 @quarantine pin"precedent(dart: pkg/dart2wasm/lib/compile.dart:216 compile)" "single-Entry shorthand delegating to compile(::AbstractVector{Entry}; config)" WasmTarget.Entry function compile(entry::Entry; config::Config = Config())::Vector{UInt8}
     return compile(Entry[entry]; config = config)
 end
-@quarantine pin"precedent(dart: pkg/dart2wasm/lib/compile.dart:216 compile)" "a Julia program is a callable, its argument types and the world its methods are read in, where dart's is a Kernel component" Core.Tuple function compile(@nospecialize(f), argtypes::Tuple; optimize::Bool = true, opt_level::Symbol = :Os, world::UInt = Base.get_world_counter(), host_modules::AbstractVector{<:AbstractString} = String[], trim_patches::Bool = true, exception_mode::Symbol = :values, ir_cache::Bool = false, assert_types::Bool = false, show_errors::Bool = false)::Vector{UInt8}
-    local cfg = Config(; host = :standalone, optimize = optimize, opt_level = opt_level, host_modules = host_modules, world = world, trim_patches = trim_patches, exception_mode = exception_mode, ir_cache = ir_cache, assert_types = assert_types, show_errors = show_errors)
+@quarantine pin"precedent(dart: pkg/dart2wasm/lib/compile.dart:216 compile)" "a Julia program is a callable, its argument types and the world its methods are read in, where dart's is a Kernel component" Core.Tuple function compile(@nospecialize(f), argtypes::Tuple; optimize::Bool = true, opt_level::Symbol = :Os, world::UInt = Base.get_world_counter(), host_modules::AbstractVector{<:AbstractString} = String[], trim_patches::Bool = true, exception_mode::Symbol = :values, ir_cache::Bool = false, strip_names::Bool = true, trim::Symbol = :safe, assert_types::Bool = false, show_errors::Bool = false)::Vector{UInt8}
+    local cfg = Config(; host = :standalone, optimize = optimize, opt_level = opt_level, host_modules = host_modules, world = world, trim_patches = trim_patches, exception_mode = exception_mode, ir_cache = ir_cache, strip_names = strip_names, trim = trim, assert_types = assert_types, show_errors = show_errors)
     return compile(Entry[Entry(f, argtypes)]; config = cfg)
+end
+
+"""
+    write_host_files(dir = pwd()) -> Vector{String}
+
+Write the two JavaScript files that run a compiled program, `julia_host.mjs` and `julia_task.mjs`, in the folder `dir`, and
+return their paths.
+"""
+@quarantine pin"pkg/dart2wasm/lib/io_util.dart:22 CompilerPhaseInputOutputManager" "the JavaScript beside a module, which dart's compile writes (its writeJsRuntime); here one for every module, so a page of several has it once" Base.cp function write_host_files(dir::AbstractString = pwd())::Vector{String}
+    mkpath(dir)
+    return String[cp(joinpath(pkgdir(@__MODULE__), "src", "js", file), joinpath(dir, file); force = true) for file in ("julia_host.mjs", "julia_task.mjs")]
 end
 
 # the stages after the subset check take the ClosedWorld check_subset alone makes: dart's compile
@@ -182,7 +194,7 @@ Requires `Reactant.jl` to be loaded (`using Reactant`), which activates `WasmTar
 end
 
 export Entry, Config, @wasm_overlay
-public compile, compile_world, check_subset, ClosedWorld, clear_ir_cache!,
+public compile, write_host_files, compile_world, check_subset, ClosedWorld, clear_ir_cache!,
        lower_reactant, compile_reactant,
        WasmExternRef, WasmArray, ImmutableWasmArray, WasmV128, to_js_string, from_js_string,
        linear_mem_byte_length, linear_mem_ensure!,

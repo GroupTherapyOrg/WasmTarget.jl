@@ -19,6 +19,7 @@ Most of Julia, its standard library and its most used packages now compile. A pr
 * **`Meta.parse`:** Julia's own parser, compiled by WasmTarget.
 * **Packages:** StaticArrays, ForwardDiff, StatsBase, Distributions, Interpolations, JSON, CSV, DataFrames and OrdinaryDiffEq, each with programs compared with native Julia in `test/packages`. `combine` and the joins of DataFrames are refused.
 * **Reactant:** `compile_reactant` runs and trains Reactant models in the page, with wasm SIMD or WebGPU.
+* **`write_host_files(dir)`** writes the JavaScript files a page needs beside its module.
 * **Options:** `trim = :unsafe_warn` compiles past a call that cannot be resolved and ends the program if it is reached. `show_errors = true` prints an error no code catches. `assert_types = true` checks the compiler's types as the program runs.
 
 ### Licences

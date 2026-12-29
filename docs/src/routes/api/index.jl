@@ -58,7 +58,7 @@ WasmTarget.compile(
             "host", "The host file",
             prose(
                 repo_file("src/js/julia_host.mjs"), " runs a compiled program in a browser or in Node.js. It needs ",
-                repo_file("src/js/julia_task.mjs"), " beside it.",
+                repo_file("src/js/julia_task.mjs"), " beside it. ", code("WasmTarget.write_host_files(dir)"), " writes both in a folder.",
             ),
             points(
                 (code("makeJuliaHost(module, { write })"), " makes a host. ", code("write(stream, bytes)"), " gets what the program prints: stream 1 is standard output, 2 is standard error. Without it, text goes to the console."),

@@ -44,16 +44,16 @@ function programs(T::Type)
         sizeof(T) == 16 && op in (:checked_smul_int, :checked_umul_int) && continue
         local raw = op in (:sdiv_int, :udiv_int, :srem_int, :urem_int)
         local guard = !raw ? :(false) : op in (:sdiv_int, :srem_int) ? :(iszero(y) || signed(y) == -1) : :(iszero(y))
-        push!(list, "$op" => (:(x = v[i]; y = v[j]; $guard ? 0x05 % UInt64 : bits(I.$op(x, y)))))
+        push!(list, "$op" => (:(x = v[i]; y = v[j]; $guard ? 0x05 % UInt64 : bits($(GlobalRef(Core.Intrinsics, op))(x, y)))))
         for (k, c) in enumerate(values)
-            raw && Ops.undefined_at(op, c, c) || push!(list, "$op(x, $(repr(c)))" => (:(j == 1 || return 0x01 % UInt64; bits(I.$op(v[i], $c)))))
-            push!(list, "$op($(repr(c)), y)" => (:(i == 1 || return 0x01 % UInt64; y = v[j]; $guard ? 0x05 % UInt64 : bits(I.$op($c, y)))))
+            raw && Ops.undefined_at(op, c, c) || push!(list, "$op(x, $(repr(c)))" => (:(j == 1 || return 0x01 % UInt64; bits($(GlobalRef(Core.Intrinsics, op))(v[i], $c)))))
+            push!(list, "$op($(repr(c)), y)" => (:(i == 1 || return 0x01 % UInt64; y = v[j]; $guard ? 0x05 % UInt64 : bits($(GlobalRef(Core.Intrinsics, op))($c, y)))))
         end
     end
     for op in (T <: Integer ? Ops.UNARY : Ops.FUNARY)
         op === :flipsign_int && (T <: Signed && push!(list, "$op" => (:(bits(I.flipsign_int(v[i], v[j]))))); continue)
         op === :bswap_int && sizeof(T) == 1 && continue
-        push!(list, "$op" => (:(j == 1 || return 0x01 % UInt64; bits(I.$op(v[i])))))
+        push!(list, "$op" => (:(j == 1 || return 0x01 % UInt64; bits($(GlobalRef(Core.Intrinsics, op))(v[i])))))
     end
     T <: AbstractFloat && push!(list, "fma" => (:(bits(fma(v[i], v[j], v[3]) + fma(v[3], v[i], v[j])))))
     if T <: Integer
@@ -74,7 +74,7 @@ function programs(T::Type)
         for S in Ops.INTS
             sizeof(S) == 16 && continue
             local op = S <: Signed ? :fptosi : :fptoui
-            push!(list, "$op $S" => (:(j == 1 || return 0x01 % UInt64; x = v[i]; -120 < x < 120 && (x >= 0 || $(S <: Signed)) ? bits(I.$op($S, x)) : 0x05 % UInt64)))
+            push!(list, "$op $S" => (:(j == 1 || return 0x01 % UInt64; x = v[i]; -120 < x < 120 && (x >= 0 || $(S <: Signed)) ? bits($(GlobalRef(Core.Intrinsics, op))($S, x)) : 0x05 % UInt64)))
         end
     end
     return list

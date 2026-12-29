@@ -47,9 +47,7 @@ function build(site::String, cache::String)
     for name in NAMES
         cp(compiled(name, cache), joinpath(out, name * ".wasm"); force = true)
     end
-    for file in ("julia_host.mjs", "julia_task.mjs")
-        cp(joinpath(pkgdir(WasmTarget), "src", "js", file), joinpath(out, file); force = true)
-    end
+    WasmTarget.write_host_files(out)
     for file in ("run.mjs", "worker.mjs")
         cp(joinpath(@__DIR__, "assets", file), joinpath(out, file); force = true)
     end
