@@ -3,6 +3,7 @@
 () -> begin
     sections = Tuple{String,String}[
         ("compiling", "Compiling"),
+        ("types", "Types as values"),
         ("numbers", "Numbers"),
         ("errors", "Errors"),
         ("tasks", "Tasks and threads"),
@@ -21,6 +22,12 @@
                 ("A call such as ", code("f(list...)"), " can take a list of any length where ", code("f"), " has a method for any number of arguments. Where the number decides which code runs, more than ten arguments past the fixed ones stop the program with a message.", see("src/julia/apply_iterate.jl")),
                 ("Asking for the ", code("eltype"), " of an ", code("Enumerate"), " or ", code("Zip"), " type stops the program with a message when the tuple inside has no fixed length, such as ", code("Tuple{Vararg{Int}}"), ".", see("src/patch/iterators.jl")),
                 ("A type that the program makes only as it runs, such as a named tuple whose names come from data, can be refused. The error says which call.", see("test/src/trim_modes.jl")),
+            ),
+        ),
+        section(
+            "types", "Types as values",
+            points(
+                ("Two types can be equal and still be written differently, such as ", code("Tuple{Int}"), " and ", code("Tuple{T} where T<:Int"), ". Asked whether one ", code("isa Type{X}"), " of the other, code compiled by Julia 1.12 can say no where its interpreter says yes. WasmTarget says yes, and so does Julia 1.14.", see("test/src/type_equality.jl")),
             ),
         ),
         section(

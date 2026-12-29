@@ -1324,6 +1324,9 @@ counterpart of rust's `transmute`.
     met_types::IdDict{Type,Type}
     # each Union, UnionAll and TypeName the program's constants hold, in the order that walk met them
     named_types::Vector{Union{Type,Core.TypeName}}
+    # each DataType one of those UnionAlls equals, its variables of one type each (one_type_spelling): `Vector{Int}` where the program
+    # holds `Vector{T} where Int<:T<:Int`
+    respelled::Base.IdSet{DataType}
     # why each statement that ends the program could not be compiled, the ClosedWorld's own list, which code generation adds to;
     # nothing where such a statement refuses the program
     stops::Union{Nothing,Vector{String}}
@@ -1372,7 +1375,7 @@ counterpart of rust's `transmute`.
             _verify_exception_mode(bodies, world.exception_mode, world.parents, at)
         end
         return new(world.entry, world.entries, bodies, bindings.world, bindings, world.ports, world.host_modules, world.exception_mode, world.ir_cache,
-                   Base.RefValue{Union{Nothing,IdDict{Core.MethodInstance,Core.MethodInstance}}}(nothing), IdDict{Type,Type}(), Union{Type,Core.TypeName}[], world.stops)
+                   Base.RefValue{Union{Nothing,IdDict{Core.MethodInstance,Core.MethodInstance}}}(nothing), IdDict{Type,Type}(), Union{Type,Core.TypeName}[], Base.IdSet{DataType}(), world.stops)
     end
 end
 

@@ -4654,7 +4654,7 @@ end
     local i64 = WasmBuilder.IR.NumType_i64
     local T = dart_type_of(self, args[1])
     # a type, as a value, is of its kind
-    local own = Base.isType(T) && !(T.parameters[1] isa TypeVar) ? type_value_class(T.parameters[1]) : T
+    local own = Base.isType(T) && !(T.parameters[1] isa TypeVar) ? type_value_class(T.parameters[1], t.component) : T
     own !== Union{} && (own <: Tuple || isconcretetype(own)) || return nothing
     if isconcretetype(own)
         translate_expression(code_gen, args[1], t.void_marker[])

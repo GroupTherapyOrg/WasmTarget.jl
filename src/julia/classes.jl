@@ -392,6 +392,18 @@ formal(dev/formal/TypeCacheLookup.tla) Total, Agrees: every key the operands can
 end
 
 """
+    tested_type(operand, static) -> Union{Nothing,Type}
+
+The type an isa or a typeassert tests against, `static` the type of its operand: the operand where it is a literal, else the one type
+its own type names; nothing where only run time knows it. Never a literal by its type: Julia's type cache holds one `Type{Type{X}}` for all
+equal `Type{X}` (julia/src/jltypes.c:952 typekey_eq), so that of `Type{Vector{T} where Int<:T<:Int}` may name `Type{Vector{Int}}`.
+"""
+@quarantine pin"julia/src/jltypes.c:952 typekey_eq" "a literal type is itself, where the type of it may name an equal one" Core.DataType function tested_type(@nospecialize(operand), @nospecialize(static))::Union{Nothing,Type}
+    operand isa NirConst && operand.c.val isa Type && return operand.c.val
+    return static isa DataType && static <: Type && length(static.parameters) == 1 && static.parameters[1] isa Type ? static.parameters[1] : nothing
+end
+
+"""
     types_equal_identity_premise(X) -> Bool
 
 Whether every DataType equal to `X` is `X` itself, so Julia's jl_types_equal of `X` and another DataType answers by
@@ -456,7 +468,7 @@ formal(dev/formal/TypesEqualSplit.tla) Total, Agrees: every pair the operands ca
             all(m -> m === DataType || Base.isType(m) && !(m.parameters[1] isa TypeVar), ms) || return nothing
             # a Type{X} of no unique representation holds every type equal to X, which no ref.eq tells
             # apart from another member's values: only as the operand's one member, never tested
-            length(ms) == 1 || all(m -> m === DataType || Core.Compiler.isconstType(m), ms) ||
+            length(ms) == 1 || all(m -> m === DataType || Core.Compiler.isconstType(m) && !(m.parameters[1] in translator.component.respelled), ms) ||
                 reject!(Unquarantined("src/julia/classes.jl types_equal_cache: an operand of jl_types_equal typed $op, a member of which holds every type equal to its parameter (no unique representation, Compiler/src/typeutils.jl:12 hasuniquerep), which no ref.eq with one constant tests at run time"), at)
             push!(members, ms)
         end
@@ -631,11 +643,10 @@ formal(dev/formal/TypeParamClasses.tla) ParamsClosed, NothingExtra, Terminates: 
                 local folds = apply_type_folds(apply_type_operands(b, st.args[2:end], at))
                 folds isa String || foreach(((_, r),) -> r isa Type && _meet_value!(out, seen, Type{r}, at), folds)
             end
-            # a typeassert tests against the type its operand's own type names (src/code_generator.jl visit_as_expression), which its
-            # TypeError holds, and an isa against that of its (visit_is_expression), an operand the walk above passes over as a name: the constant is that one, whose variables Julia's type cache may name otherwise than the operand's does
+            # the type a typeassert or an isa tests against (tested_type), an operand the walk above passes over as a name
             if st isa NirCall && (nir_callee(st) === Core.typeassert || nir_callee(st) === Core.isa) && length(st.args) == 3
-                local tested = nir_value_type(b, st.args[3])
-                Base.isType(tested) && tested.parameters[1] isa Type && _meet_constant!(out, seen, objs, tested.parameters[1], at; mi = b.ci.def, stmt_idx = stmt_idx)
+                local tested = tested_type(st.args[3], nir_value_type(b, st.args[3]))
+                tested === nothing || _meet_constant!(out, seen, objs, tested, at; mi = b.ci.def, stmt_idx = stmt_idx)
             end
             # a tuple whose length only run time knows, Core.tuple(v...) (julia/src/builtins.c:661
             # jl_f__apply_iterate then :946 jl_f_tuple): the record of its run-time arity where the world has
@@ -720,6 +731,8 @@ formal(dev/formal/TypeParamClasses.tla) ParamsClosed, NothingExtra, Terminates: 
     copy!(world.named_types, Union{Type,Core.TypeName}[k.c.val for k in objs if k.c.val isa Union || k.c.val isa UnionAll || k.c.val isa Core.TypeName])
     for T in world.named_types
         T isa Type && get!(world.met_types, T, T)
+        local spelled = T isa UnionAll ? one_type_spelling(T) : T
+        T isa UnionAll && spelled isa DataType && push!(world.respelled, spelled)
     end
     return out
 end

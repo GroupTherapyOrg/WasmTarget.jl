@@ -630,36 +630,46 @@ end
     _wasm_only(Bool)
 
 """
-    open_type(T) -> Bool
+    open_type(T, world) -> Bool
 
 Whether neither the class table nor a tuple's fields decide a test against the type `T`: a UnionAll or a type of a free
 type variable, which Julia decides by its environment (julia/src/subtype.c:1419 subtype), a tuple type with a Vararg
 field (:1348 subtype_tuple), and the `Type{X}` of one or of a type that equals another (only_equal_to_itself). A Union is decided by its members, a tuple type by its fields.
 """
-@quarantine pin"julia/src/subtype.c:1419 subtype" "Julia decides a UnionAll by its environment and a Vararg by its length, where dart's class table and record rule decide every type" Base.has_free_typevars function open_type(@nospecialize(T))::Bool
+@quarantine pin"julia/src/subtype.c:1419 subtype" "Julia decides a UnionAll by its environment and a Vararg by its length, where dart's class table and record rule decide every type" Base.has_free_typevars function open_type(@nospecialize(T), world::NirWorld)::Bool
     (T isa UnionAll || T isa TypeVar) && return true
     T isa DataType || return false
     Base.has_free_typevars(T) && return true
-    Base.isType(T) && return open_type(T.parameters[1]) || !only_equal_to_itself(T.parameters[1])
+    Base.isType(T) && return open_type(T.parameters[1], world) || !only_equal_to_itself(T.parameters[1], world)
     return T <: Tuple && any(p -> p isa Core.TypeofVararg, T.parameters)
 end
 
 # whether no other type equals `X`: a tuple type with fields equals the UnionAll Tuple{<:A} (a tuple's fields are covariant, subtype.c:1348
 # subtype_tuple), and Tuple{Union{A,B}} the Union of Tuple{A} and Tuple{B}; Union{}'s own and Type{Union{}} (subtype.c:438 obviously_unequal)
 # are two equal types, and so are two of a name with such parameters
-@quarantine pin"julia/src/subtype.c:2511 jl_isa" "Julia's Type{X} holds every type equal to X (jl_types_equal), of which a tuple with fields has several" Core.Union function only_equal_to_itself(@nospecialize(X))::Bool
-    X isa Union && return only_equal_to_itself(X.a) && only_equal_to_itself(X.b)
+@quarantine pin"julia/src/subtype.c:2511 jl_isa" "Julia's Type{X} holds every type equal to X (jl_types_equal), of which a tuple with fields has several" Core.Union function only_equal_to_itself(@nospecialize(X), world::NirWorld)::Bool
+    X isa Union && return only_equal_to_itself(X.a, world) && only_equal_to_itself(X.b, world)
     X isa UnionAll && return false
     X isa DataType || return true
     (X === Core.TypeofBottom || X === Core.TypeofBottom.super) && return false
     X <: Tuple && return isempty(X.parameters)
-    return all(only_equal_to_itself, X.parameters)
+    return !(X in world.respelled) && all(P -> only_equal_to_itself(P, world), X.parameters)
+end
+
+# `X` with each of its variables that allows one type replaced by that type, which Julia calls equal to it: `Vector{T} where Int<:T<:Int`
+# is `Vector{Int}`, and `Vector{T} where T<:Union{}` is `Vector{Union{}}`
+@quarantine pin"julia/src/subtype.c:2511 jl_isa" "Julia's Type{X} holds every type equal to X (jl_types_equal), a UnionAll of one instance among them" Core.UnionAll function one_type_spelling(@nospecialize(X::Type))::Type
+    X isa UnionAll || return X
+    local v = X.var
+    (v.ub === Union{} || v.lb === v.ub) && !Base.has_free_typevars(v.ub) && return one_type_spelling(X{v.ub})
+    local body = X.body isa UnionAll ? one_type_spelling(X.body) : X.body
+    return UnionAll(v, body)
 end
 
 # the class of the values of `Type{X}`: X's kind, or the open Type where a type equal to X is of another kind, as Tuple{<:A}
 # is a UnionAll and Tuple{A} a DataType
-@quarantine pin"julia/src/subtype.c:2511 jl_isa" "Julia's Type{X} holds every type equal to X, of whatever kind; a WasmGC reference is of one class" Core.DataType function type_value_class(@nospecialize(X))::DataType
-    local one_kind = only_equal_to_itself(X) || X === Core.TypeofBottom || X === Core.TypeofBottom.super
+@quarantine pin"julia/src/subtype.c:2511 jl_isa" "Julia's Type{X} holds every type equal to X, of whatever kind; a WasmGC reference is of one class" Core.DataType function type_value_class(@nospecialize(X), world::NirWorld)::DataType
+    local one_kind = only_equal_to_itself(X, world) || X === Core.TypeofBottom || X === Core.TypeofBottom.super
     if X isa UnionAll
         local body = X
         one_kind = true
@@ -734,10 +744,12 @@ end
     local words = cld(length(types), 32)
     local bits = UInt32[]
     local stored = Dict{Vector{UInt32},Int32}()
-    local row(answer::Function)::Int32 = begin
+    # `S` is an argument, never captured: a closure's type names the type it captures, and Julia 1.12 compiles `T isa S` for such an `S`
+    # to a test for the one object (julia/src/cgutils.cpp:1933 emit_isa), false where its jl_isa is true: Tuple{<:Int} isa Type{Tuple{Int}}
+    local row(answer::Function, @nospecialize(S))::Int32 = begin
         local line = zeros(UInt32, words)
         for (k, T) in enumerate(types)
-            T isa Type && answer(T) && (line[(k - 1) >> 5 + 1] |= UInt32(1) << ((k - 1) & 31))
+            T isa Type && answer(T, S) && (line[(k - 1) >> 5 + 1] |= UInt32(1) << ((k - 1) & 31))
         end
         get!(stored, line) do
             append!(bits, line)
@@ -747,10 +759,10 @@ end
     local rows = fill(Int32(-1), length(types))
     local open = 0
     for (k, S) in enumerate(types)
-        S isa Type && open_type(S) || continue
+        S isa Type && open_type(S, translator.component) || continue
         rows[k] = open
         open += 1
-        push!(rows, row(T -> T <: S), row(T -> T isa S), row(T -> S <: T), open_type_tuples(S))
+        push!(rows, row(<:, S), row(isa, S), row(>:, S), open_type_tuples(S))
     end
     return OpenTypeTables(Core.svec(held...), rows, bits)
 end
