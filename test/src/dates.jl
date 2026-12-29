@@ -20,12 +20,15 @@ end
 # the format is chosen as the program runs
 module Chosen
 using Dates
-using Dates: format, value
+using Dates: format, value, parse_components
 const FORMATS = ["yyyy/mm/dd e", "d U Y HHMMss.s p", "\\dd-m\\\\y ~ E u I:M", "", "ymd"]
 b1(n::Int64) = join([format(DateTime(2026, 11, n, 4n, 5, 6, 120), f) for f in FORMATS], "|")
 b2(n::Int64) = string(Date("2026/11/0$n Mon", FORMATS[1]), DateTime("$n November 2026 040506.5 PM", FORMATS[2]))
 b3(n::Int64) = try string(Date("2026-11-0$n", FORMATS[n])) catch e; sprint(showerror, e) end
 b5(n::Int64) = (f = DateFormat(FORMATS[n]); string(f, f == DateFormat(FORMATS[n]), f == DateFormat(FORMATS[n + 1]), f == dateformat"yyyy/mm/dd e", dateformat"d U Y HHMMss.s p" == f, f != f))
+b6(n::Int64) = (f = DateFormat(FORMATS[n]); g = DateFormat(FORMATS[n]); string(f in Set([g]), f in Set([dateformat"yyyy/mm/dd e"]), length(unique([f, g])), get(Dict(f => n), g, 0)))
+const PARTS = ["yyyy-mm-dd HH", "yyyy-U-dd I:Mp"]
+b7(n::Int64) = string(parse_components("2026-0$n-04 11", DateFormat(PARTS[1 + n ÷ 9])), parse_components("2026-May-0$n 7:3$(n)PM", DateFormat(PARTS[2 - n ÷ 9])))
 b4(n::Int64) = try string(Time("12:3$n x", n > 1 ? "H:M" : "H:M \\y")) catch e; sprint(showerror, e) end
 end
 

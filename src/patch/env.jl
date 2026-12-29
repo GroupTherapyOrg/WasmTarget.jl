@@ -45,14 +45,18 @@ end
 
 @static if Sys.iswindows()
 # Base's state there is a place in the block of texts Windows gives, two pointers; here the number of a variable, held as one
+# (behind a barrier: folded, it would be a constant pointer, which a module refuses as an address of the machine that compiles)
 @quarantine pin"julia/base/env.jl:250 length" "Base walks the block of the process's variables; a module walks its own environment" Base.iterate @overlay METHOD_TABLE function Base.iterate(::Base.EnvDict, block::Tuple{Ptr{UInt16},Ptr{UInt16}} = (Ptr{UInt16}(0), Ptr{UInt16}(0)))::Union{Nothing,Tuple{Pair{String,String},Tuple{Ptr{UInt16},Ptr{UInt16}}}}
     local i = Int(UInt(block[1])) + 1
-    return i <= length(module_environment) ? (module_environment[i], (Ptr{UInt16}(UInt(i)), block[2])) : nothing
+    return i <= length(module_environment) ? (module_environment[i], (Ptr{UInt16}(UInt(Base.compilerbarrier(:const, i))), block[2])) : nothing
 end
 else
 @quarantine pin"julia/base/env.jl:250 length" "Base walks the C library's environ; a module walks its own environment" Base.iterate @overlay METHOD_TABLE Base.iterate(::Base.EnvDict, i = 0)::Union{Nothing,Tuple{Pair{String,String},Any}} =
     i < length(module_environment) ? (module_environment[i + 1], i + 1) : nothing
 end
+
+# Windows says its version by a call no page answers; everywhere else, a module among them, it is 0.0
+@quarantine pin"julia/base/terminfo.jl:360 ttyhastruecolor" "Base on Windows asks the system for its version, to know a console's colors; a module runs on no Windows" Base.Sys.windows_version @overlay METHOD_TABLE Base.Sys.windows_version()::VersionNumber = v"0.0"
 
 # The C library's texts of its error numbers, those of the machine that compiles, whose numbers Base.Libc's constants are.
 @quarantine pin"julia/base/libc.jl:344 strerror" "strerror's table, read from the C library of the machine that compiles" Core.String const errno_texts = String[unsafe_string(ccall(:strerror, Cstring, (Int32,), e)) for e in 0:133]

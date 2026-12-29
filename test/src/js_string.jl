@@ -92,9 +92,8 @@ end
         local cmd = Sys.isunix() ? `perl -e 'alarm 60; exec @ARGV' node -e $script $path $helper` : `node -e $script $path $helper`
         local lines = readlines(cmd)
         @test length(lines) == 2 && lines[2] == "trapped"
-        local row = match(r"unported: the (dart|Julia-only) definition (.*)", lines[1])
-        @test startswith(lines[1], "WasmTarget rejects ") && row !== nothing && row.captures[1] == "Julia-only" &&
-              startswith(row.captures[2], "src/intrinsics.jl generateStaticIntrinsic: === on two values holding a host reference")
+        @test startswith(lines[1], "WasmTarget rejects ") &&
+              occursin(r"=== on two values holding a host reference.*\(unported: the Julia-only definition src/intrinsics\.jl generateStaticIntrinsic\)", lines[1])
         rm(path)
     end
 end

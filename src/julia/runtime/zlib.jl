@@ -3,7 +3,8 @@
 # library's are (src/julia/apply_iterate.jl linked_call); those here take a z_stream, whose two pointers are into arrays of
 # Julia's and whose lengths stand beside them.
 #
-# The z_stream a package allocates has the layout of the machine Julia runs on, 112 bytes with 64-bit pointers, and stays Julia's.
+# The z_stream a package allocates has the layout of the machine Julia runs on, 112 bytes, or 88 on Windows, whose `long` has 32
+# bits, and stays Julia's.
 # zlib works on one of its own in its memory, 56 bytes on wasm32, whose address the `state` of Julia's holds, as a process's holds
 # that of zlib's state. A call copies in what `next_in` has left, calls zlib once, copies out what it wrote, and sets the fields
 # zlib sets. So each call reads, writes and answers what a native one does. zlib allocates by its C library's malloc: a
@@ -17,20 +18,25 @@
 @quarantine pin"julia/src/ccall.cpp:1419 emit_ccall" "zlib.h's Z_MEM_ERROR" Core.Int32 const Z_MEM_ERROR = Int32(-4)
 @quarantine pin"julia/src/ccall.cpp:1419 emit_ccall" "zlib.h's Z_VERSION_ERROR, a caller made for another version or layout" Core.Int32 const Z_VERSION_ERROR = Int32(-6)
 
+# where the fields of Julia's z_stream are (zlib.h z_stream_s): next_in is at 0 and avail_in at 8 on every machine
+@quarantine pin"julia/src/ccall.cpp:1419 emit_ccall" "the places of z_stream's fields, by the width of C's long" Base.sizeof const Z_PLACES = sizeof(Clong) == 8 ?
+    (size = Int32(112), total_in = 16, next_out = 24, avail_out = 32, total_out = 40, msg = 48, state = 56, kind = 88, check = 96) :
+    (size = Int32(88), total_in = 12, next_out = 16, avail_out = 24, total_out = 28, msg = 32, state = 40, kind = 72, check = 76)
+
 # zlib's own z_stream, in its memory: the address the `state` of Julia's holds, 0 before it is begun and after it ends
-@quarantine pin"julia/src/ccall.cpp:1419 emit_ccall" "zlib's own stream, by the state field of Julia's" Base.unsafe_load @inline zlib_stream(p::Ptr{Cvoid})::UInt32 = UInt(unsafe_load(Ptr{Ptr{Cvoid}}(p + 56))) % UInt32
+@quarantine pin"julia/src/ccall.cpp:1419 emit_ccall" "zlib's own stream, by the state field of Julia's" Base.unsafe_load @inline zlib_stream(p::Ptr{Cvoid})::UInt32 = UInt(unsafe_load(Ptr{Ptr{Cvoid}}(p + Z_PLACES.state))) % UInt32
 
 # the message zlib left, copied out, as Julia's `msg` points at a text
 @quarantine pin"julia/src/ccall.cpp:1419 emit_ccall" "the message zlib left in its stream, as a text of Julia's" Base.unsafe_store! function zlib_message(p::Ptr{Cvoid}, z::UInt32)::Nothing
     local m = c_load32(z + UInt32(24))
-    unsafe_store!(Ptr{Ptr{UInt8}}(p + 48), m == 0 ? Ptr{UInt8}(0) : Ptr{UInt8}(c_string_out(m)))
+    unsafe_store!(Ptr{Ptr{UInt8}}(p + Z_PLACES.msg), m == 0 ? Ptr{UInt8}(0) : Ptr{UInt8}(c_string_out(m)))
     return nothing
 end
 
 # deflateInit2_ and the rest: the version and the layout the caller was made for checked as zlib checks them, then a stream of
 # zlib's own begun by `begun`, kept where zlib takes it
 @quarantine pin"julia/src/ccall.cpp:1419 emit_ccall" "zlib's *Init functions check the caller's version and layout first" Base.unsafe_load function zlib_begin(begun::F, p::Ptr{Cvoid}, version::Ptr{UInt8}, size::Int32)::Int32 where {F}
-    (version == Ptr{UInt8}(0) || unsafe_load(version) != UInt8('1') || size != Int32(112)) && return Z_VERSION_ERROR
+    (version == Ptr{UInt8}(0) || unsafe_load(version) != UInt8('1') || size != Z_PLACES.size) && return Z_VERSION_ERROR
     p == C_NULL && return Z_STREAM_ERROR
     local z = c_malloc(UInt32(56))
     z == 0 && return Z_MEM_ERROR
@@ -40,16 +46,16 @@ end
     local answer = begun(z)
     zlib_message(p, z)
     zlib_counted(p, z, UInt(0), UInt(0))
-    unsafe_store!(Ptr{Ptr{Cvoid}}(p + 56), answer == 0 ? Ptr{Cvoid}(UInt(z)) : C_NULL)
+    unsafe_store!(Ptr{Ptr{Cvoid}}(p + Z_PLACES.state), answer == 0 ? Ptr{Cvoid}(UInt(z)) : C_NULL)
     answer == 0 || c_free(z)
     return answer
 end
 # the counts and the check value a call leaves in a stream
 @quarantine pin"julia/src/ccall.cpp:1419 emit_ccall" "the totals, the kind of data and the check value of zlib's stream, set in Julia's" Base.unsafe_store! function zlib_counted(p::Ptr{Cvoid}, z::UInt32, total_in::UInt, total_out::UInt)::Nothing
-    unsafe_store!(Ptr{Culong}(p + 16), total_in)
-    unsafe_store!(Ptr{Culong}(p + 40), total_out)
-    unsafe_store!(Ptr{Cint}(p + 88), reinterpret(Int32, c_load32(z + UInt32(44))))
-    unsafe_store!(Ptr{Culong}(p + 96), UInt(c_load32(z + UInt32(48))))
+    unsafe_store!(Ptr{Culong}(p + Z_PLACES.total_in), total_in % Culong)
+    unsafe_store!(Ptr{Culong}(p + Z_PLACES.total_out), total_out % Culong)
+    unsafe_store!(Ptr{Cint}(p + Z_PLACES.kind), reinterpret(Int32, c_load32(z + UInt32(44))))
+    unsafe_store!(Ptr{Culong}(p + Z_PLACES.check), c_load32(z + UInt32(48)) % Culong)
     return nothing
 end
 
@@ -79,8 +85,8 @@ end
     p == C_NULL && return Z_STREAM_ERROR
     local z = zlib_stream(p)
     z == 0 && return Z_STREAM_ERROR
-    local from, to = unsafe_load(Ptr{Ptr{UInt8}}(p)), unsafe_load(Ptr{Ptr{UInt8}}(p + 24))
-    local given, room = unsafe_load(Ptr{UInt32}(p + 8)), unsafe_load(Ptr{UInt32}(p + 32))
+    local from, to = unsafe_load(Ptr{Ptr{UInt8}}(p)), unsafe_load(Ptr{Ptr{UInt8}}(p + Z_PLACES.next_out))
+    local given, room = unsafe_load(Ptr{UInt32}(p + 8)), unsafe_load(Ptr{UInt32}(p + Z_PLACES.avail_out))
     # an address of its own where there is nothing to read or write, null where Julia's is null, which zlib refuses by itself
     local input = from == Ptr{UInt8}(0) ? UInt32(0) : c_malloc(max(given, UInt32(1)))
     local output = to == Ptr{UInt8}(0) ? UInt32(0) : c_malloc(max(room, UInt32(1)))
@@ -101,9 +107,9 @@ end
     c_free(output)
     unsafe_store!(Ptr{Ptr{UInt8}}(p), from + read)
     unsafe_store!(Ptr{UInt32}(p + 8), given - read)
-    unsafe_store!(Ptr{Ptr{UInt8}}(p + 24), to + written)
-    unsafe_store!(Ptr{UInt32}(p + 32), room - written)
-    zlib_counted(p, z, unsafe_load(Ptr{Culong}(p + 16)) + read, unsafe_load(Ptr{Culong}(p + 40)) + written)
+    unsafe_store!(Ptr{Ptr{UInt8}}(p + Z_PLACES.next_out), to + written)
+    unsafe_store!(Ptr{UInt32}(p + Z_PLACES.avail_out), room - written)
+    zlib_counted(p, z, UInt(unsafe_load(Ptr{Culong}(p + Z_PLACES.total_in))) + read, UInt(unsafe_load(Ptr{Culong}(p + Z_PLACES.total_out))) + written)
     zlib_message(p, z)
     return answer
 end
@@ -128,7 +134,7 @@ end
     z == 0 && return Z_STREAM_ERROR
     local answer = ended(z)
     c_free(z)
-    unsafe_store!(Ptr{Ptr{Cvoid}}(p + 56), C_NULL)
+    unsafe_store!(Ptr{Ptr{Cvoid}}(p + Z_PLACES.state), C_NULL)
     return answer
 end
 @quarantine pin"julia/src/ccall.cpp:1419 emit_ccall" "zlib's deflateReset, on its own stream" Core.Int32 @noinline zlib_port(::Val{:deflateReset}, p::Ptr{Cvoid})::Int32 = zlib_reset(z -> ccall((:deflateReset, "julia_c"), Int32, (UInt32,), z), p)

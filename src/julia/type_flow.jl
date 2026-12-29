@@ -2743,8 +2743,11 @@ end
                 elseif f.value in (Core.swapfield!, Core.modifyfield!, Core.replacefield!, Core.setfieldonce!, Core.memoryrefswap!, Core.memoryrefmodify!,
                                    Core.memoryrefreplace!, Core.memoryrefsetonce!)
                     all(a -> flow_known(flow_type(a, src, sp)), e.args) || flow_blur!(flow, flow_type(e.args[2], src, sp), "$(f.value) in $(flow_text(flow, mi.def))")
-                elseif f.value === Core.Intrinsics.pointerset || f.value === Core.Intrinsics.atomic_pointerset
-                    flow_known(flow_type(e.args[3], src, sp)) || flow_blur!(flow, Any, "a write through a pointer in $(flow_text(flow, mi.def))")
+                elseif f.value in (Core.Intrinsics.pointerset, Core.Intrinsics.atomic_pointerset, Core.Intrinsics.atomic_pointerswap, Core.Intrinsics.atomic_pointerreplace,
+                                   Core.Intrinsics.atomic_pointermodify)
+                    # whose element or field it is, a pointer does not say; one to plain data holds no object whose type could be told
+                    local P = Core.Compiler.widenconst(flow_type(e.args[2], src, sp))
+                    P isa DataType && P <: Ptr && isbitstype(P.parameters[1]) || flow_blur!(flow, Any, "a write through a pointer in $(flow_text(flow, mi.def))")
                 end
             elseif Meta.isexpr(e, :invoke_modify)
                 flow_entering!(flow, flow_target(e.args[1]))

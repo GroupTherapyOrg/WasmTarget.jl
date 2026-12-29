@@ -25,6 +25,8 @@ function pushed(n::Int64)::Int64
     print(String(take!(d.io)), displayable("text/plain"), displayable("image/png"))
     return n
 end
+struct Adder end
+(::Adder)(x::Int64)::Int64 = div(12, x) + 1
 failing(n::Int64)::Int64 = n > 5 ? n : error("no good: $n")
 beyond(n::Int64)::Int64 = [1, 2][n]
 fine(n::Int64)::Int64 = n + 2
@@ -97,6 +99,8 @@ native_error(f) = try; f(Int64(3)); ""; catch e; "ERROR: " * sprint(showerror, e
         @test ends_in(f; optimize) == ("error", "")
     end
     @test ends_in(C.fine; show_errors = true) == ("5", "")
+    # an object with nothing in it is an entry too, by its type's name
+    @test occursin("Adder", String(W.compile(C.Adder(), (Int64,); show_errors = true, strip_names = false)))
     @test_throws "show_errors needs exception_mode" W.compile(C.fine, (Int64,); show_errors = true, exception_mode = :none)
 end
 

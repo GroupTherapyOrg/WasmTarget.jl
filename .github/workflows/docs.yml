@@ -30,6 +30,7 @@ jobs:
         with:
           julia-version: '1.12'
           project: docs
+          fresh-registry: 'true'
           cache-key-extra: cpu-generic-${{ hashFiles('src/**/*.jl', 'Project.toml') }}
 
       - name: Build docs (incremental Therapy.jl cache)

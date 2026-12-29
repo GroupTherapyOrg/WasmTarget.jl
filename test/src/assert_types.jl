@@ -33,7 +33,7 @@ end
 # a module called with each number: what it returns, or that it ended, with what it told the host
 const CALLS = raw"""
 import fs from 'fs';
-const {makeJuliaHost} = await import(process.argv[1]);
+const {makeJuliaHost} = await import((await import('url')).pathToFileURL(process.argv[1]).href);
 const module = new WebAssembly.Module(fs.readFileSync(process.argv[2]), {builtins: ['js-string'], importedStringConstants: '_'});
 for (const n of process.argv.slice(3)) {
   const told = [], host = makeJuliaHost(module, {write() {}, print: (line) => told.push(line)});

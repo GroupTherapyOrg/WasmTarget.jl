@@ -51,6 +51,7 @@ const ANSWERS_FOR_BOTH = Any[
         for m in own, found in something(Base._methods_by_ftype(m.sig, -1, Base.get_world_counter()), [])
             local base = found.method.sig
             base <: m.sig && !(m.sig <: base) || continue
+            Base.moduleroot(found.method.module) === Main && continue           # another test file's
             any(o -> o !== m && base <: o.sig && o.sig <: m.sig, own) && continue
             any(known -> base <: known, ANSWERS_FOR_BOTH) && continue
             @test (m.name, base) === "hidden"

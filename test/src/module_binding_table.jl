@@ -29,7 +29,7 @@ const BC = BindingCases
     end
     # a pair outside the table: the fatal arm, located
     local r = only(WTChild.run_cases([WTChild.compiled_case("mbt_made_name(1)", W.compile, BC.mbt_made_name, (Int64(1),))]))
-    @test (r.outcome === :unported && occursin("module_binding_answers: a (module, name) pair outside the module binding table", r.why)) ||
+    @test (r.outcome === :unported && occursin(r"a \(module, name\) pair outside the module binding table.*\(unported: the Julia-only definition .* module_binding_answers\)", r.why)) ||
           (@info "mbt_made_name" r.outcome r.why; false)
 end
 end

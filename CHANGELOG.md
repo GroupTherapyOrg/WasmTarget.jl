@@ -1,6 +1,6 @@
 # Changelog
 
-## 0.9.0 (unreleased)
+## [0.9.0](https://github.com/GroupTherapyOrg/WasmTarget.jl/compare/v0.8.2...v0.9.0) (2026-12-28)
 
 Most of Julia, its standard library and its most used packages now compile. A program WasmTarget cannot compile is refused, with the reason and the line. The documentation has a table of what works, and the test that checks each row.
 
@@ -22,6 +22,10 @@ Most of Julia, its standard library and its most used packages now compile. A pr
 * **Reactant:** `compile_reactant` runs and trains Reactant models in the page, with wasm SIMD or WebGPU.
 * **`write_host_files(dir)`** writes the JavaScript files a page needs beside its module.
 * **Options:** `trim = :unsafe_warn` compiles past a call that cannot be resolved and ends the program if it is reached. `show_errors = true` prints an error no code catches. `assert_types = true` checks the compiler's types as the program runs.
+
+### Not on Windows
+
+* A program that uses `BigFloat` is refused when compiled by Julia on Windows. Compile it on macOS, Linux or WSL.
 
 ### Licences
 

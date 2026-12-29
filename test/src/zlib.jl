@@ -8,7 +8,7 @@ const W = WasmTarget
 include(joinpath(@__DIR__, "..", "programs.jl"))
 
 module Streams
-const libz = Sys.isapple() ? "@rpath/libz.1.dylib" : "libz.so.1"
+const libz = Sys.isapple() ? "@rpath/libz.1.dylib" : Sys.iswindows() ? "libz.dll" : "libz.so.1"
 mutable struct ZS
     next_in::Ptr{UInt8}; avail_in::Cuint; total_in::Culong
     next_out::Ptr{UInt8}; avail_out::Cuint; total_out::Culong

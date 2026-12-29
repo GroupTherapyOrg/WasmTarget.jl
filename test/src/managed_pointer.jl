@@ -88,9 +88,8 @@ end
             "const i = await WebAssembly.instantiate(m, {dart}); try { console.log('answered ' + i.exports.$name(3n)); } catch (e) { console.log(e instanceof WebAssembly.RuntimeError ? 'trapped' : 'not a trap'); } })()"
         local lines = readlines(`perl -e 'alarm 60; exec @ARGV' node -e $script $path $helper`)
         @test length(lines) == 2 && lines[end] == "trapped"
-        local row = isempty(lines) ? nothing : match(r"unported: the (dart|Julia-only) definition (.*)", lines[1])
-        @test row !== nothing && row.captures[1] == "Julia-only" &&
-              startswith(row.captures[2], "src/intrinsics.jl generateStaticIntrinsic: a pointer into a wasm array read as an integer address")
+        # the reason, then the definition that lacks it
+        @test !isempty(lines) && occursin(r"a pointer into a wasm array read as an integer address.*\(unported: the Julia-only definition src/intrinsics\.jl generateStaticIntrinsic\)", lines[1])
         (length(lines) == 2 && lines[end] == "trapped") || println(name, " optimize = ", optimize, ": ", lines)
         rm(path)
     end
