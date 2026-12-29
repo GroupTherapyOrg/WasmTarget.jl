@@ -159,6 +159,7 @@ function held(n::Int64)
 end
 
 rem_half(x::Int64) = Core.Intrinsics.rem_float(half(x), half(x + 1))
+rem_float16(x::Int64) = Float64(rem_half(x))
 no_half(x::Int64) = x * 3 + 1
 min_half(x::Int64) = Float64(Core.Intrinsics.min_float(half(x), half(x + 1)))
 end
@@ -205,7 +206,7 @@ end
     for (name, f, ks) in (("ext32", Cases.ext32, 0:15), ("ext64", Cases.ext64, 0:15), ("trunc32", Cases.trunc32, 0:15),
                           ("trunc64", Cases.trunc64, 0:50), ("trunc64_special", Cases.trunc64_special, 0:3),
                           ("binary", Cases.binary, 0:15), ("unary", Cases.unary, 0:15), ("ints", Cases.ints, 0:40),
-                          ("held", Cases.held, 0:3))
+                          ("held", Cases.held, 0:3), ("rem_float16", Cases.rem_float16, -6:9))
         local bytes = W.compile(f, (Int64,))
         # a double's truncation against the IEEE rounding (Cases.rounded), any other case against native
         local expected(k) = f === Cases.trunc64 ? Cases.trunc64_ieee(Int64(k)) : f === Cases.trunc64_special ? Cases.trunc64_special_ieee(Int64(k)) :
@@ -218,8 +219,6 @@ end
 end
 
 @testset "an intrinsic on a Float16 the port leaves out rejects at its statement, located" begin
-    local e = try; W.compile(Cases.rem_half, (Int64,)); nothing; catch err; err isa W.RejectionError ? err : rethrow(); end
-    @test e !== nothing && occursin("rem_float", sprint(show, e.rejection))
     # min_float's f32 operation answers wasm's canonical NaN where native propagates a payload
     local m = try; W.compile(Cases.min_half, (Int64,)); nothing; catch err; err isa W.RejectionError ? err : rethrow(); end
     @test m !== nothing && m.rejection isa W.Unquarantined && occursin("min_float on a Float16", m.rejection.row)

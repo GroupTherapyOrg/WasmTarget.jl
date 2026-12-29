@@ -713,6 +713,9 @@ end
     local key = nir_runtime_port_key(node)
     local entry = key === nothing ? nothing : libjulia_func(key)
     (entry === nothing || entry[1] === nothing) && return nothing
+    # a BigFloat of a Windows session has MPFR's struct with a 32-bit exponent, where the library in the module has one of 64
+    sizeof(Clong) == 4 && key isa Tuple && contains(string(key[1]), "mpfr") &&
+        reject!(ProgramError("BigFloat cannot be compiled by Julia on Windows, where C's `long` has 32 bits: compile the program on Linux, macOS or WSL, and the module runs in any browser"), "$(julia_text(self.code_gen.enclosing_member))")
     return generate_static_intrinsic(self, Val(entry[1]), node)
 end
 

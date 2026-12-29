@@ -98,6 +98,8 @@ same_format(a::DateFormat, b::DateFormat)::Bool = text_of(a) == text_of(b) && a.
 @overlay EXT_METHOD_TABLE Base.:(==)(a::RunTimeFormat, b::RunTimeFormat) = same_format(a, b)
 @overlay EXT_METHOD_TABLE Base.:(==)(a::RunTimeFormat, b::DateFormat) = same_format(a, b)
 @overlay EXT_METHOD_TABLE Base.:(==)(a::DateFormat, b::RunTimeFormat) = same_format(a, b)
+# (equal ones have one hash: by the text, which the two kinds share)
+@overlay EXT_METHOD_TABLE Base.hash(df::DateFormat, h::UInt) = hash(text_of(df), h)
 @overlay EXT_METHOD_TABLE Base.show(io::IO, df::RunTimeFormat) = print(io, "dateformat\"", text_of(df), '"')
 
 # `with(part)` for the token Dates has for a letter
@@ -147,7 +149,8 @@ end
 end
 
 # the values a text gives a format's letters, each letter's in its period's place (Dates.tryparsenext_core), the rest their defaults
-function run_time_values(str::AbstractString, pos::Int, len::Int, df::RunTimeFormat, raise::Bool)::Union{Nothing,Tuple{NTuple{7,Int64},Dates.AMPM,Int}}
+# (`met` is called with each letter and its value, in the text's order)
+function run_time_values(str::AbstractString, pos::Int, len::Int, df::RunTimeFormat, raise::Bool, met::F = (c, v) -> nothing)::Union{Nothing,Tuple{NTuple{7,Int64},Dates.AMPM,Int}} where {F}
     year, month, day, hour, minute, second, milli = Int64(1), Int64(1), Int64(1), Int64(0), Int64(0), Int64(0), Int64(0)
     half = Dates.TWENTYFOURHOUR
     tokens = df.tokens[1]
@@ -160,7 +163,10 @@ function run_time_values(str::AbstractString, pos::Int, len::Int, df::RunTimeFor
                 raise && throw(ArgumentError("Unable to parse date time. Expected directive $t at char $pos"))
                 return nothing
             end
-            c == 'p' && (half = next[1]::Dates.AMPM)
+            if c == 'p'
+                half = next[1]::Dates.AMPM
+                met(c, half)
+            end
             pos = next[2]
             continue
         end
@@ -170,6 +176,7 @@ function run_time_values(str::AbstractString, pos::Int, len::Int, df::RunTimeFor
             return nothing
         end
         v, pos = found
+        met(c, v)
         c in ('y', 'Y') ? (year = v) : c in ('m', 'u', 'U') ? (month = v) : c == 'd' ? (day = v) : c in ('H', 'I') ? (hour = v) :
             c == 'M' ? (minute = v) : c == 'S' ? (second = v) : c == 's' ? (milli = v) : nothing
     end
@@ -179,6 +186,14 @@ function run_time_values(str::AbstractString, pos::Int, len::Int, df::RunTimeFor
     end
     return (year, month, day, hour, minute, second, milli), half, pos
 end
+@overlay EXT_METHOD_TABLE function Dates.parse_components(str::AbstractString, df::RunTimeFormat)
+    parts = Any[]
+    run_time_values(str, firstindex(str), lastindex(str), df, true, (c, v) -> (push!(parts, part_of(c, v)); nothing))
+    return parts
+end
+part_of(::Char, half::Dates.AMPM) = half
+part_of(c::Char, v::Int64) = c in ('y', 'Y') ? Year(v) : c in ('m', 'u', 'U') ? Month(v) : c == 'd' ? Day(v) : c in ('H', 'I') ? Hour(v) : c == 'M' ? Minute(v) :
+    c == 'S' ? Second(v) : c == 's' ? Millisecond(v) : throw(MethodError(Dates.DayOfWeekToken, (v,)))
 number(::Nothing)::Nothing = nothing
 number(x::Tuple{Integer,Int})::Tuple{Int64,Int} = (Int64(x[1]), x[2])
 function text_here(text::String, str::AbstractString, pos::Int, len::Int)::Union{Nothing,Tuple{Bool,Int}}

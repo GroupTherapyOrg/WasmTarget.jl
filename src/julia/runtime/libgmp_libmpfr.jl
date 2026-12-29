@@ -28,12 +28,12 @@ end
     mpq_take(a1)
     return nothing
 end
-@quarantine pin"julia/base/gmp.jl:923 gmpq" "libgmp's __gmpq_set_si, its own code over copies of its operands" Core.UInt32 @noinline function __gmpq_set_si(a1::Ptr{Base.GMP.MPQ._MPQ}, a2::Int64, a3::UInt64)::Nothing
+@quarantine pin"julia/base/gmp.jl:923 gmpq" "libgmp's __gmpq_set_si, its own code over copies of its operands" Core.UInt32 @noinline function __gmpq_set_si(a1::Ptr{Base.GMP.MPQ._MPQ}, a2::Clong, a3::Culong)::Nothing
     ccall((:__gmpq_set_si, "julia_c"), Cvoid, (UInt32, Int64, UInt64), mpz_result(UInt32(0)), a2, a3)
     mpq_take(a1)
     return nothing
 end
-@quarantine pin"julia/base/gmp.jl:923 gmpq" "libgmp's __gmpq_set_ui, its own code over copies of its operands" Core.UInt32 @noinline function __gmpq_set_ui(a1::Ptr{Base.GMP.MPQ._MPQ}, a2::UInt64, a3::UInt64)::Nothing
+@quarantine pin"julia/base/gmp.jl:923 gmpq" "libgmp's __gmpq_set_ui, its own code over copies of its operands" Core.UInt32 @noinline function __gmpq_set_ui(a1::Ptr{Base.GMP.MPQ._MPQ}, a2::Culong, a3::Culong)::Nothing
     ccall((:__gmpq_set_ui, "julia_c"), Cvoid, (UInt32, UInt64, UInt64), mpz_result(UInt32(0)), a2, a3)
     mpq_take(a1)
     return nothing
@@ -54,7 +54,7 @@ end
     mpz_done(a1)
     return nothing
 end
-@quarantine pin"julia/base/gmp.jl:154 gmpz" "libgmp's __gmpz_bin_ui, its own code over copies of its operands" Core.UInt32 @noinline function __gmpz_bin_ui(a1::Ptr{BigInt}, a2::Ptr{BigInt}, a3::UInt64)::Nothing
+@quarantine pin"julia/base/gmp.jl:154 gmpz" "libgmp's __gmpz_bin_ui, its own code over copies of its operands" Core.UInt32 @noinline function __gmpz_bin_ui(a1::Ptr{BigInt}, a2::Ptr{BigInt}, a3::Culong)::Nothing
     ccall((:__gmpz_bin_ui, "julia_c"), Cvoid, (UInt32, UInt32, UInt64), mpz_result(UInt32(0)), mpz_operand(UInt32(1), a2), a3)
     mpz_take(a1, UInt32(0))
     mpz_done(a1)
@@ -89,7 +89,7 @@ end
     mpz_done(a1)
     return nothing
 end
-@quarantine pin"julia/base/gmp.jl:154 gmpz" "libgmp's __gmpz_fdiv_q_2exp, its own code over copies of its operands" Core.UInt32 @noinline function __gmpz_fdiv_q_2exp(a1::Ptr{BigInt}, a2::Ptr{BigInt}, a3::UInt64)::Nothing
+@quarantine pin"julia/base/gmp.jl:154 gmpz" "libgmp's __gmpz_fdiv_q_2exp, its own code over copies of its operands" Core.UInt32 @noinline function __gmpz_fdiv_q_2exp(a1::Ptr{BigInt}, a2::Ptr{BigInt}, a3::Culong)::Nothing
     ccall((:__gmpz_fdiv_q_2exp, "julia_c"), Cvoid, (UInt32, UInt32, UInt64), mpz_result(UInt32(0)), mpz_operand(UInt32(1), a2), a3)
     mpz_take(a1, UInt32(0))
     mpz_done(a1)
@@ -136,8 +136,8 @@ end
     mpz_done(a1)
     return nothing
 end
-@quarantine pin"julia/base/gmp.jl:154 gmpz" "libgmp's __gmpz_popcount, its own code over copies of its operands" Core.UInt32 @noinline __gmpz_popcount(a1::Ptr{BigInt})::UInt64 =
-    ccall((:__gmpz_popcount, "julia_c"), UInt64, (UInt32,), mpz_operand(UInt32(0), a1))
+@quarantine pin"julia/base/gmp.jl:154 gmpz" "libgmp's __gmpz_popcount, its own code over copies of its operands" Core.UInt32 @noinline __gmpz_popcount(a1::Ptr{BigInt})::Culong =
+    ccall((:__gmpz_popcount, "julia_c"), UInt64, (UInt32,), mpz_operand(UInt32(0), a1)) % Culong
 @quarantine pin"julia/base/gmp.jl:154 gmpz" "libgmp's __gmpz_powm, its own code over copies of its operands" Core.UInt32 @noinline function __gmpz_powm(a1::Ptr{BigInt}, a2::Ptr{BigInt}, a3::Ptr{BigInt}, a4::Ptr{BigInt})::Nothing
     (gmp_siz(a4) == 0 || gmp_siz(a3) < 0 && ccall((:__gmpz_invert, "julia_c"), Int32, (UInt32, UInt32, UInt32), mpz_result(UInt32(0)), mpz_operand(UInt32(1), a2), mpz_operand(UInt32(2), a4)) == 0) && throw_divide_error()
     ccall((:__gmpz_powm, "julia_c"), Cvoid, (UInt32, UInt32, UInt32, UInt32), mpz_result(UInt32(0)), mpz_operand(UInt32(1), a2), mpz_operand(UInt32(2), a3), mpz_operand(UInt32(3), a4))
@@ -145,8 +145,8 @@ end
     mpz_done(a1)
     return nothing
 end
-@quarantine pin"julia/base/gmp.jl:154 gmpz" "libgmp's __gmpz_scan0, its own code over copies of its operands" Core.UInt32 @noinline __gmpz_scan0(a1::Ptr{BigInt}, a2::UInt64)::UInt64 =
-    ccall((:__gmpz_scan0, "julia_c"), UInt64, (UInt32, UInt64), mpz_operand(UInt32(0), a1), a2)
+@quarantine pin"julia/base/gmp.jl:154 gmpz" "libgmp's __gmpz_scan0, its own code over copies of its operands" Core.UInt32 @noinline __gmpz_scan0(a1::Ptr{BigInt}, a2::Culong)::Culong =
+    ccall((:__gmpz_scan0, "julia_c"), UInt64, (UInt32, UInt64), mpz_operand(UInt32(0), a1), a2) % Culong
 @quarantine pin"julia/base/gmp.jl:154 gmpz" "libgmp's __gmpz_set_d, its own code over copies of its operands" Core.UInt32 @noinline function __gmpz_set_d(a1::Ptr{BigInt}, a2::Float64)::Nothing
     ccall((:__gmpz_set_d, "julia_c"), Cvoid, (UInt32, Float64), mpz_result(UInt32(0)), a2)
     mpz_take(a1, UInt32(0))
@@ -182,7 +182,7 @@ end
     mpz_done(a1)
     return nothing
 end
-@quarantine pin"julia/base/gmp.jl:154 gmpz" "libgmp's __gmpz_tstbit, its own code over copies of its operands" Core.UInt32 @noinline __gmpz_tstbit(a1::Ptr{BigInt}, a2::UInt64)::Int32 =
+@quarantine pin"julia/base/gmp.jl:154 gmpz" "libgmp's __gmpz_tstbit, its own code over copies of its operands" Core.UInt32 @noinline __gmpz_tstbit(a1::Ptr{BigInt}, a2::Culong)::Int32 =
     ccall((:__gmpz_tstbit, "julia_c"), Int32, (UInt32, UInt64), mpz_operand(UInt32(0), a1), a2)
 @quarantine pin"julia/base/gmp.jl:154 gmpz" "libgmp's __gmpz_xor, its own code over copies of its operands" Core.UInt32 @noinline function __gmpz_xor(a1::Ptr{BigInt}, a2::Ptr{BigInt}, a3::Ptr{BigInt})::Nothing
     ccall((:__gmpz_xor, "julia_c"), Cvoid, (UInt32, UInt32, UInt32), mpz_result(UInt32(0)), mpz_operand(UInt32(1), a2), mpz_operand(UInt32(2), a3))

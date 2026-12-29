@@ -86,7 +86,7 @@ end
 @quarantine pin"julia/src/gf.c:3910 jl_add_entrypoint" "the entry of a function whose uncaught error is shown, exported by its own name" Base.issingletontype function showing_errors(e::Entry)::Entry
     local F = e.sig isa DataType ? e.sig.parameters[1] : Any
     Base.issingletontype(F) || reject!(ProgramError("Config.show_errors: $(e.label) is no function by its name alone"), e.label)
-    return Entry(Tuple{ShowErrors{F},e.sig.parameters[2:end]...}, something(e.name, string(nameof(F.instance))), e.label)
+    return Entry(Tuple{ShowErrors{F},e.sig.parameters[2:end]...}, e.name !== nothing ? e.name : F <: Function ? string(nameof(F.instance)) : string(nameof(F)), e.label)
 end
 
 # an entry is called by the host, which has no object to give it: a closure's captured values and a callable struct's fields have no

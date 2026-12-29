@@ -23,6 +23,10 @@ Most of Julia, its standard library and its most used packages now compile. A pr
 * **`write_host_files(dir)`** writes the JavaScript files a page needs beside its module.
 * **Options:** `trim = :unsafe_warn` compiles past a call that cannot be resolved and ends the program if it is reached. `show_errors = true` prints an error no code catches. `assert_types = true` checks the compiler's types as the program runs.
 
+### Not on Windows
+
+* A program that uses `BigFloat` is refused when compiled by Julia on Windows. Compile it on macOS, Linux or WSL.
+
 ### Licences
 
 * A program that uses `BigInt` or `BigFloat` contains GMP and MPFR, which are under the LGPL v3. `NOTICE.md` lists the code ported from other projects. `src/lib/README.md` lists every library and its licence.

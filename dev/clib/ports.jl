@@ -108,12 +108,15 @@ function port(io, f, rt, args)
     rt in (Nothing, Int32, Int64, UInt64, Float64) || error("$f returns a $rt: write its port by hand")
     tuple = length(types) == 1 ? "($(types[1]),)" : "($(join(types, ", ")))"
     call = "ccall((:$f, \"julia_c\"), $(rt === Nothing || f in VOID ? "Cvoid" : rt), $(join([tuple; passed], ", ")))"
-    params = join(("a$i::$(jl(T))" for (i, T) in enumerate(args)), ", ")
+    # GMP's 64-bit integers are C's `long`, 32 bits wide on Windows, where Base passes and takes one of that size
+    long(T) = startswith(string(f), "__gmp") && !startswith(string(f), "__gmpfr") ? (T === UInt64 ? "Culong" : T === Int64 ? "Clong" : jl(T)) : jl(T)
+    long(rt) == "Culong" && (call *= " % Culong")
+    params = join(("a$i::$(long(T))" for (i, T) in enumerate(args)), ", ")
     print(io, "@quarantine pin\"$pin\" \"$(gmp ? "libgmp" : "libmpfr")'s $f, its own code over copies of its operands\" $(pointers == 0 ? "Core.$rt" : "Core.UInt32") @noinline ")
     if isempty(taken)
-        println(io, "$f($params)::$(jl(rt)) =\n    $call")
+        println(io, "$f($params)::$(long(rt)) =\n    $call")
     else
-        println(io, "function $f($params)::$(jl(rt))\n    ", haskey(RAISES, f) ? "$(contains(RAISES[f], "||") ? "($(RAISES[f]))" : RAISES[f]) && throw_divide_error()\n    " : "", rt === Nothing || f in VOID ? "" : "local r = ", call)
+        println(io, "function $f($params)::$(long(rt))\n    ", haskey(RAISES, f) ? "$(contains(RAISES[f], "||") ? "($(RAISES[f]))" : RAISES[f]) && throw_divide_error()\n    " : "", rt === Nothing || f in VOID ? "" : "local r = ", call)
         foreach(t -> println(io, "    ", t), taken)
         println(io, "    return ", rt === Nothing ? "nothing" : f in VOID ? "Int32(0)" : "r", "\nend")
     end
