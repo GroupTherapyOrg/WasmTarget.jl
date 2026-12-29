@@ -34,12 +34,14 @@ async function start() {
 if (testing) {
   const texts = (name) => readFileSync(new URL(`../test/${name}`, import.meta.url), 'utf8').split(/^-- .*\n/m).slice(1).map((x) => x.trim());
   const programs = texts('programs.txt'), answers = texts('answers.txt'), these = sources.slice(1).map(Number);
+  // (native ran each program in a module of its own, whose name it writes; and a test's seconds differ)
+  const plain = (s) => s.trim().replaceAll(/Main\.|Dates\./g, '').replaceAll(/\d+\.\ds/g, '0.0s');
   let alike = 0, asked = 0;
   for (const [i, program] of programs.entries()) {
     if (these.length && !these.includes(i + 1)) continue;
     const run = await start(); asked++;
     t = performance.now();
-    const got = (await run(program)).trim(), ok = got === answers[i];
+    const got = (await run(program)).trim(), ok = plain(got) === plain(answers[i]);
     alike += ok;
     console.log(`${ok ? '✓' : '✗'} ${i + 1} ${program.replaceAll('\n', ' ; ').slice(0, 60)}   ${Math.round(performance.now() - t)} ms`);
     if (!ok) console.log(`   want ${answers[i].slice(0, 300)}\n   got  ${got.slice(0, 900)}`);
