@@ -798,6 +798,12 @@ end
             local mi = item isa Core.CodeInstance ? Core.Compiler.get_ci_mi(item) : item
             mi isa Core.MethodInstance && !Core.Compiler.has_valid_abi_sparams(mi) || continue
             local ci = item isa Core.CodeInstance && (Core.Compiler.use_const_api(item) || haskey(interp.codegen, item)) ? item : get(Core.Compiler.code_cache(interp), mi, nothing)
+            if Core.Compiler.isinspected(workqueue, mi) && !(ci isa Core.CodeInstance && (Core.Compiler.use_const_api(ci) || haskey(interp.codegen, ci)))
+                # (compile! inferred it, and the cache holds another answer of the same body, kept without its code)
+                for made in keys(interp.codegen)
+                    Core.Compiler.get_ci_mi(made) === mi && (ci = made)
+                end
+            end
             if !(ci isa Core.CodeInstance) || !Core.Compiler.use_const_api(ci) && !haskey(interp.codegen, ci)
                 # compile! infers it, and it is met here again
                 Core.Compiler.isinspected(workqueue, mi) || (push!(workqueue, mi); push!(later, mi))
