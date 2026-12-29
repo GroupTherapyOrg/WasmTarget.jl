@@ -60,4 +60,17 @@ const ME = MultiEntryCases
     # 5. Telemetry benchmark script exists beside test/
     @test isfile(joinpath(@__DIR__, "..", "bench_sizes.jl"))
 end
+
+# a closure's captured values and a struct's fields: the page that calls the entry has none to give
+struct EntryAdder; k::Int64; end
+(a::EntryAdder)(i::Int64) = a.k + i
+@testset "an entry point that holds values is refused by their names" begin
+    closure = let scale = 5; (i::Int64) -> scale * i; end
+    for (f, field) in ((closure, "scale"), (EntryAdder(5), "k"))
+        text = try; WasmTarget.compile(f, (Int64,); optimize = false); ""; catch e; sprint(showerror, e); end
+        @test occursin("holds values of its own ($field)", text) && occursin("pass them as arguments", text)
+    end
+    @test WasmTarget.compile(i -> i + 1, (Int64,); optimize = false) isa Vector{UInt8}
+end
+
 end

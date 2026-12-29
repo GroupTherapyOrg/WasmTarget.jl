@@ -7,6 +7,7 @@ Most of Julia, its standard library and its most used packages now compile. A pr
 ### Before you update
 
 * **Hosts:** a module may now import from `julia` (output, clock, random seed), `julia_task` (tasks) and `julia_event` (waiting), besides `dart`. The JavaScript WasmTarget writes gives them all. A page that writes its own must add them. Therapy islands need Therapy 0.5.5.
+* **Entry points that hold values:** a closure that captures a variable, or a callable struct with fields, cannot be an entry point, as before. The error now names what it holds. Make the value `const` or pass it as an argument.
 * **Undefined names:** a program whose every call ends at a name nothing defines is refused. Before, it compiled and always failed as it ran.
 
 ### New

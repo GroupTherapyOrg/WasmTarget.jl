@@ -89,6 +89,15 @@ end
     return Entry(Tuple{ShowErrors{F},e.sig.parameters[2:end]...}, something(e.name, string(nameof(F.instance))), e.label)
 end
 
+# an entry is called by the host, which has no object to give it: a closure's captured values and a callable struct's fields have no
+# place in the module, as dart's entry points are static functions
+@quarantine pin"julia/src/gf.c:3910 jl_add_entrypoint" "an entry point is a function, not an object: one that holds values is refused by their names" Base.issingletontype function check_entry_holds_nothing(e::Entry, at::String)::Nothing
+    local F = Base.unwrap_unionall(e.sig).parameters[1]
+    (F isa DataType && !Base.isType(F) && !Base.issingletontype(F) && isconcretetype(F)) || return nothing
+    reject!(ProgramError("the entry point $(e.label) holds values of its own ($(join(fieldnames(F), ", "))), and the page that calls it has none to give: " *
+                         "make them const, or pass them as arguments"), at)
+end
+
 """
     compile(entries::AbstractVector{Entry}; config::Config = Config()) -> Vector{UInt8}
     compile(entry::Entry; config::Config = Config()) -> Vector{UInt8}
@@ -107,6 +116,7 @@ be built as written (two exports of one name) rejects with `ProgramError`, the u
     local world = isempty(config.pre_image_hooks) ? config.world : max(config.world, Base.get_world_counter())
     local at = isempty(entries) ? "compile(Entry[])" : join([e.label for e in entries], ", ")
     local standalone = config.host === :standalone
+    foreach(e -> check_entry_holds_nothing(e, at), entries)
     config.show_errors && (entries = Entry[showing_errors(e) for e in entries])
     local closed = check_subset(entries, at, world; standalone = standalone, host_modules = config.host_modules, trim_patches = config.trim_patches, exception_mode = config.exception_mode, ir_cache = config.ir_cache, trim = config.trim, assert_types = config.assert_types)
     local bytes = compile_world(closed, at;
