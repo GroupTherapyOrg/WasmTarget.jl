@@ -50,7 +50,9 @@ mutable struct PBinding
     exported::Bool
     public::Bool
     how::Int                       # Base.PARTITION_KIND_*, or -1 for what `kind` says; and FROM_THE_START
+    users::Any                     # the `CodeInstance`s that counted on it
 end
+PBinding(m::PModule, n::Symbol, kind::Int, @nospecialize(v), @nospecialize(T), target, exported::Bool, public::Bool, how::Int) = PBinding(m, n, kind, v, T, target, exported, public, how, nothing)
 "A statement or an operand of lowered code."
 struct Op; code::Int; a::Int; b::Int; x::Any; args::Vector{Op}; end
 mutable struct PCode; const ops::Vector{Op}; const nslots::Int; const names::Vector{Symbol}; end
@@ -671,6 +673,7 @@ end
 type_error(f::Symbol, @nospecialize(T), @nospecialize(v)) = err(:TypeError, f, "", T, v)
 
 function instance_of(T::PData)
+    T === KINDS.TypeofBottom && return BOTTOM
     T.instance === nothing || return T.instance
     T === T_.Nothing && return nothing
     concrete(T) && T.name !== T_.Memory && !filled(T.name).mutable && !holds_itself(T) && T.name.primitive == 0 && !(T === T_.String || T === T_.Symbol || T === T_.Module || T === T_.svec) || return UNDEF

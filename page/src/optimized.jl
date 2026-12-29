@@ -31,13 +31,12 @@ end
 "A call whose method Julia's optimizer settled."
 function run_spec(s::PSpec, a::Vector{Any})
     local m = s.method::PMethod
-    s.valid && s.code !== nothing && return run_code(m, spec_code(s), a, s.sparams)
-    for p in s.sparams
-        p isa PVar || continue
-        local _, e = subtype_env(tuple_type(Any[call_type(x) for x in a]), m.sig)
-        return run_method(m, a, e)
+    local ps = s.sparams
+    if any(p -> p isa PVar || p isa PSvec, ps)               # (values that only the arguments tell)
+        ps = subtype_env(tuple_type(Any[call_type(x) for x in a]), m.sig)[2]
     end
-    return run_method(m, a, s.sparams)
+    s.valid && s.code !== nothing && return run_code(m, spec_code(s), a, ps)
+    return run_method(m, a, ps)
 end
 
 "The values the `phi`s at `to` take, coming from the statement `from` (`eval_phi`); where the code goes on."
@@ -103,7 +102,15 @@ function drop!(s::PSpec)::Nothing
     s.valid || return nothing
     s.valid = false
     s.code = nothing
-    for c in callers_of(s); drop!(c::PSpec); end
+    for c in callers_of(s); drop!(c); end
+    return nothing
+end
+"The same for an answer of the page's own inference (gf.c invalidate_code_instance)."
+function drop!(ci::PObj)::Nothing
+    ci.f[CI_MAX]::UInt64 == typemax(UInt64) || return nothing
+    ci.f[CI_MAX] = NOW - UInt64(1)
+    local s = known_spec(instance_in(ci))
+    s === nothing || drop!(s)
     return nothing
 end
 "Drop the code that counted on calls which a new method of this signature may take."
@@ -122,7 +129,93 @@ function drop_met!(watch, @nospecialize(sig))::Nothing
     for s in watch::Vector{Any}
         s = s::PSpec
         meet(s.types, sig) === BOTTOM && continue
-        for c in callers_of(s); drop!(c::PSpec); end
+        for c in callers_of(s); drop!(c); end
+        s.callers = nothing
+    end
+    filter!(s -> callers_of(s::PSpec) !== NO_SPECS, watch)
+    return nothing
+end
+
+# ---- what Julia's compiler makes in the page ---------------------------------------------------------------------------------------
+
+"The instance a `CodeInstance` is of, or the instance itself."
+instance_in(x::PObj)::PObj = x.type === cached_type() ? (x.f[CI_DEF]::PObj) : x
+binding_of(p::PObj)::PBinding = (local b = p.f[4]; while b isa PObj; b = b.f[4]; end; b::PBinding)
+function known_spec(mi::PObj)::Union{Nothing,PSpec}
+    mi.f[MI_DEF] isa PMethod || return nothing
+    for s in specs_of(mi.f[MI_DEF]::PMethod)
+        s = s::PSpec
+        s.valid && same_type(s.types, mi.f[MI_TYPES]) && return s
     end
     return nothing
+end
+"The code of an instance, or the place where it will be."
+function spec_of(mi::PObj)::PSpec
+    local had = known_spec(mi)
+    had === nothing || return had
+    local m = mi.f[MI_DEF]::PMethod
+    local s = PSpec(m, mi.f[MI_TYPES], (mi.f[MI_SPARAMS]::PSvec).v, nothing, nothing, true)
+    m.specs = push!(Any[x for x in specs_of(m) if (x::PSpec).valid], s)
+    return s
+end
+"What is written down as code counts on a call: whoever calls `s` is dropped when a new method may take a call of these types."
+function add_caller!(s::PSpec, ci::PObj)::Nothing
+    local cs = callers_of(s)
+    if cs === NO_SPECS
+        s.callers = cs = Any[]
+        local f = unwrap_all((unwrap_all(s.types)::PData).params[1])
+        local n = f isa PData ? f.name : f isa PTypeOf && unwrap_all(f.T) isa PData ? (unwrap_all(f.T)::PData).name : NAMES.any.name
+        local w = watched(n)
+        w === NO_SPECS ? (WATCHED[n.id] = Any[s]) : push!(w, s)
+    end
+    isempty(cs) || last(cs) !== ci || return nothing
+    push!(cs, ci)
+    return nothing
+end
+"A call of these types that no one method was found for, or `invoke` with them (gf.c jl_method_table_add_backedge)."
+function add_signature!(@nospecialize(sig), ci::PObj)::Nothing
+    add_caller!(PSpec(nothing, sig, Any[], nothing, nothing, true), ci)
+    return nothing
+end
+"1.14's builtins of a binding's partition, as those of its module and name."
+function by_name(a::Vector{Any})::Vector{Any}
+    length(a) > 1 || return a
+    local f, p = a[1], a[2]
+    f isa PObj && f.type === T_.GlobalRef && (f = binding_value(binding(f.f[1]::PModule, f.f[2]::Symbol)))
+    f isa PBuiltin && endswith(String(f.name), "_partition") || return a
+    p isa PObj && p.type === T_.QuoteNode && (p = p.f[1])
+    local b = p isa PObj ? (p.type === T_.GlobalRef ? binding(p.f[1]::PModule, p.f[2]::Symbol) : binding_of(p)) : p::PBinding
+    local n = String(f.name)[1:end-10]
+    local quoted = PObj(T_.QuoteNode, Any[b.name])
+    n == "isdefinedglobal" && return append!(Any[global_value(ROOT.Core, :isdefinedglobal), b.mod, quoted, true], a[3:end])
+    return append!(Any[global_value(ROOT.Core, Symbol(n == "getglobal" ? n : n * "!")), b.mod, quoted], a[3:end])
+end
+refused(o::Op)::Bool = o.code == O_REFUSED && o.x isa String && startswith(o.x, "a page cannot") || any(refused, o.args)
+"Take over finished code (`jl_add_codeinsts_to_jit`): the interpreter runs it where the method's own code ran."
+function take_code!(ci::PObj, src::PObj)::Nothing
+    ci.f[CI_INVOKE] = PPtr(T_.PtrNothing, nothing, 1)
+    local mi = instance_in(ci)
+    mi.f[MI_DEF] isa PMethod || return nothing
+    local code = compile_code(array_elems(src.f[1]::PObj), symbols(array_elems(src.f[5]::PObj)))
+    any(refused, code.ops) || (spec_of(mi).code = code)
+    return nothing
+end
+"After how many calls with arguments of the same types a method is compiled, 0 for never."
+const COMPILE_AT = Ref(0)
+const COMPILING = Ref(false)
+"Ask Julia's compiler for the code of a call (gf.c jl_compile_method_internal); the method's own code stays where it has none."
+function compile_call!(c::Cached)::Union{Nothing,PSpec}
+    COMPILING[] && (c.runs = 0; return nothing)
+    local depth, caught = length(STACK), length(EXCEPTIONS)
+    COMPILING[] = true
+    try
+        local mi = instance_for_call(tuple_type(copy(c.types)))
+        mi === nothing || call(Any[global_value(global_value(ROOT.Base, :Compiler)::PModule, :typeinf_ext_toplevel), mi, NOW, 0x01])
+    catch e
+        e isa PageThrow || rethrow()
+        resize!(STACK, depth); resize!(EXCEPTIONS, caught)
+    finally
+        COMPILING[] = false
+    end
+    return c.spec = find_spec(c.method, c.types)
 end

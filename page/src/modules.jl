@@ -42,6 +42,7 @@ function declare_global!(m::PModule, n::Symbol, strong::Bool, @nospecialize(T)):
         T === nothing || err(:ErrorException, string("cannot set type for global ", m.name, ".", n, ". It already has a value or is already set to a different type."))
         return nothing
     end
+    b.kind == GLOBAL && (T === nothing || T === b.type) || rebound!(b)
     b.kind == GLOBAL || (b.kind = GLOBAL; b.target = nothing; b.type = NAMES.any)
     T === nothing || (b.type = T)
     return nothing
@@ -49,8 +50,18 @@ end
 function declare_const!(m::PModule, n::Symbol, @nospecialize(v))::Nothing
     local b = binding(m, n)
     b.kind == GLOBAL && !(b.value isa Undef) && err(:ErrorException, string("cannot declare ", m.name, ".", n, " constant; it was already declared global"))
+    rebound!(b)
     b.kind = CONST; b.target = nothing; b.type = NAMES.any
     b.value = v
+    return nothing
+end
+"Drop the code that counted on what a name was (module.c jl_invalidate_binding_refs)."
+function rebound!(b::PBinding)::Nothing
+    local users = b.users
+    users === nothing && return nothing
+    b.users = nothing
+    for u in users::Vector{Any}; drop!(u); end
+    forget_calls!()
     return nothing
 end
 "`import from.name as as`"
@@ -58,6 +69,7 @@ function import_name!(to::PModule, from::PModule, as::Symbol, name::Symbol)::Not
     local b, t = binding(to, as), resolve(binding(from, name))
     b === t && return nothing
     b.kind == GLOBAL && !(b.value isa Undef) && err(:ErrorException, string("importing ", name, " into ", to.name, " conflicts with an existing global"))
+    rebound!(b)
     b.kind = IMPORT
     b.target = t
     return nothing

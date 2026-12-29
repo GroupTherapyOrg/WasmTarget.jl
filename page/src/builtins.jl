@@ -374,7 +374,7 @@ function defining(c::Int, a::Vector{Any})
         return same_definition(x, a[3])
     elseif c == 51
         length(a) == 4 ? import_name!(x::PModule, a[3]::PModule, a[4]::Symbol, a[4]::Symbol) : import_name!(x::PModule, a[3]::PModule, a[4]::Symbol, a[5]::Symbol)
-        length(a) == 4 && (local b = binding(x, a[4]::Symbol); b.kind = CONST; b.value = a[3]; b.target = nothing)
+        length(a) == 4 && (local b = binding(x, a[4]::Symbol); rebound!(b); b.kind = CONST; b.value = a[3]; b.target = nothing)
         return nothing
     end
     add_using!(x::PModule, a[3]::PModule)

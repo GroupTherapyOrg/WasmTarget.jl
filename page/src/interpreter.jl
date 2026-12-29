@@ -67,6 +67,10 @@ function statement(@nospecialize(s))::Op
             local h = s.f[1]::Symbol
             if h === :(=)
                 local a = array_elems(s.f[2]::PObj)
+                if (a[1]::PObj).type === T_.BindingPartition          # a global is written: optimized code has no other names
+                    local b = binding_of(a[1]::PObj)
+                    return op(O_CALL; x = Site(), args = Op[op(O_CONST; x = global_value(ROOT.Core, :setglobal!)), op(O_CONST; x = b.mod), op(O_CONST; x = b.name), operand(a[2])])
+                end
                 return op(O_ASSIGN; a = (a[1]::PObj).f[1]::Int, args = Op[operand(a[2])])
             elseif h === :leave
                 return op(O_LEAVE; a = count_objects(array_elems(s.f[2]::PObj)), args = Op[operand(x) for x in array_elems(s.f[2]::PObj)])
@@ -87,10 +91,13 @@ function operand(@nospecialize(s))::Op
     t === T_.QuoteNode && return op(O_CONST; x = s.f[1])
     t === T_.GlobalRef && return op(O_GLOBAL; x = binding(s.f[1]::PModule, s.f[2]::Symbol))
     t === T_.PiNode && return operand(s.f[1])
+    t === T_.BindingPartition && return op(O_GLOBAL; x = binding_of(s))
     t === T_.Expr || return op(O_CONST; x = s)
     local h = s.f[1]::Symbol
     local a = array_elems(s.f[2]::PObj)
+    h === :call && (a = by_name(a))
     h === :call && return op(O_CALL; x = Site(), args = Op[operand(x) for x in a])
+    h === :invoke && a[1] isa PObj && return op(O_INVOKE; x = spec_of(instance_in(a[1]::PObj)), args = Op[operand(x) for x in a[2:end]])
     h === :invoke && return a[1] isa PSpec ? op(O_INVOKE; x = a[1], args = Op[operand(x) for x in a[2:end]]) : op(O_CALL; x = Site(), args = Op[operand(x) for x in a[2:end]])
     h === :invoke_modify && return op(O_CALL; x = Site(), args = Op[operand(x) for x in a[2:end]])
     h === :new && return op(O_NEW; args = Op[operand(x) for x in a])
@@ -291,7 +298,7 @@ copy_ast(@nospecialize(x)) = !(x isa PObj) ? x : x.type === T_.Expr ? PObj(x.typ
 # ---- calls ----------------------------------------------------------------------------------------------------------------------
 
 "What a call in the code last meant: most mean the same each time (an inline cache, as V8 and Smalltalk have)."
-struct Cached; types::Vector{Any}; method::PMethod; sparams::Vector{Any}; spec::Union{Nothing,PSpec}; end
+mutable struct Cached; const types::Vector{Any}; const method::PMethod; const sparams::Vector{Any}; spec::Union{Nothing,PSpec}; runs::Int; end
 const CALLS = Dict{UInt,Vector{Cached}}()
 mutable struct Site; last::Union{Nothing,Cached}; world::Int; end
 Site() = Site(nothing, 0)
@@ -328,7 +335,11 @@ function call(a::Vector{Any})
 end
 function run_cached(c::Cached, a::Vector{Any})
     local s = c.spec
-    s === nothing || return run_code(c.method, spec_code(s), a, s.sparams)
+    if s === nothing && COMPILE_AT[] > 0
+        c.runs += 1
+        c.runs == COMPILE_AT[] && (s = compile_call!(c))
+    end
+    s === nothing || return run_code(c.method, spec_code(s), a, c.sparams)
     return run_method(c.method, a, c.sparams)
 end
 call(@nospecialize(f), @nospecialize(xs...)) = call(Any[f, xs...])
@@ -347,7 +358,7 @@ function dispatch(a::Vector{Any})::Cached
     local ts = Any[call_type(x) for x in a]
     local found = find_method(ts)
     found === nothing && err(:MethodError, a[1], PTuple(a[2:end]), NOW)
-    local c = Cached(ts, found.method, found.sparams, find_spec(found.method, ts))
+    local c = Cached(ts, found.method, found.sparams, find_spec(found.method, ts), 0)
     push!(get!(() -> Cached[], CALLS, h), c)
     return c
 end

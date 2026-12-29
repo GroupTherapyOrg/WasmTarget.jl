@@ -106,7 +106,17 @@ instance_type()::PData = global_value(ROOT.Core, :MethodInstance)::PData
 cached_type()::PData = global_value(ROOT.Core, :CodeInstance)::PData
 const MI_DEF, MI_TYPES, MI_SPARAMS, MI_BACKEDGES, MI_CACHE = 1:5
 const CI_DEF, CI_OWNER, CI_NEXT, CI_MIN, CI_MAX, CI_RETTYPE, CI_EXCTYPE, CI_CONST, CI_INFERRED, CI_LINES, CI_EDGES, CI_RESULTS, CI_EFFECTS = 1:13
-const CI_SPECPTR = 20
+const CI_INVOKE, CI_SPECPTR = 19, 20
+"The instance a call of these types would run, of the types it is compiled for."
+function instance_for_call(@nospecialize(tt))::Union{Nothing,PObj}
+    local ts = unwrap_all(tt)
+    ts isa PData && !isempty(ts.params) || return nothing
+    local found = find_method(ts.params)
+    found === nothing && return nothing
+    local types = compilable_sig(tt, found.sparams, found.method, false)
+    types === nothing && (types = tt)
+    return method_instance(found.method, types, PSvec(types === tt ? copy(found.sparams) : compiler_env(types, found.method.sig)))
+end
 "The instance of a method for these types of its arguments, the same one each time (`jl_specializations_get_linfo`)."
 function method_instance(m::PMethod, @nospecialize(types), sparams::PSvec)::PObj
     local had = find_instance(m, types)
@@ -159,14 +169,8 @@ function compiler_call(n::Symbol, a::Vector{Any})
     local rt = a[1]
     if n === :jl_specializations_get_linfo
         return method_instance(a[2]::PMethod, a[3], a[4]::PSvec)
-    elseif n === :jl_method_lookup_by_tt                     # (the instance a call of these types would run, of the types it is compiled for)
-        local ts = unwrap_all(a[2])
-        ts isa PData && !isempty(ts.params) || return nothing
-        local found = find_method(ts.params)
-        found === nothing && return nothing
-        local types = compilable_sig(a[2], found.sparams, found.method, false)
-        types === nothing && (types = a[2])
-        return method_instance(found.method, types, PSvec(types === a[2] ? copy(found.sparams) : compiler_env(types, found.method.sig)))
+    elseif n === :jl_method_lookup_by_tt
+        return instance_for_call(a[2])
     elseif n === :jl_specializations_lookup
         return find_instance(a[2]::PMethod, a[3])
     elseif n === :jl_uncompress_ir
@@ -179,13 +183,26 @@ function compiler_call(n::Symbol, a::Vector{Any})
         return a[2] isa String ? codeunit(a[2], i) : array_elems((a[2]::PObj).f[6]::PObj)[i]
     elseif n === :jl_compress_ir
         return a[3]
-    elseif n === :jl_scan_method_source_now || n === :jl_push_newly_inferred || n === :jl_typeinf_timing_end || n === :jl_method_table_add_backedge || n === :jl_method_instance_add_backedge ||
-           n === :jl_engine_fulfill || n === :jl_add_codeinsts_to_jit || n === :jl_promote_mi_to_current || n === :jl_recache_method_by_type
+    elseif n === :jl_scan_method_source_now || n === :jl_push_newly_inferred || n === :jl_typeinf_timing_end ||
+           n === :jl_engine_fulfill || n === :jl_promote_mi_to_current || n === :jl_recache_method_by_type
         return nothing
     elseif n === :jl_typeinf_timing_begin
         return UInt64(0)
     elseif n === :jl_maybe_add_binding_backedge
+        local b = a[2]::PBinding
+        a[3] isa PObj && (b.users === nothing ? (b.users = Any[a[3]]) : push!(b.users::Vector{Any}, a[3]))
         return Int32(1)
+    elseif n === :jl_method_instance_add_backedge
+        a[3] === nothing || add_signature!(a[3], a[4]::PObj)
+        add_caller!(spec_of(a[2]::PObj), a[4]::PObj)
+        return nothing
+    elseif n === :jl_method_table_add_backedge
+        add_signature!(a[2], a[3]::PObj)
+        return nothing
+    elseif n === :jl_add_codeinsts_to_jit
+        local cis, srcs = array_elems(a[2]::PObj), array_elems(a[3]::PObj)
+        for i in eachindex(cis); take_code!(cis[i]::PObj, srcs[i]::PObj); end
+        return nothing
     elseif n === :jl_engine_reserve
         return new_cached(a[2]::PObj, a[3])
     elseif n === :jl_new_codeinst_uninit
@@ -233,6 +250,12 @@ function compiler_call(n::Symbol, a::Vector{Any})
         return staged_info(m, mi.f[MI_TYPES]::PData, (mi.f[MI_SPARAMS]::PSvec).v)
     elseif n === :jl_isa_compileable_sig
         return bool32(is_compilable(a[2], (a[3]::PSvec).v, a[4]::PMethod))
+    elseif n === :jl_normalize_to_compilable_mi
+        local mi = a[2]::PObj
+        local m = mi.f[MI_DEF]
+        m isa PMethod && (mi.f[MI_TYPES] isa PData) || return mi
+        local types = compilable_sig(mi.f[MI_TYPES], (mi.f[MI_SPARAMS]::PSvec).v, m, false)
+        return types === nothing || same_type(types, mi.f[MI_TYPES]) ? mi : method_instance(m, types, PSvec(compiler_env(types, m.sig)))
     elseif n === :jl_normalize_to_compilable_sig
         return compilable_sig(a[2], (a[3]::PSvec).v, a[4]::PMethod, flag(a[5]))
     elseif n === :jl_widen_diagonal

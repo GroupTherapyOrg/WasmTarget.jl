@@ -41,7 +41,6 @@ function by_name(@nospecialize(s))
     n === :setglobal_partition && return Expr(:call, Core.setglobal!, r.mod, QuoteNode(r.name), s.args[3:end]...)
     return Expr(:call, getglobal(Core, Symbol(chopsuffix(string(n), "_partition"), n === :setglobalonce_partition ? "!" : "!")), r.mod, QuoteNode(r.name), s.args[3:end]...)
 end
-refused(o::Op)::Bool = o.code == O_REFUSED && o.x isa String && startswith(o.x, "a page cannot") || any(refused, o.args)
 "Each function of Julia's compiler that this Julia comes with compiled, for the types it was compiled for."
 function compiler_instances()::Vector{Core.MethodInstance}
     local mods, work = Set{Module}([C]), Module[C]

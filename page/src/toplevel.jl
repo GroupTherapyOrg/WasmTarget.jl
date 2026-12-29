@@ -161,6 +161,7 @@ function begin_module(parent::PModule, name::Symbol, std::Bool)::PModule
     end
     local at = binding(parent, name)
     at.kind == GLOBAL && !(at.value isa Undef) && err(:ErrorException, string("cannot declare ", parent.name, ".", name, " constant; it was already declared global"))
+    rebound!(at)
     at.kind = CONST; at.value = m; at.target = nothing
     push!(OPEN_MODULES, m)
     return m
