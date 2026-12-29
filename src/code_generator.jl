@@ -1812,7 +1812,7 @@ end
             WasmBuilder.i32_const(b, owner[field].index <= given ? 1 : 0)
         elseif field.index <= given
             translate_expression(self, values[field.index], storage)
-        elseif storage isa WasmBuilder.IR.RefType && storage.nullable
+        elseif storage isa WasmBuilder.IR.RefType && storage.nullable && (!isbitstype(field.type) || managed_pointer(field.type))
             WasmBuilder.ref_null(b, storage.heap_type)
         else
             # an isbits field left undefined: its type's all-zero bits (emit_new_struct's zero fill)

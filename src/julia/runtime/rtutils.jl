@@ -712,8 +712,8 @@ end
     body isa DataType && body.name === Tuple.name && !isempty(body.parameters) || return false
     local first_ = body.parameters[1]
     local element, len = first_ isa Core.TypeofVararg ? (isdefined(first_, :T) ? first_.T : Any, isdefined(first_, :N) ? first_.N : nothing) : (first_, nothing)
-    first_ isa Core.TypeofVararg ? length(body.parameters) == 1 : all(p -> p === element, body.parameters) || return false
-    element isa TypeVar ? element.lb === Union{} && !Base.has_free_typevars(element.ub) : !Base.has_free_typevars(element) || return false
+    (first_ isa Core.TypeofVararg ? length(body.parameters) == 1 : all(p -> p === element, body.parameters)) || return false
+    (element isa TypeVar ? element.lb === Union{} && !Base.has_free_typevars(element.ub) : !Base.has_free_typevars(element)) || return false
     return all(v -> v === element || v === len && v.lb === Union{} && v.ub === Any, variables)
 end
 
