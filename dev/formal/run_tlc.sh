@@ -30,6 +30,7 @@ if [ ! -f "$JAR" ]; then
 fi
 sum=$(shasum -a 256 "$JAR" | cut -d' ' -f1)
 [ "$sum" = "$TLA2TOOLS_SHA256" ] || { echo "run_tlc: $JAR is not tla2tools.jar v1.7.4 (sha256 $sum, pinned $TLA2TOOLS_SHA256)"; exit 1; }
+[ "${1:-}" = "--fetch" ] && exit 0      # (CI's ratchet job: the jar alone, which L228 runs its own instances with)
 WORKERS="${TLC_WORKERS:-auto}"
 # TLC_FAST=1 skips the instances listed in DEEP: the first seven each took ~20-60 s, and the five
 # ExceptionStack and OperandStack instances each took 37-200 s locally (Apple M-series, java 11,

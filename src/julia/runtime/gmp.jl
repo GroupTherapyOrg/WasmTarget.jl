@@ -452,7 +452,7 @@ end
     local size = abs(sign_product)
     local up = gmp_ptr(mult)
     local pp = size + 1 > gmp_alloc(prod) ? gmp_mpz_realloc(prod, size + 1) : gmp_ptr(prod)
-    local cy = gmp_mpn_mul_1(pp, up, size, small_mult)
+    local cy = gmp_mpn_mul_1(pp, up, size, Base.GMP.Limb(small_mult))
     unsafe_store!(pp, cy, size + 1)
     size += Int(cy != 0)
     gmp_set_siz!(prod, Cint(sign_product < 0 ? -size : size))
@@ -555,7 +555,11 @@ end
     return mpz_done(w)
 end
 @quarantine pin"julia/base/gmp.jl:154 gmpz" "Base's MPZ.pow_ui! calls libgmp's __gmpz_pow_ui, GMP's own, a result it could not hold raising first" Core.UInt32 @noinline function __gmpz_pow_ui(w::Ptr{BigInt}, u::Ptr{BigInt}, v::Culong)::Nothing
-    gmp_siz(u) == 0 || mpz_fits(__gmpz_cmp_ui(u, Culong(1)) == 0 ? 0.0 : (64.0 * max(abs(Int(gmp_siz(u))) - 1, 0) + 1.0) * Float64(v))
+    # 1 and -1 stay of one limb, where GMP would make room for every power as if they grew
+    if abs(gmp_siz(u)) == 1 && unsafe_load(gmp_ptr(u)) == 1
+        return __gmpz_set_si(w, gmp_siz(u) < 0 && isodd(v) ? Clong(-1) : Clong(1))
+    end
+    gmp_siz(u) == 0 || mpz_fits((64.0 * max(abs(Int(gmp_siz(u))) - 1, 0) + 1.0) * Float64(v))
     ccall((:__gmpz_pow_ui, "julia_c"), Cvoid, (UInt32, UInt32, UInt64), mpz_result(UInt32(0)), mpz_operand(UInt32(1), u), v)
     mpz_take(w, UInt32(0))
     return mpz_done(w)

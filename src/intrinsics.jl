@@ -713,6 +713,9 @@ end
     local key = nir_runtime_port_key(node)
     local entry = key === nothing ? nothing : libjulia_func(key)
     (entry === nothing || entry[1] === nothing) && return nothing
+    # a BigFloat of a Windows session has MPFR's struct with a 32-bit exponent, where the library in the module has one of 64
+    sizeof(Clong) == 4 && key isa Tuple && contains(string(key[1]), "mpfr") &&
+        reject!(ProgramError("BigFloat cannot be compiled by Julia on Windows, where C's `long` has 32 bits: compile the program on Linux, macOS or WSL, and the module runs in any browser"), "$(julia_text(self.code_gen.enclosing_member))")
     return generate_static_intrinsic(self, Val(entry[1]), node)
 end
 
@@ -2437,7 +2440,7 @@ end
     local constants = t.constants[]
     local T = p.returns::Type
     local none = T <: Integer ? zero(T) : T === Module ? Core : Core.svec()
-    local values = [e === nothing ? none : p.op === :field_names ? jl_field_names(e) : p.op === :object_id_low ? jl_object_id_low(e) : p.op === :object_id_high ? jl_object_id_high(e) : getfield(e.name, p.op) for e in type_value_entries(t)]
+    local values = [e === nothing ? none : p.op === :field_names ? jl_field_names(e) : p.op === :object_id_low ? jl_object_id_low(e) : p.op === :object_id_high ? jl_object_id_high(e) : p.op === :hash_low ? jl_typename_hash_low(e) : p.op === :hash_high ? jl_typename_hash_high(e) : getfield(e.name, p.op) for e in type_value_entries(t)]
     local storage = T <: Integer ? WasmI32 : T
     local entries = T <: Integer ? NirConst[make_wasm_i32(constants, Int(v % Int32)) for v in values] : NirConst[NirConst(Core.Const(v)) for v in values]
     local array_type = array_type_for_dart_type(t, storage; mutable_ = true)
@@ -4244,7 +4247,8 @@ end
     # compares its fields (builtins.c compare_fields: the bits of an inline field, jl_egal on each
     # pointer field), so each field pair's ref.eq or integer eq, all of them
     local by_reference(F::Type) = a_data_type(F) || egal_by_identity(F)
-    local by_bits(F::Type) = F isa DataType && (F <: Base.BitInteger || F === Bool)
+    # (not an integer of 128 bits, held as an object of its two halves: jl_egal compares those)
+    local by_bits(F::Type) = F isa DataType && (F <: Base.BitInteger && sizeof(F) <= 8 || F === Bool)
     if first_type === second_type && first_type isa DataType && isconcretetype(first_type) && !ismutabletype(first_type) &&
             !isprimitivetype(first_type) && fieldcount(first_type) > 0
         local t = translator(self)
@@ -4650,7 +4654,7 @@ end
     local i64 = WasmBuilder.IR.NumType_i64
     local T = dart_type_of(self, args[1])
     # a type, as a value, is of its kind
-    local own = Base.isType(T) && !(T.parameters[1] isa TypeVar) ? typeof(T.parameters[1]) : T
+    local own = Base.isType(T) && !(T.parameters[1] isa TypeVar) ? type_value_class(T.parameters[1]) : T
     own !== Union{} && (own <: Tuple || isconcretetype(own)) || return nothing
     if isconcretetype(own)
         translate_expression(code_gen, args[1], t.void_marker[])
@@ -4868,6 +4872,9 @@ end
         emit = WasmBuilder.i64_extend_i32_s
     elseif f === Core.Intrinsics.zext_int && (full(from, from_w) || from === Bool) && full(to, to_w) && from_w == i32 && to_w == i64
         emit = WasmBuilder.i64_extend_i32_u
+    elseif f === Core.Intrinsics.sext_int && from === Bool && from_w == i32 && (full(to, to_w) || narrow(to)) && int(to_w)
+        # (a Bool is one bit, an i1 of LLVM: its true sign-extended is -1)
+        emit = b -> (LLVM.promote_int_op_sign_extend(b, i32, 1); to_w == i64 && WasmBuilder.i64_extend_i32_s(b); narrow(to) && put_form(to); nothing)
     elseif (f === Core.Intrinsics.zext_int || f === Core.Intrinsics.bitcast && sizeof(to) == 1) && from === Bool && (full(to, to_w) || narrow(to)) && to_w == i32
         # (a Bool is held as its 0 or 1, the form of an 8-bit integer of either sign)
         emit = _ -> nothing
@@ -7606,6 +7613,7 @@ end
             local w = translate_type(t, from)
             translate_expression(code_gen, x, w)
             generate_static_intrinsic(Val(:narrow), from) && (s ? generate_static_intrinsic(self, Val(:signed_view), b, from) : generate_static_intrinsic(self, Val(:unsigned_view), b, from))
+            from === Bool && s && LLVM.promote_int_op_sign_extend(b, w, 1)     # (one bit, as above)
             (w == i64 ? (s ? WasmBuilder.f32_convert_i64_s : WasmBuilder.f32_convert_i64_u) : (s ? WasmBuilder.f32_convert_i32_s : WasmBuilder.f32_convert_i32_u))(b)
             truncate(f32)
             return i32
@@ -7765,6 +7773,8 @@ end
             local from_w = type_of_exp(self, x)
             translate_expression(code_gen, x, from_w)
             narrow(from) && (f === I.sext_int ? signed_view(from) : unsigned_view(from))
+            # (a Bool is one bit, an i1 of LLVM: its true sign-extended is -1)
+            from === Bool && f === I.sext_int && LLVM.promote_int_op_sign_extend(b, from_w, 1)
             local op = add_local(code_gen, from_w)
             WasmBuilder.local_set(b, op)
             return make(to, f === I.sext_int ? LLVM.expand_int_res_sign_extend(b, op) : LLVM.expand_int_res_zero_extend(b, op))

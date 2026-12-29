@@ -16,6 +16,7 @@ bits(x::Float64) = isnan(x) ? 0x0000000000000007 : reinterpret(UInt64, x)
 bits(x::Tuple) = bits(x[1]) * 0x0000000000000003 + bits(x[2])
 mix(h::UInt64, b::UInt64) = (h ⊻ b) * 0x00000100000001b3
 
+edges(::Type{Bool}) = [false, true]
 edges(::Type{T}) where {T<:Integer} = T[T(0), T(1), T(2), T(3), T(sizeof(T) * 8 - 1), T(sizeof(T) * 8), typemax(T) >> 1, typemax(T) - T(1), typemax(T),
     typemin(T), typemin(T) + T(1), T(-1 % T), T(-2 % T), (T(1) << (sizeof(T) * 8 - 1)), (T(1) << (sizeof(T) * 8 - 1)) + T(1), T(0x55 % T)]
 edges(::Type{T}) where {T<:AbstractFloat} = T[0.0, -0.0, 1.0, -1.0, 0.5, -0.5, 1.5, 2.5, -2.5, 3.0, floatmax(T), -floatmax(T), floatmin(T), nextfloat(T(0)),
@@ -37,6 +38,13 @@ end
 # the operations of one type, each a function of the values' numbers
 function programs(T::Type)
     local list = Pair{String,Any}[]
+    if T === Bool                                            # one bit: its true is -1 where its sign is taken
+        for op in (:and_int, :or_int, :xor_int, :eq_int, :ne_int); push!(list, "$op" => (:(bits($(GlobalRef(Core.Intrinsics, op))(v[i], v[j]))))); end
+        push!(list, "not_int" => (:(bits(I.not_int(v[i])))))
+        for op in (:sext_int, :zext_int), S in Ops.INTS; push!(list, "$op $S" => (:(bits($(GlobalRef(Core.Intrinsics, op))($S, v[i]))))); end
+        for op in (:sitofp, :uitofp), F in Ops.FLOATS; push!(list, "$op $F" => (:(bits($(GlobalRef(Core.Intrinsics, op))($F, v[i]))))); end
+        return list
+    end
     local values = Ops.edges(T)
     local two = T <: Integer ? Ops.BINARY : Ops.FBINARY
     for op in two
@@ -130,7 +138,7 @@ function check(T::Type)
     end
 end
 
-@testset "intrinsics on $T, as native Julia" for T in (isempty(ARGS) ? (Ops.INTS..., Ops.FLOATS...) : Tuple(getfield(Base, Symbol(a)) for a in ARGS))
+@testset "intrinsics on $T, as native Julia" for T in (isempty(ARGS) ? (Bool, Ops.INTS..., Ops.FLOATS...) : Tuple(getfield(Base, Symbol(a)) for a in ARGS))
     check(T)
 end
 end

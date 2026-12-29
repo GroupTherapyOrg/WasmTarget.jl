@@ -20,12 +20,21 @@ end
 # the format is chosen as the program runs
 module Chosen
 using Dates
-using Dates: format, value
+using Dates: format, value, parse_components
 const FORMATS = ["yyyy/mm/dd e", "d U Y HHMMss.s p", "\\dd-m\\\\y ~ E u I:M", "", "ymd"]
 b1(n::Int64) = join([format(DateTime(2026, 11, n, 4n, 5, 6, 120), f) for f in FORMATS], "|")
 b2(n::Int64) = string(Date("2026/11/0$n Mon", FORMATS[1]), DateTime("$n November 2026 040506.5 PM", FORMATS[2]))
 b3(n::Int64) = try string(Date("2026-11-0$n", FORMATS[n])) catch e; sprint(showerror, e) end
 b5(n::Int64) = (f = DateFormat(FORMATS[n]); string(f, f == DateFormat(FORMATS[n]), f == DateFormat(FORMATS[n + 1]), f == dateformat"yyyy/mm/dd e", dateformat"d U Y HHMMss.s p" == f, f != f))
+b6(n::Int64) = (f = DateFormat(FORMATS[n]); g = DateFormat(FORMATS[n]); string(f in Set([g]), f in Set([dateformat"yyyy/mm/dd e"]), length(unique([f, g])), get(Dict(f => n), g, 0)))
+# a Dict and a Set made as the program was compiled, asked for a constant format and for one made at run time
+const TEXTS = ["yyyy-mm-dd", "dd/mm/yyyy", "HH:MM:SS", "", "x", "xy", "e, dd u yyyy", "y", "yyyymmdd", "d U Y HHMMss.s p", "II:MM p", "\\yy", "α yyyy"]
+const TABLE = Dict{DateFormat,Int}(DateFormat(t) => i for (i, t) in enumerate(TEXTS) if i != 5)
+const HELD = Set{DateFormat}([dateformat"yyyy-mm-dd", dateformat"HH:MM"])
+const TWINS = (dateformat"yyyy-mm-dd", dateformat"dd/mm/yyyy", dateformat"HH:MM:SS")
+b8(n::Int64) = string(get(TABLE, TWINS[n], 0), " ", TWINS[n] in HELD, " ", [get(TABLE, DateFormat(t), 0) for t in TEXTS], " ", DateFormat(TEXTS[n]) in HELD, " ", hash(DateFormat(TEXTS[n])) == hash(TWINS[n]))
+const PARTS = ["yyyy-mm-dd HH", "yyyy-U-dd I:Mp"]
+b7(n::Int64) = string(parse_components("2026-0$n-04 11", DateFormat(PARTS[1 + n ÷ 9])), parse_components("2026-May-0$n 7:3$(n)PM", DateFormat(PARTS[2 - n ÷ 9])))
 b4(n::Int64) = try string(Time("12:3$n x", n > 1 ? "H:M" : "H:M \\y")) catch e; sprint(showerror, e) end
 end
 
@@ -47,7 +56,8 @@ end
 end
 
 @testset "local time" begin
-    texts_match(Calendar; inputs = 1:3)
+    # Windows' own C library, which native Julia asks there, has no local time before 1970
+    texts_match(Calendar; inputs = 1:3, except = Sys.iswindows() ? (:c1,) : ())
 end
 
 module Sizes

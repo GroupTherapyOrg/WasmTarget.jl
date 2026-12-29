@@ -48,10 +48,11 @@ end
 @testset "openlibm's special functions, as native Julia" begin
     texts_match(Openlibm)
 end
-@testset "MPFR's special functions, as native Julia" begin
+# a BigFloat is refused on Windows (test/src/big_numbers.jl)
+Sys.iswindows() || @testset "MPFR's special functions, as native Julia" begin
     texts_match(Mpfr)
 end
-@testset "openspecfun's functions, as MPFR's" begin
+Sys.iswindows() || @testset "openspecfun's functions, as MPFR's" begin
     local cases = Main.WTChild.RunCase[]
     for name in (:s1, :s2, :s3)
         local (plain, optimized) = Main.WTVerdict._modules(W.compile, getfield(Openspecfun, name), (Int64(1),))

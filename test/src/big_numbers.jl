@@ -50,6 +50,9 @@ function c1(n::Int)
         return string(x, " ", way, " ", stop[] - pointer(text))
     end
 end
+function c4(n::Int)     # one of one limb that no power makes longer
+    big(-1)^UInt64(10_000_000_000 + n) == big(-1)^n && big(1)^typemax(UInt64) == 1 ? string(big(-n)^UInt64(3), big(-1)^UInt64(0)) : "wrong"
+end
 function c2(n::Int)
     digits, limbs = UInt8[mod(k * n, 10) for k in 1:60], zeros(Base.GMP.Limb, 5)
     held = ccall((:__gmpn_set_str, Base.GMP.libgmp), Clong, (Ptr{Base.GMP.Limb}, Ptr{UInt8}, Csize_t, Cint), limbs, digits, length(digits), 10)
@@ -62,7 +65,12 @@ end
 end
 
 @testset "big numbers answer as native Julia" begin
-    texts_match(Texts; inputs = (5, 7))
+    # Julia on Windows holds a BigFloat's exponent in 32 bits, the module's MPFR in 64: a program with one is refused there
+    local floats = Sys.iswindows() ? (:b6, :f1, :f2, :f3, :f4, :f5, :f6, :f7, :f8, :c1) : ()
+    texts_match(Texts; inputs = (5, 7), except = floats)
+    for name in floats
+        @test_throws "BigFloat cannot be compiled by Julia on Windows" WasmTarget.compile(getfield(Texts, name), (Int64,))
+    end
 end
 
 end # module

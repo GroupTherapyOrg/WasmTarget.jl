@@ -759,14 +759,14 @@ end
 end
 
 # the checks of a field's exchange: `v` the value to be stored, or nothing given where the operation makes it
-@quarantine pin"julia/src/builtins.c:994 get_checked_fieldindex" "the field an exchange writes: one its type has, mutable and of the value's type" Base.fieldindex function check_exchange_field(name::Symbol, x::X, ::Val{F}, ::Val{O}, ::Val{P}, v::Some)::Nothing where {X,F,O,P}
+@quarantine pin"julia/src/builtins.c:994 get_checked_fieldindex" "the field an exchange writes: one its type has, mutable and of the value's type" Base.fieldindex function check_exchange_field(name::Symbol, x::X, ::Val{F}, ::Val{O}, ::Val{P}, v::Union{Some,Nothing})::Nothing where {X,F,O,P}
     check_exchange_valid(O, P)
     local k = F isa Symbol ? Base.fieldindex(X, F, false) : F
     if !(1 <= k <= fieldcount(X))
         ismutabletype(X) || error("$name: immutable struct of type $(nameof(X)) cannot be changed")
         getfield(x, F)
     end
-    something(v) isa fieldtype(X, k) || throw(TypeError(name, "", fieldtype(X, k), something(v)))
+    v === nothing || something(v) isa fieldtype(X, k) || throw(TypeError(name, "", fieldtype(X, k), something(v)))
     check_exchange_orders(name, :field, Base.isfieldatomic(X, k), O, P)
     ismutabletype(X) || error("$name: immutable struct of type $(nameof(X)) cannot be changed")
     Base.isconst(X, k) && error("$name: const field .$(fieldname(X, k)) of type $(nameof(X)) cannot be changed")
@@ -812,6 +812,7 @@ end
 # the operation may itself write the field, or yield to a task that does; it then runs again on what the field holds
 @quarantine pin"julia/src/builtins.c:1100 jl_f_modifyfield" "a field rewritten by an operation on what it holds, both values returned" Core.Pair function modify_field(x::X, f::Val{F}, op, v, o::Val{O})::Any where {X,F,O}
     local T = fieldtype(X, F)
+    check_exchange_field(:modifyfield!, x, f, o, Val(nothing), nothing)
     while true
         local old = load_field(x, f)
         local new = op(old, v)
@@ -824,10 +825,10 @@ end
 end
 
 # the same of an element, through its reference
-@quarantine pin"julia/src/codegen.cpp:3876 emit_f_opmemory" "the checks of an element's exchange: its memory's kind and its element type" Core.GenericMemoryRef function check_exchange_element(name::Symbol, ::GenericMemoryRef{K,T}, ::Val{O}, ::Val{P}, v::Some)::Nothing where {K,T,O,P}
+@quarantine pin"julia/src/codegen.cpp:3876 emit_f_opmemory" "the checks of an element's exchange: its memory's kind and its element type" Core.GenericMemoryRef function check_exchange_element(name::Symbol, ::GenericMemoryRef{K,T}, ::Val{O}, ::Val{P}, v::Union{Some,Nothing})::Nothing where {K,T,O,P}
     check_exchange_valid(O, P)
     check_exchange_orders(name, :memory, K === :atomic, O, P)
-    something(v) isa T || throw(TypeError(name, "", T, something(v)))
+    v === nothing || something(v) isa T || throw(TypeError(name, "", T, something(v)))
     return nothing
 end
 
@@ -864,6 +865,7 @@ end
 
 @quarantine pin"julia/src/builtins.c:1883 jl_f_memoryrefmodify" "an element rewritten by an operation on what it holds, both values returned" Core.memoryrefget function modify_element(r::GenericMemoryRef{K,T}, op, v, o::Val{O})::Any where {K,T,O}
     local plain = K === :atomic ? :sequentially_consistent : :not_atomic
+    check_exchange_element(:memoryrefmodify!, r, o, Val(nothing), nothing)
     while true
         local old = Core.memoryrefget(r, plain, true)
         local new = op(old, v)

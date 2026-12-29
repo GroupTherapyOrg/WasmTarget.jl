@@ -26,7 +26,7 @@
         section(
             "numbers", "Numbers",
             points(
-                (code("muladd"), " always rounds once. Native Julia rounds once or twice, depending on the processor and the code around it. So the last digits of a long calculation can differ.", see("src/patch/floatfuncs.jl")),
+                (code("muladd"), " of ", code("Float32"), " and ", code("Float64"), " always rounds once. Native Julia rounds once or twice, depending on the processor and the code around it. So the last digits of a long calculation can differ.", see("src/patch/floatfuncs.jl")),
                 ("Matrix results can differ in the last digits, because OpenBLAS has different code for each processor. The tests compare nine digits.", see("test/src/linked_library.jl")),
             ),
         ),
@@ -53,6 +53,7 @@
                 ("There are no files. A program can write to standard output and standard error, and it cannot read standard input.", see("docs/checks/refused.jl")),
                 (code("ENV"), " starts empty.", see("src/patch/env.jl")),
                 ("The browser decides when to free memory. ", code("GC.gc()"), " does nothing, and a finalizer runs only when the program calls ", code("finalize"), ".", see("src/julia/runtime/gc.jl")),
+                ("Julia on Windows cannot compile a program that uses ", code("BigFloat"), ", because numbers of the C library have another size there. Compile it on macOS, Linux or WSL. The module runs in any browser.", see("src/intrinsics.jl")),
                 ("Regular expressions give the same matches but can be slower, because PCRE2 cannot turn a pattern into machine code here.", see("src/julia/runtime/pcre2.jl")),
             ),
         ),

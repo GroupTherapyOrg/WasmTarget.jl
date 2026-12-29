@@ -1812,7 +1812,7 @@ end
             WasmBuilder.i32_const(b, owner[field].index <= given ? 1 : 0)
         elseif field.index <= given
             translate_expression(self, values[field.index], storage)
-        elseif storage isa WasmBuilder.IR.RefType && storage.nullable
+        elseif storage isa WasmBuilder.IR.RefType && storage.nullable && (!isbitstype(field.type) || managed_pointer(field.type))
             WasmBuilder.ref_null(b, storage.heap_type)
         else
             # an isbits field left undefined: its type's all-zero bits (emit_new_struct's zero fill)
@@ -2151,7 +2151,7 @@ end
     local cls = dart_type_of(self, receiver)
     # a type as a value Julia types Type{X} (Core.Typeof); its class is X's kind, typeof(X), whose
     # layout holds the field, as Julia's codegen reads the value's own type (jl_typeof)
-    Base.isType(cls) && !Base.has_free_typevars(cls.parameters[1]) && (cls = typeof(cls.parameters[1]))
+    Base.isType(cls) && !Base.has_free_typevars(cls.parameters[1]) && (cls = type_value_class(cls.parameters[1]))
     # a Module's field is its global binding (jl_f_getglobal), a read of a pair a literal names being the NIR's binding read
     cls === Module && return visit_instance_get(self, node, Module)
     local name = node.args[3]

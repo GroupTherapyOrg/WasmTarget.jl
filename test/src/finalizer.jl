@@ -96,7 +96,7 @@ end
     mktempdir() do dir
         write(joinpath(dir, "m.wasm"), bytes)
         write(joinpath(dir, "m.mjs"), """
-        import { makeJuliaHost } from '$(joinpath(dirname(pathof(W)), "js", "julia_host.mjs"))';
+        import { makeJuliaHost } from '$(Sys.iswindows() ? "file:///" : "file://")$(replace(joinpath(dirname(pathof(W)), "js", "julia_host.mjs"), '\\' => '/'))';
         import fs from 'fs';
         const module = await WebAssembly.compile(fs.readFileSync(new URL('m.wasm', import.meta.url)), { builtins: ['js-string'] });
         const host = makeJuliaHost(module);

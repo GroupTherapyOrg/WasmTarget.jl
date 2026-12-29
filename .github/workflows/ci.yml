@@ -167,6 +167,21 @@ jobs:
         shell: bash
         run: bash dev/fetch_julia.sh
 
+      # TLC, the model checker L228 runs, at the release and hash dev/formal/run_tlc.sh pins (a cached copy is checked again).
+      - name: Pinned TLA+ tools
+        if: matrix.slice == 'ratchet-probes'
+        shell: bash
+        run: bash dev/formal/run_tlc.sh --fetch
+
+      # GitHub's Macs keep Java under /Users, which the sandbox L228 checks refuses to a landing
+      - name: Java outside the home folder
+        if: matrix.slice == 'ratchet-probes' && runner.os == 'macOS'
+        shell: bash
+        run: |
+          home=$(cd "$(dirname "$(command -v javac)")/.." && pwd -P)
+          sudo ditto "$home" /opt/wt-jdk
+          echo /opt/wt-jdk/bin >> "$GITHUB_PATH"
+
       - name: Install and precompile dependencies
         shell: bash
         env:

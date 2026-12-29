@@ -26,8 +26,8 @@ const GC = GapCases
 @testset "a DataType field its table holds no value of ends at the fatal arm, named and located" begin
     # native's answers
     @test GC.name_of(1) == 1 && GC.layout_of(1) == 1 && GC.types_of(3) == 1 && GC.types_of(4) == 1
-    for (label, f, n, gap) in (("name_of(1)", GC.name_of, 1, "julia/src/julia.h jl_typename_t: a DataType's name, a TypeName"),
-                               ("layout_of(1)", GC.layout_of, 1, "julia/src/julia.h:611 jl_datatype_t.layout: a host address"),
+    for (label, f, n, gap) in (("name_of(1)", GC.name_of, 1, "a DataType's name, a TypeName"),
+                               ("layout_of(1)", GC.layout_of, 1, "a host address"),
                                ("types_of(3)", GC.types_of, 3, "julia/src/julia.h:605 jl_datatype_t.types of a type whose value there no constant of the closed world holds"),
                                ("types_of(4)", GC.types_of, 4, "julia/src/julia.h:605 jl_datatype_t.types of a type whose value there no constant of the closed world holds"))
         local fatal = only(WTChild.run_cases([WTChild.compiled_case("kind_field_gaps/$label", W.compile, f, (Int64(n),))]))

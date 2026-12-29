@@ -952,7 +952,7 @@ dart's walk to a type parameter's bound has nothing to walk.
         cls = length(kinds) == 1 ? kinds[1] : supertype(DataType)
     end
     cls isa DataType && Base.isType(cls) && cls.parameters[1] isa TypeVar && (cls = supertype(DataType))
-    cls isa DataType && Base.isType(cls) && !(cls.parameters[1] isa TypeVar) && (cls = typeof(cls.parameters[1]))
+    cls isa DataType && Base.isType(cls) && !(cls.parameters[1] isa TypeVar) && (cls = type_value_class(cls.parameters[1]))
     cls isa DataType || reject!(Unquarantined("src/translator.jl toMostSpecificInterfaceType: $original_type, no class but a $(typeof(cls))"), at)
     return Nothing <: original_type && cls !== Any ? Union{Nothing,cls} : cls
 end
@@ -1511,7 +1511,7 @@ nullable, its own class's box), so `this` and an argument of the class read one 
         reject!(Internal("$at: $member, a method of a function or a constructor, has no `this`"), at)
     if cls isa DataType && Base.isType(cls)
         local x = cls.parameters[1]
-        cls = x isa TypeVar ? Base.unwrap_unionall(Type) : typeof(x)
+        cls = x isa TypeVar ? Base.unwrap_unionall(Type) : type_value_class(x)
     elseif cls isa UnionAll
         cls = cls <: Type ? Base.unwrap_unionall(Type) : unionall_class(cls, at)
     end

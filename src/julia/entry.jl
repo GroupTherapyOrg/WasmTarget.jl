@@ -86,7 +86,7 @@ end
 @quarantine pin"julia/src/gf.c:3910 jl_add_entrypoint" "the entry of a function whose uncaught error is shown, exported by its own name" Base.issingletontype function showing_errors(e::Entry)::Entry
     local F = e.sig isa DataType ? e.sig.parameters[1] : Any
     Base.issingletontype(F) || reject!(ProgramError("Config.show_errors: $(e.label) is no function by its name alone"), e.label)
-    return Entry(Tuple{ShowErrors{F},e.sig.parameters[2:end]...}, something(e.name, string(nameof(F.instance))), e.label)
+    return Entry(Tuple{ShowErrors{F},e.sig.parameters[2:end]...}, e.name !== nothing ? e.name : F <: Function ? string(nameof(F.instance)) : string(nameof(F)), e.label)
 end
 
 # an entry is called by the host, which has no object to give it: a closure's captured values and a callable struct's fields have no
@@ -152,6 +152,11 @@ end
 # dartdev's `dart compile wasm` (pkg/dartdev/lib/src/commands/compile.dart:874-875): cfe, tfa,
 # codegen and opt; `optimize = false` leaves opt out, as dartdev's optimization level 0 does
 # (:1002-1010), the library's default phases (compiler_options.dart:64)
+"""
+    compile_world(world, at; optimize, opt_level, strip_names)
+
+The module of a program [`check_subset`](@ref) has accepted. [`compile`](@ref) does both steps.
+"""
 @quarantine pin"pkg/dart2wasm/lib/compile.dart:216 compile" "the compile's stages take the ClosedWorld Julia's verifier accepted, a typestate dart's driver has no need of; dart's compile (pkg/dart2wasm/lib/compile.dart:216 compile) reads translatorOptions.standalone once, for the target's mode (its patch libraries) and the translator alike, where Julia differs: the closed world is built before these stages, so the option it was built with (ClosedWorld.standalone) sets the translator's" Core.String function compile_world(world::ClosedWorld, at::String; optimize::Bool = true, opt_level::Symbol = :Os, strip_names::Bool = true, unsafe_traps_never_happen::Bool = false)::Vector{UInt8}
     wasm_opt_level_flag(opt_level)
     local options = Dart2Wasm.WasmCompilerOptions(; main_uri = "", output_file = "main.wasm")

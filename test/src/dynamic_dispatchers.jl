@@ -11,14 +11,14 @@ const W = WasmTarget.WasmBuilder
 struct DispatcherNodes <: D.KernelNodes end
 
 # a call Julia cannot resolve statically: the receiver's type is open
-dynamic_call(xs::Vector{Any}) = length(xs[1])
+dynamic_call(n::Int64) = (xs = Any[[n], (n, n)]; length(xs[1 + n & 1]))
 
 @testset "dynamic_dispatchers.dart" begin
     # no dispatcher until a dynamic call asks for one
     local d = D.DynamicDispatchers(DispatcherNodes(), W.ModuleBuilder("m", nothing))
     @test isempty(d._dispatchers)
     # and none ever does: type flow resolves a call Julia left open to the methods its values reach, before any NIR exists
-    local world = WasmTarget.build_nir(WasmTarget.check_subset(dynamic_call, (Vector{Any},), "dynamic_dispatchers", Base.get_world_counter()), "dynamic_dispatchers")
+    local world = WasmTarget.build_nir(WasmTarget.check_subset(dynamic_call, (Int64,), "dynamic_dispatchers", Base.get_world_counter()), "dynamic_dispatchers")
     @test !any(st -> st isa WasmTarget.NirCall && WasmTarget.nir_callee(st) === length, Iterators.flatten(b.stmts for b in world))
 end
 

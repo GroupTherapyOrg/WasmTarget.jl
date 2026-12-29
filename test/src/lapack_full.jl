@@ -1,4 +1,4 @@
-# Differential tests for pure-Julia LAPACK kernels (dev/MARCH.md 2.3):
+# LAPACK's routines, those in Julia and those linked, against native (dev/MARCH.md 2.3):
 # trtri!, getri!, geqp3!, tzrzf!, ormrz!, laic1!, sytrf!, sytrs!, gttrf!, gttrs!, gtsv!, gesv!, posv!
 # plus upgraded code provenance diagnostics (at func@file:line | stmt %k (Kind) | via ...).
 module LapackFullTest
@@ -50,6 +50,16 @@ function solve_underdetermined_c64()::Int64
     err = norm(A * x - b)
     return err < 1e-10 ? round(Int64, real(sum(x)) * 1e6) : Int64(-1)
 end
+
+to_six(x) = round(Int64, 1e6x)
+# (badly scaled: a small block beside a large number; nearly dependent columns; a rank estimate and a complex trapezoid by hand)
+scaled32(n::Int64)::Int64 = to_six(eigvals(Symmetric(Float32[1f7 0 0; 0 2 -n; 0 -n 2]))[1])
+scaled64(n::Int64)::Int64 = to_six((e = eigen(Symmetric(Float64[1e16 0 0; 0 2 -n/2; 0 -n/2 2])); e.values[1] + 10e.values[2] + 100abs(e.vectors[2, 1])))
+dependent(n::Int64)::Int64 = to_six((A = [1.0 2 3; 4 5 6; 7 8 9 + 10.0^-(2n); 1 1 1]; F = qr(A, ColumnNorm()); x = A \ [1.0, 2, 3, 4]; norm(A * x - [1.0, 2, 3, 4]) + sum(F.p .* (1:3)) + rank(A)))
+estimate(n::Int64)::Int64 = to_six((r = LAPACK.laic1!(1 + n % 2, [1.0], 1.0, [0.4], 0.3n); r[1] + 10r[2] + 100r[3]))
+trapezoid(n::Int64)::Int64 = to_six((A = ComplexF64[n+1.0im 1.0 2.0im; 0 2.0-n*im 1.0+1im]; (R, tau) = LAPACK.tzrzf!(copy(A)); C = [UpperTriangular(R[:, 1:2]) \ ComplexF64[1, 2im]; 0.0im;;]; LAPACK.ormrz!('L', 'C', R, tau, C); norm(A * C - ComplexF64[1, 2im]) + real(sum(C))))
+unset(n::Int64)::Int64 = (x = Ref{ComplexF64}(); y = x[]; x[] = n; (y isa ComplexF64) + to_six(real(x[])))
+signs(n::Int64)::Int64 = to_six((F = svd([1.0 2; 3 n; 5 6]); e = eigen(Symmetric([2.0 1; 1 n])); F.U[1, 1] + 10F.Vt[2, 1] + 100e.vectors[1, 1] + 1000e.vectors[2, 2]))
 
 function inv_general_f64()::Int64
     A = Float64[4.0 1.0 2.0; 1.0 3.0 0.5; 2.0 0.5 5.0]
@@ -165,7 +175,7 @@ bad_ccall_inlined_entry(x::Float64)::Float64 = bad_ccall_inline_leaf(x)
 
 end # module LapackCases
 
-@testset "Pure-Julia LAPACK kernels (WasmGC differential)" begin
+@testset "LAPACK's routines answer as native Julia's" begin
     local cases = WTChild.RunCase[]
     function add_case(label::String, fn, sig)
         local raw = W.compile(Entry(fn, sig); config = Config(; optimize = false))
@@ -187,6 +197,11 @@ end # module LapackCases
     add_case("lapack_gesv_posv_f64", LapackCases.lapack_gesv_posv_f64, ())
     add_case("lapack_gtsv_f64", LapackCases.lapack_gtsv_f64, ())
     add_case("lapack_soundness_edge_cases", LapackCases.lapack_soundness_edge_cases, ())
+
+    for f in (LapackCases.scaled32, LapackCases.scaled64, LapackCases.dependent, LapackCases.estimate, LapackCases.trapezoid, LapackCases.signs, LapackCases.unset)
+        local plain, optimized = W.compile(f, (Int64,); optimize = false), W.compile(f, (Int64,))
+        for n in 1:3; push!(cases, WTChild.RunCase("$f($n)", plain, (n,), WTChild.native_answer(f, (n,)); optimized)); end
+    end
 
     for r in WTChild.run_cases(cases)
         @test (r.label => r.why) == (r.label => "")

@@ -8,7 +8,7 @@ include(joinpath(@__DIR__, "..", "programs.jl"))
 module Texts
 using Logging
 # a record's place, `@ Main <path>:<line>`, by its file alone, as a module writes it
-by_file(s) = join((occursin("@ ", l) ? string(first(split(l, "@ ")), "@ ", last(split(last(split(l, "@ ")), ('/', ' ')))) : l for l in split(s, '\n')), '\n')
+by_file(s) = join((occursin("@ ", l) ? string(first(split(l, "@ ")), "@ ", last(split(last(split(l, "@ ")), ('/', '\\', ' ')))) : l for l in split(s, '\n')), '\n')
 function g1(n)
     io = IOBuffer()
     with_logger(SimpleLogger(io)) do
