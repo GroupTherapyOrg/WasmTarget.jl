@@ -877,6 +877,20 @@ end
     end
 end
 
+# whether a field's modify is the code generator's own (visit_instance_set of a NirInvokeModify): a primitive one of a mutable
+# type, by an operation that carries no data and returns the field's type, in an order the field can have. Any other is its port's
+@quarantine pin"julia/src/codegen.cpp:3728 emit_f_opfield" "the modifies of a field emitted in place, the others the calls of their port" Core.modifyfield! function stored_in_place(e::Expr, value::Function)::Bool
+    length(e.args) == 7 && Core.Compiler.singleton_type(value(e.args[2])) === Core.modifyfield! || return false
+    local X, name, order = Core.Compiler.widenconst(value(e.args[3])), value(e.args[4]), value(e.args[7])
+    X isa DataType && isconcretetype(X) && ismutabletype(X) && name isa Core.Const && name.val isa Union{Symbol,Int} && order isa Core.Const && order.val isa Symbol || return false
+    local k = name.val isa Symbol ? Base.fieldindex(X, name.val, false) : name.val
+    1 <= k <= fieldcount(X) && !Base.isconst(X, k) && isprimitivetype(fieldtype(X, k)) || return false
+    local rank = atomic_rank(order.val, true, true)
+    rank >= 0 && (rank == 0) != Base.isfieldatomic(X, k) || return false
+    Base.issingletontype(Core.Compiler.widenconst(value(e.args[5]))) && e.args[1] isa Core.CodeInstance || return false
+    return Core.Compiler.widenconst(e.args[1].rettype) <: fieldtype(X, k) && sizeof(fieldtype(X, k)) <= 8
+end
+
 # an exchange's call of its port: the field and the memory orders, constants of the call, as the port's Vals, an order
 # not given not_atomic and a failure order not given none; nothing where only run time knows one. The call of a
 # port whose arguments' types are all known is that specialization's; any other is resolved by type flow
@@ -1065,8 +1079,9 @@ end
                 body.ssavaluetypes[pc] = T
                 continue
             end
-            # an element's modify whose operation Julia's optimizer resolved, the call its target of (invoke_modify)
-            Meta.isexpr(e, :invoke_modify) && Core.Compiler.singleton_type(Core.Compiler.argextype(e.args[2], src, sp)) === Core.memoryrefmodify! &&
+            # an element's modify whose operation Julia's optimizer resolved, the call its target of (invoke_modify), and a field's that is
+            # more than a primitive's load, call and store
+            Meta.isexpr(e, :invoke_modify) && !stored_in_place(e, a -> Core.Compiler.argextype(a, src, sp)) &&
                 (e = Expr(:call, e.args[2:end]...))
             if Meta.isexpr(e, :invoke)
                 local callee = e.args[1] isa Core.CodeInstance ? Core.Compiler.get_ci_mi(e.args[1]) : e.args[1]

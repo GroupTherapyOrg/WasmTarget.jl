@@ -31,6 +31,18 @@ b8(n::Int64) = enc((x = Threads.Atomic{UInt8}(n); a = Threads.atomic_sub!(x, 0x0
 b9(n::Int64) = enc((m = Memory{Int}(undef, 2); m[1] = n; try; Core.memoryrefget(Core.memoryref(m, 1), :monotonic, true); catch e; e isa ConcurrencyViolationError ? -length(e.msg) : 1; end))
 c1(n::Int64) = enc((m = Base.AtomicMemory{Int}(undef, 2); try; @inbounds Core.memoryrefset!(Core.memoryref(m, 1), n, :not_atomic, true); catch e; e isa ConcurrencyViolationError ? -length(e.msg) : 1; end))
 c2(n::Int64) = enc((m = Base.AtomicMemory{Any}(undef, 2); @atomic m[1] = "ab"; @atomic m[2] = n; r = @atomicreplace m[2] n => "xyz"; (length((@atomic m[1])::String), r.success, length((@atomic m[2])::String))))
+mutable struct AW; @atomic w::Int128; @atomic u::Union{Nothing,Int}; @atomic s::String; @atomic p::Tuple{Int,Int}; @atomic f::Float32; m::Int; @atomic a::Any; @atomic b::Int8; end
+aw(n) = AW(n, n, "a", (n, 1), n, n, n, n % Int8)
+step(a, b) = (a[1] + b, a[2] * 2)
+or_zero(a, b) = a === nothing ? b : a + b
+c3(n::Int64) = enc((x = AT(n); a = @atomic :release x.n += 1; b = @atomic :acquire x.n += 2; c = @atomic :monotonic x.n -= 5; d = @atomic :acquire_release x.n max 3; (a, b, c, last(d), (@atomic x.n))))
+c4(n::Int64) = enc((x = aw(n); a = @atomic x.w += 1; b = @atomic x.u or_zero 4; c = @atomic x.s *= "bc"; d = @atomic x.p step 3; (a, last(b), length(c), last(d)...)))
+c5(n::Int64) = enc((x = aw(n); a = @atomic :release x.f += 1.5f0; p = Core.modifyfield!(x, :m, +, 7); b = @atomic x.a = "z"; c = @atomic :release x.b += Int8(3); (a, p.first, p.second, x.m, length(b), c)))
+c6(n::Int64) = enc((x = AT(n); try; @atomic x.n += 1.5; 0; catch e; e isa TypeError ? 1 : -1; end))
+c7(n::Int64) = enc((x = AT(n); try; Core.modifyfield!(x, :n, +, 1, :unordered); 0; catch e; e isa ConcurrencyViolationError ? length(sprint(showerror, e)) : -1; end))
+c8(n::Int64) = enc((x = AT(n); try; Core.modifyfield!(x, :k, +, 1); 0; catch e; e isa ErrorException ? length(e.msg) : -1; end))
+c9(n::Int64) = enc((x = AT(n); try; Core.modifyfield!(x, :n, +, 1); 0; catch e; e isa ConcurrencyViolationError ? length(sprint(showerror, e)) : -1; end))
+d1(n::Int64) = enc((x = AT(n); k = n + 1; r = @atomic :release x.n ((a, b) -> a * k + b) 3; (first(r), last(r))))
 end
 
 @testset "atomic operations answer as native Julia, their errors included" begin

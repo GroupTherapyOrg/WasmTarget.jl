@@ -2939,7 +2939,7 @@ end
     ord isa NirConst && ord.c.val isa Symbol || gap("with an order only run time knows")
     # jl_get_atomic_order(order, loading = 1, storing = 1)
     local s = ord.c.val
-    local order = s === :not_atomic ? :notatomic : s in (:monotonic, :acquire_release, :sequentially_consistent) ? :atomic : :invalid
+    local order = s === :not_atomic ? :notatomic : s in (:monotonic, :acquire, :release, :acquire_release, :sequentially_consistent) ? :atomic : :invalid
     order === :invalid && return visit_instance_set(self, throw_atomic_error, "invalid atomic ordering", expected_type)
     local key = name.c.val
     local idx = key isa Symbol ? something(Base.fieldindex(cls, key, false), 0) : 1 <= key <= fieldcount(cls) ? key : 0
