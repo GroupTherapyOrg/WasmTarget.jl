@@ -210,7 +210,7 @@ lift_code(m::Method)::PCode = !isdefined(m, :source) ? PCode(Op[op(O_REFUSED; x 
 lift_generator(m::Method) = lift_object(m.generator)
 
 function init_values!()
-    T_.prims = Any[lift(T) for T in PRIMS]
+    T_.prims = PData[lift(T) for T in PRIMS]
     T_.String = lift(String); T_.Symbol = lift(Symbol); T_.Nothing = lift(Nothing); T_.Module = lift(Module); T_.svec = lift(Core.SimpleVector)
     T_.Ptr = lift_name(Ptr.body.name); T_.Memory = lift_name(Memory{Int}.name); T_.MemoryRef = lift_name(MemoryRef{Int}.name); T_.Array = lift_name(Vector{Int}.name)
     T_.TypeName = lift(Core.TypeName); T_.Intrinsic = lift(Core.IntrinsicFunction); T_.Expr = lift(Expr); T_.Function = lift(Function); T_.Builtin = lift(Core.Builtin); T_.Method = lift(Method)

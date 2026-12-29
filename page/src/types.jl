@@ -77,18 +77,20 @@ ptype(@nospecialize(x)) = x isa PType
 has_free(@nospecialize(x))::Bool = has_free(x, nothing)
 struct Bound; var::PVar; up::Union{Nothing,Bound}; end
 bound_in(v::PVar, env)::Bool = (while env !== nothing; env.var === v && return true; env = env.up; end; false)
+any_free(ps::Vector{Any}, env::Union{Nothing,Bound})::Bool = (for p in ps; has_free(p, env) && return true; end; false)
 function has_free(@nospecialize(x), env::Union{Nothing,Bound})::Bool
     x isa PVar && return !bound_in(x, env)
-    x isa PData && return x.free && (env === nothing || any(p -> has_free(p, env), x.params))
+    x isa PData && return x.free && (env === nothing || any_free(x.params, env))
     x isa PUnion && return has_free(x.a, env) || has_free(x.b, env)
     x isa PAll && return has_free(x.var.lb, env) || has_free(x.var.ub, env) || has_free(x.body, Bound(x.var, env))
     x isa PVararg && return has_free(x.T, env) || has_free(x.N, env)
     x isa PTypeOf && return has_free(x.T, env)
     return false
 end
+any_var(ps::Vector{Any}, v::PVar, from::Int = 1)::Bool = (for i in from:length(ps); has_var(ps[i], v) && return true; end; false)
 function has_var(@nospecialize(x), v::PVar)::Bool
     x isa PVar && return x === v
-    x isa PData && return x.free && any(p -> has_var(p, v), x.params)
+    x isa PData && return x.free && any_var(x.params, v)
     x isa PUnion && return has_var(x.a, v) || has_var(x.b, v)
     x isa PAll && return x.var !== v && (has_var(x.var.lb, v) || has_var(x.var.ub, v) || has_var(x.body, v))
     x isa PVararg && return has_var(x.T, v) || has_var(x.N, v)
@@ -96,13 +98,22 @@ function has_var(@nospecialize(x), v::PVar)::Bool
     return false
 end
 
+"Whether two lists hold the same types in the same order."
+function same_types(a::Vector{Any}, b::Vector{Any}, env::Vector{Pair{PVar,PVar}} = Pair{PVar,PVar}[])::Bool
+    length(a) == length(b) || return false
+    for k in eachindex(a); same_type(a[k], b[k], env) || return false; end
+    return true
+end
+"Whether two lists hold the same objects in the same order."
+all_same(a::Vector{Any}, b::Vector{Any})::Bool = length(a) == length(b) && (for i in eachindex(a); a[i] === b[i] || return false; end; true)
+in_types(@nospecialize(t), ts::Vector{Any})::Bool = (for u in ts; same_type(t, u) && return true; end; false)
 "`===` of two types, or of two values in a type's parameters."
 function same_type(@nospecialize(a), @nospecialize(b), env::Vector{Pair{PVar,PVar}} = Pair{PVar,PVar}[])::Bool
     a === b && return true
     if a isa PData
         b isa PData && a.name === b.name && length(a.params) == length(b.params) || return false
         !a.free && !b.free && a.name !== NAMES.Tuple && return false      # one object each
-        return all(i -> same_type(a.params[i], b.params[i], env), eachindex(a.params))
+        return same_types(a.params, b.params, env)
     elseif a isa PVar
         b isa PVar || return false
         for i in lastindex(env):-1:1
@@ -113,7 +124,12 @@ function same_type(@nospecialize(a), @nospecialize(b), env::Vector{Pair{PVar,PVa
         b isa PUnion || return false
         local as, bs = union_parts(a), union_parts(b)
         length(as) == length(bs) || return false
-        return all(x -> any(y -> same_type(x, y, env), bs), as)
+        for x in as
+            local found = false
+            for y in bs; same_type(x, y, env) && (found = true; break); end
+            found || return false
+        end
+        return true
     elseif a isa PAll
         b isa PAll && a.var.name === b.var.name || return false
         same_type(a.var.lb, b.var.lb, env) && same_type(a.var.ub, b.var.ub, env) || return false
@@ -129,10 +145,11 @@ function same_type(@nospecialize(a), @nospecialize(b), env::Vector{Pair{PVar,PVa
     ptype(b) || b isa PVar || b isa PVararg ? false : values_egal(a, b)
 end
 hash_type(@nospecialize(x))::UInt = hash_type(x, UInt(17))
+hash_types(ts::Vector{Any}, h::UInt)::UInt = (for t in ts; h = hash_type(t, h); end; h)
 function hash_type(@nospecialize(x), h::UInt)::UInt
-    x isa PData && return !x.free && x.name !== NAMES.Tuple ? mix(x.id, h) : foldl((h, p) -> hash_type(p, h), x.params; init = mix(x.name.id, h))
+    x isa PData && return !x.free && x.name !== NAMES.Tuple ? mix(x.id, h) : hash_types(x.params, mix(x.name.id, h))
     x isa PVar && return mix(UInt(3), h)
-    x isa PUnion && return mix(reduce(⊻, (hash_type(p, UInt(5)) for p in union_parts(x))), h)
+    x isa PUnion && return (local u = UInt(0); for p in union_parts(x); u ⊻= hash_type(p, UInt(5)); end; mix(u, h))
     x isa PAll && return hash_type(x.body, mix(UInt(7), h))
     x isa PVararg && return hash_type(x.T, hash_type(x.N, h))
     x isa PTypeOf && return hash_type(x.T, mix(UInt(11), h))
@@ -149,14 +166,16 @@ union_parts!(out::Vector{Any}, @nospecialize(x)) = x isa PUnion ? union_parts!(u
 filled(n::PName)::PName = (local f = n.fill; f === nothing || (n.fill = nothing; fill_name!(f, n)); n)
 "The type of a name with these parameters, one object for each where no variable is free."
 function make_type(n::PName, params::Vector{Any})::PData
-    n === NAMES.Tuple && (params = tuple_params(params))
-    local free = any(has_free, params)
+    return n === NAMES.Tuple ? make_type_(n, tuple_params(params)) : make_type_(n, params)
+end
+function make_type_(n::PName, params::Vector{Any})::PData
+    local free = any_free(params, nothing)
     free && return PData(n, params, true, nothing, nothing, Int8(0), nothing, nothing, UInt(0))
-    local h = foldl((h, p) -> hash_type(p, h), params; init = UInt(1))
+    local h = hash_types(params, UInt(1))
     local bucket = get!(() -> Any[], n.made, h)
     for d in bucket
         local p = (d::PData).params
-        length(p) == length(params) && all(i -> same_type(p[i], params[i]), eachindex(p)) && return d
+        same_types(p, params) && return d
     end
     local d = PData(n, params, false, nothing, nothing, Int8(-1), nothing, nothing, mix(n.id, h))
     push!(bucket, d)
@@ -166,9 +185,13 @@ end
 function tuple_params(params::Vector{Any})::Vector{Any}
     isempty(params) && return params
     local l = last(params)
-    l isa PVararg && l.N isa Int || return params
-    l.N < 0 && throw(ArgumentError("Vararg length is negative: $(l.N)"))
-    return Any[params[1:end-1]; fill!(Vector{Any}(undef, l.N), l.T)]
+    l isa PVararg || return params
+    local n = l.N
+    n isa Int || return params
+    n < 0 && throw(ArgumentError(string("Vararg length is negative: ", n)))
+    local out = params[1:end-1]
+    for _ in 1:n; push!(out, l.T); end
+    return out
 end
 tuple_type(params::Vector{Any})::PData = make_type(NAMES.Tuple, params)
 
@@ -179,12 +202,14 @@ function subst(@nospecialize(x), env::Env)
         local e = env
         while true
             e.var === x && return e.val
-            e = @something(e.up, return x)
+            local up = e.up
+            up === nothing && return x
+            e = up
         end
     elseif x isa PData
         x.free || return x
         local ps = Any[subst(p, env) for p in x.params]
-        all(i -> ps[i] === x.params[i], eachindex(ps)) && return x
+        all_same(ps, x.params) && return x
         return make_type(x.name, ps)
     elseif x isa PUnion
         return make_union(Any[subst(p, env) for p in union_parts(x)])
@@ -206,7 +231,7 @@ function make_union(ts::Vector{Any})
     local flat = Any[]
     for t in ts
         for p in union_parts(t)
-            p isa PBottomType || any(q -> same_type(p, q), flat) || push!(flat, p)
+            p isa PBottomType || in_types(p, flat) || push!(flat, p)
         end
     end
     local keep = trues(length(flat))
@@ -217,10 +242,14 @@ function make_union(ts::Vector{Any})
     local out = flat[keep]
     isempty(out) && return BOTTOM
     sort!(out; by = part_order)
-    return foldr(PUnion, out)
+    local all = out[end]
+    for i in length(out)-1:-1:1; all = PUnion(out[i], all); end
+    return all
 end
 part_order(@nospecialize(t))::Tuple{Int,String} = (local b = unwrap_all(t); b isa PData ? (b.name.ninit == 0 && isempty(filled(b.name).types) && !b.name.abstract ? 0 : 1, String(b.name.name)) : (2, ""))
 unwrap_all(@nospecialize(t)) = (while t isa PAll; t = t.body; end; t)
+"A type of the given variables, the first the outermost."
+wrap_all(vars::Vector{PVar}, @nospecialize(t)) = (for i in length(vars):-1:1; t = PAll(vars[i], t); end; t)
 rewrap_all(@nospecialize(t), @nospecialize(u)) = u isa PAll ? make_all(u.var, rewrap_all(t, u.body)) : t
 
 "`T{p}` (`jl_apply_type1`)."
@@ -253,7 +282,7 @@ function field_types(d::PData)::Vector{Any}
     d.name === NAMES.Tuple && return (d.types = d.params)
     if d.name === NAMES.NamedTuple
         local T = d.params[2]
-        return d.types = unwrap_all(T isa PVar ? T.ub : T).params
+        return d.types = (unwrap_all(T isa PVar ? T.ub : T)::PData).params
     end
     local n = filled(d.name)
     return d.types = Any[subst_all(t, n.vars, d.params) for t in n.types]
@@ -263,11 +292,12 @@ function field_names(d::PData)::Vector{Symbol}
     return filled(d.name).names
 end
 
+all_concrete(ts::Vector{Any})::Bool = (for t in ts; is_concrete(t) || return false; end; true)
 is_concrete(@nospecialize(t))::Bool = t isa PData && concrete(t)
 function concrete(d::PData)::Bool
     d.concrete >= 0 && return d.concrete == 1
     local r = if d.name === NAMES.Tuple
-        all(p -> p isa PData && concrete(p), d.params)
+        all_concrete(d.params)
     elseif d.name === NAMES.NamedTuple
         !(d.params[1] isa PVar) && is_concrete(d.params[2])
     else
@@ -327,8 +357,9 @@ end
 types_equal(@nospecialize(a), @nospecialize(b))::Bool =
     !(ptype(a) && ptype(b)) ? same_type(a, b) : same_type(a, b) || subtype(a, b) && subtype(b, a)
 
-snapshot(e::SEnv) = Any[(v.lb, v.ub, v.cov, v.concrete) for v in e.vars]
-restore!(e::SEnv, s::Vector{Any}) = for (v, (lb, ub, cov, c)) in zip(e.vars, s); v.lb = lb; v.ub = ub; v.cov = cov; v.concrete = c; end
+struct Kept; lb::Any; ub::Any; cov::Int; concrete::Bool; end
+snapshot(e::SEnv)::Vector{Kept} = Kept[Kept(v.lb, v.ub, v.cov, v.concrete) for v in e.vars]
+restore!(e::SEnv, s::Vector{Kept})::Nothing = for i in 1:min(length(s), length(e.vars)); local v, k = e.vars[i], s[i]; v.lb = k.lb; v.ub = k.ub; v.cov = k.cov; v.concrete = k.concrete; end
 
 # every choice from the unions on the left has some choice from those on the right
 function forall_exists(@nospecialize(x), @nospecialize(y), e::SEnv, inv::Bool)::Bool
@@ -347,7 +378,7 @@ end
 function exists(@nospecialize(x), @nospecialize(y), e::SEnv, inv::Bool)::Bool
     e.L.depth = e.R.depth = 1
     e.L.more = e.R.more = false
-    local before = isempty(e.vars) ? Any[] : snapshot(e)
+    local before = isempty(e.vars) ? Kept[] : snapshot(e)
     e.want > 0 && isempty(e.vars) && empty!(e.out)
     local found = sub(x, y, e, inv)
     e.L.more && (restore!(e, before); return true)
@@ -494,7 +525,7 @@ end
 kinds_of(@nospecialize(t)) = make_union(Any[p isa PTypeOf ? something(kind_of(p.T), p) : p for p in union_parts(t)])
 function in_invariant(@nospecialize(x), v::PVar, inv::Bool)::Bool
     x isa PVar && return x === v && inv
-    x isa PData && return x.free && any(p -> in_invariant(p, v, inv || x.name !== NAMES.Tuple), x.params)
+    x isa PData && return x.free && (for p in x.params; in_invariant(p, v, inv || x.name !== NAMES.Tuple) && return true; end; false)
     x isa PUnion && return in_invariant(x.a, v, inv) || in_invariant(x.b, v, inv)
     x isa PAll && return x.var !== v && (in_invariant(x.var.lb, v, inv) || in_invariant(x.var.ub, v, inv) || in_invariant(x.body, v, inv))
     x isa PVararg && return in_invariant(x.T, v, inv) || in_invariant(x.N, v, true)
@@ -503,11 +534,16 @@ function in_invariant(@nospecialize(x), v::PVar, inv::Bool)::Bool
 end
 leaf_bound(@nospecialize(t))::Bool = t isa PBottomType || t isa PTypeOf || (t isa PData ? concrete(t) : !ptype(t) && !(t isa PVar))
 
+bounds_have(vars::Vector{VB}, v::PVar)::Bool = (for o in vars; has_var(o.lb, v) || has_var(o.ub, v) || continue; return true; end; false)
+"The same type with a variable of its own."
+renamed(u::PAll)::PAll = (local v = PVar(u.var.name, u.var.lb, u.var.ub); PAll(v, subst(u.body, u.var, v)))
 function with_var(u::PAll, @nospecialize(t), e::SEnv, inv::Bool, right::Bool)::Bool
-    if lookup(e, u.var) !== nothing || !right && any(o -> has_var(o.lb, u.var) || has_var(o.ub, u.var), e.vars)
-        local v = PVar(u.var.name, u.var.lb, u.var.ub)
-        u = PAll(v, subst(u.body, u.var, v))
+    if lookup(e, u.var) !== nothing || !right && bounds_have(e.vars, u.var)
+        return with_var_(renamed(u), t, e, inv, right)
     end
+    return with_var_(u, t, e, inv, right)
+end
+function with_var_(u::PAll, @nospecialize(t), e::SEnv, inv::Bool, right::Bool)::Bool
     local b = VB(u.var, u.var.lb, u.var.ub, right, 0, e.depth, u.body, false)
     local outermost = right && length(e.out) < e.want && length(e.out) == length(e.vars)
     outermost && push!(e.out, u.var)
@@ -579,12 +615,12 @@ in_invariant_elsewhere(b::VB)::Bool = count_occurs(b.body, b.var) > 1
 
 mutable struct Names
     Tuple::PName; NamedTuple::PName
-    any::Any
+    any::PData
     Names() = new()
 end
 const NAMES = Names()
 mutable struct Kinds
-    DataType::Any; Union::Any; UnionAll::Any; TypeofBottom::Any; TypeEq::Any; TypeEgal::Any; TypeVar::Any; Vararg::Any
+    DataType::PData; Union::PData; UnionAll::PData; TypeofBottom::PData; TypeEq::Any; TypeEgal::Any; TypeVar::PData; Vararg::PData
     Kinds() = new()
 end
 const KINDS = Kinds()
@@ -609,7 +645,7 @@ function count_occurs(@nospecialize(t), v::PVar)::Int
     t isa PAll && return t.var === v ? 0 : count_occurs(t.body, v)
     t isa PVararg && return count_occurs(t.T, v) + count_occurs(t.N, v)
     t isa PTypeOf && return count_occurs(t.T, v)
-    t isa PData && return t.free ? sum(p -> count_occurs(p, v), t.params; init = 0) : 0
+    t isa PData && return t.free ? (local n = 0; for p in t.params; n += count_occurs(p, v); end; n) : 0
     return 0
 end
 wrapped(@nospecialize(x), env) = (while env !== nothing; (ptype(x) || x isa PVar) && (x = make_all(env.var, x)); env = env.up; end; x)
@@ -788,8 +824,8 @@ function params_specific(a::PData, b::PData, @nospecialize(a0), @nospecialize(b0
             !xf && yf ? (as += 1) : xf && !yf && (bs += 1)
         end
         y isa PVar && !(x isa PVar) && !ptype(x) ? (as1 = true) : x isa PVar && !(y isa PVar) && !ptype(y) && (bs1 = true)
-        x isa PVar && any(j -> has_var(a.params[j], x), i+1:length(a.params)) && (ad = true)
-        y isa PVar && any(j -> has_var(b.params[j], y), i+1:length(b.params)) && (bd = true)
+        x isa PVar && any_var(a.params, x, i + 1) && (ad = true)
+        y isa PVar && any_var(b.params, y, i + 1) && (bd = true)
     end
     as1 > bs1 && return true
     (bs1 > as1 || bs > as || bd > ad) && return false

@@ -2,19 +2,19 @@
 
 const USING_EPOCH = Ref(0)
 function binding(m::PModule, n::Symbol)::PBinding
-    local b = get(m.bindings, n, nothing)
-    b === nothing || return b
-    b = PBinding(m, n, GUARD, UNDEF, NAMES.any, nothing, false, false, -1)
+    local had = get(m.bindings, n, nothing)
+    had === nothing || return had::PBinding
+    local b = PBinding(m, n, GUARD, UNDEF, NAMES.any, nothing, false, false, -1)
     m.bindings[n] = b
     m.fill === nothing || fill_binding!(m.fill::Lazy, b)
     return b
 end
 "The binding a name stands for: itself, what it imports, or what a module it uses exports."
 function resolve(b::PBinding)::PBinding
-    b.kind == IMPORT && return resolve(b.target)
+    b.kind == IMPORT && return resolve(b.target::PBinding)
     b.kind == GUARD || return b
     for u in b.mod.usings
-        local t = binding(u::PModule, b.name)
+        local t = binding(u, b.name)
         t.exported || continue
         t = t === b ? b : resolve(t)
         t.kind == GUARD && continue
@@ -62,12 +62,12 @@ function import_name!(to::PModule, from::PModule, as::Symbol, name::Symbol)::Not
     return nothing
 end
 function new_module(name::Symbol, @nospecialize(parent), std::Bool)::PModule
-    local m = PModule(name, parent, Dict{Symbol,Any}(), Any[], nothing, fresh_id(), 0, parent isa PModule ? parent.edition : UInt32(0))
+    local m = PModule(name, parent, Dict{Symbol,Any}(), PModule[], nothing, fresh_id(), 0, parent isa PModule ? parent.edition : UInt32(0))
     parent isa PModule || (m.parent = m)
     std && (push!(m.usings, ROOT.Core); push!(m.usings, ROOT.Base))
     declare_const!(m, name, m)
     binding(m, name).exported = true
     return m
 end
-mutable struct Root; Core::Any; Base::Any; Main::Any; JuliaLowering::Any; Root() = new(); end
+mutable struct Root; Core::PModule; Base::PModule; Main::PModule; JuliaLowering::PModule; Root() = new(); end
 const ROOT = Root()

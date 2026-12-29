@@ -10,8 +10,8 @@ const BUILTINS = Symbol[Symbol("==="), :getfield, :tuple, :isa, :typeof, :memory
     :depwarn_binding, :intrinsic_call, :opaque_closure_call]
 
 pair_of(@nospecialize(T), @nospecialize(a), @nospecialize(b)) = new_object(apply_type(known(:Pair).name.wrapper, Any[T, T]), Any[a, b])
-replaced(@nospecialize(T), @nospecialize(old), ok::Bool) = make_named((:old, :success), Any[old, ok], Any[T, T_.prims[1]])
-make_named(ns::Tuple{Vararg{Symbol}}, vs::Vector{Any}, ts::Vector{Any}) = PObj(make_type(NAMES.NamedTuple, Any[PTuple(Any[ns...]), tuple_type(ts)]), vs)
+replaced(@nospecialize(T), @nospecialize(old), ok::Bool) = make_named(Any[:old, :success], Any[old, ok], Any[T, T_.prims[1]])
+make_named(ns::Vector{Any}, vs::Vector{Any}, ts::Vector{Any}) = PObj(make_type(NAMES.NamedTuple, Any[PTuple(ns), tuple_type(ts)]), vs)
 
 function apply_type(@nospecialize(t), ps::Vector{Any})
     if t === KINDS.Union
@@ -24,7 +24,8 @@ function apply_type(@nospecialize(t), ps::Vector{Any})
     elseif (t === KINDS.TypeEq || t === KINDS.TypeEgal) && t !== KINDS.DataType
         return PTypeOf(only(ps))
     elseif t isa PVararg
-        length(ps) == 2 && ps[2] isa Int && ps[2] < 0 && err(:ArgumentError, string("Vararg length is negative: ", ps[2]))
+        local n = length(ps) == 2 ? ps[2] : nothing
+        n isa Int && n < 0 && err(:ArgumentError, string("Vararg length is negative: ", n))
         return PVararg(isempty(ps) ? NAMES.any : ps[1], length(ps) > 1 ? ps[2] : NOLENGTH)
     end
     for p in ps
@@ -48,7 +49,7 @@ function spread!(out::Vector{Any}, @nospecialize(iterate), @nospecialize(x))::No
         local r = call(Any[iterate, x])
         while r !== nothing
             push!(out, (r::PTuple).v[1])
-            r = call(Any[iterate, x, r.v[2]])
+            r = call(Any[iterate, x, (r::PTuple).v[2]])
         end
     end
     return nothing
@@ -141,8 +142,9 @@ function builtin(c::Int, a::Vector{Any})
         return length((x::PSvec).v)
     elseif c == 31
         local v = (x::PSvec).v
-        1 <= a[3]::Int <= length(v) || bounds(x, a[3])
-        return v[a[3]]
+        local i = a[3]::Int
+        1 <= i <= length(v) || bounds(x, i)
+        return v[i]
     elseif c == 32
         return PObj(T_.Expr, Any[x::Symbol, new_vector(T_.ArrayAny, a[3:end])])
     elseif c == 33
@@ -206,7 +208,7 @@ function field_type(@nospecialize(t), @nospecialize(name))
 end
 function invoke_as(a::Vector{Any})
     local f, how = a[2], a[3]
-    local args = Any[f; a[4:end]]
+    local args = pushfirst!(a[4:end], f)
     if how isa PMethod
         local ok, env = subtype_env(tuple_type(Any[call_type(y) for y in args]), how.sig)
         ok || type_error(:invoke, how.sig, PTuple(args))
@@ -214,12 +216,12 @@ function invoke_as(a::Vector{Any})
     end
     ptype(how) || type_error(:invoke, KINDS.DataType, how)
     local ft = call_type(f)
-    local ts = Any[ft; (unwrap_all(how)::PData).params]
+    local ts = pushfirst!(copy((unwrap_all(how)::PData).params), ft)
     local found = find_method(ts)
     found === nothing && err(:MethodError, f, how, UInt64(1))
-    local ok, env = subtype_env(tuple_type(Any[call_type(y) for y in args]), found[1].sig)
+    local ok, env = subtype_env(tuple_type(Any[call_type(y) for y in args]), found.method.sig)
     ok || type_error(:invoke, how, PTuple(args[2:end]))
-    return run_method(found[1], args, env)
+    return run_method(found.method, args, env)
 end
 
 function memory_op(c::Int, a::Vector{Any})
@@ -297,10 +299,10 @@ end
 
 function new_type_name(m::PModule, name::Symbol, params::PSvec)::PName
     local n = PName(name, m)
-    n.vars = PVar[p for p in params.v]
+    n.vars = PVar[p::PVar for p in params.v]
     n.super = NAMES.any
-    local d = make_type(n, Any[params.v...])
-    n.wrapper = foldr(PAll, n.vars; init = d)
+    local d = make_type(n, copy(params.v))
+    n.wrapper = wrap_all(n.vars, d)
     return n
 end
 function defining(c::Int, a::Vector{Any})
@@ -327,7 +329,7 @@ function defining(c::Int, a::Vector{Any})
         return n.wrapper
     elseif c == 47
         local n = new_type_name(module_of(x), a[3]::Symbol, a[4]::PSvec)
-        n.names = Symbol[s for s in (a[5]::PSvec).v]
+        n.names = symbols((a[5]::PSvec).v)
         n.mutable = a[7]::Bool
         n.ninit = a[8]::Int
         return n.wrapper
@@ -347,7 +349,7 @@ function defining(c::Int, a::Vector{Any})
                 ptype(t) || t isa PVar || type_error(n.name, TYPE[], t)
             end
         end
-        for ds in values(n.made), e in ds; (e::PData).types = nothing; e.super = nothing; e.concrete = -1; e.bits = -1; end
+        for ds in values(n.made), e in ds; renew!(e::PData); end
         return x
     elseif c == 50
         return same_definition(x, a[3])
@@ -356,18 +358,22 @@ function defining(c::Int, a::Vector{Any})
         length(a) == 4 && (local b = binding(x, a[4]::Symbol); b.kind = CONST; b.value = a[3]; b.target = nothing)
         return nothing
     end
-    any(u -> u === a[3], (x::PModule).usings) || pushfirst!(x.usings, a[3])
+    add_using!(x::PModule, a[3]::PModule)
     return nothing
 end
+add_using!(m::PModule, u::PModule)::Nothing = (for v in m.usings; v === u && return nothing; end; pushfirst!(m.usings, u); nothing)
 function same_definition(@nospecialize(a), @nospecialize(b))::Bool
     local x, y = unwrap_all(a), unwrap_all(b)
     x isa PData && y isa PData || return false
     local m, n = filled(x.name), filled(y.name)
     m.name === n.name && m.mod === n.mod && m.abstract == n.abstract && m.mutable == n.mutable && m.primitive == n.primitive && m.ninit == n.ninit && m.names == n.names &&
         length(m.vars) == length(n.vars) || return false
-    local to = Any[n.vars...]
-    return all(i -> m.vars[i].name === n.vars[i].name && same_type(subst_all(m.vars[i].ub, m.vars, to), n.vars[i].ub) && same_type(subst_all(m.vars[i].lb, m.vars, to), n.vars[i].lb), eachindex(to)) &&
-        same_type(subst_all(m.super, m.vars, to), n.super)
+    local to = Any[v for v in n.vars]
+    for i in eachindex(to)
+        local v, w = m.vars[i], n.vars[i]
+        v.name === w.name && same_type(subst_all(v.ub, m.vars, to), w.ub) && same_type(subst_all(v.lb, m.vars, to), w.lb) || return false
+    end
+    return same_type(subst_all(m.super, m.vars, to), n.super)
 end
 
 "`function f end` (`jl_declare_const_gf`)."
@@ -388,22 +394,24 @@ function declare_function!(m::PModule, name::Symbol)
     declare_const!(m, name, f)
     return f
 end
+symbols(xs::Vector{Any})::Vector{Symbol} = Symbol[x::Symbol for x in xs]
 function define_method!(m::PModule, data::PSvec, code::PObj)::PMethod
     local types, sparams, loc = (data.v[1]::PSvec).v, (data.v[2]::PSvec).v, data.v[3]::PObj
-    local sig = foldr(PAll, PVar[v for v in sparams]; init = tuple_type(copy(types)))
+    local sig = wrap_all(PVar[v::PVar for v in sparams], tuple_type(copy(types)))
     for t in types
         ptype(t) || t isa PVar || t isa PVararg || err(:ArgumentError, "invalid type in a method's signature")
     end
     local f = unwrap_all(types[1])
-    local name = f isa PData ? (f.name.singleton === nothing ? f.name.name : f.name.singleton) : f isa PTypeOf && unwrap_all(f.T) isa PData ? unwrap_all(f.T).name.name : :_
+    local made = f isa PTypeOf ? unwrap_all(f.T) : nothing
+    local name = f isa PData ? (local one = f.name.singleton; one === nothing ? f.name.name : one) : made isa PData ? made.name.name : :_
     local file = loc.f[2]
-    local names = Symbol[array_elems(code.f[5])...]
-    local code_ = array_elems(code.f[1])
+    local names = symbols(array_elems(code.f[5]::PObj))
+    local code_ = array_elems(code.f[1]::PObj)
     # what a `@generated` function's body is made by (method.c jl_method_set_source)
     local generator = nothing
     for s in code_
         is_expr(s, :meta) || continue
-        local xs = array_elems(s.f[2])
+        local xs = array_elems((s::PObj).f[2]::PObj)
         length(xs) == 2 && xs[1] === :generated && (generator = toplevel_eval(m, xs[2]))
         length(xs) == 1 && xs[1] === :generated_only && (code_ = Any[PObj(T_.ReturnNode, Any[UNDEF])])
     end

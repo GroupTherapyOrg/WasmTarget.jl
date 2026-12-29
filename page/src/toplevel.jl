@@ -11,10 +11,11 @@ function resolve_refs(@nospecialize(t), to::IdDict{Any,Any})
         return to[t] = PVar(t.name, lb, ub)
     elseif is_typeapp(t)
         haskey(to, t) && return to[t]
-        local ps, head = Any[], t
-        while is_typeapp(head); pushfirst!(ps, resolve_refs(head.f[2], to)); head = head.f[1]; end
-        if head !== KINDS.Union
-            head = resolve_refs(head, to)
+        local ps = Any[]; local at::Any = t
+        while at isa PObj && is_typeapp(at); pushfirst!(ps, resolve_refs(at.f[2], to)); at = at.f[1]; end
+        local head = at
+        if at !== KINDS.Union
+            head = resolve_refs(at, to)
             head isa PVar && type_error(Symbol("Type{...} expression"), KINDS.UnionAll, head)
             head isa PData && (head = head.name.wrapper)
         end
@@ -33,17 +34,18 @@ function resolve_refs(@nospecialize(t), to::IdDict{Any,Any})
         return T === t.T ? t : PTypeOf(T)
     elseif t isa PData && !isempty(t.params)
         local ps = Any[resolve_refs(p, to) for p in t.params]
-        all(i -> ps[i] === t.params[i], eachindex(ps)) && return t
+        all_same(ps, t.params) && return t
         return t.name === NAMES.Tuple ? tuple_type(ps) : apply_type(t.name.wrapper, ps)
     end
     return t
 end
-function group_ref(@nospecialize(t), group::IdDict{Any,Any})          # find_typegroup_ref
-    if t isa PVar; haskey(group, t) && return t; return something(group_ref(t.lb, group), group_ref(t.ub, group), Some(nothing))
-    elseif is_typeapp(t); return something(group_ref(t.f[1], group), group_ref(t.f[2], group), Some(nothing))
-    elseif t isa PAll; return something(group_ref(t.var, group), group_ref(t.body, group), Some(nothing))
-    elseif t isa PUnion; return something(group_ref(t.a, group), group_ref(t.b, group), Some(nothing))
-    elseif t isa PVararg; return something(group_ref(t.T, group), group_ref(t.N, group), Some(nothing))
+either_ref(@nospecialize(a), @nospecialize(b), group::IdDict{Any,Any})::Union{Nothing,PVar} = (local r = group_ref(a, group); r === nothing ? group_ref(b, group) : r)
+function group_ref(@nospecialize(t), group::IdDict{Any,Any})::Union{Nothing,PVar}          # find_typegroup_ref
+    if t isa PVar; haskey(group, t) && return t; return either_ref(t.lb, t.ub, group)
+    elseif t isa PObj && is_typeapp(t); return either_ref(t.f[1], t.f[2], group)
+    elseif t isa PAll; return either_ref(t.var, t.body, group)
+    elseif t isa PUnion; return either_ref(t.a, t.b, group)
+    elseif t isa PVararg; return either_ref(t.T, t.N, group)
     elseif t isa PTypeOf; return group_ref(t.T, group)
     elseif t isa PData; for p in t.params; local r = group_ref(p, group); r === nothing || return r; end
     end
@@ -85,35 +87,36 @@ function resolve_typegroup(m::PModule, vars::Vector{Any}, infos::Vector{Any}, ol
     local to, group = IdDict{Any,Any}(), IdDict{Any,Any}()
     for v in vars; group[v] = true; end
     local names, out = PName[], Any[]
-    for (v, info_) in zip(vars, infos)
-        local info = (info_::PSvec).v
+    for i in eachindex(vars)
+        local v = vars[i]::PVar; local info = (infos[i]::PSvec).v
         for p in (info[1]::PSvec).v
             p isa PVar || continue
             local r = group_ref(p, group)
             r === nothing || err(:ErrorException, string("invalid type parameter bound in definition of ", v.name, ": bound of ", p.name, " references ", r.name, ", whose definition is not yet complete"))
             resolve_refs(p, IdDict{Any,Any}()) === p || err(:ErrorException, string("invalid type parameter bound in definition of ", v.name, ": bound of ", p.name, " is not a type"))
         end
-        local n = new_type_name(m, v.name, info[1])
-        n.names = Symbol[s for s in (info[2]::PSvec).v]
+        local n = new_type_name(m, v.name, info[1]::PSvec)
+        n.names = symbols((info[2]::PSvec).v)
         n.mutable = info[4]::Bool
         n.ninit = info[5]::Int
         push!(names, n); push!(out, n.wrapper)
         to[v] = n.wrapper
     end
-    for (n, info_) in zip(names, infos)
-        local s = info_.v[6]
-        s === nothing && continue
-        s = resolve_refs(s, to)
+    for i in eachindex(names)
+        local n = names[i]; local declared = (infos[i]::PSvec).v[6]
+        declared === nothing && continue
+        local s = resolve_refs(declared, to)
         s isa PData && s.name === n && err(:ErrorException, string("invalid subtyping in definition of ", n.name, ": a type cannot subtype itself."))
         check_super(s, n.name)
         n.super = s
     end
-    for (n, info_) in zip(names, infos)
-        n.types = Any[resolve_refs(t, to) for t in (info_.v[7]::PSvec).v]
+    for i in eachindex(names)
+        local n = names[i]; local info = (infos[i]::PSvec).v
+        n.types = Any[resolve_refs(t, to) for t in (info[7]::PSvec).v]
         for t in n.types; ptype(t) || t isa PVar || type_error(n.name, TYPE[], t); end
-        field_marks!(n, (info_.v[3]::PSvec).v)
+        field_marks!(n, (info[3]::PSvec).v)
     end
-    for n in names, ds in values(n.made), e in ds; renew!(e); end
+    for n in names, ds in values(n.made), e in ds; renew!(e::PData); end
     for i in eachindex(out)
         i <= length(olds) && olds[i] !== nothing && equal_definition(olds[i], out[i]) && (out[i] = olds[i])
     end
@@ -124,17 +127,18 @@ renew!(e::PData) = (e.types = nothing; e.super = nothing; e.concrete = -1; e.bit
 function equal_definition(@nospecialize(old), @nospecialize(new))::Bool
     ptype(old) || return false
     same_definition(old, new) || return false
-    local x, y = unwrap_all(old).name::PName, unwrap_all(new).name::PName
+    local x, y = (unwrap_all(old)::PData).name, (unwrap_all(new)::PData).name
     x.consts == y.consts && x.atomics == y.atomics && length(x.types) == length(y.types) || return false
-    local back = IdDict{Any,Any}(y.wrapper => x.wrapper)
-    return all(eachindex(x.types)) do i
-        local t = subst_all(old_for_new(y.types[i], y, x), y.vars, Any[x.vars...])
-        same_type(foldr(PAll, x.vars; init = x.types[i]), foldr(PAll, x.vars; init = t))
+    for i in eachindex(x.types)
+        local t = subst_all(old_for_new(y.types[i], y, x), y.vars, Any[v for v in x.vars])
+        same_type(wrap_all(x.vars, x.types[i]), wrap_all(x.vars, t)) || return false
     end
+    return true
 end
 # a type's mentions of one name as mentions of another
+any_type(ps::Vector{Any})::Bool = (for p in ps; p isa Union{Prim,Symbol} || return true; end; false)
 function old_for_new(@nospecialize(t), n::PName, o::PName)
-    t isa PData && return t.name === n || any(p -> !(p isa Union{Prim,Symbol}), t.params) ? make_type(t.name === n ? o : t.name, Any[old_for_new(p, n, o) for p in t.params]) : t
+    t isa PData && return t.name === n || any_type(t.params) ? make_type(t.name === n ? o : t.name, Any[old_for_new(p, n, o) for p in t.params]) : t
     t isa PUnion && return make_union(Any[old_for_new(t.a, n, o), old_for_new(t.b, n, o)])
     t isa PAll && return PAll(t.var, old_for_new(t.body, n, o))
     t isa PTypeOf && return PTypeOf(old_for_new(t.T, n, o))
@@ -143,14 +147,10 @@ function old_for_new(@nospecialize(t), n::PName, o::PName)
 end
 
 function base_relative_to(m::PModule)::PModule
-    while m !== ROOT.Base && m !== ROOT.Core
-        m.parent === m && return ROOT.Base
-        m = m.parent
-    end
-    return m
+    m === ROOT.Base || m === ROOT.Core ? m : m.parent === m ? ROOT.Base : base_relative_to(m.parent::PModule)
 end
 function begin_module(parent::PModule, name::Symbol, std::Bool)::PModule
-    local m = PModule(name, parent, Dict{Symbol,Any}(), Any[], nothing, fresh_id(), 0, parent.edition)
+    local m = PModule(name, parent, Dict{Symbol,Any}(), PModule[], nothing, fresh_id(), 0, parent.edition)
     local b = binding(m, name); b.kind = CONST; b.value = m; b.exported = true
     if std
         push!(m.usings, ROOT.Base)
@@ -168,18 +168,19 @@ function begin_module(parent::PModule, name::Symbol, std::Bool)::PModule
 end
 const OPEN_MODULES = PModule[]
 const FINISHED_MODULES = PModule[]
+inside_module(x::PModule, m::PModule)::Bool = x === m || x.parent !== x && inside_module(x.parent::PModule, m)
 "A module's end; the `__init__`s wait for the outermost one's."
 function end_module(m::PModule)::Nothing
     filter!(x -> x !== m, OPEN_MODULES)
     push!(FINISHED_MODULES, m)
     m.parent in OPEN_MODULES && return nothing
-    local inside = x -> (while true; x === m && return true; x.parent === x && return false; x = x.parent; end)
-    local ready = filter(inside, FINISHED_MODULES)
-    filter!(!inside, FINISHED_MODULES)
+    local ready, others = PModule[], PModule[]
+    for x in FINISHED_MODULES; push!(inside_module(x, m) ? ready : others, x); end
+    empty!(FINISHED_MODULES); append!(FINISHED_MODULES, others)
     for x in ready
         local b = get(x.bindings, :__init__, nothing)
-        b === nothing || binding_value(b) isa Undef && continue
-        b === nothing && continue
+        b isa PBinding || continue
+        binding_value(b) isa Undef && continue
         try
             call(Any[binding_value(b)])
         catch e
@@ -193,7 +194,7 @@ end
 const TOPLEVEL = Ref{Any}(nothing)
 "Lowered top-level code run in a module (`jl_eval_thunk`)."
 function eval_thunk(m::PModule, info::PObj)
-    local code = compile_code(array_elems(info.f[1]), Symbol[array_elems(info.f[5])...])
+    local code = compile_code(array_elems(info.f[1]::PObj), symbols(array_elems(info.f[5]::PObj)))
     local slots = Vector{Any}(undef, code.nslots); fill!(slots, UNDEF)
     return run(Frame(code, slots, Vector{Any}(undef, length(code.ops)), Any[], m, 0, 0), 1)
 end
@@ -207,12 +208,13 @@ function toplevel_eval(m::PModule, @nospecialize(e))
     t === T_.LineNumberNode && return nothing
     t === T_.Expr || t.name.name === :SyntaxTree || return e
     if t === T_.Expr
-        local h, a = e.f[1]::Symbol, array_elems(e.f[2])
+        local h, a = e.f[1]::Symbol, args_of(e)
         h === :thunk && return eval_thunk(m, a[1]::PObj)
-        if h === :. && length(a) == 2 && a[2] isa PObj && a[2].type === T_.QuoteNode
+        local field = h === :. && length(a) == 2 ? a[2] : nothing
+        if field isa PObj && field.type === T_.QuoteNode
             local x = toplevel_eval(m, a[1])
-            x isa PModule && return global_value(x, a[2].f[1]::Symbol)
-            return call(Any[global_value(ROOT.Base, :getproperty), x, a[2].f[1]])
+            x isa PModule && return global_value(x, field.f[1]::Symbol)
+            return call(Any[global_value(ROOT.Base, :getproperty), x, field.f[1]])
         end
     end
     return call(Any[global_value(ROOT.JuliaLowering, :eval), m, e])

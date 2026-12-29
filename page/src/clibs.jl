@@ -63,6 +63,7 @@ function big_answer(f::Symbol, a::Vector{Any})::Union{Nothing,BigInt}
     f === :bin_ui ? MPZ.bin_ui(read_big(a[3]), ulong(a[4])) :
     f === :powm ? MPZ.powm(read_big(a[3]), read_big(a[4]), read_big(a[5])) : nothing
 end
+limbs_count(p::PPtr, n::Int)::Int = (local k = 0; for i in 0:n-1; k += count_ones(load(p, T_.prims[9], i)::UInt64); end; k)
 function gmp(n::Symbol, a::Vector{Any})
     local s = String(n)
     if startswith(s, "__gmpz_")
@@ -93,16 +94,16 @@ function gmp(n::Symbol, a::Vector{Any})
         elseif f === :setbit
             write_big!(a[2], MPZ.setbit!(read_big(a[2]), ulong(a[3]))); return nothing
         elseif f === :sizeinbase
-            return UInt64(MPZ.sizeinbase(read_big(a[2]), Int(a[3])))
+            return UInt64(MPZ.sizeinbase(read_big(a[2]), count_of(a[3])))
         elseif f === :get_str
             local v = read_big(a[4]); local out = as_ptr(a[2])
-            local t = string(abs(v); base = Int(a[3]))
+            local t = string(abs(v); base = count_of(a[3]))
             signbit(v) && (t = "-" * t)
             for i in 1:ncodeunits(t); set_byte!(out.base, out.at + i - 1, codeunit(t, i)); end
             set_byte!(out.base, out.at + ncodeunits(t), 0x00)
             return a[2]
         elseif f === :set_str
-            local v = tryparse(BigInt, c_string(as_ptr(a[3])); base = Int(a[4]))
+            local v = tryparse(BigInt, c_string(as_ptr(a[3])); base = count_of(a[4]))
             v === nothing && return Int32(-1)
             write_big!(a[2], v)
             return Int32(0)
@@ -117,19 +118,19 @@ function gmp(n::Symbol, a::Vector{Any})
             iszero(m) || gcd(v, m) != 1 && return Int32(0)
             write_big!(a[2], isone(abs(m)) ? BigInt(0) : invmod(v, m)); return Int32(1)
         elseif f === :limbs_write
-            local o = big_object(a[2]); local k = Int(a[3])
+            local o = big_object(a[2]); local k = count_of(a[3])
             local m = new_mem(make_type(T_.Memory, Any[:not_atomic, T_.prims[9], T_.CPU]), max(k, 1))
             for i in 1:abs(Int(o.f[2]::Int32)); i <= k && (m.v[i] = load(o.f[3]::PPtr, T_.prims[9]::PData, i - 1)); end
             o.f[1] = Int32(m.n); o.f[3] = PPtr(field_types(o.type)[3]::PData, m, 0)
             return o.f[3]
         elseif f === :limbs_finish
-            local o = big_object(a[2]); local k = Int(a[3]); local d = o.f[3]::PPtr; local size = abs(k)
+            local o = big_object(a[2]); local k = count_of(a[3]); local d = o.f[3]::PPtr; local size = abs(k)
             while size > 0 && load(d, T_.prims[9]::PData, size - 1) === UInt64(0); size -= 1; end
             o.f[2] = Int32(k < 0 ? -size : size); return nothing
         end
     elseif n === :__gmpn_popcount
         local p = as_ptr(a[2])
-        return sum(i -> count_ones(load(p, T_.prims[9]::PData, i)::UInt64), 0:count_of(a[3])-1; init = 0) % UInt64
+        return limbs_count(p, count_of(a[3])) % UInt64
     elseif n === :__gmpn_cmp
         local p, q = as_ptr(a[2]), as_ptr(a[3])
         for i in count_of(a[4])-1:-1:0
@@ -166,7 +167,7 @@ function pcre(n::Symbol, a::Vector{Any})
     elseif n === :pcre2_jit_compile_8
         return Int32(Base.PCRE.ERROR_JIT_BADOPTION)          # no JIT: Base goes on without
     elseif n === :pcre2_pattern_info_8
-        if Int(a[3]) == Int(Base.PCRE.INFO_NAMETABLE)
+        if count_of(a[3]) == Int(Base.PCRE.INFO_NAMETABLE)
             local t = Ref{Ptr{UInt8}}(C_NULL)
             local rc = ccall((:pcre2_pattern_info_8, PCRE), Cint, (Ptr{Cvoid}, UInt32, Ptr{Cvoid}), c_ptr(a[2]), a[3]::UInt32, t)
             store!(as_ptr(a[4]), T_.prims[9]::PData, UInt64(UInt(t[])), 0)

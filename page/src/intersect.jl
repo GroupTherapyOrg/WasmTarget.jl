@@ -28,11 +28,14 @@ end
 const NOWHERE, COV, INV = 0, 1, 2
 ilookup(e::IEnv, v::PVar)::Union{Nothing,IB} = (for i in lastindex(e.vars):-1:1; e.vars[i].var === v && return e.vars[i]; end; nothing)
 is_inner(e::IEnv, v::PVar)::Bool = any(b -> any(w -> w === v, b.inner), e.vars)
-isave(e::IEnv) = Any[(b.lb, b.ub, b.inv, b.cov, b.all, copy(b.inner)) for b in e.vars]
-function irestore!(e::IEnv, s::Vector{Any}, bounds::Bool = true)::Nothing
-    for (b, t) in zip(e.vars, s)
-        b.inv, b.cov, b.all = t[3], t[4], t[5]
-        bounds && (b.lb = t[1]; b.ub = t[2]; b.inner = copy(t[6]))
+"What a variable's bounds and counts were."
+struct Saved; lb::Any; ub::Any; inv::Int; cov::Int; all::Int; inner::Vector{PVar}; end
+isave(e::IEnv)::Vector{Saved} = Saved[Saved(b.lb, b.ub, b.inv, b.cov, b.all, copy(b.inner)) for b in e.vars]
+function irestore!(e::IEnv, s::Vector{Saved}, bounds::Bool = true)::Nothing
+    for i in 1:min(length(s), length(e.vars))
+        local b, t = e.vars[i], s[i]
+        b.inv = t.inv; b.cov = t.cov; b.all = t.all
+        bounds && (b.lb = t.lb; b.ub = t.ub; b.inner = copy(t.inner))
     end
     return nothing
 end
@@ -52,7 +55,7 @@ function sub_in(@nospecialize(x), @nospecialize(y), e::IEnv, open::Union{Nothing
     s.depth = e.depth
     return forall_exists(x, y, s, false)
 end
-in_union(@nospecialize(u), @nospecialize(x))::Bool = same_type(u, x) || u isa PUnion && all(p -> any(q -> same_type(p, q), union_parts(u)), union_parts(x))
+in_union(@nospecialize(u), @nospecialize(x))::Bool = same_type(u, x) || u isa PUnion && (local us = union_parts(u); for p in union_parts(x); in_types(p, us) || return false; end; true)
 function join_simple(@nospecialize(a), @nospecialize(b))
     a isa PBottomType && return b
     b isa PBottomType && return a
@@ -91,7 +94,7 @@ function has_via(@nospecialize(x), v::PVar, e::IEnv, seen::Vector{PVar} = PVar[]
 end
 "Whether `v` occurs in `x` as a type's parameter."
 inside(@nospecialize(x), v::PVar)::Bool = !(x isa PVar) && has_var(x, v) && (x isa PUnion ? inside(x.a, v) || inside(x.b, v) : x isa PAll ? inside(x.body, v) || inside(x.var.lb, v) || inside(x.var.ub, v) : true)
-unsat(@nospecialize(t), v::PVar, e::IEnv)::Bool = inside(t, v) || any(b -> b.lb === v && b.ub === v && inside(t, b.var), e.vars)
+unsat(@nospecialize(t), v::PVar, e::IEnv)::Bool = inside(t, v) || (for b in e.vars; b.lb === v && b.ub === v && inside(t, b.var) && return true; end; false)
 lower!(b::IB, @nospecialize(t), e::IEnv) = (reaches(t, b.var, e) || (b.ub = t); nothing)
 raise!(b::IB, @nospecialize(t), e::IEnv) = (reaches(t, b.var, e) || (b.lb = t); nothing)
 
@@ -100,12 +103,12 @@ function aside(@nospecialize(x), @nospecialize(y), e::IEnv, depth::Int)
     y === NAMES.any && !(x isa PVar) && return x
     in_union(x, y) && return y
     in_union(y, x) && return x
-    local counts = Any[(b.inv, b.cov, b.all) for b in e.vars]
+    local counts = isave(e)
     local d = e.depth
     e.depth = depth
     local out = inter_all(x, y, e)
     e.depth = d
-    for (b, c) in zip(e.vars, counts); b.inv, b.cov, b.all = c; end
+    irestore!(e, counts, false)
     return out
 end
 "Every choice from the unions, each intersected, and all of them together."
@@ -113,7 +116,7 @@ function inter_all(@nospecialize(x), @nospecialize(y), e::IEnv)
     local stack, at, va = e.stack, e.at, e.varargs
     e.stack = Bool[]; e.varargs = 0
     local before = isave(e)
-    local merged = nothing; local kept = n = 0; local out = BOTTOM
+    local merged::Union{Nothing,Vector{Saved}} = nothing; local kept = n = 0; local out = BOTTOM
     while true
         e.at = 0
         local i = inter(x, y, e, NOWHERE)
@@ -124,7 +127,7 @@ function inter_all(@nospecialize(x), @nospecialize(y), e::IEnv)
             irestore!(e, before)
         elseif kept > 0 || more
             local now = isave(e)
-            merged = merged === nothing ? now : Any[merge_one(b, m, w) for (b, m, w) in zip(before, merged, now)]
+            merged = merged === nothing ? now : Saved[merge_one(before[i], merged[i], now[i]) for i in eachindex(now)]
             kept += 1
             irestore!(e, before)
         end
@@ -142,8 +145,12 @@ function inter_all(@nospecialize(x), @nospecialize(y), e::IEnv)
     e.stack, e.at, e.varargs = stack, at, va
     return out
 end
-merge_one(b, m, w) = (m[1] === b[1] || w[1] === b[1] ? b[1] : meet_simple(m[1], w[1]), m[2] === b[2] || w[2] === b[2] ? b[2] : join_simple(m[2], w[2]),
-    max(m[3], w[3]), max(m[4], w[4]), max(m[5], w[5]), unique(PVar[m[6]; w[6]]))
+function merge_one(b::Saved, m::Saved, w::Saved)::Saved
+    local inner = copy(m.inner)
+    for v in w.inner; any(u -> u === v, inner) || push!(inner, v); end
+    return Saved(m.lb === b.lb || w.lb === b.lb ? b.lb : meet_simple(m.lb, w.lb), m.ub === b.ub || w.ub === b.ub ? b.ub : join_simple(m.ub, w.ub),
+        max(m.inv, w.inv), max(m.cov, w.cov), max(m.all, w.all), inner)
+end
 pick!(e::IEnv)::Bool = (e.at += 1; e.at > length(e.stack) && push!(e.stack, false); e.stack[e.at])
 
 function inter_union(@nospecialize(x), u::PUnion, e::IEnv, R::Bool, pos::Int)
@@ -179,9 +186,9 @@ function to_const!(b::IB, @nospecialize(v), e::IEnv, R::Bool)
         else
             return BOTTOM
         end
-    elseif v isa Int && b.lb isa Int
-        v + off == b.lb || return BOTTOM
-        off < 0 && return b.lb
+    elseif v isa Int && (local lb = b.lb; lb isa Int)
+        v + off == lb || return BOTTOM
+        off < 0 && return lb
     elseif ptype(b.lb) || b.lb isa PVar || !values_egal(v, b.lb)
         return BOTTOM
     end
@@ -192,9 +199,10 @@ function length_below(v::PVar, b::Union{Nothing,IB}, e::IEnv, R::Bool)
     b.depth0 == e.depth || return BOTTOM
     b.inv += 1; b.all += 1
     local off = R ? -e.offset : e.offset
-    if b.lb isa Int
-        (b.lb < off || b.lb < 0) && return BOTTOM
-        return off <= 0 ? b.lb : b.lb - off
+    local lb = b.lb
+    if lb isa Int
+        (lb < off || lb < 0) && return BOTTOM
+        return off <= 0 ? lb : lb - off
     end
     if off > 0
         local n = PVar(v.name, BOTTOM, NAMES.any)
@@ -211,7 +219,7 @@ function inter_var(v::PVar, @nospecialize(a), e::IEnv, R::Bool, pos::Int)
         return a === NAMES.any || a === v || ptype(a) && !has_free(a) && !has_free(v.ub) && subtype(v.ub, a) ? v : BOTTOM
     end
     (reaches(b.lb, v, e) || reaches(b.ub, v, e)) && return a
-    any(t -> t[1] === v && same_type(t[2], a), e.seeing) && return a
+    (for (w, s) in e.seeing; w === v && same_type(s, a) && return a; end)
     b.lb === b.ub && b.lb isa PVar && return R ? inter(a, b.lb, e, pos) : inter(b.lb, a, e, pos)
     ptype(a) || a isa PVar || return to_const!(b, a, e, R)
     (ptype(b.lb) || b.lb isa PVar) || return BOTTOM
@@ -294,74 +302,91 @@ function omit_bad(@nospecialize(u), t::PVar)
 end
 put(@nospecialize(t), v::PVar, @nospecialize(val)) = try; subst(t, v, val); catch err; err isa Union{TypeError,ArgumentError} || rethrow(); nothing; end
 
+"A variable that ends: the value it has, if one, or the variable that stands for it after, and whether that is written around another's bound."
+mutable struct Ending
+    const v::PVar; const b::IB; const e::IEnv
+    const known::Bool; const val::Any
+    new::PVar; wrapped::Bool
+end
+# what the bounds of the others say of this variable, which ends here
+function settle!(x::Ending, @nospecialize(t), o::IB, w::PVar, upper::Bool)
+    local v, b, e = x.v, x.b, x.e
+    has_var(t, v) || return t
+    if upper && b.ub === w
+        t = omit_bad(t, v)
+        has_var(t, v) || return t
+    end
+    if x.known
+        local r = put(t, v, x.val)
+        return r === nothing ? NAMES.any : r
+    end
+    t === v && return upper ? b.ub : b.lb
+    if o === b || o.depth0 != b.depth0 || has_via(b.lb, w, e) || has_via(b.ub, w, e)
+        return PAll(v, t)
+    end
+    if !x.wrapped
+        x.wrapped = true
+        pushfirst!(o.inner, x.new)
+    end
+    return x.new === v ? t : subst(t, v, x.new)
+end
+function settle_inner!(x::Ending, @nospecialize(res), o::IB)
+    local v, b, e = x.v, x.b, x.e
+    for i in eachindex(o.inner)
+        local w = o.inner[i]
+        w === x.new && continue
+        has_var(w.lb, v) || has_var(w.ub, v) || continue
+        local n = PVar(w.name, settle!(x, w.lb, o, w, false), settle!(x, w.ub, o, w, true))
+        for k in eachindex(o.inner); o.inner[k] === w && (o.inner[k] = n; break); end
+        res = subst(res, w, n)
+        for p in e.vars; p.lb = subst(p.lb, w, n); p.ub = subst(p.ub, w, n); end
+        !x.known && !x.wrapped && (b.lb = subst(b.lb, w, n); b.ub = subst(b.ub, w, n))
+    end
+    return res
+end
 function finish_var(@nospecialize(res), b::IB, e::IEnv)
     local v = b.var
-    local val = if b.ub isa Int && b.lb isa PVar || same_type(b.lb, b.ub) || b.cov > 0 && leaf_bound(b.ub) && !has_free(b.ub)
-        Some(b.ub)
-    end
+    local known = b.ub isa Int && b.lb isa PVar || same_type(b.lb, b.ub) || b.cov > 0 && leaf_bound(b.ub) && !has_free(b.ub)
     if b.counts
-        val !== nothing && something(val) isa Int || b.lb isa PBottomType && b.ub === NAMES.any || b.lb isa PVar && b.ub === b.lb || return BOTTOM
+        known && b.ub isa Int || b.lb isa PBottomType && b.ub === NAMES.any || b.lb isa PVar && b.ub === b.lb || return BOTTOM
     end
-    local new = val === nothing && !(b.lb === v.lb && b.ub === v.ub) ? PVar(v.name, b.lb, b.ub) : v
-    local wrapped = false
-    # what the bounds of the others say of this variable, which ends here
-    function settle(@nospecialize(t), o::IB, w::PVar, upper::Bool)
-        has_var(t, v) || return t
-        if upper && b.ub === w
-            t = omit_bad(t, v)
-            has_var(t, v) || return t
-        end
-        val === nothing || return something(put(t, v, something(val)), NAMES.any)
-        t === v && return upper ? b.ub : b.lb
-        if o === b || o.depth0 != b.depth0 || has_via(b.lb, w, e) || has_via(b.ub, w, e)
-            return PAll(v, t)
-        end
-        if !wrapped
-            wrapped = true
-            pushfirst!(o.inner, new)
-        end
-        return new === v ? t : subst(t, v, new)
-    end
+    local x = Ending(v, b, e, known, known ? b.ub : nothing, !known && !(b.lb === v.lb && b.ub === v.ub) ? PVar(v.name, b.lb, b.ub) : v, false)
     for o in e.vars
         has_var(o.lb, v) && b.lb === o.var && return BOTTOM
         if has_var(o.lb, v) || has_var(o.ub, v)
-            local lb, ub = settle(o.lb, o, o.var, false), settle(o.ub, o, o.var, true)
+            local lb = settle!(x, o.lb, o, o.var, false)
+            local ub = settle!(x, o.ub, o, o.var, true)
             ub isa PBottomType && !(lb isa PBottomType) && return BOTTOM
             o.lb = lb; o.ub = ub
         end
     end
-    for o in (b, e.vars...), i in eachindex(o.inner)
-        local w = o.inner[i]
-        w === new && continue
-        has_var(w.lb, v) || has_var(w.ub, v) || continue
-        local n = PVar(w.name, settle(w.lb, o, w, false), settle(w.ub, o, w, true))
-        local at = findfirst(k -> k === w, o.inner)
-        o.inner[at] = n
-        res = subst(res, w, n)
-        for p in e.vars; p.lb = subst(p.lb, w, n); p.ub = subst(p.ub, w, n); end
-        val === nothing && !wrapped && (b.lb = subst(b.lb, w, n); b.ub = subst(b.ub, w, n))
-    end
+    res = settle_inner!(x, res, b)
+    for o in e.vars; res = settle_inner!(x, res, o); end
     if has_var(res, v)
-        if val !== nothing
-            res = put(res, v, something(val))
+        if known
+            res = put(res, v, x.val)
             while res isa PAll && same_type(res.var.lb, res.var.ub); res = put(res.body, res.var, res.var.lb); end
             res === nothing && (res = BOTTOM)
         else
-            new.lb === b.lb && new.ub === b.ub || new === v && wrapped || (new = PVar(v.name, b.lb, b.ub))
+            local new = x.new
+            new.lb === b.lb && new.ub === b.ub || new === v && x.wrapped || (new = PVar(v.name, b.lb, b.ub))
             new === v || (res = subst(res, v, new))
-            wrapped || (res = make_all(new, res))
+            x.wrapped || (res = make_all(new, res))
         end
     end
     for w in b.inner; res isa PBottomType || (res = make_all(w, res)); end
     return res
 end
 
+bounds_have(vars::Vector{IB}, v::PVar)::Bool = (for o in vars; has_var(o.lb, v) || has_var(o.ub, v) || continue; return true; end; false)
 function inter_all_once(@nospecialize(t), u::PAll, e::IEnv, R::Bool, pos::Int, b::IB)
     length(e.vars) > 120 && return t
-    if ilookup(e, u.var) !== nothing || any(o -> has_var(o.lb, u.var) || has_var(o.ub, u.var), e.vars) || has_var(t, u.var)
-        local v = PVar(u.var.name, u.var.lb, u.var.ub)
-        u = PAll(v, subst(u.body, u.var, v))
+    if ilookup(e, u.var) !== nothing || bounds_have(e.vars, u.var) || has_var(t, u.var)
+        return inter_all_once_(t, renamed(u), e, R, pos, b)
     end
+    return inter_all_once_(t, u, e, R, pos, b)
+end
+function inter_all_once_(@nospecialize(t), u::PAll, e::IEnv, R::Bool, pos::Int, b::IB)
     b.var = u.var
     push!(e.vars, b)
     local res = R ? inter(t, u.body, e, pos) : inter(u.body, t, e, pos)
@@ -382,7 +407,7 @@ function always_cov(@nospecialize(x), v::PVar, pos::Int)::Bool
     x isa PUnion && return always_cov(x.a, v, pos) && always_cov(x.b, v, pos)
     x isa PAll && return x.var !== v && always_cov(x.body, v, pos)
     x isa PVararg && return always_cov(x.T, v, pos)
-    x isa PData && return any(p -> always_cov(p, v, x.name === NAMES.Tuple ? COV : pos), x.params)
+    x isa PData && return (for p in x.params; always_cov(p, v, x.name === NAMES.Tuple ? COV : pos) && return true; end; false)
     return false
 end
 function in_inner_ub(@nospecialize(x), v::PVar)::Bool
@@ -390,7 +415,7 @@ function in_inner_ub(@nospecialize(x), v::PVar)::Bool
     x isa PUnion && return in_inner_ub(x.a, v) || in_inner_ub(x.b, v)
     x isa PVararg && return in_inner_ub(x.T, v)
     x isa PTypeOf && return in_inner_ub(x.T, v)
-    x isa PData && return x.free && any(p -> in_inner_ub(p, v), x.params)
+    x isa PData && return x.free && (for p in x.params; in_inner_ub(p, v) && return true; end; false)
     return false
 end
 function inter_unionall(@nospecialize(t), u::PAll, e::IEnv, R::Bool, pos::Int)
@@ -489,8 +514,9 @@ function inter_tuple(x::PData, y::PData, e::IEnv, pos::Int)
             if t isa PBottomType                                        # none of them, then
                 irestore!(e, before)
                 local n = max(i, j) - 1
-                local xb, yb = a.N isa PVar ? ilookup(e, a.N) : nothing, b.N isa PVar ? ilookup(e, b.N) : nothing
-                (xb !== nothing && xb.lb isa Int && lx - 1 + xb.lb != n || yb !== nothing && yb.lb isa Int && ly - 1 + yb.lb != n) && return BOTTOM
+                local xb = a.N isa PVar ? ilookup(e, a.N) : nothing
+                local yb = b.N isa PVar ? ilookup(e, b.N) : nothing
+                (other_length(xb, n - lx + 1) || other_length(yb, n - ly + 1)) && return BOTTOM
                 xb === nothing || to_const!(xb, n - lx + 1, e, false)
                 yb === nothing || to_const!(yb, n - ly + 1, e, true)
             else
@@ -504,77 +530,91 @@ function inter_tuple(x::PData, y::PData, e::IEnv, pos::Int)
         a isa PVararg || (i += 1)
         b isa PVararg || (j += 1)
     end
-    length(out) == lx && all(k -> same_type(out[k], xs[k]), 1:lx) && return x
-    length(out) == ly && all(k -> same_type(out[k], ys[k]), 1:ly) && return y
+    same_types(out, xs) && return x
+    same_types(out, ys) && return y
     return tuple_type(out)
 end
 function inter_type_kind(x::PTypeOf, @nospecialize(y), e::IEnv)
     (y === TYPE[] || y === NAMES.any) && return x
     y isa PData || return BOTTOM
-    if !(x.T isa PVar)
-        local k = kind_of(x.T)
+    local T = x.T
+    if !(T isa PVar)
+        local k = kind_of(T)
         return k !== nothing && sub_in(k, y, e, true) ? x : BOTTOM
     end
     is_kind(y) || return BOTTOM
-    y === KINDS.TypeofBottom && x.T.lb isa PBottomType && return PTypeOf(BOTTOM)
-    return x.T.ub === NAMES.any ? y : x
+    y === KINDS.TypeofBottom && T.lb isa PBottomType && return PTypeOf(BOTTOM)
+    return T.ub === NAMES.any ? y : x
 end
 
+other_length(b::Union{Nothing,IB}, n::Int)::Bool = b !== nothing && (local lb = b.lb; lb isa Int && lb != n)
+"Two variables, `x` the outer of them; `R` where they changed sides."
+function inter_vars(x::PVar, y::PVar, xb::Union{Nothing,IB}, yb::Union{Nothing,IB}, R::Bool, e::IEnv, pos::Int)
+    if pos == INV
+        local xin, yin = is_inner(e, x), is_inner(e, y)
+        local xl = xb !== nothing ? xb.lb : xin ? x.lb : x; local xu = xb !== nothing ? xb.ub : xin ? x.ub : x
+        local yl = yb !== nothing ? yb.lb : yin ? y.lb : y; local yu = yb !== nothing ? yb.ub : yin ? y.ub : y
+        if xb !== nothing && yb !== nothing && xb.depth0 != yb.depth0
+            occurred!(xb, e, pos); occurred!(yb, e, pos)
+            return sub_in(yb.ub, yb.lb, e, nothing) ? y : BOTTOM
+        end
+        if xu === xl && xu isa PVar && xu !== x
+            occurred!(xb, e, pos)
+            y === xu && (occurred!(yb, e, pos); return y)
+            R && (e.offset = -e.offset); local r = inter(xu, y, e, pos); R && (e.offset = -e.offset)
+            return r
+        end
+        if yu === yl && yu isa PVar && yu !== y
+            occurred!(yb, e, pos)
+            R && (e.offset = -e.offset); local r = inter(x, yu, e, pos); R && (e.offset = -e.offset)
+            return r
+        end
+        occurred!(xb, e, pos); occurred!(yb, e, pos)
+        local off = R ? -e.offset : e.offset
+        if !ptype(yl) && !(yl isa PVar)
+            xb !== nothing && return to_const!(xb, yl, e, R)
+            return xl isa PBottomType && xu === NAMES.any && off == 0 ? yl : BOTTOM
+        end
+        if !ptype(xl) && !(xl isa PVar)
+            yb !== nothing && return to_const!(yb, xl, e, !R)
+            return yl isa PBottomType && yu === NAMES.any && off == 0 ? xl : BOTTOM
+        end
+        inside(xu, y) && !(xu isa PUnion) || inside(yu, x) && !(yu isa PUnion) ? (return BOTTOM) : nothing
+        yu === xu || sub_in(xl, yu, e, true) && sub_in(yl, xu, e, true) || return BOTTOM
+        (has_via(xu, y, e) || has_via(xu, x, e)) && (has_via(yu, x, e) || has_via(yu, y, e)) && return y
+        local d = xb !== nothing ? xb.depth0 : yb !== nothing ? yb.depth0 : 0
+        local ub = R ? aside(yu, xu, e, d) : aside(xu, yu, e, d)
+        local lb = reaches(xl, y, e) ? yl : join_simple(xl, yl)
+        if yb !== nothing && off == 0
+            yb.lb = lb
+            reaches(ub, y, e) || (yb.ub = ub)
+        end
+        xb !== nothing && off == 0 && !reaches(y, x, e) && (xb.lb = xb.ub = y)
+        return off < 0 ? x : y
+    end
+    occurred!(xb, e, pos); occurred!(yb, e, pos)
+    xb !== nothing && yb !== nothing && (xb.concrete && !yb.concrete || xb.lb === xb.ub && xb.lb === y) && return inter_var(x, y, e, R, pos)
+    return inter_var(y, x, e, !R, pos)
+end
+position(e::IEnv, b::IB)::Int = (for i in eachindex(e.vars); e.vars[i] === b && return i; end; 0)
+"The meet of `a` with the supertype of `b`'s name `a` has none of: whether a supertype of `a` has `b`'s name, and meets it."
+function inter_super(a::PData, b::PData, e::IEnv, pos::Int, right::Bool)::Union{Nothing,Bool}
+    local up = a::Any
+    while up isa PData && up !== NAMES.any && up.name !== b.name; up = super_of(up); end
+    up === NAMES.any && return nothing
+    local s = super_of(a)
+    return !((right ? inter(b, s, e, pos) : inter(s, b, e, pos)) isa PBottomType)
+end
 function inter(@nospecialize(x), @nospecialize(y), e::IEnv, pos::Int)
     x === y && return y
     if x isa PVar && y isa PVar
         local xb, yb = ilookup(e, x), ilookup(e, y)
         local xf, yf = xb === nothing && !is_inner(e, x), yb === nothing && !is_inner(e, y)
         xf && yf && return BOTTOM
-        local R = false
-        if xb !== nothing && yb !== nothing && findfirst(b -> b === xb, e.vars) < findfirst(b -> b === yb, e.vars)
-            x, y, xb, yb, R = y, x, yb, xb, true
+        if xb !== nothing && yb !== nothing && position(e, xb) < position(e, yb)
+            return inter_vars(y, x, yb, xb, true, e, pos)
         end
-        if pos == INV
-            local xl, xu = xb !== nothing ? (xb.lb, xb.ub) : is_inner(e, x) ? (x.lb, x.ub) : (x, x)
-            local yl, yu = yb !== nothing ? (yb.lb, yb.ub) : is_inner(e, y) ? (y.lb, y.ub) : (y, y)
-            if xb !== nothing && yb !== nothing && xb.depth0 != yb.depth0
-                occurred!(xb, e, pos); occurred!(yb, e, pos)
-                return sub_in(yb.ub, yb.lb, e, nothing) ? y : BOTTOM
-            end
-            turn() = R && (e.offset = -e.offset)
-            if xu === xl && xu isa PVar && xu !== x
-                occurred!(xb, e, pos)
-                y === xu && (occurred!(yb, e, pos); return y)
-                turn(); local r = inter(xu, y, e, pos); turn()
-                return r
-            end
-            if yu === yl && yu isa PVar && yu !== y
-                occurred!(yb, e, pos)
-                turn(); local r = inter(x, yu, e, pos); turn()
-                return r
-            end
-            occurred!(xb, e, pos); occurred!(yb, e, pos)
-            local off = R ? -e.offset : e.offset
-            if !ptype(yl) && !(yl isa PVar)
-                xb !== nothing && return to_const!(xb, yl, e, R)
-                return xl isa PBottomType && xu === NAMES.any && off == 0 ? yl : BOTTOM
-            end
-            if !ptype(xl) && !(xl isa PVar)
-                yb !== nothing && return to_const!(yb, xl, e, !R)
-                return yl isa PBottomType && yu === NAMES.any && off == 0 ? xl : BOTTOM
-            end
-            inside(xu, y) && !(xu isa PUnion) || inside(yu, x) && !(yu isa PUnion) ? (return BOTTOM) : nothing
-            yu === xu || sub_in(xl, yu, e, true) && sub_in(yl, xu, e, true) || return BOTTOM
-            (has_via(xu, y, e) || has_via(xu, x, e)) && (has_via(yu, x, e) || has_via(yu, y, e)) && return y
-            local d = xb !== nothing ? xb.depth0 : yb !== nothing ? yb.depth0 : 0
-            local ub = R ? aside(yu, xu, e, d) : aside(xu, yu, e, d)
-            local lb = reaches(xl, y, e) ? yl : join_simple(xl, yl)
-            if yb !== nothing && off == 0
-                yb.lb = lb
-                reaches(ub, y, e) || (yb.ub = ub)
-            end
-            xb !== nothing && off == 0 && !reaches(y, x, e) && (xb.lb = xb.ub = y)
-            return off < 0 ? x : y
-        end
-        occurred!(xb, e, pos); occurred!(yb, e, pos)
-        xb !== nothing && yb !== nothing && (xb.concrete && !yb.concrete || xb.lb === xb.ub && xb.lb === y) && return inter_var(x, y, e, R, pos)
-        return inter_var(y, x, e, !R, pos)
+        return inter_vars(x, y, xb, yb, false, e, pos)
     elseif x isa PVar
         occurred!(ilookup(e, x), e, pos)
         return inter_var(x, y, e, false, pos)
@@ -603,8 +643,9 @@ function inter(@nospecialize(x), @nospecialize(y), e::IEnv, pos::Int)
     if x isa PAll
         y isa PAll || return inter_unionall(y, x, e, false, pos)
         local before = isave(e)
-        local a, b = inter_unionall(y, x, e, false, pos), BOTTOM
-        if a isa PAll && a.body isa PAll && (has_var(a.body.var.ub, a.var) || has_var(a.body.var.lb, a.var))
+        local a = inter_unionall(y, x, e, false, pos)
+        local b = BOTTOM
+        if a isa PAll && (local in_ = a.body; in_ isa PAll) && (has_var(in_.var.ub, a.var) || has_var(in_.var.lb, a.var))
             irestore!(e, before, false)
             b = inter_unionall(x, y, e, true, pos)
         end
@@ -631,18 +672,15 @@ function inter(@nospecialize(x), @nospecialize(y), e::IEnv, pos::Int)
             i === nothing && return BOTTOM
             push!(new, i)
         end
-        all(k -> same_type(new[k], x.params[k]), eachindex(new)) && return x
-        all(k -> same_type(new[k], y.params[k]), eachindex(new)) && return y
+        same_types(new, x.params) && return x
+        same_types(new, y.params) && return y
         return make_type(x.name, new)
     end
     pos == INV && return BOTTOM
-    for (a, b, R) in ((x, y, false), (y, x, true))
-        local up = a
-        while up isa PData && up !== NAMES.any && up.name !== b.name; up = super_of(up); end
-        up === NAMES.any && continue
-        local s = super_of(a)
-        return (R ? inter(b, s, e, pos) : inter(s, b, e, pos)) isa PBottomType ? BOTTOM : a
-    end
+    local up = inter_super(x, y, e, pos, false)
+    up === nothing || return up ? x : BOTTOM
+    up = inter_super(y, x, e, pos, true)
+    up === nothing || return up ? y : BOTTOM
     return BOTTOM
 end
 

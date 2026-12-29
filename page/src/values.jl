@@ -28,7 +28,7 @@ mutable struct PModule
     const name::Symbol
     parent::Any
     const bindings::Dict{Symbol,Any}
-    const usings::Vector{Any}
+    const usings::Vector{PModule}
     fill::Union{Nothing,Lazy}      # what finds a name the image has not given yet
     const id::UInt
     counter::Int                   # numbers for the names made in it
@@ -42,7 +42,7 @@ mutable struct PBinding
     kind::Int
     value::Any
     type::Any                      # what may be assigned
-    target::Any                    # where an imported one is
+    target::Union{Nothing,PBinding}                    # where an imported one is
     exported::Bool
     public::Bool
     how::Int                       # Base.PARTITION_KIND_*, or -1 for what `kind` says
@@ -81,10 +81,10 @@ const PRIMS = (Bool, Int8, UInt8, Int16, UInt16, Int32, UInt32, Int64, UInt64, I
 
 # the types the runtime itself names
 mutable struct Wellknown
-    prims::Vector{Any}
-    String::Any; Symbol::Any; Nothing::Any; Module::Any; svec::Any; Ptr::PName; Memory::PName; MemoryRef::PName; Array::PName
-    TypeName::Any; BindingPartition::Any; MethodMatch::Any; Intrinsic::Any; Expr::Any; Function::Any; Builtin::Any; Method::Any; Binding::Any; PtrNothing::Any; MemoryUInt8::Any; CPU::Any; ArrayAny::Any; ArrayPtr::Any; MemoryAny::Any; SSAValue::Any; SlotNumber::Any; Argument::Any; GotoNode::Any
-    GotoIfNot::Any; ReturnNode::Any; EnterNode::Any; NewvarNode::Any; QuoteNode::Any; GlobalRef::Any; CodeInfo::Any; LineNumberNode::Any
+    prims::Vector{PData}
+    String::PData; Symbol::PData; Nothing::PData; Module::PData; svec::PData; Ptr::PName; Memory::PName; MemoryRef::PName; Array::PName
+    TypeName::PData; BindingPartition::PData; MethodMatch::PData; Intrinsic::PData; Expr::PData; Function::PData; Builtin::PData; Method::PData; Binding::PData; PtrNothing::PData; MemoryUInt8::PData; CPU::PBits; ArrayAny::PData; ArrayPtr::PData; MemoryAny::PData; SSAValue::PData; SlotNumber::PData; Argument::PData; GotoNode::PData
+    GotoIfNot::PData; ReturnNode::PData; EnterNode::PData; NewvarNode::PData; QuoteNode::PData; GlobalRef::PData; CodeInfo::PData; LineNumberNode::PData
     Wellknown() = new()
 end
 const T_ = Wellknown()
@@ -174,14 +174,14 @@ function values_egal(@nospecialize(a), @nospecialize(b))::Bool
     return false
 end
 const _object_ids = IdDict{Any,UInt}()
+hash_values(xs::Vector{Any}, h::UInt)::UInt = (for x in xs; h = mix(value_hash(x), h); end; h)
 function value_hash(@nospecialize(x))::UInt
     x isa Prim && return mix(prim_bits(x) % UInt, UInt(prim_code(x)))
     x isa String && return text_hash(x)
     x isa Symbol && return objectid(x)
-    x isa PObj && return filled(x.type.name).mutable ? get!(fresh_id, _object_ids, x) : foldl((h, y) -> mix(value_hash(y), h), x.f; init = x.type.id)
-    x isa PTuple && return foldl((h, y) -> mix(value_hash(y), h), x.v; init = UInt(29))
-    x isa Tuple && return foldl((h, y) -> mix(value_hash(y), h), x; init = UInt(31))
-    x isa PSvec && return foldl((h, y) -> mix(value_hash(y), h), x; init = UInt(37))
+    x isa PObj && return filled(x.type.name).mutable ? get!(fresh_id, _object_ids, x) : hash_values(x.f, x.type.id)
+    x isa PTuple && return hash_values(x.v, UInt(29))
+    x isa PSvec && return hash_values(x.v, UInt(37))
     x isa PPtr && return mix(address(x) % UInt, UInt(41))
     x isa PRef && return mix(value_hash(x.mem), x.at % UInt)
     x isa PBits && return mix(x.bits % UInt, x.type.id)
@@ -275,7 +275,7 @@ end
 elem_type(m::PMem) = m.type.params[2]
 elem_width(@nospecialize(T))::Int = T isa PData ? (local w = bit_width(T); w > 0 ? w >> 3 : T === NAMES.any || filled(T.name).abstract || filled(T.name).mutable ? 8 : size_of(T)) : T isa PUnion && isbits_union(T) ? maximum(elem_width, union_parts(T)) : 8
 mem_width(m::PMem)::Int = isempty(m.b) && m.n > 0 ? elem_width(elem_type(m)) : 1
-isbits_union(u::PUnion)::Bool = all(p -> p isa PData && is_bits(p), union_parts(u))
+isbits_union(u::PUnion)::Bool = (for p in union_parts(u); p isa PData && is_bits(p) || return false; end; true)
 function is_bits(T::PData)::Bool
     T.bits >= 0 && return T.bits == 1
     T.bits = 0                                          # (a type that holds itself is none)
@@ -288,7 +288,8 @@ function plain_bits(T::PData)::Bool
     T.name === NAMES.Tuple || !filled(T.name).mutable || return false
     (T === T_.String || T === T_.Symbol || T === T_.Module || T === T_.svec || T.name === T_.Memory || T === KINDS.DataType || T === KINDS.Union || T === KINDS.UnionAll) && return false
     T.name.primitive > 0 && return true
-    return all(t -> t isa PData ? is_bits(t) : t isa PUnion && isbits_union(t), field_types(T))
+    for t in field_types(T); (t isa PData ? is_bits(t) : t isa PUnion && isbits_union(t)) || return false; end
+    return true
 end
 function size_of(T::PData)::Int       # with C's padding (datatype.c jl_compute_field_offsets)
     local w = bit_width(T)

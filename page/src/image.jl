@@ -201,12 +201,12 @@ function read_name!(r::Reader, i::Int)::PName
 end
 function fill_name!(l::AtImage, n::PName)::Nothing
     local r = Reader(place(l.record))
-    n.vars = PVar[v for v in values!(r)]
+    n.vars = PVar[v::PVar for v in values!(r)]
     n.super = value!(r)
-    n.names = Symbol[s for s in values!(r)]
+    n.names = symbols(values!(r))
     n.types = values!(r)
     n.primitive = Int(number!(r)); n.ninit = Int(number!(r))
-    append!(n.consts, Int[x for x in values!(r)]); append!(n.atomics, Int[x for x in values!(r)])
+    append!(n.consts, Int[x::Int for x in values!(r)]); append!(n.atomics, Int[x::Int for x in values!(r)])
     return nothing
 end
 function fill_methods(l::AtImage, ::PName)::Vector{Any}
@@ -215,10 +215,10 @@ end
 function read_module!(r::Reader, i::Int)::PModule
     local name = symbol!(r); local id = word!(r); local edition = number!(r) % UInt32; local counter = Int(number!(r))
     local places = Dict{Symbol,Int}()
-    local m = PModule(name, nothing, Dict{Symbol,Any}(), Any[], ModuleImage(places), id, counter, edition)
+    local m = PModule(name, nothing, Dict{Symbol,Any}(), PModule[], ModuleImage(places), id, counter, edition)
     IMAGE.objects[i] = m
     m.parent = value!(r)
-    append!(m.usings, values!(r))
+    for u in values!(r); push!(m.usings, u::PModule); end
     for _ in 1:Int(number!(r)); local s = symbol!(r); places[s] = Int(number!(r)); end
     return m
 end
@@ -272,12 +272,12 @@ end
 # the runtime's own names for types, in the order both sides go through them
 for (T, x) in ((:Names, :NAMES), (:Kinds, :KINDS), (:Wellknown, :T_), (:Root, :ROOT))
     local fs = [f for f in fieldnames(eval(T)) if !(f in (:any, :Tuple) && T === :Names) && f !== :prims]
-    @eval read_roots!(r::Reader, ::Type{$T})::Nothing = ($([:($x.$f = value!(r)) for f in fs]...); nothing)
+    @eval read_roots!(r::Reader, ::Type{$T})::Nothing = ($([:($x.$f = value!(r)::$(fieldtype(eval(T), f))) for f in fs]...); nothing)
     @eval roots_of(::Type{$T})::Vector{Any} = Any[$([:($x.$f) for f in fs]...)]
 end
 function read_roots!(r::Reader)::Nothing
     read_roots!(r, Names); read_roots!(r, Kinds)
-    T_.prims = values!(r)
+    T_.prims = PData[t::PData for t in values!(r)]
     read_roots!(r, Wellknown); read_roots!(r, Root)
     TYPE[] = value!(r); OPTIONS[] = value!(r); PAGE_OUT[] = value!(r)
     for _ in 1:Int(number!(r)); local n = symbol!(r); KNOWN[n] = value!(r); end

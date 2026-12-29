@@ -2,7 +2,8 @@
 
 text_of(@nospecialize(p))::String = p isa String ? p : p isa Symbol ? String(p) : p isa PPtr ? c_string(p) : p isa PObj ? text_of(p.f[1]) : p isa PBits ? c_string(of_bits(T_.PtrNothing, p.bits)::PPtr) : err(:ErrorException, "a string was expected")
 function c_string(p::PPtr)::String
-    p.base isa String && p.at == 0 && return p.base
+    local whole = p.base
+    whole isa String && p.at == 0 && return whole
     local n = 0
     while get_byte(p.base, p.at + n) != 0x00; n += 1; end
     return bytes_string(p, n)
@@ -46,15 +47,20 @@ function foreign(n::Symbol, a::Vector{Any}, fr::Frame)      # a[1] is the type o
     elseif n === :jl_alignment
         return Int32(min(16, max(1, nextpow(2, count_of(a[2])))))
     elseif n === :jl_compress_codelocs
-        return compress_codelocs(Int(a[2]), Int[x for x in array_elems(a[3])])
+        return compress_codelocs(count_of(a[2]), Int[count_of(x) for x in array_elems(a[3]::PObj)])
     elseif n === :jl_type_intersection_with_env
         local both = meet(a[2], a[3])
         local ok, e = subtype_env(both, a[3])
-        return PSvec(Any[both, PSvec(ok ? Any[e...] : Any[])])
+        return PSvec(Any[both, PSvec(ok ? copy(e) : Any[])])
+    elseif n === :jl_gf_invoke_lookup
+        local ts = unwrap_all(a[2])
+        ts isa PData || return nothing
+        local found = array_elems(matching_methods(a[2], -1, NAMES.any))
+        return isempty(found) || (found[1]::PObj).f[4] !== true ? nothing : (found[1]::PObj).f[3]
     elseif n === :jl_matching_methods
-        return matching_methods(a[2], Int(a[4]), rt)
+        return matching_methods(a[2], count_of(a[4]), rt)
     elseif n === :jl_call_in_typeinf_world
-        local args = Any[load(as_ptr(a[2]), NAMES.any, i) for i in 0:Int(a[3])-1]
+        local args = Any[load(as_ptr(a[2]), NAMES.any, i) for i in 0:count_of(a[3])-1]
         args[1] isa PObj && args[1].type.name.name === Symbol("#_return_type") && return return_type(RETURN_TYPES[]::ReturnTypes, args[3])
         return call(args)
     elseif n === :jl_get_binding_partition || n === :jl_get_binding_partition_with_hint
@@ -63,7 +69,7 @@ function foreign(n::Symbol, a::Vector{Any}, fr::Frame)      # a[1] is the type o
         local how = b.how >= 0 ? b.how : b.kind == CONST ? 0 : b.kind == GLOBAL ? (b.value isa Undef ? 8 : 2) : b.kind == IMPORT ? 5 : 9
         return PObj(T_.BindingPartition, Any[b.kind == IMPORT ? (b.how == 4 ? resolve(b).value : b.target) : b.kind == CONST ? b.value : b.type, UInt64(0), typemax(UInt64), b, UInt64(how)])
     elseif n === :jl_bpart_get_restriction_value
-        return a[2].f[1]
+        return (a[2]::PObj).f[1]
     elseif n === :jl_find_free_typevars
         return new_vector(rt::PData, free_vars!(Any[], a[2]))
     elseif n === :jl_idset_peek_bp
@@ -84,16 +90,16 @@ function foreign(n::Symbol, a::Vector{Any}, fr::Frame)      # a[1] is the type o
         return a[3]                                                    # (the keys are looked for in the list itself)
     elseif n === :jl_idset_pop
         local at = idset_find(a[2]::PMem, a[4])
-        at >= 0 && (a[2].v[at+1] = UNDEF)
+        at >= 0 && ((a[2]::PMem).v[at+1] = UNDEF)
         return at
     elseif n === :jl_is_const
         return Int32(resolve(binding(a[2]::PModule, a[3]::Symbol)).kind == CONST)
     elseif n === :jl_globalref_is_const
-        return Int32(resolve(binding(a[2].f[1]::PModule, a[2].f[2]::Symbol)).kind == CONST)
+        return Int32(resolve(binding((a[2]::PObj).f[1]::PModule, (a[2]::PObj).f[2]::Symbol)).kind == CONST)
     elseif n === :jl_module_globalref
         return PObj(T_.GlobalRef, Any[a[2], a[3], binding(a[2]::PModule, a[3]::Symbol)])
     elseif n === :jl_module_names
-        return new_vector(rt::PData, module_names(a[2]::PModule, a[3] != 0, a[4] != 0, a[5] != 0))
+        return new_vector(rt::PData, module_names(a[2]::PModule, flag(a[3]), flag(a[4]), flag(a[5])))
     elseif n === :jl_operator_precedence
         return Int32(Base.operator_precedence(Symbol(text_of(a[2]))))
     elseif n === :jl_is_operator
@@ -111,7 +117,7 @@ function foreign(n::Symbol, a::Vector{Any}, fr::Frame)      # a[1] is the type o
     elseif n === :jl_object_id
         return value_hash(a[2]) % UInt64
     elseif n === :jl_eval_globalref
-        return global_value(a[2].f[1]::PModule, a[2].f[2]::Symbol)
+        return global_value((a[2]::PObj).f[1]::PModule, (a[2]::PObj).f[2]::Symbol)
     elseif n === :jl_get_ptls_states
         return PPtr(T_.PtrNothing, nothing, 0)
     elseif n === :getenv                                     # a page has no environment
@@ -205,19 +211,19 @@ function foreign(n::Symbol, a::Vector{Any}, fr::Frame)      # a[1] is the type o
     elseif n === :jl_get_fieldtypes
         return PSvec(field_types(a[2]::PData))
     elseif n === :jl_get_field_offset
-        return UInt64(offset_of(a[2]::PData, Int(a[3])))
+        return UInt64(offset_of(a[2]::PData, count_of(a[3])))
     elseif n === :jl_get_nth_field_checked
         return get_field(a[2], count_of(a[3]) + 1)
     elseif n === :jl_set_nth_field
-        a[2].f[count_of(a[3])+1] = a[4]
+        (a[2]::PObj).f[count_of(a[3])+1] = a[4]
         return nothing
     elseif n === :jl_new_struct_uninit
         return new_object(a[2], Any[])
     elseif n === :jl_new_structv
-        return new_object(a[2], Any[load(as_ptr(a[3]), NAMES.any, i) for i in 0:Int(a[4])-1])
+        return new_object(a[2], Any[load(as_ptr(a[3]), NAMES.any, i) for i in 0:count_of(a[4])-1])
     elseif n === :jl_eqtable_get
         local i = table_find(a[2]::PMem, a[3])
-        return i < 0 ? a[4] : a[2].v[i+2]
+        return i < 0 ? a[4] : (a[2]::PMem).v[i+2]
     elseif n === :jl_eqtable_put
         return table_put(a[2]::PMem, a[3], a[4], a[5])
     elseif n === :jl_eqtable_pop
@@ -241,11 +247,11 @@ function foreign(n::Symbol, a::Vector{Any}, fr::Frame)      # a[1] is the type o
     elseif n === :jl_module_parent
         return (a[2]::PModule).parent
     elseif n === :jl_f_new_module
-        return new_module(a[2]::Symbol, ROOT.Main, a[3] !== false && a[3] != 0)
+        return new_module(a[2]::Symbol, ROOT.Main, flag(a[3]))
     elseif n === :jl_get_module_binding || n === :jl_get_binding || n === :jl_get_module_binding_or_nothing
         local b = binding(a[2]::PModule, a[3]::Symbol)
         rt isa PData && rt.name === T_.Ptr || return b
-        return PPtr(rt, b.kind == GUARD && length(a) > 3 && a[4] == 0 ? nothing : b, 0)
+        return PPtr(rt, b.kind == GUARD && length(a) > 3 && !flag(a[4]) ? nothing : b, 0)
     elseif n === :jl_get_module_of_binding
         local b = binding(a[2]::PModule, a[3]::Symbol)
         b = b.kind == GUARD || b.kind == IMPORT ? resolve(b) : b
@@ -253,13 +259,13 @@ function foreign(n::Symbol, a::Vector{Any}, fr::Frame)      # a[1] is the type o
     elseif n === :jl_method_def
         return define_method!(a[5]::PModule, a[2]::PSvec, a[4]::PObj)
     elseif n === :jl_macroexpand
-        return macroexpand(a[2], a[3]::PModule, a[4] != 0, a[5] != 0, a[6] != 0)
+        return macroexpand(a[2], a[3]::PModule, flag(a[4]), flag(a[5]), flag(a[6]))
     elseif n === :jl_copy_code_info
-        return PObj((a[2]::PObj).type, copy(a[2].f))
+        return PObj((a[2]::PObj).type, copy((a[2]::PObj).f))
     elseif n === :jl_errno
         return ERRNO[]
     elseif n === :jl_set_errno
-        ERRNO[] = Int32(a[2])
+        ERRNO[] = count_of(a[2]) % Int32
         return nothing
     elseif n === :jl_module_exports_p
         return Int32(binding(a[2]::PModule, a[3]::Symbol).exported)
@@ -267,9 +273,9 @@ function foreign(n::Symbol, a::Vector{Any}, fr::Frame)      # a[1] is the type o
         local b = binding(a[2]::PModule, a[3]::Symbol)
         return Int32(b.exported || b.public)
     elseif n === :jl_module_public
-        for i in 0:Int(a[4])-1
+        for i in 0:count_of(a[4])-1
             local b = binding(a[2]::PModule, load(as_ptr(a[3]), NAMES.any, i)::Symbol)
-            a[5] != 0 ? (b.exported = true) : (b.public = true)
+            flag(a[5]) ? (b.exported = true) : (b.public = true)
         end
         return nothing
     elseif n === :jl_toplevel_eval_in
@@ -279,7 +285,7 @@ function foreign(n::Symbol, a::Vector{Any}, fr::Frame)      # a[1] is the type o
     elseif n === :jl_eval_thunk
         return eval_thunk(a[2]::PModule, a[3]::PObj)
     elseif n === :jl_begin_new_module
-        return begin_module(a[2]::PModule, a[3]::Symbol, a[4] != 0)
+        return begin_module(a[2]::PModule, a[3]::Symbol, flag(a[4]))
     elseif n === :jl_end_new_module
         return end_module(a[2]::PModule)
     elseif n === :jl_resolve_typegroup
@@ -337,7 +343,8 @@ function foreign(n::Symbol, a::Vector{Any}, fr::Frame)      # a[1] is the type o
     elseif n === :jl_get_current_task
         return TASK[]
     elseif n === Symbol("llvm.powi")
-        return a[2] ^ Int(a[3])
+        local x = a[2]; local k = count_of(a[3])
+        return x isa Float64 ? x ^ k : (x::Float32) ^ k
     elseif n === :jl_copy_ast
         return copy_ast(a[2])
     elseif n === :utf8proc_decompose || n === :utf8proc_decompose_custom
@@ -358,15 +365,22 @@ function foreign(n::Symbol, a::Vector{Any}, fr::Frame)      # a[1] is the type o
         local bytes = GC.@preserve b ccall(:utf8proc_reencode, Int, (Ptr{UInt8}, Int, Cint), pointer(b), words, a[4]::Int32)
         for i in 1:max(bytes, 0); set_byte!(at.base, at.at + i - 1, b[i]); end
         return Int64(bytes)
+    elseif n === :utf8proc_grapheme_break
+        return ccall(:utf8proc_grapheme_break, Bool, (UInt32, UInt32), a[2]::UInt32, a[3]::UInt32)
+    elseif n === :utf8proc_grapheme_break_stateful
+        local at = as_ptr(a[4]); local state = Ref(load(at, T_.prims[6]::PData, 0)::Int32)
+        local out = ccall(:utf8proc_grapheme_break_stateful, Bool, (UInt32, UInt32, Ref{Int32}), a[2]::UInt32, a[3]::UInt32, state)
+        store!(at, T_.prims[6]::PData, state[], 0)
+        return out
     elseif n === :utf8proc_category
-        return Base.Unicode.category_code(a[2] % UInt32) % Int32
+        return Base.Unicode.category_code(count_of(a[2]) % UInt32) % Int32
     elseif n === :utf8proc_charwidth
-        return Int32(textwidth(Char(a[2] % UInt32)))
+        return Int32(textwidth(char_of(a[2])))
     elseif n === :utf8proc_toupper || n === :utf8proc_tolower || n === :utf8proc_totitle
-        local ch = Char(a[2] % UInt32)
+        local ch = char_of(a[2])
         return of_bits(rt::PData, UInt128(UInt32(n === :utf8proc_toupper ? uppercase(ch) : n === :utf8proc_tolower ? lowercase(ch) : titlecase(ch))))
     elseif n === :utf8proc_islower || n === :utf8proc_isupper
-        local ch = Char(a[2] % UInt32)
+        local ch = char_of(a[2])
         return Int32(n === :utf8proc_islower ? islowercase(ch) : isuppercase(ch))
     end
     local s = String(n)
@@ -377,6 +391,8 @@ end
 const TASK = Ref{Any}(nothing)
 const GONE = PIntrinsic(-1, :gone)
 count_of(@nospecialize(x))::Int = (prim_bits(x) % UInt64) % Int64
+flag(@nospecialize(x))::Bool = x isa Bool ? x : prim_bits(x) != 0
+char_of(@nospecialize(x))::Char = Char(prim_bits(x) % UInt32)
 function offset_of(T::PData, i::Int)::Int
     local at = 0
     for (k, t) in enumerate(field_types(T))
@@ -443,17 +459,19 @@ function table_put(m::PMem, @nospecialize(k), @nospecialize(v), @nospecialize(in
         store!(as_ptr(inserted), T_.prims[6], Int32(i < 0), 0)
     end
     i >= 0 && (m.v[i+2] = v; return m)
-    local used = count(j -> !(m.v[2j+1] isa Undef), 0:(m.n÷2-1))
-    if 3used >= m.n                                       # over two thirds
-        local big = new_mem(m.type, max(32, 2m.n))
-        for j in 0:(m.n÷2-1)
-            local e = m.v[2j+1]
-            e isa Undef || e === GONE || table_add!(big, e, m.v[2j+2])
-        end
-        m = big
+    local used = 0
+    for j in 0:(m.n÷2-1); m.v[2j+1] isa Undef || (used += 1); end
+    local into = 3used >= m.n ? table_grown(m) : m             # over two thirds
+    table_add!(into, k, v)
+    return into
+end
+function table_grown(m::PMem)::PMem
+    local big = new_mem(m.type, max(32, 2m.n))
+    for j in 0:(m.n÷2-1)
+        local e = m.v[2j+1]
+        e isa Undef || e === GONE || table_add!(big, e, m.v[2j+2])
     end
-    table_add!(m, k, v)
-    return m
+    return big
 end
 function table_add!(m::PMem, @nospecialize(k), @nospecialize(v))::Nothing
     local n = m.n ÷ 2
@@ -480,7 +498,8 @@ idset_find(m::PMem, @nospecialize(k))::Int = (for i in 1:m.n; local e = m.v[i]; 
 function module_names(m::PModule, all::Bool, imported::Bool, usings::Bool)::Vector{Any}
     local out = Any[]
     all_names!(m)
-    for b in values(m.bindings)
+    for b_ in values(m.bindings)
+        local b = b_::PBinding
         b.kind == GUARD && continue
         (b.exported || b.public || all && b.kind != IMPORT || imported && b.kind == IMPORT) && push!(out, b.name)
     end
@@ -493,9 +512,12 @@ return_type(::Recorded, @nospecialize(sig)) = recorded_return_type(sig)
 const RETURN_TYPES = Ref{ReturnTypes}(Recorded())
 const OPTIONS = Ref{Any}(nothing)                            # Base.JLOptions, a value of the image
 const PAGE_OUT = Ref{Any}(nothing)                           # what the page's `stdout` is
-function free_vars!(out::Vector{Any}, @nospecialize(t), bound = ())
-    if t isa PVar; t in bound || t in out || push!(out, t)
-    elseif t isa PAll; free_vars!(out, t.var.lb, bound); free_vars!(out, t.var.ub, bound); free_vars!(out, t.body, (bound..., t.var))
+function free_vars!(out::Vector{Any}, @nospecialize(t), bound::Union{Nothing,Bound} = nothing)::Vector{Any}
+    if t isa PVar
+        local b = bound
+        while b !== nothing; b.var === t && return out; b = b.up; end
+        (for x in out; x === t && return out; end); push!(out, t)
+    elseif t isa PAll; free_vars!(out, t.var.lb, bound); free_vars!(out, t.var.ub, bound); free_vars!(out, t.body, Bound(t.var, bound))
     elseif t isa PUnion; free_vars!(out, t.a, bound); free_vars!(out, t.b, bound)
     elseif t isa PTypeOf; free_vars!(out, t.T, bound)
     elseif t isa PVararg; free_vars!(out, t.T, bound); t.N isa PVar && free_vars!(out, t.N, bound)
@@ -509,17 +531,24 @@ function matching_methods(@nospecialize(tt), limit::Int, @nospecialize(rt))
     local found = PMethod[]
     local seen = unwrap_all(tt)
     seen isa PData && !isempty(seen.params) || err(:ErrorException, "methods of a type that is no call")
-    each_candidate(seen.params[1]) do ms
-        ms === nothing || for m_ in ms::Vector{Any}; local m = m_::PMethod; meet(tt, m.sig) isa PBottomType || push!(found, m); end
+    for ms in candidates(seen.params[1]), m_ in ms
+        local m = m_::PMethod
+        meet(tt, m.sig) isa PBottomType || push!(found, m)
     end
-    sort!(found; lt = (x, y) -> more_specific(x.sig, y.sig), alg = InsertionSort)
+    for i in 2:length(found)                                  # (in place, equals kept in order)
+        local m = found[i]; local j = i
+        while j > 1 && more_specific(m.sig, found[j-1].sig); found[j] = found[j-1]; j -= 1; end
+        found[j] = m
+    end
     local out = Any[]
     for (i, m) in enumerate(found)
         # one that a more specific one covers whole is never reached
-        any(k -> subtype(tt, found[k].sig), 1:i-1) && break
+        local covered = false
+        for k in 1:i-1; subtype(tt, found[k].sig) && (covered = true; break); end
+        covered && break
         local both = meet(tt, m.sig)
         local ok, e = subtype_env(both, m.sig)
-        push!(out, PObj(T_.MethodMatch, Any[both, PSvec(ok ? Any[e...] : Any[]), m, subtype(tt, m.sig)]))
+        push!(out, PObj(T_.MethodMatch, Any[both, PSvec(ok ? copy(e) : Any[]), m, subtype(tt, m.sig)]))
     end
     limit >= 0 && length(out) > limit && return nothing
     return new_vector(T_.ArrayAny, out)

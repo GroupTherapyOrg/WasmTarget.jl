@@ -26,6 +26,7 @@ fill_code(b::Body, ::PMethod)::PCode = compile_code(b.code, b.names)
 function compile_code(code::Vector{Any}, names::Vector{Symbol})::PCode
     return PCode(Op[statement(s) for s in code], length(names), names)
 end
+count_objects(xs::Vector{Any})::Int = (local n = 0; for x in xs; x isa PObj && (n += 1); end; n)
 function statement(@nospecialize(s))::Op
     if s isa PObj
         local t = s.type
@@ -38,12 +39,12 @@ function statement(@nospecialize(s))::Op
         if t === T_.Expr
             local h = s.f[1]::Symbol
             if h === :(=)
-                local a = array_elems(s.f[2])
+                local a = array_elems(s.f[2]::PObj)
                 return op(O_ASSIGN; a = (a[1]::PObj).f[1]::Int, args = Op[operand(a[2])])
             elseif h === :leave
-                return op(O_LEAVE; a = count(x -> x isa PObj, array_elems(s.f[2])))
+                return op(O_LEAVE; a = count_objects(array_elems(s.f[2]::PObj)))
             elseif h === :pop_exception
-                return op(O_POPEXC; args = Op[operand(x) for x in array_elems(s.f[2])])
+                return op(O_POPEXC; args = Op[operand(x) for x in array_elems(s.f[2]::PObj)])
             elseif h === :latestworld
                 return NOTHING_OP
             end
@@ -60,12 +61,12 @@ function operand(@nospecialize(s))::Op
     t === T_.GlobalRef && return op(O_GLOBAL; x = binding(s.f[1]::PModule, s.f[2]::Symbol))
     t === T_.Expr || return op(O_CONST; x = s)
     local h = s.f[1]::Symbol
-    local a = array_elems(s.f[2])
+    local a = array_elems(s.f[2]::PObj)
     h === :call && return op(O_CALL; args = Op[operand(x) for x in a])
     h === :new && return op(O_NEW; args = Op[operand(x) for x in a])
     h === :static_parameter && return op(O_SPARAM; a = a[1]::Int)
     h === :boundscheck && return op(O_CONST; x = true)
-    h === :isdefined && return (a[1]::PObj).type === T_.Expr ? op(O_SPDEFINED; a = array_elems((a[1]::PObj).f[2])[1]::Int) : op(O_DEFINED; a = (a[1]::PObj).f[1]::Int)
+    h === :isdefined && return (a[1]::PObj).type === T_.Expr ? op(O_SPDEFINED; a = array_elems((a[1]::PObj).f[2]::PObj)[1]::Int) : op(O_DEFINED; a = (a[1]::PObj).f[1]::Int)
     h === :the_exception && return op(O_EXC)
     h === :copyast && return op(O_COPYAST; args = Op[operand(a[1])])
     h === :splatnew && return op(O_SPLATNEW; args = Op[operand(x) for x in a])
@@ -83,10 +84,10 @@ function operand(@nospecialize(s))::Op
     return op(O_REFUSED; x = string("a page cannot run a `", h, "` expression"))
 end
 function foreign_op(a::Vector{Any})::Op
-    local target, n = a[1], length(a[3]::PSvec)
+    local target = a[1]; local n = length(a[3]::PSvec)
     local name = nothing
     if target isa PObj && target.type === T_.Expr
-        local ts = array_elems(target.f[2])
+        local ts = array_elems(target.f[2]::PObj)
         local q = isempty(ts) ? nothing : ts[1]
         q isa PObj && q.type === T_.QuoteNode && (q = q.f[1])
         name = q
@@ -286,27 +287,29 @@ function dispatch(a::Vector{Any})::Cached
     local ts = Any[call_type(x) for x in a]
     local found = find_method(ts)
     found === nothing && err(:MethodError, a[1], PTuple(a[2:end]), UInt64(1))
-    local c = Cached(ts, found[1], found[2])
+    local c = Cached(ts, found.method, found.sparams)
     push!(get!(() -> Cached[], CALLS, h), c)
     return c
 end
 
-# the methods a call of a function of this type could mean
-function each_candidate(f::F, @nospecialize(ft)) where {F}
+"The lists of methods a call of a function of this type could mean."
+function candidates(@nospecialize(ft))::Vector{Vector{Any}}
+    local out = Vector{Any}[]
     if ft isa PTypeOf
         local b = unwrap_all(ft.T)
-        b isa PData && f(constructors_of(b.name))
-        f(methods_of((kind_of(ft.T)::PData).name))
+        b isa PData && add_list!(out, constructors_of(b.name))
+        add_list!(out, methods_of((kind_of(ft.T)::PData).name))
     else
         local d = ft
         while d isa PData && d !== NAMES.any
-            f(methods_of(d.name))
+            add_list!(out, methods_of(d.name))
             d = super_of(d)
         end
     end
-    f(OPEN_METHODS)
-    return nothing
+    push!(out, OPEN_METHODS)
+    return out
 end
+add_list!(out::Vector{Vector{Any}}, ms::Union{Nothing,Vector{Any}})::Nothing = (ms === nothing || push!(out, ms); nothing)
 "Whether an argument of type `t` can be of the declared `p`, by names alone: false only where it cannot."
 function may_match(@nospecialize(t), @nospecialize(p))::Bool
     p === NAMES.any && return true
@@ -314,10 +317,12 @@ function may_match(@nospecialize(t), @nospecialize(p))::Bool
     p isa PVar && return p.ub === NAMES.any || may_match(t, p.ub)
     p isa PUnion && return may_match(t, p.a) || may_match(t, p.b)
     p isa PData && t isa PData || return t isa PData && p isa PTypeOf ? is_kind(t) : true
-    while t !== NAMES.any
-        t.name === p.name && return true
-        t = super_of(t)
-        t isa PData || return true
+    local up = t
+    while up !== NAMES.any
+        up.name === p.name && return true
+        local s = super_of(up)
+        s isa PData || return true
+        up = s
     end
     return false
 end
@@ -331,29 +336,30 @@ function may_match(ts::Vector{Any}, m::PMethod)::Bool
     end
     return true
 end
-function find_method(ts::Vector{Any})::Union{Nothing,Tuple{PMethod,Vector{Any}}}
+"A method, and what its static parameters are."
+struct Found; method::PMethod; sparams::Vector{Any}; end
+function find_method(ts::Vector{Any})::Union{Nothing,Found}
     local tt = tuple_type(copy(ts))
-    local best = nothing; local env = Any[]; local rivals = PMethod[]
-    each_candidate(ts[1]) do ms
-        ms === nothing && return
-        for m_ in ms::Vector{Any}
-            local m = m_::PMethod
-            may_match(ts, m) || continue
-            local ok, e = subtype_env(tt, m.sig)
-            ok || continue
-            if best === nothing || more_specific(m.sig, best.sig)
-                best === nothing || push!(rivals, best)
-                best = m; env = e
-            else
-                push!(rivals, m)
-            end
+    local best::Union{Nothing,Found} = nothing; local rivals = PMethod[]
+    for ms in candidates(ts[1]), m_ in ms
+        local m = m_::PMethod
+        may_match(ts, m) || continue
+        local ok, e = subtype_env(tt, m.sig)
+        ok || continue
+        if best === nothing
+            best = Found(m, e)
+        elseif more_specific(m.sig, best.method.sig)
+            push!(rivals, best.method)
+            best = Found(m, e)
+        else
+            push!(rivals, m)
         end
     end
     best === nothing && return nothing
     for r in rivals
-        more_specific(best.sig, r.sig) || return nothing                 # ambiguous
+        more_specific(best.method.sig, r.sig) || return nothing          # ambiguous
     end
-    return best, env
+    return best
 end
 
 function run_method(m::PMethod, a::Vector{Any}, sparams::Vector{Any})
@@ -422,7 +428,7 @@ function add_method!(m::PMethod)::PMethod
         local had = methods_of(f.name)
         had === nothing ? (f.name.methods = Any[]) : had
     elseif f isa PTypeOf && unwrap_all(f.T) isa PData
-        local n = unwrap_all(f.T).name::PName
+        local n = (unwrap_all(f.T)::PData).name
         local had = constructors_of(n)
         had === nothing ? (n.constructors = Any[]) : had
     else
