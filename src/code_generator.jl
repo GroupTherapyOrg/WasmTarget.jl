@@ -1696,7 +1696,7 @@ end
     intrinsic_result === nothing || return intrinsic_result
     local tyop = node.args[1]
     local tytype = dart_type_of(self, tyop)
-    local cls = tytype isa DataType && tytype <: Type && length(tytype.parameters) == 1 ? tytype.parameters[1] : nothing
+    local cls = Base.isType(tytype) ? tytype.parameters[1] : nothing
     cls isa DataType && isconcretetype(cls) && return visit_constructor_invocation(self, cls, Union{NirValue,NirPi}[node.args[2:end]...], expected_type)
     local where_ = "$(julia_text(self.enclosing_member))"
     # the classes the type operand can be (type_operand_values: an apply_type's folds, else its inferred type's members)
@@ -3304,7 +3304,7 @@ end
     local tested_static = dart_type_of(self, node.args[3])
     # the tested type, a type value's literal (its static type Type{T}), or the value itself where only run
     # time knows it (emitIsTest's general arm takes it)
-    local tested = tested_static isa DataType && tested_static <: Type && length(tested_static.parameters) == 1 && tested_static.parameters[1] isa Type ?
+    local tested = Base.isType(tested_static) && tested_static.parameters[1] isa Type ?
         tested_static.parameters[1] : node.args[3]
     local boxed_operand_type = Nothing <: operand_type ? self.translator.top_type[] : self.translator.top_type_non_nullable[]
     translate_expression(self, operand, boxed_operand_type)
@@ -3368,7 +3368,7 @@ end
     local tested_static = dart_type_of(self, node.args[3])
     local boxed_operand_type = Nothing <: operand_type ? self.translator.top_type[] : self.translator.top_type_non_nullable[]
     # the tested type, a literal, or the value itself where only run time knows it (emitAsCheck's general arm)
-    local tested = tested_static isa DataType && tested_static <: Type && length(tested_static.parameters) == 1 && tested_static.parameters[1] isa Type ?
+    local tested = Base.isType(tested_static) && tested_static.parameters[1] isa Type ?
         tested_static.parameters[1] : node.args[3]
     translate_expression(self, operand, boxed_operand_type)
     return emit_as_check(self.translator.types[], self, tested, operand_type, boxed_operand_type; location = "$(julia_text(self.enclosing_member))")

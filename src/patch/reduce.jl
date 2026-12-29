@@ -11,6 +11,7 @@
     return Base.reduce_empty_iter(Base.MappingRF(f, op), itr, ItrEltype)
 end
 
+@static if VERSION < v"1.14-"    # 1.14 fills by hvncat_fill!
 @quarantine pin"julia/base/abstractarray.jl:2219 hvcat_fill!" "julia/base/abstractarray.jl:2219 hvcat_fill! is not inlined when typed_hvcat passes a vararg-widened Tuple{T, Vararg{T}}, causing trim verification to flag an unresolved call; inlining specializes the fill loop in the caller" Base.hvcat_fill! @consistent_overlay METHOD_TABLE @inline function Base.hvcat_fill!(a::Array, xs::Tuple)::Array
     local nr = size(a, 1)
     local nc = size(a, 2)
@@ -26,6 +27,7 @@ end
         end
     end
     return a
+end
 end
 
 @quarantine pin"julia/base/reduce.jl:362 mapreduce_empty" "julia/base/reduce.jl:362 mapreduce_empty leaves op and T untyped, widening op to ::Function under trim verification; specializing op::OP and ::Type{T} keeps reduce_empty(op, T) concrete" Base.mapreduce_empty @consistent_overlay METHOD_TABLE @inline function Base.mapreduce_empty(f::typeof(identity), op::OP, ::Type{T})::Any where {OP, T}

@@ -135,6 +135,13 @@ end
 # base/show.jl:569 show(::IO, ::Core.TypeofBottom) and :969 _show_type
 @quarantine pin"precedent(julia: base/show.jl:969 _show_type)" "a type prints as its alias, its datatype, its union or its UnionAll with its where clause" Core.UnionAll function _jt_show_type(io::IO, @nospecialize(x::Type))::Nothing
     x === Union{} && (print(io, "Union{}"); return nothing)
+    # (Julia 1.14's types of one type value are of kinds of their own: show_typeegal and show_typeeq)
+    if !(x isa DataType) && Base.isType(x)
+        print(io, Base.isdispatchelem(x) ? "Core.TypeEgal{" : get(io, :compact, true)::Bool ? "Type{" : "TypeEq{")
+        _jt_show(io, x.parameters[1])
+        print(io, "}")
+        return nothing
+    end
     if Base.print_without_params(x)
         _jt_show_type_name(io, (Base.unwrap_unionall(x)::DataType).name)
         return nothing
@@ -308,7 +315,8 @@ end
     local n = length(env)
     local elide = length(wheres)
     local egal_var(p::TypeVar, @nospecialize o) = o isa TypeVar &&
-        ccall(:jl_types_egal, Cint, (Any, Any), p.ub, o.ub) != 0 && ccall(:jl_types_egal, Cint, (Any, Any), p.lb, o.lb) != 0
+        (@static VERSION < v"1.14-" ? ccall(:jl_types_egal, Cint, (Any, Any), p.ub, o.ub) != 0 && ccall(:jl_types_egal, Cint, (Any, Any), p.lb, o.lb) != 0 :
+            ccall(:jl_types_struct_equiv, Cint, (Any, Any), p.ub, o.ub) != 0 && ccall(:jl_types_struct_equiv, Cint, (Any, Any), p.lb, o.lb) != 0)
     for i = n:-1:1
         local p = env[i]
         if p isa TypeVar
@@ -367,6 +375,7 @@ end
 
 # base/show.jl:615 make_typealias over Julia's own modules: an alias is a const of a module the type names, a type
 # the value is exactly; a program module's consts are never read (the judge's world holds none of them as const)
+@static if VERSION < v"1.14-"
 @quarantine pin"precedent(julia: base/show.jl:615 make_typealias)" "a type prints as the one alias of it a module it names holds, Julia's own modules read where defined" Base.modulesof! function _jt_make_typealias(@nospecialize(x::Type))::Union{Nothing,Tuple{GlobalRef,Core.SimpleVector,Any}}
     Any === x && return nothing
     x <: Tuple && return nothing
@@ -412,19 +421,83 @@ end
     length(aliases) == 1 && return aliases[1]
     return nothing
 end
+else
+# base/show.jl:695: what an alias's variables are for the type, the alias's bounds left off and each variable the type leaves open itself
+@quarantine pin"precedent(julia: base/show.jl:615 make_typealias)" "a type matched against an alias, its open variables kept" Base.unbounded_typealias function _jt_alias_env(@nospecialize(x::Type), @nospecialize(alias))::Tuple{Any,Core.SimpleVector}
+    local ti, env = Base.typeintersect_env(x, Base.unbounded_typealias(alias))
+    return ti, Core.svec(Any[e isa Core.SimpleVector ? e[1] : e for e in env]...)
+end
+@quarantine pin"precedent(julia: base/show.jl:615 make_typealias)" "a type prints as the one alias of it a module it names holds, Julia's own modules read where defined" Base.modulesof! function _jt_make_typealias(@nospecialize(x::Type), @nospecialize(properx))::Union{Nothing,Tuple{GlobalRef,Core.SimpleVector,Any}}
+    Any === x && return nothing
+    x <: Tuple && return nothing
+    local mods = Base.modulesof!(Set{Module}(), x)
+    replace!(mods, Core => Base)
+    local aliases = Tuple{GlobalRef,Core.SimpleVector,Any}[]
+    local free_before = Base.find_free_typevars(x)
+    for mod in mods
+        _jt_program(mod) && continue
+        for (name, alias) in _jt_aliases(mod)
+            # an alias of another type's name is of none of x's
+            local (body, named) = (Base.unwrap_unionall(alias), Base.unwrap_unionall(x))
+            body isa DataType && named isa DataType && body.name !== named.name && continue
+            properx <: alias || continue
+            local env
+            if alias isa UnionAll
+                env = _jt_alias_env(x, alias)[2]
+                local applied = try
+                        alias{env...}
+                    catch ex
+                        ex isa TypeError || rethrow()
+                        continue
+                    end
+                applied = Base.rewrap_free_typevars(applied, free_before)
+                Base.has_other_free_typevars(applied, free_before) && continue
+                applied == x || continue
+            elseif alias === x
+                env = Core.svec()
+            else
+                continue
+            end
+            push!(aliases, (GlobalRef(mod, name), env, alias))
+        end
+    end
+    # of several, the one that is within every other
+    length(aliases) > 1 && filter!(let all = copy(aliases); a -> !any(o -> o[3] <: a[3] && !(a[3] <: o[3]), all); end, aliases)
+    length(aliases) == 1 && return aliases[1]
+    return nothing
+end
+end
 
 # the alias each type printed was found to have, and the world it was looked for in: a type is printed wherever it stands in another
 @quarantine pin"julia/base/lock.jl:950 OncePerTask" "a type's alias is looked for once by the task that compiles, never in the package's image" Base.OncePerTask const TYPE_ALIASES =
     Base.OncePerTask{IdDict{Type,Pair{UInt,Union{Nothing,Tuple{GlobalRef,Core.SimpleVector,Any}}}}}(IdDict{Type,Pair{UInt,Union{Nothing,Tuple{GlobalRef,Core.SimpleVector,Any}}}})
 
-# base/show.jl:806 show_typealias(io, x)
-@quarantine pin"precedent(julia: base/show.jl:806 show_typealias)" "a type with one alias prints as the alias, its parameters and its where clause" Base.makeproper function _jt_show_typealias(io::IO, @nospecialize(x::Type))::Bool
+# the alias a type prints as: in Julia 1.14 a type is matched as it stands, its open variables kept, and only its fit inside the alias
+# is asked of the type closed over the variables printed around it
+@static if VERSION < v"1.14-"
+@quarantine pin"precedent(julia: base/show.jl:806 show_typealias)" "a type's one alias, looked for once a world" Base.makeproper function _jt_alias_of(io::IO, @nospecialize(x::Type))::Union{Nothing,Tuple{GlobalRef,Core.SimpleVector,Any}}
     local properx = Base.makeproper(io, x)
     local world, found = Base.get_world_counter(), TYPE_ALIASES()
     local known = get(found, properx, nothing)
     known === nothing || first(known) == world || (known = nothing)
     known === nothing && (known = found[properx] = Pair{UInt,Union{Nothing,Tuple{GlobalRef,Core.SimpleVector,Any}}}(world, _jt_make_typealias(properx)))
-    local alias = last(known)
+    return last(known)
+end
+else
+@quarantine pin"precedent(julia: base/show.jl:806 show_typealias)" "a type's one alias, looked for once a world" Base.reapply_unionall_env function _jt_alias_of(io::IO, @nospecialize(x::Type))::Union{Nothing,Tuple{GlobalRef,Core.SimpleVector,Any}}
+    local properx = Base.reapply_unionall_env(io, x)
+    properx === x || return _jt_make_typealias(x, properx)
+    local world, found = Base.get_world_counter(), TYPE_ALIASES()
+    local known = get(found, x, nothing)
+    known === nothing || first(known) == world || (known = nothing)
+    known === nothing && (known = found[x] = Pair{UInt,Union{Nothing,Tuple{GlobalRef,Core.SimpleVector,Any}}}(world, _jt_make_typealias(x, x)))
+    return last(known)
+end
+end
+
+# base/show.jl:806 show_typealias(io, x)
+@quarantine pin"precedent(julia: base/show.jl:806 show_typealias)" "a type with one alias prints as the alias, its parameters and its where clause" Base.make_wheres function _jt_show_typealias(io::IO, @nospecialize(x::Type))::Bool
+    local alias = _jt_alias_of(io, x)
     alias === nothing && return false
     local wheres = Base.make_wheres(io, alias[2], x)
     _jt_show_typealias(io, alias[1], x, alias[2], wheres, alias[3])
@@ -488,7 +561,7 @@ end
         _jt_program(mod) && continue
         for (name, alias) in _jt_aliases(mod)
             alias <: Tuple && continue
-            local (ti, env) = ccall(:jl_type_intersection_with_env, Any, (Any, Any), x, alias)::Core.SimpleVector
+            local (ti, env) = @static VERSION < v"1.14-" ? ccall(:jl_type_intersection_with_env, Any, (Any, Any), x, alias)::Core.SimpleVector : _jt_alias_env(x, alias)
             ti === Union{} && continue
             local mod2 = Base.modulesof!(Set{Module}(), alias)
             mod in mod2 || (mod === Base && Core in mod2) || continue
@@ -506,10 +579,17 @@ end
             for p in xenv
                 applied = Base.rewrap_unionall(applied, p)
             end
-            Base.has_free_typevars(applied) && continue
+            @static if VERSION < v"1.14-"
+                Base.has_free_typevars(applied) && continue
+            else
+                local open = Base.find_free_typevars(x)
+                applied = Base.rewrap_free_typevars(applied, open)
+                Base.has_other_free_typevars(applied, open) && continue
+            end
             applied <: x || continue
             Base.print_without_params(x) && (env = Core.svec())
             for typ in each
+                (@static VERSION < v"1.14-" ? false : typ isa TypeVar) && continue
                 if typ <: applied
                     push!(aliases, Core.svec(GlobalRef(mod, name), env, applied, (ul, -length(env)), alias))
                     break
@@ -541,7 +621,7 @@ end
 
 # base/show.jl:897 show_unionaliases
 @quarantine pin"precedent(julia: base/show.jl:897 show_unionaliases)" "a union prints its members no alias covers, then the aliases" Base.uniontypes function _jt_show_unionaliases(io::IO, x::Union)::Bool
-    local properx = Base.makeproper(io, x)
+    local properx = @static VERSION < v"1.14-" ? Base.makeproper(io, x) : x
     local aliases, applied = _jt_make_typealiases(properx)
     isempty(aliases) && return false
     local first = true
@@ -550,7 +630,7 @@ end
         if isa(typ, TypeVar)
             tvar = true
             continue
-        elseif Base.rewrap_unionall(typ, properx) <: applied
+        elseif (@static VERSION < v"1.14-" ? Base.rewrap_unionall(typ, properx) : typ) <: applied
             continue
         end
         print(io, first ? "Union{" : ", ")
@@ -560,7 +640,7 @@ end
     if first && !tvar && length(aliases) == 1
         local alias = aliases[1]
         local env = alias[2]::Core.SimpleVector
-        local wheres = Base.make_wheres(io, env, x)
+        local wheres = Base.make_wheres(io, env, @static VERSION < v"1.14-" ? x : alias[3])
         _jt_show_typealias(io, alias[1], x, env, wheres, alias[5])
         _jt_show_wheres(io, wheres)
     else
@@ -568,7 +648,7 @@ end
             print(io, first ? "Union{" : ", ")
             first = false
             local env = alias[2]::Core.SimpleVector
-            local wheres = Base.make_wheres(io, env, x)
+            local wheres = Base.make_wheres(io, env, @static VERSION < v"1.14-" ? x : alias[3])
             _jt_show_typealias(io, alias[1], x, env, wheres, alias[5])
             _jt_show_wheres(io, wheres)
         end

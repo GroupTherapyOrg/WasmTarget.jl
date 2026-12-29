@@ -4,21 +4,24 @@
 # ir_inline_unionsplit!). A value the analysis cannot follow is never guessed: the calls stay the trim verifier's
 # errors, rejected at their statements.
 
+# what a set of types holds: Julia 1.14's type of one type value (`Core.TypeEgal{Int}`) is no `DataType`, as `Type{Int}` is before
+@quarantine pin"julia/Compiler/src/typeutils.jl:12 hasuniquerep" "the type of a set's types" Core.DataType const FlowType = @static VERSION < v"1.14-" ? DataType : Type
+
 """
 The concrete types that reach a value, dart's SetType, and for each array type among them which arrays (flow_tracked): `made` has the numbers of
 their instances (flow_instance!), or 0 for one of that type made nobody knows where. A type put in by itself is of 0, so what does not follow an
 array loses which it is and never says a wrong one.
 """
-@quarantine pin"pkg/vm/lib/transformations/type_flow/types.dart:564 SetType" "the concrete types that reach a value, dart's SetType; Julia differs: a concrete type is its DataType, so the set is one of types, and an array's elements have types of their own" Base.IdSet mutable struct FlowSet <: AbstractSet{DataType}
-    const types::Base.IdSet{DataType}
+@quarantine pin"pkg/vm/lib/transformations/type_flow/types.dart:564 SetType" "the concrete types that reach a value, dart's SetType; Julia differs: a concrete type is its DataType, so the set is one of types, and an array's elements have types of their own" Base.IdSet mutable struct FlowSet <: AbstractSet{FlowType}
+    const types::Base.IdSet{FlowType}
     made::Union{Nothing,IdDict{DataType,BitSet}}
-    FlowSet() = new(Base.IdSet{DataType}(), nothing)
+    FlowSet() = new(Base.IdSet{FlowType}(), nothing)
 end
 @quarantine pin"pkg/vm/lib/transformations/type_flow/types.dart:564 SetType" "how many types a set has" Base.length Base.length(s::FlowSet)::Int = length(s.types)
 @quarantine pin"pkg/vm/lib/transformations/type_flow/types.dart:564 SetType" "whether a set has no type" Base.isempty Base.isempty(s::FlowSet)::Bool = isempty(s.types)
 @quarantine pin"pkg/vm/lib/transformations/type_flow/types.dart:564 SetType" "whether a set has a type" Base.in Base.in(@nospecialize(T), s::FlowSet)::Bool = T in s.types
-@quarantine pin"pkg/vm/lib/transformations/type_flow/types.dart:564 SetType" "a set's types, one after another" Base.iterate Base.iterate(s::FlowSet, state...)::Union{Nothing,Tuple{DataType,Int}} = iterate(s.types, state...)
-@quarantine pin"pkg/vm/lib/transformations/type_flow/types.dart:564 SetType" "a type put in a set, an array's as one made anywhere" Base.push! Base.push!(s::FlowSet, @nospecialize(T))::FlowSet = flow_tracked(T) ? flow_instance!(s, T, 0) : (push!(s.types, T); s)
+@quarantine pin"pkg/vm/lib/transformations/type_flow/types.dart:564 SetType" "a set's types, one after another" Base.iterate Base.iterate(s::FlowSet, state...)::Union{Nothing,Tuple{FlowType,Int}} = iterate(s.types, state...)
+@quarantine pin"pkg/vm/lib/transformations/type_flow/types.dart:564 SetType" "a type put in a set, an array's as one made anywhere" Base.push! Base.push!(s::FlowSet, @nospecialize(T))::FlowSet = flow_tracked(T) ? flow_instance!(s, T, 0) : (push!(s.types, exact_type(T)); s)
 @quarantine pin"pkg/vm/lib/transformations/type_flow/types.dart:564 SetType" "a type taken out of a set" Base.delete! Base.delete!(s::FlowSet, @nospecialize(T))::FlowSet = (delete!(s.types, T); s.made === nothing || delete!(s.made, T); s)
 @quarantine pin"pkg/vm/lib/transformations/type_flow/types.dart:564 SetType" "one set joined into another, dart's SetType.union" Base.union! function Base.union!(s::FlowSet, other::FlowSet)::FlowSet
     union!(s.types, other.types)
@@ -235,7 +238,7 @@ answers, each as the Val of it, where a type is made of one (flow_values!);
     drops::Vector{String}
     instances::IdDict{Method,Int}
     general::Base.IdSet{Method}
-    takes::IdDict{Method,Dict{Int,IdDict{DataType,Bool}}}
+    takes::IdDict{Method,Dict{Int,IdDict{FlowType,Bool}}}
     traced::Dict{Int,Pair{FlowSet,String}}
     tracing::Union{Nothing,Core.CodeInstance}
     cut::BitSet
@@ -254,7 +257,7 @@ answers, each as the Val of it, where a type is made of one (flow_values!);
     sites::Vector{FlowSite}
     numbers::Dict{Tuple{Core.CodeInstance,Int,Int,Type},Int}
     objects::Dict{UInt,Int}
-    widened::Base.IdSet{DataType}
+    widened::Base.IdSet{FlowType}
     fitting::IdDict{FlowSet,IdDict{Type,Pair{Int,FlowSet}}}
     alive::Dict{Tuple{Core.CodeInstance,Int},BitSet}
     entries::Base.IdSet{Union{Core.MethodInstance,Method}}
@@ -268,10 +271,10 @@ answers, each as the Val of it, where a type is made of one (flow_values!);
     TypeFlow(world::UInt, trim_patches::Bool, entries::Vector{Any}, apart::Bool, stopping::Bool, general::Base.IdSet{Method}) = new(world, trim_patches, Dict{FlowSlot,FlowSet}(),
         Dict{Union{Tuple{Core.MethodInstance,Int},Tuple{Core.CodeInstance,Int,Int}},FlowSet}(), Dict{Tuple{Core.MethodInstance,Int,Int},FlowSet}(), Set{Union{Tuple{Core.MethodInstance,Int},Tuple{Core.MethodInstance,Int,Int},FlowSlot}}(), Base.IdSet{Any}(), Base.IdSet{Core.MethodInstance}(), Pair{Type,String}[], Base.IdSet{Type}(), nothing, false, IdDict{Union{Type,Core.MethodInstance,Method},String}(), flow_given(entries),
         IdDict{FlowSet,Base.IdSet{FlowNode}}(), Base.IdSet{FlowNode}(), true, Base.IdSet{FlowNode}(), nothing, Set{Tuple{Core.MethodInstance,Int,Int}}(), apart, false, Base.IdSet{Any}(), stopping, Dict{Int,FlowSet}(), Dict{Int,Vector{DataType}}(),
-        IdDict{FlowSet,String}(), Dict{Symbol,String}(), "", String[], IdDict{Method,Int}(), general, IdDict{Method,Dict{Int,IdDict{DataType,Bool}}}(), Dict{Int,Pair{FlowSet,String}}(), nothing, BitSet(),
+        IdDict{FlowSet,String}(), Dict{Symbol,String}(), "", String[], IdDict{Method,Int}(), general, IdDict{Method,Dict{Int,IdDict{FlowType,Bool}}}(), Dict{Int,Pair{FlowSet,String}}(), nothing, BitSet(),
         Dict{Tuple{Core.CodeInstance,Int},FlowSet}(), false, Base.IdSet{Core.MethodInstance}(),
         0, IdDict{Core.CodeInstance,Vector{FlowNode}}(), IdDict{Core.MethodInstance,Vector{Int}}(mi => [0] for mi in entries if mi isa Core.MethodInstance), Base.IdSet{Core.MethodInstance}(), IdDict{Core.MethodInstance,Int}(),
-        Base.IdSet{Core.MethodInstance}(), IdDict{Core.MethodInstance,Base.IdSet{FlowNode}}(), IdDict{Core.MethodInstance,Type}(), FlowSet[], FlowSite[], Dict{Tuple{Core.CodeInstance,Int,Int,Type},Int}(), Dict{UInt,Int}(), Base.IdSet{DataType}(), IdDict{FlowSet,IdDict{Type,Pair{Int,FlowSet}}}(),
+        Base.IdSet{Core.MethodInstance}(), IdDict{Core.MethodInstance,Base.IdSet{FlowNode}}(), IdDict{Core.MethodInstance,Type}(), FlowSet[], FlowSite[], Dict{Tuple{Core.CodeInstance,Int,Int,Type},Int}(), Dict{UInt,Int}(), Base.IdSet{FlowType}(), IdDict{FlowSet,IdDict{Type,Pair{Int,FlowSet}}}(),
         Dict{Tuple{Core.CodeInstance,Int},BitSet}(), union!(Base.IdSet{Union{Core.MethodInstance,Method}}(), (mi for mi in entries if mi isa Core.MethodInstance)), Base.IdSet{Core.CodeInstance}(), Base.IdSet{Core.MethodInstance}(), Base.IdSet{Core.MethodInstance}(), false, 0, Base.IdSet{DataType}(),
         Dict{Tuple{Core.MethodInstance,Int},FlowSet}())
 end
@@ -396,7 +399,7 @@ end
 # One type for many tuples (flow_joined), held where only those of a declared type are: the part of it these are of, whose elements are what the
 # whole holds of their types (flow_from_joins). DataFrames keeps the columns it widens in a `Ref{NTuple{<:Any,AbstractVector}}`: read back as the
 # whole, they would hold each value some other tuple of as many does. Nothing where none of them is of the declared type
-@quarantine pin"pkg/vm/lib/transformations/type_flow/types.dart:785 SetType.intersection" "the tuples of one type for many that a static type takes" Base.typeintersect function flow_within(@nospecialize(T), @nospecialize(declared))::Union{Nothing,DataType}
+@quarantine pin"pkg/vm/lib/transformations/type_flow/types.dart:785 SetType.intersection" "the tuples of one type for many that a static type takes" Base.typeintersect function flow_within(@nospecialize(T), @nospecialize(declared))::Union{Nothing,FlowType}
     (declared === Any || declared === Tuple || T <: declared) && return T
     local part = typeintersect(T, declared)
     part === Union{} && return nothing
@@ -643,12 +646,12 @@ end
 # whether a static type names every concrete type of its values. A tuple of a length only run time knows, each element of a
 # known type, counts as one: its values differ in length alone, and what a method does with one is the same for each
 @quarantine pin"julia/base/runtime_internals.jl:918 isdispatchelem" "whether a static type names every concrete type of its values" Base.isdispatchelem flow_known(@nospecialize(t))::Bool =
-    t === Union{} || Base.isdispatchelem(t) || (t isa Union && flow_known(t.a) && flow_known(t.b)) ||
+    t === Union{} || Base.isdispatchelem(exact_type(t)) || (t isa Union && flow_known(t.a) && flow_known(t.b)) ||
     t isa DataType && t <: Tuple && Base.isvatuple(t) && all(p -> flow_known(Base.unwrapva(p)), t.parameters)
 
 # whether a type is one of the kinds of types, which stands for a type value nothing more is known of
-@quarantine pin"julia/src/julia.h:1713 jl_is_kind" "the kinds of types, as Julia's runtime names them" Core.TypeofBottom flow_kind(@nospecialize(t))::Bool =
-    t === DataType || t === UnionAll || t === Union || t === Core.TypeofBottom
+@quarantine pin"julia/src/julia.h:1713 jl_is_kind" "the kinds of types, as Julia's runtime names them" Base.any flow_kind(@nospecialize(t))::Bool =
+    any(K -> t === K, TYPE_KINDS)
 
 # whether each member of a static type is one a set holds as it is: a concrete type, or a kind of type
 @quarantine pin"pkg/vm/lib/transformations/type_flow/types.dart:564 SetType" "whether a static type's members can stand in a set by themselves" Base.uniontypes flow_listed(@nospecialize(t))::Bool =
@@ -661,14 +664,14 @@ end
 
 # whether the analysis has no slot for what a field of a value of this type holds
 @quarantine pin"pkg/vm/lib/transformations/type_flow/types.dart:1736 UnknownType" "the type of a value whose fields the analysis cannot follow, which a refusal names" Base.isvatuple function flow_unread(@nospecialize(T))::Bool
-    T isa DataType || return true
+    T isa DataType || return !Base.isType(T)
     T <: Tuple && return Base.isvatuple(T) && !all(p -> flow_elemental(Base.unwrapva(p)), T.parameters)
     return !Base.isType(T) && !isconcretetype(T)
 end
 
 # the kinds the type values of a static type may be of
-@quarantine pin"julia/src/julia.h:1713 jl_is_kind" "the kinds of types, as Julia's runtime names them" Core.TypeofBottom flow_kinds(@nospecialize(t))::Vector{DataType} =
-    DataType[K for K in (DataType, UnionAll, Union, Core.TypeofBottom) if typeintersect(K, t) !== Union{}]
+@quarantine pin"julia/src/julia.h:1713 jl_is_kind" "the kinds of types, as Julia's runtime names them" Core.DataType flow_kinds(@nospecialize(t))::Vector{DataType} =
+    DataType[K for K in TYPE_KINDS if holds_kind(t, K)]
 
 # the methods a call of signature `sig` dispatches to, each with the part of `sig` it takes. One where every argument's type
 # is concrete. A tuple of open length may divide by its length (prod's method of the empty tuple, and of any other): each
@@ -746,6 +749,8 @@ end
             push!(todo, x.var, x.body)
         elseif x isa Union
             push!(todo, x.a, x.b)
+        elseif Base.isType(x)
+            append!(todo, x.parameters)
         elseif x isa TypeVar
             push!(todo, x.lb, x.ub)
         elseif x isa typeof(Vararg)
@@ -1002,7 +1007,7 @@ end
         # a combination its bounds refuse raises Julia's TypeError
         try
             local made = something(flow_const(e.args[1], src, sp))(values...)
-            push!(out, Type{made})
+            push!(out, Core.Typeof(made))
         catch
         end
     end
@@ -1641,7 +1646,7 @@ end
                     # a type value's type is its kind; that of a tuple of open length only run time names
                     local V = Base.isType(S) && !(S.parameters[1] isa TypeVar) ? typeof(S.parameters[1]) : S <: UnknownFlow ? S : flow_owner(S)
                     S <: UnknownFlow || isconcretetype(V) || flow_dropped!(flow, "the type of a tuple whose elements' types only run time knows in $(flow_text(flow, mi.def))")
-                    push!(from, S <: UnknownFlow ? S : isconcretetype(V) ? Type{V} : DataType)
+                    push!(from, S <: UnknownFlow ? S : isconcretetype(V) ? Core.Typeof(V) : DataType)
                 end
             elseif f.value === Core.apply_type || f.value === Core.fieldtype
                 local made = flow_applied(flow, ci, src, sp, e, seen)
@@ -1720,7 +1725,7 @@ end
         elseif flow_kind(x)
             # some of the types of that kind
             local part = typeintersect(x, t)
-            part === Union{} || push!(out, flow_known(part) && part isa DataType ? part : x)
+            part === Union{} || push!(out, flow_known(part) && (part isa DataType || Base.isType(part)) ? part : x)
         end
     end
     return nothing
@@ -1867,11 +1872,11 @@ end
 
 # whether a type is, or is made of, a closure's that holds a variable as `Any` (captured_type): one of another call's types holds its own
 @quarantine pin"julia/base/lock.jl:950 OncePerTask" "each type is asked about once for the task that compiles, never in the package's image" Base.OncePerTask const CAPTURING_TYPES =
-    Base.OncePerTask{IdDict{DataType,Bool}}(IdDict{DataType,Bool})
+    Base.OncePerTask{IdDict{FlowType,Bool}}(IdDict{FlowType,Bool})
 @quarantine pin"julia/base/boot.jl:352 _typeof_captured_variable" "whether a type names a closure of a variable whose type only run time knows" Base.unwrap_unionall function captures_open(@nospecialize(T))::Bool
     T = Base.unwrap_unionall(Base.unwrapva(T))
     T isa Union && return captures_open(T.a) || captures_open(T.b)
-    T isa DataType && !isempty(T.parameters) || return false
+    (T isa DataType || Base.isType(T)) && !isempty(T.parameters) || return false
     local known = CAPTURING_TYPES()
     haskey(known, T) && return known[T]
     # (one named in its own parameters is asked about while it is being asked about)
@@ -2000,7 +2005,7 @@ end
     T isa Union && return flow_names(T.a, P) || flow_names(T.b, P)
     T isa UnionAll && return flow_names(T.var, P) || flow_names(T.body, P)
     T isa Core.TypeofVararg && return isdefined(T, :T) && flow_names(T.T, P) || isdefined(T, :N) && flow_names(T.N, P)
-    return T isa DataType && any(S -> flow_names(S, P), T.parameters)
+    return (T isa DataType || Base.isType(T)) && any(S -> flow_names(S, P), T.parameters)
 end
 @quarantine pin"julia/src/subtype.c:2348 jl_subtype" "whether one of these methods takes every call of a signature" Core.Method function flow_covered(ms::Vector{Method}, @nospecialize(sig::Any))::Bool
     for m in ms
@@ -2012,16 +2017,16 @@ end
 # past this many types an operand is no union in a method lookup: Julia's own intersects each union with the variables of every method, in a
 # time that doubles with each member, and its inference looks up no union past max_union_splitting
 @quarantine pin"julia/Compiler/src/types.jl:237 InferenceParams" "how many types an operand of a method lookup is a union of" Core.Int64 const MAX_LOOKUP_TYPES = Core.Int64(8)
-@quarantine pin"julia/src/subtype.c:4702 jl_type_intersection_with_env" "whether a method's parameter may hold a value of one type, by itself" Base.typeintersect function flow_takes(flow::TypeFlow, m::Method, k::Int, t::DataType)::Bool
+@quarantine pin"julia/src/subtype.c:4702 jl_type_intersection_with_env" "whether a method's parameter may hold a value of one type, by itself" Base.typeintersect function flow_takes(flow::TypeFlow, m::Method, k::Int, t::FlowType)::Bool
     # (by identity, as a concrete type has one object)
-    local known = get!(IdDict{DataType,Bool}, get!(Dict{Int,IdDict{DataType,Bool}}, flow.takes, m), k)
+    local known = get!(IdDict{FlowType,Bool}, get!(Dict{Int,IdDict{FlowType,Bool}}, flow.takes, m), k)
     haskey(known, t) || (known[t] = typeintersect(t, Base.rewrap_unionall(flow_declared(m, k), m.sig)) !== Union{})
     return known[t]
 end
 @quarantine pin"julia/src/subtype.c:4702 jl_type_intersection_with_env" "whether a method's parameter may hold a value of one of these types" Base.isempty function flow_takes_one(flow::TypeFlow, m::Method, k::Int, types::Vector{Any})::Bool
     flow_declared(m, k) === Any && return !isempty(types)
     for t in types
-        flow_takes(flow, m, k, t::DataType) && return true
+        flow_takes(flow, m, k, t::FlowType) && return true
     end
     return false
 end
@@ -2271,7 +2276,7 @@ end
 end
 
 # a tuple's type with the types its elements were found to have, where its own leaves them open; nothing where one is not known
-@quarantine pin"julia/Compiler/src/tfuncs.jl:1992 tuple_tfunc" "a tuple type that names its elements' types, each a union of those found" Base.uniontypes function flow_spelled(flow::TypeFlow, @nospecialize(T), depth::Int = 0)::Union{Nothing,DataType}
+@quarantine pin"julia/Compiler/src/tfuncs.jl:1992 tuple_tfunc" "a tuple type that names its elements' types, each a union of those found" Base.uniontypes function flow_spelled(flow::TypeFlow, @nospecialize(T), depth::Int = 0)::Union{Nothing,FlowType}
     isconcretetype(T) && return T
     T isa DataType && T <: Tuple && !(T <: UnknownFlow) && depth < MAX_TUPLE_DEPTH || return nothing
     local parts = Any[]
@@ -2307,7 +2312,7 @@ end
     local held = W{of...}
     isconcretetype(held) || return nothing
     push!(flow.holders, held)
-    return Tuple{typeof(hold_open),Type{held},Type{W},typed[2:end]...}
+    return Tuple{typeof(hold_open),Core.Typeof(held),Core.Typeof(W),typed[2:end]...}
 end
 
 # Base's loop for a call that compares or hashes tuples (src/julia/runtime/tuples.jl), where the tuples' types are open or more than a call is made
@@ -2439,7 +2444,7 @@ end
         for (part, match) in matches
             lowered_primitive(match.method) === nothing || (lose!("a run-time call of $(match.method.name), lowered at its call", part); continue)
             local typed = flow_type(Core.SSAValue(pc), src, sp)
-            local written = typed <: Type && typed !== Union{} && !Core.Compiler.isconstType(typed) && !stands_in(match.method, Tuple) ? Any[flow_const(a, src, sp) for a in e.args[2:end]] : Any[]
+            local written = typed <: Type && typed !== Union{} && !one_type(typed) && !stands_in(match.method, Tuple) ? Any[flow_const(a, src, sp) for a in e.args[2:end]] : Any[]
             push!(out, (part, any(c -> c !== nothing && something(c) isa Union{Int,Bool}, written) ? constant_call_of(written, part, flow.world) :
                 flow_inferred(flow, flow_specialization(match, operands), match, typed, flow_signature(e, src, sp)), wide))
         end
@@ -3257,7 +3262,7 @@ end
 # one is unknown, and where a combination raises
 @quarantine pin"julia/src/builtins.c:1547 jl_f_apply_type" "the types made of the type values that reach a call, which dart's analysis, whose types are no values, has none of" Core.apply_type function applied_cases(flow::TypeFlow, ci::Core.CodeInstance, src::Core.CodeInfo, sp::Vector{Core.Compiler.VarState}, @nospecialize(e), pc::Int)::Union{Nothing,Vector{Core.Compiler.InliningCase}}
     flow.rested && Meta.isexpr(e, :call) && flow_const(e.args[1], src, sp) === Some{Any}(Core.apply_type) || return nothing
-    all(a -> flow_const(a, src, sp) !== nothing || all(Core.Compiler.isconstType, Base.uniontypes(flow_type(a, src, sp))), e.args[2:end]) && return nothing
+    all(a -> flow_const(a, src, sp) !== nothing || all(one_type, Base.uniontypes(flow_type(a, src, sp))), e.args[2:end]) && return nothing
     local out, seen = Core.Compiler.InliningCase[], Base.IdSet{DataType}()
     for c in flow_contexts(flow, Core.Compiler.get_ci_mi(ci))
         haskey(flow.alive, (ci, c)) && !(pc in flow.alive[(ci, c)]) && continue
@@ -3280,7 +3285,7 @@ end
             catch
                 return nothing
             end
-            push!(out, Core.Compiler.InliningCase(sig, Core.Compiler.ConstantCase(Core.Compiler.quoted(made), ci)))
+            push!(out, Core.Compiler.InliningCase(sig, Core.Compiler.ConstantCase(Core.Compiler.quoted(made), (VERSION >= v"1.14-" ? () : (ci,))...)))
         end
     end
     return isempty(out) ? nothing : out

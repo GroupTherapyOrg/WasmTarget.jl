@@ -638,7 +638,8 @@ field (:1348 subtype_tuple), and the `Type{X}` of one. A Union is decided by its
 """
 @quarantine pin"julia/src/subtype.c:1419 subtype" "Julia decides a UnionAll by its environment and a Vararg by its length, where dart's class table and record rule decide every type" Base.has_free_typevars function open_type(@nospecialize(T))::Bool
     (T isa UnionAll || T isa TypeVar) && return true
-    T isa DataType || return false
+    # (Julia 1.14's types of one type value, no DataTypes, are decided by its own answers alone)
+    T isa DataType || return Base.isType(T)
     Base.has_free_typevars(T) && return true
     Base.isType(T) && return open_type(T.parameters[1])
     return T <: Tuple && any(p -> p isa Core.TypeofVararg, T.parameters)
@@ -1008,7 +1009,8 @@ the code generator finds; natively it raises, a compiled module's alone.
 
 Where statement `k` of `body` was written: the innermost of the frames Julia builds for it from its
 debug info (src/julia/nir.jl nir_statement_frames, the one reader of where a statement was written),
-the inlined callee's where Julia inlined it, else the body's own method's: its method and line.
+the inlined callee's where Julia inlined it, else the body's own method's: its method and line, that in the macro
+whose expansion wrote it where one did.
 """
 @quarantine pin"julia/Compiler/src/verifytrim.jl:125 verify_create_stackframes" "Julia records where each statement was written, its frames innermost first (julia/Compiler/src/verifytrim.jl:125 verify_create_stackframes)" Core.Method function nir_statement_frame(body::NirBody, k::Int)::Tuple{Method,Int}
     local frames = nir_statement_frames(body.ci, k, Core.Compiler.TrimVerifier.ParentMap())
@@ -1016,10 +1018,13 @@ the inlined callee's where Julia inlined it, else the body's own method's: its m
     # Julia's frames for a statement are never empty: verify_create_stackframes pushes a frame for every scope
     # append_scopes! reads, at least the body's own (julia/Compiler/src/ssair/show.jl:382 append_scopes!)
     isempty(frames) && reject!(Internal("src/julia/runtime/rtutils.jl nir_statement_frame: Julia built no frame for statement %$k of $(own.name)"), "nir_statement_frame")
-    local f = first(frames)
-    local linfo = f.linfo isa Core.CodeInstance ? f.linfo.def : f.linfo
-    local m = linfo isa Core.MethodInstance ? linfo.def : linfo
-    return m isa Method ? (m, Int(f.line)) : (own, Int(f.line))
+    # (a frame of a macro's expansion names no method: the one it is in is the next frame's that does)
+    for f in frames
+        local linfo = f.linfo isa Core.CodeInstance ? f.linfo.def : f.linfo
+        local m = linfo isa Core.MethodInstance ? linfo.def : linfo
+        m isa Method && return (m, Int(first(frames).line))
+    end
+    return (own, Int(first(frames).line))
 end
 
 """

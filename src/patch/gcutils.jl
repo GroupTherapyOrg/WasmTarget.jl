@@ -18,6 +18,7 @@ end
     return nothing
 end
 
+@static if VERSION < v"1.14-"
 # Base's finalizer of each key marks the table as holding a dead one, and the next use sweeps it. No finalizer runs when a host
 # collects a key, so a table is swept once it has taken in an eighth of its slots since it was last swept: a sweep, which looks at every
 # slot, then costs each insertion eight, and no more dead keys than that are held. How many keys the last sweep left lies in the table's
@@ -56,6 +57,22 @@ end
     end
     h.finalizer = held_mark(SweptMark{WeakKeyDict{K,V}}(h, ht.count))
     return h
+end
+else
+# Julia 1.14's table cannot hold another finalizer, whose one field is the mark, so nothing holds how many keys were left. The table's
+# own count of its writes (`age`) tells when the eighth has been taken in, and a sweep counts as a write, so none is done twice
+@quarantine pin"julia/base/weakkeydict.jl:59 _cleanup_locked" "a WeakKeyDict is swept of dead keys as it takes in new ones, no finalizer marking it" Base._cleanup_locked @overlay METHOD_TABLE function Base._cleanup_locked(h::WeakKeyDict{K,V})::WeakKeyDict{K,V} where {K,V}
+    local ht = h.ht
+    h.finalizer.dirty || ht.age % UInt(max(8, length(ht.keys) >> 3)) == 7 || return h
+    h.finalizer.dirty = false
+    local idx = Base.skip_deleted_floor!(ht)
+    while idx != 0
+        ht.keys[idx].value === nothing && Base._delete!(ht, idx)
+        idx = Base.skip_deleted(ht, idx + 1)
+    end
+    ht.age += 1
+    return h
+end
 end
 
 # Base's own loop, whose state no closure shares: shared, it is a box of any type. The state is of no known type to the caller, as Base's is

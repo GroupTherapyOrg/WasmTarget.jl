@@ -426,7 +426,8 @@ type of, its own kind's instance: the one the walk of the program's classes met 
 @parity "dart2wasm/lib/constants.dart:365 Constants._lowerTypeConstantImpl" function _lower_type_constant_impl(self::Constants, type_::Type)::NirConst
     type_ isa DataType && return _make_interface_type_constant(self, type_)
     type_ === Union{} && return _make_bottom_type_constant(self, type_)
-    if type_ isa Union{Union,UnionAll}
+    # (Julia 1.14's types of one type value are of kinds of their own too)
+    if type_ isa Union{Union,UnionAll} || Base.isType(type_)
         # read by getindex: get gives its default for a value equal to it, the one asked with
         local met = self.translator.component.met_types
         return NirConst(Core.Const(haskey(met, type_) ? met[type_] : type_))

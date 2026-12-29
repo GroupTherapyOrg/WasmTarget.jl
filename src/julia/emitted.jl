@@ -451,7 +451,11 @@ method declaring `::Any`, and any stale, duplicate, unreasoned, or unpinned row 
     ("patch/show_errors.jl", "_peel_nothing_missing", "T",
      "returns the peeled type from an arbitrary IOContext :typeinfo value",
      "julia/base/show.jl:1282 nonnothing_nonmissing_typeinfo"),
-    ("patch/show_errors.jl", "Base.nonnothing_nonmissing_typeinfo", "io",
+    (VERSION < v"1.14-" ? () : (("julia/wasm_interpreter.jl", "with_names", "x",
+     "a statement or an operand of Julia's optimized code, or a constant one holds, a value of any type",
+     "julia/src/codegen.cpp:3247 emit_globalref"),))...,
+    # Julia 1.14's answers a Type
+    (VERSION < v"1.14-" ? (("patch/show_errors.jl", "Base.nonnothing_nonmissing_typeinfo", "io",
      "returns the peeled :typeinfo value from IOContext as Base.nonnothing_nonmissing_typeinfo does",
-     "julia/base/show.jl:1282 nonnothing_nonmissing_typeinfo"),
+     "julia/base/show.jl:1282 nonnothing_nonmissing_typeinfo"),) : ())...,
 )

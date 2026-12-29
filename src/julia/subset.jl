@@ -344,7 +344,10 @@ end
 # the program's closed world (no __init__ is compiled, dev/MODULE_INIT.md). Its one caller is init_world_bindings,
 # reached only from ClosedWorld's constructor (runtime_init_analysis!), the one place a program's inference runs (K1.1)
 @quarantine pin"julia/Compiler/src/typeinfer.jl:1534 typeinf_ext_toplevel" "the runtime initializers' closed worlds are inferred by Julia's trim entry, unverified, as juliac's trim infers the init list's entrypoints (julia/Compiler/src/typeinfer.jl:1534 typeinf_ext_toplevel)" Core.Compiler.typeinf_ext_toplevel function _infer_initializer(mi::Core.MethodInstance, world::UInt)::Vector{Any}
-    @static if VERSION >= v"1.13-"
+    @static if VERSION >= v"1.14-"
+        # (its first answer is 1.13's; the others are the image's caches)
+        return name_globals!(first(Core.Compiler.typeinf_ext_toplevel(Any[mi], [world], false, false))::Vector{Any})
+    elseif VERSION >= v"1.13-"
         return Core.Compiler.typeinf_ext_toplevel(Any[mi], [world], Core.Compiler.TRIM_NO, false)
     else
         return Core.Compiler.typeinf_ext_toplevel(Any[mi], [world], Core.Compiler.TRIM_NO)
@@ -642,9 +645,9 @@ end
 # (julia/src/ccall.cpp:571 interpret_symbol_arg); libmpfr by the name Base's MPFR loads it by, where Base.MPFR, Random and Printf
 # also write `:libmpfr`, which the dynamic linker finds as the same library
 @quarantine pin"julia/src/ccall.cpp:571 interpret_symbol_arg" "Julia's codegen reads a foreign call's name and library as symbols or strings, and dlopen finds one library by several names; a module's ports are keyed by one" Core.String function library_function(@nospecialize(v))::Union{Tuple{Symbol,String},Nothing}
-    v isa Tuple{Union{Symbol,String},Union{Symbol,String}} || return nothing
-    local lib = String(v[2])
-    return (Symbol(v[1]), lib == "libmpfr" ? Base.MPFR.libmpfr : lib)
+    v isa Tuple{Union{Symbol,String},Union{Symbol,String,Base.Libc.Libdl.LazyLibrary}} || return nothing
+    local lib = library_text(v[2])
+    return (Symbol(v[1]), lib == "libmpfr" ? library_text(Base.MPFR.libmpfr) : lib)
 end
 
 # the type a C function takes or returns for the Julia type a foreign call declares: the Ptr a Ref converts to, an enum's number
@@ -924,6 +927,9 @@ end
     for idx in err_from:length(errors)
         local warn, cause = errors[idx]
         local err = _trim_error(cause, parents, at)
+        # Julia 1.14 opens a library's object at the first call of it: here the call is the module's own port or a host's import, or is refused
+        # where it stands (nir_foreign_import), and no library is opened
+        err.kind === unresolved_dlopen && continue
         # a registered finalizer is kept, whatever function it is, and called where the program finalizes: an open call there
         push!(warn ? notes : open !== nothing && (err.kind === unresolved_call || err.kind === unresolved_finalizer) ? open : fatal, err)
     end
@@ -948,7 +954,7 @@ end
 end
 
 # Each description Julia's trim verifier gives (Compiler/src/verifytrim.jl's CallMissing and
-# CCallableMissing, 1.12 and 1.13), read into its TrimErrorKind
+# CCallableMissing, 1.12 to 1.14), read into its TrimErrorKind
 @quarantine pin"julia/Compiler/src/verifytrim.jl:27 CallMissing" "Julia's verifier states each error's kind as text, read here into the closed set of kinds" Base.Dict const TRIM_ERROR_KINDS = Dict{String,TrimErrorKind}(
     "unresolved invoke" => unresolved_invoke,
     "unresolved call to (unknown) builtin" => unresolved_builtin_call,
@@ -967,6 +973,7 @@ end
     "unresolved cfunction" => unresolved_cfunction,
     "disallowed ccall into a runtime function" => runtime_ccall,
     "disallowed ccall with non-constant name and no library" => nonconstant_ccall,
+    "unresolved dlopen for ccall / cglobal" => unresolved_dlopen,
     "unresolved opaque closure" => unresolved_opaque_closure,
     "unresolved ccallable" => unresolved_ccallable,
     "ccallable declared return type does not match inference" => ccallable_return_mismatch,

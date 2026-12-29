@@ -73,7 +73,11 @@ end
 
 @quarantine pin"julia/base/methodshow.jl:130 fixup_stdlib_path" "Base sets the path right for where Julia is installed; a module names the file alone" Base.fixup_stdlib_path @overlay METHOD_TABLE Base.fixup_stdlib_path(path::String)::String = source_file_name(path)
 
+@static if VERSION < v"1.14-"
 @quarantine pin"julia/base/path.jl:531 contractuser" "Base writes the user's home folder as ~; a module has none" Base.contractuser @overlay METHOD_TABLE Base.contractuser(path::AbstractString)::AbstractString = path
+else
+@quarantine pin"julia/base/path.jl:531 contractuser" "Base writes the user's home folder as ~; a module has none" Base.contractuser @overlay METHOD_TABLE Base.contractuser(path::Union{String,SubString{String}})::String = path
+end
 
 # a backtrace may hold a place in Julia's interpreter, whose text shows the whole lowered body; no code of a module is interpreted
 @quarantine pin"julia/base/errorshow.jl:1022 show" "Base shows an interpreter's place with its lowered body, which reaches Julia's compiler; a module's backtrace never holds one" Base.show @overlay METHOD_TABLE Base.show(io::IO, ip::Base.InterpreterIP)::Nothing =

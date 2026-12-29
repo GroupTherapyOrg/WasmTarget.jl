@@ -135,10 +135,10 @@ open(isempty(ARGS) ? joinpath(RUNTIME, "libgmp_libmpfr.jl") : ARGS[1], "w") do i
     println(io, "@quarantine pin\"julia/src/ccall.cpp:571 interpret_symbol_arg\" \"Julia's codegen finds a library's function by its name; a module's are the ports of the functions Base calls\" Core.Symbol const C_LIBRARY_PORTS = Dict{Tuple{Symbol,String},Function}(")
     for f in sort!(union(names_, [:__gmpz_clear, :__gmpq_canonicalize, :mpfr_custom_get_size, :__gmpn_set_str, :mpfr_strtofr]))
         lib = startswith(string(f), "__gmpz") || startswith(string(f), "__gmpq") || startswith(string(f), "__gmpn") ? "Base.GMP.libgmp" : "Base.MPFR.libmpfr"
-        println(io, "    (:$f, $lib) => $f,")
+        println(io, "    (:$f, library_text($lib)) => $f,")
     end
     for m in eachmatch(r"@noinline (?:function )?(pcre2_\w+_8)\(", read(joinpath(RUNTIME, "pcre2.jl"), String))
-        println(io, "    (:$(m[1]), Base.PCRE.PCRE_LIB) => $(m[1]),")
+        println(io, "    (:$(m[1]), library_text(Base.PCRE.PCRE_LIB)) => $(m[1]),")
     end
     println(io, ")")
 end

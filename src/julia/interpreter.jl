@@ -129,6 +129,22 @@
 @quarantine pin"julia/src/ccall.cpp:1419 emit_ccall" "the functions of a linked library, and the wasm type of each" WasmInterpreterPackage.LINKED_FUNCTIONS const LINKED_FUNCTIONS = WasmInterpreterPackage.LINKED_FUNCTIONS
 @quarantine pin"julia/src/ccall.cpp:1419 emit_ccall" "a linked library's function by the name Julia calls it" WasmInterpreterPackage.linked_function const linked_function = WasmInterpreterPackage.linked_function
 @quarantine pin"julia/src/ccall.cpp:571 interpret_symbol_arg" "the library of a foreign call Julia computes when the call is first made" WasmInterpreterPackage.named_library const named_library = WasmInterpreterPackage.named_library
+@quarantine pin"julia/Compiler/src/abstractinterpretation.jl:110 abstract_call_gf_by_type" "an argument Julia 1.14 added to an interpreter's methods, the types of the caller's variables" WasmInterpreterPackage.CALLER_VARIABLES const CALLER_VARIABLES = WasmInterpreterPackage.CALLER_VARIABLES
+@quarantine pin"julia/Compiler/src/typeinfer.jl:897 typeinf_edge" "an argument Julia 1.14 added to an interpreter's methods, whether the call stack recurses" WasmInterpreterPackage.EDGE_RECURSED const EDGE_RECURSED = WasmInterpreterPackage.EDGE_RECURSED
+@quarantine pin"julia/Compiler/src/methodtable.jl:73 findall" "an argument Julia 1.14 added to a method table's methods" WasmInterpreterPackage.WITH_AMBIGUOUS const WITH_AMBIGUOUS = WasmInterpreterPackage.WITH_AMBIGUOUS
+@quarantine pin"julia/Compiler/src/abstractinterpretation.jl:1726 abstract_apply" "an argument Julia 1.14 took from an interpreter's methods" WasmInterpreterPackage.APPLY_LIMIT const APPLY_LIMIT = WasmInterpreterPackage.APPLY_LIMIT
+@quarantine pin"julia/src/julia-syntax.scm:1175 expand-function-def-" "the names of arguments written with their types" WasmInterpreterPackage.argument_names const argument_names = WasmInterpreterPackage.argument_names
+@quarantine pin"julia/Compiler/src/types.jl:380 NativeInterpreter" "the type of an inference's cache of results" WasmInterpreterPackage.InferenceResults const InferenceResults = WasmInterpreterPackage.InferenceResults
+@quarantine pin"julia/src/method.c:695 jl_code_for_staged" "the lowered code of a body the interpreter gives" WasmInterpreterPackage.lowered_body const lowered_body = WasmInterpreterPackage.lowered_body
+@static if VERSION >= v"1.14-"
+@quarantine pin"julia/Compiler/src/typeutils.jl:12 hasuniquerep" "whether every type equal to one is that one" WasmInterpreterPackage.has_one_form const has_one_form = WasmInterpreterPackage.has_one_form
+@quarantine pin"julia/src/codegen.cpp:3247 emit_globalref" "the builtins of a binding's partition" WasmInterpreterPackage.PARTITION_BUILTINS const PARTITION_BUILTINS = WasmInterpreterPackage.PARTITION_BUILTINS
+@quarantine pin"julia/src/codegen.cpp:3247 emit_globalref" "a use of a binding's partition as that of its name" WasmInterpreterPackage.with_names const with_names = WasmInterpreterPackage.with_names
+@quarantine pin"julia/src/codegen.cpp:3247 emit_globalref" "the bodies read with the names of their globals" WasmInterpreterPackage.name_globals! const name_globals! = WasmInterpreterPackage.name_globals!
+end
+@quarantine pin"julia/Compiler/src/typeutils.jl:12 hasuniquerep" "the type of one type value a static type names" WasmInterpreterPackage.exact_type const exact_type = WasmInterpreterPackage.exact_type
+@quarantine pin"julia/Compiler/src/typeutils.jl:12 hasuniquerep" "whether a type holds one type value" WasmInterpreterPackage.one_type const one_type = WasmInterpreterPackage.one_type
+@quarantine pin"julia/src/ccall.cpp:571 interpret_symbol_arg" "the name of a library a foreign call names" WasmInterpreterPackage.library_text const library_text = WasmInterpreterPackage.library_text
 @quarantine pin"julia/src/ccall.cpp:571 interpret_symbol_arg" "a foreign call names its function in two forms, by Julia's version" WasmInterpreterPackage.foreign_target const foreign_target = WasmInterpreterPackage.foreign_target
 @quarantine pin"julia/src/ccall.cpp:571 interpret_symbol_arg" "the name of a foreign call of Julia's own runtime" WasmInterpreterPackage.foreign_name const foreign_name = WasmInterpreterPackage.foreign_name
 @quarantine pin"julia/src/ccall.cpp:571 interpret_symbol_arg" "the library of a foreign call Julia computes when the call is first made" WasmInterpreterPackage.library_operand const library_operand = WasmInterpreterPackage.library_operand

@@ -158,6 +158,11 @@ else
 end
 end
 
+@static if VERSION >= v"1.14-"
+# Julia 1.14 gives up the processor while another thread holds a task it would run next: a module has one thread
+@quarantine pin"julia/base/partr.jl:175 multiq_deletemin" "a module's one thread has no other to give the processor to" Base.Partr.yield_os_thread @overlay METHOD_TABLE Base.Partr.yield_os_thread()::Cint = Cint(0)
+end
+
 # Base's own body, its warning written by print where Base calls C's printf
 @quarantine pin"julia/base/task.jl:1194 trypoptask" "Base warns of a task queued twice through jl_safe_printf, a C varargs function no wasm import can be" Base.trypoptask @overlay METHOD_TABLE function Base.trypoptask(W::Base.StickyWorkqueue)::Union{Nothing,Task}
     while !isempty(W)

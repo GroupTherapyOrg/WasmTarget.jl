@@ -147,7 +147,7 @@ end
     n = s.max
     for i in 1:n
         if isassigned(list, i) && list[i] === x
-            Base._unsetindex!(list, i)
+            unset_element!(list, i)
             s.count -= 1
             m = n
             while m > 0 && !isassigned(list, m)
@@ -163,7 +163,7 @@ end
 @quarantine pin"julia/base/idset.jl:107 empty!" "Base.empty! on IdSet calls _zero!(s.idxs) via memset/unsafe_convert; WasmGC unsets s.list[1:s.max] directly" Base.empty! @consistent_overlay METHOD_TABLE function Base.empty!(s::Base.IdSet{K})::Base.IdSet{K} where {K}
     list = s.list
     for i in 1:s.max
-        Base._unsetindex!(list, i)
+        unset_element!(list, i)
     end
     s.count = 0
     s.max = 0

@@ -43,6 +43,7 @@ into a member; a text with no member is an Internal rejection, never a guess.
     unresolved_cfunction
     runtime_ccall
     nonconstant_ccall
+    unresolved_dlopen
     unresolved_opaque_closure
     unresolved_ccallable
     ccallable_return_mismatch

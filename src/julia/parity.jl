@@ -830,7 +830,7 @@ an overlay names nothing but its method's signature, so the load reads each over
             e isa QuarantineEntry && _norm_path(string(e.file)) == _norm_path(file) && e.first <= m.line <= e.last || continue
             local api = _resolve_name(e.mod, Meta.parse(e.api))
             # the method's function type as Julia's signatures write it: a constructor's is Type{T}
-            named |= api !== nothing && any(f -> Core.Typeof(something(api)) === f, fs)
+            named |= api !== nothing && any(==(something(api) isa Type ? Type{something(api)} : Core.Typeof(something(api))), fs)
         end
         named || push!(out, "the overlay $m at $(file):$(m.line) is under no @quarantine naming the function it replaces")
     end

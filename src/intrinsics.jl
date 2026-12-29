@@ -1269,7 +1269,7 @@ end
         reject!(Unquarantined("$c declared to take $(argtypes isa NirConst ? argtypes.c.val : argtypes), not C's $expected_args"), at)
     local ops = nir_foreign_operands(node)
     local AT = dart_type_of(self, ops[1])
-    local A = AT isa DataType && AT <: Type && length(AT.parameters) == 1 ? AT.parameters[1] : nothing
+    local A = Base.isType(AT) ? AT.parameters[1] : nothing
     local valid_A = A isa DataType && isconcretetype(A) &&
         (array_nd ? A <: Array : (array_1d ? A <: Array && ndims(A) == 1 : A <: GenericMemory))
     valid_A ||
@@ -1540,7 +1540,7 @@ end
         reject!(Unquarantined("julia/src/genericmemory.c:75 jl_alloc_genericmemory declared to take $(argtypes isa NirConst ? argtypes.c.val : argtypes), not C's (jl_value_t*, size_t): (Any, Csize_t)"), at)
     local ops = nir_foreign_operands(node)
     local MT = dart_type_of(self, ops[1])
-    MT isa DataType && MT <: Type && MT.parameters[1] isa DataType && MT.parameters[1] <: GenericMemory ||
+    Base.isType(MT) && MT.parameters[1] isa DataType && MT.parameters[1] <: GenericMemory ||
         reject!(Unquarantined("src/intrinsics.jl generateStaticIntrinsic: jl_alloc_genericmemory of a memory type only run time knows ($MT), where memorynew's arm allocates a class known when compiling (julia/src/genericmemory.c:75)"), at)
     local M = MT.parameters[1]
     rt isa NirConst && (rt.c.val === Any || rt.c.val === Ref{M}) ||
@@ -1731,19 +1731,19 @@ end
     # an operation on a pointer, an operand's or a conversion's result: its base and offset (managed_pointer)
     local pointer_to = length(args) == 2 ? dart_type_of(self, args[1]) : nothing
     (any(a -> managed_pointer(dart_type_of(self, a)), args) ||
-     pointer_to isa DataType && pointer_to <: Type && length(pointer_to.parameters) == 1 && managed_pointer(pointer_to.parameters[1])) &&
+     Base.isType(pointer_to) && managed_pointer(pointer_to.parameters[1])) &&
         return generate_static_intrinsic(self, Val(:pointer), f, args)
     # an operation on a Float16, an operand's or a conversion's result: LLVM's soft-promoted half
     local half_result = length(args) == 2 ? dart_type_of(self, args[1]) : nothing
-    (any(a -> dart_type_of(self, a) === Float16, args) || half_result === Type{Float16}) &&
+    (any(a -> dart_type_of(self, a) === Float16, args) || half_result === Core.Typeof(Float16)) &&
         return generate_static_intrinsic(self, Val(:half), f, args)
     # an operation on a 128-bit integer, an operand's or a conversion's result: its two i64 halves
     local converted = length(args) == 2 ? dart_type_of(self, args[1]) : nothing
     (any(a -> type_expand_integer(dart_type_of(self, a)), args) ||
-     converted isa DataType && converted <: Type && length(converted.parameters) == 1 && converted.parameters[1] isa Type && type_expand_integer(converted.parameters[1])) &&
+     Base.isType(converted) && converted.parameters[1] isa Type && type_expand_integer(converted.parameters[1])) &&
         return generate_static_intrinsic(self, Val(:int128), f, args)
     local type_operand = length(args) == 2 ? dart_type_of(self, args[1]) : nothing
-    type_operand isa DataType && type_operand <: Type && length(type_operand.parameters) == 1 && type_operand.parameters[1] isa Type &&
+    Base.isType(type_operand) && type_operand.parameters[1] isa Type &&
         return generate_static_intrinsic(self, Val(:conversion), f, args)
     f === Core.Intrinsics.flipsign_int && length(args) == 2 && return generate_static_intrinsic(self, Val(:flipsign), f, args)
     f === Core.Intrinsics.have_fma && length(args) == 1 && return generate_static_intrinsic(self, Val(:have_fma), f, args)
@@ -2482,7 +2482,7 @@ end
         convert_type(t, b, WasmBuilder.unpacked(array_type.element_type[].type), text)
         nothing
     end
-    if args[1] isa NirConst || Core.Compiler.isconstType(T)
+    if args[1] isa NirConst || one_type(T)
         entry(Any[args[1] isa NirConst ? args[1].c.val : T.parameters[1]], () -> WasmBuilder.i32_const(b, 0))
         return text
     elseif T <: DataType
@@ -2589,7 +2589,7 @@ end
     local field = only(f for f in class_instance_fields(DataType, at) if f.name == "classId")
     translate_expression(self.code_gen, only(args), info.non_nullable_type)
     WasmBuilder.struct_get(self.code_gen.b[], info.struct_, t.field_index[field])
-    local ranges = Range[Range(Val(:_), class_id(c), class_id(c)) for c in t.classes[] if c.cls isa DataType && Base.isType(c.cls) && !(c.cls.parameters[1] isa TypeVar)]
+    local ranges = Range[Range(Val(:_), class_id(c), class_id(c)) for c in t.classes[] if Base.isType(c.cls) && !(c.cls.parameters[1] isa TypeVar)]
     normalize(ranges)
     emit_class_id_range_check(self.code_gen.b[], ranges)
     return WasmBuilder.IR.NumType_i32
@@ -3093,7 +3093,7 @@ end
     if f === Core.memorynew
         length(args) == 2 || return nothing
         local MT = ty(args[1])
-        (MT isa DataType && MT <: Type && MT.parameters[1] isa DataType) || return nothing
+        (Base.isType(MT) && MT.parameters[1] isa DataType) || return nothing
         local M = MT.parameters[1]
         local info, fs, data, array_type, is_set, flag_type = memory_of(M)
         local E = eltype(M)
@@ -3575,9 +3575,9 @@ end
         local miss = WasmBuilder.block(b)
         for j in sort!(collect(keys(held)))
             # a class key the operand's type is already under holds for every value: no test
-            !Core.Compiler.isconstType(k[j]) && operands[j] <: k[j] && continue
+            !one_type(k[j]) && operands[j] <: k[j] && continue
             WasmBuilder.local_get(b, held[j])
-            if Core.Compiler.isconstType(k[j])
+            if one_type(k[j])
                 translate_expression(code_gen, NirConst(Core.Const(k[j].parameters[1])), t.top_type[])
                 WasmBuilder.ref_eq(b)
             else
@@ -4766,7 +4766,7 @@ end
     length(args) == 3 && dart_type_of(self, args[3]) !== Bool && return nothing
     dart_type_of(self, args[2]) === Symbol || return nothing
     local TT = dart_type_of(self, args[1])
-    TT isa DataType && TT <: Type && length(TT.parameters) == 1 || return nothing
+    Base.isType(TT) || return nothing
     local T = TT.parameters[1]
     T isa DataType && isconcretetype(T) || return nothing
     local names = T.name === NamedTuple.body.body.name ? (T.parameters[1] isa Tuple ? T.parameters[1] : ()) : T.name.names
@@ -5444,7 +5444,7 @@ end
     local I = Core.Intrinsics
     local at = "$(julia_text(code_gen.enclosing_member)): Julia's $f on a pointer"
     local word(T::Type) = T === Int64 || T === UInt64
-    if length(args) == 2 && (local c = dart_type_of(self, args[1]); c isa DataType && c <: Type && length(c.parameters) == 1)
+    if length(args) == 2 && (local c = dart_type_of(self, args[1]); Base.isType(c))
         local to = c.parameters[1]
         local from = dart_type_of(self, args[2])
         f === I.bitcast || return nothing
@@ -7581,7 +7581,7 @@ end
     # an integer of at most 64 bits, as the f32 arm converts one: a Base.BitInteger but the 128-bit ones, or a Bool
     local small_int(T::Type) = T isa DataType && (T === Bool || T <: Base.BitInteger && sizeof(T) <= 8)
     local type_operand = length(args) == 2 ? dart_type_of(self, args[1]) : nothing
-    if type_operand isa DataType && type_operand <: Type && length(type_operand.parameters) == 1 && type_operand.parameters[1] isa Type
+    if Base.isType(type_operand) && type_operand.parameters[1] isa Type
         local to = type_operand.parameters[1]
         local x = args[2]
         local from = dart_type_of(self, x)
@@ -7753,7 +7753,7 @@ end
             Dict{String,Function}(halves[1].name => () -> sd_get(b, h[1]), halves[2].name => () -> sd_get(b, h[2])))
         info.non_nullable_type
     end
-    if length(args) == 2 && (local c = dart_type_of(self, args[1]); c isa DataType && c <: Type && length(c.parameters) == 1)
+    if length(args) == 2 && (local c = dart_type_of(self, args[1]); Base.isType(c))
         local to = c.parameters[1]
         to isa Type || return nothing
         local x = args[2]
@@ -7979,7 +7979,7 @@ end
 # other operand is Julia's runtime call, which rejects
 @parity "dart2wasm/lib/intrinsics.dart:1194 Intrinsifier.generateStaticIntrinsic" @nospecializeinfer function generate_static_intrinsic(self::Intrinsifier, ::Val{:have_fma}, @nospecialize(f::Core.Builtin), args::Vector{NirValue})::Union{WasmBuilder.IR.ValueType,Nothing}
     local T = dart_type_of(self, args[1])
-    T === Type{Float64} || T === Type{Float32} || return nothing
+    T === Core.Typeof(Float64) || T === Core.Typeof(Float32) || return nothing
     WasmBuilder.i32_const(self.code_gen.b[], 1)
     return WasmBuilder.IR.NumType_i32
 end

@@ -9,6 +9,10 @@
 # bindings (src/julia/construction.jl, core_kinds), never a copy of its list (D3, D5)
 @quarantine pin"julia/base/runtime_internals.jl:911 iskindtype" "a type is a value in Julia, its class one of Julia's kinds, which Base.iskindtype names" Core.DataType const _KINDS = core_kinds()::Tuple{Vararg{DataType}}
 
+# the kinds of types, the four every Julia has first
+@quarantine pin"julia/src/julia.h:1713 jl_is_kind" "the kinds of types, as Julia's runtime names them" Core.TypeofBottom const TYPE_KINDS::Tuple{Vararg{DataType}} =
+    (DataType, UnionAll, Union, Core.TypeofBottom, (K for K in _KINDS if !(K in (DataType, UnionAll, Union, Core.TypeofBottom)))...)
+
 # Whether a value's class tells whether it is of the type `T`: each kind wholly in `T` or wholly out of
 # it. Julia's isa tests a type value against a type that splits its kind (Type{Int} holds Int and no
 # other DataType) by the value itself, any other value by its class (julia/src/subtype.c:2511 jl_isa:
@@ -208,7 +212,7 @@ end
 @quarantine pin"julia/Compiler/src/ssair/inlining.jl:526 ir_inline_unionsplit!" "Julia's run time makes a Union by jl_type_union and finds any other type in its typename's cache (jltypes.c:1112 lookup_type, hashed by lookup_type_set where typekey_hash can hash the key); WasmTarget holds every type value as one constant (constants.jl _lowerTypeToConstant), so the statement is split at compile time as the inliner splits a call, one constant case per key every value Julia's inference lets each operand hold, its type Julia's own fold, and the run-time half tests the cases in order" Core.Compiler.apply_type_tfunc function apply_type_folds(operands::Vector{Any})::Union{String,Vector{Pair{Vector{Any},Any}}}
     local argtypes = Any[op isa Some ? Core.Const(something(op)) : op for op in operands]
     for op in operands
-        op isa Some || all(Core.Compiler.isconstType, Base.uniontypes(op)) ||
+        op isa Some || all(one_type, Base.uniontypes(op)) ||
             return "src/julia/classes.jl apply_type_cache: an operand of Julia's apply_type typed $op, whose values are no types of one value each, which the cache made at compile time cannot key"
     end
     # inference splits only within its bound (abstractinterpretation.jl:352 is_union_split_eligible);
@@ -247,7 +251,7 @@ end
             keys === nothing || return keys
         elseif st isa NirCall && nir_callee(st) === Core.apply_type
             local folds = apply_type_folds(apply_type_operands(b, st.args[2:end], at))
-            folds isa String || return Union{Any[Type{r} for (_, r) in folds]...}
+            folds isa String || return Union{Any[Core.Typeof(r) for (_, r) in folds]...}
         end
     end
     return nir_value_type(b, a)
@@ -336,7 +340,7 @@ formal(dev/formal/TypeofKeys.tla) Covered, Exact: every type a value of T can ha
     end
     isempty(splits) && return nothing
     all(s -> s isa DataType && isconcretetype(s), splits) || return nothing
-    return Union{Any[Type{s} for s in splits]...}
+    return Union{Any[Core.Typeof(s) for s in splits]...}
 end
 
 """
@@ -368,14 +372,14 @@ value with no constant (type_value_unmade) rejects at the statement, located.
 formal(dev/formal/TypeCacheLookup.tla) Total, Agrees: every key the operands can hold finds an entry, the one of its own key
 """
 @quarantine pin"julia/src/builtins.c:1599 jl_f_applicable" "Julia's run time answers applicable by a method table lookup on the arguments' tuple type (gf.c:3092 jl_method_lookup); WasmGC has no method table at run time, so the statement is split at compile time as the inliner splits a call, one case per key every value Julia's inference lets each operand hold, its answer the run time's own lookup on the key's tuple type (gf.c:3075 jl_method_lookup_by_tt), and the run-time half tests the cases in order; past inference's split bound too, as the run time answers every key, whose number is the product of the operands' unions" Core.Compiler.switchtupleunion function applicable_cache(translator, operands::Vector{Any}, at::String)::Vector{Pair{Vector{Any},Bool}}
-    local keyable(@nospecialize(m)) = Core.Compiler.isconstType(m) || m isa DataType && isconcretetype(m) && !Base.iskindtype(m)
+    local keyable(@nospecialize(m)) = one_type(m) || m isa DataType && isconcretetype(m) && !Base.iskindtype(m)
     for op in operands
         op === Union{} &&
             reject!(Unquarantined("src/julia/classes.jl applicable_cache: an operand of Julia's applicable typed Union{}, a value no run time holds, whose key no tuple type has"), at)
         op isa Some || all(keyable, Base.uniontypes(op)) ||
             reject!(Unquarantined("src/julia/classes.jl applicable_cache: an operand of Julia's applicable typed $op, whose members are no concrete classes or types of one value each, which the run time's lookup keys by value"), at)
         local unmade = op isa Some ? nothing :
-            findfirst(m -> Core.Compiler.isconstType(m) && type_value_unmade(translator, m.parameters[1]) !== nothing, Base.uniontypes(op))
+            findfirst(m -> one_type(m) && type_value_unmade(translator, m.parameters[1]) !== nothing, Base.uniontypes(op))
         unmade === nothing ||
             reject!(Unquarantined("src/julia/classes.jl type_value_unmade: an operand of Julia's applicable typed $op, whose type value $(Base.uniontypes(op)[unmade].parameters[1]) has no constant"), at)
     end
@@ -439,7 +443,7 @@ one constant (constants.jl _lowerTypeToConstant), so the statement is split at c
 
 formal(dev/formal/TypesEqualSplit.tla) Total, Agrees: every pair the operands can hold finds an entry, the first answering Julia's jl_types_equal
 """
-@quarantine pin"julia/src/subtype.c:2353 jl_types_equal" "Julia's runtime answers type equality by mutual subtyping (subtype.c:2353 jl_types_equal), which WasmGC has no runtime for; dart's _Type.operator == (sdk/lib/_internal/wasm/common/type.dart:317) is structural, which Julia's is not; WasmTarget holds every type value as one constant (constants.jl _lowerTypeToConstant), so the statement is split at compile time as applicable's is, one case per key every value Julia's inference lets each operand hold, its answer the run time's own jl_types_equal, and an operand typed DataType keyed by its remainder where obviously_unequal answers by identity (subtype.c:436)" Core.Compiler.isconstType function types_equal_cache(translator, operands::Vector{Any}, at::String)::Union{Nothing,Vector{Pair{Vector{Any},Bool}}}
+@quarantine pin"julia/src/subtype.c:2353 jl_types_equal" "Julia's runtime answers type equality by mutual subtyping (subtype.c:2353 jl_types_equal), which WasmGC has no runtime for; dart's _Type.operator == (sdk/lib/_internal/wasm/common/type.dart:317) is structural, which Julia's is not; WasmTarget holds every type value as one constant (constants.jl _lowerTypeToConstant), so the statement is split at compile time as applicable's is, one case per key every value Julia's inference lets each operand hold, its answer the run time's own jl_types_equal, and an operand typed DataType keyed by its remainder where obviously_unequal answers by identity (subtype.c:436)" Base.uniontypes function types_equal_cache(translator, operands::Vector{Any}, at::String)::Union{Nothing,Vector{Pair{Vector{Any},Bool}}}
     length(operands) == 2 ||
         reject!(Internal("src/julia/classes.jl types_equal_cache: jl_types_equal of $(length(operands)) operands, not two (julia/src/julia.h:1903)"), at)
     local members = Vector{Any}[]
@@ -456,7 +460,7 @@ formal(dev/formal/TypesEqualSplit.tla) Total, Agrees: every pair the operands ca
             all(m -> m === DataType || Base.isType(m) && !(m.parameters[1] isa TypeVar), ms) || return nothing
             # a Type{X} of no unique representation holds every type equal to X, which no ref.eq tells
             # apart from another member's values: only as the operand's one member, never tested
-            length(ms) == 1 || all(m -> m === DataType || Core.Compiler.isconstType(m), ms) ||
+            length(ms) == 1 || all(m -> m === DataType || one_type(m), ms) ||
                 reject!(Unquarantined("src/julia/classes.jl types_equal_cache: an operand of jl_types_equal typed $op, a member of which holds every type equal to its parameter (no unique representation, Compiler/src/typeutils.jl:12 hasuniquerep), which no ref.eq with one constant tests at run time"), at)
             push!(members, ms)
         end
@@ -480,7 +484,7 @@ formal(dev/formal/TypesEqualSplit.tla) Total, Agrees: every pair the operands ca
     # the constants the run-time tests compare with: each Type{X} key of an operand of more than one key
     for j in 1:2
         # each class once, by identity: a Set hashes a class by a method compiled for it alone
-        local column, met = DataType[], Base.IdSet{DataType}()
+        local column, met = FlowType[], Base.IdSet{FlowType}()
         for (k, _) in entries
             k[j] in met || (push!(met, k[j]); push!(column, k[j]))
         end
@@ -516,7 +520,7 @@ formal(dev/formal/TypeCacheLookup.tla) Total, Agrees: every class the operand ca
 @quarantine pin"julia/src/datatype.c:1627 jl_new_structv" "Julia's codegen allocates a struct whose type is no constant by its runtime's jl_new_structv (julia/src/codegen.cpp:6575), which reads the layout from the type value at run time; a WasmGC struct.new names its type at compile time and WasmTarget holds every type value as one constant (constants.jl _lowerTypeToConstant), so the allocation is split over the classes Julia's inference lets the operand hold, as the inliner splits a call over a union (julia/Compiler/src/ssair/inlining.jl:526 ir_inline_unionsplit!)" Base.uniontypes function new_struct_classes(translator, @nospecialize(tytype), at::String)::Vector{DataType}
     local classes = DataType[]
     for m in Base.uniontypes(tytype)
-        local C = m isa DataType && m <: Type && length(m.parameters) == 1 ? m.parameters[1] : nothing
+        local C = Base.isType(m) ? m.parameters[1] : nothing
         C isa DataType && isconcretetype(C) ||
             reject!(Unquarantined("src/julia: an allocation of a class given as $tytype, no concrete class"), at)
         local why = type_value_unmade(translator, C)
@@ -629,7 +633,7 @@ formal(dev/formal/TypeParamClasses.tla) ParamsClosed, NothingExtra, Terminates: 
             # them), each met as a type value: numbered, its constant made, and its class met where a value is built of it
             if st isa NirCall && nir_callee(st) === Core.apply_type
                 local folds = apply_type_folds(apply_type_operands(b, st.args[2:end], at))
-                folds isa String || foreach(((_, r),) -> r isa Type && _meet_value!(out, seen, Type{r}, at), folds)
+                folds isa String || foreach(((_, r),) -> r isa Type && _meet_value!(out, seen, Core.Typeof(r), at), folds)
             end
             # a typeassert tests against the type its operand's own type names (src/code_generator.jl visit_as_expression), which its
             # TypeError holds, and an isa against that of its (visit_is_expression), an operand the walk above passes over as a name: the constant is that one, whose variables Julia's type cache may name otherwise than the operand's does
@@ -966,6 +970,18 @@ end
     return nothing
 end
 
+# whether a value of the kind `K` may be of the type `t`. Julia 1.14's types of one type (`Type{Int}`, a `TypeEq`) are types of types
+# themselves, under `Core.AnyType`: one is a value of `Type{T}` only where `T` may be such a type, which `typeintersect` does not say
+@quarantine pin"julia/src/subtype.c:2511 jl_isa" "whether a type's values may be of one kind" Base.typeintersect function holds_kind(@nospecialize(t), K::DataType)::Bool
+    typeintersect(K, t) === Union{} && return false
+    (K === DataType || K === UnionAll || K === Union || K === Core.TypeofBottom) && return true
+    local body = Base.unwrap_unionall(t)
+    Base.isType(body) || return true
+    local X = body.parameters[1]
+    X isa TypeVar && (X = X.ub)
+    return !(X isa Type) || typeintersect(Base.rewrap_unionall(X, t), supertype(K)) !== Union{}
+end
+
 """
     open_type_value_kinds(t) -> Tuple{Vararg{DataType}}
 
@@ -990,7 +1006,8 @@ such a value by its own `Type{X}`.
 """
 @quarantine pin"julia/Compiler/src/typeutils.jl:49 isnotbrokensubtype" "a type value Julia left open is a DataType where Julia's inference folds its isa DataType to true, by subtyping guarded by isnotbrokensubtype as isa_tfunc guards it; any kind otherwise" Core.Compiler.isnotbrokensubtype function open_type_value_kinds(@nospecialize(t::UnionAll))::Tuple{Vararg{DataType}}
     t <: DataType && Core.Compiler.isnotbrokensubtype(t, DataType) && return (DataType,)
-    return _KINDS
+    # (Julia 1.14 counts no `Type{X}` as a DataType, and answers which kinds a value of it may be of by their intersection)
+    return @static VERSION < v"1.14-" ? _KINDS : Tuple(K for K in _KINDS if holds_kind(t, K))
 end
 
 # a value's type met by the walk, by Julia's inferred form
@@ -1006,7 +1023,7 @@ end
         # a value of one of the UnionAll's instances, each a class of its own met where the value is made: the
         # class representing them all (unionall_class), as an abstract class's value meets that class
         _meet_class!(out, seen, unionall_class(t, at), at)
-    elseif t isa DataType && Base.isType(t)
+    elseif Base.isType(t)
         local x = t.parameters[1]
         if x isa TypeVar
             foreach(k -> _meet_class!(out, seen, k, at), _KINDS)
@@ -1523,6 +1540,10 @@ where dart has one, and Julia's own fields where only Julia has the kind.
         ClassField(c, Base.fieldindex(c, :parameters), "parameters", fieldtype(c, :parameters), false)]
     c === Union && return ClassField[nullable, ClassField(c, 1, "a", Any, false), ClassField(c, 2, "b", Any, false)]
     c === UnionAll && return ClassField[nullable, ClassField(c, 1, "var", Any, false), ClassField(c, 2, "body", Any, false)]
+    # Julia 1.14's types of one type hold it
+    @static if VERSION >= v"1.14-"
+        (c === Core.TypeEq || c === Core.TypeEgal) && return ClassField[nullable, ClassField(c, 1, "T", Any, false)]
+    end
     c === Core.TypeofBottom && return ClassField[nullable]
     reject!(Internal("src/julia/classes.jl _kind_instance_fields: $c, no kind of Julia's"), at)
 end

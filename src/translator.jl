@@ -951,8 +951,8 @@ dart's walk to a type parameter's bound has nothing to walk.
         local kinds = open_type_value_kinds(cls)
         cls = length(kinds) == 1 ? kinds[1] : supertype(DataType)
     end
-    cls isa DataType && Base.isType(cls) && cls.parameters[1] isa TypeVar && (cls = supertype(DataType))
-    cls isa DataType && Base.isType(cls) && !(cls.parameters[1] isa TypeVar) && (cls = typeof(cls.parameters[1]))
+    Base.isType(cls) && cls.parameters[1] isa TypeVar && (cls = supertype(DataType))
+    Base.isType(cls) && !(cls.parameters[1] isa TypeVar) && (cls = typeof(cls.parameters[1]))
     cls isa DataType || reject!(Unquarantined("src/translator.jl toMostSpecificInterfaceType: $original_type, no class but a $(typeof(cls))"), at)
     return Nothing <: original_type && cls !== Any ? Union{Nothing,cls} : cls
 end
@@ -1509,11 +1509,11 @@ nullable, its own class's box), so `this` and an argument of the class read one 
     local cls = nir_argument_type(member, NirArgument(1))
     (cls isa Type && nir_carries_data(cls)) ||
         reject!(Internal("$at: $member, a method of a function or a constructor, has no `this`"), at)
-    if cls isa DataType && Base.isType(cls)
+    if Base.isType(cls)
         local x = cls.parameters[1]
-        cls = x isa TypeVar ? Base.unwrap_unionall(Type) : typeof(x)
+        cls = x isa TypeVar ? supertype(DataType) : typeof(x)
     elseif cls isa UnionAll
-        cls = cls <: Type ? Base.unwrap_unionall(Type) : unionall_class(cls, at)
+        cls = cls <: Type ? supertype(DataType) : unionall_class(cls, at)
     end
     local builtin = get(self.builtin_types[], cls, nothing)
     # a primitive class with no builtin type is translateStorageType's: its register, or, nullable, its own

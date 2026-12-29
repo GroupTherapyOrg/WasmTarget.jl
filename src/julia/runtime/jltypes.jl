@@ -38,6 +38,11 @@ formal(dev/formal/HasBoundTypevars.tla) Correct: the walk answers whether v occu
             var === v && !shadowed && (shadowed = true)
             t = ua.body
         end
+        @static if VERSION >= v"1.14-"
+            # (Julia 1.14's types of one type value, a kind of their own each)
+            jl_typetagis(t, Core.TypeEq) && (t = Runtime.unsafe_cast(Core.TypeEq, t).T; continue)
+            jl_typetagis(t, Core.TypeEgal) && (t = Runtime.unsafe_cast(Core.TypeEgal, t).T; continue)
+        end
         if jl_typetagis(t, DataType)
             local ps = Runtime.unsafe_cast(DataType, t).parameters
             for i in 1:length(ps)
@@ -79,6 +84,11 @@ end
             var.ub !== Any && has_free_typevars(var.ub, env) && return true
             env = Core.svec(var, env)
             v = ua.body
+        end
+        @static if VERSION >= v"1.14-"
+            # (Julia 1.14's types of one type value, a kind of their own each)
+            jl_typetagis(v, Core.TypeEq) && (v = Runtime.unsafe_cast(Core.TypeEq, v).T; continue)
+            jl_typetagis(v, Core.TypeEgal) && (v = Runtime.unsafe_cast(Core.TypeEgal, v).T; continue)
         end
         if jl_typetagis(v, DataType)
             local ps = Runtime.unsafe_cast(DataType, v).parameters
@@ -219,6 +229,10 @@ formal(dev/formal/DataTypeEgal.tla): Agrees, Ends: with the DataType arm (the Ty
         local xa = Runtime.unsafe_cast(Union, a)
         local xb = Runtime.unsafe_cast(Union, b)
         return jl_egal_types(xa.a, xb.a, env, tvar_names) && jl_egal_types(xa.b, xb.b, env, tvar_names)
+    end
+    @static if VERSION >= v"1.14-"
+        ta === Core.TypeEq && return jl_egal_types(Runtime.unsafe_cast(Core.TypeEq, a).T, Runtime.unsafe_cast(Core.TypeEq, b).T, env, tvar_names)
+        ta === Core.TypeEgal && return jl_egal_types(Runtime.unsafe_cast(Core.TypeEgal, a).T, Runtime.unsafe_cast(Core.TypeEgal, b).T, env, tvar_names)
     end
     # jl_egal__bitstag: any other value, by Julia's egal of its class. egal_types' Vararg arm (builtins.c:212) has no
     # counterpart: a Vararg is a value of no class of a closed world (src/julia/classes.jl type_value_unmade refuses
@@ -417,6 +431,9 @@ code generator lowers to a call of this port (src/intrinsics.jl, the type_hash a
     tu === DataType && return UInt(jl_datatype_hash_of(Runtime.unsafe_cast(DataType, uw)))
     tu === TypeVar && return jl_type_hash(Runtime.unsafe_cast(TypeVar, uw).ub)
     tu === Union && return UInt(0)
+    @static if VERSION >= v"1.14-"
+        tu === Core.TypeEq || tu === Core.TypeEgal ? jl_error("WasmTarget: the hash of a type of one type value, made as the program ran") : nothing
+    end
     # Union{}, jl_type_hash's last arm, its jl_object_id
     return jl_object_id_of_type(v)
 end
@@ -457,6 +474,11 @@ Union{}'s that of an immutable (immut_id_), its type's hash mixed with each fiel
             h = bitmix(h, jl_object_id(s[i]))
         end
         return h
+    end
+    @static if VERSION >= v"1.14-"
+        # Julia 1.14's types of one type value, immutable structs of one field
+        kind === Core.TypeEq && return bitmix(datatype_hash(Core.TypeEq), jl_object_id_of_type(Runtime.unsafe_cast(Core.TypeEq, v).T))
+        kind === Core.TypeEgal && return bitmix(datatype_hash(Core.TypeEgal), jl_object_id_of_type(Runtime.unsafe_cast(Core.TypeEgal, v).T))
     end
     kind === Core.TypeofBottom || jl_error("the object id of a value of the runtime's own")
     return ~datatype_hash(Core.TypeofBottom)

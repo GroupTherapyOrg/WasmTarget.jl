@@ -7,6 +7,13 @@
 # precedent(dart: the wasm target's @patch libraries, sdk/lib/_internal/wasm; gpucompiler: a device's
 # overlays of Base in its method table).
 
+# the store of an element's #undef, which Julia 1.14 made a public function of another name
+@static if VERSION < v"1.14-"
+@quarantine pin"julia/base/genericmemory.jl:78 _unsetindex!" "the store of an element's #undef by its name in each Julia" Base._unsetindex! const unset_element! = Base._unsetindex!
+else
+@quarantine pin"julia/base/genericmemory.jl:78 _unsetindex!" "the store of an element's #undef by its name in each Julia" Base.unsetindex! const unset_element! = Base.unsetindex!
+end
+
 @quarantine pin"julia/base/genericmemory.jl:116 unsafe_copyto!" "julia/base/genericmemory.jl:116 unsafe_copyto! of two MemoryRefs copies through pointers (memmove, jl_genericmemory_copyto); WasmGC copies the data arrays" Base.unsafe_copyto! @consistent_overlay METHOD_TABLE function Base.unsafe_copyto!(dest::MemoryRef{T}, src::MemoryRef{T}, n)::MemoryRef{T} where {T}
     n == 0 && return dest
     @boundscheck memoryref(dest, n), memoryref(src, n)
@@ -37,7 +44,7 @@ end
             if isassigned(src, soffs + i - 1)
                 dest[doffs + i - 1] = src[soffs + i - 1]
             else
-                Base._unsetindex!(dest, doffs + i - 1)
+                unset_element!(dest, doffs + i - 1)
             end
         end
     else
@@ -45,18 +52,28 @@ end
             if isassigned(src, soffs + i - 1)
                 dest[doffs + i - 1] = src[soffs + i - 1]
             else
-                Base._unsetindex!(dest, doffs + i - 1)
+                unset_element!(dest, doffs + i - 1)
             end
         end
     end
     return dest
 end
 
+@static if VERSION < v"1.14-"
 @quarantine pin"julia/base/genericmemory.jl:78 _unsetindex!" "julia/base/genericmemory.jl:78 _unsetindex! of a MemoryRef stores its #undef through pointers (atomic_pointerset of C_NULL); WasmGC stores the data array's null" Base._unsetindex! @consistent_overlay METHOD_TABLE @inline function Base._unsetindex!(A::MemoryRef{T})::MemoryRef{T} where {T}
     Base.@_propagate_inbounds_meta
     @boundscheck memoryref(A, 1)
     wasm_memory_unset!(A)
     return A
+end
+else
+# Julia 1.14 names it unsetindex!, whose memoryrefunset! stores the #undef
+@quarantine pin"julia/base/genericmemory.jl:78 _unsetindex!" "julia/base/genericmemory.jl:78 _unsetindex! of a MemoryRef stores its #undef through pointers (atomic_pointerset of C_NULL); WasmGC stores the data array's null" Base.unsetindex! @consistent_overlay METHOD_TABLE @inline function Base.unsetindex!(A::MemoryRef{T})::MemoryRef{T} where {T}
+    Base.@_propagate_inbounds_meta
+    @boundscheck memoryref(A, 1)
+    wasm_memory_unset!(A)
+    return A
+end
 end
 
 @quarantine pin"julia/base/genericmemory.jl:204 fill!" "julia/base/genericmemory.jl:204 fill! of a byte memory memsets its elements through its address; WasmGC fills the data array" Base.fill! @consistent_overlay METHOD_TABLE function Base.fill!(a::Union{Memory{UInt8},Memory{Int8}}, x::Integer)::Union{Memory{UInt8},Memory{Int8}}

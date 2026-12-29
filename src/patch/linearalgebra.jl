@@ -1978,7 +1978,8 @@ end
     end
 end
 
-@quarantine pin"julia/base/experimental.jl:421 consistent_overlay" "pure-Julia LAPACK sytrf!/sytrf_rook!/hetrf!/hetrf_rook! Bunch-Kaufman kernel replacing libblastrampoline foreign calls" LinearAlgebra.checksquare function _la_sytrf_core!(uplo::AbstractChar, A::AbstractMatrix{T}, ipiv::AbstractVector{Int64}, herm::Bool, rook::Bool)::Tuple{AbstractMatrix{T}, AbstractVector{Int64}, Int64} where {T<:Union{Float32, Float64, ComplexF32, ComplexF64}}
+# (`ipiv` is of any type, as in _la_gesv_inplace!)
+@quarantine pin"julia/base/experimental.jl:421 consistent_overlay" "pure-Julia LAPACK sytrf!/sytrf_rook!/hetrf!/hetrf_rook! Bunch-Kaufman kernel replacing libblastrampoline foreign calls" LinearAlgebra.checksquare function _la_sytrf_core!(uplo::AbstractChar, A::AbstractMatrix{T}, ipiv::Any, herm::Bool, rook::Bool)::Tuple{AbstractMatrix{T}, AbstractVector{Int64}, Int64} where {T<:Union{Float32, Float64, ComplexF32, ComplexF64}}
     LinearAlgebra.require_one_based_indexing(A)
     LinearAlgebra.chkstride1(A)
     local n = LinearAlgebra.checksquare(A)
@@ -2642,7 +2643,8 @@ end
     return _la_gttrs!('N', dl_, d_, du_, du2, ipiv, B)
 end
 
-@quarantine pin"julia/base/experimental.jl:421 consistent_overlay" "pure-Julia LAPACK gesv! in-place kernel replacing libblastrampoline dgesv/sgesv/zgesv/cgesv foreign calls" LinearAlgebra.SingularException function _la_gesv_inplace!(A::AbstractMatrix{T}, ipiv::AbstractVector{Int64}, B::AbstractVecOrMat{T})::Nothing where {T<:Union{Float32, Float64, ComplexF32, ComplexF64}}
+# (`ipiv` is of any type, as LAPACK's pointer to it is: Julia 1.14 would narrow what the caller knows of it by the type written here)
+@quarantine pin"julia/base/experimental.jl:421 consistent_overlay" "pure-Julia LAPACK gesv! in-place kernel replacing libblastrampoline dgesv/sgesv/zgesv/cgesv foreign calls" LinearAlgebra.SingularException function _la_gesv_inplace!(A::AbstractMatrix{T}, ipiv::Any, B::AbstractVecOrMat{T})::Nothing where {T<:Union{Float32, Float64, ComplexF32, ComplexF64}}
     LinearAlgebra.require_one_based_indexing(A, B)
     LinearAlgebra.chkstride1(A, B)
     local n = LinearAlgebra.checksquare(A)
