@@ -62,6 +62,8 @@ function join_simple(@nospecialize(a), @nospecialize(b))
     same_type(a, b) && return a
     (a === NAMES.any || b === NAMES.any) && return NAMES.any
     (ptype(a) || a isa PVar) && (ptype(b) || b isa PVar) || return a
+    b isa PTypeOf && a isa PData && (b.egal || b.T isa PBottomType) && kind_of(b.T) === a && return a
+    a isa PTypeOf && b isa PData && (a.egal || a.T isa PBottomType) && kind_of(a.T) === b && return b
     return make_union(Any[a, b])
 end
 function meet_simple(@nospecialize(a), @nospecialize(b))
@@ -534,13 +536,23 @@ function inter_tuple(x::PData, y::PData, e::IEnv, pos::Int)
     same_types(out, ys) && return y
     return tuple_type(out)
 end
+"`x` is the type of one type, so it is the intersection itself or nothing is."
+function inter_exact(x::PTypeOf, @nospecialize(y), e::IEnv, R::Bool, pos::Int)
+    if y isa PTypeOf
+        y.egal && return same_type(x.T, y.T) ? x : BOTTOM
+        local i = R ? inter_invariant(y.T, x.T, e) : inter_invariant(x.T, y.T, e)
+        return i === nothing || i isa PBottomType ? BOTTOM : x
+    end
+    return pos != INV && !has_free(y) && subtype(kind_of(x.T), y) ? x : BOTTOM
+end
 function inter_type_kind(x::PTypeOf, @nospecialize(y), e::IEnv)
     (y === TYPE[] || y === NAMES.any) && return x
     y isa PData || return BOTTOM
     local T = x.T
     if !(T isa PVar)
-        local k = kind_of(T)
-        return k !== nothing && sub_in(k, y, e, true) ? x : BOTTOM
+        dangling(T, e.vars) && return kind_of(T) === y ? x : BOTTOM
+        for k in kinds_held(T); sub_in(k, y, e, true) && return x; end
+        return BOTTOM
     end
     is_kind(y) || return BOTTOM
     y === KINDS.TypeofBottom && T.lb isa PBottomType && return PTypeOf(BOTTOM)
@@ -656,6 +668,8 @@ function inter(@nospecialize(x), @nospecialize(y), e::IEnv, pos::Int)
         return join_simple(a, b)
     end
     y isa PAll && return inter_unionall(x, y, e, true, pos)
+    x isa PTypeOf && x.egal && return inter_exact(x, y, e, false, pos)
+    y isa PTypeOf && y.egal && return inter_exact(y, x, e, true, pos)
     if x isa PTypeOf && y isa PTypeOf
         local i = inter_invariant(x.T, y.T, e)
         return i === nothing ? BOTTOM : PTypeOf(i)

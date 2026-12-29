@@ -42,6 +42,8 @@ function foreign(n::Symbol, a::Vector{Any}, fr::Frame)      # a[1] is the type o
     local rt = a[1]
     if n === :jl_string_ptr || n === :jl_symbol_name
         return PPtr(ptype(rt) && rt isa PData && rt.name === T_.Ptr ? rt : T_.PtrNothing, a[2] isa Symbol ? String(a[2]) : a[2], 0)
+    elseif n === :jl_intrinsic_name
+        return PPtr(rt::PData, String((a[2]::PIntrinsic).name), 0)
     elseif n === :jl_uv_puts                                 # (what Core prints, to the page's one stream)
         call(Any[base(:write), PAGE_OUT[], bytes_string(as_ptr(a[3]), count_of(a[4]))])
         return nothing
@@ -597,8 +599,8 @@ function module_names(m::PModule, all::Bool, imported::Bool, usings::Bool)::Vect
     all_names!(m)
     for b_ in values(m.bindings)
         local b = b_::PBinding
-        b.kind == GUARD && continue
-        (b.exported || b.public || all && b.kind != IMPORT || imported && b.kind == IMPORT) && push!(out, b.name)
+        # (an exported name is listed whether or not it was looked up yet: module.c append_module_names)
+        (b.exported || b.public || all && b.kind != IMPORT && b.kind != GUARD || imported && b.kind == IMPORT) && push!(out, b.name)
     end
     return out
 end

@@ -22,7 +22,10 @@ function apply_type(@nospecialize(t), ps::Vector{Any})
         end
         return tuple_type(ps)
     elseif (t === KINDS.TypeEq || t === KINDS.TypeEgal) && t !== KINDS.DataType
-        return PTypeOf(only(ps))
+        local T = only(ps)
+        t === KINDS.TypeEq && return PTypeOf(T)
+        ptype(T) && !has_free(T) || type_error(:TypeEgal, TYPE[], T)
+        return exactly(T)
     elseif t isa PVararg
         local n = length(ps) == 2 ? ps[2] : nothing
         n isa Int && n < 0 && err(:ArgumentError, string("Vararg length is negative: ", n))

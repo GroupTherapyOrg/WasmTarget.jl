@@ -31,7 +31,7 @@ function resolve_refs(@nospecialize(t), to::IdDict{Any,Any})
         return T === t.T && N === t.N ? t : PVararg(T, N)
     elseif t isa PTypeOf
         local T = resolve_refs(t.T, to)
-        return T === t.T ? t : PTypeOf(T)
+        return T === t.T ? t : PTypeOf(T, t.egal)
     elseif t isa PData && !isempty(t.params)
         local ps = Any[resolve_refs(p, to) for p in t.params]
         all_same(ps, t.params) && return t
@@ -141,7 +141,7 @@ function old_for_new(@nospecialize(t), n::PName, o::PName)
     t isa PData && return t.name === n || any_type(t.params) ? make_type(t.name === n ? o : t.name, Any[old_for_new(p, n, o) for p in t.params]) : t
     t isa PUnion && return make_union(Any[old_for_new(t.a, n, o), old_for_new(t.b, n, o)])
     t isa PAll && return PAll(t.var, old_for_new(t.body, n, o))
-    t isa PTypeOf && return PTypeOf(old_for_new(t.T, n, o))
+    t isa PTypeOf && return PTypeOf(old_for_new(t.T, n, o), t.egal)
     t isa PVararg && return PVararg(old_for_new(t.T, n, o), t.N)
     return t
 end

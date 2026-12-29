@@ -67,8 +67,11 @@ struct NoLength end
 const NOLENGTH = NoLength()
 struct PBottomType end
 const BOTTOM = PBottomType()
-"`Type{T}`."
-mutable struct PTypeOf; const T::Any; end
+"`Type{T}`, of every type equal to `T`; `TypeEgal{T}` where `egal`, of `T` itself alone."
+mutable struct PTypeOf; const T::Any; const egal::Bool; end
+PTypeOf(@nospecialize(T)) = PTypeOf(T, false)
+"The type of the one value `x`, a type (julia/src/jltypes.c jl_wrap_TypeEgal, jl_inst_arg_tuple_type)."
+exactly(@nospecialize(x)) = x isa PBottomType ? KINDS.TypeofBottom : PTypeOf(x, !has_free(x))
 const PType = Union{PData,PUnion,PAll,PBottomType,PTypeOf}
 
 ptype(@nospecialize(x)) = x isa PType
@@ -144,7 +147,7 @@ function same_type(@nospecialize(a), @nospecialize(b), env::Vector{Pair{PVar,PVa
     elseif a isa PVararg
         return b isa PVararg && same_type(a.T, b.T, env) && same_type(a.N, b.N, env)
     elseif a isa PTypeOf
-        return b isa PTypeOf && same_type(a.T, b.T, env)
+        return b isa PTypeOf && a.egal == b.egal && same_type(a.T, b.T, env)
     end
     ptype(b) || b isa PVar || b isa PVararg ? false : values_egal(a, b)
 end
@@ -156,7 +159,7 @@ function hash_type(@nospecialize(x), h::UInt)::UInt
     x isa PUnion && return (local u = UInt(0); for p in union_parts(x); u ⊻= hash_type(p, UInt(5)); end; mix(u, h))
     x isa PAll && return hash_type(x.body, mix(UInt(7), h))
     x isa PVararg && return hash_type(x.T, hash_type(x.N, h))
-    x isa PTypeOf && return hash_type(x.T, mix(UInt(11), h))
+    x isa PTypeOf && return hash_type(x.T, mix(x.egal ? UInt(19) : UInt(11), h))
     x isa PBottomType && return mix(UInt(13), h)
     return mix(value_hash(x), h)
 end
@@ -225,7 +228,7 @@ function subst(@nospecialize(x), env::Env)
     elseif x isa PVararg
         return PVararg(subst(x.T, env), subst(x.N, env))
     elseif x isa PTypeOf
-        return PTypeOf(subst(x.T, env))
+        return PTypeOf(subst(x.T, env), x.egal)
     end
     return x
 end
@@ -475,15 +478,24 @@ function sub(@nospecialize(x), @nospecialize(y), e::SEnv, inv::Bool)::Bool
     # a variable of the left is any type at all, so it is there before one of the right is looked for
     x isa PAll && return (y isa PAll && same_type(x, y)) || with_var(x, y, e, inv, false)
     y isa PAll && return with_var(y, x, e, inv, true)
+    # (the types equal to one may be of several kinds, which only the union holds together)
+    y isa PUnion && x isa PTypeOf && !x.egal && !(x.T isa PVar) && !has_free(y) && !dangling(x.T, e.vars) && all(k -> subtype(k, y), kinds_held(x.T)) && return true
     y isa PUnion && return (x === y.a || x === y.b) || choose(x, y, e, inv, true)
     y isa PBottomType && return false
     if x isa PTypeOf
-        y isa PTypeOf && return equal(x.T, y.T, e)
-        local k = kind_of(x.T)
-        return k !== nothing && sub(k, y, e, inv)
+        if y isa PTypeOf
+            y.egal && return x.egal && same_type(x.T, y.T)
+            return equal(x.T, y.T, e)
+        end
+        (x.egal || dangling(x.T, e.vars)) && return sub(kind_of(x.T), y, e, inv)
+        (y === TYPE[] || x.T isa PVar) && return y === TYPE[]
+        for k in kinds_held(x.T); sub(k, y, e, inv) || return false; end
+        return true
     elseif y isa PTypeOf
         # a kind holds each type of its kind, so only `Type` itself holds it
-        return x isa PData && (x === KINDS.TypeofBottom && y.T isa PBottomType || is_kind(x) && y.T isa PVar && sub_all(y.T, e, inv))
+        y.egal && return false
+        x === KINDS.TypeofBottom && return equal(BOTTOM, y.T, e)
+        return x isa PData && is_kind(x) && y.T isa PVar && sub_all(y.T, e, inv)
     end
     local a, b = x::PData, y::PData
     while a.name !== b.name
@@ -526,7 +538,61 @@ function join_types(@nospecialize(a), @nospecialize(b))
     return PUnion(a, b)
 end
 
-kind_or_self(@nospecialize(t)) = (local k = t isa PTypeOf ? kind_of(t.T) : nothing; k === nothing ? t : k)
+# (the kind of the one value of a `TypeEgal{T}`, or of all those of a `Type{T}` where they are of one: subtype.c widen_Type_if_concrete)
+kind_or_self(@nospecialize(t)) = t isa PTypeOf && !(t.T isa PVar) && (t.egal || length(kinds_held(t.T)) == 1) ? kind_of(t.T) : t
+"Whether `t` is a type with free variables, none of them bound here: a type passed as a value, which is of its own kind (subtype.c typeeq_is_dangling_key)."
+dangling(@nospecialize(t), vars::Vector)::Bool = !(t isa PVar) && has_free(t) && !any(b -> has_var(t, b.var), vars)
+"The kinds the types equal to `t` may be of (subtype.c typeeq_kind_mask): `Int` is also `T where Int<:T<:Int`, a UnionAll."
+function kinds_held(@nospecialize(t))::Vector{PData}
+    t isa PBottomType && return PData[KINDS.TypeofBottom]
+    local out = PData[KINDS.UnionAll]
+    hold_kinds!(out, t)
+    return out
+end
+hold!(out::Vector{PData}, k::PData)::Nothing = (k in out || push!(out, k); nothing)
+hold_all!(out::Vector{PData})::Nothing = foreach(k -> hold!(out, k), (KINDS.TypeofBottom, KINDS.DataType, KINDS.Union, KINDS.UnionAll, KINDS.TypeEq::PData, KINDS.TypeEgal::PData))
+function hold_kinds!(out::Vector{PData}, @nospecialize(t))::Nothing
+    if t isa PBottomType; hold!(out, KINDS.TypeofBottom)
+    elseif t isa PTypeOf
+        hold!(out, t.egal ? KINDS.TypeEgal : KINDS.TypeEq)
+        !t.egal && (t.T isa PVar || may_be_empty(t.T)) && hold!(out, KINDS.DataType)
+    elseif t isa PData
+        hold!(out, KINDS.DataType)
+        t === KINDS.TypeofBottom && hold!(out, KINDS.TypeEq)
+        if t.name === NAMES.Tuple
+            for p in t.params
+                may_be_union(p) && hold!(out, KINDS.Union)
+                p isa PVararg || may_be_empty(p) && hold!(out, KINDS.TypeofBottom)
+            end
+        end
+    elseif t isa PUnion
+        local ps = union_parts(t)
+        all(p -> p isa PData || p isa PTypeOf, ps) || return hold_all!(out)
+        hold!(out, KINDS.Union)
+        all(p -> p isa PData && p.name === NAMES.Tuple, ps) && hold!(out, KINDS.DataType)
+        has_free(t) && foreach(p -> hold_kinds!(out, p), ps)
+    elseif t isa PAll
+        same_type(t.var.lb, t.var.ub) && return hold_kinds!(out, subst(t.body, t.var, t.var.lb))
+        wrapper_like(t) || hold_kinds!(out, t.body)
+    else; hold_all!(out)
+    end
+    return nothing
+end
+may_be_union(@nospecialize(p))::Bool = p isa PUnion || p isa PVararg && may_be_union(p.T) || p isa PVar && !is_concrete(p.ub) && !(p.ub isa PBottomType) || p isa PAll && may_be_union(p.body) ||
+    p isa PData && p.name === NAMES.Tuple && any(may_be_union, p.params)
+may_be_empty(@nospecialize(p))::Bool = p isa PBottomType || p isa PVar && (p.lb isa PBottomType || p.lb isa PVar) || p isa PUnion && may_be_empty(p.a) && may_be_empty(p.b) ||
+    p isa PAll && may_be_empty(p.body) || p isa PData && p.name === NAMES.Tuple && any(q -> !(q isa PVararg) && may_be_empty(q), p.params)
+"Whether each variable is a parameter by itself, met once: such a type equals only other UnionAlls."
+function wrapper_like(@nospecialize(t))::Bool
+    local core = unwrap_all(t)
+    core isa PData && core.name !== NAMES.Tuple || return false
+    while t isa PAll
+        local v = t.var
+        same_type(v.lb, v.ub) || v.lb isa PBottomType && !has_free(v.ub) && count_occurs(t.body, v) == 1 && any(p -> p === v, core.params) || return false
+        t = t.body
+    end
+    return true
+end
 kinds_of(@nospecialize(t)) = make_union(Any[kind_or_self(p) for p in union_parts(t)])
 function in_invariant(@nospecialize(x), v::PVar, inv::Bool)::Bool
     x isa PVar && return x === v && inv
@@ -635,7 +701,7 @@ function kind_of(@nospecialize(t))
     t isa PUnion && return KINDS.Union
     t isa PAll && return KINDS.UnionAll
     t isa PBottomType && return KINDS.TypeofBottom
-    t isa PTypeOf && return KINDS.TypeEq
+    t isa PTypeOf && return t.egal ? KINDS.TypeEgal : KINDS.TypeEq
     t isa PVar && return nothing
     return nothing
 end
@@ -900,7 +966,7 @@ function show_type(io::IO, @nospecialize(t))::Nothing
         show_type(io, t.body); print(io, " where "); show_bounds(io, t.var)
     elseif t isa PVar; print(io, t.name)
     elseif t isa PVararg; print(io, "Vararg{"); show_type(io, t.T); t.N isa NoLength || (print(io, ", "); show_type(io, t.N)); print(io, '}')
-    elseif t isa PTypeOf; print(io, "Type{"); show_type(io, t.T); print(io, '}')
+    elseif t isa PTypeOf; print(io, t.egal ? "TypeEgal{" : "Type{"); show_type(io, t.T); print(io, '}')
     elseif t isa PBottomType; print(io, "Union{}")
     elseif t isa Union{Prim,Symbol}; show(io, t)
     else; print(io, '_')

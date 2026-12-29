@@ -301,7 +301,7 @@ function same_call(ts::Vector{Any}, a::Vector{Any})::Bool
     length(ts) == length(a) || return false
     for i in eachindex(a)
         local x, t = a[i], ts[i]
-        (ptype(x) ? t isa PTypeOf && same_type(t.T, x) : type_of(x) === t) || return false
+        (ptype(x) ? (t isa PTypeOf ? same_type(t.T, x) : x isa PBottomType && t === KINDS.TypeofBottom) : type_of(x) === t) || return false
     end
     return true
 end
@@ -471,12 +471,12 @@ const EXPAND = Ref{Expander}(InImage())
 function generated_code(m::PMethod, a::Vector{Any}, sparams::Vector{Any})::PCode
     local h = UInt(length(a))
     for x in a; h = mix(arg_id(x), h); end
-    return generated_as(m, h, Any[ptype(x) ? PTypeOf(x) : type_of(x) for x in a], sparams)
+    return generated_as(m, h, Any[call_type(x) for x in a], sparams)
 end
 "The same for the types of a call."
 function generated_for(m::PMethod, ts::Vector{Any}, sparams::Vector{Any})::PCode
     local h = UInt(length(ts))
-    for t in ts; h = mix(t isa PTypeOf ? arg_id(t.T) : (t::PData).id, h); end
+    for t in ts; h = mix(t isa PTypeOf ? arg_id(t.T) : t === KINDS.TypeofBottom ? arg_id(BOTTOM) : (t::PData).id, h); end
     return generated_as(m, h, ts, sparams)
 end
 function generated_as(m::PMethod, h::UInt, ts::Vector{Any}, sparams::Vector{Any})::PCode

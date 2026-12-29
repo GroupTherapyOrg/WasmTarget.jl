@@ -66,7 +66,7 @@ function optimize!()
     Trainer.keep_calls!()
     for bucket in values(Trainer.MADE), c in bucket
         # (a type is passed as itself, which 1.14 tells from the types equal to it)
-        local tt = try; Tuple{Any[t isa Trainer.PTypeOf ? Core.TypeEgal{Trainer.native_of(t.T)} : Trainer.native_of(t) for t in c.types]...}; catch; continue; end
+        local tt = try; Tuple{Any[Trainer.native_of(t) for t in c.types]...}; catch; continue; end
         of_session(tt) && add!(instance_for(tt))
     end
     get(ENV, "IMAGE_COMPILER", "1") == "1" && foreach(add!, compiler_instances())

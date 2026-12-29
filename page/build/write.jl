@@ -84,7 +84,7 @@ function write_record!(o::Out, @nospecialize(x))
     elseif x isa PUnion; number!(o, R_UNION); value!(o, x.a); value!(o, x.b)
     elseif x isa PAll; number!(o, R_ALL); value!(o, x.var); value!(o, x.body)
     elseif x isa PVararg; number!(o, R_VARARG); value!(o, x.T); value!(o, x.N)
-    elseif x isa PTypeOf; number!(o, R_TYPEOF); value!(o, x.T)
+    elseif x isa PTypeOf; number!(o, R_TYPEOF); number!(o, x.egal ? 1 : 0); value!(o, x.T)
     elseif x isa PTuple; number!(o, R_TUPLE); values!(o, x.v)
     elseif x isa PSvec; number!(o, R_SVEC); values!(o, x.v)
     elseif x isa PObj

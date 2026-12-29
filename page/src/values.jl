@@ -147,15 +147,15 @@ function type_of(@nospecialize(x))
 end
 tuple_of(x::PTuple) = (local t = x.type; t === nothing ? (x.type = tuple_type(Any[type_of(e) for e in x.v])) : t)::PData
 "The type a value is called with: a type's is `Type{T}`."
-call_type(@nospecialize(x)) = ptype(x) ? PTypeOf(x) : type_of(x)
+call_type(@nospecialize(x)) = ptype(x) ? exactly(x) : type_of(x)
 
 function is_a(@nospecialize(x), @nospecialize(T))::Bool
     T === NAMES.any && return true
     if ptype(x)
-        T isa PTypeOf && return types_equal(x, T.T)
+        T isa PTypeOf && return T.egal ? same_type(x, T.T) : types_equal(x, T.T)
         T isa PData && return (local k = kind_of(x)::PData; T === k || subtype(k, T))
         T isa PUnion && return is_a(x, T.a) || is_a(x, T.b)
-        return subtype(PTypeOf(x), T)
+        return subtype(exactly(x), T)
     end
     local t = type_of(x)::PData
     return t === T || (T isa PData && T.name === t.name && !T.free && concrete(T) ? false : subtype(t, T))
@@ -389,6 +389,8 @@ function get_byte(@nospecialize(b), at::Int)::UInt8
         return byte_of(b, at, b.type)
     elseif b isa CMemory
         return unsafe_load(Ptr{UInt8}(b.p), at + 1)
+    elseif is_prim(b) || b isa PTuple                          # a value in a Ref{Any}, read where it lies
+        return byte_of(b, at, type_of(b))
     end
     err(:ErrorException, "a pointer into nothing was read")
 end
@@ -446,6 +448,8 @@ function load(p::PPtr, T::PData, i::Int)       # i from 0, in elements
         return b.v[(p.at + 8i) ÷ 8]
     elseif b isa PObj && p.at == 0 && i == 0 && length(b.f) == 1 && type_of(b.f[1]) === T
         return b.f[1]
+    elseif b isa PObj && p.at == 0 && i == 0 && T.name === T_.Ptr && length(b.f) == 1 && !is_bits(field_types(b.type)[1])
+        return b.f[1] isa Undef ? PPtr(T, nothing, 0) : PPtr(T, b.f[1], 0)      # (the slot of a Ref{Any} holds an address)
     end
     local w = elem_width(T)
     w == 1 && return of_bits(T, UInt128(get_byte(b, p.at + i)))
@@ -605,11 +609,11 @@ function field_bits(n::PName, marked::Vector{Int})::PPtr
     for i in marked; m.b[(i-1)>>3+1] |= 0x01 << ((i - 1) & 7); end
     return PPtr(T_.PtrNothing, m, 0)
 end
-"A type's flags (julia.h jl_datatype_t: hasfreetypevars, isconcretetype, isdispatchtuple, isbitstype, has_concrete_subtype, ismutationfree, isidentityfree)."
+"A type's flags (julia.h jl_datatype_t: hasfreetypevars, isconcretetype, isdispatchtuple, isbitstype, has_concrete_subtype, isprimitivetype, ismutationfree, isidentityfree)."
 function type_flags(x::PData)::UInt16
     x.flags >= 0 && return UInt16(x.flags)
     local n = filled(x.name); local whole = concrete(x)
-    local out = UInt16((x.free ? 1 : 0) | (whole ? 2 : 0) | (is_bits(x) ? 8 : 0))
+    local out = UInt16((x.free ? 1 : 0) | (whole ? 2 : 0) | (is_bits(x) ? 8 : 0) | (n.primitive != 0 ? 0x0080 : 0))
     x.name === NAMES.Tuple && all(dispatched, x.params) && (out |= 0x0004)
     x.flags = Int(out)                                       # (what a type that holds itself reads of itself)
     x.name === NAMES.Tuple && !all(p -> p !== BOTTOM && (p isa PVararg ? p.T !== BOTTOM : ptype(p) || p isa PVar), x.params) || (out |= 0x0020)
@@ -633,7 +637,7 @@ function type_flags(x::PData)::UInt16
     x.flags = Int(out)
     return out
 end
-dispatched(@nospecialize(p))::Bool = p isa PTypeOf ? isempty(free_vars!(Any[], p)) : p isa PData && !is_kind(p) && concrete(p)
+dispatched(@nospecialize(p))::Bool = p isa PTypeOf ? p.egal || p.T isa PBottomType : p isa PData && !is_kind(p) && concrete(p)
 free_of(@nospecialize(t), what::UInt16)::Bool = (t = unwrap_all(t); t isa PUnion ? free_of(t.a, what) && free_of(t.b, what) : t isa PData && type_flags(t) & what != 0)
 function field_defined(@nospecialize(x), @nospecialize(name))::Bool
     if x isa PObj

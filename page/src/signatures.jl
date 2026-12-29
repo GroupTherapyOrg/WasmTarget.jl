@@ -49,11 +49,83 @@ function tail_in_env(@nospecialize(sig), sparams::Vector{Any})::PVararg
     while sig isa PAll
         i += 1
         local v = i <= length(sparams) ? sparams[i] : sig.var
+        v isa PSvec && (v = v.v[1])
         t = subst(t, sig.var, v)
         v isa PVar && push!(open_, v)
         sig = sig.body
     end
     return PVararg(wrap_all(open_, t), vm.N isa NoLength ? NOLENGTH : vm.N isa PVar ? NOLENGTH : vm.N)
+end
+
+"The type a slot holds an argument to be, exactly or up to `==`; nothing for a slot of no type value (`slot_type_value`)."
+type_held(@nospecialize(t)) = t === KINDS.TypeofBottom ? BOTTOM : t isa PTypeOf && !(t.T isa PVar) ? t.T : nothing
+"Whether `t` is a `Type{Type{...}}` too deep to specialize on."
+nested_type(@nospecialize(t), closed::Bool)::Bool = (local a = type_held(t); local b = a === nothing ? nothing : some_type(a); b !== nothing && (closed || some_type(b) !== nothing))
+some_type(@nospecialize(t)) = t === KINDS.TypeofBottom ? BOTTOM : t isa PTypeOf ? t.T : nothing
+"Whether `t` is what a nested type is widened to in a slot of the declared `ti`."
+function nested_widening(@nospecialize(t), @nospecialize(ti), closed::Bool)::Bool
+    local d = meet(ti, all_types())
+    is_kind_(d) || !types_equal(d, t) && return false
+    local v = PVar(:T, BOTTOM, NAMES.any)
+    return !(meet(d, PAll(v, closed ? PTypeOf(PTypeOf(v)) : PTypeOf(PTypeOf(PTypeOf(v))))) isa PBottomType)
+end
+"""
+What a compilation signature has in the slot `i` in place of `t`, nothing where it keeps it; `ok` is set to whether a signature with `t`
+there is one (julia/src/gf.c:1212 compile_slot, rule by rule in its order).
+"""
+function slot_kept(m::PMethod, i::Int, @nospecialize(decl), @nospecialize(ti), @nospecialize(t), from_vararg::Bool, ok::Union{Nothing,Ref{Bool}})
+    local at = min(i, m.nargs) - 1
+    local closed, tail = !has_free(decl), i > m.nargs && m.isva
+    local uncalled = 0 < at <= 8 && !is_called(m, at)
+    local held = type_held(t)
+    local says(b::Bool) = (ok === nothing || (ok[] = b); nothing)
+    if is_kind_(ti)
+        says(held !== nothing ? held isa PBottomType && subtype(KINDS.TypeofBottom, ti) : is_kind_(t) && subtype(t, ti))
+        return ti
+    end
+    if held !== nothing && closed && subtype(kind_of(held), ti) && !subtype(all_types(), ti)
+        if t isa PData || (t::PTypeOf).egal || held isa PBottomType
+            says(held isa PBottomType)
+            return kind_of(held)
+        end
+        ok === nothing || return says(false)
+    end
+    if held === nothing && is_kind_(t)
+        local kept = subtype(t, ti) && !subtype(all_types(), ti)
+        says(kept)
+        kept && return nothing
+        return unmarked(m, at) && closed ? decl : all_types()
+    end
+    if unmarked(m, at) && closed
+        says(same_type(t, decl))
+        return decl === t ? nothing : decl
+    end
+    ok !== nothing && t isa PTypeOf && !t.egal && !(t.T isa PBottomType) && !closed && !from_vararg && return says(false)
+    types_equal(t, all_types()) && return says(subtype(all_types(), ti) || tail)
+    if held === nothing && !(t isa PData) && subtype(t, all_types())
+        local widened = !tail && !(decl isa PTypeOf && !decl.egal && closed) && nested_widening(t, ti, closed)
+        says(widened)
+        return widened ? nothing : all_types()
+    end
+    if held !== nothing
+        if closed && general_type(ti) && !is_called(m, at)
+            says(false)
+            return all_types()
+        end
+        decl isa PTypeOf && !decl.egal && closed && return says(true)
+        if nested_type(t, closed)
+            ok === nothing || return says(!tail && nested_widening(t, ti, closed))
+            tail && return all_types()
+            local d = meet(ti, all_types())
+            return is_kind_(d) ? all_types() : d
+        end
+        return says(true)
+    end
+    if uncalled && closed && subtype(t, T_.Function) && subtype(T_.Function, ti)
+        says(t === T_.Function)
+        return T_.Function
+    end
+    return says(is_concrete(t))
 end
 
 function compilation_params(tt::PData, sparams::Vector{Any}, m::PMethod)::Union{Nothing,Vector{Any}}
@@ -73,38 +145,9 @@ function compilation_params(tt::PData, sparams::Vector{Any}, m::PMethod)::Union{
     local out = copy(tt.params)
     local tail = tva ? last(out)::PVararg : nothing
     for i in 1:np
-        local elt = no_vararg(out[i])
-        local decl = slot_type(ds, i); local ti = rewrap(decl, m.sig)
-        local at = min(i, nargs) - 1
-        if is_kind_(ti)
-            out[i] = elt = ti
-        elseif elt isa PTypeOf && !(elt.T isa PVar)
-            local kind = kind_of(elt.T)
-            subtype(kind, ti) && !subtype(all_types(), ti) && (out[i] = elt = kind)
-        elseif is_kind_(elt)
-            subtype(elt, ti) && !subtype(all_types(), ti) || (out[i] = elt = all_types())
-        end
-        is_kind_(elt) && continue
-        if unmarked(m, at) && !has_free(decl) && !is_kind_(decl)
-            decl === elt || (out[i] = decl)
-            continue
-        end
-        if elt isa PAll && types_equal(elt, all_types())
-        elseif !(elt isa PData || elt isa PTypeOf) && subtype(elt, all_types())
-            out[i] = all_types()
-        elseif elt isa PTypeOf
-            if !has_free(decl) && general_type(ti)
-                is_called(m, at) || (out[i] = all_types())
-            elseif elt.T isa PTypeOf && ((elt.T::PTypeOf).T isa PTypeOf || !has_free(decl))
-                if i < nargs || !m.isva
-                    local d = meet(ti, all_types())
-                    out[i] = is_kind_(d) ? all_types() : d
-                else
-                    out[i] = all_types()
-                end
-            end
-        end
-        0 < at <= 8 && !is_called(m, at) && !has_free(decl) && subtype(elt, T_.Function) && subtype(T_.Function, ti) && (out[i] = T_.Function)
+        local decl = slot_type(ds, i)
+        local put = slot_kept(m, i, decl, rewrap(decl, m.sig), no_vararg(out[i]), false, nothing)
+        put === nothing || (out[i] = put)
     end
     tail === nothing || out[np] isa PVararg || (out[np] = PVararg(out[np], tail.N))
     if np >= nspec && unbound
@@ -112,7 +155,7 @@ function compilation_params(tt::PData, sparams::Vector{Any}, m::PMethod)::Union{
         local all_in = true
         for j in nspec:length(out); subtype(no_vararg(out[j]), ti) || (all_in = false; break); end
         local t = if all_in
-            PVararg(ti isa PTypeOf && ti.T isa PTypeOf ? all_types() : ti, NOLENGTH)
+            PVararg(nested_type(ti, true) ? all_types() : ti, NOLENGTH)
         else
             tail_in_env(m.sig, sparams)
         end
@@ -157,42 +200,12 @@ function is_compilable(@nospecialize(t), sparams::Vector{Any}, m::PMethod)::Bool
         if elt isa PVararg
             same_type(elt, tail_in_env(m.sig, sparams)) && continue
             elt = elt.T
-            elt isa PTypeOf && elt.T isa PTypeOf && return false
+            nested_type(elt, true) && return false
         end
-        local decl = slot_type(ds, i); local ti = rewrap(decl, m.sig)
-        local at = min(i, nargs) - 1
-        if unmarked(m, at) && !has_free(decl) && !is_kind_(decl)
-            same_type(elt, decl) || return false
-            continue
-        end
-        if is_kind_(elt)
-            subtype(elt, ti) && !subtype(all_types(), ti) || return false
-            continue
-        end
-        is_kind_(ti) && return false
-        if unwrap_all(elt) isa PTypeOf
-            local called = is_called(m, at) || has_free(decl)
-            if types_equal(elt, all_types())
-                !called && general_type(ti) || i >= nargs && m.isva || return false
-                continue
-            end
-            !called && general_type(ti) && return false
-            elt isa PTypeOf || return false
-            elt.T === BOTTOM && return false
-            local kind = kind_of(elt.T)
-            subtype(kind, ti) && !subtype(all_types(), ti) && return false
-            if elt.T isa PTypeOf && ((elt.T::PTypeOf).T isa PTypeOf || !has_free(decl))
-                i < nargs || !m.isva || return false
-                local d = meet(ti, all_types())
-                !is_kind_(d) && types_equal(d, elt) || return false
-            end
-            continue
-        end
-        if 0 < at <= 8 && !is_called(m, at) && !has_free(decl) && subtype(elt, T_.Function) && subtype(T_.Function, ti)
-            elt === T_.Function || return false
-            continue
-        end
-        elt isa PData && concrete(elt) || return false
+        local decl = slot_type(ds, i)
+        local ok = Ref(false)
+        slot_kept(m, i, decl, rewrap(decl, m.sig), elt, t.params[i] isa PVararg, ok)
+        ok[] || return false
     end
     return true
 end
@@ -333,7 +346,7 @@ end
 "What `v` is in a type's parameters, where the types matched are of one name."
 function fixed(@nospecialize(y), @nospecialize(x), v::PVar, within::Bool = false)
     y === v && return within ? x : nothing
-    y isa PTypeOf && return x isa PTypeOf ? fixed(y.T, x.T, v, true) : nothing
+    y isa PTypeOf && return x isa PTypeOf ? fixed(y.T, x.T, v, true) : x === KINDS.TypeofBottom ? fixed(y.T, BOTTOM, v, true) : nothing
     y isa PVararg && return x isa PVararg ? (local r = fixed(y.T, x.T, v, within); r === nothing && !(x.N isa NoLength) ? fixed(y.N, x.N, v, true) : r) : fixed(y.T, x, v, within)
     y isa PData && x isa PData && x.name === y.name && has_var(y, v) || return nothing
     for (i, p) in enumerate(y.params)
@@ -342,6 +355,38 @@ function fixed(@nospecialize(y), @nospecialize(x), v::PVar, within::Bool = false
         r === nothing || return r
     end
     return nothing
+end
+"Whether the members of a union passed for one argument give `v` values of their own."
+function varies(@nospecialize(y), @nospecialize(x), v::PVar)::Bool
+    y = no_vararg(y); x = no_vararg(x)
+    has_var(y, v) || return false
+    if x isa PUnion && y !== v
+        local first_ = nothing
+        for p in union_parts(x)
+            local at = fixed(y, p, v)
+            at === nothing && continue
+            first_ === nothing ? (first_ = at) : same_type(first_, at) || return true
+        end
+        return false
+    end
+    y isa PData && y.name === NAMES.Tuple && x isa PData && x.name === NAMES.Tuple || return false
+    for (i, p) in enumerate(x.params)
+        i <= length(y.params) || last(y.params) isa PVararg || break
+        varies(slot_type(y.params, i), p, v) && return true
+    end
+    return false
+end
+"Whether the value of `v` is met spelled as it is: in the one type of a `TypeEgal`, or a parameter outside every `Type`."
+function spelled(@nospecialize(y), @nospecialize(x), v::PVar, within::Bool = false)::Bool
+    y === v && return within
+    y isa PTypeOf && return x isa PTypeOf ? x.egal && spelled(y.T, x.T, v, true) : x === KINDS.TypeofBottom && spelled(y.T, BOTTOM, v, true)
+    y isa PVararg && return x isa PVararg ? spelled(y.T, x.T, v, within) || !(x.N isa NoLength) && spelled(y.N, x.N, v, true) : spelled(y.T, x, v, within)
+    y isa PData && x isa PData && x.name === y.name && has_var(y, v) || return false
+    for (i, p) in enumerate(y.params)
+        i <= length(x.params) || break
+        spelled(p, x.params[i], v, within || y.name !== NAMES.Tuple) && return true
+    end
+    return false
 end
 "Whether a variable that another one's bound names gets a value from that one's."
 function bound_pins(vars::Vector{PVar}, found::Vector{Any}, @nospecialize(body), @nospecialize(left), v::PVar)::Bool
@@ -364,6 +409,8 @@ function compiler_env(@nospecialize(t), @nospecialize(sig))::Vector{Any}
         local at = fixed(body, left, v)
         if at !== nothing
             x = at
+        elseif varies(body, left, v)
+            x = v
         elseif has_var(body, v) && !in_invariant(body, v, false)   # (a variable of another's bound alone is what the subtype test found)
             local met = Any[]
             gather!(met, body, left, v)
@@ -374,7 +421,10 @@ function compiler_env(@nospecialize(t), @nospecialize(sig))::Vector{Any}
         elseif has_free(x)
             push!(out, PSvec(Any[x, sure]))
         elseif has_var(body, v) && !in_invariant(body, v, false) && !leaf_bound(x)
-            push!(out, PSvec(Any[PVar(v.name, BOTTOM, x), sure]))
+            local wide = kinds_of(x)
+            push!(out, leaf_bound(wide) ? wide : PSvec(Any[PVar(v.name, BOTTOM, x), sure]))
+        elseif spelled(body, left, v) || any(u -> has_var(u.ub, v) && spelled(body, left, u), vars)
+            push!(out, x)
         elseif ptype(x) && (has_var(body, v) ? only_in_type(body, v) : all(u -> !has_var(u.ub, v) || has_var(body, u) && only_in_type(body, u), vars))
             push!(out, PSvec(Any[PVar(v.name, x, x), true]))
         else

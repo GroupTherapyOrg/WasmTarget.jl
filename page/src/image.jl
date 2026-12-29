@@ -3,7 +3,7 @@
 #
 # A reference is a number whose two low bits say what it is: a record, a symbol, a small integer, or one of the few values below.
 
-const IMAGE_FORMAT = 4
+const IMAGE_FORMAT = 5
 const R_STRING, R_PRIM, R_BITS, R_PTR, R_VAR, R_DATA, R_UNION, R_ALL, R_VARARG, R_TYPEOF, R_TUPLE, R_SVEC, R_OBJ, R_MEM, R_REF, R_MODULE, R_BINDING, R_METHOD,
     R_NAME, R_INTRINSIC, R_BUILTIN, R_INSTANCE, R_BYTES, R_NUMBERS, R_SPEC = 1:25
 
@@ -153,7 +153,8 @@ function read_plain!(r::Reader, kind::Int)
         local T = value!(r)
         return PVararg(T, value!(r))
     elseif kind == R_TYPEOF
-        return PTypeOf(value!(r))
+        local egal = number!(r) == 1
+        return PTypeOf(value!(r), egal)
     elseif kind == R_REF
         local t = value!(r)::PData; local m = value!(r)::PMem
         return PRef(t, m, int!(r))

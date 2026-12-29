@@ -35,7 +35,7 @@ function lift_type(@nospecialize(t), env::Union{Nothing,LEnv})
         local v = PVar(t.var.name, lift_type(t.var.lb, env), lift_type(t.var.ub, env))
         PAll(v, lift_type(t.body, LEnv(t.var, v, env)))
     elseif isdefined(Core, :TypeEq) && t isa Core.TypeEq; PTypeOf(lift_type(t.T, env))
-    elseif isdefined(Core, :TypeEgal) && t isa Core.TypeEgal; PTypeOf(lift_type(t.T, env))
+    elseif isdefined(Core, :TypeEgal) && t isa Core.TypeEgal; PTypeOf(lift_type(t.T, env), true)
     elseif t isa DataType
         local n = lift_name(t.name)
         local ps = t.parameters
@@ -275,7 +275,7 @@ function native_of(@nospecialize(t), env = nothing)
     end
     t === BOTTOM && return Union{}
     t isa PUnion && return Union{native_of(t.a, env), native_of(t.b, env)}
-    t isa PTypeOf && return Type{native_of(t.T, env)}
+    t isa PTypeOf && return t.egal ? Core.TypeEgal{native_of(t.T, env)} : Type{native_of(t.T, env)}
     if t isa PAll
         local v = TypeVar(t.var.name, native_of(t.var.lb, env), native_of(t.var.ub, env))
         return UnionAll(v, native_of(t.body, (t.var, v, env)))
