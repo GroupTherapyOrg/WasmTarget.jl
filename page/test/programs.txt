@@ -137,3 +137,95 @@ Meta.@lower 1 + 1; Base.@inline k2(x) = x; k2(3)
 "Docs here" struct Doc1; a; end; string(@doc Doc1)
 -- 60
 c = 0; for (i, x) in enumerate([10, 20]); global c += i * x; end; c
+-- 61
+using Random; rand(Xoshiro(1), 3), rand(Xoshiro(3), 1:6, 3), randn(Xoshiro(2), 2), shuffle(Xoshiro(1), 1:5)
+-- 62
+using Random; Random.seed!(7); (rand(), rand(1:10), rand(3, 3), rand([:a, :b]), randstring(4), rand(Bool))
+-- 63
+using Test; @testset "sums" begin; @test 1 + 1 == 2; @test_throws DomainError sqrt(-1); @test 1.0 ≈ 1.0 + 1e-12; end; nothing
+-- 64
+using Test; @test 1 + 1 == 3
+-- 65
+using LinearAlgebra; norm([3.0, 4.0]), dot([1, 2], [3, 4]), det([2.0 1; 1 3]), tr([1 2; 3 4]), [2.0 1; 1 3] \ [1.0, 2]
+-- 66
+using LinearAlgebra; eigvals(Symmetric([2.0 1; 1 2])), inv([4.0 0; 0 2]), svdvals([3.0 0; 0 4]), I + [1 2; 3 4]
+-- 67
+A = [1.0 2; 3 4]; A * A', A * [1, 2], A', A[:, 1], A .* 2
+-- 68
+fetch(@async 42), fetch(Threads.@spawn 1 + 1)
+-- 69
+c = Channel{Int}(2); @async (for i in 1:3; put!(c, i^2); end; close(c)); collect(c)
+-- 70
+t = @async error("in a task"); try; wait(t); catch e; sprint(showerror, e.task.result); end
+-- 71
+x = 0; @sync for i in 1:3; @async (sleep(0.01i); global x += i); end; x
+-- 72
+using Dates; Date(2026, 1, 31) + Month(1), Dates.format(DateTime(2026, 5, 4, 3, 2), "yyyy-mm-dd HH:MM"), dayname(Date(2026, 1, 1)), Date("2026-03-04") - Date(2026, 1, 1)
+-- 73
+using Printf; @printf("%5.2f|%d|%s\n", 3.14159, 42, "x"); @sprintf("%e", 12345.678)
+-- 74
+using Statistics; mean([1, 2, 3, 4]), median([3, 1, 2]), std([1.0, 2, 3]), var(1:5), cor([1, 2, 3], [2, 4, 7])
+-- 75
+struct Pt; x; y; end; Pt(1, 2).z
+-- 76
+f(x::Int, y) = 1; f(x, y::Int) = 2; f(1, 2)
+-- 77
+f(x::Int) = x; f("a")
+-- 78
+open("nofile.txt")
+-- 79
+split("a,b,,c", ","; keepempty = false), replace("hello", "l" => "L"; count = 1), join(1:3, ", ", " and "), strip("  a "), lpad(7, 3, '0')
+-- 80
+m = match(r"(?<y>\d+)-(\d+)", "on 2026-05"); (m.match, m["y"], m[2], m.offset, [x.match for x in eachmatch(r"[a-z]", "a1b")])
+-- 81
+@enum Fruit apple banana; (apple, Int(banana), instances(Fruit))
+-- 82
+@show 1 + 2; A = [1.0 2; 3 4]; @show A; nothing
+-- 83
+string(:(a + b * c)), dump(:(x + 1))
+-- 84
+Meta.parse("f(x) = x^2 + 1"), eval(Meta.parse("2 + 3"))
+-- 85
+Dict("b" => [1, 2], "a" => nothing), Set([3]), (a = 1, b = "x"), 1:2:9, 'é', :sym, 1.5f0, 0x1f, big(3)^50, 3 // 4, 2 + 3im
+-- 86
+display([1 2; 3 4]); display("text"); display(Dict(:a => 1)); nothing
+-- 87
+using Markdown; md"# Title\n\nSome *text*"
+-- 88
+f(x) = 1; f(x, y::Int) = 2; f(x::String) = 3; methods(f), methods(f, (Int,))
+-- 89
+@which 1 + 1
+-- 90
+abstract type Shape; end; struct Sq <: Shape; s::Float64; end; struct Ci <: Shape; r::Float64; end; area(s::Sq) = s.s^2; area(c::Ci) = pi * c.r^2; sum(area, [Sq(2), Ci(1)])
+-- 91
+fib(n) = n < 2 ? n : fib(n - 1) + fib(n - 2); fib(15)
+-- 92
+function primes_to(n); s = trues(n); s[1] = false; for i in 2:isqrt(n); s[i] && (s[i^2:i:n] .= false); end; findall(s); end; primes_to(50)
+-- 93
+mutable struct Node{T}; v::T; next::Union{Node{T},Nothing}; end; n = Node(1, Node(2, nothing)); (n.next.v, n.next.next === nothing, typeof(n))
+-- 94
+map(x -> x.^2, [1:3, 4:5]), filter(isodd, 1:9), reduce(*, 1:5), zip(1:2, "ab") |> collect, findfirst(==(3), [1, 3]), sort([3, 1, 2]; rev = true, by = abs)
+-- 95
+module Inner; export hi; hi() = "hi from inside"; const K = 5; end; using .Inner; hi(), Inner.K
+-- 96
+let io = IOBuffer(); print(io, "a", 1, 2.5); println(io); show(io, "q"); String(take!(io)); end
+-- 97
+@assert 1 == 2 "no"
+-- 98
+x = [1, 2, 3]; x[7]
+-- 99
+undefined_name + 1
+-- 100
+parse(Int, "12a")
+-- 101
+try; error("one"); catch; error("two"); end
+-- 102
+@time_ns = 1
+-- 103
+1 +
+-- 104
+round(3.14159; digits = 2), ceil(Int, 2.1), div(7, 2), mod(-1, 3), gcd(12, 18), hypot(3, 4), sin(pi / 6), exp(1), log(10), 5 % 3
+-- 105
+using TOML; TOML.parse("a = 1\n[b]\nc = [1, 2]\n")
+-- 106
+"The docs of f." f(x) = x; @doc f

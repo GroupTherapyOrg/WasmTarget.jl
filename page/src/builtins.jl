@@ -150,7 +150,7 @@ function builtin(c::Int, a::Vector{Any})
         return PObj(T_.Expr, Any[x::Symbol, new_vector(T_.ArrayAny, a[3:end])])
     elseif c == 33
         return PVar(x::Symbol, a[3], a[4])
-    elseif c == 34 || c == 35 || c == 71
+    elseif c == 34 || c == 35
         return nothing
     elseif c == 36
         return a[3]
@@ -173,6 +173,10 @@ function builtin(c::Int, a::Vector{Any})
         return has_free(x)
     elseif c == 69
         err(:MethodError, x, PTuple(a[3:end]), UInt64(1))
+    elseif c == 70
+        return new_task(x)
+    elseif c == 71
+        return NAMES.any
     elseif c == 72
         return nothing
     end

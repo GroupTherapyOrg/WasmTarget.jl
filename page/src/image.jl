@@ -3,7 +3,7 @@
 #
 # A reference is a number whose two low bits say what it is: a record, a symbol, a small integer, or one of the few values below.
 
-const IMAGE_FORMAT = 1
+const IMAGE_FORMAT = 2
 const R_STRING, R_PRIM, R_BITS, R_PTR, R_VAR, R_DATA, R_UNION, R_ALL, R_VARARG, R_TYPEOF, R_TUPLE, R_SVEC, R_OBJ, R_MEM, R_REF, R_MODULE, R_BINDING, R_METHOD,
     R_NAME, R_INTRINSIC, R_BUILTIN, R_INSTANCE, R_BYTES, R_NUMBERS = 1:24
 
@@ -215,7 +215,7 @@ end
 function read_module!(r::Reader, i::Int)::PModule
     local name = symbol!(r); local id = word!(r); local edition = number!(r) % UInt32; local counter = Int(number!(r))
     local places = Dict{Symbol,Int}()
-    local m = PModule(name, nothing, Dict{Symbol,Any}(), PModule[], ModuleImage(places), id, counter, edition)
+    local m = PModule(name, nothing, Dict{Symbol,Any}(), PModule[], ModuleImage(places), id, counter, edition, UInt128(word!(r)) << 64 | word!(r), symbol!(r))
     IMAGE.objects[i] = m
     m.parent = value!(r)
     for u in values!(r); push!(m.usings, u::PModule); end

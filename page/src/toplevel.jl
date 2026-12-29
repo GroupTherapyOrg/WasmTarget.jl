@@ -150,7 +150,7 @@ function base_relative_to(m::PModule)::PModule
     m === ROOT.Base || m === ROOT.Core ? m : m.parent === m ? ROOT.Base : base_relative_to(m.parent::PModule)
 end
 function begin_module(parent::PModule, name::Symbol, std::Bool)::PModule
-    local m = PModule(name, parent, Dict{Symbol,Any}(), PModule[], nothing, fresh_id(), 0, parent.edition)
+    local m = PModule(name, parent, Dict{Symbol,Any}(), PModule[], nothing, fresh_id(), 0, parent.edition, parent.uuid, :none)
     local b = binding(m, name); b.kind = CONST; b.value = m; b.exported = true
     if std
         push!(m.usings, ROOT.Base)

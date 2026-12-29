@@ -5,6 +5,7 @@ open(joinpath(@__DIR__, "..", "test", "answers.txt"), "w") do out
         m = Module(:Main); Base.include_string(m, "const eval = Core.EvalInto(@__MODULE__)")
         path = tempname()
         shown = redirect_stdio(stdout = path) do
+            empty!(Base.Multimedia.displays); push!(Base.Multimedia.displays, TextDisplay(stdout))
             try
                 v = Base.include_string(m, src, "page")
                 v === nothing ? "" : Base.invokelatest(repr, v)

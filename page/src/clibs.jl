@@ -145,8 +145,13 @@ end
 # ---- PCRE2: its objects are its own, and a program holds their addresses -------------------------------------------------------------------
 
 const PCRE = Base.PCRE.PCRE_LIB
-c_ptr(@nospecialize(x))::Ptr{Cvoid} = (local p = as_ptr(x); p.base === nothing || err(:ErrorException, "an address of a C library was expected"); Ptr{Cvoid}(p.at % UInt))
-from_c(@nospecialize(T), p::Ptr)::PPtr = PPtr(T::PData, nothing, UInt(p) % Int)
+function c_ptr(@nospecialize(x))::Ptr{Cvoid}
+    local b = as_ptr(x).base
+    b isa CMemory && return b.p
+    b === nothing || err(:ErrorException, "an address of a C library was expected")
+    return C_NULL
+end
+from_c(@nospecialize(T), p::Ptr{Cvoid})::PPtr = p == C_NULL ? PPtr(T::PData, nothing, 0) : PPtr(T::PData, CMemory(p), 0)
 "The `n` bytes at a pointer, as text."
 function region(p::PPtr, n::Int)::String
     local b = p.base
@@ -170,7 +175,7 @@ function pcre(n::Symbol, a::Vector{Any})
         if count_of(a[3]) == Int(Base.PCRE.INFO_NAMETABLE)
             local t = Ref{Ptr{UInt8}}(C_NULL)
             local rc = ccall((:pcre2_pattern_info_8, PCRE), Cint, (Ptr{Cvoid}, UInt32, Ptr{Cvoid}), c_ptr(a[2]), a[3]::UInt32, t)
-            store!(as_ptr(a[4]), T_.prims[9]::PData, UInt64(UInt(t[])), 0)
+            local o = as_ptr(a[4]).base::PObj; o.f[1] = from_c(field_types(o.type)[1], Ptr{Cvoid}(t[]))
             return rc
         end
         local x = Ref{UInt32}(0)
@@ -180,7 +185,7 @@ function pcre(n::Symbol, a::Vector{Any})
     elseif n === :pcre2_get_ovector_count_8
         return ccall((:pcre2_get_ovector_count_8, PCRE), UInt32, (Ptr{Cvoid},), c_ptr(a[2]))
     elseif n === :pcre2_get_ovector_pointer_8
-        return from_c(rt, ccall((:pcre2_get_ovector_pointer_8, PCRE), Ptr{Csize_t}, (Ptr{Cvoid},), c_ptr(a[2])))
+        return from_c(rt, Ptr{Cvoid}(ccall((:pcre2_get_ovector_pointer_8, PCRE), Ptr{Csize_t}, (Ptr{Cvoid},), c_ptr(a[2]))))
     elseif n === :pcre2_match_data_create_from_pattern_8
         return from_c(rt, ccall((:pcre2_match_data_create_from_pattern_8, PCRE), Ptr{Cvoid}, (Ptr{Cvoid}, Ptr{Cvoid}), c_ptr(a[2]), C_NULL))
     elseif n === :pcre2_match_data_free_8
@@ -200,7 +205,7 @@ function pcre(n::Symbol, a::Vector{Any})
         store!(as_ptr(a[4]), T_.prims[9]::PData, x[] % UInt64, 0)
         return rc
     elseif n === :pcre2_jit_stack_create_8 || n === :pcre2_match_context_create_8
-        return from_c(rt, Ptr{Cvoid}(UInt(16)))              # what a match without JIT makes no use of
+        return PPtr(rt::PData, nothing, 16)                  # what a match without JIT makes no use of
     elseif n === :pcre2_jit_stack_assign_8 || n === :pcre2_jit_stack_free_8 || n === :pcre2_match_context_free_8
         return nothing
     end

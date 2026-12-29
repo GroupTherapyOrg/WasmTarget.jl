@@ -55,10 +55,35 @@ function foreign(n::Symbol, a::Vector{Any}, fr::Frame)      # a[1] is the type o
     elseif n === :jl_gf_invoke_lookup
         local ts = unwrap_all(a[2])
         ts isa PData || return nothing
-        local found = array_elems(matching_methods(a[2], -1, NAMES.any))
-        return isempty(found) || (found[1]::PObj).f[4] !== true ? nothing : (found[1]::PObj).f[3]
+        local found = find_method(ts.params)
+        return found === nothing ? nothing : found.method
+    elseif n === :jl_gf_invoke_lookup_worlds
+        local ts = unwrap_all(a[2])
+        ts isa PData || return nothing
+        local found = find_method(ts.params)
+        return found === nothing ? nothing : PObj(T_.MethodMatch, Any[a[2], PSvec(copy(found.sparams)), found.method, true])
+    elseif n === :jl_test_failure_breakpoint || n === :jl_set_precompile_field_replace
+        return nothing
+    elseif n === :jl_method_get_table                        # (the one of all methods, which has no object here)
+        return nothing
+    elseif n === :jl_types_struct_equiv
+        return Int32(same_type(a[2], a[3]))
+    elseif n === :jl_nth_pointer_isdefined
+        return Int32(!(held_values!(Any[], a[2])[count_of(a[3])+1] isa Undef))
+    elseif n === :jl_get_nth_pointer
+        return held_values!(Any[], a[2])[count_of(a[3])+1]
+    elseif n === :ios_file                                   # a page has no files
+        ERRNO[] = Int32(Base.Libc.ENOENT)
+        return PPtr(rt::PData, nothing, 0)
+    elseif n === :jl_methtable_lookup                        # the method of exactly these types
+        local ts = unwrap_all(a[2])
+        ts isa PData || return nothing
+        for ms in candidates(ts.params[1]), m in ms
+            subtype(a[2], (m::PMethod).sig) && subtype((m::PMethod).sig, a[2]) && return m
+        end
+        return nothing
     elseif n === :jl_matching_methods
-        return matching_methods(a[2], count_of(a[4]), rt)
+        return matching_methods(a[2], count_of(a[4]), flag(a[5]), as_ptr(a[9]))
     elseif n === :jl_call_in_typeinf_world
         local args = Any[load(as_ptr(a[2]), NAMES.any, i) for i in 0:count_of(a[3])-1]
         local f = args[1]
@@ -112,7 +137,7 @@ function foreign(n::Symbol, a::Vector{Any}, fr::Frame)      # a[1] is the type o
     elseif n === :jl_is_unary_and_binary_operator
         return Int32(Base.is_unary_and_binary_operator(Symbol(text_of(a[2]))))
     elseif n === :jl_is_syntactic_operator
-        return Int32(Base.is_syntactic_operator(Symbol(text_of(a[2]))))
+        return Int32(text_of(a[2]) in SYNTACTIC)
     elseif n === :jl_is_binding_deprecated || n === :jl_module_isdeprecated
         return Int32(0)
     elseif n === :jl_object_id
@@ -123,8 +148,24 @@ function foreign(n::Symbol, a::Vector{Any}, fr::Frame)      # a[1] is the type o
         return PPtr(T_.PtrNothing, nothing, 0)
     elseif n === :getenv                                     # a page has no environment
         return PPtr(rt::PData, nothing, 0)
-    elseif n === :uv_os_homedir                              # nor a home: the error Base has for it
+    elseif n === :uv_os_homedir                              # nor a home: the one Emscripten gives a page
+        local home, out, size = "/home/web_user", as_ptr(a[2]), as_ptr(a[3])
+        local room = count_of(load(size, T_.prims[9]::PData, 0))
+        store!(size, T_.prims[9]::PData, UInt64(ncodeunits(home) + (room <= ncodeunits(home))), 0)
+        room <= ncodeunits(home) && return Int32(Base.UV_ENOBUFS)
+        for i in 1:ncodeunits(home); set_byte!(out.base, out.at + i - 1, codeunit(home, i)); end
+        return Int32(0)
+    elseif n === :jl_module_uuid
+        local u = (a[2]::PModule).uuid
+        return PTuple(Any[(u >> 64) % UInt64, u % UInt64])
+    elseif n === :jl_sizeof_stat                             # nor files
+        return Int32(8)
+    elseif n === :jl_stat || n === :jl_lstat || n === :jl_fstat
         return Int32(Base.UV_ENOENT)
+    elseif n === :strerror
+        return PPtr(rt::PData, Libc.strerror(count_of(a[2])), 0)
+    elseif n === :uv_strerror || n === :uv_err_name
+        return PPtr(rt::PData, uv_text(count_of(a[2]), n === :uv_strerror), 0)
     elseif n === :strcmp || n === :strncmp
         local p, q = as_ptr(a[2]), as_ptr(a[3])
         for i in 0:(n === :strcmp ? typemax(Int) - 1 : count_of(a[4]) - 1)
@@ -241,6 +282,8 @@ function foreign(n::Symbol, a::Vector{Any}, fr::Frame)      # a[1] is the type o
             i += 2
         end
         return typemax(UInt64)
+    elseif n === :jl_idtable_rehash
+        return table_grown(a[2]::PMem, max(count_of(a[3]), (a[2]::PMem).n))
     elseif n === :jl_idtable_size
         return UInt64(2 * max(16, count_of(a[2])))
     elseif n === :jl_module_name
@@ -296,7 +339,7 @@ function foreign(n::Symbol, a::Vector{Any}, fr::Frame)      # a[1] is the type o
     elseif n === :jl_module_getloc
         local line = a[3]
         line isa PPtr && line.base !== nothing && store!(line, T_.prims[6], Int32(1), 0)
-        return :none
+        return (a[2]::PModule).file
     elseif n === :jl_get_module_edition
         return (a[2]::PModule).edition
     elseif n === :jl_module_next_counter
@@ -304,7 +347,8 @@ function foreign(n::Symbol, a::Vector{Any}, fr::Frame)      # a[1] is the type o
     elseif n === :jl_object_in_image || n === :jl_ir_flag_has_image_globalref
         return zero_of(rt::PData)
     elseif n === :jl_check_top_level_effect || n === :jl_uv_flush || n === :jl_gc_disable_finalizers_internal || n === :jl_gc_enable_finalizers_internal ||
-           n === :jl_gc_run_pending_finalizers || n === :jl_set_peek_cond || n === :jl_wakeup_thread || n === :jl_cpu_wake || n === :jl_cpu_suspend
+           n === :jl_gc_run_pending_finalizers || n === :jl_set_peek_cond || n === :jl_wakeup_thread || n === :jl_cpu_wake || n === :jl_cpu_suspend ||
+           n === :jl_sigatomic_begin || n === :jl_sigatomic_end || n === :jl_iolock_begin || n === :jl_iolock_end || n === :uv_update_time || n === :free
         return nothing
     elseif n === :jl_binding_resolved_p || n === :jl_boundp
         return Int32(global_defined(a[2]::PModule, a[3]::Symbol))
@@ -343,7 +387,40 @@ function foreign(n::Symbol, a::Vector{Any}, fr::Frame)      # a[1] is the type o
     elseif n === :jl_current_exception
         return isempty(EXCEPTIONS) ? nothing : last(EXCEPTIONS)
     elseif n === :jl_get_current_task
-        return TASK[]
+        return current_page_task()
+    elseif n === :jl_set_next_task
+        NEXT_TASK[] = a[2]; return nothing
+    elseif n === :jl_get_next_task
+        return NEXT_TASK[] === nothing ? current_page_task() : NEXT_TASK[]
+    elseif n === :jl_switch
+        return switch_task!()
+    elseif n === :jl_task_get_next
+        return next_task(a[2], a[3])
+    elseif n === :jl_is_task_started
+        return Int32(a[2] === TASK[] || haskey(PARKED, a[2]) || (a[2]::PObj).f[TASK_STATE] !== 0x00)
+    elseif n === :jl_get_task_tid                            # one thread, the first
+        return Int16(0)
+    elseif n === :jl_get_task_threadpoolid || n === :jl_threadpoolid
+        return Int8(0)
+    elseif n === :jl_set_task_tid || n === :jl_set_task_threadpoolid
+        return Int32(1)
+    elseif n === :jl_process_events
+        run_events!()
+        return Int32(!isempty(CLOCKS))
+    elseif startswith(String(n), "uv_timer_") || n === :uv_is_active || n === :uv_handle_get_data || n === :jl_uv_associate_julia_struct || n === :jl_uv_disassociate_julia_struct || n === :jl_close_uv
+        return timer_call(n, a)
+    elseif n === :jl_gc_num || n === :jl_gc_total_bytes || n === :jl_gc_get_total_bytes || n === :jl_gc_live_bytes || n === :jl_gc_total_hrtime || n === :jl_cumulative_compile_time_ns || n === :jl_cumulative_recompile_time_ns
+        return zero_of(rt::PData)                            # nothing of this is measured in a page
+    elseif n === :jl_cumulative_compile_timing_enable || n === :jl_cumulative_compile_timing_disable
+        return nothing
+    elseif n === :jl_global_event_loop
+        return PPtr(rt::PData, nothing, 0)
+    elseif n === :malloc
+        return PPtr(rt::PData, new_mem(T_.MemoryUInt8, count_of(a[2])), 0)
+    elseif n === :jl_get_excstack
+        return exception_stack(a[2]::PObj, flag(a[3]))
+    elseif n === :jl_uncompress_argnames
+        return new_vector(rt::PData, Any[Symbol(s) for s in split(a[2]::String, '\0'; keepempty = true)[1:end-1]])
     elseif n === Symbol("llvm.powi")
         local x = a[2]; local k = count_of(a[3])
         return x isa Float64 ? x ^ k : (x::Float32) ^ k
@@ -390,7 +467,6 @@ function foreign(n::Symbol, a::Vector{Any}, fr::Frame)      # a[1] is the type o
     startswith(s, "pcre2_") && return pcre(n, a)
     err(:ErrorException, string("the page has no C function `", n, "`"))
 end
-const TASK = Ref{Any}(nothing)
 const GONE = PIntrinsic(-1, :gone)
 count_of(@nospecialize(x))::Int = (prim_bits(x) % UInt64) % Int64
 flag(@nospecialize(x))::Bool = x isa Bool ? x : prim_bits(x) != 0
@@ -467,8 +543,8 @@ function table_put(m::PMem, @nospecialize(k), @nospecialize(v), @nospecialize(in
     table_add!(into, k, v)
     return into
 end
-function table_grown(m::PMem)::PMem
-    local big = new_mem(m.type, max(32, 2m.n))
+function table_grown(m::PMem, room::Int = 2m.n)::PMem
+    local big = new_mem(m.type, max(32, room))
     for j in 0:(m.n÷2-1)
         local e = m.v[2j+1]
         e isa Undef || e === GONE || table_add!(big, e, m.v[2j+2])
@@ -528,8 +604,30 @@ function free_vars!(out::Vector{Any}, @nospecialize(t), bound::Union{Nothing,Bou
     return out
 end
 
-"`jl_matching_methods`: the methods a call of these types may reach, the most specific first."
-function matching_methods(@nospecialize(tt), limit::Int, @nospecialize(rt))
+"The operators that are syntax, not names of functions (julia-parser.scm syntactic-operators)."
+const SYNTACTIC = let ops = ["&&", "||", "=", "+=", "-=", "*=", "/=", "//=", "\\=", "^=", "÷=", "%=", "<<=", ">>=", ">>>=", "|=", "&=", "⊻="]
+    String[ops; "." .* ops; ":="; "\$="; "."; "..."; "->"]
+end
+
+"libuv's text of an error (uv.h UV_ERRNO_MAP), or its name."
+uv_text(code::Int, text::Bool)::String =
+    code == Base.UV_ENOENT ? (text ? "no such file or directory" : "ENOENT") : code == Base.UV_EACCES ? (text ? "permission denied" : "EACCES") :
+    code == Base.UV_ENOSYS ? (text ? "function not implemented" : "ENOSYS") : code == Base.UV_EINVAL ? (text ? "invalid argument" : "EINVAL") :
+    code == Base.UV_EBADF ? (text ? "bad file descriptor" : "EBADF") : code == Base.UV_EEXIST ? (text ? "file already exists" : "EEXIST") :
+    code == Base.UV_EIO ? (text ? "i/o error" : "EIO") : code == Base.UV_EOF ? (text ? "end of file" : "EOF") : string("Unknown system error ", code)
+"The values a value refers to, those of the values held inside it among them (datatype.c get_nth_pointer)."
+function held_values!(out::Vector{Any}, @nospecialize(x))::Vector{Any}
+    if x isa PObj
+        for (t, v) in zip(field_types(x.type), x.f)
+            t isa PData && concrete(t) && is_bits(t) && continue
+            t isa PData && concrete(t) && !t.name.mutable && !(v isa Undef) && v isa PObj ? held_values!(out, v) : push!(out, v)
+        end
+    end
+    return out
+end
+
+"The methods a call of these types may reach, the most specific first (gf.c ml_matches)."
+function matching_methods(@nospecialize(tt), limit::Int, ambiguous::Bool, told::Union{Nothing,PPtr})
     local found = PMethod[]
     local seen = unwrap_all(tt)
     seen isa PData || err(:ErrorException, "methods of a type that is no call")
@@ -538,17 +636,24 @@ function matching_methods(@nospecialize(tt), limit::Int, @nospecialize(rt))
         local m = m_::PMethod
         meet(tt, m.sig) isa PBottomType || push!(found, m)
     end
+    reverse!(found)                                           # (the last one defined first, as in Julia's table)
     for i in 2:length(found)                                  # (in place, equals kept in order)
         local m = found[i]; local j = i
-        while j > 1 && more_specific(m.sig, found[j-1].sig); found[j] = found[j-1]; j -= 1; end
+        while j > 1 && more_specific(m.sig, found[j-1].sig) && !(meet(m.sig, found[j-1].sig) isa PBottomType); found[j] = found[j-1]; j -= 1; end
         found[j] = m
     end
     local out = Any[]
     for (i, m) in enumerate(found)
-        # one that a more specific one covers whole is never reached
-        local covered = false
-        for k in 1:i-1; subtype(tt, found[k].sig) && (covered = true; break); end
-        covered && break
+        # one that a more specific one covers whole is never reached; one that is not, while it holds all of the call's types too, is
+        # as good a method as the other: an ambiguity, which answers no call
+        local covered, rival = false, false
+        for k in eachindex(found)
+            k != i && subtype(tt, found[k].sig) || continue
+            more_specific(found[k].sig, m.sig) ? (covered = true; break) : (rival |= !more_specific(m.sig, found[k].sig))
+        end
+        covered && continue
+        rival && told !== nothing && told.base !== nothing && store!(told, T_.prims[6]::PData, Int32(1), 0)
+        rival && !ambiguous && continue
         local both = meet(tt, m.sig)
         local ok, e = subtype_env(both, m.sig)
         push!(out, PObj(T_.MethodMatch, Any[both, PSvec(ok ? copy(e) : Any[]), m, subtype(tt, m.sig)]))

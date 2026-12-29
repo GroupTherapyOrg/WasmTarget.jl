@@ -62,7 +62,7 @@ function import_name!(to::PModule, from::PModule, as::Symbol, name::Symbol)::Not
     return nothing
 end
 function new_module(name::Symbol, @nospecialize(parent), std::Bool)::PModule
-    local m = PModule(name, parent, Dict{Symbol,Any}(), PModule[], nothing, fresh_id(), 0, parent isa PModule ? parent.edition : UInt32(0))
+    local m = PModule(name, parent, Dict{Symbol,Any}(), PModule[], nothing, fresh_id(), 0, parent isa PModule ? parent.edition : UInt32(0), UInt128(0), :none)
     parent isa PModule || (m.parent = m)
     std && (push!(m.usings, ROOT.Core); push!(m.usings, ROOT.Base))
     declare_const!(m, name, m)

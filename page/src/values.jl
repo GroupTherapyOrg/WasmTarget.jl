@@ -14,6 +14,8 @@ PMem(t::PData, n::Int, b::Vector{UInt8}, v::Vector{Any}) = PMem(t, n, b, v, noth
 struct PRef; type::PData; mem::PMem; at::Int; end
 "A `Ptr`: a place, counted in bytes, in what it points into; into nothing, an address."
 struct PPtr; type::PData; base::Any; at::Int; end
+"Memory of a C library, as the base of a page pointer into it."
+mutable struct CMemory; const p::Ptr{Cvoid}; end
 "A value of a primitive type that the module has none of its own for."
 struct PBits; type::PData; bits::UInt128; end
 struct PIntrinsic; code::Int; name::Symbol; end
@@ -33,6 +35,8 @@ mutable struct PModule
     const id::UInt
     counter::Int                   # numbers for the names made in it
     edition::UInt32                # of Julia's syntax
+    const uuid::UInt128            # its package's, or 0
+    const file::Symbol
 end
 const GUARD, GLOBAL, CONST, IMPORT = 0, 1, 2, 3
 "One name of a module (`Core.Binding`)."
@@ -83,7 +87,7 @@ const PRIMS = (Bool, Int8, UInt8, Int16, UInt16, Int32, UInt32, Int64, UInt64, I
 mutable struct Wellknown
     prims::Vector{PData}
     String::PData; Symbol::PData; Nothing::PData; Module::PData; svec::PData; Ptr::PName; Memory::PName; MemoryRef::PName; Array::PName
-    TypeName::PData; BindingPartition::PData; MethodMatch::PData; Intrinsic::PData; Expr::PData; Function::PData; Builtin::PData; Method::PData; Binding::PData; PtrNothing::PData; MemoryUInt8::PData; CPU::PBits; ArrayAny::PData; ArrayPtr::PData; MemoryAny::PData; SSAValue::PData; SlotNumber::PData; Argument::PData; GotoNode::PData
+    TypeName::PData; BindingPartition::PData; MethodMatch::PData; Intrinsic::PData; Expr::PData; Function::PData; Builtin::PData; Method::PData; Task::PData; Binding::PData; PtrNothing::PData; MemoryUInt8::PData; CPU::PBits; ArrayAny::PData; ArrayPtr::PData; MemoryAny::PData; SSAValue::PData; SlotNumber::PData; Argument::PData; GotoNode::PData
     GotoIfNot::PData; ReturnNode::PData; EnterNode::PData; NewvarNode::PData; QuoteNode::PData; GlobalRef::PData; CodeInfo::PData; LineNumberNode::PData
     Wellknown() = new()
 end
@@ -245,7 +249,7 @@ end
 struct Pointed; from::Int; to::Int; base::Any; end
 const ADDRESSES = Pointed[]
 const ADDRESS_OF = IdDict{Any,Int}()
-base_bytes(@nospecialize(b))::Int = b isa String ? ncodeunits(b) + 1 : b isa PMem ? b.n * mem_width(b) : 8
+base_bytes(@nospecialize(b))::Int = b isa String ? ncodeunits(b) + 1 : b isa PMem ? b.n * mem_width(b) : b isa CMemory ? 1 << 20 : 8
 function address(p::PPtr)::Int
     p.base === nothing && return p.at
     local a = get(ADDRESS_OF, p.base, 0)
@@ -356,8 +360,9 @@ function get_byte(@nospecialize(b), at::Int)::UInt8
         return get_byte(String(b), at)
     elseif b isa PObj                                          # a Ref, a struct passed by its address
         return byte_of(b, at, b.type)
+    elseif b isa CMemory
+        return unsafe_load(Ptr{UInt8}(b.p), at + 1)
     end
-    b === nothing && at >= 4096 && return unsafe_load(Ptr{UInt8}(at % UInt))    # memory of a C library
     err(:ErrorException, "a pointer into nothing was read")
 end
 function byte_of(@nospecialize(x), at::Int, @nospecialize(T))::UInt8
@@ -376,6 +381,7 @@ function byte_of(@nospecialize(x), at::Int, @nospecialize(T))::UInt8
 end
 function set_byte!(@nospecialize(b), at::Int, u::UInt8)::Nothing
     if b isa String
+        at < ncodeunits(b) || return nothing                   # the zero byte C ends a text with, which this one has none of
         GC.@preserve b unsafe_store!(pointer(b), u, at + 1)
     elseif b isa PMem
         isempty(b.b) || (b.b[at + 1] = u; return nothing)
@@ -532,6 +538,9 @@ function record_field(@nospecialize(x), n::Symbol)
         n === :isva && return x.isva
         n === :file && return x.file
         n === :line && return Int32(x.line)
+        n === :slot_syms && return string(join(code_of_method(x).names, '\0'), '\0')
+        n === :primary_world && return UInt64(1)
+        n === :nkw && return Int32(0)
     end
     return UNDEF
 end

@@ -2,6 +2,7 @@
 
 const OVERRIDES = Dict{Tuple{Module,Symbol},Any}()
 const NATIVE_OUT = IOBuffer()
+page_display!() = (empty!(Base.Multimedia.displays); push!(Base.Multimedia.displays, TextDisplay(NATIVE_OUT)))
 "What this session reads a record's rest by."
 struct Session <: Lazy; f::Function; end
 fill_name!(l::Session, n::PName) = l.f(n)
@@ -170,7 +171,7 @@ const MODULES = IdDict{Module,PModule}()
 function lift_module(m::Module)::PModule
     local had = get(MODULES, m, nothing)
     had === nothing || return had
-    local p = PModule(nameof(m), nothing, Dict{Symbol,Any}(), Any[], nothing, fresh_id(), 0, ccall(:jl_get_module_edition, UInt32, (Any,), m))
+    local p = PModule(nameof(m), nothing, Dict{Symbol,Any}(), Any[], nothing, fresh_id(), 0, ccall(:jl_get_module_edition, UInt32, (Any,), m), something(Base.PkgId(m).uuid, Base.UUID(0)).value, something(Base.moduleloc(m).file, :none))
     MODULES[m] = p
     p.parent = parentmodule(m) === m ? p : lift_module(parentmodule(m))
     p.fill = Session(b -> lift_binding!(b, m))
@@ -178,6 +179,7 @@ function lift_module(m::Module)::PModule
 end
 function lift_binding!(b::PBinding, m::Module)::Nothing
     local n = b.name
+    m === Main && n !== :Base && n !== :Core && n !== :Main && return nothing      # (the runtime's own names, not a page's)
     b.exported = Base.isexported(m, n); b.public = Base.ispublic(m, n)
     if haskey(OVERRIDES, (m, n))
         b.kind = GLOBAL; b.value = OVERRIDES[(m, n)]
@@ -213,7 +215,7 @@ function init_values!()
     T_.prims = PData[lift(T) for T in PRIMS]
     T_.String = lift(String); T_.Symbol = lift(Symbol); T_.Nothing = lift(Nothing); T_.Module = lift(Module); T_.svec = lift(Core.SimpleVector)
     T_.Ptr = lift_name(Ptr.body.name); T_.Memory = lift_name(Memory{Int}.name); T_.MemoryRef = lift_name(MemoryRef{Int}.name); T_.Array = lift_name(Vector{Int}.name)
-    T_.TypeName = lift(Core.TypeName); T_.Intrinsic = lift(Core.IntrinsicFunction); T_.Expr = lift(Expr); T_.Function = lift(Function); T_.Builtin = lift(Core.Builtin); T_.Method = lift(Method)
+    T_.TypeName = lift(Core.TypeName); T_.Intrinsic = lift(Core.IntrinsicFunction); T_.Expr = lift(Expr); T_.Function = lift(Function); T_.Builtin = lift(Core.Builtin); T_.Method = lift(Method); T_.Task = lift(Task)
     T_.Binding = lift(Core.Binding); T_.PtrNothing = lift(Ptr{Cvoid}); T_.ArrayAny = lift(Vector{Any}); T_.ArrayPtr = lift(Vector{Ptr{Cvoid}}); T_.MemoryAny = lift(Memory{Any}); T_.MemoryUInt8 = lift(Memory{UInt8})
     T_.SSAValue = lift(Core.SSAValue); T_.SlotNumber = lift(Core.SlotNumber); T_.Argument = lift(Core.Argument); T_.GotoNode = lift(Core.GotoNode); T_.GotoIfNot = lift(Core.GotoIfNot)
     T_.ReturnNode = lift(Core.ReturnNode); T_.EnterNode = lift(Core.EnterNode); T_.NewvarNode = lift(Core.NewvarNode); T_.QuoteNode = lift(QuoteNode); T_.GlobalRef = lift(GlobalRef)
@@ -223,6 +225,7 @@ function init_values!()
         KNOWN[nameof(E)] = E === Pair ? lift(Pair{Int,Int}) : lift(E)
     end
     OPTIONS[] = lift_object(Base.JLOptions())
+    page_display!()
     PAGE_OUT[] = lift_object(NATIVE_OUT)
     for n in (:stdout, :stderr); OVERRIDES[(Base, n)] = OVERRIDES[(Core, n)] = PAGE_OUT[]; end
     ROOT.Core = lift_module(Core); ROOT.Base = lift_module(Base); ROOT.Main = lift_module(Main); ROOT.JuliaLowering = lift_module(Base.JuliaLowering)
@@ -230,7 +233,7 @@ function init_values!()
 end
 function load_methods!()
     local ms = Method[]; Base.visit(m -> push!(ms, m), Core.methodtable)
-    for m in ms; m.module === Main || add_method!(lift_method(m)); end
+    for m in ms; Base.moduleroot(m.module) === Main || m.dispatch_status == 0 || add_method!(lift_method(m)); end      # (0: another took its place)
     return length(ms)
 end
 
@@ -263,11 +266,11 @@ end
 "What `Base._return_type` says. The building session's inference answers until the page runs Julia's own."
 function native_return_type(@nospecialize(sig))
     local tt = try; native_of(sig); catch; return NAMES.any; end        # a type of the page's own: inference may always answer `Any`
-    local out = lift(Base.Compiler.return_type(tt, Base.get_world_counter()))
-    INFERRED[hash_type(sig)] = out
-    return out
+    local out = Base.Compiler.return_type(tt, Base.get_world_counter())
+    INFERRED[tt] = out
+    return lift(out)
 end
-const INFERRED = Dict{UInt,Any}()
+const INFERRED = Dict{Any,Any}()                             # what was asked, in the session's own types
 struct Inferred <: ReturnTypes end
 return_type(::Inferred, @nospecialize(sig)) = native_return_type(sig)
 RETURN_TYPES[] = Inferred()
@@ -278,6 +281,9 @@ function native_expansion(m::PMethod, ts::Vector{Any}, sparams::Vector{Any})
     haskey(NATIVE_METHODS, m) || return nothing
     local n = NATIVE_METHODS[m]
     local tt = Tuple{Any[native_of(t) for t in ts]...}
+    return native_expansion(n, tt)
+end
+function native_expansion(n::Method, @nospecialize(tt))
     local (_, sp) = ccall(:jl_type_intersection_with_env, Any, (Any, Any), tt, n.sig)::Core.SimpleVector
     local mi = ccall(:jl_specializations_get_linfo, Ref{Core.MethodInstance}, (Any, Any, Any), n, tt, sp)
     local ci = Base.Compiler.retrieve_code_info(mi, Base.get_world_counter())

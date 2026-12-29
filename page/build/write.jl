@@ -1,6 +1,15 @@
 # Writes the image: `julia +rc --startup-file=no page/build/write.jl <file>`. What is in it is what this session's Core and Base are, their
 # parser and lowering among them, and what running the programs below asked its own inference and lowering for.
 include("../src/kernel.jl"); include("../src/lift.jl")
+"A second runtime, which runs the programs: what they leave behind (tasks, buffers, new types) is not the image's."
+module Trainer; include("../src/kernel.jl"); include("../src/lift.jl"); end
+# the standard packages a page can load, beside those Julia's own image holds (Random, LinearAlgebra, SHA, ...)
+import Dates, Printf, Statistics, Test, Markdown, InteractiveUtils, Base64, UUIDs, Unicode, Logging, DelimitedFiles, TOML, LinearAlgebra, Random
+include("pure.jl")
+# a page has no folders to look for a package in: the packages it has are those of its image
+@eval Base identify_package_env(where::PkgId, name::String) = (for key in keys(loaded_modules); key.name == name && return key, nothing; end; nothing)
+empty!(LOAD_PATH); empty!(DEPOT_PATH)
+filter!(m -> Base.moduleroot(m) !== Main, Base.Docs.modules)           # (the runtime's own help texts)
 init_types!()
 load_methods!()
 
@@ -17,6 +26,8 @@ const SEEN = IdDict{PModule,Int}()
 new_record(@nospecialize(x))::Int = (push!(QUEUE, (RECORDS.n += 1) => x); RECORDS.n)
 
 const Out = Vector{UInt8}
+"A text without the folders of the machines this Julia was built and is run on."
+placeless(s::String)::String = occursin("/Users/", s) || occursin(homedir(), s) ? replace(replace(s, r"/Users/[^\n\"]*?/share/julia/" => "/usr/share/julia/"), dirname(Sys.BINDIR) => "/usr", homedir() => "/home/web_user") : s
 function number!(o::Out, x::Integer)
     local u = x % UInt64
     while u >= 0x80; push!(o, (u % UInt8) | 0x80); u >>= 7; end
@@ -59,10 +70,10 @@ end
 prim_code_of(@nospecialize(x)) = findfirst(==(typeof(x)), PRIMS)::Int
 function write_record!(o::Out, @nospecialize(x))
     if x isa Blob; x.write(o)
-    elseif x isa String; number!(o, R_STRING); number!(o, ncodeunits(x)); append!(o, codeunits(x))
+    elseif x isa String; x = placeless(x); number!(o, R_STRING); number!(o, ncodeunits(x)); append!(o, codeunits(x))
     elseif x isa Prim; number!(o, R_PRIM); number!(o, prim_code_of(x)); append!(o, reinterpret(UInt8, [prim_bits(x)]))
     elseif x isa PBits; number!(o, R_BITS); value!(o, x.type); append!(o, reinterpret(UInt8, [x.bits]))
-    elseif x isa PPtr; number!(o, R_PTR); value!(o, x.type); value!(o, x.base); int!(o, x.at)
+    elseif x isa PPtr; number!(o, R_PTR); value!(o, x.type); value!(o, x.base isa CMemory ? nothing : x.base); int!(o, x.at)      # (a C library starts anew)
     elseif x isa PVar; number!(o, R_VAR); symbol!(o, x.name); value!(o, x.lb); value!(o, x.ub)
     elseif x isa PData
         number!(o, R_DATA); value!(o, x.name); values!(o, x.params)
@@ -121,11 +132,11 @@ const BINDING_BLOBS = IdDict{PModule,Dict{Symbol,Int}}()       # the record of e
 const MODULE_RECORDS = Pair{Int,PModule}[]
 "A module's record: its names, and those its `using`s give that some code read so far asks for."
 function write_module!(o::Out, m::PModule)
-    number!(o, R_MODULE); symbol!(o, m.name); word!(o, m.id); number!(o, m.edition); number!(o, m.counter); value!(o, m.parent)
+    number!(o, R_MODULE); symbol!(o, m.name); word!(o, m.id); number!(o, m.edition); number!(o, m.counter); word!(o, (m.uuid >> 64) % UInt64); word!(o, m.uuid % UInt64); symbol!(o, m.file); value!(o, m.parent)
     local main = m === ROOT.Main
     local native = get(NATIVE_MODULES, m, nothing)
     native === nothing && !main && println("a module of no session: ", m.name)
-    local names_ = main ? [:Base, :Core, :Main, :include, :eval] : native === nothing ? collect(keys(m.bindings)) : collect(union(names(native; all = true, imported = true), keys(m.bindings)))
+    local names_ = main ? [:Base, :Core, :Main, :include, :eval] : native === nothing ? collect(keys(m.bindings)) : collect(union(names(native; all = true, imported = true, usings = true), keys(m.bindings)))
     local using_ = main ? Any[ROOT.Base, ROOT.Core] : native === nothing ? m.usings : Any[lift_module(u) for u in ccall(:jl_module_usings, Any, (Any,), native) if u isa Module && u !== native]
     values!(o, using_)
     local bs = Pair{Symbol,PBinding}[]
@@ -148,7 +159,7 @@ function write_module!(o::Out, m::PModule)
     end
 end
 
-"Run programs so that what they ask of this session (inference, the expansions lowering itself calls) is in the image."
+@eval Trainer begin
 function train!(programs::Vector{String})
     for src in programs
         local m = new_module(:Main, nothing, true); m.edition = ROOT.Main.edition
@@ -163,8 +174,20 @@ function train!(programs::Vector{String})
         empty!(EXCEPTIONS); empty!(STACK); printed()
     end
 end
-function write_image(path::String)
-    # what training made is not the image's: the methods it defined, and the types whose module is none of the session's
+end
+"Take over what the programs asked of this session: answers of inference, and the bodies of generated functions."
+function trained!()
+    page_display!()
+    of_session(@nospecialize(t)) = !occursin("Main.", string(t))
+    for (n, tt) in Trainer.EXPANDED
+        of_session(tt) && haskey(LIFTED_METHODS, n) || continue
+        local h = UInt(length(tt.parameters))
+        for t in tt.parameters; local x = lift(t); h = mix(x isa PTypeOf ? mix(hash_type(x.T), UInt(1)) : (x::PData).id, h); end
+        LIFTED_METHODS[n].expanded[h] = native_expansion(n, tt)
+    end
+    return Any[hash_type(lift(tt)) => lift(t) for (tt, t) in Trainer.INFERRED if of_session(tt) && of_session(t)]
+end
+function write_image(path::String, inferred::Vector{Any})
     local o = UInt8[]
     for (n, m) in MODULES; NATIVE_MODULES[m] = n; end
     value!(o, NAMES.any.name); value!(o, NAMES.Tuple)
@@ -176,7 +199,7 @@ function write_image(path::String)
     value!(o, TYPE[]); value!(o, OPTIONS[]); value!(o, PAGE_OUT[])
     number!(o, length(KNOWN)); for (n, t) in KNOWN; symbol!(o, n); value!(o, t); end
     values!(o, own_methods(OPEN_METHODS))
-    number!(o, length(INFERRED)); for (h, t) in INFERRED; word!(o, h); number!(o, new_record(Blob(q -> value!(q, t)))); end
+    number!(o, length(inferred)); for (h, t) in inferred; word!(o, h); number!(o, new_record(Blob(q -> value!(q, t)))); end
     local sizes = Dict{String,Int}()
     local at = 1
     while true
@@ -211,7 +234,7 @@ function write_image(path::String)
     for _ in 1:5; u32(0); end
     local put(k, x) = copyto!(file, header + 4(k - 1) + 1, reinterpret(UInt8, [UInt32(x)]))
     local places = UInt32[]
-    for s in SYMBOL_LIST; push!(places, length(file)); number!(file, ncodeunits(String(s))); append!(file, codeunits(String(s))); end
+    for s in SYMBOL_LIST; local text = placeless(String(s)); push!(places, length(file)); number!(file, ncodeunits(text)); append!(file, codeunits(text)); end
     put(1, length(file)); foreach(u32, places)
     empty!(places)
     for i in 1:RECORDS.n; push!(places, length(file)); append!(file, BYTES[i]); end
@@ -223,6 +246,6 @@ function write_image(path::String)
 end
 if abspath(PROGRAM_FILE) == @__FILE__
     programs = [String(strip(s)) for s in split(read(joinpath(@__DIR__, "..", "test", "programs.txt"), String), r"^-- .*\n"m; keepempty = false)]
-    println("trained in ", round(@elapsed(train!(programs)); digits = 1), " s: ", length(EXPANDED), " expansions, ", length(INFERRED), " answers of inference")
-    t = @elapsed write_image(ARGS[1]); println(round(t; digits = 1), " s")
+    println("trained in ", round(@elapsed((Trainer.init_types!(); Trainer.load_methods!(); Trainer.train!(programs))); digits = 1), " s: ", length(Trainer.EXPANDED), " expansions, ", length(Trainer.INFERRED), " answers of inference")
+    t = @elapsed write_image(ARGS[1], trained!()); println(round(t; digits = 1), " s")
 end

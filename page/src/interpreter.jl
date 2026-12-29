@@ -112,6 +112,7 @@ end
 "The exceptions being handled (`jl_excstack_t`)."
 const EXCEPTIONS = Any[]
 const SCOPE = Ref{Any}(nothing)
+const TASK = Ref{Any}(nothing)                              # the task that runs, once a program asks
 const COUNTS = zeros(Int, 4)
 
 function value(o::Op, fr::Frame)
@@ -403,8 +404,9 @@ function generated_code(m::PMethod, a::Vector{Any}, sparams::Vector{Any})::PCode
     end
     local ts = Any[ptype(x) ? PTypeOf(x) : type_of(x) for x in a]
     local given = m.isva ? push!(ts[1:m.nargs-1], PTuple(ts[m.nargs:end])) : ts
-    # what lowering itself calls is in the image, as native Julia's system image holds it: to lower it would ask for itself
-    if EXPANDING[]
+    # what lowering itself calls is in the image, as native Julia's system image holds it: to lower it would ask for itself. So is
+    # what else the programs called that the image was trained on.
+    if EXPANDING[] || !(EXPAND[] isa InImage)
         local ready = ready_expansion(EXPAND[], m, ts, sparams)
         ready === nothing || return m.expanded[h] = ready
     end

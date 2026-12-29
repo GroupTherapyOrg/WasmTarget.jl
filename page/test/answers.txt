@@ -139,3 +139,152 @@ Suggestion: check for spelling errors or missing imports.
 "Base.Docs.DocStr(svec(\"Docs here\"), nothing, Dict{Symbol, Any}(:typesig => Union{}, :module => Main, :linenumber => 1, :binding => Main.Doc1, :path => \"page\", :fields => Dict{Symbol, Any}()))"
 -- 60
 50
+-- 61
+([0.07336635446929285, 0.34924148955718615, 0.6988266836914685], [3, 6, 6], [-0.005737244600260246, 1.7353762138709008], [2, 3, 4, 5, 1])
+-- 62
+(0.24379531091456585, 8, [0.9987263285473731 0.5084514801311104 0.1511642023536689; 0.1824339938486036 0.8647231574166132 0.7847612344089001; 0.8135066163230771 0.2218527707953667 0.21873385592760253], :a, "G6yC", false)
+-- 63
+Test Summary: | Pass  Total  Time
+sums          |    3      3  0.0s
+
+-- 64
+Test Failed at page:1
+  Expression: 1 + 1 == 3
+   Evaluated: 2 == 3
+ERROR: Test.FallbackTestSetException("There was an error during testing")
+-- 65
+(5.0, 11, 5.0, 5, [0.2, 0.6])
+-- 66
+([1.0, 3.0], [0.25 0.0; 0.0 0.5], [4.0, 3.0], [2 2; 3 5])
+-- 67
+([5.0 11.0; 11.0 25.0], [5.0, 11.0], [1.0 3.0; 2.0 4.0], [1.0, 3.0], [2.0 4.0; 6.0 8.0])
+-- 68
+(42, 2)
+-- 69
+[1, 4, 9]
+-- 70
+"in a task"
+-- 71
+6
+-- 72
+(Dates.Date("2026-02-28"), "2026-05-04 03:02", "Thursday", Dates.Day(62))
+-- 73
+ 3.14|42|x
+"1.234568e+04"
+-- 74
+(2.5, 2.0, 1.0, 2.5, 0.9933992677987827)
+-- 75
+ERROR: FieldError: type Main.Pt has no field `z`, available fields: `x`, `y`
+-- 76
+ERROR: MethodError: f(::Int64, ::Int64) is ambiguous.
+
+Candidates:
+  f(x, y::Int64)
+    @ Main page:1
+  f(x::Int64, y)
+    @ Main page:1
+
+Possible fix, define
+  f(::Int64, ::Int64)
+
+-- 77
+ERROR: MethodError: no method matching f(::String)
+The function `f` exists, but no method is defined for this combination of argument types.
+
+Closest candidates are:
+  f(!Matched::Int64)
+   @ Main page:1
+
+-- 78
+ERROR: SystemError: opening file "nofile.txt": No such file or directory
+-- 79
+(SubString{String}["a", "b", "c"], "heLlo", "1, 2 and 3", "a", "007")
+-- 80
+("2026-05", "2026", "05", 4, SubString{String}["a", "b"])
+-- 81
+(Main.apple, 1, (Main.apple, Main.banana))
+-- 82
+1 + 2 = 3
+A = [1.0 2.0; 3.0 4.0]
+
+-- 83
+Expr
+  head: Symbol call
+  args: Array{Any}((3,))
+    1: Symbol +
+    2: Symbol x
+    3: Int64 1
+("a + b * c", nothing)
+-- 84
+(:(f(x) = begin
+          #= none:1 =#
+          x ^ 2 + 1
+      end), 5)
+-- 85
+(Dict{String, Union{Nothing, Vector{Int64}}}("a" => nothing, "b" => [1, 2]), Set([3]), (a = 1, b = "x"), 1:2:9, 'é', :sym, 1.5f0, 0x1f, 717897987691852588770249, 3//4, 2 + 3im)
+-- 86
+2×2 Matrix{Int64}:
+ 1  2
+ 3  4
+"text"
+Dict{Symbol, Int64} with 1 entry:
+  :a => 1
+
+-- 87
+# Title\n\nSome *text*
+
+-- 88
+(# 3 methods for generic function "f" from Main:
+ [1] f(x::String)
+     @ page:1
+ [2] f(x, y::Int64)
+     @ page:1
+ [3] f(x)
+     @ page:1, # 1 method for generic function "f" from Main:
+ [1] f(x)
+     @ page:1)
+-- 89
+ERROR: UndefVarError: `@which` not defined in `Main`
+Suggestion: check for spelling errors or missing imports.
+Hint: a global variable of this name also exists in InteractiveUtils.
+-- 90
+7.141592653589793
+-- 91
+610
+-- 92
+[2, 3, 5, 7, 11, 13, 17, 19, 23, 29, 31, 37, 41, 43, 47]
+-- 93
+(2, true, Main.Node{Int64})
+-- 94
+([[1, 4, 9], [16, 25]], [1, 3, 5, 7, 9], 120, [(1, 'a'), (2, 'b')], 2, [3, 2, 1])
+-- 95
+("hi from inside", 5)
+-- 96
+"a12.5\n\"q\""
+-- 97
+ERROR: AssertionError: no
+-- 98
+ERROR: BoundsError: attempt to access 3-element Vector{Int64} at index [7]
+-- 99
+ERROR: UndefVarError: `undefined_name` not defined in `Main`
+Suggestion: check for spelling errors or missing imports.
+-- 100
+ERROR: ArgumentError: invalid base 10 digit 'a' in "12a"
+-- 101
+ERROR: two
+-- 102
+ERROR: ParseError:
+# Error @ page:1:10
+@time_ns = 1
+#        ╙ ── unexpected `=`
+-- 103
+ERROR: ParseError:
+# Error @ page:1:4
+1 +
+#  └ ── premature end of input
+-- 104
+(3.14, 3, 3, 2, 6, 5.0, 0.49999999999999994, 2.718281828459045, 2.302585092994046, 2)
+-- 105
+Dict{String, Any}("a" => 1, "b" => Dict{String, Any}("c" => [1, 2]))
+-- 106
+Base.Docs.DocStr(svec("The docs of f."), nothing, Dict{Symbol, Any}(:typesig => Tuple{Any}, :module => Main, :linenumber => 1, :binding => Main.f, :path => "page"))
