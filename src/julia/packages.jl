@@ -192,15 +192,16 @@ import ..@closed, ..@exhaustive, ..@late_str, ..@parity, ..@quarantine, ..Abstra
        ..open_type_value_kinds, ..primitive_register, ..record_arities, ..record_member_tests,
        ..record_typeof, ..record_typeof_message, ..record_typeof_unmade, ..register_constant_class,
        ..reject!, ..run_time_type_value!, ..sd_get, ..setfield_order, ..setfield_raise,
-       ..spec_name_valid, ..tested_type, ..throw_atomic_error, ..throw_bounds_error,
-       ..throw_divide_error, ..throw_field_error, ..throw_field_name_error,
+       ..spec_name_valid, ..stored_inline, ..tested_type, ..throw_atomic_error,
+       ..throw_bounds_error, ..throw_divide_error, ..throw_field_error, ..throw_field_name_error,
        ..throw_invalid_memory_size, ..throw_method_error, ..throw_out_of_memory,
        ..throw_undef_ref_error, ..told_by_class, ..top_held_classes,
        ..translator_no_counterpart_rejection, ..tuple_record_arity, ..tuple_record_class,
        ..tuple_type_rows, ..type_expand_integer, ..type_operand_values, ..type_promote_integer,
        ..type_value_class, ..type_value_entries, ..type_value_unmade, ..typename_cache_pruned,
        ..types_equal_cache, ..types_equal_identity_premise, ..udivti3, ..uf_add!, ..uf_find!,
-       ..uf_union!, ..umodti3, ..unionall_class, ..verify_nir_foreign_calls, ..wasm_opt_level_flag
+       ..uf_union!, ..umodti3, ..unionall_class, ..verify_nir_foreign_calls, ..wasm_opt_level_flag,
+       ..zero_bits
 import Base: @nospecializeinfer
 import Core: MethodInstance
 import ..LLVM

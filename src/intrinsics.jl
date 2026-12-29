@@ -3132,9 +3132,8 @@ end
         local done = WasmBuilder.if_(b, WasmBuilder.IR.ValueType[], WasmBuilder.IR.ValueType[mem_type])
         instantiate_constant(code_gen, NirConst(Core.Const(M.instance)), mem_type)
         WasmBuilder.else_(b)
-        local fill() = if E !== WasmV128 && (!isprimitivetype(E) || managed_pointer(E) || type_expand_integer(E)) && isbitstype(E)
-            local zero = Base.issingletontype(E) ? E.instance : reinterpret(E, zeros(UInt8, sizeof(E)))[1]
-            instantiate_constant(code_gen, NirConst(Core.Const(zero)), WasmBuilder.unpacked(storage))
+        local fill() = if E !== WasmV128 && (!isprimitivetype(E) || managed_pointer(E) || type_expand_integer(E)) && !holds_reference(E, M.parameters[1] === :atomic)
+            instantiate_constant(code_gen, zero_bits(E), WasmBuilder.unpacked(storage))
             WasmBuilder.local_get(b, n)
             WasmBuilder.i32_wrap_i64(b)
             WasmBuilder.array_new(b, array_type)
@@ -3225,7 +3224,7 @@ end
     # layout->first_ptr >= 0`, classes.jl holds_reference): a boxed element, or one stored inline holding
     # a reference; with no set flags, its #undef is the null (useNull: its type excludes nothing, or it
     # is a struct, never nothing)
-    local may_be_undef = holds_reference(T)
+    local may_be_undef = holds_reference(T, RT.parameters[1] === :atomic)
     local undef_is_null = is_set === nothing && may_be_undef
     # the element's set flag, dart's late field's isSet (late_lowering.dart's getter :295-300 reads it)
     local flag() = begin
@@ -3693,7 +3692,7 @@ end
         local r = add_local(code_gen, rinfo.non_nullable_type)
         translate_expression(code_gen, args[1], rinfo.non_nullable_type)
         WasmBuilder.local_set(b, r)
-        if holds_reference(eltype(R))
+        if holds_reference(eltype(R), R.parameters[1] === :atomic)
             for name in ("data", "data#isSet")
                 haskey(mfs, name) || continue
                 local array_type = (translate_type_of_field(t, mfs[name])::WasmBuilder.IR.RefType).heap_type::WasmBuilder.IR.ArrayType
@@ -5706,7 +5705,7 @@ end
     # element), its data array once (one array type may serve several), flagged where any keeps set flags
     local boxed_arrays() = begin
         local arrays = Pair{WasmBuilder.IR.ArrayType,Bool}[]
-        for M in classes_by_text(DataType[M for M in keys(t.class_info) if M <: GenericMemory && isconcretetype(M) && memory_kind_known(M) && !Base.allocatedinline(M.parameters[2])])
+        for M in classes_by_text(DataType[M for M in keys(t.class_info) if M <: GenericMemory && isconcretetype(M) && memory_kind_known(M) && !stored_inline(M.parameters[2], M.parameters[1] === :atomic)])
             local (a, flagged) = data_array(M)
             local k = findfirst(x -> x.first === a, arrays)
             k === nothing ? push!(arrays, a => flagged) : (arrays[k] = a => (arrays[k].second || flagged))

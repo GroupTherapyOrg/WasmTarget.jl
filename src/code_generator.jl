@@ -1769,7 +1769,7 @@ end
     # Julia's `new` may pass fewer values than the struct has fields, never more, and never fewer than
     # the fields its type requires initialized (Core.Compiler.datatype_min_ninitialized): an allocation
     # outside those bounds is none Julia's IR produces, an Internal. Within them, each field left
-    # undefined is a reference past that count, nullable by translateTypeOfField's rule, so it holds the
+    # undefined that holds a reference (field_may_be_null) is nullable by translateTypeOfField's rule, so it holds the
     # null reference, Julia's NULL, and a read of it raises Julia's UndefRefError (_directGet; Julia's
     # closure conversion guards a Core.Box variable's read with isdefined, its UndefVarError). A field
     # whose type admits `nothing` keeps its set flag (class_is_set_field, dart's late lowering's
@@ -1799,7 +1799,7 @@ end
         reject!(Internal("$at: the class layout of $cls holds a field past Julia's that is no set flag"), "$(julia_text(self.enclosing_member))")
     for field in fields[given+1:nf]
         local storage = WasmBuilder.unpacked(info.struct_.fields[self.translator.field_index[field] + 1].type)
-        storage isa WasmBuilder.IR.RefType && storage.nullable || isbitstype(field.type) ||
+        storage isa WasmBuilder.IR.RefType && storage.nullable || !field_may_be_null(cls, field.index) ||
             reject!(Unquarantined("src/code_generator.jl visitConstructorInvocation: the field $(field.name) of $cls left undefined, stored as neither a nullable reference nor isbits bits"), "$(julia_text(self.enclosing_member))")
     end
     WasmBuilder.comment(b, "Allocate wasm struct optimized")
@@ -1812,13 +1812,11 @@ end
             WasmBuilder.i32_const(b, owner[field].index <= given ? 1 : 0)
         elseif field.index <= given
             translate_expression(self, values[field.index], storage)
-        elseif storage isa WasmBuilder.IR.RefType && storage.nullable && (!isbitstype(field.type) || managed_pointer(field.type))
+        elseif field_may_be_null(cls, field.index)
             WasmBuilder.ref_null(b, storage.heap_type)
         else
-            # an isbits field left undefined: its type's all-zero bits (emit_new_struct's zero fill)
-            local T = field.type::DataType
-            local zero = Base.issingletontype(T) ? T.instance : reinterpret(T, zeros(UInt8, sizeof(T)))[1]
-            translate_expression(self, NirConst(Core.Const(zero)), storage)
+            # a field of bits left undefined: its type's all-zero bits (emit_new_struct's zero fill)
+            translate_expression(self, zero_bits(field.type), storage)
         end
     end
     WasmBuilder.struct_new(b, info.struct_)
@@ -2656,7 +2654,7 @@ end
     # (an inline bits union's; one held by reference keeps its set flag, above): the read raises
     # Julia's UndefRefError there (jl_undefref_exception, the runtime's throw_undef_ref_error), and
     # answers the non-nullable field otherwise
-    if target.index > Core.Compiler.datatype_min_ninitialized(target.cls) && field_type isa WasmBuilder.IR.RefType &&
+    if target.index > 0 && field_may_be_null(target.cls, target.index) && field_type isa WasmBuilder.IR.RefType &&
             field_type.nullable && !(Nothing <: target.type)
         local b = self.b[]
         local non_null = WasmBuilder.with_nullability(field_type, false)

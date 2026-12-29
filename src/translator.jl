@@ -1607,12 +1607,12 @@ Reshaped: `node` — a NIR argument carries no type; the member and the argument
 """
 The wasm type of a field. dart asserts its field is not late; a Julia struct's reference field past
 the fields every constructor assigns may be undefined (`new()` leaves it so, `isdefined` false), so
-past Julia's own count of them (`Core.Compiler.datatype_min_ninitialized`) a reference field is
+past Julia's own count of them a field holding a reference (`field_may_be_null`) is
 nullable, its read checking for Julia's UndefRefError.
 """
 @parity "dart2wasm/lib/translator.dart:2096 Translator.translateTypeOfField" function translate_type_of_field(self::Translator, node::Union{ClassField,GlobalRef})::WasmBuilder.IR.ValueType
     local wasm_type = translate_type(self, type_of_field(self, node))
-    if node isa ClassField && node.index > Core.Compiler.datatype_min_ninitialized(node.cls) && wasm_type isa WasmBuilder.IR.RefType
+    if node isa ClassField && node.index > 0 && field_may_be_null(node.cls, node.index) && wasm_type isa WasmBuilder.IR.RefType
         return WasmBuilder.with_nullability(wasm_type, true)
     end
     return wasm_type

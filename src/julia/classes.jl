@@ -1463,15 +1463,36 @@ allocation may leave undefined whose type admits `nothing`, dart's late lowering
 end
 
 """
-    holds_reference(T) -> Bool
+    stored_inline(T, atomic) -> Bool
+
+Whether Julia stores a slot of type `T` inline: a type it can lay out inline, but no union in an atomic
+slot (datatype.c:531 and :729, `!isatomic || jl_is_datatype(fld)`), which holds a reference.
+"""
+@quarantine pin"julia/src/datatype.c:629 jl_compute_field_offsets" "julia/src/datatype.c:729 jl_compute_field_offsets: a field is inline where its type is and it is not an atomic union; :531 the same of a memory's elements" Base.allocatedinline stored_inline(@nospecialize(T), atomic::Bool)::Bool =
+    Base.allocatedinline(T) && (!atomic || T isa DataType)
+
+"""
+    holds_reference(T, atomic = false) -> Bool
 
 Whether a slot of type `T` holds a reference Julia's NULL can stand in, its #undef: one Julia stores
 boxed (`jl_field_isptr`, a memory's `arrayelem_isboxed`), or inline holding a pointer
 (`jl_type_hasptr`, a memory's `first_ptr >= 0`). An inline slot of bits (a primitive, an isbits
 struct, an isbits union) is never #undef: it holds bits.
 """
-@quarantine pin"julia/src/cgutils.cpp:2768 field_may_be_null" "julia/src/cgutils.cpp:2768 field_may_be_null tests a slot's reference as jl_field_isptr || jl_type_hasptr" Base.allocatedinline holds_reference(@nospecialize(T))::Bool =
-    !Base.allocatedinline(T) || (T isa DataType && !Base.datatype_pointerfree(T))
+@quarantine pin"julia/src/cgutils.cpp:2768 field_may_be_null" "julia/src/cgutils.cpp:2768 field_may_be_null tests a slot's reference as jl_field_isptr || jl_type_hasptr" Base.datatype_pointerfree holds_reference(@nospecialize(T), atomic::Bool = false)::Bool =
+    !stored_inline(T, atomic) || (T isa DataType && !Base.datatype_pointerfree(T))
+
+"""
+    zero_bits(T) -> NirConst
+
+What a slot of bits holds where nothing was stored in it, all of its bytes zero: a singleton's one
+value, or for an isbits union the first of its types' (its selector byte 0 too, datatype.c:551's
+`zi = 1`, which genericmemory.c:71 and cgutils.cpp:4362 clear a memory and an object by).
+"""
+@quarantine pin"julia/src/genericmemory.c:55 _new_genericmemory_" "julia/src/genericmemory.c:71 _new_genericmemory_ clears a memory's data and selector bytes: an element reads as its type's zero bits, a union's of its selector 0" Base.uniontypes function zero_bits(@nospecialize(T))::NirConst
+    local C = first(Base.uniontypes(T))::DataType
+    return NirConst(Core.Const(Base.issingletontype(C) ? C.instance : only(reinterpret(C, zeros(UInt8, sizeof(C))))))
+end
 
 """
     generic_memory_elsize(M, add_isunion) -> Int
@@ -1491,7 +1512,7 @@ the ones every constructor assigns (the trailing `n_uninitialized` of its type's
 `Core.Compiler.datatype_min_ninitialized`) holding a reference (`holds_reference`).
 """
 @quarantine pin"julia/src/cgutils.cpp:2768 field_may_be_null" "julia/src/cgutils.cpp:2768 field_may_be_null: a field past n_uninitialized's start holding a reference" Core.Compiler.datatype_min_ninitialized field_may_be_null(c::DataType, i::Int)::Bool =
-    1 <= i <= fieldcount(c) && i > Core.Compiler.datatype_min_ninitialized(c) && holds_reference(class_field_type(c, i))
+    1 <= i <= fieldcount(c) && i > Core.Compiler.datatype_min_ninitialized(c) && holds_reference(class_field_type(c, i), Base.isfieldatomic(c, i))
 
 """
     class_is_set_field(field) -> Union{ClassField,Nothing}
@@ -1505,7 +1526,7 @@ getter throws (:295), and `isdefined` reads it. Every other field that may be un
 null for #undef (useNull). The one test the layout, an allocation, a read, a write and `isdefined` ask.
 """
 @quarantine pin"pkg/front_end/lib/src/kernel/late_lowering.dart:12 lateIsSetSuffix" "pkg/front_end/lib/src/kernel/late_lowering.dart:12 lateIsSetSuffix names a potentially nullable late slot's set flag (useIsSetField)" Core.Bool function class_is_set_field(field::ClassField)::Union{ClassField,Nothing}
-    field.index > 0 && field_may_be_null(field.cls, field.index) && _needs_is_set(field.type) || return nothing
+    field.index > 0 && field_may_be_null(field.cls, field.index) && _needs_is_set(field.type, Base.isfieldatomic(field.cls, field.index)) || return nothing
     return ClassField(field.cls, 0, field.name * "#isSet", Bool, field.mutable)
 end
 
@@ -1857,7 +1878,7 @@ SimpleVector's does (`_svec_instance_fields`).
     # more, to 0, by Julia's runtime when a String takes it (jl_genericmemory_to_string, genericmemory.c:200)
     local length = ClassField(c, Base.fieldindex(c, :length), "length", fieldtype(c, :length), false, c === Memory{UInt8})
     # elements that may hold nothing, each its set flag (_needs_is_set), as one array beside the data
-    local fields = _needs_is_set(T) ? ClassField[data, ClassField(c, 0, "data#isSet", WasmArray{WasmI8}, false), length] :
+    local fields = _needs_is_set(T, c.parameters[1] === :atomic) ? ClassField[data, ClassField(c, 0, "data#isSet", WasmArray{WasmI8}, false), length] :
                    ClassField[data, length]
     # a byte memory's data owner (julia.h:1326, genericmemory.c:109-113)
     c === Memory{UInt8} && insert!(fields, 2, ClassField(c, 0, "data#owner", Union{String,Nothing}, false))
@@ -1867,7 +1888,7 @@ SimpleVector's does (`_svec_instance_fields`).
 end
 
 """
-    _needs_is_set(T) -> Bool
+    _needs_is_set(T, atomic) -> Bool
 
 Whether a slot of type `T` that no write has set (Julia's #undef) keeps a separate set flag. dart's
 late lowering answers how a slot tells unset apart from its values: under the strategy dart2wasm's
@@ -1877,10 +1898,10 @@ potentially nullable type keeps a flag, `useIsSetField`, which the setter sets (
 and the getter tests before reading the slot, throwing when it is false (:295); a slot of any other type
 uses null for unset (`useNull`). WasmTarget's `nothing` is dart's null, so a reference slot whose type
 admits `nothing` (`Nothing <: T`, potentially nullable) takes the flag; one Julia stores inline
-(`Base.allocatedinline`) holds bits, never #undef, and takes none.
+(`stored_inline`) holds bits, never #undef, and takes none.
 """
-@quarantine pin"pkg/front_end/lib/src/kernel/late_lowering.dart:560 computeIsSetEncoding" "pkg/front_end/lib/src/kernel/late_lowering.dart:560 computeIsSetEncoding keeps a potentially nullable slot's set state in a separate flag (useIsSetField); WasmTarget's nothing is dart's null" Base.allocatedinline _needs_is_set(@nospecialize(T))::Bool =
-    !Base.allocatedinline(T) && Nothing <: T
+@quarantine pin"pkg/front_end/lib/src/kernel/late_lowering.dart:560 computeIsSetEncoding" "pkg/front_end/lib/src/kernel/late_lowering.dart:560 computeIsSetEncoding keeps a potentially nullable slot's set state in a separate flag (useIsSetField); WasmTarget's nothing is dart's null" Core.Nothing _needs_is_set(@nospecialize(T), atomic::Bool)::Bool =
+    !stored_inline(T, atomic) && Nothing <: T
 
 """
     _memoryref_instance_fields(c, at) -> Vector{ClassField}
