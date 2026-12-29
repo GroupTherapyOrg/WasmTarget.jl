@@ -12,43 +12,19 @@
 
 @quarantine pin"julia/base/experimental.jl:421 consistent_overlay" "case-insensitive BLAS/LAPACK transpose flag normalizer rejecting invalid chars" Base.uppercase function _la_check_trans(c::AbstractChar)::Char
     local u = uppercase(Char(c))
-    (u == 'N' || u == 'T' || u == 'C') || throw(ArgumentError("invalid BLAS/LAPACK trans flag '\$c'; expected 'N', 'T', or 'C'"))
-    return u
-end
-
-@quarantine pin"julia/base/experimental.jl:421 consistent_overlay" "case-insensitive BLAS/LAPACK uplo flag normalizer rejecting invalid chars" Base.uppercase function _la_check_uplo(c::AbstractChar)::Char
-    local u = uppercase(Char(c))
-    (u == 'U' || u == 'L') || throw(ArgumentError("invalid BLAS/LAPACK uplo flag '\$c'; expected 'U' or 'L'"))
+    (u == 'N' || u == 'T' || u == 'C') || throw(ArgumentError("invalid BLAS/LAPACK trans flag '$c'; expected 'N', 'T', or 'C'"))
     return u
 end
 
 @quarantine pin"julia/base/experimental.jl:421 consistent_overlay" "case-insensitive BLAS/LAPACK diag flag normalizer rejecting invalid chars" Base.uppercase function _la_check_diag(c::AbstractChar)::Char
     local u = uppercase(Char(c))
-    (u == 'U' || u == 'N') || throw(ArgumentError("invalid BLAS/LAPACK diag flag '\$c'; expected 'U' or 'N'"))
+    (u == 'U' || u == 'N') || throw(ArgumentError("invalid BLAS/LAPACK diag flag '$c'; expected 'U' or 'N'"))
     return u
 end
 
 @quarantine pin"julia/base/experimental.jl:421 consistent_overlay" "case-insensitive BLAS/LAPACK side flag normalizer rejecting invalid chars" Base.uppercase function _la_check_side(c::AbstractChar)::Char
     local u = uppercase(Char(c))
-    (u == 'L' || u == 'R') || throw(ArgumentError("invalid BLAS/LAPACK side flag '\$c'; expected 'L' or 'R'"))
-    return u
-end
-
-@quarantine pin"julia/base/experimental.jl:421 consistent_overlay" "case-insensitive LAPACK jobz flag normalizer rejecting invalid chars" Base.uppercase function _la_check_jobz(c::AbstractChar)::Char
-    local u = uppercase(Char(c))
-    (u == 'N' || u == 'V') || throw(ArgumentError("invalid LAPACK jobz flag '\$c'; expected 'N' or 'V'"))
-    return u
-end
-
-@quarantine pin"julia/base/experimental.jl:421 consistent_overlay" "case-insensitive LAPACK range flag normalizer rejecting invalid chars" Base.uppercase function _la_check_range(c::AbstractChar)::Char
-    local u = uppercase(Char(c))
-    (u == 'A' || u == 'V' || u == 'I') || throw(ArgumentError("invalid LAPACK range flag '\$c'; expected 'A', 'V', or 'I'"))
-    return u
-end
-
-@quarantine pin"julia/base/experimental.jl:421 consistent_overlay" "case-insensitive LAPACK SVD job flag normalizer rejecting invalid chars" Base.uppercase function _la_check_svdjob(c::AbstractChar)::Char
-    local u = uppercase(Char(c))
-    (u == 'A' || u == 'S' || u == 'O' || u == 'N') || throw(ArgumentError("invalid LAPACK SVD job flag '\$c'; expected 'A', 'S', 'O', or 'N'"))
+    (u == 'L' || u == 'R') || throw(ArgumentError("invalid BLAS/LAPACK side flag '$c'; expected 'L' or 'R'"))
     return u
 end
 
@@ -112,6 +88,14 @@ end
 end
 
 @quarantine pin"julia/base/experimental.jl:421 consistent_overlay" "pure-Julia BLAS gemm! kernel replacing libblastrampoline dgemm/sgemm/zgemm/cgemm foreign calls" Base.size function _la_gemm!(transA::AbstractChar, transB::AbstractChar, alpha::Union{Bool, T}, A::AbstractVecOrMat{T}, B::AbstractVecOrMat{T}, beta::Union{Bool, T}, C::AbstractVecOrMat{T})::AbstractVecOrMat{T} where {T<:Union{Float32, Float64, ComplexF32, ComplexF64}}
+    LinearAlgebra.require_one_based_indexing(A, B, C)
+    local ma, ka = transA == 'N' ? (size(A, 1), size(A, 2)) : (size(A, 2), size(A, 1))
+    local kb, nb = transB == 'N' ? (size(B, 1), size(B, 2)) : (size(B, 2), size(B, 1))
+    (ka != kb || ma != size(C, 1) || nb != size(C, 2)) &&
+        throw(DimensionMismatch(lazy"A has size ($ma,$ka), B has size ($kb,$nb), C has size $(size(C))"))
+    LinearAlgebra.chkstride1(A)
+    LinearAlgebra.chkstride1(B)
+    LinearAlgebra.chkstride1(C)
     transA = _la_check_trans(transA)
     transB = _la_check_trans(transB)
     local m = size(C, 1)
@@ -164,6 +148,15 @@ end
 end
 
 @quarantine pin"julia/base/experimental.jl:421 consistent_overlay" "pure-Julia BLAS gemv! kernel replacing libblastrampoline dgemv/sgemv/zgemv/cgemv foreign calls" Base.size function _la_gemv!(trans::AbstractChar, alpha::Union{Bool, T}, A::AbstractVecOrMat{T}, X::AbstractVector{T}, beta::Union{Bool, T}, Y::AbstractVector{T})::AbstractVector{T} where {T<:Union{Float32, Float64, ComplexF32, ComplexF64}}
+    LinearAlgebra.require_one_based_indexing(A, X, Y)
+    if trans == 'N' && (length(X) != size(A, 2) || length(Y) != size(A, 1))
+        throw(DimensionMismatch(lazy"A has dimensions $(size(A)), X has length $(length(X)) and Y has length $(length(Y))"))
+    elseif trans == 'C' && (length(X) != size(A, 1) || length(Y) != size(A, 2))
+        throw(DimensionMismatch(lazy"the adjoint of A has dimensions $(size(A, 2)), $(size(A, 1)), X has length $(length(X)) and Y has length $(length(Y))"))
+    elseif trans == 'T' && (length(X) != size(A, 1) || length(Y) != size(A, 2))
+        throw(DimensionMismatch(lazy"the transpose of A has dimensions $(size(A, 2)), $(size(A, 1)), X has length $(length(X)) and Y has length $(length(Y))"))
+    end
+    LinearAlgebra.chkstride1(A)
     local m = size(A, 1)
     trans = _la_check_trans(trans)
     local n = size(A, 2)
@@ -210,7 +203,6 @@ end
 end
 
 @quarantine pin"julia/base/experimental.jl:421 consistent_overlay" "pure-Julia triangular solve helper for BLAS trsv!/trsm! and LAPACK trtrs!" Base.size function _la_trsolve_vec!(uplo::AbstractChar, trans::AbstractChar, diag::AbstractChar, A::AbstractMatrix{T}, B::AbstractVecOrMat{T}, col::Int, check_singular::Bool)::Nothing where {T<:Union{Float32, Float64, ComplexF32, ComplexF64}}
-    uplo = _la_check_uplo(uplo)
     trans = _la_check_trans(trans)
     diag = _la_check_diag(diag)
     local n = size(A, 1)
@@ -283,8 +275,14 @@ end
 end
 
 @quarantine pin"julia/base/experimental.jl:421 consistent_overlay" "pure-Julia BLAS trsm! kernel replacing libblastrampoline dtrsm/strsm/ztrsm/ctrsm foreign calls" Base.size function _la_trsm!(side::AbstractChar, uplo::AbstractChar, transa::AbstractChar, diag::AbstractChar, alpha::T, A::AbstractMatrix{T}, B::AbstractMatrix{T})::AbstractMatrix{T} where {T<:Union{Float32, Float64, ComplexF32, ComplexF64}}
+    LinearAlgebra.BLAS.chkuplo(uplo)
+    LinearAlgebra.require_one_based_indexing(A, B)
+    local order = LinearAlgebra.checksquare(A)
+    order != size(B, side == 'L' ? 1 : 2) &&
+        throw(DimensionMismatch(lazy"size of A is ($order,$order), size of B is ($(size(B, 1)),$(size(B, 2))), side is $side, and transa='$transa'"))
+    LinearAlgebra.chkstride1(A)
+    LinearAlgebra.chkstride1(B)
     side = _la_check_side(side)
-    uplo = _la_check_uplo(uplo)
     transa = _la_check_trans(transa)
     diag = _la_check_diag(diag)
     local m, n = size(B)
@@ -387,7 +385,9 @@ end
 # ---- Pure-Julia LAPACK kernels -----------------------------------------------------------------------
 
 @quarantine pin"julia/base/experimental.jl:421 consistent_overlay" "pure-Julia LAPACK getrf! kernel replacing libblastrampoline dgetrf/sgetrf/zgetrf/cgetrf foreign calls" Base.size function _la_getrf!(A::AbstractMatrix{T}, ipiv::AbstractVector{Int64}, check::Bool)::Tuple{AbstractMatrix{T}, AbstractVector{Int64}, Int64} where {T<:Union{Float32, Float64, ComplexF32, ComplexF64}}
+    LinearAlgebra.require_one_based_indexing(A)
     check && LinearAlgebra.LAPACK.chkfinite(A)
+    LinearAlgebra.chkstride1(A)
     local m, n = size(A)
     local minmn = min(m, n)
     local info = Int64(0)
@@ -430,8 +430,12 @@ end
 end
 
 @quarantine pin"julia/base/experimental.jl:421 consistent_overlay" "pure-Julia LAPACK getrs! kernel replacing libblastrampoline dgetrs/sgetrs/zgetrs/cgetrs foreign calls" Base.size function _la_getrs!(trans::AbstractChar, A::AbstractMatrix{T}, ipiv::AbstractVector{Int64}, B::AbstractVecOrMat{T})::AbstractVecOrMat{T} where {T<:Union{Float32, Float64, ComplexF32, ComplexF64}}
-    trans = _la_check_trans(trans)
-    local n = size(A, 1)
+    LinearAlgebra.require_one_based_indexing(A, ipiv, B)
+    LinearAlgebra.LAPACK.chktrans(trans)
+    LinearAlgebra.chkstride1(A, B, ipiv)
+    local n = LinearAlgebra.checksquare(A)
+    n != size(B, 1) && throw(DimensionMismatch(lazy"B has leading dimension $(size(B, 1)), but needs $n"))
+    n != length(ipiv) && throw(DimensionMismatch(lazy"ipiv has length $(length(ipiv)), but needs to be $n"))
     local nrhs = ndims(B) == 2 ? size(B, 2) : 1
     if trans == 'N'
         for k in 1:n
@@ -467,9 +471,11 @@ end
     return B
 end
 
-@quarantine pin"julia/base/experimental.jl:421 consistent_overlay" "pure-Julia LAPACK potrf! kernel replacing libblastrampoline dpotrf/spotrf/zpotrf/cpotrf foreign calls" Base.size function _la_potrf!(uplo::AbstractChar, A::AbstractMatrix{T})::Tuple{AbstractMatrix{T}, Int64} where {T<:Union{Float32, Float64, ComplexF32, ComplexF64}}
-    uplo = _la_check_uplo(uplo)
-    local n = size(A, 1)
+@quarantine pin"julia/base/experimental.jl:421 consistent_overlay" "pure-Julia LAPACK potrf! kernel replacing libblastrampoline dpotrf/spotrf/zpotrf/cpotrf foreign calls" LinearAlgebra.checksquare function _la_potrf!(uplo::AbstractChar, A::AbstractMatrix{T})::Tuple{AbstractMatrix{T}, Int64} where {T<:Union{Float32, Float64, ComplexF32, ComplexF64}}
+    LinearAlgebra.require_one_based_indexing(A)
+    LinearAlgebra.chkstride1(A)
+    local n = LinearAlgebra.checksquare(A)
+    LinearAlgebra.BLAS.chkuplo(uplo)
     local R = real(T)
     if uplo == 'U'
         for j in 1:n
@@ -518,7 +524,11 @@ end
 end
 
 @quarantine pin"julia/base/experimental.jl:421 consistent_overlay" "pure-Julia LAPACK potrs! kernel replacing libblastrampoline dpotrs/spotrs/zpotrs/cpotrs foreign calls" Base.size function _la_potrs!(uplo::AbstractChar, A::AbstractMatrix{T}, B::AbstractVecOrMat{T})::AbstractVecOrMat{T} where {T<:Union{Float32, Float64, ComplexF32, ComplexF64}}
-    uplo = _la_check_uplo(uplo)
+    LinearAlgebra.require_one_based_indexing(A, B)
+    LinearAlgebra.chkstride1(A, B)
+    local n = LinearAlgebra.checksquare(A)
+    LinearAlgebra.BLAS.chkuplo(uplo)
+    size(B, 1) != n && throw(DimensionMismatch(lazy"first dimension of B, $(size(B, 1)), and size of A, ($n,$n), must match!"))
     local nrhs = ndims(B) == 2 ? size(B, 2) : 1
     if uplo == 'U'
         for j in 1:nrhs
@@ -535,6 +545,13 @@ end
 end
 
 @quarantine pin"julia/base/experimental.jl:421 consistent_overlay" "pure-Julia LAPACK trtrs! kernel replacing libblastrampoline dtrtrs/strtrs/ztrtrs/ctrtrs foreign calls" Base.size function _la_trtrs!(uplo::AbstractChar, trans::AbstractChar, diag::AbstractChar, A::AbstractMatrix{T}, B::AbstractVecOrMat{T})::AbstractVecOrMat{T} where {T<:Union{Float32, Float64, ComplexF32, ComplexF64}}
+    LinearAlgebra.require_one_based_indexing(A, B)
+    LinearAlgebra.LAPACK.chktrans(trans)
+    LinearAlgebra.LAPACK.chkdiag(diag)
+    LinearAlgebra.chkstride1(A)
+    local n = LinearAlgebra.checksquare(A)
+    LinearAlgebra.BLAS.chkuplo(uplo)
+    n != size(B, 1) && throw(DimensionMismatch(lazy"B has first dimension $(size(B, 1)) but needs $n"))
     local nrhs = ndims(B) == 2 ? size(B, 2) : 1
     for j in 1:nrhs
         _la_trsolve_vec!(uplo, trans, diag, A, B, j, true)
@@ -588,7 +605,10 @@ end
 end
 
 @quarantine pin"julia/base/experimental.jl:421 consistent_overlay" "pure-Julia LAPACK geqrf! kernel replacing libblastrampoline dgeqrf/sgeqrf/zgeqrf/cgeqrf foreign calls" Base.size function _la_geqrf!(A::AbstractMatrix{T}, tau::AbstractVector{T})::Tuple{AbstractMatrix{T}, AbstractVector{T}} where {T<:Union{Float32, Float64, ComplexF32, ComplexF64}}
+    LinearAlgebra.require_one_based_indexing(A, tau)
+    LinearAlgebra.chkstride1(A, tau)
     local m, n = size(A)
+    length(tau) != min(m, n) && throw(DimensionMismatch(lazy"tau has length $(length(tau)), but needs length $(min(m, n))"))
     local k = min(m, n)
     for j in 1:k
         @inbounds tau[j] = _la_householder!(A, j, m, n)
@@ -597,11 +617,17 @@ end
 end
 
 @quarantine pin"julia/base/experimental.jl:421 consistent_overlay" "pure-Julia LAPACK ormqr! kernel replacing libblastrampoline dormqr/sormqr/zunmqr/cunmqr foreign calls" Base.size function _la_ormqr!(side::AbstractChar, trans::AbstractChar, A::AbstractMatrix{T}, tau::AbstractVector{T}, C::AbstractVecOrMat{T})::AbstractVecOrMat{T} where {T<:Union{Float32, Float64, ComplexF32, ComplexF64}}
-    side = _la_check_side(side)
-    trans = _la_check_trans(trans)
+    LinearAlgebra.require_one_based_indexing(A, tau, C)
+    LinearAlgebra.LAPACK.chktrans(trans)
+    LinearAlgebra.LAPACK.chkside(side)
+    LinearAlgebra.chkstride1(A, C, tau)
     local m = size(C, 1)
     local n = ndims(C) == 2 ? size(C, 2) : 1
     local k = length(tau)
+    side == 'L' && m != size(A, 1) && throw(DimensionMismatch(lazy"for a left-sided multiplication, the first dimension of C, $m, must equal the first dimension of A, $(size(A, 1))"))
+    side == 'R' && n != size(A, 1) && throw(DimensionMismatch(lazy"for a right-sided multiplication, the second dimension of C, $n, must equal the first dimension of A, $(size(A, 1))"))
+    side == 'L' && k > m && throw(DimensionMismatch(lazy"invalid number of reflectors: k = $k should be <= m = $m"))
+    side == 'R' && k > n && throw(DimensionMismatch(lazy"invalid number of reflectors: k = $k should be <= n = $n"))
     local is_left = side == 'L'
     local is_adj = trans == 'T' || trans == 'C'
     local forward = (is_left && is_adj) || (!is_left && !is_adj)
@@ -640,8 +666,11 @@ end
 end
 
 @quarantine pin"julia/base/experimental.jl:421 consistent_overlay" "pure-Julia LAPACK geqrt! kernel replacing libblastrampoline dgeqrt/sgeqrt/zgeqrt/cgeqrt foreign calls" Base.size function _la_geqrt!(A::AbstractMatrix{T}, Tm::AbstractMatrix{T})::Tuple{AbstractMatrix{T}, AbstractMatrix{T}} where {T<:Union{Float32, Float64, ComplexF32, ComplexF64}}
+    LinearAlgebra.require_one_based_indexing(A, Tm)
+    LinearAlgebra.chkstride1(A)
     local m, n = size(A)
-    local nb, k = size(Tm)
+    local nb, k = size(Tm, 1), min(m, n, size(Tm, 2))
+    nb > min(m, n) && throw(ArgumentError(lazy"block size $nb > $(min(m, n)) too large"))
     local z = Vector{T}(undef, nb)
     local j0 = 1
     while j0 <= k
@@ -677,12 +706,22 @@ end
 end
 
 @quarantine pin"julia/base/experimental.jl:421 consistent_overlay" "pure-Julia LAPACK gemqrt! kernel replacing libblastrampoline dgemqrt/sgemqrt/zgemqrt/cgemqrt foreign calls" Base.size function _la_gemqrt!(side::AbstractChar, trans::AbstractChar, V::AbstractMatrix{T}, Tm::AbstractMatrix{T}, C::AbstractVecOrMat{T})::AbstractVecOrMat{T} where {T<:Union{Float32, Float64, ComplexF32, ComplexF64}}
-    side = _la_check_side(side)
-    trans = _la_check_trans(trans)
+    LinearAlgebra.require_one_based_indexing(V, Tm, C)
+    LinearAlgebra.LAPACK.chktrans(trans)
+    LinearAlgebra.LAPACK.chkside(side)
+    LinearAlgebra.chkstride1(V, Tm, C)
     local m = size(C, 1)
     local n = ndims(C) == 2 ? size(C, 2) : 1
     local nb, k = size(Tm)
     k == 0 && return C
+    if side == 'L'
+        0 <= k <= m || throw(DimensionMismatch(lazy"wrong value for k = $k: must be between 0 and $m"))
+        m != size(V, 1) && throw(DimensionMismatch(lazy"first dimensions of C, $m, and V, $(size(V, 1)) must match"))
+    else
+        0 <= k <= n || throw(DimensionMismatch(lazy"wrong value for k = $k: must be between 0 and $n"))
+        n != size(V, 1) && throw(DimensionMismatch(lazy"second dimension of C, $n, and first dimension of V, $(size(V, 1)) must match"))
+    end
+    1 <= nb <= k || throw(DimensionMismatch(lazy"wrong value for nb = $nb, which must be between 1 and $k"))
     local is_left = side == 'L'
     local is_adj = trans == 'T' || trans == 'C'
     local forward = (is_left && is_adj) || (!is_left && !is_adj)
@@ -772,11 +811,16 @@ end
     return C
 end
 
-@quarantine pin"julia/base/experimental.jl:421 consistent_overlay" "pure-Julia cyclic Jacobi symmetric eigensolver replacing libblastrampoline dsyevr/ssyevr/dsyev/ssyev foreign calls" Base.size function _la_syevr!(jobz::AbstractChar, range::AbstractChar, uplo::AbstractChar, A::Matrix{T}, vl::AbstractFloat, vu::AbstractFloat, il::Integer, iu::Integer)::Tuple{Vector{T}, Matrix{T}} where {T<:Union{Float32, Float64}}
-    jobz = _la_check_jobz(jobz)
-    range = _la_check_range(range)
-    uplo = _la_check_uplo(uplo)
-    local n = size(A, 1)
+@quarantine pin"julia/base/experimental.jl:421 consistent_overlay" "pure-Julia cyclic Jacobi symmetric eigensolver replacing libblastrampoline dsyevr/ssyevr/dsyev/ssyev foreign calls" LinearAlgebra.checksquare function _la_syevr!(jobz::AbstractChar, range::AbstractChar, uplo::AbstractChar, A::Matrix{T}, vl::AbstractFloat, vu::AbstractFloat, il::Integer, iu::Integer)::Tuple{Vector{T}, Matrix{T}} where {T<:Union{Float32, Float64}}
+    LinearAlgebra.require_one_based_indexing(A)
+    LinearAlgebra.LAPACK.chkvalidparam(1, "jobz", jobz, ('N', 'V'))
+    LinearAlgebra.LAPACK.chkvalidparam(2, "range", range, ('A', 'V', 'I'))
+    LinearAlgebra.chkstride1(A)
+    local n = LinearAlgebra.checksquare(A)
+    range == 'I' && !(1 <= il <= iu <= n) &&
+        throw(ArgumentError(lazy"illegal choice of eigenvalue indices (il = $il, iu = $iu), which must be between 1 and n = $n"))
+    range == 'V' && vl >= vu && throw(ArgumentError(lazy"lower boundary, $vl, must be less than upper boundary, $vu"))
+    LinearAlgebra.BLAS.chkuplo(uplo)
     local S = Matrix{T}(undef, n, n)
     if uplo == 'U'
         for j in 1:n
@@ -1069,8 +1113,6 @@ end
 end
 
 @quarantine pin"julia/base/experimental.jl:421 consistent_overlay" "pure-Julia LAPACK gesdd!/gesvd! dispatcher replacing libblastrampoline dgesdd/sgesdd/dgesvd/sgesvd foreign calls" Base.size function _la_gesvd!(jobu::AbstractChar, jobvt::AbstractChar, A::Matrix{T})::Tuple{Matrix{T}, Vector{T}, Matrix{T}} where {T<:Union{Float32, Float64}}
-    jobu = _la_check_svdjob(jobu)
-    jobvt = _la_check_svdjob(jobvt)
     local m, n = size(A)
     local minmn = min(m, n)
     if m >= n
@@ -1314,23 +1356,19 @@ end
     _la_trsm!(side, uplo, transa, diag, alpha, A, B)
 
 @quarantine pin"julia/base/experimental.jl:421 consistent_overlay" "BLAS.trsv!(Float64) overlay routing libblastrampoline dtrsv to pure Julia" LinearAlgebra.BLAS.trsv! @consistent_overlay METHOD_TABLE function LinearAlgebra.BLAS.trsv!(uplo::AbstractChar, trans::AbstractChar, diag::AbstractChar, A::AbstractMatrix{Float64}, x::AbstractVector{Float64})::AbstractVector{Float64}
-    _la_trsolve_vec!(uplo, trans, diag, A, x, 1, false)
-    return x
+    return _la_trsv!(uplo, trans, diag, A, x)
 end
 
 @quarantine pin"julia/base/experimental.jl:421 consistent_overlay" "BLAS.trsv!(Float32) overlay routing libblastrampoline strsv to pure Julia" LinearAlgebra.BLAS.trsv! @consistent_overlay METHOD_TABLE function LinearAlgebra.BLAS.trsv!(uplo::AbstractChar, trans::AbstractChar, diag::AbstractChar, A::AbstractMatrix{Float32}, x::AbstractVector{Float32})::AbstractVector{Float32}
-    _la_trsolve_vec!(uplo, trans, diag, A, x, 1, false)
-    return x
+    return _la_trsv!(uplo, trans, diag, A, x)
 end
 
 @quarantine pin"julia/base/experimental.jl:421 consistent_overlay" "BLAS.trsv!(ComplexF64) overlay routing libblastrampoline ztrsv to pure Julia" LinearAlgebra.BLAS.trsv! @consistent_overlay METHOD_TABLE function LinearAlgebra.BLAS.trsv!(uplo::AbstractChar, trans::AbstractChar, diag::AbstractChar, A::AbstractMatrix{ComplexF64}, x::AbstractVector{ComplexF64})::AbstractVector{ComplexF64}
-    _la_trsolve_vec!(uplo, trans, diag, A, x, 1, false)
-    return x
+    return _la_trsv!(uplo, trans, diag, A, x)
 end
 
 @quarantine pin"julia/base/experimental.jl:421 consistent_overlay" "BLAS.trsv!(ComplexF32) overlay routing libblastrampoline ctrsv to pure Julia" LinearAlgebra.BLAS.trsv! @consistent_overlay METHOD_TABLE function LinearAlgebra.BLAS.trsv!(uplo::AbstractChar, trans::AbstractChar, diag::AbstractChar, A::AbstractMatrix{ComplexF32}, x::AbstractVector{ComplexF32})::AbstractVector{ComplexF32}
-    _la_trsolve_vec!(uplo, trans, diag, A, x, 1, false)
-    return x
+    return _la_trsv!(uplo, trans, diag, A, x)
 end
 
 # ---- LAPACK overlays ---------------------------------------------------------------------------------
@@ -1470,7 +1508,7 @@ end
     _la_syevr!(jobz, range, uplo, A, vl, vu, il, iu)
 
 @quarantine pin"julia/base/experimental.jl:421 consistent_overlay" "LAPACK.syev!(Float64) overlay routing libblastrampoline dsyev to pure-Julia cyclic Jacobi" LinearAlgebra.LAPACK.syev! @consistent_overlay METHOD_TABLE function LinearAlgebra.LAPACK.syev!(jobz::AbstractChar, uplo::AbstractChar, A::Matrix{Float64})::Union{Vector{Float64}, Tuple{Vector{Float64}, Matrix{Float64}}}
-    local jz = _la_check_jobz(jobz)
+    local jz = jobz
     local w, Z = _la_syevr!(jz, 'A', uplo, A, 0.0, 0.0, 0, 0)
     if jz == 'V'
         copyto!(A, Z)
@@ -1480,7 +1518,7 @@ end
 end
 
 @quarantine pin"julia/base/experimental.jl:421 consistent_overlay" "LAPACK.syev!(Float32) overlay routing libblastrampoline ssyev to pure-Julia cyclic Jacobi" LinearAlgebra.LAPACK.syev! @consistent_overlay METHOD_TABLE function LinearAlgebra.LAPACK.syev!(jobz::AbstractChar, uplo::AbstractChar, A::Matrix{Float32})::Union{Vector{Float32}, Tuple{Vector{Float32}, Matrix{Float32}}}
-    local jz = _la_check_jobz(jobz)
+    local jz = jobz
     local w, Z = _la_syevr!(jz, 'A', uplo, A, 0.0f0, 0.0f0, 0, 0)
     if jz == 'V'
         copyto!(A, Z)
@@ -1490,16 +1528,18 @@ end
 end
 
 @quarantine pin"julia/base/experimental.jl:421 consistent_overlay" "LAPACK.gesdd!(Float64) overlay routing libblastrampoline dgesdd to pure-Julia one-sided Jacobi SVD" LinearAlgebra.LAPACK.gesdd! @consistent_overlay METHOD_TABLE LinearAlgebra.LAPACK.gesdd!(job::AbstractChar, A::Matrix{Float64})::Tuple{Matrix{Float64}, Vector{Float64}, Matrix{Float64}} =
-    _la_gesvd!(job, job, A)
+    (LinearAlgebra.LAPACK.chkvalidparam(1, "job", job, ('A', 'S', 'O', 'N')); LinearAlgebra.chkstride1(A); _la_gesvd!(job, job, A))
 
 @quarantine pin"julia/base/experimental.jl:421 consistent_overlay" "LAPACK.gesdd!(Float32) overlay routing libblastrampoline sgesdd to pure-Julia one-sided Jacobi SVD" LinearAlgebra.LAPACK.gesdd! @consistent_overlay METHOD_TABLE LinearAlgebra.LAPACK.gesdd!(job::AbstractChar, A::Matrix{Float32})::Tuple{Matrix{Float32}, Vector{Float32}, Matrix{Float32}} =
-    _la_gesvd!(job, job, A)
+    (LinearAlgebra.LAPACK.chkvalidparam(1, "job", job, ('A', 'S', 'O', 'N')); LinearAlgebra.chkstride1(A); _la_gesvd!(job, job, A))
 
 @quarantine pin"julia/base/experimental.jl:421 consistent_overlay" "LAPACK.gesvd!(Float64) overlay routing libblastrampoline dgesvd to pure-Julia one-sided Jacobi SVD" LinearAlgebra.LAPACK.gesvd! @consistent_overlay METHOD_TABLE LinearAlgebra.LAPACK.gesvd!(jobu::AbstractChar, jobvt::AbstractChar, A::Matrix{Float64})::Tuple{Matrix{Float64}, Vector{Float64}, Matrix{Float64}} =
-    _la_gesvd!(jobu, jobvt, A)
+    (LinearAlgebra.LAPACK.chkvalidparam(1, "jobu", jobu, ('A', 'S', 'O', 'N')); LinearAlgebra.LAPACK.chkvalidparam(2, "jobvt", jobvt, ('A', 'S', 'O', 'N'));
+     jobu == jobvt == 'O' && throw(ArgumentError("jobu and jobvt cannot both be O")); _la_gesvd!(jobu, jobvt, A))
 
 @quarantine pin"julia/base/experimental.jl:421 consistent_overlay" "LAPACK.gesvd!(Float32) overlay routing libblastrampoline sgesvd to pure-Julia one-sided Jacobi SVD" LinearAlgebra.LAPACK.gesvd! @consistent_overlay METHOD_TABLE LinearAlgebra.LAPACK.gesvd!(jobu::AbstractChar, jobvt::AbstractChar, A::Matrix{Float32})::Tuple{Matrix{Float32}, Vector{Float32}, Matrix{Float32}} =
-    _la_gesvd!(jobu, jobvt, A)
+    (LinearAlgebra.LAPACK.chkvalidparam(1, "jobu", jobu, ('A', 'S', 'O', 'N')); LinearAlgebra.LAPACK.chkvalidparam(2, "jobvt", jobvt, ('A', 'S', 'O', 'N'));
+     jobu == jobvt == 'O' && throw(ArgumentError("jobu and jobvt cannot both be O")); _la_gesvd!(jobu, jobvt, A))
 
 @quarantine pin"julia/base/experimental.jl:421 consistent_overlay" "pure-Julia LAPACK lacpy! kernel replacing libblastrampoline dlacpy/slacpy/zlacpy/clacpy foreign calls" Base.size function _la_lacpy!(B::AbstractMatrix{T}, A::AbstractMatrix{T}, uplo::AbstractChar)::AbstractMatrix{T} where {T<:Union{Float32, Float64, ComplexF32, ComplexF64}}
     LinearAlgebra.require_one_based_indexing(A, B)
@@ -1546,9 +1586,11 @@ end
 # ---- Additional Pure-Julia LAPACK kernels (v0.8.0 SciML / full LinearAlgebra) ------------------------
 
 @quarantine pin"julia/base/experimental.jl:421 consistent_overlay" "pure-Julia LAPACK trtri! kernel replacing libblastrampoline dtrtri/strtri/ztrtri/ctrtri foreign calls" LinearAlgebra.checksquare function _la_trtri!(uplo::AbstractChar, diag::AbstractChar, A::AbstractMatrix{T})::AbstractMatrix{T} where {T<:Union{Float32, Float64, ComplexF32, ComplexF64}}
+    LinearAlgebra.require_one_based_indexing(A)
+    LinearAlgebra.chkstride1(A)
     local n = LinearAlgebra.checksquare(A)
-    uplo = _la_check_uplo(uplo)
-    diag = _la_check_diag(diag)
+    LinearAlgebra.BLAS.chkuplo(uplo)
+    LinearAlgebra.LAPACK.chkdiag(diag)
     local unit = diag == 'U'
     if uplo == 'U'
         @inbounds for j in 1:n
@@ -1595,7 +1637,10 @@ end
 end
 
 @quarantine pin"julia/base/experimental.jl:421 consistent_overlay" "pure-Julia LAPACK getri! kernel replacing libblastrampoline dgetri/sgetri/zgetri/cgetri foreign calls" LinearAlgebra.checksquare function _la_getri!(A::AbstractMatrix{T}, ipiv::AbstractVector{Int64})::AbstractMatrix{T} where {T<:Union{Float32, Float64, ComplexF32, ComplexF64}}
+    LinearAlgebra.require_one_based_indexing(A, ipiv)
+    LinearAlgebra.chkstride1(A, ipiv)
     local n = LinearAlgebra.checksquare(A)
+    n != length(ipiv) && throw(DimensionMismatch(lazy"ipiv has length $(length(ipiv)), but needs $n"))
     n == 0 && return A
     _la_trtri!('U', 'N', A)
     local work = Vector{T}(undef, n)
@@ -1628,7 +1673,11 @@ end
 end
 
 @quarantine pin"julia/base/experimental.jl:421 consistent_overlay" "pure-Julia LAPACK geqp3! kernel replacing libblastrampoline dgeqp3/sgeqp3/zgeqp3/cgeqp3 foreign calls" Base.size function _la_geqp3!(A::AbstractMatrix{T}, jpvt::AbstractVector{Int64}, tau::AbstractVector{T})::Tuple{AbstractMatrix{T}, AbstractVector{T}, AbstractVector{Int64}} where {T<:Union{Float32, Float64, ComplexF32, ComplexF64}}
+    LinearAlgebra.require_one_based_indexing(A, jpvt, tau)
+    LinearAlgebra.chkstride1(A, jpvt, tau)
     local m, n = size(A)
+    length(tau) != min(m, n) && throw(DimensionMismatch(lazy"tau has length $(length(tau)), but needs length $(min(m, n))"))
+    length(jpvt) != n && throw(DimensionMismatch(lazy"jpvt has length $(length(jpvt)), but needs length $n"))
     local k = min(m, n)
     local nfxd = 0
     @inbounds for j in 1:n
@@ -1683,6 +1732,8 @@ end
 end
 
 @quarantine pin"julia/base/experimental.jl:421 consistent_overlay" "pure-Julia LAPACK tzrzf! kernel replacing libblastrampoline dtzrzf/stzrzf/ztzrzf/ctzrzf foreign calls" Base.similar function _la_tzrzf!(A::AbstractMatrix{T})::Tuple{AbstractMatrix{T}, Any} where {T<:Union{Float32, Float64, ComplexF32, ComplexF64}}
+    LinearAlgebra.require_one_based_indexing(A)
+    LinearAlgebra.chkstride1(A)
     local m, n = size(A)
     n < m && throw(DimensionMismatch("input matrix A has dimensions ($m,$n), but cannot have fewer columns than rows"))
     local tau = similar(A, T, m)
@@ -1749,13 +1800,17 @@ end
 end
 
 @quarantine pin"julia/base/experimental.jl:421 consistent_overlay" "pure-Julia LAPACK ormrz! kernel replacing libblastrampoline dormrz/sormrz/zunmrz/cunmrz foreign calls" Base.size function _la_ormrz!(side::AbstractChar, trans::AbstractChar, A::AbstractMatrix{T}, tau::AbstractVector{T}, C::AbstractMatrix{T})::AbstractMatrix{T} where {T<:Union{Float32, Float64, ComplexF32, ComplexF64}}
+    LinearAlgebra.require_one_based_indexing(A, tau, C)
+    LinearAlgebra.LAPACK.chktrans(trans)
+    LinearAlgebra.LAPACK.chkside(side)
+    LinearAlgebra.chkstride1(A, tau, C)
     local m, n = size(C)
     local k = length(tau)
     local ma, na = size(A)
+    # LAPACK reads past A here; LinearAlgebra's own ormrz! does not look
+    na != size(C, side == 'L' ? 1 : 2) && throw(DimensionMismatch(lazy"A has $na columns, but C has size ($m,$n) and side is $side"))
     local l = na - ma
     (m == 0 || n == 0 || k == 0 || l == 0) && return C
-    side = _la_check_side(side)
-    trans = _la_check_trans(trans)
     local left = side == 'L'
     local notran = trans == 'N'
     local conj_tau = !notran
@@ -1802,6 +1857,9 @@ end
 end
 
 @quarantine pin"julia/base/experimental.jl:421 consistent_overlay" "pure-Julia LAPACK laic1! kernel replacing libblastrampoline dlaic1/slaic1/zlaic1/claic1 foreign calls" Base.eps function _la_laic1!(job::Integer, x::AbstractVector{T}, sest::R, w::AbstractVector{T}, gamma::T)::Tuple{R, T, T} where {R<:Union{Float32, Float64}, T<:Union{R, Complex{R}}}
+    LinearAlgebra.require_one_based_indexing(x, w)
+    LinearAlgebra.LAPACK.chkvalidparam(1, "job", job, (1, 2))
+    length(x) != length(w) && throw(DimensionMismatch(lazy"vectors must have same length, but length of x is $(length(x)) and length of w is $(length(w))"))
     local j = length(x)
     local alpha = zero(T)
     @inbounds for i in 1:j
@@ -1921,14 +1979,16 @@ end
 end
 
 @quarantine pin"julia/base/experimental.jl:421 consistent_overlay" "pure-Julia LAPACK sytrf!/sytrf_rook!/hetrf!/hetrf_rook! Bunch-Kaufman kernel replacing libblastrampoline foreign calls" LinearAlgebra.checksquare function _la_sytrf_core!(uplo::AbstractChar, A::AbstractMatrix{T}, ipiv::AbstractVector{Int64}, herm::Bool, rook::Bool)::Tuple{AbstractMatrix{T}, AbstractVector{Int64}, Int64} where {T<:Union{Float32, Float64, ComplexF32, ComplexF64}}
+    LinearAlgebra.require_one_based_indexing(A)
+    LinearAlgebra.chkstride1(A)
     local n = LinearAlgebra.checksquare(A)
+    LinearAlgebra.BLAS.chkuplo(uplo)
     local info = Int64(0)
     n == 0 && return A, ipiv, info
     local R = real(T)
     local alpha = R((1.0 + sqrt(17.0)) / 8.0)
     local cabs1(z) = abs(real(z)) + abs(imag(z))
     local _tval(z) = herm ? conj(z) : z
-    uplo = _la_check_uplo(uplo)
     if uplo == 'U'
         local k = n
         @inbounds while k >= 1
@@ -2184,13 +2244,16 @@ end
 end
 
 @quarantine pin"julia/base/experimental.jl:421 consistent_overlay" "pure-Julia LAPACK sytrs!/sytrs_rook!/hetrs!/hetrs_rook! Bunch-Kaufman solve kernel replacing libblastrampoline foreign calls" LinearAlgebra.checksquare function _la_sytrs_core!(uplo::AbstractChar, A::AbstractMatrix{T}, ipiv::AbstractVector{Int64}, B::AbstractVecOrMat{T}, herm::Bool, rook::Bool)::AbstractVecOrMat{T} where {T<:Union{Float32, Float64, ComplexF32, ComplexF64}}
+    LinearAlgebra.require_one_based_indexing(A, ipiv, B)
+    LinearAlgebra.chkstride1(A, B, ipiv)
     local n = LinearAlgebra.checksquare(A)
+    LinearAlgebra.BLAS.chkuplo(uplo)
+    n != size(B, 1) && throw(DimensionMismatch(lazy"B has first dimension $(size(B, 1)), but needs $n"))
     local nrhs = B isa AbstractVector ? 1 : size(B, 2)
     (n == 0 || nrhs == 0) && return B
     local _getB(i::Int, j::Int) = B isa AbstractVector ? @inbounds(B[i]) : @inbounds(B[i, j])
     local _setB!(i::Int, j::Int, v::T) = B isa AbstractVector ? (@inbounds B[i] = v) : (@inbounds B[i, j] = v)
     local _tval(z) = herm ? conj(z) : z
-    uplo = _la_check_uplo(uplo)
     if uplo == 'U'
         # Solve U * D * X = B
         local k = n
@@ -2451,6 +2514,33 @@ end
     return B
 end
 
+@quarantine pin"julia/base/experimental.jl:421 consistent_overlay" "the sizes a tridiagonal factorization is given, checked as LinearAlgebra's own gttrf! does" Base.length function _la_check_tridiagonal(dl::AbstractVector{T}, d::AbstractVector{T}, du::AbstractVector{T})::Int where {T<:Union{Float32, Float64, ComplexF32, ComplexF64}}
+    LinearAlgebra.require_one_based_indexing(dl, d, du)
+    LinearAlgebra.chkstride1(dl, d, du)
+    local n = length(d)
+    length(dl) != n - 1 && throw(DimensionMismatch(lazy"subdiagonal has length $(length(dl)), but should be $(n - 1)"))
+    length(du) != n - 1 && throw(DimensionMismatch(lazy"superdiagonal has length $(length(du)), but should be $(n - 1)"))
+    return n
+end
+
+@quarantine pin"julia/base/experimental.jl:421 consistent_overlay" "the sizes a tridiagonal solve is given, checked as LinearAlgebra's own gttrs! does" Base.size function _la_check_tridiagonal(dl::AbstractVector{T}, d::AbstractVector{T}, du::AbstractVector{T}, B::AbstractVecOrMat{T})::Int where {T<:Union{Float32, Float64, ComplexF32, ComplexF64}}
+    LinearAlgebra.require_one_based_indexing(B)
+    LinearAlgebra.chkstride1(B)
+    local n = _la_check_tridiagonal(dl, d, du)
+    n != size(B, 1) && throw(DimensionMismatch(lazy"B has leading dimension $(size(B, 1)), but should have $n"))
+    return n
+end
+
+@quarantine pin"julia/base/experimental.jl:421 consistent_overlay" "the sizes a triangular solve is given, checked as LinearAlgebra's own trsv! does" Base.length function _la_trsv!(uplo::AbstractChar, trans::AbstractChar, diag::AbstractChar, A::AbstractMatrix{T}, x::AbstractVector{T})::AbstractVector{T} where {T<:Union{Float32, Float64, ComplexF32, ComplexF64}}
+    LinearAlgebra.BLAS.chkuplo(uplo)
+    LinearAlgebra.require_one_based_indexing(A, x)
+    local n = LinearAlgebra.checksquare(A)
+    n != length(x) && throw(DimensionMismatch(lazy"size of A is $n != length(x) = $(length(x))"))
+    LinearAlgebra.chkstride1(A)
+    _la_trsolve_vec!(uplo, trans, diag, A, x, 1, false)
+    return x
+end
+
 @quarantine pin"julia/base/experimental.jl:421 consistent_overlay" "pure-Julia LAPACK gttrf! tridiagonal LU kernel replacing libblastrampoline dgttrf/sgttrf/zgttrf/cgttrf foreign calls" Base.similar function _la_gttrf!(dl::AbstractVector{T}, d::AbstractVector{T}, du::AbstractVector{T})::Tuple{AbstractVector{T}, AbstractVector{T}, AbstractVector{T}, Any, Any} where {T<:Union{Float32, Float64, ComplexF32, ComplexF64}}
     local n = length(d)
     local du2 = similar(d, max(0, n - 2))
@@ -2490,12 +2580,12 @@ end
 end
 
 @quarantine pin"julia/base/experimental.jl:421 consistent_overlay" "pure-Julia LAPACK gttrs! tridiagonal solve kernel replacing libblastrampoline dgttrs/sgttrs/zgttrs/cgttrs foreign calls" Base.size function _la_gttrs!(trans::AbstractChar, dl::AbstractVector{T}, d::AbstractVector{T}, du::AbstractVector{T}, du2::AbstractVector{T}, ipiv::AbstractVector{Int64}, B::AbstractVecOrMat{T})::AbstractVecOrMat{T} where {T<:Union{Float32, Float64, ComplexF32, ComplexF64}}
+    LinearAlgebra.LAPACK.chktrans(trans)
     local n = length(d)
     local nrhs = B isa AbstractVector ? 1 : size(B, 2)
     (n == 0 || nrhs == 0) && return B
     local _getB(i::Int, j::Int) = B isa AbstractVector ? @inbounds(B[i]) : @inbounds(B[i, j])
     local _setB!(i::Int, j::Int, v::T) = B isa AbstractVector ? (@inbounds B[i] = v) : (@inbounds B[i, j] = v)
-    trans = _la_check_trans(trans)
     if trans == 'N'
         @inbounds for j in 1:nrhs
             for i in 1:(n - 1)
@@ -2541,11 +2631,22 @@ end
 end
 
 @quarantine pin"julia/base/experimental.jl:421 consistent_overlay" "pure-Julia LAPACK gtsv! kernel replacing libblastrampoline dgtsv/sgtsv/zgtsv/cgtsv foreign calls" Base.AbstractVector function _la_gtsv!(dl::AbstractVector{T}, d::AbstractVector{T}, du::AbstractVector{T}, B::AbstractVecOrMat{T})::AbstractVecOrMat{T} where {T<:Union{Float32, Float64, ComplexF32, ComplexF64}}
+    LinearAlgebra.require_one_based_indexing(dl, d, du, B)
+    LinearAlgebra.chkstride1(B, dl, d, du)
+    local n = length(d)
+    !(n >= length(dl) >= n - 1) && throw(DimensionMismatch(lazy"subdiagonal has length $(length(dl)), but should be $n or $(n - 1)"))
+    !(n >= length(du) >= n - 1) && throw(DimensionMismatch(lazy"superdiagonal has length $(length(du)), but should be $n or $(n - 1)"))
+    n != size(B, 1) && throw(DimensionMismatch(lazy"B has leading dimension $(size(B, 1)), but should have $n"))
+    n == 0 && return B
     local dl_, d_, du_, du2, ipiv = _la_gttrf!(dl, d, du)
     return _la_gttrs!('N', dl_, d_, du_, du2, ipiv, B)
 end
 
 @quarantine pin"julia/base/experimental.jl:421 consistent_overlay" "pure-Julia LAPACK gesv! in-place kernel replacing libblastrampoline dgesv/sgesv/zgesv/cgesv foreign calls" LinearAlgebra.SingularException function _la_gesv_inplace!(A::AbstractMatrix{T}, ipiv::AbstractVector{Int64}, B::AbstractVecOrMat{T})::Nothing where {T<:Union{Float32, Float64, ComplexF32, ComplexF64}}
+    LinearAlgebra.require_one_based_indexing(A, B)
+    LinearAlgebra.chkstride1(A, B)
+    local n = LinearAlgebra.checksquare(A)
+    size(B, 1) != n && throw(DimensionMismatch(lazy"B has leading dimension $(size(B, 1)), but needs $n"))
     local _, _, info = _la_getrf!(A, ipiv, true)
     info > 0 && throw(LinearAlgebra.SingularException(info))
     _la_getrs!('N', A, ipiv, B)
@@ -2553,6 +2654,11 @@ end
 end
 
 @quarantine pin"julia/base/experimental.jl:421 consistent_overlay" "pure-Julia LAPACK posv! in-place kernel replacing libblastrampoline dposv/sposv/zposv/cposv foreign calls" LinearAlgebra.PosDefException function _la_posv_inplace!(uplo::AbstractChar, A::AbstractMatrix{T}, B::AbstractVecOrMat{T})::Nothing where {T<:Union{Float32, Float64, ComplexF32, ComplexF64}}
+    LinearAlgebra.require_one_based_indexing(A, B)
+    LinearAlgebra.chkstride1(A, B)
+    local n = LinearAlgebra.checksquare(A)
+    LinearAlgebra.BLAS.chkuplo(uplo)
+    size(B, 1) != n && throw(DimensionMismatch(lazy"first dimension of B, $(size(B, 1)), and size of A, ($n,$n), must match!"))
     local _, info = _la_potrf!(uplo, A)
     info > 0 && throw(LinearAlgebra.PosDefException(info))
     _la_potrs!(uplo, A, B)
@@ -2601,15 +2707,15 @@ end
 @quarantine pin"julia/base/experimental.jl:421 consistent_overlay" "LAPACK.sytrs!(ComplexF64) overlay routing libblastrampoline zsytrs to pure Julia" LinearAlgebra.LAPACK.sytrs! @consistent_overlay METHOD_TABLE LinearAlgebra.LAPACK.sytrs!(uplo::AbstractChar, A::AbstractMatrix{ComplexF64}, ipiv::AbstractVector{Int64}, B::AbstractVecOrMat{ComplexF64})::AbstractVecOrMat{ComplexF64} = _la_sytrs_core!(uplo, A, ipiv, B, false, false)
 @quarantine pin"julia/base/experimental.jl:421 consistent_overlay" "LAPACK.sytrs!(ComplexF32) overlay routing libblastrampoline csytrs to pure Julia" LinearAlgebra.LAPACK.sytrs! @consistent_overlay METHOD_TABLE LinearAlgebra.LAPACK.sytrs!(uplo::AbstractChar, A::AbstractMatrix{ComplexF32}, ipiv::AbstractVector{Int64}, B::AbstractVecOrMat{ComplexF32})::AbstractVecOrMat{ComplexF32} = _la_sytrs_core!(uplo, A, ipiv, B, false, false)
 
-@quarantine pin"julia/base/experimental.jl:421 consistent_overlay" "LAPACK.gttrf!(Float64) overlay routing libblastrampoline dgttrf to pure Julia" LinearAlgebra.LAPACK.gttrf! @consistent_overlay METHOD_TABLE LinearAlgebra.LAPACK.gttrf!(dl::AbstractVector{Float64}, d::AbstractVector{Float64}, du::AbstractVector{Float64})::Tuple{AbstractVector{Float64}, AbstractVector{Float64}, AbstractVector{Float64}, Any, Any} = _la_gttrf!(dl, d, du)
-@quarantine pin"julia/base/experimental.jl:421 consistent_overlay" "LAPACK.gttrf!(Float32) overlay routing libblastrampoline sgttrf to pure Julia" LinearAlgebra.LAPACK.gttrf! @consistent_overlay METHOD_TABLE LinearAlgebra.LAPACK.gttrf!(dl::AbstractVector{Float32}, d::AbstractVector{Float32}, du::AbstractVector{Float32})::Tuple{AbstractVector{Float32}, AbstractVector{Float32}, AbstractVector{Float32}, Any, Any} = _la_gttrf!(dl, d, du)
-@quarantine pin"julia/base/experimental.jl:421 consistent_overlay" "LAPACK.gttrf!(ComplexF64) overlay routing libblastrampoline zgttrf to pure Julia" LinearAlgebra.LAPACK.gttrf! @consistent_overlay METHOD_TABLE LinearAlgebra.LAPACK.gttrf!(dl::AbstractVector{ComplexF64}, d::AbstractVector{ComplexF64}, du::AbstractVector{ComplexF64})::Tuple{AbstractVector{ComplexF64}, AbstractVector{ComplexF64}, AbstractVector{ComplexF64}, Any, Any} = _la_gttrf!(dl, d, du)
-@quarantine pin"julia/base/experimental.jl:421 consistent_overlay" "LAPACK.gttrf!(ComplexF32) overlay routing libblastrampoline cgttrf to pure Julia" LinearAlgebra.LAPACK.gttrf! @consistent_overlay METHOD_TABLE LinearAlgebra.LAPACK.gttrf!(dl::AbstractVector{ComplexF32}, d::AbstractVector{ComplexF32}, du::AbstractVector{ComplexF32})::Tuple{AbstractVector{ComplexF32}, AbstractVector{ComplexF32}, AbstractVector{ComplexF32}, Any, Any} = _la_gttrf!(dl, d, du)
+@quarantine pin"julia/base/experimental.jl:421 consistent_overlay" "LAPACK.gttrf!(Float64) overlay routing libblastrampoline dgttrf to pure Julia" LinearAlgebra.LAPACK.gttrf! @consistent_overlay METHOD_TABLE LinearAlgebra.LAPACK.gttrf!(dl::AbstractVector{Float64}, d::AbstractVector{Float64}, du::AbstractVector{Float64})::Tuple{AbstractVector{Float64}, AbstractVector{Float64}, AbstractVector{Float64}, Any, Any} = (_la_check_tridiagonal(dl, d, du); _la_gttrf!(dl, d, du))
+@quarantine pin"julia/base/experimental.jl:421 consistent_overlay" "LAPACK.gttrf!(Float32) overlay routing libblastrampoline sgttrf to pure Julia" LinearAlgebra.LAPACK.gttrf! @consistent_overlay METHOD_TABLE LinearAlgebra.LAPACK.gttrf!(dl::AbstractVector{Float32}, d::AbstractVector{Float32}, du::AbstractVector{Float32})::Tuple{AbstractVector{Float32}, AbstractVector{Float32}, AbstractVector{Float32}, Any, Any} = (_la_check_tridiagonal(dl, d, du); _la_gttrf!(dl, d, du))
+@quarantine pin"julia/base/experimental.jl:421 consistent_overlay" "LAPACK.gttrf!(ComplexF64) overlay routing libblastrampoline zgttrf to pure Julia" LinearAlgebra.LAPACK.gttrf! @consistent_overlay METHOD_TABLE LinearAlgebra.LAPACK.gttrf!(dl::AbstractVector{ComplexF64}, d::AbstractVector{ComplexF64}, du::AbstractVector{ComplexF64})::Tuple{AbstractVector{ComplexF64}, AbstractVector{ComplexF64}, AbstractVector{ComplexF64}, Any, Any} = (_la_check_tridiagonal(dl, d, du); _la_gttrf!(dl, d, du))
+@quarantine pin"julia/base/experimental.jl:421 consistent_overlay" "LAPACK.gttrf!(ComplexF32) overlay routing libblastrampoline cgttrf to pure Julia" LinearAlgebra.LAPACK.gttrf! @consistent_overlay METHOD_TABLE LinearAlgebra.LAPACK.gttrf!(dl::AbstractVector{ComplexF32}, d::AbstractVector{ComplexF32}, du::AbstractVector{ComplexF32})::Tuple{AbstractVector{ComplexF32}, AbstractVector{ComplexF32}, AbstractVector{ComplexF32}, Any, Any} = (_la_check_tridiagonal(dl, d, du); _la_gttrf!(dl, d, du))
 
-@quarantine pin"julia/base/experimental.jl:421 consistent_overlay" "LAPACK.gttrs!(Float64) overlay routing libblastrampoline dgttrs to pure Julia" LinearAlgebra.LAPACK.gttrs! @consistent_overlay METHOD_TABLE LinearAlgebra.LAPACK.gttrs!(trans::AbstractChar, dl::AbstractVector{Float64}, d::AbstractVector{Float64}, du::AbstractVector{Float64}, du2::AbstractVector{Float64}, ipiv::AbstractVector{Int64}, B::AbstractVecOrMat{Float64})::AbstractVecOrMat{Float64} = _la_gttrs!(trans, dl, d, du, du2, ipiv, B)
-@quarantine pin"julia/base/experimental.jl:421 consistent_overlay" "LAPACK.gttrs!(Float32) overlay routing libblastrampoline sgttrs to pure Julia" LinearAlgebra.LAPACK.gttrs! @consistent_overlay METHOD_TABLE LinearAlgebra.LAPACK.gttrs!(trans::AbstractChar, dl::AbstractVector{Float32}, d::AbstractVector{Float32}, du::AbstractVector{Float32}, du2::AbstractVector{Float32}, ipiv::AbstractVector{Int64}, B::AbstractVecOrMat{Float32})::AbstractVecOrMat{Float32} = _la_gttrs!(trans, dl, d, du, du2, ipiv, B)
-@quarantine pin"julia/base/experimental.jl:421 consistent_overlay" "LAPACK.gttrs!(ComplexF64) overlay routing libblastrampoline zgttrs to pure Julia" LinearAlgebra.LAPACK.gttrs! @consistent_overlay METHOD_TABLE LinearAlgebra.LAPACK.gttrs!(trans::AbstractChar, dl::AbstractVector{ComplexF64}, d::AbstractVector{ComplexF64}, du::AbstractVector{ComplexF64}, du2::AbstractVector{ComplexF64}, ipiv::AbstractVector{Int64}, B::AbstractVecOrMat{ComplexF64})::AbstractVecOrMat{ComplexF64} = _la_gttrs!(trans, dl, d, du, du2, ipiv, B)
-@quarantine pin"julia/base/experimental.jl:421 consistent_overlay" "LAPACK.gttrs!(ComplexF32) overlay routing libblastrampoline cgttrs to pure Julia" LinearAlgebra.LAPACK.gttrs! @consistent_overlay METHOD_TABLE LinearAlgebra.LAPACK.gttrs!(trans::AbstractChar, dl::AbstractVector{ComplexF32}, d::AbstractVector{ComplexF32}, du::AbstractVector{ComplexF32}, du2::AbstractVector{ComplexF32}, ipiv::AbstractVector{Int64}, B::AbstractVecOrMat{ComplexF32})::AbstractVecOrMat{ComplexF32} = _la_gttrs!(trans, dl, d, du, du2, ipiv, B)
+@quarantine pin"julia/base/experimental.jl:421 consistent_overlay" "LAPACK.gttrs!(Float64) overlay routing libblastrampoline dgttrs to pure Julia" LinearAlgebra.LAPACK.gttrs! @consistent_overlay METHOD_TABLE LinearAlgebra.LAPACK.gttrs!(trans::AbstractChar, dl::AbstractVector{Float64}, d::AbstractVector{Float64}, du::AbstractVector{Float64}, du2::AbstractVector{Float64}, ipiv::AbstractVector{Int64}, B::AbstractVecOrMat{Float64})::AbstractVecOrMat{Float64} = (_la_check_tridiagonal(dl, d, du, B); _la_gttrs!(trans, dl, d, du, du2, ipiv, B))
+@quarantine pin"julia/base/experimental.jl:421 consistent_overlay" "LAPACK.gttrs!(Float32) overlay routing libblastrampoline sgttrs to pure Julia" LinearAlgebra.LAPACK.gttrs! @consistent_overlay METHOD_TABLE LinearAlgebra.LAPACK.gttrs!(trans::AbstractChar, dl::AbstractVector{Float32}, d::AbstractVector{Float32}, du::AbstractVector{Float32}, du2::AbstractVector{Float32}, ipiv::AbstractVector{Int64}, B::AbstractVecOrMat{Float32})::AbstractVecOrMat{Float32} = (_la_check_tridiagonal(dl, d, du, B); _la_gttrs!(trans, dl, d, du, du2, ipiv, B))
+@quarantine pin"julia/base/experimental.jl:421 consistent_overlay" "LAPACK.gttrs!(ComplexF64) overlay routing libblastrampoline zgttrs to pure Julia" LinearAlgebra.LAPACK.gttrs! @consistent_overlay METHOD_TABLE LinearAlgebra.LAPACK.gttrs!(trans::AbstractChar, dl::AbstractVector{ComplexF64}, d::AbstractVector{ComplexF64}, du::AbstractVector{ComplexF64}, du2::AbstractVector{ComplexF64}, ipiv::AbstractVector{Int64}, B::AbstractVecOrMat{ComplexF64})::AbstractVecOrMat{ComplexF64} = (_la_check_tridiagonal(dl, d, du, B); _la_gttrs!(trans, dl, d, du, du2, ipiv, B))
+@quarantine pin"julia/base/experimental.jl:421 consistent_overlay" "LAPACK.gttrs!(ComplexF32) overlay routing libblastrampoline cgttrs to pure Julia" LinearAlgebra.LAPACK.gttrs! @consistent_overlay METHOD_TABLE LinearAlgebra.LAPACK.gttrs!(trans::AbstractChar, dl::AbstractVector{ComplexF32}, d::AbstractVector{ComplexF32}, du::AbstractVector{ComplexF32}, du2::AbstractVector{ComplexF32}, ipiv::AbstractVector{Int64}, B::AbstractVecOrMat{ComplexF32})::AbstractVecOrMat{ComplexF32} = (_la_check_tridiagonal(dl, d, du, B); _la_gttrs!(trans, dl, d, du, du2, ipiv, B))
 
 @quarantine pin"julia/base/experimental.jl:421 consistent_overlay" "LAPACK.gtsv!(Float64) overlay routing libblastrampoline dgtsv to pure Julia" LinearAlgebra.LAPACK.gtsv! @consistent_overlay METHOD_TABLE LinearAlgebra.LAPACK.gtsv!(dl::AbstractVector{Float64}, d::AbstractVector{Float64}, du::AbstractVector{Float64}, B::AbstractVecOrMat{Float64})::AbstractVecOrMat{Float64} = _la_gtsv!(dl, d, du, B)
 @quarantine pin"julia/base/experimental.jl:421 consistent_overlay" "LAPACK.gtsv!(Float32) overlay routing libblastrampoline sgtsv to pure Julia" LinearAlgebra.LAPACK.gtsv! @consistent_overlay METHOD_TABLE LinearAlgebra.LAPACK.gtsv!(dl::AbstractVector{Float32}, d::AbstractVector{Float32}, du::AbstractVector{Float32}, B::AbstractVecOrMat{Float32})::AbstractVecOrMat{Float32} = _la_gtsv!(dl, d, du, B)
