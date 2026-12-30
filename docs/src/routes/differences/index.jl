@@ -35,6 +35,7 @@
             "numbers", "Numbers",
             points(
                 (code("muladd"), " of ", code("Float32"), " and ", code("Float64"), " always rounds once. Native Julia rounds once or twice, depending on the processor and the code around it. So the last digits of a long calculation can differ.", see("src/patch/floatfuncs.jl")),
+                ("An empty broadcast over a tuple whose element types are known only when the program runs has element type ", code("Any"), ". Native Julia picks a narrower type.", see("test/src/open_broadcasts.jl")),
                 ("Matrix results can differ in the last digits, because OpenBLAS has different code for each processor. The tests compare nine digits.", see("test/src/linked_library.jl")),
             ),
         ),

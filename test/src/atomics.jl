@@ -42,6 +42,11 @@ c6(n::Int64) = enc((x = AT(n); try; @atomic x.n += 1.5; 0; catch e; e isa TypeEr
 c7(n::Int64) = enc((x = AT(n); try; Core.modifyfield!(x, :n, +, 1, :unordered); 0; catch e; e isa ConcurrencyViolationError ? length(sprint(showerror, e)) : -1; end))
 c8(n::Int64) = enc((x = AT(n); try; Core.modifyfield!(x, :k, +, 1); 0; catch e; e isa ErrorException ? length(e.msg) : -1; end))
 c9(n::Int64) = enc((x = AT(n); try; Core.modifyfield!(x, :n, +, 1); 0; catch e; e isa ConcurrencyViolationError ? length(sprint(showerror, e)) : -1; end))
+mutable struct Plain; n::Int; end
+d2(n::Int64) = enc((try; @atomic Plain(n).n; 0; catch e; e isa ConcurrencyViolationError ? length(e.msg) : -1; end, try; @atomic :release AT(n).n; 0; catch e; e isa ConcurrencyViolationError ? length(e.msg) : -1; end))
+d3(n::Int64) = enc((try; getfield(AT(n), :n, :not_atomic); catch e; e isa ConcurrencyViolationError ? -length(e.msg) : 0; end, getfield(AT(n), :n, :sequentially_consistent, false), getfield(Plain(n), 1, :not_atomic, true)))
+d4(n::Int64) = enc((o = (:acquire, :release, :not_atomic)[n]; try; getfield(AT(n), :n, o); catch e; e isa ConcurrencyViolationError ? -length(e.msg) : 0; end))
+d5(n::Int64) = enc((r = Any[AT(n), Plain(n)][mod1(n, 2)]; try; getfield(r, :n, :monotonic)::Int; catch e; e isa ConcurrencyViolationError ? -length(e.msg) : 0; end))
 d1(n::Int64) = enc((x = AT(n); k = n + 1; r = @atomic :release x.n ((a, b) -> a * k + b) 3; (first(r), last(r))))
 end
 

@@ -89,7 +89,8 @@ has no method. Nothing where a longer call's method cannot be told from its argu
     for m in open
         bound = max(bound, Int(m.method.nargs) - 3)
     end
-    local cases = Int[n for n in least:bound if Core.Compiler.findsup(signature_of_count(S, n), table)[1] !== nothing]
+    # (a method that takes some of the calls of a number: which one takes this call is found as it is made, by the arguments' own types)
+    local cases = Int[n for n in least:bound if !isempty(Core.Compiler.findall(signature_of_count(S, n), table; limit = typemax(Int32) % Int).matches)]
     local every = Tuple{signature_of_count(S, bound + 1).parameters..., S.parameters[end]}
     local longer = Any[]
     for m in open

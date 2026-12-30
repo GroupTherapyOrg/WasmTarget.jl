@@ -67,7 +67,7 @@ The whole program is compiled before it runs. If WasmTarget cannot find a method
 ## Run the tests
 
 ```bash
-julia --project=. -e 'using Pkg; Pkg.test()'   # the package's tests
+julia --project=. -e 'using Pkg; Pkg.test()'   # the package's tests, need Node.js 26
 julia --project=. test/smoke.jl                # native Julia against WebAssembly, needs Node.js 26
 julia --project=test/fuzz test/fuzz/run.jl smoke
 ```

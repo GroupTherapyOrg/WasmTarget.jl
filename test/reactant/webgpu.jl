@@ -38,6 +38,9 @@ HAS_GPU || println("WEBGPU_NODE is not set: WGSL kernels are generated, not run"
         check_gpu(compares("f32", length(a), "FLOAT"), a, b; label = "compare")
         pa, pb = pairs_of(Float32[1, -1, 2, -2, 0.5, -3])
         check_gpu(binaries(["divide", "remainder"], "f32", length(pa)), pa, pb; label = "divide")
+        ra, rb = pairs_of(Float32[1, 0.1, 0.7, -0.7, 3, 0.3, 1f10, 360, 6.2831855, 7f-3])
+        check_gpu(binaries(["remainder"], "f32", length(ra)), ra, rb; label = "remainder")
+        check_gpu((x, y) -> (rem.(x, y), mod.(x, y)), ra, rb; label = "rem and mod")
         check_gpu(binaries(["power"], "f32", 8), Float32[2, -2, -2, 3, 0.5, 9, 1, 0], Float32[3, 3, -2, -1, 0.5, 1.5, 7, 0]; label = "power")
         check_gpu(converts("f32", 8, ["i8", "i16", "i32", "ui8", "ui16", "ui32", "i1"]), Float32[0, 1.5, -1.5, 127.9, 300, -300, 70000, 1f10]; label = "convert")
     end

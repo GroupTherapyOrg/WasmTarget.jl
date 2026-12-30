@@ -943,6 +943,43 @@ end
 end
 
 # the same of an element, through its reference
+# A read of a field given a memory order (`@atomic x.f`). One that fits the field is a plain read
+@quarantine pin"julia/src/builtins.c:1023 jl_f_getfield" "whether a read's memory order is one of a load's, and one the field takes" Core.ConcurrencyViolationError function check_read_order(atomic::Bool, order::Symbol)::Nothing
+    atomic == (order !== :not_atomic) ||
+        throw(ConcurrencyViolationError(atomic ? "getfield: atomic field cannot be accessed non-atomically" : "getfield: non-atomic field cannot be accessed atomically"))
+    return nothing
+end
+@quarantine pin"julia/src/builtins.c:1023 jl_f_getfield" "a read of a field in a memory order, the field or the order one only run time knows" Core.getfield function ordered_field(x::X, f::Union{Int64,Symbol}, order::Symbol)::Any where {X}
+    atomic_rank(order, true, false) < 0 && throw(ConcurrencyViolationError("invalid atomic ordering"))
+    if !(x isa Module)
+        # (no field of that name or at that place: the read itself says so)
+        local names, atomics = ntuple(i -> fieldname(X, i), Val(fieldcount(X))), ntuple(i -> Base.isfieldatomic(X, i), Val(fieldcount(X)))
+        for i in 1:fieldcount(X)
+            (f isa Symbol ? names[i] === f : i == f) && check_read_order(atomics[i], order)
+        end
+    end
+    return getfield(x, f)
+end
+@quarantine pin"julia/src/builtins.c:1023 jl_f_getfield" "a read of a field the program names in a memory order it names" Core.getfield function ordered_field(x::X, ::Val{F}, ::Val{O})::Any where {X,F,O}
+    atomic_rank(O, true, false) < 0 && throw(ConcurrencyViolationError("invalid atomic ordering"))
+    if !(x isa Module)
+        local k = F isa Symbol ? Base.fieldindex(X, F, false) : F
+        1 <= k <= fieldcount(X) && check_read_order(Base.isfieldatomic(X, k), O)
+    end
+    return getfield(x, F)
+end
+# the call for a read given an order, or a read and whether it is checked: nothing where the order is one its field takes
+@quarantine pin"julia/src/codegen.cpp:4064 emit_builtin_call" "a read's memory order, checked when the program is compiled where the program says it all" Core.Const function ordered_read(args::Vector{Any}, value::Function)::Union{Expr,Nothing}
+    local owner, f, order = Core.Compiler.widenconst(value(args[1])), value(args[2]), value(args[3])
+    Core.Compiler.widenconst(order) === Symbol || return nothing
+    f isa Core.Const && order isa Core.Const || return Expr(:call, ordered_field, args[1:3]...)
+    if owner isa DataType && isconcretetype(owner) && f.val isa Union{Int,Symbol}
+        local k = f.val isa Symbol && owner !== Module ? Base.fieldindex(owner, f.val, false) : f.val
+        atomic_rank(order.val, true, false) >= 0 && (owner === Module || k isa Int && 1 <= k <= fieldcount(owner) && Base.isfieldatomic(owner, k) == (order.val !== :not_atomic)) && return length(args) == 3 ? nothing : Expr(:call, GlobalRef(Core, :getfield), args[1:2]...)
+    end
+    return Expr(:call, ordered_field, args[1], Val(f.val), Val(order.val))
+end
+
 @quarantine pin"julia/src/codegen.cpp:3876 emit_f_opmemory" "the checks of an element's exchange: its memory's kind and its element type" Core.GenericMemoryRef function check_exchange_element(name::Symbol, ::GenericMemoryRef{K,T}, ::Val{O}, ::Val{P}, v::Union{Some,Nothing})::Nothing where {K,T,O,P}
     check_exchange_valid(O, P)
     check_exchange_orders(name, :memory, K === :atomic, O, P)
@@ -1304,6 +1341,10 @@ end
             elseif f === Core.:(===) && length(e.args) == 3 &&
                     (named = same_name_call(e.args[2:end], a -> Core.Compiler.argextype(a, src, sp), a -> a isa Core.SSAValue ? src.code[a.id] : nothing, world)) !== nothing
                 first(named)
+            elseif f === Core.getfield && length(e.args) >= 4 && (named = ordered_read(e.args[2:end], a -> Core.Compiler.argextype(a, src, sp))) !== nothing
+                local read = named
+                named = nothing
+                read
             elseif (f === Core.getfield || f === Core.setfield!) && length(e.args) >= 3 && !of_runtime &&
                     Core.Compiler.widenconst(Core.Compiler.argextype(e.args[2], src, sp)) === WeakRef
                 # a WeakRef's one field holds the host's reference: read and written as `w.value` is (src/patch/gcutils.jl)

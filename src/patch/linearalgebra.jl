@@ -404,9 +404,16 @@ end
                     @inbounds A[kp, j] = tmp
                 end
             end
-            local inv_piv = inv(@inbounds A[k, k])
-            for i in (k + 1):m
-                @inbounds A[i, k] *= inv_piv
+            # (dgetf2.f: a pivot whose inverse overflows divides)
+            if abs(piv) >= floatmin(real(T))
+                local inv_piv = inv(piv)
+                for i in (k + 1):m
+                    @inbounds A[i, k] *= inv_piv
+                end
+            else
+                for i in (k + 1):m
+                    @inbounds A[i, k] /= piv
+                end
             end
             for j in (k + 1):n
                 local akj = @inbounds A[k, j]
@@ -578,10 +585,25 @@ end
     if xnorm == zero(R) && imag(alpha) == zero(R)
         return zero(T)
     end
+    # (dlarfg.f: a column so small that its inverse overflows is made larger first)
+    local safmin = floatmin(R) / (eps(R) / 2)
     local r = hypot(abs(alpha), xnorm)
+    local grown = 0
+    while r < safmin && grown < 20
+        grown += 1
+        for i in (j + 1):m
+            @inbounds A[i, j] *= inv(safmin)
+        end
+        alpha *= inv(safmin)
+        xnorm *= inv(safmin)
+        r = hypot(abs(alpha), xnorm)
+    end
     local beta = real(alpha) >= zero(R) ? -r : r
     local tau = (T(beta) - alpha) / T(beta)
     local scale = inv(alpha - T(beta))
+    for _ in 1:grown
+        beta *= safmin
+    end
     @inbounds A[j, j] = T(beta)
     for i in (j + 1):m
         @inbounds A[i, j] *= scale

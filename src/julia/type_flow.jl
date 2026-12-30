@@ -164,11 +164,23 @@ end
 end
 # these types and what an object of them holds
 @quarantine pin"pkg/vm/lib/transformations/type_flow/analysis.dart:2008 TypeFlowAnalysis" "the types a host's object holds others of" Base.fieldtypes function flow_reached!(given::Base.IdSet{DataType}, todo::Vector{Any})::Base.IdSet{DataType}
+    # the types met of which no object is, a Pair{Kept} or a Tuple{Kept,Any}: one that is holds what they say
+    local open = Base.IdSet{Any}()
     while !isempty(todo)
         for T in Base.uniontypes(Base.unwrapva(pop!(todo)))
-            T isa DataType && isconcretetype(T) && !(T in given) || continue
-            push!(given, T)
-            T <: GenericMemory ? push!(todo, eltype(T)) : append!(todo, fieldtypes(T))
+            if T isa DataType && isconcretetype(T)
+                T in given && continue
+                push!(given, T)
+                T <: GenericMemory ? push!(todo, eltype(T)) : append!(todo, fieldtypes(T))
+            elseif T isa TypeVar
+                push!(todo, T.ub)
+            elseif T isa UnionAll
+                push!(todo, Base.unwrap_unionall(T))
+            elseif T isa DataType && !(T in open)
+                push!(open, T)
+                T <: Tuple || T <: NamedTuple ? append!(todo, filter(p -> p isa Union{Type,TypeVar,Core.TypeofVararg}, collect(Any, T.parameters))) :
+                    T <: GenericMemory ? push!(todo, T.parameters[2]) : isabstracttype(T) || Base.isType(T) || append!(todo, Base.datatype_fieldtypes(T))
+            end
         end
     end
     return given
@@ -1917,10 +1929,13 @@ end
 # A value the analysis cannot follow, narrowed to one type (`x isa T`, `x::T`): an object of it that a host may have made, as one an entry point is
 # given is, whose fields hold what no visible code put there
 @quarantine pin"pkg/vm/lib/transformations/type_flow/analysis.dart:2008 TypeFlowAnalysis" "the types an entry point is given, met where the program tells them apart; Julia differs: a host's object may come from code outside the program" Base.isconcretetype function flow_narrowed!(flow::TypeFlow, @nospecialize(T), types_of::F, @nospecialize(x))::Nothing where {F}
-    T isa DataType && isconcretetype(T) && !isbitstype(T) && !(T in flow.given) || return nothing
-    any(S -> S <: UnknownFlow, types_of(x)) || return nothing
+    # (each member of a Union, and what a type of no object of its own says its objects hold)
+    # (an object of the runtime's own types is made by its own code alone, a finalizer's record)
+    local told = Any[S for S in Base.uniontypes(T) if !(S isa DataType && (isabstracttype(S) || parentmodule(S) === (@__MODULE__) || isconcretetype(S) && (isbitstype(S) || S in flow.given)))]
+    (isempty(told) || !any(S -> S <: UnknownFlow, types_of(x))) && return nothing
     local before = copy(flow.given)
-    flow_reached!(flow.given, Any[T])
+    flow_reached!(flow.given, told)
+    length(flow.given) == length(before) && return nothing
     for (key, held) in flow.slots
         key isa FieldSlot && key.owner in flow.given && !(key.owner in before) && flow_grown!(flow, held)
     end

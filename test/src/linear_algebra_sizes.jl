@@ -93,6 +93,20 @@ function a2(n::Int64)
     return String(take!(io))
 end
 end
+# numbers whose inverse overflows: finite answers, right to the six digits such numbers have (OpenBLAS's `lu` of such numbers has fewer, so what is known is asked)
+module Tiny
+using LinearAlgebra
+near(a, b) = abs(a - b) <= 1e-6 * abs(b)
+l1(n::Int64) = (x = n * 1e-315; near(([x x; x 3x] \ [x, x])[1], 1.0) && near(abs(Matrix(qr([x x; x 2x]).R)[2, 2]) / x, sqrt(0.5)) ? "right" : "wrong")
+l2(n::Int64) = (x = n * 1f-40; F = lu([x 2x; 3x x]); abs(F.L[2, 1] - 1f0 / 3) < 1f-4 && abs(abs(Matrix(qr([x x; x 2x]).Q)[2, 1]) - sqrt(0.5f0)) < 1f-4 ? "right" : "wrong")
+l3(n::Int64) = (x = n * 1e-315; near(abs(Matrix(qr(ComplexF64[x x*im; x 2x]).R)[1, 1]) / x, sqrt(2.0)) ? "right" : "wrong")
+end
+@testset "matrices of the smallest numbers" begin
+    for f in (Tiny.l1, Tiny.l2, Tiny.l3)
+        local r = only(Main.WTChild.run_cases([Main.WTChild.RunCase(string(f), WasmTarget.compile(n -> Int64(f(n) == "right"), (Int64,)), (Int64(1),), Int64(1))]))
+        @test r.ok || (@info r.why; false)
+    end
+end
 @testset "BLAS and LAPACK check their arguments as native Julia" begin
     texts_match(Sizes; inputs = 2:4)
 end

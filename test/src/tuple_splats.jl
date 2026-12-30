@@ -74,7 +74,20 @@ m5(n::Int64) = (t = Ref{Any}((VS[n], VS[n + 1])); for k in 1:n; t[] = (t[], (VS[
 m4(n::Int64) = (r = Ref{Any}(isodd(n) ? (VS[n], VS[n + 1]) : (VS[n], n)); w = (r[], n); inner(w[1]))
 end
 
+# a splat of values whose types choose the method, none of which takes every value of the array
+module Chosen
+one(x::Int64) = x + 1
+one(x::Float64) = Int64(x) + 100
+two(x::Int64, y::String) = string(x, y)
+two(x::String, y::Int64) = string(y, x, y)
+two(x::Int64) = string("only ", x)
+m1(n::Int64) = string(one(Real[n]...), " ", one(Any[n + 0.0]...))
+m2(n::Int64) = string(two((isodd(n) ? Any[n, "abc"] : Any["a", n])...), two(Any[n]...))
+m3(n::Int64) = try string(two(Any["a", "b", n][1:n]...)) catch e; e isa MethodError ? string("no method, ", length(e.args)) : "another error" end
+end
+
 @testset "splats of values of any type into tuples, as native Julia" begin
+    texts_match(Chosen)
     texts_match(Splats)
     texts_match(Lengths)
     texts_match(Slices)

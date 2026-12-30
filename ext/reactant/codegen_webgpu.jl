@@ -167,6 +167,32 @@ const _WGSL_DEFS = Pair{String,String}[
       if (b == -1) { return i32(0u - bitcast<u32>(a)); }
       return a / b;
     }""",
+    # WGSL's % is x - y * trunc(x / y), rounded at each step: 1 % 0.1 is 0. The remainder is exact, by long division as musl's fmodf.c does it
+    "x_frem" => """
+    fn x_frem(x: f32, y: f32) -> f32 {
+      let sx = bitcast<u32>(x) & 0x80000000u;
+      var ux = bitcast<u32>(x) & 0x7fffffffu;
+      var uy = bitcast<u32>(y) & 0x7fffffffu;
+      if (uy == 0u || uy > 0x7f800000u || ux >= 0x7f800000u) { return bitcast<f32>(nonfinite_bits[2]); }
+      if (ux < uy) { return x; }
+      if (ux == uy) { return bitcast<f32>(sx); }
+      var ex = i32(ux >> 23u);
+      var ey = i32(uy >> 23u);
+      if (ex == 0) { ex = 1; } else { ux = (ux & 0x007fffffu) | 0x00800000u; }
+      if (ey == 0) { ey = 1; } else { uy = (uy & 0x007fffffu) | 0x00800000u; }
+      while ((ux & 0x00800000u) == 0u) { ux = ux << 1u; ex = ex - 1; }
+      while ((uy & 0x00800000u) == 0u) { uy = uy << 1u; ey = ey - 1; }
+      while (ex > ey) {
+        if (ux >= uy) { ux = ux - uy; }
+        ux = ux << 1u;
+        ex = ex - 1;
+      }
+      if (ux >= uy) { ux = ux - uy; }
+      if (ux == 0u) { return bitcast<f32>(sx); }
+      while ((ux & 0x00800000u) == 0u) { ux = ux << 1u; ex = ex - 1; }
+      if (ex > 0) { ux = (ux & 0x007fffffu) | (u32(ex) << 23u); } else { ux = ux >> u32(1 - ex); }
+      return bitcast<f32>(sx | ux);
+    }""",
     "x_irem" => """
     fn x_irem(a: i32, b: i32) -> i32 {
       if (b == 0) { return a; }
@@ -325,7 +351,7 @@ function _wgsl_expr(ctx::_GpuCtx, op::HloOp, xs::Vector{String}, inTs::Vector{Da
         nm == "stablehlo.minimum"   && return "min($x, $y)"
         if isf
             nm == "stablehlo.divide"    && return "($x / $y)"
-            nm == "stablehlo.remainder" && return "($x % $y)"
+            nm == "stablehlo.remainder" && return "x_frem($x, $y)"
             nm == "stablehlo.power"     && return "x_pow($x, $y)"
             nm == "stablehlo.atan2"     && return "x_atan2($x, $y)"
         else
