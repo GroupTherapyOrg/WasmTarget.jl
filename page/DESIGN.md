@@ -63,7 +63,20 @@ Each has a number that says whether to go on.
 1. **The parser**: JuliaSyntax compiled by WasmTarget, as `Meta.parse` already is for ordinary programs. Text in, the page's `Expr` or syntax tree
    out. Measure the time and the size.
 2. **Lowering**: JuliaLowering the same way. Its questions about modules go to the page's ports, macros to the interpreter.
+   *Done as a module of its own* (branch `feat/julia-1.14`, `dev/lowering`): the whole of `Base.JuliaLowering` compiles, and four programs (a function,
+   a closure with a loop, a comprehension, keyword arguments with `try`, `catch` and `finally`) lower to the trees native Julia gives. 7.6 MB as
+   compiled, 3.6 MB after `wasm-opt -O2`, 0.66 MB compressed; the first program takes 54 ms and later ones less than 1 ms. It needed 14 small
+   overlays: names made unique by a counter, Julia's options, and the printing of compiled code in messages. Left: macros, names asked of modules.
 3. **What stands in the way of the compiler**: compile `Base.Compiler`'s entry (`typeinf_ext_toplevel`) as it is, and count the refusals by cause.
+   *Counted* for one function on Julia 1.14: 1,458 bodies, 305 calls resolved at run time, and about 75 C functions. They are of four kinds.
+   - Bookkeeping: the caches of code, the engine's reservations, backedges, timing, coverage, the JIT (`jl_mi_cache_insert`, `jl_engine_reserve`,
+     `jl_promote_ci_to_current`, `jl_add_codeinsts_to_jit` and others). An `AbstractInterpreter` of the page's own, with a table for its cache, has none
+     of it. GPUCompiler.jl and Julia's own `Compiler` tests do this.
+   - Questions about types: intersection, equality, `UnionAll`, instantiation, field types, free variables. The page has ports of most, over its
+     own type objects.
+   - Questions about methods: `jl_matching_methods`, `jl_specializations_get_linfo`, `jl_normalize_to_compilable_sig`. The page has the first.
+   - Reading code: `jl_uncompress_ir`, `jl_uncompress_argnames`, `jl_ir_nslots`, `jl_ir_slotflag`, `jl_compress_codelocs`. To be written, or not needed
+     where the page keeps its code as objects.
 4. **Inference of one function** by the compiled compiler, its optimized code compared with native Julia's, statement by statement.
 5. **All programs**, with the compiled compiler in place of the interpreted one, and the size of the download, raw and compressed.
 6. **Shared layouts** for the code the page makes.
