@@ -646,7 +646,8 @@ end
 # whether a static type names every concrete type of its values. A tuple of a length only run time knows, each element of a
 # known type, counts as one: its values differ in length alone, and what a method does with one is the same for each
 @quarantine pin"julia/base/runtime_internals.jl:918 isdispatchelem" "whether a static type names every concrete type of its values" Base.isdispatchelem flow_known(@nospecialize(t))::Bool =
-    t === Union{} || t isa Type && Base.isdispatchelem(exact_type(t)) || (t isa Union && flow_known(t.a) && flow_known(t.b)) ||
+    # (a Union by its members alone: its own exact type is made of theirs, once for each level)
+    t isa Union ? flow_known(t.a) && flow_known(t.b) : t === Union{} || t isa Type && Base.isdispatchelem(exact_type(t)) ||
     t isa DataType && t <: Tuple && Base.isvatuple(t) && all(p -> flow_known(Base.unwrapva(p)), t.parameters)
 
 # whether a type is one of the kinds of types, which stands for a type value nothing more is known of
@@ -853,7 +854,9 @@ end
         # a type value's fields are its kind's
         local T = Base.isType(S) && !(S.parameters[1] isa TypeVar) ? typeof(S.parameters[1]) : flow_owner(S)
         T isa DataType && isconcretetype(T) || return nothing
-        T <: Module && return nothing
+        # a Module's field is a global of it, which no slot has; where the value may be another's as well, the read made there raises for a
+        # Module (visit_instance_get's site check), and answers nothing
+        T <: Module && (o <: Module ? (return nothing) : continue)
         for k in 1:fieldcount(T)
             c === nothing || c.value === k || c.value === fieldname(T, k) || continue
             for id in flow_made(reach, T)
@@ -1630,7 +1633,7 @@ end
                 if slots === nothing
                     local owners = flow_sorted(flow, flow_owners(flow, ci, src, sp, e.args[2], copy(seen)))
                     local lost = findfirst(T -> T <: UnknownFlow, owners)
-                    local open = findfirst(flow_unread, owners)
+                    local open = @something findfirst(flow_unread, owners) findfirst(T -> T <: Module, owners) Some(nothing)
                     lost === nothing || return flow_unknown!(out, String(owners[lost].parameters[1]::Symbol))
                     local why = open === nothing ? "" : ", which may be a $(flow_text(flow, owners[open]))"
                     return flow_unknown!(out, "a read from a value of type $(flow_text(flow, flow_type(e.args[2], src, sp))) in $(flow_text(flow, mi.def))$why")
@@ -2065,15 +2068,16 @@ end
     return found === nothing ? Method[] : Method[m.method for m in found.matches]
 end
 # whether one of these methods takes every call of operands of these types, each by itself: one whose parameters share no variable
-@quarantine pin"julia/src/subtype.c:2348 jl_subtype" "whether one of these methods takes every call of these types" Base.rewrap_unionall function flow_covered(ms::Vector{Method}, operands::Vector{Vector{Any}}, k::Int, @nospecialize(t::Any))::Bool
+@quarantine pin"julia/src/subtype.c:2348 jl_subtype" "whether one of these methods takes every call of these types" Base.rewrap_unionall function flow_covered(ms::Vector{Method}, operands::Vector{Vector{Any}}, k::Int, @nospecialize(t::Any), owned::Vector{Pair{Any,Vector{Method}}})::Bool
     # a call of one of several functions: each function's own methods, one that has none for these types being Julia's MethodError
     if length(operands[1]) > 1
-        for F in operands[1]
+        local among = Base.IdSet{Method}(ms)
+        for (F, all_own) in owned
             local own = Method[]
-            for m in ms
-                F <: Base.rewrap_unionall(flow_declared(m, 1), m.sig) && push!(own, m)
+            for m in all_own
+                m in among && push!(own, m)
             end
-            isempty(own) || flow_covered(own, Vector{Any}[k == 1 && j == 1 ? Any[t] : j == 1 ? Any[F] : operands[j] for j in eachindex(operands)], k, t) || return false
+            isempty(own) || flow_covered(own, Vector{Any}[k == 1 && j == 1 ? Any[t] : j == 1 ? Any[F] : operands[j] for j in eachindex(operands)], k, t, owned) || return false
         end
         return true
     end
@@ -2146,6 +2150,15 @@ end
     local given = copy(operands)
     many() || listed || return shared
     local each = any(types -> length(types) > MAX_LOOKUP_TYPES, operands) ? flow_candidates(operands, flow, table) : nothing
+    # the methods of each of several functions
+    local owned = Pair{Any,Vector{Method}}[]
+    for F in (each === nothing || length(operands[1]) == 1 ? () : operands[1])
+        local own = Method[]
+        for m in each
+            F <: Base.rewrap_unionall(flow_declared(m, 1), m.sig) && push!(own, m)
+        end
+        push!(owned, F => own)
+    end
     local whole = Any[each !== nothing && length(types) > MAX_LOOKUP_TYPES ? Any : flow_united(types) for types in operands]
     for k in sort(2:length(operands); by = k -> (!(listed && k in gathered), -length(operands[k])))
         many() || listed && k in gathered || break
@@ -2164,7 +2177,7 @@ end
                     # (nor one the other operands rule out: a tuple of another length than theirs)
                     flow_takes(flow, m, k, t) && typeintersect(flow_call_with(whole, k, t), m.sig) !== Union{} && push!(ms, m)
                 end
-                flow_covered(ms, given, k, t) || continue
+                flow_covered(ms, given, k, t, owned) || continue
             end
             flow_alike(ms, k, t) || continue
             local at = findfirst(g -> first(g) == ms, groups)

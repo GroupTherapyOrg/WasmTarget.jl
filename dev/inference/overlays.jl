@@ -19,6 +19,8 @@ Core.eval(CC, quote
         length(v) == 5 && return tfunc(𝕃, v[1], v[2], v[3], v[4], v[5])
         return tfunc(𝕃, v[1], v[2], v[3], v[4], v[5], v[6])
     end
+    page_mustalias(a::MustAlias, @nospecialize(vartyp), @nospecialize(fldtyp)) = MustAlias(a.slot, a.ssadef, vartyp, a.fldidx, fldtyp)
+    page_mustalias(a::InterMustAlias, @nospecialize(vartyp), @nospecialize(fldtyp)) = InterMustAlias(a.slot, vartyp, a.fldidx, fldtyp)
     page_nfields(@nospecialize(x))::Int = page_call_total(UInt(1), nfields, Any[x])::Int
     page_isdefined(@nospecialize(x), i::Union{Int,Symbol})::Bool = page_call_total(UInt(1), isdefined, Any[x, i])::Bool
     page_getfield(@nospecialize(x), i::Union{Int,Symbol}) = page_call_total(UInt(1), getfield, Any[x, i])
@@ -42,7 +44,8 @@ const CHANGES = [
     "inferencestate.jl" => ["push!(sv.tasks, " => "page_push!(sv.tasks, ", "completed = task(sv.interp, sv)" => "completed = (task::PageTask).work(sv.interp, sv)"],
     "typeinfer.jl" => ["push!(caller.tasks, " => "page_push!(caller.tasks, "],
     "ssair/irinterp.jl" => ["Core._call_in_world_total(world, invoke, callee, target, args...)" => "page_call_total(world, invoke, pushfirst!(args, callee, target))"],
-    "tfuncs.jl" => ["return tfunc(𝕃ᵢ, argtypes...)" => "return page_tfunc(tfunc, 𝕃ᵢ, argtypes)",
+    "tfuncs.jl" => ["isbitsunion(T)" => "page_stored_inline(T)",
+        "return tfunc(𝕃ᵢ, argtypes...)" => "return page_tfunc(tfunc, 𝕃ᵢ, argtypes)",
         "sty.name.n_uninitialized == 0" => "(sty::DataType).name.n_uninitialized == 0",
         "apply_type(headtype, tparams...)" => "page_type(headtype, tparams)",
         "Tuple{params...}" => "page_type(Tuple, params)::Type",
@@ -54,7 +57,10 @@ const CHANGES = [
     "typelattice.jl" => ["nfields(a.val)" => "page_nfields(a.val)", "isdefined(a.val, i)" => "page_isdefined(a.val, i)", "getfield(a.val, i)" => "page_getfield(a.val, i)",
         "isdefined(c.val, i)" => "page_isdefined(c.val, i)"],
     # (whether two types are one object)
-    "typelimits.jl" => ["Tuple{Q...}" => "page_type(Tuple, Q)::Type",
+    # (what an opaque closure holds is compared where either answer returns false)
+    "typelimits.jl" => ["typea.env == typeb.env" => "typea.env === typeb.env",
+        "return update_mustalias(typea; vartyp, fldtyp)" => "return page_mustalias(typea, vartyp, fldtyp)",
+        "Tuple{Q...}" => "page_type(Tuple, Q)::Type",
         "Union{types...}" => "page_type(Union, types)::Type",
         "wr{p...}" => "page_type(wr, p)::Type",
         "Tuple{p...}" => "page_type(Tuple, p)::Type",

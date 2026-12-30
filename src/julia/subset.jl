@@ -146,6 +146,8 @@ road past it is `Expr(:new)` through `eval`, Julia's counterpart of rust's `tran
         # Whether each combination of the types a tuple's values may have is a type of its own: where a method turns on it, and the
         # program is refused with the one type for them all (flow_tuples)
         local apart = Ref(false)
+        # what the first try was refused for, where one that takes more apart is refused too
+        local before = Ref{Union{String,Nothing}}(nothing)
         # the methods of too many bodies, whose calls share one (type_flow.jl MAX_INSTANCES_PER_METHOD), told from one attempt to the next
         local general = Base.IdSet{Method}()
         # Whether a call no other way resolves ends the program where it is reached, as the caller asked (Config.trim)
@@ -218,11 +220,11 @@ road past it is `Expr(:new)` through `eval`, Julia's counterpart of rust's `tran
                 answers === nothing && isempty(open) && !untyped(codeinfos) && !holds_open_throw(codeinfos, table) || resolve_open_calls!(flow, codeinfos, step!) || isempty(open) ||
                     # (past the limit of the whole analysis no try that takes more apart is made: each does as much again)
                     (flow.walks <= MAX_WALKS && more_counted!(flow, codeinfos, () -> (OutsideSubset(open, _bodies_by_instance(codeinfos), parents), something(flow.lost))) && return nothing) ||
-                    (flow.walks <= MAX_WALKS && !stopping[] && !apart[] && (flow.joined || !isempty(general)) && (apart[] = true) && return nothing) ||
+                    (flow.walks <= MAX_WALKS && !stopping[] && !apart[] && (flow.joined || !isempty(general)) && (before[] = String(something(flow.lost)); apart[] = true) && return nothing) ||
                     (trim === :unsafe_warn && !stopping[] && (apart[] = false; stopping[] = true) && return nothing) ||
                     begin
                         local why, lost = something(stopping[] ? nothing : refusal[], (OutsideSubset(open, _bodies_by_instance(codeinfos), parents), something(flow.lost)))
-                        reject!(why, "$at (its run-time calls could not be resolved: $lost)")
+                        reject!(why, "$at (its run-time calls could not be resolved: $lost$(before[] === nothing || before[] == lost ? "" : "; with types of many values joined: $(before[])"))")
                     end
                 length(codeinfos) == held && break
             end
