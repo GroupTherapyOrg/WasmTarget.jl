@@ -43,7 +43,8 @@ const SC = StringConstantCases
         end
     end
     # native's answers: the literal and the const two data ids; two equal literals one, in one method or two
-    @test [c.native for c in cases] == [0, 0, 1, 1, 1, 4, 4]
+    # (Julia 1.14's compiled code holds the const with the literals of its contents: one)
+    @test [c.native for c in cases] == (VERSION < v"1.14-" ? [0, 0, 1, 1, 1, 4, 4] : [3, 3, 3, 1, 1, 4, 4])
     for r in Main.WTChild.run_cases(cases)
         @test r.ok || (@info r.label r.why; false)
     end

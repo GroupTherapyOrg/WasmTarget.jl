@@ -41,7 +41,7 @@ const WC = WideCases
     end
     # another width past 64 bits is no class of halves: refused, located
     local e = try; WasmTarget.compile(WC.narrow96, (Int64,)); nothing; catch x; x; end
-    @test e isa WasmTarget.RejectionError && occursin("P96", sprint(showerror, e))
+    @test e isa WasmTarget.RejectionError && occursin("P96", sprint(showerror, e)) || (@info "narrow96" e; false)
 end
 
 end # module

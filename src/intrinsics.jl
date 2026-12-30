@@ -1769,7 +1769,7 @@ end
 # Julia's integer forms, which the arms share: a type held in its wasm number type at its own width
 # (Int32 and UInt32 in an i32, Int64 and UInt64 in an i64, Float32 in an f32, Float64 in an f64)
 @parity "dart2wasm/lib/intrinsics.dart:1194 Intrinsifier.generateStaticIntrinsic" generate_static_intrinsic(::Val{:full}, t::Type, w::WasmBuilder.IR.ValueType)::Bool =
-    t isa DataType && isprimitivetype(t) && w isa WasmBuilder.IR.NumType && 8 * sizeof(t) == 8 * WasmBuilder.byte_size(w)
+    t isa DataType && isprimitivetype(t) && w isa WasmBuilder.IR.NumType && type_bits(t) == 8 * WasmBuilder.byte_size(w)
 
 # An integer held in a register wider than its own bits, which LLVM's type legalizer promotes
 # (TypePromoteInteger, src/llvm/legalize_integer_types.jl): an 8- or 16-bit integer is an i32 held as
@@ -1787,7 +1787,7 @@ end
 
 # a primitive type with no builtin type held in a register wider than its own bits (type_promote_integer)
 @parity "dart2wasm/lib/intrinsics.dart:1194 Intrinsifier.generateStaticIntrinsic" generate_static_intrinsic(::Val{:promoted}, t::Type)::Bool =
-    t isa DataType && t !== Bool && !(t <: Base.BitInteger) && (local r = type_promote_integer(t); r !== nothing && sizeof(t) < sizeof(r))
+    t isa DataType && t !== Bool && !(t <: Base.BitInteger) && (local r = type_promote_integer(t); r !== nothing && type_bits(t) < type_bits(r))
 
 # the form a narrow integer is held in: sign-extended (:sext), zero-extended (:zext), or a promoted
 # primitive's any-extended register (:any)
@@ -1796,18 +1796,18 @@ end
 
 @parity "dart2wasm/lib/intrinsics.dart:1194 Intrinsifier.generateStaticIntrinsic" function generate_static_intrinsic(self::Intrinsifier, ::Val{:put_form}, b::WasmBuilder.InstructionsBuilder, t::Type)::Nothing
     local form = generate_static_intrinsic(Val(:form), t)
-    form === :sext && LLVM.promote_int_op_sign_extend(b, translate_type(translator(self), t), 8 * sizeof(t))
-    form === :zext && LLVM.promote_int_op_zero_extend(b, translate_type(translator(self), t), 8 * sizeof(t))
+    form === :sext && LLVM.promote_int_op_sign_extend(b, translate_type(translator(self), t), type_bits(t))
+    form === :zext && LLVM.promote_int_op_zero_extend(b, translate_type(translator(self), t), type_bits(t))
     return nothing
 end
 
 @parity "dart2wasm/lib/intrinsics.dart:1194 Intrinsifier.generateStaticIntrinsic" function generate_static_intrinsic(self::Intrinsifier, ::Val{:signed_view}, b::WasmBuilder.InstructionsBuilder, t::Type)::Nothing
-    generate_static_intrinsic(Val(:form), t) === :sext || LLVM.promote_int_op_sign_extend(b, translate_type(translator(self), t), 8 * sizeof(t))
+    generate_static_intrinsic(Val(:form), t) === :sext || LLVM.promote_int_op_sign_extend(b, translate_type(translator(self), t), type_bits(t))
     return nothing
 end
 
 @parity "dart2wasm/lib/intrinsics.dart:1194 Intrinsifier.generateStaticIntrinsic" function generate_static_intrinsic(self::Intrinsifier, ::Val{:unsigned_view}, b::WasmBuilder.InstructionsBuilder, t::Type)::Nothing
-    generate_static_intrinsic(Val(:form), t) === :zext || LLVM.promote_int_op_zero_extend(b, translate_type(translator(self), t), 8 * sizeof(t))
+    generate_static_intrinsic(Val(:form), t) === :zext || LLVM.promote_int_op_zero_extend(b, translate_type(translator(self), t), type_bits(t))
     return nothing
 end
 
@@ -1817,7 +1817,7 @@ end
 # writes the zext_inreg that DAGCombine folds away against its known zero bits (no instruction remains),
 # and an any-extended one zero-extended, as wasm prefers (its isSExtCheaperThanZExt the default, false)
 @parity "dart2wasm/lib/intrinsics.dart:1194 Intrinsifier.generateStaticIntrinsic" function generate_static_intrinsic(self::Intrinsifier, ::Val{:extended_view}, b::WasmBuilder.InstructionsBuilder, t::Type)::Nothing
-    generate_static_intrinsic(Val(:form), t) === :any && LLVM.promote_int_op_zero_extend(b, translate_type(translator(self), t), 8 * sizeof(t))
+    generate_static_intrinsic(Val(:form), t) === :any && LLVM.promote_int_op_zero_extend(b, translate_type(translator(self), t), type_bits(t))
     return nothing
 end
 
@@ -4891,7 +4891,7 @@ end
         emit = WasmBuilder.f64_promote_f32
     elseif f === Core.Intrinsics.fptrunc && full(from, from_w) && full(to, to_w) && from_w == f64 && to_w == f32
         emit = WasmBuilder.f32_demote_f64
-    elseif f === Core.Intrinsics.bitcast && full(from, from_w) && full(to, to_w) && sizeof(from) == sizeof(to)
+    elseif f === Core.Intrinsics.bitcast && full(from, from_w) && full(to, to_w) && type_bits(from) == type_bits(to)
         emit = from_w == to_w ? (_ -> nothing) :
                to_w == f64 ? WasmBuilder.f64_reinterpret_i64 : to_w == i64 ? WasmBuilder.i64_reinterpret_f64 :
                to_w == f32 ? WasmBuilder.f32_reinterpret_i32 : WasmBuilder.i32_reinterpret_f32
@@ -4925,9 +4925,9 @@ end
         local view = (f === Core.Intrinsics.sext_int || f === Core.Intrinsics.sitofp) ? signed_view :
                      (f === Core.Intrinsics.zext_int || f === Core.Intrinsics.uitofp) ? unsigned_view : (_::Type -> nothing)
         local between = nothing
-        if (f === Core.Intrinsics.trunc_int || f === Core.Intrinsics.bitcast) && integer(to) && sizeof(to) <= sizeof(from)
+        if (f === Core.Intrinsics.trunc_int || f === Core.Intrinsics.bitcast) && integer(to) && type_bits(to) <= type_bits(from)
             between = from_w == i64 && to_w == i32 ? WasmBuilder.i32_wrap_i64 : (_ -> nothing)
-        elseif (f === Core.Intrinsics.sext_int || f === Core.Intrinsics.zext_int) && integer(to) && sizeof(to) >= sizeof(from)
+        elseif (f === Core.Intrinsics.sext_int || f === Core.Intrinsics.zext_int) && integer(to) && type_bits(to) >= type_bits(from)
             between = to_w == i64 && from_w == i32 ? (f === Core.Intrinsics.sext_int ? WasmBuilder.i64_extend_i32_s : WasmBuilder.i64_extend_i32_u) : (_ -> nothing)
         elseif (f === Core.Intrinsics.sitofp || f === Core.Intrinsics.uitofp) && full(to, to_w) && (to_w == f32 || to_w == f64)
             local s_ = f === Core.Intrinsics.sitofp
@@ -8103,7 +8103,7 @@ end
     local int_operand(t::Type, w::WasmBuilder.IR.ValueType) = (full(t, w) || narrow(t)) && (w == i32 || w == i64)
     (int_operand(xt, xw) && int_operand(yt, yw)) || return nothing
     # the width is the value's own, a narrow integer's (an 8- or 16-bit one, a promoted primitive) its type's
-    local width = 8 * sizeof(xt)
+    local width = type_bits(xt)
     local count = add_local(code_gen, yw)
     local xconst(v::Int) = xw == i64 ? WasmBuilder.i64_const(b[], v) : WasmBuilder.i32_const(b[], v)
     local push_count() = begin
@@ -8280,7 +8280,7 @@ end
         else
             if sizeof(t) < 4
                 # Mask sign-extended Int8/Int16 operands to their unsigned low bits before unsigned add/sub & overflow check
-                local mask = Int64((1 << (8 * sizeof(t))) - 1)
+                local mask = Int64((1 << (type_bits(t))) - 1)
                 WasmBuilder.drop(b)
                 WasmBuilder.drop(b)
                 local ux = add_local(code_gen, WasmBuilder.IR.NumType_i32)
@@ -8321,7 +8321,7 @@ end
         WasmBuilder.local_set(b, ovf_l)
         (res_l, ovf_l)
     elseif sizeof(t) < 4
-        local bits = 8 * sizeof(t)
+        local bits = type_bits(t)
         mulo ? LLVM.promote_int_res_xmulo(b, f === I.checked_smul_int, bits, x, y) :
                LLVM.promote_int_res_saddsubo(b, f === I.checked_sadd_int, bits, x, y)
     else
@@ -8374,7 +8374,7 @@ end
         # defined, intrinsics.cpp:1696-:1708), promoted as LLVM's type legalizer promotes it
         translate_expression(code_gen, args[1], w)
         local count = f === I.ctlz_int ? LLVM.promote_int_res_ctlz : f === I.cttz_int ? LLVM.promote_int_res_cttz : LLVM.promote_int_res_ctpop_parity
-        count(b[], w, 8 * sizeof(t))
+        count(b[], w, type_bits(t))
         put_form(t)
         return w
     elseif length(args) == 1 && f === I.bswap_int && sizeof(t) == 2 && w == i32
@@ -8396,7 +8396,7 @@ end
     # whether Julia's operation on an operand of type `t`, held in the wasm number type `w`, is the
     # instruction's: the operand is as wide as `w`, or a Bool under a bitwise operation or equality
     local same_width(t::Type, w::WasmBuilder.IR.ValueType) = t isa DataType && isprimitivetype(t) &&
-        (8 * sizeof(t) == 8 * WasmBuilder.byte_size(w) ||
+        (type_bits(t) == 8 * WasmBuilder.byte_size(w) ||
          t === Bool && (f === Core.Intrinsics.and_int || f === Core.Intrinsics.or_int || f === Core.Intrinsics.xor_int ||
                         f === Core.Intrinsics.eq_int || f === Core.Intrinsics.ne_int))
     if length(args) == 2

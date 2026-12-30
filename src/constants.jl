@@ -687,7 +687,7 @@ rule keeps) is rejected, located.
     local num_type = translate_type(translator, cls)
     local width = 8 * WasmBuilder.byte_size(num_type)
     # the constant's bits, Julia's APInt of its 8 * jl_datatype_size bits
-    local nbits = 8 * sizeof(v)
+    local nbits = type_bits(typeof(v))
     local raw = nbits == 64 ? Core.Intrinsics.bitcast(UInt64, v)::UInt64 : Core.Intrinsics.zext_int(UInt64, v)::UInt64
     # the register's literal: the bits themselves where they fill it (as Int32 in an i32), else promoted
     local value = nbits == width ? (width == 64 ? reinterpret(Int64, raw) : Int64(reinterpret(Int32, raw % UInt32))) :

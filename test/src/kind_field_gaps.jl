@@ -30,6 +30,12 @@ const GC = GapCases
                                ("layout_of(1)", GC.layout_of, 1, "a host address"),
                                ("types_of(3)", GC.types_of, 3, "julia/src/julia.h:605 jl_datatype_t.types of a type whose value there no constant of the closed world holds"),
                                ("types_of(4)", GC.types_of, 4, "julia/src/julia.h:605 jl_datatype_t.types of a type whose value there no constant of the closed world holds"))
+        # (a Type{X} is a value's typeof on Julia 1.14, so a constant can hold it)
+        if label == "types_of(3)" && VERSION >= v"1.14-"
+            local answered = only(WTChild.run_cases([WTChild.compiled_case("kind_field_gaps/$label", W.compile, f, (Int64(n),))]))
+            @test answered.ok || (@info label answered.why; false)
+            continue
+        end
         local fatal = only(WTChild.run_cases([WTChild.compiled_case("kind_field_gaps/$label", W.compile, f, (Int64(n),))]))
         @test fatal.outcome === :unported || (@info label fatal.outcome fatal.why; false)
         # both modules report it, at the statement: its method, file and line

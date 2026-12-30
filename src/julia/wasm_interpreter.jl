@@ -57,10 +57,12 @@ nothing: a splat it names is called for each number of its arguments up to a bou
     const answered::Dict{Tuple{Core.MethodInstance,Int},Type}
     const outside::Set{Tuple{Core.MethodInstance,Int}}
     const refused::Set{Tuple{Core.MethodInstance,Int}}
+    # the reads of a field whose answer leaves out what the object read holds there (short_reads!)
+    const short::Vector{Pair{Type,Type}}
     # the signatures of the splats called for each number of arguments, and whether the answer's type turns on it (counted_splats)
     const counted::IdDict{Type,Bool}
     FlowAnswers(counted::IdDict{Type,Bool}) = new(Pair{Type,Type}[], IdDict{Type,Type}(), Dict{Tuple{Core.DataType,Int},Type}(), Dict{Tuple{Core.DataType,Int},Type}(), Base.IdSet{Core.MethodInstance}(),
-        Dict{Tuple{Core.MethodInstance,Int},Type}(), Set{Tuple{Core.MethodInstance,Int}}(), Set{Tuple{Core.MethodInstance,Int}}(), counted)
+        Dict{Tuple{Core.MethodInstance,Int},Type}(), Set{Tuple{Core.MethodInstance,Int}}(), Set{Tuple{Core.MethodInstance,Int}}(), Pair{Type,Type}[], counted)
 end
 
 """
@@ -364,6 +366,33 @@ end
     end
     @invoke Core.Compiler.sroa_mutables!(ir::Core.Compiler.IRCode, defuses::IdDict{Int,Tuple{Core.Compiler.SPCSet,Core.Compiler.SSADefUse}}, used_ssas::Vector{Int},
                                          lazydomtree::Core.Compiler.LazyDomtree, inlining::Union{Nothing,Core.Compiler.InliningState})
+    return nothing
+end
+
+# Inference asks about `getfield(x, 2)` in a closure, which holds `x` as `Any` (captured_type), and is answered by what the flow saw of
+# such reads of other objects. Inlined where `x` is made, the read is of a known type, and no longer one of the open calls the answers
+# are checked at; and the pass that replaces an object by its fields' values removes it. So it is checked before that pass
+@quarantine pin"julia/Compiler/src/ssair/passes.jl:1257 sroa_pass!" "a read answered by the type flow is held against the object's own type while the read is there; Julia differs: its inference assumes nothing of the program" Core.Compiler.sroa_pass! function Core.Compiler.sroa_pass!(ir::Core.Compiler.IRCode, inlining::Core.Compiler.InliningState{WasmInterpreter})::Core.Compiler.IRCode
+    inlining.interp.answers === nothing || short_reads!(inlining.interp.answers, ir)
+    return @invoke Core.Compiler.sroa_pass!(ir::Core.Compiler.IRCode, inlining::Union{Nothing,Core.Compiler.InliningState})
+end
+# the reads of a field whose answer does not hold what the object's own type says is there, each as the call it was asked as
+@quarantine pin"julia/src/builtins.c:1258 jl_f_fieldtype" "an answer is held against the type the object read has for the field; Julia differs: its inference assumes no such answer" Core.fieldtype function short_reads!(answers::FlowAnswers, ir::Core.Compiler.IRCode)::Nothing
+    for k in 1:length(ir.stmts)
+        local e = ir[Core.SSAValue(k)][:stmt]
+        Meta.isexpr(e, :call) && length(e.args) >= 3 || continue
+        Core.Compiler.singleton_type(Core.Compiler.argextype(e.args[1], ir)) === Core.getfield || continue
+        local field = Core.Compiler.argextype(e.args[3], ir)
+        field isa Core.Const && field.val isa Int || continue
+        local owner = Core.Compiler.widenconst(Core.Compiler.argextype(e.args[2], ir))
+        owner isa DataType && !isabstracttype(owner) && !Base.isvatuple(owner) && !Base.has_free_typevars(owner) || continue
+        1 <= field.val <= fieldcount(owner) && !haskey(answers.fields, (owner, field.val)) || continue
+        local held = fieldtype(owner, field.val)
+        local typed = Core.Compiler.widenconst(ir[Core.SSAValue(k)][:type])
+        (typed === Union{} || held === Any || held <: typed) && continue
+        local answer = answer_call(answers, Tuple{typeof(field_at),Any,Val{field.val}})
+        typed <: answer && !(held <: answer) && push!(answers.short, Pair{Type,Type}(Tuple{typeof(field_at),owner,Val{field.val}}, held))
+    end
     return nothing
 end
 
@@ -846,6 +875,11 @@ end
 # call answers that one property of each type and not any property of any
 @quarantine pin"julia/base/Base_compiler.jl:54 getproperty" "x.f is getproperty(x, :f), of a value of unknown type" Base.getproperty function property_at(x::X, ::Val{K})::Any where {X,K}
     return Base.getproperty(x, K)
+end
+# (of a module it is a global of that name, whose value no type of the program says where the module is one only run time knows: nothing
+# is answered, and the program ends there, saying so)
+@quarantine pin"julia/base/Base_compiler.jl:47 getproperty" "a global read by a module only run time knows ends the program" Base.C_NULL function property_at(::Module, ::Val{K})::Union{} where {K}
+    ccall(:jl_no_exc_handler, Union{}, (Any, Ptr{Cvoid}), "WasmTarget: a global read from a module that only run time knows", C_NULL)
 end
 # A load and a store through a pointer to values of T. What the pointer is into is known only as the program runs, so each tests
 # every kind of memory the program has, and is one function of the module for each T, called wherever Julia's own code has the load

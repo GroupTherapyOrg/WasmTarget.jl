@@ -196,10 +196,11 @@ import ..@closed, ..@exhaustive, ..@late_str, ..@parity, ..@quarantine, ..Abstra
        ..throw_field_error, ..throw_field_name_error, ..throw_invalid_memory_size,
        ..throw_method_error, ..throw_out_of_memory, ..throw_undef_ref_error, ..told_by_class,
        ..top_held_classes, ..translator_no_counterpart_rejection, ..tuple_record_arity,
-       ..tuple_record_class, ..tuple_type_rows, ..type_expand_integer, ..type_operand_values,
-       ..type_promote_integer, ..type_value_entries, ..type_value_unmade, ..typename_cache_pruned,
-       ..types_equal_cache, ..types_equal_identity_premise, ..udivti3, ..uf_add!, ..uf_find!,
-       ..uf_union!, ..umodti3, ..unionall_class, ..verify_nir_foreign_calls, ..wasm_opt_level_flag
+       ..tuple_record_class, ..tuple_type_rows, ..type_bits, ..type_expand_integer,
+       ..type_operand_values, ..type_promote_integer, ..type_value_entries, ..type_value_unmade,
+       ..typename_cache_pruned, ..types_equal_cache, ..types_equal_identity_premise, ..udivti3,
+       ..uf_add!, ..uf_find!, ..uf_union!, ..umodti3, ..unionall_class, ..verify_nir_foreign_calls,
+       ..wasm_opt_level_flag
 import Base: @nospecializeinfer
 import Core: MethodInstance
 import ..LLVM

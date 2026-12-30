@@ -1227,6 +1227,10 @@ end
 @quarantine pin"julia/src/genericmemory.c:189 jl_genericmemory_to_string" "dart's Kernel Field carries its finality alone; a field Julia's runtime writes past a const is Julia's own (julia/src/genericmemory.c:200 `m->length = 0`)" Core.Type ClassField(cls::DataType, index::Int, name::String, @nospecialize(type::Type), mutable::Bool)::ClassField =
     ClassField(cls, index, name, type, mutable, false)
 
+# the width a primitive type is declared with. Julia 1.14's sizeof rounds it up to the type's alignment: 16 bytes for 96 bits
+@quarantine pin"julia/src/cgutils.cpp:668 bitstype_to_llvm" "the bits of a primitive type, which Julia's codegen makes its LLVM integer of" Core.sizeof type_bits(T::DataType)::Int =
+    @static VERSION < v"1.14-" ? 8 * Core.sizeof(T) : Core.bitsizeof(T)
+
 """    type_expand_integer(T) -> Bool
 
 Whether LLVM's type legalizer expands a value of Julia's type `T` into two halves: an integer wider than
@@ -1240,7 +1244,7 @@ is no power of two (an i96, which getTypeConversion's extended-scalar block, :14
 i128 first, its bits above its own undefined), is no two halves of its own and rejects, located, where it
 is translated."""
 @quarantine pin"julia/src/cgutils.cpp:668 bitstype_to_llvm" "llvm/lib/CodeGen/TargetLoweringBase.cpp:1726 TargetLoweringBase::computeRegisterProperties gives every integer type wider than the largest integer register the action TypeExpandInteger, two halves of the next narrower type; Julia's codegen gives a 128-bit primitive class the integer i128" Base.isprimitivetype function type_expand_integer(@nospecialize(T::Any))::Bool
-    return T isa DataType && isprimitivetype(T) && 8 * sizeof(T) == 128
+    return T isa DataType && isprimitivetype(T) && type_bits(T) == 128
 end
 
 """    managed_pointer(T) -> Bool
@@ -1336,7 +1340,7 @@ apart; one not ported rejects there, located."""
     (T === Core.BFloat16 || T <: Core.LLVMPtr) && return nothing
     # a Ptr is a managed pointer, its class's struct of a base and an offset (managed_pointer)
     managed_pointer(T) && return nothing
-    local bits = 8 * sizeof(T)
+    local bits = type_bits(T)
     bits <= 32 && return UInt32
     bits <= 64 && return UInt64
     return nothing

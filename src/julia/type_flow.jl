@@ -1789,7 +1789,8 @@ end
 
 # the nodes of Julia's code, which a program makes or its constants hold, never the runtime
 @quarantine pin"julia/src/julia.h:508 jl_tvar_t" "Core declares the nodes of code as it does the runtime's objects" Core.QuoteNode const CODE_NODES =
-    (QuoteNode, LineNumberNode, Core.GotoNode, Core.GotoIfNot, Core.ReturnNode, Core.PiNode, Core.PhiNode, Core.EnterNode)
+    (QuoteNode, LineNumberNode, Core.GotoNode, Core.GotoIfNot, Core.ReturnNode, Core.PiNode, Core.PhiNode, Core.PhiCNode, Core.UpsilonNode, Core.EnterNode,
+     Core.CodeInfo, Core.DebugInfo)
 
 # at rest, what was read but nothing visible gives: a parameter no call of the closed world passes (a runtime root's, a
 # foreign call's port's), the result of a method with no body in it, and a slot no write fills. Each is unknown, never empty.
@@ -3002,13 +3003,14 @@ end
     widen_answers(answers) -> Union{FlowAnswers,Nothing}
 
 The assumptions with every store they missed (note_store!) let in, and without the answers a call was found outside of (note_answer!),
-for another inference; none where they missed none. A
+and with the reads they answered short (short_reads!) let in, for another inference; none where they missed none. A
 field past Julia's own limit on a union's types is no longer assumed, so each field widens at most that often.
 """
 @quarantine pin"pkg/vm/lib/transformations/type_flow/analysis.dart:1251 _FieldValue.setValue" "a field whose value grew is read again by what depended on it; Julia differs: the program is inferred again whole" Base.copy! function widen_answers(answers::FlowAnswers)::Union{FlowAnswers,Nothing}
-    isempty(answers.missed) && isempty(answers.outside) && return nothing
+    isempty(answers.missed) && isempty(answers.outside) && isempty(answers.short) && return nothing
     local wider = FlowAnswers(answers.counted)
     copy!(wider.calls, answers.calls)
+    append!(wider.calls, answers.short)
     union!(wider.refused, answers.refused, answers.outside)
     copy!(wider.elements, answers.elements)
     union!(wider.bodies, answers.bodies)
