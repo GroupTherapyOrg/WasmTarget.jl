@@ -17,6 +17,10 @@ const ANSWERED = Dict(
     :utf8proc_decompose => "of no function to map the text by, which the replacement tells apart",
     :with_output_color => "the one method Base has, less the abstract types",
     :write => "a String's and a byte Vector's, which the replacement writes as they do",
+    (VERSION < v"1.14-" ? () : (
+        :eltype => "a Zip's as Julia 1.14 writes it, by the number of its iterators: the same tuple of their element types",
+        :throw_eachindex_mismatch_indices => "Julia 1.14's one method, which Base calls with a text and never with an index style",
+    ))...,
 )
 
 # the methods of Julia's that a replacement takes calls of, besides the one it stands for
