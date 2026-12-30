@@ -10,6 +10,7 @@ const BOTH = (:wasm_gc, :wasm_simd)
 
 # The leaves of an argument list, in the order the artifact's input layout names them.
 leaves(x::AbstractArray) = Any[Array(x)]
+leaves(x::Array{<:Reactant.AbstractConcreteNumber}) = Any[map(Reactant.to_number, x)]
 leaves(x::Reactant.AbstractConcreteArray) = Any[Array(x)]
 leaves(x::Reactant.AbstractConcreteNumber) = Any[fill(Reactant.to_number(x))]
 leaves(x::AbstractFloat) = Any[fill(x)]

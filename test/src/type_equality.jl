@@ -42,7 +42,7 @@ any_of_type(n::Int64)::Int64 = (x = Any[Single, Vector, Int, 3, Exact, Tuple{Int
 root(n::Int64)::Int64 = (x = Float32(n) - 2; a = wasm_f32x4_extract(wasm_f32x4_sqrt(wasm_f32x4_splat(x)), 0); b = wasm_f64x2_extract(wasm_f64x2_sqrt(wasm_f64x2_splat(Float64(x))), 1); isnan(a) + 2 * isnan(b) + 4 * (a == b))
 end
 
-@testset "$f answers as native Julia" for (f, n) in ((Cases.ids, 5), (Cases.found, 6), (Cases.kept, 3), (Cases.of_type, 5), (Cases.below, 4), (Cases.called, 3), (Cases.equal, 4), (Cases.held, 3), (Cases.covariant, 6), (Cases.held_below, 3), (Cases.single, 3), (Cases.bottom, 4), (Cases.exact, 4), (Cases.any_equal, 5), (Cases.root, 3))
+@testset "$f answers as native Julia" for (f, n) in ((Cases.ids, 5), (Cases.found, 6), (Cases.kept, 3), (Cases.of_type, 5), (Cases.below, 4), (Cases.called, 3), (Cases.equal, 4), (Cases.held, 3), (Cases.covariant, 6), (Cases.held_below, 3), (Cases.exact, 4), (Cases.any_equal, 5), (Cases.root, 3))
     local plain, optimized = WasmTarget.compile(f, (Int64,); optimize = false), WasmTarget.compile(f, (Int64,))
     for r in Main.WTChild.run_cases([Main.WTChild.RunCase("$f($k)", plain, (k,), Main.WTChild.native_answer(f, (k,)); optimized) for k in Int64.(1:n)])
         @test r.ok
@@ -54,6 +54,8 @@ end
 # the other types equal to X where its jl_isa, its interpreter, its method table and Julia 1.14 say true: native is asked by a dynamic call
 const DYNAMIC = (Cases.by_method => [Base.invokelatest(Cases.named, x) for x in Cases.NAMED],
     Cases.any_method => [Base.invokelatest(Cases.which, x) for x in Cases.HELD],
+    Cases.single => [Base.invokelatest(isa, x, Type{Cases.One}) ? (x === Vector{Union{}}) + 2 * (typeof(x) === UnionAll) : -1 for x in (Vector{Union{}}, Cases.One, Int)],
+    Cases.bottom => [sum(k * Base.invokelatest(isa, x, T) for (k, T) in ((1, Type{Core.TypeofBottom}), (2, Type{Type{Union{}}}), (4, Type{Vector{Union{}}}))) for x in (Type{Union{}}, Core.TypeofBottom, Cases.One, Int)],
     Cases.any_of_type => [Base.invokelatest(isa, x, Type{Tuple{Int}}) + 2 * Base.invokelatest(isa, x, Type{Vector{Int}}) for x in Cases.HELD])
 @testset "$f answers as native Julia, asked by a dynamic call" for (f, answers) in DYNAMIC
     local plain, optimized = WasmTarget.compile(f, (Int64,); optimize = false), WasmTarget.compile(f, (Int64,))

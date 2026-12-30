@@ -76,7 +76,9 @@ precedent(julia: GPUCompiler.jl's GPUCompilerCacheToken, the cache_owner of its 
     trim::Bool
     # the assumptions code was inferred under, each its own owner, or nothing for the code every compile shares
     answers::Union{Nothing,FlowAnswers}
-    WasmCacheOwner(trim::Bool = true, answers::Union{Nothing,FlowAnswers} = nothing) = new(trim, answers)
+    # which methods of the program stand before an overlay (hidden_methods), 0 where none does, as in nearly every program
+    program::UInt
+    WasmCacheOwner(trim::Bool = true, answers::Union{Nothing,FlowAnswers} = nothing, program::UInt = UInt(0)) = new(trim, answers, program)
 end
 
 # the code an inference under FlowAnswers reads: its own, kept with the interpreter and gone with it, then the code every
@@ -128,12 +130,58 @@ precedent(julia: Core.Compiler's MethodTableView interface, Compiler/src/methodt
     WasmMethodTable(world::UInt, trim_patches::Bool = true) = new(world, trim_patches)
 end
 
+# An overlay stands for a method of Julia's own. A method that a program or a package adds for its own types and that is more specific is
+# not what the overlay was written for, and Julia calls it: `showable(::MIME"image/svg+xml", c::Chart)` before Base's for any value
+@quarantine pin"julia/Compiler/src/methodtable.jl:73 findall" "the names of Julia's standard library, whose methods an overlay stands for as it does for Base's" Base.readdir const STDLIB_NAMES = Set{String}(readdir(Sys.STDLIB))
+@quarantine pin"julia/Compiler/src/methodtable.jl:73 findall" "whether a method is a program's or a package's, not Julia's or WasmTarget's" Base.moduleroot function of_program(m::Method)::Bool
+    local root = Base.moduleroot(m.module)
+    return !(root === Core || root === Base || root === Base.moduleroot(@__MODULE__) || startswith(string(nameof(root)), "WasmTarget") || string(nameof(root)) in STDLIB_NAMES)
+end
+@quarantine pin"julia/base/loading.jl:147 uuid5" "whether a method is a package's own, or one of its extensions', whose id Julia makes of the package's and the extension's name" Base.uuid5 function of_package(m::Method, owner::Module)::Bool
+    local root = Base.moduleroot(m.module)
+    root === owner && return true
+    local package = Base.PkgId(owner).uuid
+    return package !== nothing && Base.PkgId(root).uuid == Base.uuid5(package, string(nameof(root)))
+end
+@quarantine pin"julia/Compiler/src/methodtable.jl:73 findall" "the package whose function, or type to construct, a method's signature is of" Base.unwrap_unionall function function_owner(@nospecialize(sig))::Union{Nothing,Module}
+    local ps = (Base.unwrap_unionall(sig)::DataType).parameters
+    local f = ps[1] === typeof(Core.kwcall) && length(ps) > 2 ? ps[3] : ps[1]
+    local t = Base.unwrap_unionall(Base.isType(f) ? f.parameters[1] : f)
+    return t isa DataType ? Base.moduleroot(parentmodule(t)) : nothing
+end
+@quarantine pin"julia/Compiler/src/methodtable.jl:73 findall" "the methods of hidden_methods, for the world and the setting they were last asked for; a session's own, no part of a package's image, whose worlds are others" Base.OncePerProcess const HIDDEN_METHODS =
+    Base.OncePerProcess{Base.RefValue{Tuple{UInt,Bool,Vector{Pair{Method,Method}}}}}(() -> Base.RefValue{Tuple{UInt,Bool,Vector{Pair{Method,Method}}}}((UInt(0), true, Pair{Method,Method}[])))
+@quarantine pin"julia/Compiler/src/methodtable.jl:73 findall" "each overlay with a method of the program that is more specific than it" Base.visit function hidden_methods(world::UInt, trim_patches::Bool)::Vector{Pair{Method,Method}}
+    local last_ = HIDDEN_METHODS()[]
+    last_[1] == world && last_[2] == trim_patches && return last_[3]
+    local own = Dict{Symbol,Vector{Method}}()
+    Base.visit(isdefined(Core, :methodtable) ? Core.methodtable : Core.GlobalMethods) do m
+        m isa Method && m.primary_world <= world && of_program(m) && push!(get!(() -> Method[], own, m.name), m)
+    end
+    local out = Pair{Method,Method}[]
+    isempty(own) || for table in (trim_patches ? (EXT_METHOD_TABLE, TRIM_METHOD_TABLE, METHOD_TABLE) : (EXT_METHOD_TABLE, METHOD_TABLE))
+        Base.visit(table) do overlay
+            # a package's extension of WasmTarget stands for that package's methods; a program's own overlay is what the program asks for
+            startswith(string(nameof(Base.moduleroot(overlay.module))), "WasmTarget") || return
+            local owner = function_owner(overlay.sig)
+            for m in get(own, overlay.name, ())
+                m.sig <: overlay.sig && !(overlay.sig <: m.sig) && !(owner !== nothing && of_package(m, owner)) && push!(out, overlay => m)
+            end
+        end
+    end
+    HIDDEN_METHODS()[] = (world, trim_patches, out)
+    return out
+end
+@quarantine pin"julia/Compiler/src/methodtable.jl:73 findall" "the code of a program whose own methods stand before an overlay is cached apart" Base.objectid hidden_key(world::UInt, trim_patches::Bool)::UInt =
+    foldl((h, p) -> hash(objectid(p.second), h), hidden_methods(world, trim_patches); init = UInt(0))
+
 @quarantine pin"julia/Compiler/src/methodtable.jl:73 findall" "a method table view answers its matches across layered overlay tables (EXT_METHOD_TABLE -> optional TRIM_METHOD_TABLE -> METHOD_TABLE -> Base) with domination filtering" Core.Compiler.findall function Core.Compiler.findall(@nospecialize(sig::Type), table::WasmMethodTable; limit::Int = -1)::Union{Nothing,Core.Compiler.MethodLookupResult}
     local mts = table.trim_patches ? (EXT_METHOD_TABLE, TRIM_METHOD_TABLE, METHOD_TABLE, nothing) : (EXT_METHOD_TABLE, METHOD_TABLE, nothing)
     local acc = Any[]
     local min_w = typemin(UInt)
     local max_w = typemax(UInt)
     local ambig = false
+    local hidden = hidden_methods(table.world, table.trim_patches)
     for mt in mts
         local res = Core.Compiler._findall(sig, mt, table.world, limit)
         res === nothing && return nothing
@@ -156,6 +204,16 @@ end
             break
         end
     end
+    if any(p -> any(om -> (om::Core.MethodMatch).method === p.first, acc), hidden)
+        local all_ = Core.Compiler._findall(sig, nothing, table.world, -1)
+        local front = Any[bm for bm in all_.matches if any(p -> p.second === (bm::Core.MethodMatch).method && any(om -> (om::Core.MethodMatch).method === p.first, acc), hidden)]
+        local last_ = findfirst(bm -> (bm::Core.MethodMatch).fully_covers, front)
+        filter!(om -> !any(bm -> (bm::Core.MethodMatch).method === (om::Core.MethodMatch).method, front), acc)
+        acc = last_ === nothing ? append!(front, acc) : front[1:last_]
+        limit >= 0 && length(acc) > limit && return nothing
+        min_w = max(min_w, all_.valid_worlds.min_world)
+        max_w = min(max_w, all_.valid_worlds.max_world)
+    end
     return Core.Compiler.MethodLookupResult(acc, Core.Compiler.WorldRange(min_w, max_w), ambig)
 end
 
@@ -167,7 +225,10 @@ end
         local m, wr = Core.Compiler._findsup(sig, mt, table.world)
         min_w = max(min_w, wr.min_world)
         max_w = min(max_w, wr.max_world)
-        m !== nothing && return (m, Core.Compiler.WorldRange(min_w, max_w))
+        m === nothing && continue
+        local own = mt === nothing ? nothing : first(Core.Compiler._findsup(sig, nothing, table.world))
+        own !== nothing && any(p -> p.first === m.method && p.second === own.method, hidden_methods(table.world, table.trim_patches)) && (m = own)
+        return (m, Core.Compiler.WorldRange(min_w, max_w))
     end
     return (nothing, Core.Compiler.WorldRange(min_w, max_w))
 end
@@ -211,9 +272,9 @@ end
 @quarantine pin"julia/Compiler/src/types.jl:418 get_inference_cache" "an AbstractInterpreter keeps its local inference cache" Core.Compiler.get_inference_cache Core.Compiler.get_inference_cache(interp::WasmInterpreter)::Vector{Core.Compiler.InferenceResult} = interp.inf_cache
 @quarantine pin"julia/Compiler/src/types.jl:464 codegen_cache" "an AbstractInterpreter keeps the sources it infers for codegen; Compiler.compile! reads them" Core.Compiler.codegen_cache Core.Compiler.codegen_cache(interp::WasmInterpreter)::IdDict{Core.CodeInstance,Core.CodeInfo} = interp.codegen
 @quarantine pin"julia/Compiler/src/types.jl:451 method_table" "the overlay is applied by the interpreter's method table, GPUInterpreter's method_table" Core.Compiler.method_table Core.Compiler.method_table(interp::WasmInterpreter)::Core.Compiler.CachedMethodTable{WasmMethodTable} = interp.method_table
-@quarantine pin"julia/Compiler/src/types.jl:419 cache_owner" "the overlaid code is cached under its own owner, GPUInterpreter's cache_owner, isolated by trim_patches" Core.Compiler.cache_owner Core.Compiler.cache_owner(interp::WasmInterpreter)::WasmCacheOwner = WasmCacheOwner(interp.trim_patches, interp.answers)
+@quarantine pin"julia/Compiler/src/types.jl:419 cache_owner" "the overlaid code is cached under its own owner, GPUInterpreter's cache_owner, isolated by trim_patches" Core.Compiler.cache_owner Core.Compiler.cache_owner(interp::WasmInterpreter)::WasmCacheOwner = WasmCacheOwner(interp.trim_patches, interp.answers, hidden_key(interp.world, interp.trim_patches))
 @quarantine pin"julia/Compiler/src/types.jl:495 code_cache" "an AbstractInterpreter answers the cache its code is read from: the owner's, or under FlowAnswers the layered one" Core.Compiler.code_cache function Core.Compiler.code_cache(interp::WasmInterpreter)::Union{Core.Compiler.WorldView{Core.Compiler.InternalCodeCache},Core.Compiler.WorldView{LayeredCodeCache}}
-    local shared = Core.Compiler.InternalCodeCache(WasmCacheOwner(interp.trim_patches))
+    local shared = Core.Compiler.InternalCodeCache(WasmCacheOwner(interp.trim_patches, nothing, hidden_key(interp.world, interp.trim_patches)))
     return Core.Compiler.WorldView(interp.answers === nothing ? shared : LayeredCodeCache(shared, interp.own), Core.Compiler.WorldRange(interp.world))
 end
 @quarantine pin"julia/Compiler/src/types.jl:489 infer_compilation_signature" "NativeInterpreter infers each call's compilation signature too, as the closed world needs" Core.Compiler.infer_compilation_signature Core.Compiler.infer_compilation_signature(::WasmInterpreter)::Bool = true

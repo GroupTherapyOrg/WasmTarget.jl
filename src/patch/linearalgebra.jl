@@ -199,7 +199,7 @@ end
     return Y
 end
 
-@quarantine pin"julia/base/experimental.jl:421 consistent_overlay" "pure-Julia triangular solve helper for BLAS trsv!/trsm! and LAPACK trtrs!" Base.size function _la_trsolve_vec!(uplo::AbstractChar, trans::AbstractChar, diag::AbstractChar, A::AbstractMatrix{T}, B::AbstractVecOrMat{T}, col::Int, check_singular::Bool)::Nothing where {T<:Union{Float32, Float64, ComplexF32, ComplexF64}}
+@quarantine pin"julia/base/experimental.jl:421 consistent_overlay" "pure-Julia triangular solve helper for BLAS trsv!/trsm! and LAPACK trtrs!" Base.size function _la_trsolve_vec!(uplo::AbstractChar, trans::AbstractChar, diag::AbstractChar, A::AbstractMatrix{T}, B::AbstractVecOrMat{T}, col::Int)::Nothing where {T<:Union{Float32, Float64, ComplexF32, ComplexF64}}
     trans = _la_check_trans(trans)
     diag = _la_check_diag(diag)
     local n = size(A, 1)
@@ -216,7 +216,6 @@ end
                 end
                 if !unit
                     local d = @inbounds A[i, i]
-                    check_singular && d == zero(T) && throw(LinearAlgebra.SingularException(i))
                     s /= d
                 end
                 @inbounds B[i, col] = s
@@ -229,7 +228,6 @@ end
                 end
                 if !unit
                     local d = @inbounds A[i, i]
-                    check_singular && d == zero(T) && throw(LinearAlgebra.SingularException(i))
                     s /= d
                 end
                 @inbounds B[i, col] = s
@@ -246,7 +244,6 @@ end
                 if !unit
                     local d = @inbounds A[i, i]
                     local dv = is_conj ? conj(d) : d
-                    check_singular && dv == zero(T) && throw(LinearAlgebra.SingularException(i))
                     s /= dv
                 end
                 @inbounds B[i, col] = s
@@ -261,7 +258,6 @@ end
                 if !unit
                     local d = @inbounds A[i, i]
                     local dv = is_conj ? conj(d) : d
-                    check_singular && dv == zero(T) && throw(LinearAlgebra.SingularException(i))
                     s /= dv
                 end
                 @inbounds B[i, col] = s
@@ -295,7 +291,7 @@ end
     end
     if side == 'L'
         for col in 1:n
-            _la_trsolve_vec!(uplo, transa, diag, A, B, col, false)
+            _la_trsolve_vec!(uplo, transa, diag, A, B, col)
         end
     else
         local unit = diag == 'U'
@@ -446,13 +442,13 @@ end
             end
         end
         for j in 1:nrhs
-            _la_trsolve_vec!('L', 'N', 'U', A, B, j, false)
-            _la_trsolve_vec!('U', 'N', 'N', A, B, j, false)
+            _la_trsolve_vec!('L', 'N', 'U', A, B, j)
+            _la_trsolve_vec!('U', 'N', 'N', A, B, j)
         end
     else
         for j in 1:nrhs
-            _la_trsolve_vec!('U', trans, 'N', A, B, j, false)
-            _la_trsolve_vec!('L', trans, 'U', A, B, j, false)
+            _la_trsolve_vec!('U', trans, 'N', A, B, j)
+            _la_trsolve_vec!('L', trans, 'U', A, B, j)
         end
         for k in n:-1:1
             local kp = Int(@inbounds ipiv[k])
@@ -529,13 +525,13 @@ end
     local nrhs = ndims(B) == 2 ? size(B, 2) : 1
     if uplo == 'U'
         for j in 1:nrhs
-            _la_trsolve_vec!('U', 'C', 'N', A, B, j, false)
-            _la_trsolve_vec!('U', 'N', 'N', A, B, j, false)
+            _la_trsolve_vec!('U', 'C', 'N', A, B, j)
+            _la_trsolve_vec!('U', 'N', 'N', A, B, j)
         end
     else
         for j in 1:nrhs
-            _la_trsolve_vec!('L', 'N', 'N', A, B, j, false)
-            _la_trsolve_vec!('L', 'C', 'N', A, B, j, false)
+            _la_trsolve_vec!('L', 'N', 'N', A, B, j)
+            _la_trsolve_vec!('L', 'C', 'N', A, B, j)
         end
     end
     return B
@@ -550,8 +546,12 @@ end
     LinearAlgebra.BLAS.chkuplo(uplo)
     n != size(B, 1) && throw(DimensionMismatch(lazy"B has first dimension $(size(B, 1)) but needs $n"))
     local nrhs = ndims(B) == 2 ? size(B, 2) : 1
+    # LAPACK looks for a zero on the diagonal, the first of them, before it solves (dtrtrs.f, "Check for singularity")
+    if diag == 'N'
+        for i in 1:n; (@inbounds A[i, i]) == zero(T) && throw(LinearAlgebra.SingularException(i)); end
+    end
     for j in 1:nrhs
-        _la_trsolve_vec!(uplo, trans, diag, A, B, j, true)
+        _la_trsolve_vec!(uplo, trans, diag, A, B, j)
     end
     return B
 end
@@ -1277,7 +1277,7 @@ end
     local n = LinearAlgebra.checksquare(A)
     n != length(x) && throw(DimensionMismatch(lazy"size of A is $n != length(x) = $(length(x))"))
     LinearAlgebra.chkstride1(A)
-    _la_trsolve_vec!(uplo, trans, diag, A, x, 1, false)
+    _la_trsolve_vec!(uplo, trans, diag, A, x, 1)
     return x
 end
 

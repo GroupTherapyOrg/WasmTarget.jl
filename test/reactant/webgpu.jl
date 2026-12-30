@@ -55,6 +55,10 @@ HAS_GPU || println("WEBGPU_NODE is not set: WGSL kernels are generated, not run"
         check_gpu((a, m) -> ifelse.(m, a, 0f0), x, rand(rng, Bool, 6, 5); label = "Bool input")
         check_gpu(a -> (a, a .+ 1), x; label = "argument returned")
         check_gpu(a -> a .+ 1, zeros(Float32, 0, 3); label = "empty")
+        # (Reactant counts the array of no elements among those the function changes)
+        check_gpu(a -> sum(a; dims = 1), zeros(Float32, 0, 3); label = "sum of nothing", changed = 1)
+        check_gpu((a, b) -> a * b, zeros(Float32, 3, 0), zeros(Float32, 0, 2); label = "product over nothing")
+        check_gpu(a -> [sum(a), prod(a)], x; label = "array of numbers")
     end
     @testset "reductions" begin
         x = randn(rng, Float32, 6, 5)

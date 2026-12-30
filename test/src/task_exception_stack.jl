@@ -3,7 +3,7 @@
 # jl_excstack_state at an enter, :370 jl_restore_excstack at its pop_exception), ported in
 # src/julia/runtime/rtutils.jl and read by src/code_generator.jl: a rethrow in a function its caller calls from
 # inside a catch rethrows the caller's exception, one at depth 0 raises Julia's ErrorException, and a host call after one that escaped starts
-# from the empty stack (src/functions.jl's export entry). dev/formal/TaskExcStack.tla models the design. Each
+# from the empty stack (src/functions.jl's export entry). dev/formal/TaskExcStack.tla and TaskExcStackEscape.tla model the design. Each
 # case's answer is native Julia's, compared in both modules.
 module TaskExceptionStackTest
 using Test, WasmTarget
@@ -28,6 +28,22 @@ escaped(x::Int64)::Int64 = x > 0 ? throw(DomainError(x)) : (try; rethrow(); catc
 end
 
 const XC = XsCases
+
+# an export that throws, called by a host function that lets the exception pass (`pass`) or catches it (`stop`), which Julia code calls
+module ThroughHost
+pass(x::Int64)::Int64 = ccall((:pass, "host"), Int64, (Int64,), x)
+stop(x::Int64)::Int64 = ccall((:stop, "host"), Int64, (Int64,), x)
+thrower(x::Int64)::Int64 = x == 1 ? throw(DomainError(x)) : x == 2 ? throw(ArgumentError("b")) : x == 3 ? rethrow() : x == 4 ? pass(1) : x
+kind(e)::Int64 = e isa ArgumentError ? 1 : e isa DomainError ? 2 : e isa ErrorException ? 4 : 3
+caught(x::Int64)::Int64 = try; pass(x); catch e; kind(e); end
+# caught, handled, and nothing left to rethrow
+handled(x::Int64)::Int64 = (try; pass(x); catch; end; try; rethrow(); catch e; kind(e); end)
+# inside a catch of its own: the inner exception, then the outer one again
+inside(x::Int64)::Int64 = try; throw(ArgumentError("a")); catch; local i = try; pass(x); catch e; kind(e); end; try; rethrow(); catch e; 10i + kind(e); end; end
+again(x::Int64)::Int64 = try; try; pass(x); catch; rethrow(); end; catch e; kind(e); end
+# the host catches it: the outer exception is still the one to rethrow
+stopped(x::Int64)::Int64 = try; throw(ArgumentError("a")); catch; stop(x); try; rethrow(); catch e; kind(e); end; end
+end
 
 # the module run in node, one instance for two calls, as a host that catches the first call's escape and calls
 # again: whether the first threw, and the second's answer
@@ -67,6 +83,24 @@ end
     for bytes in (p, o)
         isempty(bytes) && continue
         @test two_calls(bytes, Int64(1), Int64(0)) == "threw 4"
+    end
+end
+
+@testset "an exception that passes through the host" begin
+    local T = ThroughHost
+    local fs = (T.caught, T.handled, T.inside, T.again, T.stopped)
+    local entries = WasmTarget.Entry[WasmTarget.Entry(f, (Int64,)) for f in (T.thrower, fs...)]
+    local script = "const m = new WebAssembly.Module(require('fs').readFileSync(process.argv[1])); let x; " *
+        "const dart = {stackTraceGetCurrent: () => new Error().stack, print: (s) => {}}; " *
+        "const host = {pass: (n) => x.thrower(n), stop: (n) => { try { return x.thrower(n); } catch (e) { return 0n; } }}; " *
+        "x = new WebAssembly.Instance(m, {dart, host}).exports; " *
+        "console.log(['$(join(nameof.(fs), "','"))'].map(f => [1n, 2n, 4n, 5n].map(n => x[f](n)).join(' ')).join('\\n'));"
+    for optimize in (false, true)
+        local path = tempname() * ".wasm"
+        write(path, WasmTarget.compile(entries; config = WasmTarget.Config(; optimize, host_modules = ["host"])))
+        # native Julia's answers where `pass` and `stop` are Julia functions that call `thrower`
+        @test readchomp(`$(something(Main.WTChild.node_binary(), "node")) -e $script $path`) == "2 1 2 5\n4 4 4 4\n21 11 21 51\n2 1 2 5\n1 1 1 1"
+        rm(path)
     end
 end
 

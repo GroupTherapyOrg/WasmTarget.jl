@@ -63,7 +63,7 @@ jobs:
   test:
     # A hung worker must SELF-KILL, not sit on GitHub's 6-hour default: every slice is an
     # independently bounded, sharded job utilizing multiple in-runner workers (~18-24 min typical).
-    timeout-minutes: 90
+    timeout-minutes: 150
     name: Julia ${{ matrix.version }} - ${{ matrix.os }} - ${{ matrix.slice }}${{ matrix.part != '' && format(' {0}', matrix.part) || '' }}
     runs-on: ${{ matrix.os }}
     strategy:

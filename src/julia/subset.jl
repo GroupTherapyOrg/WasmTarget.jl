@@ -353,8 +353,8 @@ end
 
 # whether code of this owner belongs to a closed world inferred with `trim_patches`: the code every compile shares, or
 # the code inferred under this program's own FlowAnswers (WasmCacheOwner.answers)
-@quarantine pin"julia/Compiler/src/types.jl:419 cache_owner" "whether a CodeInstance's owner is one WasmTarget's interpreter infers under" WasmTarget.WasmCacheOwner _closed_world_owner(@nospecialize(owner), trim_patches::Bool)::Bool =
-    owner isa WasmCacheOwner && owner.trim === trim_patches
+@quarantine pin"julia/Compiler/src/types.jl:419 cache_owner" "whether a CodeInstance's owner is one WasmTarget's interpreter infers under" WasmTarget.WasmCacheOwner _closed_world_owner(@nospecialize(owner), trim_patches::Bool, world::UInt)::Bool =
+    owner isa WasmCacheOwner && owner.trim === trim_patches && owner.program === hidden_key(world, trim_patches)
 
 # Julia's trim verifier over the closed world: TrimVerifier.get_verify_typeinf_trim (Julia's
 # Compiler/src/verifytrim.jl) with two changes. Julia's takes as a resolved callee only a native
@@ -370,7 +370,7 @@ end
         local item = codeinfos[i]
         item isa Core.CodeInstance || continue
         push!(inspected, item)
-        if _closed_world_owner(item.owner, trim_patches) && item.min_world <= this_world <= item.max_world
+        if _closed_world_owner(item.owner, trim_patches, this_world) && item.min_world <= this_world <= item.max_world
             local mi = Core.Compiler.get_ci_mi(item)
             mi === item.def && (caches[mi] = item)
         end
@@ -870,8 +870,8 @@ end
 # the entry's: RUNTIME_ROOTS', then the build's target's own, STANDALONE_ROOTS' for a standalone build and JS_ROOTS'
 # for a JS-target program
 @quarantine pin"julia/src/rtutils.c:402 jl_push_excstack" "exception-stack runtime roots omitted when Config.exception_mode !== :values (formal(dev/formal/ExceptionMode.tla) NoExcStackOutsideValues)" Core.Symbol const _EXCSTACK_ROOT_NAMES::Tuple{Vararg{Symbol}} = (
-    :jl_copy_excstack, :jl_current_exception, :jl_excstack_bt_data, :jl_excstack_exception,
-    :jl_excstack_state, :jl_push_excstack, :jl_reserve_excstack, :jl_restore_excstack,
+    :jl_copy_excstack, :jl_current_exception, :jl_escape_excstack, :jl_escaped_bt_data, :jl_excstack_bt_data, :jl_excstack_exception,
+    :jl_excstack_state, :jl_land_excstack, :jl_push_excstack, :jl_reserve_excstack, :jl_restore_excstack,
     :jl_rethrow, :jl_rethrow_other,
 )
 @quarantine pin"pkg/vm/lib/transformations/type_flow/native_code.dart:144 PragmaEntryPointsVisitor.visitProcedure" "a runtime root is the specialization Julia compiles for it, as juliac's entrypoint takes it, and every one is a root, as dart's visitor roots each (pkg/vm/lib/transformations/type_flow/native_code.dart:144 PragmaEntryPointsVisitor.visitProcedure); omits excstack roots outside :values (formal(dev/formal/ExceptionMode.tla) NoExcStackOutsideValues)" Base.methods function _runtime_roots(world::UInt, standalone::Bool, exception_mode::Symbol = :values)::Vector{Any}
@@ -1082,7 +1082,7 @@ end
     local caches = IdDict{Core.MethodInstance,Core.CodeInstance}()
     for item in codeinfos
         item isa Core.CodeInstance || continue
-        if _closed_world_owner(item.owner, trim_patches) && item.min_world <= world <= item.max_world
+        if _closed_world_owner(item.owner, trim_patches, world) && item.min_world <= world <= item.max_world
             local mi = Core.Compiler.get_ci_mi(item)
             mi === item.def && (caches[mi] = item)
         end

@@ -1257,7 +1257,7 @@ end
 # (PHIElimination), and BR_TABLE and CONST_I32 read and write FixIrreducibleControlFlow's label
 # registers. A try region is LLVM's: TRY_TABLE opens a label whose one catch clause, dart's catch of
 # its exception tag (visitTryCatch), branches to a BLOCK typed by the values the tag carries; the CATCH
-# after that block's end drops them, where dart's visitTryCatch stashes them in its try block's locals:
+# after that block's end reads the stack trace and drops the rest, where dart's visitTryCatch stashes them in its try block's locals:
 # Julia's catch reads the task's exception stack, whose top the throw pushed (the_exception,
 # jl_current_exception, and rethrow, visit_rethrow), so the payload is no second source of it; an Upsilon writes the register of
 # each PhiC naming it, which the PhiC reads, as Julia's codegen does; UNREACHABLE is wasm's. A nested
@@ -1353,9 +1353,16 @@ end
             # dart's visitTryCatch stashes the exception and stack trace its catch pushed in its try
             # block's locals; Julia's catch reads the top of the task's exception stack, which the throw
             # pushed and the unwind left (julia/src/codegen.cpp:6675 jl_current_exception), the entry
-            # the payload carries, so the payload is dropped (dev/formal/TaskExcStack.tla: a landing
-            # reads nothing of it)
-            foreach(_ -> WasmBuilder.drop(b), catch_tag().type.inputs)
+            # the payload carries. Of the payload a landing reads the stack trace alone, to know an exception that passed
+            # through the host, whose entry the export it left took off (jl_land_excstack, dev/formal/TaskExcStackEscape.tla)
+            if self.translator.component.exception_mode === :values
+                call(self, nir_runtime_member(self.translator.component, jl_escaped_bt_data, at))
+                WasmBuilder.ref_eq(b)
+                foreach(_ -> WasmBuilder.drop(b), call(self, nir_runtime_member(self.translator.component, jl_land_excstack, at)))
+                WasmBuilder.drop(b)
+            else
+                foreach(_ -> WasmBuilder.drop(b), catch_tag().type.inputs)
+            end
         elseif op == UNREACHABLE
             WasmBuilder.unreachable(b)
         elseif op == IMPLICIT_DEF

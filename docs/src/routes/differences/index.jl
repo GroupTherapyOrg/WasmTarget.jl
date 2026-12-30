@@ -28,6 +28,7 @@
             "types", "Types as values",
             points(
                 ("Two types can be equal and still be written differently, such as ", code("Tuple{Int}"), " and ", code("Tuple{T} where T<:Int"), ". Asked whether one ", code("isa Type{X}"), " of the other, code compiled by Julia 1.12 can say no where its interpreter says yes. WasmTarget says yes, and so does Julia 1.14.", see("test/src/type_equality.jl")),
+                ("The names and types of a ", code("Tables.Schema"), " are vectors. In Julia they are tuples. They hold the same values.", see("ext/WasmTargetTablesExt.jl")),
             ),
         ),
         section(

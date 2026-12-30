@@ -60,7 +60,7 @@
                 ("Use arrays of one type, such as ", code("Vector{Float64}"), ", where you can."),
             ),
             prose(
-                "Programs with values of mixed types do compile, as ", page("/", "the first example"),
+                "Programs with values of mixed types do compile, as ", page("/examples/#shapes", "an example of multiple dispatch"),
                 " shows. ", page("/works/", "What works"), " lists what does not.",
             ),
         ),

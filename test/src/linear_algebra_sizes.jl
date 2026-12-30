@@ -80,6 +80,11 @@ function a2(n::Int64)
     println(io, "good5 ", said(() -> round(sum(LAPACK.gtsv!(v(n - 1), v(n) .+ 4, v(n - 1), m(n, 1))); digits = 8)))
     println(io, "good6 ", said(() -> round(sum(LAPACK.gesv!(m(n, n), m(n, 2))[1]); digits = 8)))
     println(io, "good7 ", said(() -> round(sum(LAPACK.gesdd!('S', m(n, n))[2]); digits = 8)))
+    # a zero on the diagonal is found before anything is solved, the first of them, with no column to solve for too
+    println(io, "trtrs3 ", said(() -> sum(UpperTriangular([0.0 1.0; 0.0 n]) \ zeros(2, 0))))
+    println(io, "trtrs4 ", said(() -> sum(UpperTriangular([0.0 1.0; 0.0 0.0]) \ Float64[n, 2.0])))
+    println(io, "trtrs5 ", said(() -> sum(LowerTriangular([0.0 0.0; 1.0 0.0])' \ Float64[n, 2.0])))
+    println(io, "trtrs6 ", (local b = Float64[n, 2.0]; said(() -> LAPACK.trtrs!('U', 'N', 'N', [0.0 1.0; 0.0 2.0], b)); b))
     println(io, "trtri2 ", said(() -> sum(LAPACK.trtri!('X', 'N', m(n, n)))))
     return String(take!(io))
 end

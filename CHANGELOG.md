@@ -1,6 +1,6 @@
 # Changelog
 
-## [0.9.0](https://github.com/GroupTherapyOrg/WasmTarget.jl/compare/v0.8.2...v0.9.0) (2026-12-28)
+## [0.9.0](https://github.com/GroupTherapyOrg/WasmTarget.jl/compare/v0.8.2...v0.9.0) (2026-12-29)
 
 Most of Julia, its standard library and its most used packages now compile. A program WasmTarget cannot compile is refused, with the reason and the line. The documentation has a table of what works, and the test that checks each row.
 
@@ -19,6 +19,7 @@ Most of Julia, its standard library and its most used packages now compile. A pr
 * **Linear algebra:** solves, factorizations, eigenvalues and matrix functions, with OpenBLAS and LAPACK compiled to wasm.
 * **`Meta.parse`:** Julia's own parser, compiled by WasmTarget.
 * **Packages:** StaticArrays, ForwardDiff, StatsBase, Distributions, Interpolations, JSON, CSV, DataFrames and OrdinaryDiffEq, each with programs compared with native Julia in `test/packages`. `combine` and the joins of DataFrames are refused.
+* **Your own methods come first:** where a program or a package defines a method more specific than one WasmTarget replaces, the module uses the program's, as Julia does.
 * **Reactant:** `compile_reactant` runs and trains Reactant models in the page, with wasm SIMD or WebGPU.
 * **`write_host_files(dir)`** writes the JavaScript files a page needs beside its module.
 * **Options:** `trim = :unsafe_warn` compiles past a call that cannot be resolved and ends the program if it is reached. `show_errors = true` prints an error no code catches. `assert_types = true` checks the compiler's types as the program runs.

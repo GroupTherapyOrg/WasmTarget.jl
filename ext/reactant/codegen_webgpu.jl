@@ -577,11 +577,13 @@ function _map_kernel!(ctx::_GpuCtx, op::HloOp, name::String, decls::Vector{Tuple
     gy = cld(groups, _MAX_GROUPS)
     gy <= _MAX_GROUPS && n <= typemax(UInt32) || _refuse(ctx, op, "an array of $n elements is too large")
     gx = gy == 1 ? groups : _MAX_GROUPS
+    # a buffer the body does not read, as a sum over no elements does not, is named: a pipeline's layout holds only what its code names
+    unread = join("\n  _ = &$nm;" for (nm, _, _) in decls if !occursin(Regex("\\b$nm\\b"), body))
     text = """
     @compute @workgroup_size($_WG)
     fn main(@builtin(global_invocation_id) gid: vec3<u32>) {
       let idx = gid.x$(gy == 1 ? "" : " + gid.y * $(gx * _WG)u");
-      if (idx >= $(n)u) { return; }
+      if (idx >= $(n)u) { return; }$unread
     $body
     }"""
     _add_kernel!(ctx, name, decls, nout, "", text, (gx, gy))

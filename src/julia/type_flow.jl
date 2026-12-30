@@ -199,7 +199,8 @@ declared type, with the size it was found at (flow_fitting); `alive`, the statem
 `entries`, the program's roots, the runtime's ports, and the methods whose address it takes, `called`, the instances a body of `listed` calls, and `entered`, those a
 statement that may run does (flow_unreached); `rested`, whether the analysis came to its end; `walks`, how many times a body was walked, in all;
 `holders`, the types of Base's wrappers made over a tuple of open type (held_open); `values`, the constants a parameter of a body takes, or (0) it
-answers, each as the Val of it, where a type is made of one (flow_values!);
+answers, each as the Val of it, where a type is made of one (flow_values!); `families`, the types of the program a method takes that
+is for each of a family of types (flow_family);
 `stopping`, whether a call it cannot resolve ends the program where it is reached (Julia's `--trim=unsafe-warn`) and does not refuse it.
 """
 @quarantine pin"pkg/vm/lib/transformations/type_flow/analysis.dart:2008 TypeFlowAnalysis" "dart's TypeFlowAnalysis holds the values of fields and invocations between passes; Julia differs: its bodies are inferred CodeInfos, whose concrete statement types are the answer already" Core.MethodInstance mutable struct TypeFlow
@@ -265,6 +266,7 @@ answers, each as the Val of it, where a type is made of one (flow_values!);
     walks::Int
     holders::Base.IdSet{DataType}
     values::Dict{Tuple{Core.MethodInstance,Int},FlowSet}
+    families::Vector{Pair{Type,FlowSet}}
     TypeFlow(world::UInt, trim_patches::Bool, entries::Vector{Any}, apart::Bool, stopping::Bool, general::Base.IdSet{Method}) = new(world, trim_patches, Dict{FlowSlot,FlowSet}(),
         Dict{Union{Tuple{Core.MethodInstance,Int},Tuple{Core.CodeInstance,Int,Int}},FlowSet}(), Dict{Tuple{Core.MethodInstance,Int,Int},FlowSet}(), Set{Union{Tuple{Core.MethodInstance,Int},Tuple{Core.MethodInstance,Int,Int},FlowSlot}}(), Base.IdSet{Any}(), Base.IdSet{Core.MethodInstance}(), Pair{Type,String}[], Base.IdSet{Type}(), nothing, false, IdDict{Union{Type,Core.MethodInstance,Method},String}(), flow_given(entries),
         IdDict{FlowSet,Base.IdSet{FlowNode}}(), Base.IdSet{FlowNode}(), true, Base.IdSet{FlowNode}(), nothing, Set{Tuple{Core.MethodInstance,Int,Int}}(), apart, false, Base.IdSet{Any}(), stopping, Dict{Int,FlowSet}(), Dict{Int,Vector{DataType}}(),
@@ -273,7 +275,7 @@ answers, each as the Val of it, where a type is made of one (flow_values!);
         0, IdDict{Core.CodeInstance,Vector{FlowNode}}(), IdDict{Core.MethodInstance,Vector{Int}}(mi => [0] for mi in entries if mi isa Core.MethodInstance), Base.IdSet{Core.MethodInstance}(), IdDict{Core.MethodInstance,Int}(),
         Base.IdSet{Core.MethodInstance}(), IdDict{Core.MethodInstance,Base.IdSet{FlowNode}}(), IdDict{Core.MethodInstance,Type}(), FlowSet[], FlowSite[], Dict{Tuple{Core.CodeInstance,Int,Int,Type},Int}(), Dict{UInt,Int}(), Base.IdSet{DataType}(), IdDict{FlowSet,IdDict{Type,Pair{Int,FlowSet}}}(),
         Dict{Tuple{Core.CodeInstance,Int},BitSet}(), union!(Base.IdSet{Union{Core.MethodInstance,Method}}(), (mi for mi in entries if mi isa Core.MethodInstance)), Base.IdSet{Core.CodeInstance}(), Base.IdSet{Core.MethodInstance}(), Base.IdSet{Core.MethodInstance}(), false, 0, Base.IdSet{DataType}(),
-        Dict{Tuple{Core.MethodInstance,Int},FlowSet}())
+        Dict{Tuple{Core.MethodInstance,Int},FlowSet}(), Pair{Type,FlowSet}[])
 end
 
 # a set's types in one order, their texts', so that a program compiles to the same module each time; each text is made once
@@ -692,6 +694,42 @@ end
     return out
 end
 
+# whether a type of the program is one a method for each of a family of types (`::Type{Named{S}} where S`) takes
+@quarantine pin"julia/src/subtype.c:2348 jl_subtype" "whether a type value is of a family a method takes" Core.Compiler.has_free_typevars flow_member(@nospecialize(x), @nospecialize(F))::Bool =
+    x isa DataType && !Core.Compiler.has_free_typevars(x) && Type{x} <: F
+# The methods of a call given a type nothing more is known of than its kind, where one takes a family of types and reads which it is: a module
+# holds the types its program names (flow.named), so each of the family is a part of its own, tried first, and any other type is the next
+# method's. Nothing where a method is not told from the others so
+@quarantine pin"julia/src/gf.c:4207 jl_apply_generic" "the method a type value selects as the program runs, among the types the program names" Core.Compiler.findall function flow_family(flow::TypeFlow, @nospecialize(sig), table::WasmMethodTable)::Union{Nothing,Vector{Pair{DataType,Core.MethodMatch}}}
+    any(flow_kind, sig.parameters) || return nothing
+    local found = Core.Compiler.findall(sig, table; limit = 8)
+    found === nothing || found.ambig ? (return nothing) : nothing
+    local out = Pair{DataType,Core.MethodMatch}[]
+    for m in found.matches
+        local part = m.spec_types
+        local open = Int[k for (k, p) in enumerate((Base.unwrap_unionall(part)::DataType).parameters) if !(flow_known(p) || flow_kind(p) || p isa DataType && p <: Tuple)]
+        if isempty(open)
+            part isa DataType && part <: m.method.sig && !any(t -> t isa Core.TypeofVararg, m.sparams) && !reads_open_parameter(m, table.world) || return nothing
+            push!(out, part => m)
+            continue
+        end
+        length(open) == 1 && length(sig.parameters) == length((Base.unwrap_unionall(part)::DataType).parameters) && flow_kind(sig.parameters[only(open)]) || return nothing
+        local F = Base.rewrap_unionall((Base.unwrap_unionall(part)::DataType).parameters[only(open)], part)
+        F <: Type || return nothing
+        local at = findfirst(p -> first(p) == F, flow.families)
+        at === nothing && (push!(flow.families, Pair{Type,FlowSet}(F, union!(FlowSet(), (Type{x} for x in flow.named if flow_member(x, F))))); at = length(flow.families))
+        local held = last(flow.families[at])
+        flow.walking === nothing || push!(get!(Base.IdSet{FlowNode}, flow.readers, held), flow.walking)
+        length(held) > MAX_CASES_PER_CALL && return nothing
+        for T in flow_sorted(flow, held)
+            local own = flow_match(Tuple{(k == only(open) ? T : p for (k, p) in enumerate(sig.parameters))...}, table)
+            own === nothing && return nothing
+            append!(out, own)
+        end
+    end
+    return out
+end
+
 @quarantine pin"pkg/vm/lib/transformations/type_flow/types.dart:564 SetType" "a static type's concrete members added to a set" Base.push! function flow_add!(out::FlowSet, @nospecialize(t))::Nothing
     t isa Union && (flow_add!(out, t.a); flow_add!(out, t.b); return nothing)
     t === Union{} || push!(out, t)
@@ -738,6 +776,9 @@ end
         local x = pop!(todo)
         x in flow.named && continue
         push!(flow.named, x)
+        for (F, held) in flow.families
+            flow_member(x, F) && (push!(held, Type{x}); flow_grown!(flow, held))
+        end
         if x isa DataType
             append!(todo, x.parameters)
             push!(todo, x.super)
@@ -2348,7 +2389,7 @@ end
         push!(flow.operands, s)
     end
     # many type values one method takes are one case, of their kind, but where the method's answer is each type's own
-    local one_case(types) = (found = flow_match(Tuple{types...}, table); found !== nothing && !any(p -> stands_in(last(p).method, last(p).spec_types), found))
+    local one_case(types) = (found = @something(flow_match(Tuple{types...}, table), flow_family(flow, Tuple{types...}, table), Some(nothing)); found !== nothing && !any(p -> stands_in(last(p).method, last(p).spec_types), found))
     if any(o -> count(Base.isType, o) > MAX_TYPES_PER_CASE, operands)
         local kinds = Vector{Any}[flow_distinct(Any[Base.isType(T) ? typeof(T.parameters[1]) : T for T in o]) for o in operands]
         flow_count(kinds) <= MAX_CASES_PER_CALL && all(one_case, Iterators.product(kinds...)) && (operands = kinds)
@@ -2406,6 +2447,7 @@ end
         end
         local sig = Tuple{types...}
         local matches = flow_match(sig, table)
+        matches === nothing && (matches = flow_family(flow, sig, table))
         # a method whose answer is its arguments' types, given a tuple of open length: they do not say it until the length is known
         matches !== nothing && sized_operand(sig) !== nothing && any(p -> stands_in(last(p).method, last(p).spec_types), matches) && (matches = nothing)
         # (a wrapper holds a tuple of any length)

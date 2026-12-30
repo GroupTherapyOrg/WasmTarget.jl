@@ -9,6 +9,7 @@ end
 # backtrace's raw frames, their count and the exception)
 @quarantine pin"julia/src/julia_internal.h:1534 _jl_excstack_t" "Julia's task holds a stack of the exceptions thrown and not yet handled, its entries in one growable buffer" Core.Memory mutable struct jl_excstack_t
     top::Int
+    escaped::Int       # the top as an exception left an export (jl_escape_excstack), 0 once another is pushed
     reserved_size::Int
     raw::Memory{jl_excstack_slot_t}
 end
@@ -319,7 +320,7 @@ end
 @quarantine pin"julia/src/rtutils.c:386 jl_reserve_excstack" "Julia's task holds its exception stack in a buffer reserved to the size a push needs" Core.Memory @noinline function jl_reserve_excstack(reserved_size::Int)::Nothing
     local s = jl_current_task_excstack[]
     s !== nothing && s.reserved_size >= reserved_size && return nothing
-    local new_s = jl_excstack_t(0, reserved_size, Memory{jl_excstack_slot_t}(undef, reserved_size))
+    local new_s = jl_excstack_t(0, 0, reserved_size, Memory{jl_excstack_slot_t}(undef, reserved_size))
     s === nothing || jl_copy_excstack(new_s, s)
     jl_current_task_excstack[] = new_s
     return nothing
@@ -332,6 +333,7 @@ end
     @inbounds s.raw[s.top + 1] = jl_excstack_slot_t(bt)
     @inbounds s.raw[s.top + 2] = jl_excstack_slot_t(exception)
     s.top += 2
+    s.escaped = 0
     return nothing
 end
 
@@ -345,6 +347,32 @@ end
 @quarantine pin"julia/src/rtutils.c:370 jl_restore_excstack" "Julia's codegen restores the exception stack's depth at a pop_exception (julia/src/codegen.cpp:6231), and the host's JL_CATCH after a call that escaped (julia/src/julia.h:2555)" Core.Int @noinline function jl_restore_excstack(state::Int)::Nothing
     local s = jl_current_task_excstack[]
     s === nothing || (s.top = state)
+    return nothing
+end
+
+# jl_escape_excstack: an exception leaves the export the host called. The host is the catching frame, so the top is set back to `state`; where the
+# host lets the exception pass to a Julia frame that called the host, it is not caught there, and `escaped` keeps the top it had
+@quarantine pin"julia/src/rtutils.c:370 jl_restore_excstack" "the host's JL_CATCH restores the depth of the stack (julia/src/julia.h:2555), but WebAssembly's cannot be told from a host that lets the exception pass" Core.Int @noinline function jl_escape_excstack(state::Int)::Nothing
+    local s = jl_current_task_excstack[]
+    s === nothing && return nothing
+    s.escaped == 0 && (s.escaped = s.top)
+    s.top = state
+    return nothing
+end
+
+# jl_escaped_bt_data: the backtrace of the exception that left an export, `nothing` where another was pushed since. Each throw makes its own, and a
+# rethrow keeps it, so a catch knows by it whether that exception is the one it lands with
+@quarantine pin"julia/src/julia_internal.h:1558 jl_excstack_bt_data" "an entry's backtrace lies below its exception" Core.Any @noinline function jl_escaped_bt_data()::Any
+    local s = jl_current_task_excstack[]::jl_excstack_t
+    return s.escaped == 0 ? nothing : @inbounds s.raw[s.escaped - 1].value
+end
+
+# jl_land_excstack: a catch lands, `same` whether with the exception that left an export: its entry is the top again, as in Julia, whose throw
+# leaves its entry on the stack whatever C frames it passes. A slot above the top keeps its value until a push, which sets `escaped` to 0, writes it
+@quarantine pin"julia/src/task.c:756 throw_internal" "a throw's entry is the top of the stack where a catch lands, whatever frames of C it passed" Core.Nothing @noinline function jl_land_excstack(same::Bool)::Nothing
+    local s = jl_current_task_excstack[]::jl_excstack_t
+    same && (s.top = s.escaped)
+    s.escaped = 0
     return nothing
 end
 
