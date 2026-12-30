@@ -32,6 +32,36 @@ o7(n::Int64)::Int64 = (a = [n]; b = [n + 1]; w = WeakRef(a); r = modifyfield!(w,
 o8(n::Int64)::Int64 = (x = [n]; w = WeakRef(nothing); setfield!(w, :value, x, :not_atomic); Int64(w.value === x))
 end
 
+# an order, a check or a name of a type that is none, and one only run time knows the type of
+module Orders
+mutable struct BoxA; a::Int64; end
+mutable struct BoxB; b::Int64; end
+mutable struct BoxC; @atomic c::Int64; end
+const ORDERS = Any[:acquire, :bogus, :not_atomic, true, 1, "x", nothing]
+const NAMES = Any[1, "a", 7, :a, :zz, 2.5, nothing]
+kind(e) = e isa ConcurrencyViolationError ? 2 : e isa TypeError ? 3 : e isa BoundsError ? 4 : e isa FieldError ? 5 : 6
+made(n::Int64) = n % 3 == 0 ? BoxA(n) : n % 3 == 1 ? BoxB(n) : BoxC(n)
+r1(n::Int64)::Int64 = try; 10 * getfield(made(n), 1, ORDERS[n])::Int64; catch e; kind(e); end
+r2(n::Int64)::Int64 = try; 10 * getfield(BoxA(n), 1, ORDERS[n])::Int64; catch e; kind(e); end
+r3(n::Int64)::Int64 = try; 10 * getfield(BoxA(n), NAMES[n], :not_atomic)::Int64; catch e; kind(e); end
+r4(n::Int64)::Int64 = try; getfield((1, 2), "a", :not_atomic); 1; catch e; kind(e); end
+r5(n::Int64)::Int64 = try; getfield((1, 2), "a", :bogus); 1; catch e; kind(e); end
+r6(n::Int64)::Int64 = try; 10 * getfield(BoxA(n), 1, :not_atomic, ORDERS[n])::Int64; catch e; kind(e); end
+r7(n::Int64)::Int64 = try; 10 * getfield(BoxA(n), 1, ORDERS[n], true)::Int64; catch e; kind(e); end
+v2(n::Int64)::Int64 = (w = WeakRef(Ref(1)); try; setfield!(w, :value, Ref(2), :release); 1; catch e; kind(e); end)
+v3(n::Int64)::Int64 = (o = Ref(2); w = WeakRef(Ref(1)); try; setfield!(w, :value, o, :not_atomic); w.value === o ? 1 : 0; catch e; kind(e); end)
+v4(n::Int64)::Int64 = (o = Ref(2); w = WeakRef(o); try; getfield(w, :value, ORDERS[n]) === o ? 1 : 0; catch e; kind(e); end)
+end
+# a write in an order that is no Symbol is refused, not stored
+module Unordered
+mutable struct Held; a::Int64; end
+v1(n::Int64)::Int64 = (w = WeakRef(Ref(1)); try; setfield!(w, :value, Ref(2), true); 1; catch e; 2; end)
+v5(n::Int64)::Int64 = (b = Held(1); try; setfield!(b, :a, 2, true); 1; catch e; 2; end)
+end
+# read with a check that only run time knows
+module Checked
+p1(n::Int64)::Int64 = (o = [n]; w = WeakRef(o); (getfield(w, :value, n > 2) === o) + 2 * (getfield(w, :value, :not_atomic, n > 2) === o) + 4 * (getfield(w, 1, n > 2) === o))
+end
 # a class may hold fields of the module's own, which Julia knows no name or position of
 module Fields
 struct R1 <: Real; value::Int64; end
@@ -59,6 +89,11 @@ end
 
 @testset "a weak reference's object, and a field no value has, as native Julia" begin
     programs_match(Weak; inputs = 1:6)
+    programs_match(Checked; inputs = 1:4)
+    programs_match(Orders; inputs = 1:7)
+    for f in (Unordered.v1, Unordered.v5)
+        @test occursin("rejects", try W.compile(f, (Int64,)); "" catch e; sprint(showerror, e) end)
+    end
     programs_match(Fields; inputs = 1:6)
 end
 end # module

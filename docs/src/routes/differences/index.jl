@@ -37,6 +37,7 @@
                 (code("muladd"), " of ", code("Float32"), " and ", code("Float64"), " always rounds once. Native Julia rounds once or twice, depending on the processor and the code around it. So the last digits of a long calculation can differ.", see("src/patch/floatfuncs.jl")),
                 ("An empty broadcast over a tuple whose element types are known only when the program runs has element type ", code("Any"), ". Native Julia picks a narrower type.", see("test/src/open_broadcasts.jl")),
                 ("Matrix results can differ in the last digits, because OpenBLAS has different code for each processor. The tests compare nine digits.", see("test/src/linked_library.jl")),
+                ("ForwardDiff carries 1, 2, 3, 4, 8 or 12 derivatives at once, where native Julia can carry any number up to 12. The derivatives are the same, and some inputs take one more pass.", see("ext/WasmTargetForwardDiffExt.jl")),
             ),
         ),
         section(
@@ -52,7 +53,7 @@
         section(
             "tasks", "Tasks and threads",
             points(
-                ("There is one thread, and ", code("Threads.nthreads()"), " is 1. Threads in a browser cannot share Julia's objects. ", code("Threads.@threads"), " and ", code("Threads.@spawn"), " work, on that one thread.", see("src/patch/runtime_internals.jl")),
+                ("There is one thread, and ", code("Threads.nthreads()"), " is 1: the default pool has it, and the interactive pool has none. Threads in a browser cannot share Julia's objects. ", code("Threads.@threads"), " and ", code("Threads.@spawn"), " work, on that one thread.", see("src/patch/runtime_internals.jl")),
                 ("Tasks need a browser with JavaScript Promise Integration. The tasks example runs in current versions of Chromium, Firefox and WebKit, the engine of Safari.", see("docs/checks/browser.mjs")),
                 ("When every task is waiting and nothing can wake one, the call stops with an error. Native Julia waits forever.", see("test/src/tasks.jl")),
             ),

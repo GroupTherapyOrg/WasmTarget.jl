@@ -85,6 +85,11 @@ kept(t::Tagged)::String = t isa T1 ? string(t.tag_held) : t isa T2 ? string(t.ta
 made(n::Int64)::Tagged = n == 1 ? T1(1) : n == 2 ? T2(2) : n == 3 ? T3(3) : n == 4 ? T4(4) : T5(5)
 const VALUES = Integer[Int64(-10), UInt64(20), Int32(3), typemax(UInt64), Int64(9)]
 w1(n::Int64) = (t = made(n); v = VALUES[n]; string(attempt(() -> setfield!(t, :tag_held, v)), kept(t)))
+w3(n::Int64) = (t = made(n); v = n > 2 ? Int64(n) : UInt64(n); string(attempt(() -> setfield!(t, :tag_held, v)), kept(t)))
+# a value of no field's type, of one type and of several
+w4(n::Int64) = (t = made(n); v = n * 1.5; string(attempt(() -> setfield!(t, :tag_held, v)), kept(t)))
+w5(n::Int64) = (t = made(n); v = string(n); string(attempt(() -> setfield!(t, :tag_held, v)), kept(t)))
+w6(n::Int64) = (t = made(n); v = n > 2 ? 1.5 : nothing; string(attempt(() -> setfield!(t, :tag_held, v)), kept(t)))
 w2(n::Int64) = (t = made(n); v = VALUES[6-n]; r = try; string(setfield!(t, :tag_held, v)); catch e; string(e isa TypeError); end; string(r, kept(t)))
 end
 # an array's element written past convert, by Julia's own memoryrefset! (julia/src/codegen.cpp:3956)
