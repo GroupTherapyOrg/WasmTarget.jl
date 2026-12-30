@@ -77,6 +77,7 @@ The method table [`@wasm_overlay`](@ref) and the package extensions write to: it
 @quarantine pin"julia/src/codegen.cpp:4064 emit_builtin_call" "whether a value's static type leaves the field at a position open" WasmInterpreterPackage.reads_open_field const reads_open_field = WasmInterpreterPackage.reads_open_field
 
 @quarantine pin"julia/src/codegen.cpp:4064 emit_builtin_call" "whether a value's static type is that of a field's position or its name" WasmInterpreterPackage.names_field const names_field = WasmInterpreterPackage.names_field
+@quarantine pin"julia/src/codegen.cpp:4064 emit_builtin_call" "whether a value of a static type may be a WeakRef or an object of another type" WasmInterpreterPackage.may_be_weak const may_be_weak = WasmInterpreterPackage.may_be_weak
 
 @quarantine pin"julia/Compiler/src/methodtable.jl:37 OverlayMethodTable" "the method table view inference reads, the overlay table over Base's at a world, as the compiler's OverlayMethodTable is; Julia differs: WasmTarget's view answers isoverlayed false, so a call folds natively through it" WasmInterpreterPackage.WasmMethodTable const WasmMethodTable = WasmInterpreterPackage.WasmMethodTable
 

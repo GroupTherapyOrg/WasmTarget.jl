@@ -417,8 +417,8 @@ code generator lowers to a call of this port (src/intrinsics.jl, the type_hash a
     tu === DataType && return UInt(jl_datatype_hash_of(Runtime.unsafe_cast(DataType, uw)))
     tu === TypeVar && return jl_type_hash(Runtime.unsafe_cast(TypeVar, uw).ub)
     tu === Union && return UInt(0)
-    # Union{}, jl_type_hash's last arm, its jl_object_id
-    return jl_object_id_of_type(v)
+    # Union{}, type_hash's last arm: its jl_object_id, of which the C function's `unsigned` keeps the low half
+    return UInt(jl_object_id_of_type(v) % UInt32)
 end
 
 """

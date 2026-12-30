@@ -215,7 +215,7 @@ road past it is `Expr(:new)` through `eval`, Julia's counterpart of rust's `tran
                 reached = reached_runtime_ports(codeinfos, world)
                 isempty(ports) || (union!(flow.entries, ports); step!(ports))
                 # under assumptions the analysis always runs, for they are checked against it (answers_hold)
-                answers === nothing && isempty(open) && !untyped(codeinfos) && !holds_open_throw(codeinfos, table) || resolve_open_calls!(flow, codeinfos, step!) || isempty(open) ||
+                answers === nothing && isempty(open) && !untyped(codeinfos) && !holds_open_throw(codeinfos, table) && !holds_open_new(codeinfos) || resolve_open_calls!(flow, codeinfos, step!) || isempty(open) ||
                     # (past the limit of the whole analysis no try that takes more apart is made: each does as much again)
                     (flow.walks <= MAX_WALKS && more_counted!(flow, codeinfos, () -> (OutsideSubset(open, _bodies_by_instance(codeinfos), parents), something(flow.lost))) && return nothing) ||
                     (flow.walks <= MAX_WALKS && !stopping[] && !apart[] && (flow.joined || !isempty(general)) && (apart[] = true) && return nothing) ||
@@ -1039,6 +1039,21 @@ end
         local sp = Core.Compiler.sptypes_from_meth_instance(Core.Compiler.get_ci_mi(ci))
         src.ssavaluetypes isa Vector{Any} || continue
         any(pc -> src.ssavaluetypes[pc] === Union{} && flow_is_open(table, flow_rhs(src.code[pc]), src, sp, pc), eachindex(src.code)) && return true
+    end
+    return false
+end
+
+# whether a body makes an object with no fields whose type a value only run time knows is part of (`Val(x)`): the type flow finds the
+# constants it may be (flow_picked)
+@quarantine pin"julia/src/datatype.c:1627 jl_new_structv" "an object's type is a value, which dart's allocations name" Base.isconcretetype function holds_open_new(codeinfos::Vector{Any})::Bool
+    for (_, ci, src) in flow_bodies(codeinfos)
+        local sp = Core.Compiler.sptypes_from_meth_instance(Core.Compiler.get_ci_mi(ci))
+        for st in src.code
+            local e = flow_rhs(st)
+            Meta.isexpr(e, :new) && length(e.args) == 1 && e.args[1] isa Core.SSAValue || continue
+            local T = flow_type(e.args[1], src, sp)
+            Base.isType(T) && isconcretetype(T.parameters[1]) || return true
+        end
     end
     return false
 end

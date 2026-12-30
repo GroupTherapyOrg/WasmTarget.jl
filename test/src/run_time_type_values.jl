@@ -27,4 +27,30 @@ rtv_held(n::Int64) = rtv_main(n) + (rtv_wrapper_at(n) === Int64 ? 2 : 0)
         @test r.ok || (@info r.label r.why; false)
     end
 end
+
+# an object whose type is made of a value only run time knows, the constants it may be written in the program
+include(joinpath(@__DIR__, "..", "programs.jl"))
+module OfValues
+@noinline one(x::Int64) = Val(x)
+@noinline name(x::Symbol) = Val(x)
+@noinline all_of(xs::Int64...) = Val(xs)
+@noinline after(p::Symbol, xs::Int64...) = (p, Val(xs))
+const OPEN = Any[all_of, sin]
+v1(n::Int64)::Int64 = (v = one(n == 1 ? 3 : 4); v isa Val{3} ? 1 : v isa Val{4} ? 2 : 0)
+v2(n::Int64)::Int64 = (v = name(n == 1 ? :a : :b); v isa Val{:a} ? 1 : v isa Val{:b} ? 2 : 0)
+v3(n::Int64)::Int64 = (v = all_of(n == 1 ? 1 : 4, n == 1 ? 2 : 3); v isa Val{(1, 2)} ? 12 : v isa Val{(4, 3)} ? 43 : 0)
+v4(n::Int64)::Int64 = (v = OPEN[1](n == 1 ? 1 : 2, 5); v isa Val{(1, 5)} ? 1 : v isa Val{(2, 5)} ? 2 : 0)
+v5(n::Int64)::Int64 = (v = after(:p, n == 1 ? 1 : 2, 7, 8)[2]; v isa Val{(1, 7, 8)} ? 1 : v isa Val{(2, 7, 8)} ? 2 : 0)
+end
+# a type's hash, which a table made as the program compiled is looked up by
+module Hashes
+const TABLE = Dict{Type,Int64}(Int64 => 1, Union{} => 42, Union{Int64,Nothing} => 5, Vector => 6)
+const TYPES = Type[Int64, Float64, String, Union{Int64,Nothing}, Union{}, Vector]
+h1(k::Int64)::Int64 = get(TABLE, TYPES[k], -1)
+h2(k::Int64)::Int64 = Int64(hash(TYPES[k]) == hash(Union{})) + 2 * Int64(TYPES[k] in Set{Type}([Int64, Union{}]))
+end
+@testset "a type made of a run-time value, and a type's hash, as native Julia" begin
+    programs_match(OfValues; inputs = 1:2)
+    programs_match(Hashes; inputs = 1:6)
+end
 end

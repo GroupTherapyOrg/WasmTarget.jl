@@ -1345,11 +1345,18 @@ end
                 local read = named
                 named = nothing
                 read
-            elseif (f === Core.getfield || f === Core.setfield!) && length(e.args) >= 3 && !of_runtime &&
+            elseif (f === Core.getfield || f === Core.setfield!) && length(e.args) >= (f === Core.getfield ? 3 : 4) && (!of_runtime || own.name === :field_at) &&
                     Core.Compiler.widenconst(Core.Compiler.argextype(e.args[2], src, sp)) === WeakRef
-                # a WeakRef's one field holds the host's reference: read and written as `w.value` is (src/patch/gcutils.jl)
+                # a WeakRef's one field holds the host's reference: read and written as `w.value` is (src/patch/gcutils.jl). A name it
+                # has no field of raises as any object's does
+                local k = Core.Compiler.argextype(e.args[3], src, sp)
+                k isa Core.Const ? k.val === :value || k.val === 1 || continue : names_field(Core.Compiler.widenconst(k)) || continue
                 local port = f === Core.getfield ? PACKAGE.jl_weakref_value : PACKAGE.jl_weakref_set!
-                Expr(:call, port, e.args[2], (f === Core.getfield ? () : (e.args[4],))...)
+                Expr(:call, port, e.args[2], (k isa Core.Const ? () : (e.args[3],))..., (f === Core.getfield ? () : (e.args[4],))...)
+            elseif f === Core.getfield && length(e.args) >= 3 && !of_runtime && may_be_weak(Core.Compiler.widenconst(Core.Compiler.argextype(e.args[2], src, sp))) &&
+                    Core.Compiler.argextype(e.args[3], src, sp) in (Core.Const(:value), Core.Const(1))
+                # of a value that may be a WeakRef: each type's own body, a WeakRef's as above
+                Expr(:call, field_at, e.args[2], Val(Core.Compiler.argextype(e.args[3], src, sp).val))
             elseif f === Core.getfield && length(e.args) >= 3
                 local k = Core.Compiler.argextype(e.args[3], src, sp)
                 local owner = Core.Compiler.widenconst(Core.Compiler.argextype(e.args[2], src, sp))
@@ -1475,6 +1482,9 @@ end
     k == 0 && return length(owners) > 1
     return length(unique!(Symbol[fieldname(S, k) for S in owners if 1 <= k <= fieldcount(S)])) > 1
 end
+
+# a value of more than one type, a WeakRef among them
+@quarantine pin"julia/src/codegen.cpp:4064 emit_builtin_call" "whether a value of a static type may be a WeakRef or an object of another type" Core.WeakRef may_be_weak(@nospecialize(T))::Bool = T !== WeakRef && WeakRef <: T
 
 # a body Julia read back from its cache holds no slottypes, which a body just inferred does, so what a reader of an
 # argument's type sees would turn on what was compiled before. Each such body's copy is given its arguments' types as

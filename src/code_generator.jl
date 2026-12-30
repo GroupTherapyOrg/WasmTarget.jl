@@ -2243,7 +2243,8 @@ end
         return expected_type
     end
     local fields = class_instance_fields(cls, at)
-    local k = key isa Symbol ? findfirst(f -> f.name == string(key), fields) : findfirst(f -> f.index == key, fields)
+    # (a number's box holds it in a field of the module's own, which Julia knows no name of)
+    local k = key isa Symbol ? findfirst(f -> f.name == string(key) && !isprimitivetype(cls), fields) : findfirst(f -> f.index == key, fields)
     # a name or position that is none of Julia's fields of the class (Nothing's `v` on a union split's
     # arm inference proves throws, a field another subtype declares): Julia's codegen inlines no read
     # (julia/src/codegen.cpp:4533 jl_field_index misses, so emit_builtin_call returns false; an Int
@@ -2768,7 +2769,7 @@ end
         for (id, c) in zip(concrete_class_ids(t, cls), concrete_classes(t, cls))
             c in refused && continue
             local fs = class_instance_fields(c, at)
-            local k = key isa Symbol ? findfirst(f -> f.name == string(key), fs) : findfirst(f -> f.index == key, fs)
+            local k = key isa Symbol ? findfirst(f -> f.name == string(key) && !isprimitivetype(c), fs) : findfirst(f -> f.index == key, fs)
             k === nothing && continue
             local f = fs[k]
             (f.mutable && !(1 <= f.index <= fieldcount(c) && isconst(c, f.index))) || continue
@@ -2934,7 +2935,10 @@ end
         written = type_checked()
         written === nothing && return after
     end
-    return _direct_set(self, f, receiver, written; preserved = preserved, use_unchecked_entry = false)
+    # (a number narrowed to its field's type is written unboxed, and the expression's value is the one given)
+    written === value && return _direct_set(self, f, receiver, written; preserved = preserved, use_unchecked_entry = false)
+    _direct_set(self, f, receiver, written; preserved = false, use_unchecked_entry = false)
+    return preserved ? translate_expression(self, value, after) : void_marker(self)
 end
 
 # The raise of one of setfield!'s errors whose message Julia's runtime spells (jl_errorf's

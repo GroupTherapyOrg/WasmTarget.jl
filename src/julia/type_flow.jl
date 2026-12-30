@@ -968,6 +968,19 @@ end
     end
     return nothing
 end
+# the constant tuples made of one constant of each set, unknown where one is or they are many
+@quarantine pin"pkg/vm/lib/transformations/type_flow/types.dart:1195 ConcreteType" "a value's constant, dart's ConcreteType's attribute: the tuple a varargs body gathers of them" Base.tuple function flow_gathered(parts::Vector{FlowSet})::FlowSet
+    local out = FlowSet()
+    any(isempty, parts) && return out
+    for s in parts, V in s
+        V <: UnknownFlow && (push!(out, V); return out)
+    end
+    prod(length, parts; init = 1) > MAX_GATHERED_TYPES && (flow_unknown!(out, "a tuple of many constants"); return out)
+    for picked in Iterators.product((collect(Any, s) for s in parts)...)
+        push!(out, Val{tuple((V.parameters[1] for V in picked)...)})
+    end
+    return out
+end
 # the constants a body's parameter takes, or (0) it answers. The first to ask has every body walked again, those that give it among them
 @quarantine pin"pkg/vm/lib/transformations/type_flow/analysis.dart:54 _DependencyTracker.addDependentInvocation" "a value read makes its reader depend on it" Base.haskey function flow_valued(flow::TypeFlow, mi::Core.MethodInstance, k::Int)::FlowSet
     if !haskey(flow.values, (mi, k))
@@ -2585,11 +2598,14 @@ end
         end
         local types_of(@nospecialize(a)) = (s = FlowSet(); flow.dropped = ""; flow_of!(s, flow, ci, src, sp, a, BitSet()); s)
         # the constants passed to the parameters of a body that ask for them (flow_values!), `shift` before the first operand's
-        local pass_values!(callee::Core.MethodInstance, operands::Vector{Any}, shift::Int = 0) = isempty(flow.values) || for k in eachindex(operands)
-            haskey(flow.values, (callee, k + shift)) || continue
-            local held = FlowSet()
-            flow_values!(held, flow, ci, src, sp, operands[k], BitSet())
-            flow_join!(flow, flow.values, (callee, k + shift), held)
+        local pass_values!(callee::Core.MethodInstance, operands::Vector{Any}, shift::Int = 0) = isempty(flow.values) || begin
+            local values_of(k::Int) = (held = FlowSet(); flow_values!(held, flow, ci, src, sp, operands[k], BitSet()); held)
+            local gathers = callee.def isa Method && callee.def.isva ? Int(callee.def.nargs) : typemax(Int)
+            for k in eachindex(operands)
+                k + shift < gathers && haskey(flow.values, (callee, k + shift)) && flow_join!(flow, flow.values, (callee, k + shift), values_of(k))
+            end
+            # what a varargs body gathers is the tuple of them
+            haskey(flow.values, (callee, gathers)) && flow_join!(flow, flow.values, (callee, gathers), flow_gathered(FlowSet[values_of(k) for k in max(1, gathers - shift):length(operands)]))
         end
         # why the types of some operand are not known, where they are not
         local lost_in(operands::Vector{Any}) = begin
@@ -3427,7 +3443,7 @@ Julia's own batch_inline! over a copy of the body. Answers why each call that en
         end
         # an object whose type is made of a value the analysis knows the constants of
         local picks = Pair{Int,Any}[]
-        for pc in eachindex(src.code)
+        flow.rested && for pc in eachindex(src.code)
             local e = flow_rhs(src.code[pc])
             Meta.isexpr(e, :new) && length(e.args) == 1 && flow_runs(flow, ci, pc) || continue
             local found = nothing

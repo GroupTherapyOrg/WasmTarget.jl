@@ -65,6 +65,13 @@ s5(n::Int64) = (x = num(n); v = text(n); string(try; setfield!(x, :n, v); 1; cat
 s6(n::Int64) = (c = counter(n); v = REALS[n]; string(attempt(() -> setfield!(c, :count, v)), held(c)))
 s7(n::Int64) = (c = counter(n); v = MIXED[n]; string(attempt(() -> setfield!(c, :count, v)), held(c)))
 end
+# the value of a write that was checked is the one given
+module Written
+import ..Refused: REALS
+mutable struct Box; x::Int64; end
+b1(n::Int64) = (b = Box(0); r = try; setfield!(b, :x, REALS[n]); catch e; e isa TypeError ? :type : :other; end; string(r, b.x))
+b2(n::Int64) = (b = Box(0); r = try; setfield!(b, 1, REALS[n]); catch; nothing; end; string(r isa Int64, b.x))
+end
 # an array's element written past convert, by Julia's own memoryrefset! (julia/src/codegen.cpp:3956)
 module Elements
 import ..Refused: attempt, REALS
@@ -80,6 +87,7 @@ m5(n::Int64) = (m = Memory{String}(undef, 0); v = maybe(n); string(try; Core.mem
 end
 @testset "writes that Julia refuses as they run, as native Julia" begin
     texts_match(Refused; inputs = 1:5)
+    texts_match(Written; inputs = 1:5)
     texts_match(Elements; inputs = 1:5)
 end
 
