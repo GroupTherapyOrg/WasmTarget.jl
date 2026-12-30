@@ -95,6 +95,7 @@ The method table [`@wasm_overlay`](@ref) and the package extensions write to: it
 @quarantine pin"julia/src/datatype.c:1808 jl_get_nth_field" "the plain read an exchange starts with, in the order its field takes" WasmInterpreterPackage.load_field const load_field = WasmInterpreterPackage.load_field
 @quarantine pin"julia/src/builtins.c:1023 jl_f_getfield" "whether a read's memory order is one its field takes" WasmInterpreterPackage.check_read_order const check_read_order = WasmInterpreterPackage.check_read_order
 @quarantine pin"julia/src/builtins.c:1023 jl_f_getfield" "a read of a field in a memory order" WasmInterpreterPackage.ordered_field const ordered_field = WasmInterpreterPackage.ordered_field
+@quarantine pin"julia/src/builtins.c:1023 jl_f_getfield" "a read whose order or name may be of a type that is none" WasmInterpreterPackage.checked_field const checked_field = WasmInterpreterPackage.checked_field
 @quarantine pin"julia/src/builtins.c:1023 jl_f_getfield" "the call for a read given a memory order" WasmInterpreterPackage.ordered_read const ordered_read = WasmInterpreterPackage.ordered_read
 @quarantine pin"julia/src/builtins.c:1081 jl_f_swapfield" "a field's exchange, its value written and the one before it returned" WasmInterpreterPackage.swap_field const swap_field = WasmInterpreterPackage.swap_field
 @quarantine pin"julia/src/builtins.c:1119 jl_f_replacefield" "a field written where it holds what was expected, and what it held" WasmInterpreterPackage.replace_field const replace_field = WasmInterpreterPackage.replace_field

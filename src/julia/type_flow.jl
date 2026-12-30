@@ -955,9 +955,8 @@ end
             elseif f !== nothing && f.value === Core.typeassert
                 flow_values!(from, flow, ci, src, sp, e.args[2], known, seen)
             elseif flow_is_open(WasmMethodTable(flow.world, flow.trim_patches), e, src, sp, a.id)
-                for (_, target, _) in flow_cases(flow, ci, src, sp, e, a.id)
-                    stop_reason(target) === nothing && union!(from, flow_valued(flow, target, 0))
-                end
+                # (kept by its statement, as a call's types are: a loop's call may take a type made of what it answered before)
+                union!(from, flow_valued(flow, mi, -a.id))
             else
                 # what cannot be followed is of the types found for it: a value where each has one, and none where no code gives any
                 local types = FlowSet()
@@ -991,7 +990,7 @@ end
     end
     return out
 end
-# the constants a body's parameter takes, or (0) it answers. The first to ask has every body walked again, those that give it among them
+# the constants a body's parameter takes, or (0) it answers, or (below 0) an open call of its own does, by its statement. The first to ask has every body walked again, those that give it among them
 @quarantine pin"pkg/vm/lib/transformations/type_flow/analysis.dart:54 _DependencyTracker.addDependentInvocation" "a value read makes its reader depend on it" Base.haskey function flow_valued(flow::TypeFlow, mi::Core.MethodInstance, k::Int)::FlowSet
     if !haskey(flow.values, (mi, k))
         flow.values[(mi, k)] = FlowSet()
@@ -1013,7 +1012,7 @@ end
     local t = flow_type(value, src, sp)
     t === Symbol || isbitstype(t) || return nothing
     # (the type made has no other use)
-    local uses(@nospecialize(x))::Int = x === e.args[1] ? 1 : x isa Expr ? sum(uses, x.args; init = 0) : x isa Union{Core.PiNode,Core.ReturnNode} && isdefined(x, :val) ? uses(x.val) :
+    local uses(@nospecialize(x))::Int = x === e.args[1] ? 1 : x isa Expr ? sum(uses, x.args; init = 0) : x isa Union{Core.PiNode,Core.ReturnNode,Core.UpsilonNode} && isdefined(x, :val) ? uses(x.val) :
         x isa Core.PhiNode ? count(i -> isassigned(x.values, i) && x.values[i] === e.args[1], eachindex(x.values)) : 0
     sum(uses, src.code) == 1 || return nothing
     local held = FlowSet()
@@ -2731,6 +2730,7 @@ end
                 for (sig, target, wide) in cases
                     # one that ends the program answers nothing and enters no body
                     stop_reason(target) === nothing || continue
+                    haskey(flow.values, (mi, -pc)) && flow_join!(flow, flow.values, (mi, -pc), flow_valued(flow, target, 0))
                     flow.dropped = ""
                     # what the case passes to a parameter the method was not specialized on
                     local declared = (Base.unwrap_unionall(target.specTypes)::DataType).parameters

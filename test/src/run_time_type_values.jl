@@ -89,6 +89,45 @@ q1(i::Int64)::Int64 = (s = pick(ITEMS[i])::Symbol; handle(i, i + 1, Val(s)))
 q2(i::Int64)::Int64 = (x = ITEMS[i]; s = pick(x)::Symbol; first_of(Val(s), x))
 q3(i::Int64)::Int64 = (s = pick(ITEMS[i])::Symbol; first_of(Val(s), ITEMS[6-i]))
 end
+# a loop's call takes a type made of what it answered the time before, and a type made in a `try` is read in its `catch`
+module Loops
+@noinline next_state(::Val{:a})::Symbol = :b
+@noinline next_state(::Val{:b})::Symbol = :c
+@noinline next_state(::Val{:c})::Symbol = :d
+@noinline next_state(::Val{:d})::Symbol = :e
+@noinline next_state(::Val{:e})::Symbol = :a
+code(::Val{S}) where {S} = Int64(first(string(S)))
+s1(n::Int64)::Int64 = (x = Val(:a); for _ in 1:n; s = next_state(x)::Symbol; x = Val(s); end; x isa Val{:b} ? 1 : 0)
+s2(n::Int64)::Int64 = (x = Val(:a); t = 0; for _ in 1:n; x = Val(next_state(x)::Symbol); t = 10t + (x isa Val{:a} ? 1 : x isa Val{:b} ? 2 : x isa Val{:c} ? 3 : x isa Val{:d} ? 4 : 5); end; t)
+s3(n::Int64)::Int64 = (x = Val(:a); y = Val(:c); for k in 1:n; a, b = next_state(y)::Symbol, next_state(x)::Symbol; x = Val(a); y = isodd(k) ? Val(b) : y; end; (x === y) + 2 * (x isa Val{:e}))
+end
+# a type made in a `try` and asked for in its `catch` is a value only run time knows: refused, not dropped
+module Caught
+@noinline pick_sym(flag::Bool)::Symbol = flag ? :a : :b
+@noinline sink(@nospecialize(x))::Nothing = (x === nothing && error("bad"); nothing)
+function s4(n::Int64)::Int64
+    s = pick_sym(isodd(n))
+    local T::Any = Int64
+    try
+        T = Val{s}
+        sink(T())
+        n > 2 && error("boom")
+    catch
+        return T === nothing ? 1 : T === Int64 ? 2 : T === Val{:a} ? 3 : 4
+    end
+    return T === Val{:a} ? 5 : 6
+end
+end
+# so is a named tuple's type whose names only run time knows, and a tuple's that ends in a `Vararg` only run time knows
+module RunTimeNames
+g2(n::Int64)::Bool = (x = n > 1 ? n : string(n); T = Tuple{typeof(x),Vararg{typeof(x)}}; x isa fieldtype(T, 1))
+@noinline get_names(b::Bool) = b ? (:a,) : (:b,)
+g1(n::Int64)::Bool = (x = n > 1 ? n : string(n); T = NamedTuple{get_names(n > 2),Tuple{typeof(x)}}; x isa fieldtype(T, 1))
+end
+# the type of a field of a type made as the program runs
+module MadeFields
+g3(n::Int64)::Bool = (x = n > 1 ? n : string(n); T = Pair{typeof(x),Int64}; x isa fieldtype(T, 1))
+end
 # a type's hash, which a table made as the program compiled is looked up by
 module Hashes
 const TABLE = Dict{Type,Int64}(Int64 => 1, Union{} => 42, Union{Int64,Nothing} => 5, Vector => 6)
@@ -100,6 +139,11 @@ end
     programs_match(OfValues; inputs = 1:2)
     programs_match(Paths; inputs = 1:4)
     programs_match(FromCall; inputs = 1:5)
+    programs_match(Loops; inputs = 1:6)
+    programs_match(MadeFields; inputs = 1:3)
+    for f in (Caught.s4, RunTimeNames.g1, RunTimeNames.g2)
+        @test occursin("rejects", try W.compile(f, (Int64,)); "" catch e; sprint(showerror, e) end)
+    end
     programs_match(Hashes; inputs = 1:6)
 end
 end

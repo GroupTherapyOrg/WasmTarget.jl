@@ -970,10 +970,23 @@ end
     end
     return getfield(x, F)
 end
+@quarantine pin"julia/src/builtins.c:1023 jl_f_getfield" "a read whose order, or whose field's name, may be of a type that is none: each argument is checked as the builtin checks it" Core.TypeError function checked_field(x, f, order, check...)::Any
+    if check === () && order isa Bool
+        f isa Union{Int64,Symbol} || throw(TypeError(:getfield, "", Union{Int64,Symbol}, f))
+        return getfield(x, f)
+    end
+    order isa Symbol || throw(TypeError(:getfield, "", Symbol, order))
+    check === () || check[1] isa Bool || throw(TypeError(:getfield, "", Bool, check[1]))
+    atomic_rank(order, true, false) < 0 && throw(ConcurrencyViolationError("invalid atomic ordering"))
+    f isa Union{Int64,Symbol} || throw(TypeError(:getfield, "", Union{Int64,Symbol}, f))
+    return ordered_field(x, f, order)
+end
 # the call for a read given an order, or a read and whether it is checked: nothing where the order is one its field takes
 @quarantine pin"julia/src/codegen.cpp:4064 emit_builtin_call" "a read's memory order, checked when the program is compiled where the program says it all" Core.Const function ordered_read(args::Vector{Any}, value::Function)::Union{Expr,Nothing}
     local owner, f, order = Core.Compiler.widenconst(value(args[1])), value(args[2]), value(args[3])
-    Core.Compiler.widenconst(order) === Symbol || return nothing
+    length(args) == 3 && Core.Compiler.widenconst(order) === Bool && return nothing
+    local named = f isa Core.Const ? f.val isa Union{Int64,Symbol} : names_field(Core.Compiler.widenconst(f))
+    named && Core.Compiler.widenconst(order) === Symbol && (length(args) == 3 || Core.Compiler.widenconst(value(args[4])) === Bool) || return Expr(:call, checked_field, args...)
     f isa Core.Const && order isa Core.Const || return Expr(:call, ordered_field, args[1:3]...)
     if owner isa DataType && isconcretetype(owner) && f.val isa Union{Int,Symbol}
         local k = f.val isa Symbol && owner !== Module ? Base.fieldindex(owner, f.val, false) : f.val
@@ -1199,7 +1212,8 @@ end
         push!(order, parts.var)
         parts = parts.body
     end
-    parts isa DataType && calls(applied, Core.apply_type, 2 + length(order)) && at.val in 1:fieldcount(parts) || return false
+    # (a type of no definite number of fields shows nothing here)
+    parts isa DataType && !(parts <: Union{Tuple,NamedTuple}) && !isabstracttype(parts) && calls(applied, Core.apply_type, 2 + length(order)) && at.val in 1:fieldcount(parts) || return false
     local k = findfirst(P -> P === fieldtype(parts, at.val), order)
     k === nothing && return false
     local given = made(applied.args[2 + k])
@@ -1502,7 +1516,10 @@ end
 @quarantine pin"julia/src/codegen.cpp:4064 emit_builtin_call" "a read or a write of a WeakRef's object" Core.WeakRef function weak_access(@nospecialize(f), args::Vector{Any}, value::Function)::Union{Expr,Nothing}
     local n = f === Core.getfield ? 2 : 3
     length(args) >= n && Core.Compiler.widenconst(value(args[1])) === WeakRef || return nothing
-    all(a -> (o = value(a); o isa Core.Const ? o.val isa Bool || o.val === :not_atomic : Core.Compiler.widenconst(o) === Bool), args[n+1:end]) || return nothing
+    # an order, and for a read whether it is checked, as the builtins take them
+    local given = Any[value(a) for a in args[n+1:end]]
+    local checks = f === Core.getfield && !isempty(given) && Core.Compiler.widenconst(last(given)) === Bool ? given[1:end-1] : given
+    length(checks) <= 1 && all(o -> o === Core.Const(:not_atomic), checks) || return nothing
     local k = value(args[2])
     (k isa Core.Const ? k.val === :value || k.val === 1 : names_field(Core.Compiler.widenconst(k))) || return nothing
     return Expr(:call, f === Core.getfield ? PACKAGE.jl_weakref_value : PACKAGE.jl_weakref_set!, args[1], (k isa Core.Const ? () : (args[2],))..., args[3:n]...)

@@ -247,7 +247,8 @@ end
             keys === nothing || return keys
         elseif st isa NirCall && nir_callee(st) === Core.apply_type
             local folds = apply_type_folds(apply_type_operands(b, st.args[2:end], at))
-            folds isa String || return Union{Any[Type{r} for (_, r) in folds]...}
+            # (a `Vararg` is no type: a tuple type ending in one only run time knows is refused by the type inferred for it)
+            folds isa String || any(((_, r),) -> !(r isa Type), folds) || return Union{Any[Type{r} for (_, r) in folds]...}
         end
     end
     return nir_value_type(b, a)
