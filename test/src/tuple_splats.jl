@@ -84,14 +84,30 @@ two(x::Int64) = string("only ", x)
 m1(n::Int64) = string(one(Real[n]...), " ", one(Any[n + 0.0]...))
 m2(n::Int64) = string(two((isodd(n) ? Any[n, "abc"] : Any["a", n])...), two(Any[n]...))
 m3(n::Int64) = try string(two(Any["a", "b", n][1:n]...)) catch e; e isa MethodError ? string("no method, ", length(e.args)) : "another error" end
+# two methods of any number of arguments, each more specific in one of them: a call of both is ambiguous
+both(x::Int64, ys::Real...) = 1
+both(x::Real, ys::Int64...) = 2
+both(xs...) = 3
+of_any(n::Int64) = (a = Any[n, isodd(n) ? n : 2.5]; try string(both(a...)) catch e; e isa MethodError ? "no one method" : "another error" end)
+m4(n::Int64) = try string(both(fill(n, n + 1)...)) catch e; e isa MethodError ? "no one method" : "another error" end
+end
+# a generated function's code is written for a number of arguments
+module Generated
+@generated total(xs...) = Expr(:call, :+, 0, (:(xs[$i]) for i in 1:length(xs))...)
+g1(n::Int64) = string(total([n, 2n, 3n][1:min(n, 3)]...))
+g2(n::Int64) = string(isassigned(trues(3, 3), [1, 2n]...), isassigned(trues(3), [n]...))
 end
 
 @testset "splats of values of any type into tuples, as native Julia" begin
     texts_match(Chosen)
+    texts_match(Generated)
     texts_match(Splats)
     texts_match(Lengths)
     texts_match(Slices)
     texts_match(Many)
+end
+@testset "a splat of any types to methods none of which is the most specific is refused, where it once took one of them" begin
+    @test_throws WasmTarget.RejectionError WasmTarget.compile(Chosen.of_any, (Int64,))
 end
 @testset "tuples of values of many types, as native Julia" begin
     texts_match(Joined)

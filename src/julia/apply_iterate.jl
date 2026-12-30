@@ -110,7 +110,9 @@ end
     local found = Core.Compiler.findall(S, table; limit = typemax(Int32) % Int)
     found === nothing && return nothing
     local k = findfirst(m -> S <: m.method.sig, found.matches)
-    return k === nothing ? nothing : found.matches[k]
+    # Where another method takes some of these calls and neither is the more specific, Julia throws a MethodError: which calls those are, the
+    # types of the arguments decide. (Julia's lookup leaves such a method out of its answer and says that there is one)
+    return k === nothing || found.ambig ? nothing : found.matches[k]
 end
 
 # whether every argument from the `k`th on is a `T`
@@ -126,7 +128,8 @@ end
 @quarantine pin"julia/base/meta.jl:325 partially_inline!" "a static parameter with no value yet, which the lowered code names by its position" Core.TypeVar function reads_open_parameter(m::Core.MethodMatch, world::UInt)::Bool
     # the number of arguments left open is bound to a bare Vararg, which is no value of the program's either
     local unbound(@nospecialize(t)) = t isa Union{TypeVar,Core.TypeofVararg}
-    any(unbound, m.sparams) || return false
+    # (a generated method has no code before the number of its arguments is known, but where it gives some for that case)
+    any(unbound, m.sparams) || return isdefined(m.method, :generator) && Core.Compiler.retrieve_code_info(Core.Compiler.specialize_method(m), world) === nothing
     local source = Core.Compiler.retrieve_code_info(Core.Compiler.specialize_method(m), world)
     source isa Core.CodeInfo || return true
     local reads(@nospecialize(x)) = Meta.isexpr(x, :static_parameter) ? unbound(m.sparams[x.args[1]]) : x isa Expr ? any(reads, x.args) :
