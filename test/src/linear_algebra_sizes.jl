@@ -85,6 +85,8 @@ function a2(n::Int64)
     println(io, "trtrs4 ", said(() -> sum(UpperTriangular([0.0 1.0; 0.0 0.0]) \ Float64[n, 2.0])))
     println(io, "trtrs5 ", said(() -> sum(LowerTriangular([0.0 0.0; 1.0 0.0])' \ Float64[n, 2.0])))
     println(io, "trtrs6 ", (local b = Float64[n, 2.0]; said(() -> LAPACK.trtrs!('U', 'N', 'N', [0.0 1.0; 0.0 2.0], b)); b))
+    println(io, "trtri3 ", (local a = [2.0 1.0; 0.0 0.0]; said(() -> LAPACK.trtri!('U', 'N', a)); a), (local b = [0.0 0.0; Float64(n) 0.0]; try; LAPACK.trtri!('L', 'N', b); catch e; e isa LinearAlgebra.LAPACKException ? e.info : 0; end), b)
+    println(io, "getri3 ", said(() -> LAPACK.getri!([2.0 1.0; 0.0 0.0], [1, 2])), said(() -> sum(inv(LowerTriangular([0.0 0.0; Float64(n) 0.0])))))
     println(io, "trtri2 ", said(() -> sum(LAPACK.trtri!('X', 'N', m(n, n)))))
     return String(take!(io))
 end

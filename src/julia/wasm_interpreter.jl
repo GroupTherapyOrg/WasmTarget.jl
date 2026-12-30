@@ -151,7 +151,7 @@ end
 end
 @quarantine pin"julia/Compiler/src/methodtable.jl:73 findall" "the methods of hidden_methods, for the world and the setting they were last asked for; a session's own, no part of a package's image, whose worlds are others" Base.OncePerProcess const HIDDEN_METHODS =
     Base.OncePerProcess{Base.RefValue{Tuple{UInt,Bool,Vector{Pair{Method,Method}}}}}(() -> Base.RefValue{Tuple{UInt,Bool,Vector{Pair{Method,Method}}}}((UInt(0), true, Pair{Method,Method}[])))
-@quarantine pin"julia/Compiler/src/methodtable.jl:73 findall" "each overlay with a method of the program that is more specific than it" Base.visit function hidden_methods(world::UInt, trim_patches::Bool)::Vector{Pair{Method,Method}}
+@quarantine pin"julia/Compiler/src/methodtable.jl:73 findall" "each overlay with a method of the program that takes some of its calls and is not less specific" Base.visit function hidden_methods(world::UInt, trim_patches::Bool)::Vector{Pair{Method,Method}}
     local last_ = HIDDEN_METHODS()[]
     last_[1] == world && last_[2] == trim_patches && return last_[3]
     local own = Dict{Symbol,Vector{Method}}()
@@ -165,7 +165,7 @@ end
             startswith(string(nameof(Base.moduleroot(overlay.module))), "WasmTarget") || return
             local owner = function_owner(overlay.sig)
             for m in get(own, overlay.name, ())
-                m.sig <: overlay.sig && !(overlay.sig <: m.sig) && !(owner !== nothing && of_package(m, owner)) && push!(out, overlay => m)
+                !(overlay.sig <: m.sig) && typeintersect(overlay.sig, m.sig) !== Union{} && !(owner !== nothing && of_package(m, owner)) && push!(out, overlay => m)
             end
         end
     end
@@ -175,13 +175,56 @@ end
 @quarantine pin"julia/Compiler/src/methodtable.jl:73 findall" "the code of a program whose own methods stand before an overlay is cached apart" Base.objectid hidden_key(world::UInt, trim_patches::Bool)::UInt =
     foldl((h, p) -> hash(objectid(p.second), h), hidden_methods(world, trim_patches); init = UInt(0))
 
+# The program's own methods that take some of a call's values. Loops over typed arrays, and no variable both captured and assigned: what
+# Julia cannot type here it compiles again after each later definition of a method, with the whole of its compiler
+@quarantine pin"julia/Compiler/src/methodtable.jl:73 findall" "the program's methods, of those an overlay takes calls of, that take some of a call's" Base.typeintersect function own_methods(@nospecialize(sig::Type), table::WasmMethodTable)::Vector{Method}
+    local out = Method[]
+    for p in hidden_methods(table.world, table.trim_patches)
+        typeintersect(sig, p.second.sig) === Union{} || holds_method(out, p.second) || push!(out, p.second)
+    end
+    return out
+end
+@quarantine pin"julia/Compiler/src/methodtable.jl:73 findall" "whether a method is one of some" Core.:(===) function holds_method(some::Vector{Method}, m::Method)::Bool
+    for o in some; o === m && return true; end
+    return false
+end
+# The matches of a call that some of the program's own methods take: Julia's lookup, which knows no overlay, says which calls are theirs
+# (`all_`), and an overlay goes before one where Julia answers the calls both take with a method of its own, for which the overlay stands.
+# With it, whether a call may be of two methods, neither the more specific
+@quarantine pin"julia/Compiler/src/methodtable.jl:73 findall" "the program's own methods and the overlays in the order Julia's lookup gives them" Core.Compiler._findsup function own_first(overlays::Vector{Any}, all_::Core.Compiler.MethodLookupResult, own::Vector{Method}, world::UInt)::Tuple{Vector{Any},Bool}
+    # (Julia finds none, though the program's own takes some of the calls, where two are ambiguous for them all)
+    isempty(all_.matches) && return (Any[], all_.ambig)
+    local front, before, after = Any[], Any[], Any[]
+    for x in all_.matches
+        holds_method(own, (x::Core.MethodMatch).method) && push!(front, x)
+    end
+    local doubtful = all_.ambig
+    for x in overlays
+        local overlay = x::Core.MethodMatch
+        holds_method(own, overlay.method) && continue
+        local first_ = false
+        for y in front
+            local both = typeintersect(overlay.spec_types, (y::Core.MethodMatch).spec_types)
+            both === Union{} && continue
+            local julias = first(Core.Compiler._findsup(both, nothing, world))
+            julias === nothing ? (doubtful = true) : holds_method(own, julias.method) || (first_ = true)
+        end
+        push!(first_ ? before : after, overlay)
+    end
+    local out = Any[]
+    for part in (before, front, after), x in part
+        push!(out, x)
+        (x::Core.MethodMatch).fully_covers && break
+    end
+    return (out, doubtful)
+end
+
 @quarantine pin"julia/Compiler/src/methodtable.jl:73 findall" "a method table view answers its matches across layered overlay tables (EXT_METHOD_TABLE -> optional TRIM_METHOD_TABLE -> METHOD_TABLE -> Base) with domination filtering" Core.Compiler.findall function Core.Compiler.findall(@nospecialize(sig::Type), table::WasmMethodTable; limit::Int = -1)::Union{Nothing,Core.Compiler.MethodLookupResult}
     local mts = table.trim_patches ? (EXT_METHOD_TABLE, TRIM_METHOD_TABLE, METHOD_TABLE, nothing) : (EXT_METHOD_TABLE, METHOD_TABLE, nothing)
     local acc = Any[]
     local min_w = typemin(UInt)
     local max_w = typemax(UInt)
     local ambig = false
-    local hidden = hidden_methods(table.world, table.trim_patches)
     for mt in mts
         local res = Core.Compiler._findall(sig, mt, table.world, limit)
         res === nothing && return nothing
@@ -204,15 +247,12 @@ end
             break
         end
     end
-    if any(p -> any(om -> (om::Core.MethodMatch).method === p.first, acc), hidden)
-        local all_ = Core.Compiler._findall(sig, nothing, table.world, -1)
-        local front = Any[bm for bm in all_.matches if any(p -> p.second === (bm::Core.MethodMatch).method && any(om -> (om::Core.MethodMatch).method === p.first, acc), hidden)]
-        local last_ = findfirst(bm -> (bm::Core.MethodMatch).fully_covers, front)
-        filter!(om -> !any(bm -> (bm::Core.MethodMatch).method === (om::Core.MethodMatch).method, front), acc)
-        acc = last_ === nothing ? append!(front, acc) : front[1:last_]
-        limit >= 0 && length(acc) > limit && return nothing
-        min_w = max(min_w, all_.valid_worlds.min_world)
-        max_w = min(max_w, all_.valid_worlds.max_world)
+    local own = own_methods(sig, table)
+    if !isempty(own)
+        local all_ = Core.Compiler._findall(sig, nothing, table.world, -1)::Core.Compiler.MethodLookupResult
+        local ordered, doubtful = own_first(acc, all_, own, table.world)
+        limit >= 0 && length(ordered) > limit && return nothing
+        return Core.Compiler.MethodLookupResult(ordered, Core.Compiler.WorldRange(max(min_w, all_.valid_worlds.min_world), min(max_w, all_.valid_worlds.max_world)), ambig | doubtful)
     end
     return Core.Compiler.MethodLookupResult(acc, Core.Compiler.WorldRange(min_w, max_w), ambig)
 end
@@ -226,8 +266,14 @@ end
         min_w = max(min_w, wr.min_world)
         max_w = min(max_w, wr.max_world)
         m === nothing && continue
-        local own = mt === nothing ? nothing : first(Core.Compiler._findsup(sig, nothing, table.world))
-        own !== nothing && any(p -> p.first === m.method && p.second === own.method, hidden_methods(table.world, table.trim_patches)) && (m = own)
+        # (as in findall: the program's own method where Julia's lookup answers with it, and none where it answers none)
+        local own = mt === nothing ? Method[] : own_methods(sig, table)
+        if !isempty(own)
+            local julias, seen = Core.Compiler._findsup(sig, nothing, table.world)
+            local worlds = Core.Compiler.WorldRange(max(min_w, seen.min_world), min(max_w, seen.max_world))
+            julias === nothing && return (nothing, worlds)
+            return (holds_method(own, julias.method) ? julias : m, worlds)
+        end
         return (m, Core.Compiler.WorldRange(min_w, max_w))
     end
     return (nothing, Core.Compiler.WorldRange(min_w, max_w))

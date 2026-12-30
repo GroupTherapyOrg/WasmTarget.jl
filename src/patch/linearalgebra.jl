@@ -1174,12 +1174,14 @@ end
     LinearAlgebra.BLAS.chkuplo(uplo)
     LinearAlgebra.LAPACK.chkdiag(diag)
     local unit = diag == 'U'
+    # LAPACK looks for a zero on the diagonal, the first of them, before it changes anything (dtrtri.f, "Check for singularity"),
+    # and Julia's trtri! and getri! throw its number as LAPACK's (lapack.jl:34 chklapackerror)
+    unit || for i in 1:n; iszero(@inbounds A[i, i]) && throw(LinearAlgebra.LAPACKException(i)); end
     if uplo == 'U'
         @inbounds for j in 1:n
             local ajj::T
             if !unit
                 local d = A[j, j]
-                iszero(d) && throw(LinearAlgebra.SingularException(j))
                 local invd = inv(d)
                 A[j, j] = invd
                 ajj = -invd
@@ -1199,7 +1201,6 @@ end
             local ajj::T
             if !unit
                 local d = A[j, j]
-                iszero(d) && throw(LinearAlgebra.SingularException(j))
                 local invd = inv(d)
                 A[j, j] = invd
                 ajj = -invd

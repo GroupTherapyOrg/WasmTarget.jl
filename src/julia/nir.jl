@@ -2158,9 +2158,9 @@ end
                     reject!(ProgramError("Config.exception_mode = :none cannot compile reachable try/catch at $loc; use exception_mode = :control or :values"), at)
                 elseif st isa NirInvoke
                     local d = nir_invoke_target(st).def
-                    if d isa Method && (d in rethrow_methods || d in curr_exc_methods)
+                    if d isa Method && (d in rethrow_methods || d in curr_exc_methods || (d.module === (@__MODULE__) && d.name === :jl_get_excstack))
                         local loc = _exception_mode_location(b.ci, k, parents)
-                        reject!(ProgramError("Config.exception_mode = :none cannot compile reachable $(d.name) at $loc; use exception_mode = :control or :values"), at)
+                        reject!(ProgramError("Config.exception_mode = :none cannot compile reachable $(d.name === :jl_get_excstack ? :current_exceptions : d.name) at $loc; use exception_mode = :control or :values"), at)
                     end
                 end
             end
@@ -2177,9 +2177,9 @@ end
                     reject!(ProgramError("Config.exception_mode = :control cannot read the caught exception value at $loc; use exception_mode = :values"), at)
                 elseif st isa NirInvoke
                     local d = nir_invoke_target(st).def
-                    if d isa Method && (d in curr_exc_methods || (d.module === (@__MODULE__) && d.name === :jl_current_exception) || (d in rethrow_methods && length(st.args) >= 2))
+                    if d isa Method && (d in curr_exc_methods || (d.module === (@__MODULE__) && d.name in (:jl_current_exception, :jl_get_excstack)) || (d in rethrow_methods && length(st.args) >= 2))
                         local loc = _exception_mode_location(b.ci, k, parents)
-                        reject!(ProgramError("Config.exception_mode = :control cannot inspect or replace exception values via $(d.name) at $loc; use exception_mode = :values"), at)
+                        reject!(ProgramError("Config.exception_mode = :control cannot inspect or replace exception values via $(d.name === :jl_get_excstack ? :current_exceptions : d.name) at $loc; use exception_mode = :values"), at)
                     end
                 end
             end
@@ -2194,11 +2194,11 @@ end
     local port = only(methods(jl_set_scope))
     return any(b -> b.ci.def.def === port, world)
 end
-@quarantine pin"julia/src/task.c:801 jl_rethrow" "only a catch or a rethrow in :values mode reads Julia's task exception stack; a program with neither (or in :control/:none mode, formal(dev/formal/ExceptionMode.tla) NoExcStackOutsideValues) never observes it" Base.rethrow function nir_reads_exception_stack(world::NirWorld)::Bool
+@quarantine pin"julia/src/task.c:801 jl_rethrow" "only a catch, a rethrow or current_exceptions in :values mode reads Julia's task exception stack; a program with none of them (or in :control/:none mode, formal(dev/formal/ExceptionMode.tla) NoExcStackOutsideValues) never observes it" Base.rethrow function nir_reads_exception_stack(world::NirWorld)::Bool
     world.exception_mode === :values || return false
     for b in world, st in b.stmts
         st isa NirEnter && st.catch_dest != 0 && return true
-        st isa NirInvoke && (let d = nir_invoke_target(st).def; d isa Method && d in methods(Base.rethrow) end) && return true
+        st isa NirInvoke && (let d = nir_invoke_target(st).def; d isa Method && (d in methods(Base.rethrow) || d.module === (@__MODULE__) && d.name === :jl_get_excstack) end) && return true
     end
     return false
 end

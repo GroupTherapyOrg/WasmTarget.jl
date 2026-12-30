@@ -24,6 +24,8 @@ after_handled(x::Int64)::Int64 = try; handled(x); catch e; kind(e); end
 @noinline callee_other(x::Int64)::Int64 = (x > 0 && rethrow(DomainError(x)); 0)
 caller(x::Int64)::Int64 = try; throw(ArgumentError("a")); catch; try; x == 1 ? callee(x) : callee_other(x); catch e; kind(e); end; end
 # one call escapes, the next rethrows with nothing caught: its stack is empty again
+# (the same, the stack read by current_exceptions alone)
+escaped_count(x::Int64)::Int64 = x > 0 ? throw(DomainError(x)) : length(current_exceptions())
 escaped(x::Int64)::Int64 = x > 0 ? throw(DomainError(x)) : (try; rethrow(); catch e; kind(e); end)
 end
 
@@ -83,6 +85,10 @@ end
     for bytes in (p, o)
         isempty(bytes) && continue
         @test two_calls(bytes, Int64(1), Int64(0)) == "threw 4"
+    end
+    for bytes in Main.WTVerdict._modules(WasmTarget.compile, XC.escaped_count, (Int64(1),))
+        isempty(bytes) && continue
+        @test two_calls(bytes, Int64(1), Int64(0)) == "threw 0"
     end
 end
 

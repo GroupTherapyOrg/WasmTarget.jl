@@ -35,6 +35,24 @@ const UNITS = Any[Unit{:m}, Unit{:kg}, Bare, Int64, Grid{2,Unit{:s}}]
 e1(n::Int64) = length(string(UNITS[n]))
 e2(n::Int64) = length(string(Unit{:m}, Bare)) + 100 * length(sprint(showerror, TypeError(:f, "", UNITS[n], n)))
 e3(n::Int64) = length(try convert(n > 1 ? Int8 : Bool, big(2)^70) catch e; sprint(showerror, e) end)
+# a family's method takes a type with parameters left open, a union of types and the type of nothing too
+abstract type Measure end
+struct Meter{T} <: Measure end
+struct Second <: Measure end
+kind_of(::Type{T}) where {T<:Measure} = 1
+kind_of(::Type) = 0
+const KINDS = Type[Meter, Meter{Int64}, Second, Union{Meter{Int64},Second}, Int64, Union{}, Vector, Union{Int64,Second}]
+f1(n::Int64) = sum(k -> 2^k * kind_of(KINDS[k]), n:length(KINDS))
+# methods of the program's that are ambiguous for a call are so before an overlay, as before the method it stands for
+struct Mark end
+Base.showable(::MIME, ::Mark) = false
+Base.showable(::MIME"application/x-mark", ::Any) = true
+struct Wall <: AbstractDisplay end
+Base.displayable(::AbstractDisplay, ::MIME"application/x-mark") = true
+said(f::F) where {F} = try; Int64(f()); catch e; e isa MethodError ? 7 : 8; end
+g1(n::Int64) = said(() -> showable(MIME("application/x-mark"), Mark())) + 10 * said(() -> showable(MIME("application/x-mark"), n)) + 100 * said(() -> showable(MIME("text/plain"), Mark()))
+g2(n::Int64) = said(() -> displayable(Wall(), MIME("application/x-mark"))) + 10 * said(() -> displayable(TextDisplay(IOBuffer()), MIME("application/x-mark"))) + 100 * said(() -> displayable(TextDisplay(IOBuffer()), MIME("text/plain")))
+g3(n::Int64) = said(() -> displayable(n > 1 ? TextDisplay(IOBuffer()) : Wall(), MIME("application/x-mark")))
 # an extension's replacement of a standard library's method
 struct Week <: TimeType; n::Int64; end
 format(w::Week, f::AbstractString) = string("week ", w.n, " ", f)

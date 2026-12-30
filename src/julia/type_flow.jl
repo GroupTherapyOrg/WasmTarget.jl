@@ -696,7 +696,7 @@ end
 
 # whether a type of the program is one a method for each of a family of types (`::Type{Named{S}} where S`) takes
 @quarantine pin"julia/src/subtype.c:2348 jl_subtype" "whether a type value is of a family a method takes" Core.Compiler.has_free_typevars flow_member(@nospecialize(x), @nospecialize(F))::Bool =
-    x isa DataType && !Core.Compiler.has_free_typevars(x) && Type{x} <: F
+    x isa Type && !Core.Compiler.has_free_typevars(x) && Type{x} <: F
 # The methods of a call given a type nothing more is known of than its kind, where one takes a family of types and reads which it is: a module
 # holds the types its program names (flow.named), so each of the family is a part of its own, tried first, and any other type is the next
 # method's. Nothing where a method is not told from the others so
