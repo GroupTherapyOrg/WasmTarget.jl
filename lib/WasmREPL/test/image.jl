@@ -1,4 +1,4 @@
-# the programs of programs.txt, run from the image alone: `julia lib/WasmJulia/test/image.jl <image>`, by any Julia the runtime loads in
+# the programs of programs.txt, run from the image alone: `julia lib/WasmREPL/test/image.jl <image>`, by any Julia the runtime loads in
 include("../src/kernel.jl")
 # short names in this file's own error reports: a record leads to every other
 for T in (PName, PData, PUnion, PAll, PObj, PMem, PModule, PMethod, PBinding, PTuple, PSvec, PCode, Op, Image)

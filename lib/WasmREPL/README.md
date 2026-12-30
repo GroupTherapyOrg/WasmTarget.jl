@@ -1,8 +1,8 @@
-# WasmJulia
+# WasmREPL
 
 Julia itself in a web page. This is a package of its own, beside WasmTarget in one repository:
 
-| | WasmTarget | WasmJulia |
+| | WasmTarget | WasmREPL |
 |---|---|---|
 | What it does | compiles a program ahead of time | runs Julia source text in the page |
 | Julia | 1.12 and 1.13; 1.14 too from 0.10 | 1.14 and later |
@@ -15,8 +15,8 @@ A small runtime that runs Julia's own lowered code: its types, dispatch, values 
 its parser (JuliaSyntax) and its lowering (JuliaLowering) are not rewritten here. They run in it as they are, which is what lets a
 page run Julia source text it has never seen.
 
-Work in progress. `julia +rc --startup-file=no lib/WasmJulia/build/write.jl julia.image` writes the image from Julia 1.14: Base, its parser, its
-lowering and its compiler. `lib/WasmJulia/build/compile.jl` compiles the runtime to WasmGC with WasmTarget, and `node lib/WasmJulia/build/run.mjs <folder>
+Work in progress. `julia +rc --startup-file=no lib/WasmREPL/build/write.jl julia.image` writes the image from Julia 1.14: Base, its parser, its
+lowering and its compiler. `lib/WasmREPL/build/compile.jl` compiles the runtime to WasmGC with WasmTarget, and `node lib/WasmREPL/build/run.mjs <folder>
 <image> "<source>"` runs source text in it. All 119 programs of `test/programs.txt` answer as native Julia, interpreted or with each function
 compiled to WebAssembly in the page. [DESIGN.md](DESIGN.md) says where this goes: Julia's compiler, itself compiled.
 
@@ -32,7 +32,7 @@ compiled to WebAssembly in the page. [DESIGN.md](DESIGN.md) says where this goes
 | `src/page.jl` | what a page calls | |
 | `src/lift.jl` | reads the image from the session that builds it | |
 
-Tests, each against native Julia, run with `julia +rc --startup-file=no lib/WasmJulia/test/<name>.jl`:
+Tests, each against native Julia, run with `julia +rc --startup-file=no lib/WasmREPL/test/<name>.jl`:
 
 - `image.jl <image>` (any Julia): the programs of `programs.txt` from the image alone, output and error text included;
 - `eval.jl`: the programs of `programs.txt`, given as source text;

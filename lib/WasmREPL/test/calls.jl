@@ -20,7 +20,7 @@ function alike(@nospecialize(a), @nospecialize(b), d = 0)
     false
 end
 shown(@nospecialize(x)) = x isa PObj ? string(show_type(x.type), "(", join([shown(y) for y in x.f[1:min(end,4)]], ", "), ")") : x isa PTuple ? string("(", join(map(shown, x.v), ", "), ")") : ptype(x) ? show_type(x) : x isa PMem ? "Memory($(x.n))" : x isa PRef ? "ref" : x isa PModule ? string("module ", x.name) : x isa PMethod ? string("method ", x.name) : repr(x)
-trace_of(e, bt) = (fr = [string(f.func, ":", basename(string(f.file)), ":", f.line) for f in stacktrace(bt) if occursin("/lib/WasmJulia/src/", string(f.file))]; string(first(sprint(showerror, e), 300), "\n        ", join(fr[1:min(end, 7)], " < ")))
+trace_of(e, bt) = (fr = [string(f.func, ":", basename(string(f.file)), ":", f.line) for f in stacktrace(bt) if occursin("/lib/WasmREPL/src/", string(f.file))]; string(first(sprint(showerror, e), 300), "\n        ", join(fr[1:min(end, 7)], " < ")))
 const LIMIT = Ref(0)
 function try_call(@nospecialize(f), @nospecialize(xs...))
     COUNTS[4] = COUNTS[2] + 20_000_000

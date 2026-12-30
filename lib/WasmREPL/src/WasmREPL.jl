@@ -5,8 +5,8 @@ Julia source text it has never seen.
 An early package of its own, which needs Julia 1.14. WasmTarget, which compiles a program ahead of time, does not need it and works on
 older versions of Julia.
 """
-module WasmJulia
+module WasmREPL
 
 include("kernel.jl")
 
-end # module WasmJulia
+end # module WasmREPL
