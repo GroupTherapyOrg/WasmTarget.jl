@@ -1374,6 +1374,8 @@ end
         elseif op == THROW_REF
             WasmBuilder.throw_ref(b)
         elseif op == STMTS
+            # a catch that is a branch alone, whose block has no statement but it (machine_function)
+            imm(mi, 2) < imm(mi, 1) && haskey(caught, imm(mi, 1)) && restore_scope!(caught[imm(mi, 1)])
             for k in imm(mi, 1):imm(mi, 2)
                 local st = node.stmts[k]
                 haskey(caught, k) && restore_scope!(caught[k])

@@ -101,6 +101,29 @@ s1(n::Int64)::Int64 = (x = Val(:a); for _ in 1:n; s = next_state(x)::Symbol; x =
 s2(n::Int64)::Int64 = (x = Val(:a); t = 0; for _ in 1:n; x = Val(next_state(x)::Symbol); t = 10t + (x isa Val{:a} ? 1 : x isa Val{:b} ? 2 : x isa Val{:c} ? 3 : x isa Val{:d} ? 4 : 5); end; t)
 s3(n::Int64)::Int64 = (x = Val(:a); y = Val(:c); for k in 1:n; a, b = next_state(y)::Symbol, next_state(x)::Symbol; x = Val(a); y = isodd(k) ? Val(b) : y; end; (x === y) + 2 * (x isa Val{:e}))
 end
+# the types that `fieldtype` answers, and those a method for a family of types takes
+module Families
+@noinline tag(::Type{Real}) = 1
+@noinline tag(::Type{String}) = 2
+@noinline tag(::Type{Float64}) = 3
+@noinline tag(::Type{Bool}) = 4
+@noinline tag(::Type) = 5
+# the type of a field of a tuple type that is not concrete
+t2(n::Int64)::Int64 = (T = fieldtype(Tuple{Real,String,Float64,Bool}, n); tag(T))
+t3(n::Int64)::Int64 = (T = fieldtype(Tuple{Union{Int64,Missing},String,Float64,Bool}, n); T === String ? 2 : 10 * tag(T))
+t4(n::Int64)::Int64 = (T = fieldtype(@NamedTuple{a::Integer, b::String, c::Any, d::Bool}, n); tag(T))
+t5(n::Int64)::Int64 = try; tag(fieldtype(Tuple{Real,String,Float64,Bool}, n + 1)); catch e; e isa BoundsError ? -1 : -2; end
+# a family of types, one of them a tuple's that nothing else names
+struct Held; v::Int64; end
+@noinline classify(::Type{NTuple{3,T}}) where {T} = 1
+@noinline classify(::Type) = 2
+function t6(k::Int64)::Int64
+    p = (Held(k), Held(k), Held(k))
+    x = k == 1 ? p : k == 2 ? k : k == 3 ? 1.0 : k == 4 ? true : 'a'
+    t = k == 5 ? typeof((Int64[k]...,)) : typeof(x)
+    return classify(t)
+end
+end
 # a type made in a `try` and asked for in its `catch` is a value only run time knows: refused, not dropped
 module Caught
 @noinline pick_sym(flag::Bool)::Symbol = flag ? :a : :b
@@ -120,6 +143,18 @@ end
 end
 # so is a named tuple's type whose names only run time knows, and a tuple's that ends in a `Vararg` only run time knows
 module RunTimeNames
+# (a value a loop's own type is made of, read from a tuple that holds the last)
+function g4(n::Int64)::Int64
+    x = Val(:a)
+    for i in 1:n
+        t = (x, :b)
+        y = getfield(t, (i & 1) + 1)
+        if y isa Symbol
+            x = Val(y)
+        end
+    end
+    return x isa Val{:b} ? 1 : 0
+end
 g2(n::Int64)::Bool = (x = n > 1 ? n : string(n); T = Tuple{typeof(x),Vararg{typeof(x)}}; x isa fieldtype(T, 1))
 @noinline get_names(b::Bool) = b ? (:a,) : (:b,)
 g1(n::Int64)::Bool = (x = n > 1 ? n : string(n); T = NamedTuple{get_names(n > 2),Tuple{typeof(x)}}; x isa fieldtype(T, 1))
@@ -140,8 +175,9 @@ end
     programs_match(Paths; inputs = 1:4)
     programs_match(FromCall; inputs = 1:5)
     programs_match(Loops; inputs = 1:6)
+    programs_match(Families; inputs = 1:4)
     programs_match(MadeFields; inputs = 1:3)
-    for f in (Caught.s4, RunTimeNames.g1, RunTimeNames.g2)
+    for f in (Caught.s4, RunTimeNames.g1, RunTimeNames.g2, RunTimeNames.g4)
         @test occursin("rejects", try W.compile(f, (Int64,)); "" catch e; sprint(showerror, e) end)
     end
     programs_match(Hashes; inputs = 1:6)
