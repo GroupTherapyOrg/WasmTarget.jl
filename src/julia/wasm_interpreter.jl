@@ -871,6 +871,13 @@ end
 @quarantine pin"julia/src/codegen.cpp:4064 emit_builtin_call" "how many fields a value of unknown type has, which Julia's codegen reads from its type as the program runs" Core.nfields function field_count(x::X)::Int where {X}
     return nfields(x)
 end
+# a type applied to one parameter or to two that only run time knows, by the runtime's own functions of those names
+@quarantine pin"julia/src/jltypes.c:1475 jl_apply_type1" "a type of one parameter only run time knows" Core.Any @noinline function type_of_one(@nospecialize(head), @nospecialize(p))::Any
+    return ccall(:jl_apply_type1, Any, (Any, Any), head, p)
+end
+@quarantine pin"julia/src/jltypes.c:1480 jl_apply_type2" "a type of two parameters, one of which only run time knows" Core.Any @noinline function type_of_two(@nospecialize(head), @nospecialize(p), @nospecialize(q))::Any
+    return ccall(:jl_apply_type2, Any, (Any, Any, Any), head, p, q)
+end
 # `x.name` of a value whose type only run time knows: the name is kept in the call's types, which hold a Symbol's type alone, so the
 # call answers that one property of each type and not any property of any
 @quarantine pin"julia/base/Base_compiler.jl:54 getproperty" "x.f is getproperty(x, :f), of a value of unknown type" Base.getproperty function property_at(x::X, ::Val{K})::Any where {X,K}
@@ -1495,7 +1502,13 @@ end
                 at === Int && !written || continue
                 Expr(:invoke, Core.Compiler.specialize_method(Base._which(Tuple{typeof(PACKAGE.jl_get_fieldtype),Any,Int64}; world = world)), PACKAGE.jl_get_fieldtype, e.args[2:3]...)
             elseif f === Core.apply_type && length(e.args) >= 3
-                flag_type_call(e.args[2:end], a -> Core.Compiler.argextype(a, src, sp))
+                local flagged = flag_type_call(e.args[2:end], a -> Core.Compiler.argextype(a, src, sp))
+                # one of parameters only run time knows is made by Julia's runtime, where the program has a port of it
+                local unsettled = flagged === nothing && length(e.args) in 3:4 && own !== only(methods(type_of_one)) && own !== only(methods(type_of_two)) &&
+                    any(a -> (T = Core.Compiler.argextype(a, src, sp); !(T isa Core.Const) && !one_type(Core.Compiler.widenconst(T))), e.args[2:end]) &&
+                    PACKAGE.libjulia_func(length(e.args) == 3 ? :jl_apply_type1 : :jl_apply_type2) !== nothing
+                local maker = length(e.args) == 3 ? type_of_one : type_of_two
+                unsettled ? Expr(:invoke, Core.Compiler.specialize_method(Base._which(Tuple{typeof(maker),(Any for _ in 2:length(e.args))...}; world = world)), maker, e.args[2:end]...) : flagged
             elseif f === Core._svec_ref && length(e.args) == 3
                 local read = parameter_call(e.args[2:end], a -> Core.Compiler.argextype(a, src, sp), a -> a isa Core.SSAValue ? src.code[a.id] : nothing)
                 # (one that turns on the length of a tuple, counted as a call of any other method is, above)

@@ -2038,16 +2038,20 @@ end
 # The methods a call of operands of these types may enter: those Julia finds for each operand's types joined, less those one of whose
 # parameters takes no type of its operand
 @quarantine pin"julia/Compiler/src/abstractinterpretation.jl:342 find_method_matches" "the methods a call may enter, its operands' types looked up joined and then each by itself" Core.Compiler.findall function flow_candidates(operands::Vector{Vector{Any}}, flow::TypeFlow, table::WasmMethodTable)::Union{Nothing,Vector{Method}}
-    local found = Core.Compiler.findall(Tuple{(length(types) > MAX_LOOKUP_TYPES ? foldl(typejoin, types) : flow_united(types) for types in operands)...}, table; limit = typemax(Int32) % Int)
-    found === nothing && return nothing
+    local whole = Any[length(types) > MAX_LOOKUP_TYPES ? foldl(typejoin, types) : flow_united(types) for types in operands]
     local out = Method[]
-    for match in found.matches
-        local takes = true
-        for k in eachindex(operands)
-            takes = flow_takes_one(flow, match.method, k, operands[k])
-            takes || break
+    # (many functions joined are any `Function`, whose methods are every function's: each is looked up by itself)
+    for F in (length(operands[1]) > MAX_LOOKUP_TYPES ? operands[1] : whole[1:1])
+        local found = Core.Compiler.findall(Tuple{F,whole[2:end]...}, table; limit = typemax(Int32) % Int)
+        found === nothing && return nothing
+        for match in found.matches
+            local takes = !(match.method in out)
+            for k in eachindex(operands)
+                takes = takes && flow_takes_one(flow, match.method, k, operands[k])
+                takes || break
+            end
+            takes && push!(out, match.method)
         end
-        takes && push!(out, match.method)
     end
     return out
 end
@@ -2062,6 +2066,17 @@ end
 end
 # whether one of these methods takes every call of operands of these types, each by itself: one whose parameters share no variable
 @quarantine pin"julia/src/subtype.c:2348 jl_subtype" "whether one of these methods takes every call of these types" Base.rewrap_unionall function flow_covered(ms::Vector{Method}, operands::Vector{Vector{Any}}, k::Int, @nospecialize(t::Any))::Bool
+    # a call of one of several functions: each function's own methods, one that has none for these types being Julia's MethodError
+    if length(operands[1]) > 1
+        for F in operands[1]
+            local own = Method[]
+            for m in ms
+                F <: Base.rewrap_unionall(flow_declared(m, 1), m.sig) && push!(own, m)
+            end
+            isempty(own) || flow_covered(own, Vector{Any}[k == 1 && j == 1 ? Any[t] : j == 1 ? Any[F] : operands[j] for j in eachindex(operands)], k, t) || return false
+        end
+        return true
+    end
     for m in ms
         local vars, sig = TypeVar[], m.sig
         while sig isa UnionAll
@@ -2407,6 +2422,14 @@ end
         if !isempty(wide)
             local one = Tuple{(haskey(wide, k) ? first(wide[k]) : types[k] for k in eachindex(types))...}
             local found = flow_match(one, table)
+            # one of several functions that has no method for any of them (flow_covered): Julia's MethodError
+            if found !== nothing && isempty(found) && length(operands[1]) > 1
+                local given = Any[haskey(wide, k) ? flow_sorted(flow, wide[k]) : Any[types[k]] for k in 2:length(types)]
+                local held = flow_alone(flow_joined(flow, given))
+                flow_fill!(flow, held, given)
+                flow_method_error!(flow, flow_alone(types[1]), held)
+                continue
+            end
             found !== nothing && length(found) == 1 && first(only(found)) == one ||
                 (lose!("a run-time call of many types, $(flow_text(flow, one)) among them, in $(flow_text(flow, Core.Compiler.get_ci_mi(ci))), whose method turns on a type only run time knows", Tuple{types...}, wide); continue)
             local match = last(only(found))
