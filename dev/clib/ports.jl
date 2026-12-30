@@ -105,6 +105,7 @@ function port(io, f, rt, args)
         push!(types, T <: Ptr ? "UInt32" : string(T))
     end
     Z in args[1:min(out, end)] && push!(taken, "mpz_done(a1)")
+    F in args[1:min(out, end)] && push!(taken, "mpfr_done(a1)")
     rt in (Nothing, Int32, Int64, UInt64, Float64) || error("$f returns a $rt: write its port by hand")
     tuple = length(types) == 1 ? "($(types[1]),)" : "($(join(types, ", ")))"
     call = "ccall((:$f, \"julia_c\"), $(rt === Nothing || f in VOID ? "Cvoid" : rt), $(join([tuple; passed], ", ")))"

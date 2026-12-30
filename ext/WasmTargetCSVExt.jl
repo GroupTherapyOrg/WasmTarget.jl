@@ -39,4 +39,8 @@ end; m)
     return CSV._WriterColumns{Tuple{Vararg{CSV._Stager}}}(original, direct, fallback, stagers), rowbound
 end
 
+# CSV copies a short text it read from the two words that hold it, by a pointer to them; a module has no address inside an object. Its
+# bytes one by one are the same text (src/write.jl:273)
+@overlay EXT_METHOD_TABLE CSV._appendstring!(out::CSV._WriteOutput, s::CSV.DataString, o::CSV.WriteOpts) = CSV._appendbytes!(out, codeunits(s), o, true)
+
 end # module WasmTargetCSVExt

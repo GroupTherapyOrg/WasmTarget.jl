@@ -114,13 +114,14 @@ end
     # tc's body alone in standalone mode (thr's is not generated), each instruction accepted by the
     # builder (D10): the enter's record of the exception stack's depth, a BLOCK typed by the exception
     # tag's payload, the try_table catching the tag into it around the call, an unreachable after the
-    # try_table's end; after the block's end the payload dropped and Julia's the_exception, the top of the
+    # try_table's end; after the block's end the payload's stack trace compared with that of the exception last escaped to
+    # the host (jl_land_excstack), the payload dropped, and Julia's the_exception, the top of the
     # task's exception stack (jl_current_exception), narrowed to E, cast
     local names = generated_instructions(TryGenCases.tc, (Int64,); standalone = true)
     local t = findfirst(==("try_table"), names)
     @test names[1:2] == ["call", "local.set"] && names[t-2:t] == ["block", "block", "try_table"] && names[t+1:t+2] == ["local.get", "call"]
     local u = findfirst(==("unreachable"), names)
-    @test names[u-1:u+6] == ["end", "unreachable", "end", "drop", "drop", "call", "ref.cast", "local.set"]
+    @test names[u-1:u+10] == ["end", "unreachable", "end", "call", "ref.eq", "call", "ref.null", "drop", "drop", "call", "ref.cast", "local.set"]
     # nested try regions: the value the inner catch receives, x, through its Upsilon into the PhiC's
     # register, which the catch block reads
     local nn = generated_instructions(TryGenCases.tn, (Int64,); standalone = true)

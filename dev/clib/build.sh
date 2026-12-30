@@ -77,6 +77,10 @@ rm -f "$O"/mpz_{inp_raw,inp_str,out_raw,out_str}.o
 
 # MPFR 4.2.2 over that GMP
 M=$work/mpfr-src
+# Julia widens the exponents to all MPFR has when its process starts (julia/base/mpfr.jl:46 __init__); a module runs no such code, so
+# the library starts with them: 2^62 - 1, MPFR's own MPFR_EMAX_MAX for a 64-bit `long`
+perl -pi -e 's/^(#define MPFR_EMAX_DEFAULT .*)1 << 30(.*)$/${1}1 << 62$2/' "$M/mpfr.h"
+grep -q "MPFR_EMAX_DEFAULT .*1 << 62" "$M/mpfr.h" || { echo "MPFR's default exponent is no longer where it was" >&2; exit 1; }
 DEFS="-DHAVE_STDIO_H=1 -DHAVE_INTTYPES_H=1 -DHAVE_STDINT_H=1 -DHAVE_LITTLE_ENDIAN=1 -DHAVE_LOCALE_H=1 -DHAVE_WCHAR_H=1 -DHAVE_STDARG=1 \
  -DHAVE_STRUCT_LCONV_DECIMAL_POINT=1 -DHAVE_STRUCT_LCONV_THOUSANDS_SEP=1 -DHAVE_ALLOCA_H=1 -DHAVE_ALLOCA=1 -DHAVE_UINTPTR_T=1 -DHAVE_VA_COPY=1 \
  -DHAVE_INTMAX_T=1 -DMPFR_HAVE_INTMAX_MAX=1 -DMPFR_HAVE_NORETURN=1 -DMPFR_HAVE_BUILTIN_UNREACHABLE=1 -DHAVE_SUBNORM_DBL=1 -DHAVE_SUBNORM_FLT=1 \

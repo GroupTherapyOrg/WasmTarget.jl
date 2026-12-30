@@ -9,6 +9,7 @@ end
 # backtrace's raw frames, their count and the exception)
 @quarantine pin"julia/src/julia_internal.h:1534 _jl_excstack_t" "Julia's task holds a stack of the exceptions thrown and not yet handled, its entries in one growable buffer" Core.Memory mutable struct jl_excstack_t
     top::Int
+    escaped::Int       # the top as an exception left an export (jl_escape_excstack), 0 once another is pushed
     reserved_size::Int
     raw::Memory{jl_excstack_slot_t}
 end
@@ -319,7 +320,7 @@ end
 @quarantine pin"julia/src/rtutils.c:386 jl_reserve_excstack" "Julia's task holds its exception stack in a buffer reserved to the size a push needs" Core.Memory @noinline function jl_reserve_excstack(reserved_size::Int)::Nothing
     local s = jl_current_task_excstack[]
     s !== nothing && s.reserved_size >= reserved_size && return nothing
-    local new_s = jl_excstack_t(0, reserved_size, Memory{jl_excstack_slot_t}(undef, reserved_size))
+    local new_s = jl_excstack_t(0, 0, reserved_size, Memory{jl_excstack_slot_t}(undef, reserved_size))
     s === nothing || jl_copy_excstack(new_s, s)
     jl_current_task_excstack[] = new_s
     return nothing
@@ -332,6 +333,7 @@ end
     @inbounds s.raw[s.top + 1] = jl_excstack_slot_t(bt)
     @inbounds s.raw[s.top + 2] = jl_excstack_slot_t(exception)
     s.top += 2
+    s.escaped = 0
     return nothing
 end
 
@@ -345,6 +347,32 @@ end
 @quarantine pin"julia/src/rtutils.c:370 jl_restore_excstack" "Julia's codegen restores the exception stack's depth at a pop_exception (julia/src/codegen.cpp:6231), and the host's JL_CATCH after a call that escaped (julia/src/julia.h:2555)" Core.Int @noinline function jl_restore_excstack(state::Int)::Nothing
     local s = jl_current_task_excstack[]
     s === nothing || (s.top = state)
+    return nothing
+end
+
+# jl_escape_excstack: an exception leaves the export the host called. The host is the catching frame, so the top is set back to `state`; where the
+# host lets the exception pass to a Julia frame that called the host, it is not caught there, and `escaped` keeps the top it had
+@quarantine pin"julia/src/rtutils.c:370 jl_restore_excstack" "the host's JL_CATCH restores the depth of the stack (julia/src/julia.h:2555), but WebAssembly's cannot be told from a host that lets the exception pass" Core.Int @noinline function jl_escape_excstack(state::Int)::Nothing
+    local s = jl_current_task_excstack[]
+    s === nothing && return nothing
+    s.escaped == 0 && (s.escaped = s.top)
+    s.top = state
+    return nothing
+end
+
+# jl_escaped_bt_data: the backtrace of the exception that left an export, `nothing` where another was pushed since. Each throw makes its own, and a
+# rethrow keeps it, so a catch knows by it whether that exception is the one it lands with
+@quarantine pin"julia/src/julia_internal.h:1558 jl_excstack_bt_data" "an entry's backtrace lies below its exception" Core.Any @noinline function jl_escaped_bt_data()::Any
+    local s = jl_current_task_excstack[]::jl_excstack_t
+    return s.escaped == 0 ? nothing : @inbounds s.raw[s.escaped - 1].value
+end
+
+# jl_land_excstack: a catch lands, `same` whether with the exception that left an export: its entry is the top again, as in Julia, whose throw
+# leaves its entry on the stack whatever C frames it passes. A slot above the top keeps its value until a push, which sets `escaped` to 0, writes it
+@quarantine pin"julia/src/task.c:756 throw_internal" "a throw's entry is the top of the stack where a catch lands, whatever frames of C it passed" Core.Nothing @noinline function jl_land_excstack(same::Bool)::Nothing
+    local s = jl_current_task_excstack[]::jl_excstack_t
+    same && (s.top = s.escaped)
+    s.escaped = 0
     return nothing
 end
 
@@ -650,19 +678,57 @@ end
     _wasm_only(Bool)
 
 """
-    open_type(T) -> Bool
+    open_type(T, world) -> Bool
 
 Whether neither the class table nor a tuple's fields decide a test against the type `T`: a UnionAll or a type of a free
 type variable, which Julia decides by its environment (julia/src/subtype.c:1419 subtype), a tuple type with a Vararg
-field (:1348 subtype_tuple), and the `Type{X}` of one. A Union is decided by its members, a tuple type by its fields.
+field (:1348 subtype_tuple), and the `Type{X}` of one or of a type that equals another (only_equal_to_itself). A Union is decided by its members, a tuple type by its fields.
 """
-@quarantine pin"julia/src/subtype.c:1419 subtype" "Julia decides a UnionAll by its environment and a Vararg by its length, where dart's class table and record rule decide every type" Base.has_free_typevars function open_type(@nospecialize(T))::Bool
+@quarantine pin"julia/src/subtype.c:1419 subtype" "Julia decides a UnionAll by its environment and a Vararg by its length, where dart's class table and record rule decide every type" Base.has_free_typevars function open_type(@nospecialize(T), world::NirWorld)::Bool
     (T isa UnionAll || T isa TypeVar) && return true
     # (Julia 1.14's types of one type value, no DataTypes, are decided by its own answers alone)
     T isa DataType || return Base.isType(T)
     Base.has_free_typevars(T) && return true
-    Base.isType(T) && return open_type(T.parameters[1])
+    Base.isType(T) && return open_type(T.parameters[1], world) || !only_equal_to_itself(T.parameters[1], world)
     return T <: Tuple && any(p -> p isa Core.TypeofVararg, T.parameters)
+end
+
+# whether no other type equals `X`: a tuple type with fields equals the UnionAll Tuple{<:A} (a tuple's fields are covariant, subtype.c:1348
+# subtype_tuple), and Tuple{Union{A,B}} the Union of Tuple{A} and Tuple{B}; Union{}'s own and Type{Union{}} (subtype.c:438 obviously_unequal)
+# are two equal types, and so are two of a name with such parameters
+@quarantine pin"julia/src/subtype.c:2511 jl_isa" "Julia's Type{X} holds every type equal to X (jl_types_equal), of which a tuple with fields has several" Core.Union function only_equal_to_itself(@nospecialize(X), world::NirWorld)::Bool
+    X isa Union && return only_equal_to_itself(X.a, world) && only_equal_to_itself(X.b, world)
+    X isa UnionAll && return false
+    X isa DataType || return true
+    (X === Core.TypeofBottom || X === Core.TypeofBottom.super) && return false
+    X <: Tuple && return isempty(X.parameters)
+    return !(X in world.respelled) && all(P -> only_equal_to_itself(P, world), X.parameters)
+end
+
+# `X` with each of its variables that allows one type replaced by that type, which Julia calls equal to it: `Vector{T} where Int<:T<:Int`
+# is `Vector{Int}`, and `Vector{T} where T<:Union{}` is `Vector{Union{}}`
+@quarantine pin"julia/src/subtype.c:2511 jl_isa" "Julia's Type{X} holds every type equal to X (jl_types_equal), a UnionAll of one instance among them" Core.UnionAll function one_type_spelling(@nospecialize(X::Type))::Type
+    X isa UnionAll || return X
+    local v = X.var
+    (v.ub === Union{} || v.lb === v.ub) && !Base.has_free_typevars(v.ub) && return one_type_spelling(X{v.ub})
+    local body = X.body isa UnionAll ? one_type_spelling(X.body) : X.body
+    return UnionAll(v, body)
+end
+
+# the class of the values of `Type{X}`: X's kind, or the open Type where a type equal to X is of another kind, as Tuple{<:A}
+# is a UnionAll and Tuple{A} a DataType
+@quarantine pin"julia/src/subtype.c:2511 jl_isa" "Julia's Type{X} holds every type equal to X, of whatever kind; a WasmGC reference is of one class" Core.DataType function type_value_class(@nospecialize(X), world::NirWorld)::DataType
+    local one_kind = only_equal_to_itself(X, world) || X === Core.TypeofBottom || X === Core.TypeofBottom.super
+    if X isa UnionAll
+        local body = X
+        one_kind = true
+        while body isa UnionAll
+            one_kind &= body.var.lb === Union{} && body.var.ub !== Union{}      # (one that allows a single type equals the type made of it)
+            body = body.body
+        end
+        one_kind &= body isa DataType && body.name !== Tuple.name
+    end
+    return one_kind ? typeof(X) : supertype(DataType)
 end
 
 """
@@ -707,8 +773,8 @@ end
     body isa DataType && body.name === Tuple.name && !isempty(body.parameters) || return false
     local first_ = body.parameters[1]
     local element, len = first_ isa Core.TypeofVararg ? (isdefined(first_, :T) ? first_.T : Any, isdefined(first_, :N) ? first_.N : nothing) : (first_, nothing)
-    first_ isa Core.TypeofVararg ? length(body.parameters) == 1 : all(p -> p === element, body.parameters) || return false
-    element isa TypeVar ? element.lb === Union{} && !Base.has_free_typevars(element.ub) : !Base.has_free_typevars(element) || return false
+    (first_ isa Core.TypeofVararg ? length(body.parameters) == 1 : all(p -> p === element, body.parameters)) || return false
+    (element isa TypeVar ? element.lb === Union{} && !Base.has_free_typevars(element.ub) : !Base.has_free_typevars(element)) || return false
     return all(v -> v === element || v === len && v.lb === Union{} && v.ub === Any, variables)
 end
 
@@ -727,10 +793,12 @@ end
     local words = cld(length(types), 32)
     local bits = UInt32[]
     local stored = Dict{Vector{UInt32},Int32}()
-    local row(answer::Function)::Int32 = begin
+    # `S` is an argument, never captured: a closure's type names the type it captures, and Julia 1.12 compiles `T isa S` for such an `S`
+    # to a test for the one object (julia/src/cgutils.cpp:1933 emit_isa), false where its jl_isa is true: Tuple{<:Int} isa Type{Tuple{Int}}
+    local row(answer::Function, @nospecialize(S))::Int32 = begin
         local line = zeros(UInt32, words)
         for (k, T) in enumerate(types)
-            T isa Type && answer(T) && (line[(k - 1) >> 5 + 1] |= UInt32(1) << ((k - 1) & 31))
+            T isa Type && answer(T, S) && (line[(k - 1) >> 5 + 1] |= UInt32(1) << ((k - 1) & 31))
         end
         get!(stored, line) do
             append!(bits, line)
@@ -740,10 +808,10 @@ end
     local rows = fill(Int32(-1), length(types))
     local open = 0
     for (k, S) in enumerate(types)
-        S isa Type && open_type(S) || continue
+        S isa Type && open_type(S, translator.component) || continue
         rows[k] = open
         open += 1
-        push!(rows, row(T -> T <: S), row(T -> T isa S), row(T -> S <: T), open_type_tuples(S))
+        push!(rows, row(<:, S), row(isa, S), row(>:, S), open_type_tuples(S))
     end
     return OpenTypeTables(Core.svec(held...), rows, bits)
 end

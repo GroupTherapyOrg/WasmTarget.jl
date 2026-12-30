@@ -89,7 +89,8 @@ has no method. Nothing where a longer call's method cannot be told from its argu
     for m in open
         bound = max(bound, Int(m.method.nargs) - 3)
     end
-    local cases = Int[n for n in least:bound if Core.Compiler.findsup(signature_of_count(S, n), table)[1] !== nothing]
+    # (a method that takes some of the calls of a number: which one takes this call is found as it is made, by the arguments' own types)
+    local cases = Int[n for n in least:bound if !isempty(Core.Compiler.findall(signature_of_count(S, n), table; limit = typemax(Int32) % Int).matches)]
     local every = Tuple{signature_of_count(S, bound + 1).parameters..., S.parameters[end]}
     local longer = Any[]
     for m in open
@@ -109,7 +110,9 @@ end
     local found = Core.Compiler.findall(S, table; limit = typemax(Int32) % Int)
     found === nothing && return nothing
     local k = findfirst(m -> S <: m.method.sig, found.matches)
-    return k === nothing ? nothing : found.matches[k]
+    # Where another method takes some of these calls and neither is the more specific, Julia throws a MethodError: which calls those are, the
+    # types of the arguments decide. (Julia's lookup leaves such a method out of its answer and says that there is one)
+    return k === nothing || found.ambig ? nothing : found.matches[k]
 end
 
 # whether every argument from the `k`th on is a `T`
@@ -124,7 +127,8 @@ end
 # specialized on each length, and seldom read, is the number of arguments, which only run time knows
 @quarantine pin"julia/base/meta.jl:325 partially_inline!" "a static parameter with no value yet, which the lowered code names by its position" Core.MethodMatch function reads_open_parameter(m::Core.MethodMatch, world::UInt)::Bool
     # the number of arguments left open is bound to a bare Vararg, which is no value of the program's either
-    any(open_parameter, m.sparams) || return false
+    # (a generated method has no code before the number of its arguments is known, but where it gives some for that case)
+    any(open_parameter, m.sparams) || return isdefined(m.method, :generator) && Core.Compiler.retrieve_code_info(Core.Compiler.specialize_method(m), world) === nothing
     local source = Core.Compiler.retrieve_code_info(Core.Compiler.specialize_method(m), world)
     source isa Core.CodeInfo || return true
     local reads(@nospecialize(x)) = Meta.isexpr(x, :static_parameter) ? open_parameter(m.sparams[x.args[1]]) : x isa Expr ? any(reads, x.args) :
@@ -185,7 +189,8 @@ end
 # A parameter that is a value, a tuple's length, which the arguments' types give though they are not all known: `NTuple{2,Any}` is of
 # length 2 whatever it holds. Julia's inference takes one for a constant so. Not a type, which a value of a narrower type may change
 @quarantine pin"julia/Compiler/src/inferencestate.jl:689 sptypes_from_meth_instance" "a parameter of a method that the types of its arguments give, some of them not known" Core.SimpleVector function settled_parameter(asked::Core.SimpleVector)::Union{Some,Nothing}
-    length(asked) > 3 && all(T -> Base.isconcretetype(T) || Base.isType(T), (asked[2], asked[3])) && !any(Base.isvarargtype, asked) || return nothing
+    # (a signature known by its kind alone, one of many a call may have, names no parameter)
+    length(asked) > 3 && Base.isconcretetype(asked[2]) && Base.isType(asked[3]) && !(asked[3].parameters[1] isa TypeVar) && !any(Base.isvarargtype, asked) || return nothing
     local found = static_parameter_of(asked)
     return found === nothing || something(found) isa Type ? nothing : found
 end
@@ -781,7 +786,8 @@ statement an argument is the result of: Julia's inliner gathers the arguments be
         end
         Expr(:call, apply_open, Tuple(kinds), args[2], segments...)
     end
-    isconcretetype(F) || Base.isType(F) || return opened()
+    # (a type picked as the program runs is a DataType or a UnionAll, whose values are each a constructor of its own)
+    isconcretetype(F) && !(F <: Type) || Base.isType(F) || return opened()
     local into_tuple = F === typeof(Core.tuple)
     local ps, open, layout, operands = Any[F], Any[], Bool[], Any[]
     for a in args[3:end]

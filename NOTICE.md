@@ -8,6 +8,9 @@ WasmTarget.jl is under the Apache License 2.0 ([LICENSE.md](LICENSE.md)), except
 | `src/patch/`, parts of `src/julia/` and `ext/`: methods of Julia's Base and standard libraries, and functions of its C runtime | [Julia](https://github.com/JuliaLang/julia) | MIT, below |
 | `src/llvm/`, the 128-bit division in `src/julia/runtime/`, and the reading of a decimal number in `src/patch/strtod.jl` | [LLVM and compiler-rt](https://github.com/llvm/llvm-project) | Apache 2.0 with LLVM exceptions, `src/lib/LICENSE.llvm` |
 | `src/patch/unicode.jl` and its tables | [utf8proc](https://github.com/JuliaStrings/utf8proc) | MIT, and the Unicode data licence, below |
+| the way C libraries are linked: `src/julia/runtime/c_library.jl`, `src/julia/runtime/pcre2.jl`, `src/patch/pcre.jl`, `dev/clib/shim.c` | [WasmCompat.jl and WasmCodegen.jl](https://github.com/JuliaWASM) | MIT, in the words of Julia's below: Copyright (c) 2026 Panagiotis Georgakopoulos and contributors; Copyright (c) 2026 Gabriel Baraldi and contributors |
+| `src/js/julia_task.mjs`, except for what its first line names | [WasmCodegen.jl](https://github.com/JuliaWASM/WasmCodegen.jl) | MIT, its text in the file: Copyright (c) 2026 Gabriel Baraldi and contributors |
+| `ARRAY_HELPER` in `src/js/julia_host.mjs`, a small module as bytes | [dart2wasm](https://github.com/dart-lang/sdk) | BSD, below |
 | the calendar's arithmetic in `src/julia/trim/base.jl` | [musl](https://musl.libc.org) | MIT, below |
 | `src/julia/runtime/gmp.jl` | [GMP](https://gmplib.org) 6.3.0 | LGPL v3 or later, `src/lib/LICENSE.gmp` and `src/lib/LICENSE.gpl3` |
 | `src/julia/runtime/mpfr.jl` | [MPFR](https://www.mpfr.org) 4.2.2 | LGPL v3 or later, `src/lib/LICENSE.mpfr` and `src/lib/LICENSE.gpl3` |

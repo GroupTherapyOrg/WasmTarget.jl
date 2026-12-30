@@ -15,8 +15,9 @@ end
 end
 
 # whether a type has a show method of a MIME type, a question inference answers where it knows the type (tfuncs.jl:3171
-# _hasmethod_tfunc): Base's body, compiled for each type of value, where Base compiles one for all
-@quarantine pin"julia/base/multimedia.jl:76 showable" "Base's showable asks for the method as the program runs; a module's methods are known when it is compiled" Base.showable @overlay METHOD_TABLE function Base.showable(::MIME{mime}, x::T)::Bool where {mime,T}
+# _hasmethod_tfunc): Base's body, compiled for each type of value, where Base compiles one for all;
+# called and not inlined, so a value whose type only run time knows is asked by the type it has
+@quarantine pin"julia/base/multimedia.jl:76 showable" "Base's showable asks for the method as the program runs; a module's methods are known when it is compiled" Base.showable @overlay METHOD_TABLE @noinline function Base.showable(::MIME{mime}, x::T)::Bool where {mime,T}
     return hasmethod(show, Tuple{IO,MIME{mime},T})
 end
 

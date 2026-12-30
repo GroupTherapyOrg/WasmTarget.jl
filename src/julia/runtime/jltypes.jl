@@ -434,8 +434,8 @@ code generator lowers to a call of this port (src/intrinsics.jl, the type_hash a
     @static if VERSION >= v"1.14-"
         tu === Core.TypeEq || tu === Core.TypeEgal ? jl_error("WasmTarget: the hash of a type of one type value, made as the program ran") : nothing
     end
-    # Union{}, jl_type_hash's last arm, its jl_object_id
-    return jl_object_id_of_type(v)
+    # Union{}, type_hash's last arm: its jl_object_id, of which the C function's `unsigned` keeps the low half
+    return UInt(jl_object_id_of_type(v) % UInt32)
 end
 
 """
@@ -452,8 +452,9 @@ DataType value holds (src/intrinsics.jl, the datatype_hash_of arm); natively the
     jl_object_id_of_type(v) -> UInt
 
 The object id of a type, and of a SimpleVector, a type's parameters among them (julia/src/builtins.c:489 jl_object_id_): a DataType's
-is read from the closed world's table by the class id its value holds, the compiling process's answer; a Union's, a UnionAll's and
-Union{}'s that of an immutable (immut_id_), its type's hash mixed with each field's id; a SimpleVector's its elements' in turn
+is read from the closed world's table by the class id its value holds, the compiling process's answer; a Union's and Union{}'s that
+of an immutable (immut_id_), its type's hash mixed with each field's id; a UnionAll's that of its body with its variables counted from
+the inside (type_object_id_), as `===` compares two; a TypeVar's its identity's; a SimpleVector's its elements' in turn
 (:335 hash_svec). The port of the foreign call jl_object_id, which jl_object_id (src/julia/runtime/hashing.jl) and Base make of these.
 """
 @quarantine pin"julia/src/builtins.c:489 jl_object_id_" "a type's object id is made of its hash and its parts' ids, a SimpleVector's of its elements'" Core.SimpleVector @noinline function jl_object_id_of_type(@nospecialize(v::Any))::UInt
@@ -465,13 +466,14 @@ Union{}'s that of an immutable (immut_id_), its type's hash mixed with each fiel
         local u = Runtime.unsafe_cast(Union, v)
         return bitmix(bitmix(datatype_hash(Union), jl_object_id_of_type(u.a)), jl_object_id_of_type(u.b))
     elseif kind === UnionAll
-        local w = Runtime.unsafe_cast(UnionAll, v)
-        return bitmix(bitmix(datatype_hash(UnionAll), jl_object_id(w.var)), jl_object_id_of_type(w.body))
+        return type_object_id_(v, nothing)
+    elseif kind === TypeVar
+        return jl_object_id_identity(Runtime.unsafe_cast(TypeVar, v))
     elseif kind === Core.SimpleVector
         local s = Runtime.unsafe_cast(Core.SimpleVector, v)
         local h = UInt(0)
         for i in 1:length(s)
-            h = bitmix(h, jl_object_id(s[i]))
+            h = bitmix(h, isassigned(s, i) ? jl_object_id(s[i]) : UInt(0))
         end
         return h
     end
@@ -483,6 +485,50 @@ Union{}'s that of an immutable (immut_id_), its type's hash mixed with each fiel
     kind === Core.TypeofBottom || jl_error("the object id of a value of the runtime's own")
     return ~datatype_hash(Core.TypeofBottom)
 end
+
+# a variable of a UnionAll around the type being hashed, and those around it
+@quarantine pin"julia/src/builtins.c:352 jl_varidx_t" "the variables a type's hash counts from the inside" Core.TypeVar struct VarIdx
+    var::TypeVar
+    prev::Union{Nothing,VarIdx}
+end
+# the hash of a type inside a UnionAll: a variable bound there by its place, so two that differ in their variables' objects alone hash alike
+@quarantine pin"julia/src/builtins.c:354 type_object_id_" "a UnionAll's object id counts its variables from the inside" Core.UnionAll function type_object_id_(@nospecialize(v::Any), env::Union{Nothing,VarIdx})::UInt
+    local kind = typeof(v)
+    if kind === TypeVar
+        local pe = env
+        local i = 0
+        while pe !== nothing
+            pe.var === v && return UInt((i << 8) + 42)
+            i += 1
+            pe = pe.prev
+        end
+        return jl_object_id_identity(Runtime.unsafe_cast(TypeVar, v))
+    elseif kind === Union
+        local u = Runtime.unsafe_cast(Union, v)
+        return bitmix(bitmix(datatype_hash(Union), type_object_id_(u.a, env)), type_object_id_(u.b, env))
+    elseif kind === UnionAll
+        local w = Runtime.unsafe_cast(UnionAll, v)
+        local h = bitmix(bitmix(wasm_symbol_hash(w.var.name), type_object_id_(w.var.lb, env)), type_object_id_(w.var.ub, env))
+        return bitmix(h, type_object_id_(w.body, VarIdx(w.var, env)))
+    elseif kind === DataType
+        local d = Runtime.unsafe_cast(DataType, v)
+        isconcretetype(d) && return jl_object_id_of_type(d)
+        local h = ~(UInt(jl_typename_hash_low(d)) | UInt(jl_typename_hash_high(d)) << 32)
+        local ps = d.parameters
+        for i in 1:length(ps)
+            h = bitmix(h, type_object_id_(ps[i], env))
+        end
+        return h
+    elseif kind === Core.TypeofVararg
+        local va = Runtime.unsafe_cast(Core.TypeofVararg, v)
+        return bitmix(type_object_id_(isdefined(va, :T) ? va.T : Any, env), type_object_id_(isdefined(va, :N) ? va.N : nothing, env))
+    end
+    return jl_object_id(v)
+end
+@quarantine pin"julia/src/julia.h:547 jl_typename_t" "Julia reads the low word of a type's name's hash through its TypeName" Core.TypeName @noinline jl_typename_hash_low(t::DataType)::UInt32 =
+    (getfield(getfield(t, :name)::Core.TypeName, :hash) % UInt) % UInt32
+@quarantine pin"julia/src/julia.h:547 jl_typename_t" "Julia reads the high word of a type's name's hash through its TypeName" Core.TypeName @noinline jl_typename_hash_high(t::DataType)::UInt32 =
+    ((getfield(getfield(t, :name)::Core.TypeName, :hash) % UInt) >> 32) % UInt32
 @quarantine pin"julia/src/builtins.c:489 jl_object_id_" "the low word of a DataType's object id, of a type only run time knows" Base.objectid @noinline jl_object_id_low(d::DataType)::UInt32 = objectid(d) % UInt32
 @quarantine pin"julia/src/builtins.c:489 jl_object_id_" "the high word of a DataType's object id, of a type only run time knows" Base.objectid @noinline jl_object_id_high(d::DataType)::UInt32 = (objectid(d) >> 32) % UInt32
 

@@ -149,6 +149,8 @@ each row here has a native one, Julia's evaluation of it, so the row names the f
     LoweredPrimitive(jl_datatype_hash_of, :datatype_hash_of, nothing, Core.UInt32),
     LoweredPrimitive(jl_object_id_low, :typename_field, :object_id_low, Core.UInt32),
     LoweredPrimitive(jl_object_id_high, :typename_field, :object_id_high, Core.UInt32),
+    LoweredPrimitive(jl_typename_hash_low, :typename_field, :hash_low, Core.UInt32),
+    LoweredPrimitive(jl_typename_hash_high, :typename_field, :hash_high, Core.UInt32),
     LoweredPrimitive(image_object_id, :image_object_id, nothing, Core.UInt64),
     LoweredPrimitive(module_binding_answers, :module_binding_answers, nothing, Core.UInt32),
     LoweredPrimitive(module_binding_object, :module_binding_object, nothing, Core.Binding),

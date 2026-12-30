@@ -3,6 +3,7 @@
 () -> begin
     sections = Tuple{String,String}[
         ("compiling", "Compiling"),
+        ("types", "Types as values"),
         ("numbers", "Numbers"),
         ("errors", "Errors"),
         ("tasks", "Tasks and threads"),
@@ -24,10 +25,19 @@
             ),
         ),
         section(
+            "types", "Types as values",
+            points(
+                ("Two types can be equal and still be written differently, such as ", code("Tuple{Int}"), " and ", code("Tuple{T} where T<:Int"), ". Asked whether one ", code("isa Type{X}"), " of the other, code compiled by Julia 1.12 can say no where its interpreter says yes. WasmTarget says yes, and so does Julia 1.14.", see("test/src/type_equality.jl")),
+                ("The names and types of a ", code("Tables.Schema"), " are vectors. In Julia they are tuples. They hold the same values.", see("ext/WasmTargetTablesExt.jl")),
+            ),
+        ),
+        section(
             "numbers", "Numbers",
             points(
-                (code("muladd"), " always rounds once. Native Julia rounds once or twice, depending on the processor and the code around it. So the last digits of a long calculation can differ.", see("src/patch/floatfuncs.jl")),
+                (code("muladd"), " of ", code("Float32"), " and ", code("Float64"), " always rounds once. Native Julia rounds once or twice, depending on the processor and the code around it. So the last digits of a long calculation can differ.", see("src/patch/floatfuncs.jl")),
+                ("An empty broadcast over a tuple whose element types are known only when the program runs has element type ", code("Any"), ". Native Julia picks a narrower type.", see("test/src/open_broadcasts.jl")),
                 ("Matrix results can differ in the last digits, because OpenBLAS has different code for each processor. The tests compare nine digits.", see("test/src/linked_library.jl")),
+                ("ForwardDiff carries 1, 2, 3, 4, 8 or 12 derivatives at once, where native Julia can carry any number up to 12. The derivatives are the same, and some inputs take one more pass.", see("ext/WasmTargetForwardDiffExt.jl")),
             ),
         ),
         section(
@@ -36,13 +46,14 @@
                 ("An error that the program does not catch reaches JavaScript as a ", code("WebAssembly.Exception"), ", without its message. Compile with ", code("show_errors = true"), " to print the message to standard error first, as Julia does.", see("test/src/standard_streams.jl")),
                 ("Error messages end before the hints and the list of closest methods.", see("src/patch/show_errors.jl")),
                 ("There is no Julia stack trace. ", code("catch_backtrace()"), " is empty.", see("src/patch/show_errors.jl")),
+                ("Of a failed task only its last exception is kept: ", code("current_exceptions(t)"), " has one entry, also where the task threw inside a ", code("catch"), " block. The running task's own exceptions are all there.", see("src/julia/runtime/task.jl")),
                 ("A log message names its file without the folder.", see("test/src/logging.jl")),
             ),
         ),
         section(
             "tasks", "Tasks and threads",
             points(
-                ("There is one thread, and ", code("Threads.nthreads()"), " is 1. Threads in a browser cannot share Julia's objects. ", code("Threads.@threads"), " and ", code("Threads.@spawn"), " work, on that one thread.", see("src/patch/runtime_internals.jl")),
+                ("There is one thread, and ", code("Threads.nthreads()"), " is 1: the default pool has it, and the interactive pool has none. Threads in a browser cannot share Julia's objects. ", code("Threads.@threads"), " and ", code("Threads.@spawn"), " work, on that one thread.", see("src/patch/runtime_internals.jl")),
                 ("Tasks need a browser with JavaScript Promise Integration. The tasks example runs in current versions of Chromium, Firefox and WebKit, the engine of Safari.", see("docs/checks/browser.mjs")),
                 ("When every task is waiting and nothing can wake one, the call stops with an error. Native Julia waits forever.", see("test/src/tasks.jl")),
             ),

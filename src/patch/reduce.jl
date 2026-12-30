@@ -42,6 +42,15 @@ end
     return abs2(Base.reduce_empty(op, T))
 end
 
+# the two of a maximum, which Base answers with zero (the replacements above would stand before them)
+@quarantine pin"julia/base/reduce.jl:366 mapreduce_empty" "julia/base/reduce.jl:366 mapreduce_empty leaves T untyped under trim verification; ::Type{T} keeps zero(T) concrete" Base.mapreduce_empty @consistent_overlay METHOD_TABLE @inline function Base.mapreduce_empty(f::typeof(abs), op::typeof(max), ::Type{T})::Any where {T}
+    return abs(zero(T))
+end
+
+@quarantine pin"julia/base/reduce.jl:367 mapreduce_empty" "julia/base/reduce.jl:367 mapreduce_empty leaves T untyped under trim verification; ::Type{T} keeps zero(T) concrete" Base.mapreduce_empty @consistent_overlay METHOD_TABLE @inline function Base.mapreduce_empty(f::typeof(abs2), op::typeof(max), ::Type{T})::Any where {T}
+    return abs2(zero(T))
+end
+
 # a fold over a tuple. Base wraps the tuple in a Generator and at once unwraps it into the reducing function
 # (_xfadjoint_unwrap); the Generator's type holds the tuple's, which for a varargs tuple of open length only run time knows,
 # so the function it unwraps to is made here directly

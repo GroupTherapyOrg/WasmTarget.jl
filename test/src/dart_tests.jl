@@ -1152,7 +1152,8 @@ end
 # use (a process's first compile ~30 s, a new path's ~20 s) is no case's cost, and which case pays it depends
 # on the corpus's order. A compile that never returns is cut by dev/check.sh's hard limit (dev/corpus.sh's in
 # the whole run), which names the case _dart_outcome wrote to WT_PROGRESS.
-const DART_COMPILE_BUDGET = get(ENV, "CI", "") == "true" ? 30.0 : 10.0
+# (an installed package's tests run on any machine: there it stops only what never ends)
+const DART_COMPILE_BUDGET = get(ENV, "CI", "") == "true" ? 30.0 : ispath(joinpath(@__DIR__, "..", "..", ".git")) ? 10.0 : 300.0
 _dart_secs(t::NamedTuple)::Float64 = t.time - t.compile_time
 
 # each case's hard limit, its watchdog and its cut (test/dart_limit.jl)

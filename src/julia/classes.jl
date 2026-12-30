@@ -251,7 +251,8 @@ end
             keys === nothing || return keys
         elseif st isa NirCall && nir_callee(st) === Core.apply_type
             local folds = apply_type_folds(apply_type_operands(b, st.args[2:end], at))
-            folds isa String || return Union{Any[Core.Typeof(r) for (_, r) in folds]...}
+            # (a `Vararg` is no type: a tuple type ending in one only run time knows is refused by the type inferred for it)
+            folds isa String || any(((_, r),) -> !(r isa Type), folds) || return Union{Any[Core.Typeof(r) for (_, r) in folds]...}
         end
     end
     return nir_value_type(b, a)
@@ -305,7 +306,8 @@ closed world names it).
     local out = NirBinding[]
     for m in ms, s in ss
         local bd = NirBinding(world, GlobalRef(m, s))
-        bd.defined && !bd.constant &&
+        !bd.constant && (bd.defined || Base.binding_kind(bd.partition) in (Base.PARTITION_KIND_GLOBAL, Base.PARTITION_KIND_DECLARED, Base.PARTITION_KIND_IMPLICIT_GLOBAL,
+                                                                         Base.PARTITION_KIND_EXPLICIT, Base.PARTITION_KIND_IMPORTED)) &&
             return "src/julia/classes.jl module_global_pairs: a global read of $(m).$(s), a binding the program may assign, which no body of the closed world names"
         push!(out, bd)
     end
@@ -398,6 +400,18 @@ formal(dev/formal/TypeCacheLookup.tla) Total, Agrees: every key the operands can
 end
 
 """
+    tested_type(operand, static) -> Union{Nothing,Type}
+
+The type an isa or a typeassert tests against, `static` the type of its operand: the operand where it is a literal, else the one type
+its own type names; nothing where only run time knows it. Never a literal by its type: Julia's type cache holds one `Type{Type{X}}` for all
+equal `Type{X}` (julia/src/jltypes.c:952 typekey_eq), so that of `Type{Vector{T} where Int<:T<:Int}` may name `Type{Vector{Int}}`.
+"""
+@quarantine pin"julia/src/jltypes.c:952 typekey_eq" "a literal type is itself, where the type of it may name an equal one" Base.isType function tested_type(@nospecialize(operand), @nospecialize(static))::Union{Nothing,Type}
+    operand isa NirConst && operand.c.val isa Type && return operand.c.val
+    return Base.isType(static) && static.parameters[1] isa Type ? static.parameters[1] : nothing
+end
+
+"""
     types_equal_identity_premise(X) -> Bool
 
 Whether every DataType equal to `X` is `X` itself, so Julia's jl_types_equal of `X` and another DataType answers by
@@ -462,7 +476,7 @@ formal(dev/formal/TypesEqualSplit.tla) Total, Agrees: every pair the operands ca
             all(m -> m === DataType || Base.isType(m) && !(m.parameters[1] isa TypeVar), ms) || return nothing
             # a Type{X} of no unique representation holds every type equal to X, which no ref.eq tells
             # apart from another member's values: only as the operand's one member, never tested
-            length(ms) == 1 || all(m -> m === DataType || one_type(m), ms) ||
+            length(ms) == 1 || all(m -> m === DataType || one_type(m) && !(m.parameters[1] in translator.component.respelled), ms) ||
                 reject!(Unquarantined("src/julia/classes.jl types_equal_cache: an operand of jl_types_equal typed $op, a member of which holds every type equal to its parameter (no unique representation, Compiler/src/typeutils.jl:12 hasuniquerep), which no ref.eq with one constant tests at run time"), at)
             push!(members, ms)
         end
@@ -611,8 +625,12 @@ formal(dev/formal/TypeParamClasses.tla) ParamsClosed, NothingExtra, Terminates: 
             # object graph, as an operand's; the statement's type is met with b.types. A binding with no value
             # has none: its initializer instantiates the binding's name and module, the UndefVarError it
             # raises (nir_binding_initializer, the one list)
-            if st isa NirGlobalRead
-                for c in nir_binding_initializer(st.binding, at)
+            # (as does one the program assigns, whether it reads it or not, of its declared type)
+            local assigned = st isa NirCall ? nir_setglobal_ref(st) : nothing
+            local field = st isa NirGlobalRead ? st.binding : assigned === nothing ? nothing : nir_binding(world, assigned)
+            if field !== nothing
+                assigned === nothing || _meet_value!(out, seen, field.type, at)
+                for c in nir_binding_initializer(field, at)
                     _meet_constant!(out, seen, objs, c, at; mi = b.ci.def, stmt_idx = stmt_idx)
                 end
             end
@@ -637,11 +655,10 @@ formal(dev/formal/TypeParamClasses.tla) ParamsClosed, NothingExtra, Terminates: 
                 local folds = apply_type_folds(apply_type_operands(b, st.args[2:end], at))
                 folds isa String || foreach(((_, r),) -> r isa Type && _meet_value!(out, seen, Core.Typeof(r), at), folds)
             end
-            # a typeassert tests against the type its operand's own type names (src/code_generator.jl visit_as_expression), which its
-            # TypeError holds, and an isa against that of its (visit_is_expression), an operand the walk above passes over as a name: the constant is that one, whose variables Julia's type cache may name otherwise than the operand's does
+            # the type a typeassert or an isa tests against (tested_type), an operand the walk above passes over as a name
             if st isa NirCall && (nir_callee(st) === Core.typeassert || nir_callee(st) === Core.isa) && length(st.args) == 3
-                local tested = nir_value_type(b, st.args[3])
-                Base.isType(tested) && tested.parameters[1] isa Type && _meet_constant!(out, seen, objs, tested.parameters[1], at; mi = b.ci.def, stmt_idx = stmt_idx)
+                local tested = tested_type(st.args[3], nir_value_type(b, st.args[3]))
+                tested === nothing || _meet_constant!(out, seen, objs, tested, at; mi = b.ci.def, stmt_idx = stmt_idx)
             end
             # a tuple whose length only run time knows, Core.tuple(v...) (julia/src/builtins.c:661
             # jl_f__apply_iterate then :946 jl_f_tuple): the record of its run-time arity where the world has
@@ -726,6 +743,8 @@ formal(dev/formal/TypeParamClasses.tla) ParamsClosed, NothingExtra, Terminates: 
     copy!(world.named_types, Union{Type,Core.TypeName}[k.c.val for k in objs if k.c.val isa Type && !(k.c.val isa DataType) && k.c.val !== Union{} || k.c.val isa Core.TypeName])
     for T in world.named_types
         T isa Type && get!(world.met_types, T, T)
+        local spelled = T isa UnionAll ? one_type_spelling(T) : T
+        T isa UnionAll && spelled isa DataType && push!(world.respelled, spelled)
     end
     return out
 end
@@ -1478,15 +1497,37 @@ allocation may leave undefined whose type admits `nothing`, dart's late lowering
 end
 
 """
-    holds_reference(T) -> Bool
+    stored_inline(T, atomic) -> Bool
+
+Whether Julia stores a slot of type `T` inline: a type it can lay out inline, but no union in an atomic
+slot (datatype.c:531 and :729, `!isatomic || jl_is_datatype(fld)`), which holds a reference.
+"""
+@quarantine pin"julia/src/datatype.c:629 jl_compute_field_offsets" "julia/src/datatype.c:729 jl_compute_field_offsets: a field is inline where its type is and it is not an atomic union; :531 the same of a memory's elements" Base.allocatedinline stored_inline(@nospecialize(T), atomic::Bool)::Bool =
+    Base.allocatedinline(T) && (!atomic || T isa DataType)
+
+"""
+    holds_reference(T, atomic = false) -> Bool
 
 Whether a slot of type `T` holds a reference Julia's NULL can stand in, its #undef: one Julia stores
 boxed (`jl_field_isptr`, a memory's `arrayelem_isboxed`), or inline holding a pointer
 (`jl_type_hasptr`, a memory's `first_ptr >= 0`). An inline slot of bits (a primitive, an isbits
 struct, an isbits union) is never #undef: it holds bits.
 """
-@quarantine pin"julia/src/cgutils.cpp:2768 field_may_be_null" "julia/src/cgutils.cpp:2768 field_may_be_null tests a slot's reference as jl_field_isptr || jl_type_hasptr" Base.allocatedinline holds_reference(@nospecialize(T))::Bool =
-    !Base.allocatedinline(T) || (T isa DataType && !Base.datatype_pointerfree(T))
+@quarantine pin"julia/src/cgutils.cpp:2768 field_may_be_null" "julia/src/cgutils.cpp:2768 field_may_be_null tests a slot's reference as jl_field_isptr || jl_type_hasptr" Base.datatype_pointerfree holds_reference(@nospecialize(T), atomic::Bool = false)::Bool =
+    !stored_inline(T, atomic) || (T isa DataType && !Base.datatype_pointerfree(T))
+
+"""
+    zero_bits(T) -> NirConst
+
+What a slot of bits holds where nothing was stored in it, all of its bytes zero: a singleton's one
+value, or for an isbits union the first of its types' (its selector byte 0 too, datatype.c:551's
+`zi = 1`, which genericmemory.c:71 and cgutils.cpp:4362 clear a memory and an object by).
+"""
+@quarantine pin"julia/src/genericmemory.c:55 _new_genericmemory_" "julia/src/genericmemory.c:71 _new_genericmemory_ clears a memory's data and selector bytes: an element reads as its type's zero bits, a union's of its selector 0" Base.uniontypes function zero_bits(@nospecialize(T))::NirConst
+    # an object whose fields are not stored, which the runtime clears (datatype.c:1713), a singleton's one value: a type
+    # of bits may hold a union's selector in a field, so no array of bytes is reinterpreted as it
+    return NirConst(Core.Const(ccall(:jl_new_struct_uninit, Any, (Any,), first(Base.uniontypes(T))::DataType)))
+end
 
 """
     generic_memory_elsize(M, add_isunion) -> Int
@@ -1506,7 +1547,7 @@ the ones every constructor assigns (the trailing `n_uninitialized` of its type's
 `Core.Compiler.datatype_min_ninitialized`) holding a reference (`holds_reference`).
 """
 @quarantine pin"julia/src/cgutils.cpp:2768 field_may_be_null" "julia/src/cgutils.cpp:2768 field_may_be_null: a field past n_uninitialized's start holding a reference" Core.Compiler.datatype_min_ninitialized field_may_be_null(c::DataType, i::Int)::Bool =
-    1 <= i <= fieldcount(c) && i > Core.Compiler.datatype_min_ninitialized(c) && holds_reference(class_field_type(c, i))
+    1 <= i <= fieldcount(c) && i > Core.Compiler.datatype_min_ninitialized(c) && holds_reference(class_field_type(c, i), Base.isfieldatomic(c, i))
 
 """
     class_is_set_field(field) -> Union{ClassField,Nothing}
@@ -1520,7 +1561,7 @@ getter throws (:295), and `isdefined` reads it. Every other field that may be un
 null for #undef (useNull). The one test the layout, an allocation, a read, a write and `isdefined` ask.
 """
 @quarantine pin"pkg/front_end/lib/src/kernel/late_lowering.dart:12 lateIsSetSuffix" "pkg/front_end/lib/src/kernel/late_lowering.dart:12 lateIsSetSuffix names a potentially nullable late slot's set flag (useIsSetField)" Core.Bool function class_is_set_field(field::ClassField)::Union{ClassField,Nothing}
-    field.index > 0 && field_may_be_null(field.cls, field.index) && _needs_is_set(field.type) || return nothing
+    field.index > 0 && field_may_be_null(field.cls, field.index) && _needs_is_set(field.type, Base.isfieldatomic(field.cls, field.index)) || return nothing
     return ClassField(field.cls, 0, field.name * "#isSet", Bool, field.mutable)
 end
 
@@ -1876,7 +1917,7 @@ SimpleVector's does (`_svec_instance_fields`).
     # more, to 0, by Julia's runtime when a String takes it (jl_genericmemory_to_string, genericmemory.c:200)
     local length = ClassField(c, Base.fieldindex(c, :length), "length", fieldtype(c, :length), false, c === Memory{UInt8})
     # elements that may hold nothing, each its set flag (_needs_is_set), as one array beside the data
-    local fields = _needs_is_set(T) ? ClassField[data, ClassField(c, 0, "data#isSet", WasmArray{WasmI8}, false), length] :
+    local fields = _needs_is_set(T, c.parameters[1] === :atomic) ? ClassField[data, ClassField(c, 0, "data#isSet", WasmArray{WasmI8}, false), length] :
                    ClassField[data, length]
     # a byte memory's data owner (julia.h:1326, genericmemory.c:109-113)
     c === Memory{UInt8} && insert!(fields, 2, ClassField(c, 0, "data#owner", Union{String,Nothing}, false))
@@ -1886,7 +1927,7 @@ SimpleVector's does (`_svec_instance_fields`).
 end
 
 """
-    _needs_is_set(T) -> Bool
+    _needs_is_set(T, atomic) -> Bool
 
 Whether a slot of type `T` that no write has set (Julia's #undef) keeps a separate set flag. dart's
 late lowering answers how a slot tells unset apart from its values: under the strategy dart2wasm's
@@ -1896,10 +1937,10 @@ potentially nullable type keeps a flag, `useIsSetField`, which the setter sets (
 and the getter tests before reading the slot, throwing when it is false (:295); a slot of any other type
 uses null for unset (`useNull`). WasmTarget's `nothing` is dart's null, so a reference slot whose type
 admits `nothing` (`Nothing <: T`, potentially nullable) takes the flag; one Julia stores inline
-(`Base.allocatedinline`) holds bits, never #undef, and takes none.
+(`stored_inline`) holds bits, never #undef, and takes none.
 """
-@quarantine pin"pkg/front_end/lib/src/kernel/late_lowering.dart:560 computeIsSetEncoding" "pkg/front_end/lib/src/kernel/late_lowering.dart:560 computeIsSetEncoding keeps a potentially nullable slot's set state in a separate flag (useIsSetField); WasmTarget's nothing is dart's null" Base.allocatedinline _needs_is_set(@nospecialize(T))::Bool =
-    !Base.allocatedinline(T) && Nothing <: T
+@quarantine pin"pkg/front_end/lib/src/kernel/late_lowering.dart:560 computeIsSetEncoding" "pkg/front_end/lib/src/kernel/late_lowering.dart:560 computeIsSetEncoding keeps a potentially nullable slot's set state in a separate flag (useIsSetField); WasmTarget's nothing is dart's null" Core.Nothing _needs_is_set(@nospecialize(T), atomic::Bool)::Bool =
+    !stored_inline(T, atomic) && Nothing <: T
 
 """
     _memoryref_instance_fields(c, at) -> Vector{ClassField}
@@ -2371,8 +2412,8 @@ reads it where dart reads TFA's selector ids. A receiver of a concrete type is a
                                     classes_without_field(admitted, name_op.c.val, at)
         admitted = filter(c -> !(c in raising), admitted)
         # no class left whose field it reads: every value the program makes raises at the site, or none is of the receiver's type,
-        # and the site ends there (visitInstanceGet); a selector would have no member
-        isempty(admitted) && !is_setter && continue
+        # and the site ends there (visitInstanceGet, visitInstanceSet); a selector would have no member
+        isempty(admitted) && continue
         local name = field_selector_name(name_op.c.val, admitted)
         # a getter selector reads its field in every class it admits (ImplicitFieldAccessorCodeGenerator):
         # a field WasmTarget holds in another form than Julia's rejects at this site, as _directGet's read

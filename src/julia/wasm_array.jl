@@ -172,6 +172,11 @@ reference). Julia's differs: its runtime has no wasm array, so the type names th
 no Julia operation reads it.
 """
 @quarantine pin"sdk/lib/_wasm/wasm_types.dart:731 WasmArray" "dart:_wasm's WasmArray, a class of dart's runtime naming a wasm array of T; Julia differs: Julia's runtime has no wasm array, so a 64-bit primitive type names the representation in a value's type and no Julia operation reads it" Core.Any primitive type WasmArray{T} <: Any 64 end
+"""
+    ImmutableWasmArray{T}
+
+A wasm array of `T` whose elements never change.
+"""
 @quarantine pin"sdk/lib/_wasm/wasm_types.dart:814 ImmutableWasmArray" "dart:_wasm's ImmutableWasmArray, a class of dart's runtime naming an immutable wasm array of T; Julia differs: Julia's runtime has no wasm array, so a field's type names it" Core.Union struct ImmutableWasmArray{T}
     _never::Union{}
     ImmutableWasmArray{T}(args...) where {T} = reject!(Internal("src/julia/wasm_array.jl: ImmutableWasmArray has no Julia value; a field of its type holds the wasm array itself"), "ImmutableWasmArray")

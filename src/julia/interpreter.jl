@@ -9,6 +9,11 @@
 
 @quarantine pin"julia/src/datatype.c:54 jl_new_method_table" "the layered trim overlay method table (src/julia/trim/), active when Config.trim_patches == true so zero Base methods are mutated (D58)" WasmInterpreterPackage.TRIM_METHOD_TABLE const TRIM_METHOD_TABLE = WasmInterpreterPackage.TRIM_METHOD_TABLE
 
+"""
+    EXT_METHOD_TABLE
+
+The method table [`@wasm_overlay`](@ref) and the package extensions write to: its methods replace Base's in WebAssembly only.
+"""
 @quarantine pin"julia/src/datatype.c:54 jl_new_method_table" "the layered extension and user @wasm_overlay method table (ext/ and user packages), keeping METHOD_TABLE strictly src/patch/ (D57)" WasmInterpreterPackage.EXT_METHOD_TABLE const EXT_METHOD_TABLE = WasmInterpreterPackage.EXT_METHOD_TABLE
 
 @quarantine pin"julia/Compiler/src/types.jl:419 cache_owner" "the cache owner WasmTarget's inferred code is kept under, as the compiler keys each interpreter's cache by its cache_owner; Julia differs: the native interpreter's owner is nothing, and WasmTarget's is a type of its own so the native cache never holds an overlaid body" WasmInterpreterPackage.WasmCacheOwner const WasmCacheOwner = WasmInterpreterPackage.WasmCacheOwner
@@ -56,11 +61,29 @@
 @quarantine pin"julia/src/intrinsics.cpp:742 emit_pointerref" "a load through a pointer, once for each type loaded" WasmInterpreterPackage.load_element const load_element = WasmInterpreterPackage.load_element
 @quarantine pin"julia/src/intrinsics.cpp:817 emit_pointerset" "a store through a pointer, once for each type stored" WasmInterpreterPackage.store_element const store_element = WasmInterpreterPackage.store_element
 @quarantine pin"julia/src/intrinsics.cpp:742 emit_pointerref" "whether an access is one of a known plain type at an Int index" WasmInterpreterPackage.accessed_by_call const accessed_by_call = WasmInterpreterPackage.accessed_by_call
+@quarantine pin"julia/Compiler/src/methodtable.jl:73 findall" "the names of the standard library, whose methods an overlay stands for" WasmInterpreterPackage.STDLIB_NAMES const STDLIB_NAMES = WasmInterpreterPackage.STDLIB_NAMES
+@quarantine pin"julia/Compiler/src/methodtable.jl:73 findall" "whether a method is a program's or a package's" WasmInterpreterPackage.of_program const of_program = WasmInterpreterPackage.of_program
+@quarantine pin"julia/base/loading.jl:147 uuid5" "whether a method is a package's own or its extension's" WasmInterpreterPackage.of_package const of_package = WasmInterpreterPackage.of_package
+@quarantine pin"julia/Compiler/src/methodtable.jl:73 findall" "the package whose function a signature is of" WasmInterpreterPackage.function_owner const function_owner = WasmInterpreterPackage.function_owner
+@quarantine pin"julia/Compiler/src/methodtable.jl:73 findall" "a session's last answer of hidden_methods" WasmInterpreterPackage.HIDDEN_METHODS const HIDDEN_METHODS = WasmInterpreterPackage.HIDDEN_METHODS
+@quarantine pin"julia/Compiler/src/methodtable.jl:73 findall" "the methods of a program that stand before an overlay" WasmInterpreterPackage.hidden_methods const hidden_methods = WasmInterpreterPackage.hidden_methods
+@quarantine pin"julia/Compiler/src/methodtable.jl:73 findall" "the program's own methods that take some of a call's values" WasmInterpreterPackage.own_methods const own_methods = WasmInterpreterPackage.own_methods
+@quarantine pin"julia/Compiler/src/methodtable.jl:73 findall" "whether a method is one of some" WasmInterpreterPackage.holds_method const holds_method = WasmInterpreterPackage.holds_method
+@quarantine pin"julia/Compiler/src/methodtable.jl:73 findall" "the program's own methods and the overlays in order" WasmInterpreterPackage.own_first const own_first = WasmInterpreterPackage.own_first
+@quarantine pin"julia/Compiler/src/methodtable.jl:73 findall" "whose an overlay is" WasmInterpreterPackage.of_wasmtarget const of_wasmtarget = WasmInterpreterPackage.of_wasmtarget
+@quarantine pin"julia/Compiler/src/methodtable.jl:73 findall" "whether a method is an overlay a program or a package adds" WasmInterpreterPackage.of_others const of_others = WasmInterpreterPackage.of_others
+@quarantine pin"julia/Compiler/src/methodtable.jl:73 findall" "what the code of such a program is cached under" WasmInterpreterPackage.hidden_key const hidden_key = WasmInterpreterPackage.hidden_key
+@quarantine pin"julia/src/runtime_intrinsics.c:967 jl_iintrinsic_1" "an intrinsic of one number, by the type it has as it runs" WasmInterpreterPackage.intrinsic_of const intrinsic_of = WasmInterpreterPackage.intrinsic_of
+@quarantine pin"julia/src/runtime_intrinsics.c:967 jl_iintrinsic_1" "an intrinsic's operand of several number types" WasmInterpreterPackage.one_of_numbers const one_of_numbers = WasmInterpreterPackage.one_of_numbers
 @quarantine pin"julia/base/Base_compiler.jl:54 getproperty" "whether inference knows a property's name" WasmInterpreterPackage.names_property const names_property = WasmInterpreterPackage.names_property
 
 @quarantine pin"julia/src/codegen.cpp:4064 emit_builtin_call" "whether a value's static type leaves the field at a position open" WasmInterpreterPackage.reads_open_field const reads_open_field = WasmInterpreterPackage.reads_open_field
 
 @quarantine pin"julia/src/codegen.cpp:4064 emit_builtin_call" "whether a value's static type is that of a field's position or its name" WasmInterpreterPackage.names_field const names_field = WasmInterpreterPackage.names_field
+@quarantine pin"julia/src/codegen.cpp:4064 emit_builtin_call" "whether a value of a static type may be a WeakRef or an object of another type" WasmInterpreterPackage.may_be_weak const may_be_weak = WasmInterpreterPackage.may_be_weak
+@quarantine pin"julia/src/gc-stock.c:360 jl_gc_new_weakref_th" "the runtime functions that hold what a WeakRef holds" WasmInterpreterPackage.WEAK_REFERENCE_PORTS const WEAK_REFERENCE_PORTS = WasmInterpreterPackage.WEAK_REFERENCE_PORTS
+@quarantine pin"julia/src/gc-stock.c:360 jl_gc_new_weakref_th" "whether a method is one of the runtime functions that hold what a WeakRef holds" WasmInterpreterPackage.reads_weak_references const reads_weak_references = WasmInterpreterPackage.reads_weak_references
+@quarantine pin"julia/src/codegen.cpp:4064 emit_builtin_call" "a read or a write of a WeakRef's object" WasmInterpreterPackage.weak_access const weak_access = WasmInterpreterPackage.weak_access
 
 @quarantine pin"julia/Compiler/src/methodtable.jl:37 OverlayMethodTable" "the method table view inference reads, the overlay table over Base's at a world, as the compiler's OverlayMethodTable is; Julia differs: WasmTarget's view answers isoverlayed false, so a call folds natively through it" WasmInterpreterPackage.WasmMethodTable const WasmMethodTable = WasmInterpreterPackage.WasmMethodTable
 
@@ -73,6 +96,10 @@
 @quarantine pin"julia/src/builtins.c:994 get_checked_fieldindex" "the field an exchange writes: one its type has, mutable and of the value's type" WasmInterpreterPackage.check_exchange_field const check_exchange_field = WasmInterpreterPackage.check_exchange_field
 @quarantine pin"julia/src/datatype.c:1864 set_nth_field" "the plain write an exchange ends with, in the order its field takes" WasmInterpreterPackage.store_field const store_field = WasmInterpreterPackage.store_field
 @quarantine pin"julia/src/datatype.c:1808 jl_get_nth_field" "the plain read an exchange starts with, in the order its field takes" WasmInterpreterPackage.load_field const load_field = WasmInterpreterPackage.load_field
+@quarantine pin"julia/src/builtins.c:1023 jl_f_getfield" "whether a read's memory order is one its field takes" WasmInterpreterPackage.check_read_order const check_read_order = WasmInterpreterPackage.check_read_order
+@quarantine pin"julia/src/builtins.c:1023 jl_f_getfield" "a read of a field in a memory order" WasmInterpreterPackage.ordered_field const ordered_field = WasmInterpreterPackage.ordered_field
+@quarantine pin"julia/src/builtins.c:1023 jl_f_getfield" "a read whose order or name may be of a type that is none" WasmInterpreterPackage.checked_field const checked_field = WasmInterpreterPackage.checked_field
+@quarantine pin"julia/src/builtins.c:1023 jl_f_getfield" "the call for a read given a memory order" WasmInterpreterPackage.ordered_read const ordered_read = WasmInterpreterPackage.ordered_read
 @quarantine pin"julia/src/builtins.c:1081 jl_f_swapfield" "a field's exchange, its value written and the one before it returned" WasmInterpreterPackage.swap_field const swap_field = WasmInterpreterPackage.swap_field
 @quarantine pin"julia/src/builtins.c:1119 jl_f_replacefield" "a field written where it holds what was expected, and what it held" WasmInterpreterPackage.replace_field const replace_field = WasmInterpreterPackage.replace_field
 @quarantine pin"julia/src/builtins.c:1149 jl_f_setfieldonce" "a field written where it holds nothing yet" WasmInterpreterPackage.set_field_once const set_field_once = WasmInterpreterPackage.set_field_once
@@ -82,9 +109,12 @@
 @quarantine pin"julia/src/builtins.c:1908 jl_f_memoryrefreplace" "an element written where it holds what was expected, and what it held" WasmInterpreterPackage.replace_element const replace_element = WasmInterpreterPackage.replace_element
 @quarantine pin"julia/src/builtins.c:1942 jl_f_memoryrefsetonce" "an element written where it holds nothing yet" WasmInterpreterPackage.set_element_once const set_element_once = WasmInterpreterPackage.set_element_once
 @quarantine pin"julia/src/builtins.c:1883 jl_f_memoryrefmodify" "an element rewritten by an operation on what it holds, both values returned" WasmInterpreterPackage.modify_element const modify_element = WasmInterpreterPackage.modify_element
+@quarantine pin"julia/src/codegen.cpp:3728 emit_f_opfield" "the modifies of a field emitted in place, the others the calls of their port" WasmInterpreterPackage.stored_in_place const stored_in_place = WasmInterpreterPackage.stored_in_place
 @quarantine pin"julia/src/codegen.cpp:3728 emit_f_opfield" "an exchange of a field or an element is the call of its port" WasmInterpreterPackage.exchange_call const exchange_call = WasmInterpreterPackage.exchange_call
 @quarantine pin"julia/src/builtins.c:1606 jl_f_invoke" "a call of a method named by its signature" WasmInterpreterPackage.invoke_call const invoke_call = WasmInterpreterPackage.invoke_call
 @quarantine pin"julia/src/builtins.c:1606 jl_f_invoke" "a call of a method named by its signature, its arguments checked" WasmInterpreterPackage.invoke_within const invoke_within = WasmInterpreterPackage.invoke_within
+@quarantine pin"julia/src/subtype.c:2464 jl_tuple_isa" "whether each argument is of its own parameter's type" WasmInterpreterPackage.each_isa const each_isa = WasmInterpreterPackage.each_isa
+@quarantine pin"julia/src/subtype.c:2464 jl_tuple_isa" "the arguments, each known to be of its parameter's type" WasmInterpreterPackage.each_of const each_of = WasmInterpreterPackage.each_of
 @quarantine pin"julia/base/broadcast.jl:1336 broadcasted" "the function the call of a broadcast enters by its arguments' static types" WasmInterpreterPackage.broadcast_entry const broadcast_entry = WasmInterpreterPackage.broadcast_entry
 @quarantine pin"julia/src/builtins.c:2493 jl_init_primitives" "the builtins that exchange a field or an element, and how many arguments each takes at least" WasmInterpreterPackage.EXCHANGES const EXCHANGES = WasmInterpreterPackage.EXCHANGES
 @quarantine pin"julia/src/builtins.c:661 jl_f__apply_iterate" "a segment whose elements are read in place, or every value an iterator gives, in order" WasmInterpreterPackage.gather_segment const gather_segment = WasmInterpreterPackage.gather_segment

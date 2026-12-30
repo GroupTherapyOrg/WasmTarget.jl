@@ -171,6 +171,8 @@ end
 function _distinct(x::AbstractArray{<:Reactant.TracedRNumber}, returned, keep)
     return _distinct(Reactant.TracedUtils.materialize_traced_array(x), returned, keep)
 end
+# (an array of numbers, as `[sum(a), prod(a)]` makes, is one array of the result)
+_distinct(x::Array{<:Reactant.TracedRNumber}, returned, keep) = _distinct(Reactant.TracedUtils.materialize_traced_array(x), returned, keep)
 _distinct(x::Union{Tuple,NamedTuple,Array}, returned, keep) = map(v -> _distinct(v, returned, keep), x)
 # any other value is returned as it is, for its type may not be made again with new arrays
 _distinct(x, returned, keep) = (_each_traced(keep, x); x)

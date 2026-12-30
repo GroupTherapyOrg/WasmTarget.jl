@@ -4,8 +4,8 @@ using Test, WasmTarget
 const W = WasmTarget
 const RUNTIME = joinpath(pkgdir(W), "src", "julia", "runtime")
 
-# (the file is written by Julia 1.12, whose Base calls every function 1.13's does)
-VERSION < v"1.13-" && @testset "every GMP and MPFR function this Julia's Base calls has its port" begin
+# (the file is written by Julia 1.12, whose Base calls every function 1.13's does, where C's long has 64 bits as the module's)
+VERSION < v"1.13-" && !Sys.iswindows() && @testset "every GMP and MPFR function this Julia's Base calls has its port" begin
     mktempdir() do dir
         local written = joinpath(dir, "ports.jl")
         run(pipeline(`$(Base.julia_cmd()) --startup-file=no $(joinpath(pkgdir(W), "dev", "clib", "ports.jl")) $written`; stdout = devnull))

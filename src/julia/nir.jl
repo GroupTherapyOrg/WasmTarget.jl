@@ -1168,6 +1168,15 @@ end
     reject!(Unquarantined("src/julia/nir.jl: a foreigncall through a function pointer computed at run time, $x"), at)
 end
 
+# the binding an assignment of a global names, setglobal!(module, :name, value) by a constant module and name; nothing for any other call
+@quarantine pin"julia/src/builtins.c:1380 jl_f_setglobal" "the binding a setglobal! writes, a static field dart's StaticSet names in the tree" Core.setglobal! function nir_setglobal_ref(c::NirCall)::Union{Nothing,GlobalRef}
+    length(c.args) >= 4 || return nothing
+    local constant(v::NirValue) = v isa NirConst ? Some(v.c.val) : v isa NirGlobal && nir_binding_is_constant(v.binding) ? Some(v.binding.value) : nothing
+    constant(c.args[1]) == Some(Core.setglobal!) || return nothing
+    local mod, name = constant(c.args[2]), constant(c.args[3])
+    return mod !== nothing && something(mod) isa Module && name !== nothing && something(name) isa Symbol ? GlobalRef(something(mod), something(name)) : nothing
+end
+
 # a statement of Julia's optimized IR as its NirStmt kind; a form outside the census rejects, located
 @quarantine pin"precedent(julia: Compiler/src/abstractinterpretation.jl:3400 abstract_eval_statement_expr)" "Julia's optimized statement forms, read as they are, as Julia's inference reads each Expr head" Core.Expr function _nir_stmt(st, bindings::NirBindings, at::String)::NirStmt
     if st isa Expr
@@ -1185,6 +1194,9 @@ end
             # a getglobal of a constant module and name is the read of the binding it names (nir_getglobal_ref):
             # a GlobalRef statement's form, so every reader of a binding meets it as one
             local ref = nir_getglobal_ref(c)
+            # a global a program assigns and never reads is a static field of it too
+            local assigned = nir_setglobal_ref(c)
+            assigned === nothing || nir_binding!(bindings, assigned)
             return ref === nothing ? c : NirGlobalRead(nir_binding!(bindings, ref))
         end
         if h === :invoke
@@ -1324,6 +1336,9 @@ counterpart of rust's `transmute`.
     met_types::IdDict{Type,Type}
     # each Union, UnionAll and TypeName the program's constants hold, in the order that walk met them
     named_types::Vector{Union{Type,Core.TypeName}}
+    # each DataType one of those UnionAlls equals, its variables of one type each (one_type_spelling): `Vector{Int}` where the program
+    # holds `Vector{T} where Int<:T<:Int`
+    respelled::Base.IdSet{DataType}
     # why each statement that ends the program could not be compiled, the ClosedWorld's own list, which code generation adds to;
     # nothing where such a statement refuses the program
     stops::Union{Nothing,Vector{String}}
@@ -1372,7 +1387,7 @@ counterpart of rust's `transmute`.
             _verify_exception_mode(bodies, world.exception_mode, world.parents, at)
         end
         return new(world.entry, world.entries, bodies, bindings.world, bindings, world.ports, world.host_modules, world.exception_mode, world.ir_cache,
-                   Base.RefValue{Union{Nothing,IdDict{Core.MethodInstance,Core.MethodInstance}}}(nothing), IdDict{Type,Type}(), Union{Type,Core.TypeName}[], world.stops)
+                   Base.RefValue{Union{Nothing,IdDict{Core.MethodInstance,Core.MethodInstance}}}(nothing), IdDict{Type,Type}(), Union{Type,Core.TypeName}[], Base.IdSet{DataType}(), world.stops)
     end
 end
 
@@ -1730,8 +1745,22 @@ The binding `ref` at `bindings`' world: read the first time a conversion to NIR 
 NirBinding every later time.
 """
 @quarantine pin"precedent(julia: Compiler/src/abstractinterpretation.jl:3736 abstract_eval_globalref)" "a binding's facts are read once per world, as Julia's inference resolves a GlobalRef's binding partition once at its world" Base.get! function nir_binding!(bindings::NirBindings, ref::GlobalRef)::NirBinding
-    local r = nir_stream_ref(ref)
+    local r = nir_owner_ref(bindings.world, ref)
     return get!(() -> NirBinding(bindings.world, r), bindings.table, r)
+end
+
+# the global a module's name stands for: its own, or another module's that it imports, under that one's name or another (`using ..A: x as y`),
+# followed to its owner as Julia's inference follows it. One global is one static field, whichever module names it, so what one assigns
+# another reads (an UndefVarError of it names the owner). A constant stays the binding named: its value is the same
+@quarantine pin"julia/Compiler/src/abstractinterpretation.jl:3617 walk_binding_partition" "the binding that holds an imported global's value, by Julia's own walk of the partitions, without the worlds it is valid in" Base.binding_kind function nir_owner_ref(world::UInt, ref::GlobalRef)::GlobalRef
+    local read = nir_stream_ref(ref)
+    local owner = convert(Core.Binding, read)
+    local partition = Base.lookup_binding_partition(world, owner)
+    while Base.is_some_binding_imported(Base.binding_kind(partition))
+        owner = Base.partition_restriction(partition)::Core.Binding
+        partition = Base.lookup_binding_partition(world, owner)
+    end
+    return Base.binding_kind(partition) in (Base.PARTITION_KIND_GLOBAL, Base.PARTITION_KIND_DECLARED) ? nir_stream_ref(owner.globalref) : read
 end
 
 """
@@ -1742,7 +1771,7 @@ field, dart's Field reference: globals.dart, the static field initializer, typeO
 body of `world` names is WasmTarget's own defect, an Internal rejection located at it.
 """
 @quarantine pin"precedent(julia: base/runtime_internals.jl:241 convert)" "a static field is named by its binding alone, dart's Field reference, whose facts its closed world read once and keeps by the name, as Julia finds the binding a GlobalRef names" Base.get function nir_binding(world::NirWorld, ref::GlobalRef)::NirBinding
-    local b = get(world.bindings.table, ref, nothing)
+    local b = get(world.bindings.table, nir_owner_ref(world.world, ref), nothing)
     b === nothing && reject!(Internal("src/julia/nir.jl nir_binding: the binding $ref, which no body of the closed world names"), "the binding $ref")
     return b
 end
@@ -1946,7 +1975,7 @@ end
     end
     local collect_refs!(x, init::Function) = begin
         if x isa GlobalRef
-            local ref = nir_stream_ref(x)
+            local ref = nir_owner_ref(world, x)
             haskey(touched, ref) || (touched[ref] = init)
         elseif x isa Expr
             # an assignment of a global is setglobal!(module, :name, value) in Julia's optimized IR, a read
@@ -1956,6 +1985,8 @@ end
             if x.head === :call && length(x.args) >= 3 && (value_of(x.args[1]) === Core.setglobal! || value_of(x.args[1]) === Core.getglobal) &&
                     value_of(x.args[2]) isa Module && (x.args[3] isa QuoteNode || x.args[3] isa Symbol)
                 local r = GlobalRef(value_of(x.args[2]), x.args[3] isa QuoteNode ? x.args[3].value : x.args[3])
+                # (an assignment is of the module's own global, Base's own stdout too)
+                value_of(x.args[1]) === Core.getglobal && (r = nir_owner_ref(world, r))
                 haskey(touched, r) || (touched[r] = init)
             end
             foreach(a -> collect_refs!(a, init), x.args)
@@ -2160,9 +2191,9 @@ end
                     reject!(ProgramError("Config.exception_mode = :none cannot compile reachable try/catch at $loc; use exception_mode = :control or :values"), at)
                 elseif st isa NirInvoke
                     local d = nir_invoke_target(st).def
-                    if d isa Method && (d in rethrow_methods || d in curr_exc_methods)
+                    if d isa Method && (d in rethrow_methods || d in curr_exc_methods || (d.module === (@__MODULE__) && d.name === :jl_get_excstack))
                         local loc = _exception_mode_location(b.ci, k, parents)
-                        reject!(ProgramError("Config.exception_mode = :none cannot compile reachable $(d.name) at $loc; use exception_mode = :control or :values"), at)
+                        reject!(ProgramError("Config.exception_mode = :none cannot compile reachable $(d.name === :jl_get_excstack ? :current_exceptions : d.name) at $loc; use exception_mode = :control or :values"), at)
                     end
                 end
             end
@@ -2179,9 +2210,9 @@ end
                     reject!(ProgramError("Config.exception_mode = :control cannot read the caught exception value at $loc; use exception_mode = :values"), at)
                 elseif st isa NirInvoke
                     local d = nir_invoke_target(st).def
-                    if d isa Method && (d in curr_exc_methods || (d.module === (@__MODULE__) && d.name === :jl_current_exception) || (d in rethrow_methods && length(st.args) >= 2))
+                    if d isa Method && (d in curr_exc_methods || (d.module === (@__MODULE__) && d.name in (:jl_current_exception, :jl_get_excstack)) || (d in rethrow_methods && length(st.args) >= 2))
                         local loc = _exception_mode_location(b.ci, k, parents)
-                        reject!(ProgramError("Config.exception_mode = :control cannot inspect or replace exception values via $(d.name) at $loc; use exception_mode = :values"), at)
+                        reject!(ProgramError("Config.exception_mode = :control cannot inspect or replace exception values via $(d.name === :jl_get_excstack ? :current_exceptions : d.name) at $loc; use exception_mode = :values"), at)
                     end
                 end
             end
@@ -2196,11 +2227,11 @@ end
     local port = only(methods(jl_set_scope))
     return any(b -> b.ci.def.def === port, world)
 end
-@quarantine pin"julia/src/task.c:801 jl_rethrow" "only a catch or a rethrow in :values mode reads Julia's task exception stack; a program with neither (or in :control/:none mode, formal(dev/formal/ExceptionMode.tla) NoExcStackOutsideValues) never observes it" Base.rethrow function nir_reads_exception_stack(world::NirWorld)::Bool
+@quarantine pin"julia/src/task.c:801 jl_rethrow" "only a catch, a rethrow or current_exceptions in :values mode reads Julia's task exception stack; a program with none of them (or in :control/:none mode, formal(dev/formal/ExceptionMode.tla) NoExcStackOutsideValues) never observes it" Base.rethrow function nir_reads_exception_stack(world::NirWorld)::Bool
     world.exception_mode === :values || return false
     for b in world, st in b.stmts
         st isa NirEnter && st.catch_dest != 0 && return true
-        st isa NirInvoke && (let d = nir_invoke_target(st).def; d isa Method && d in methods(Base.rethrow) end) && return true
+        st isa NirInvoke && (let d = nir_invoke_target(st).def; d isa Method && (d in methods(Base.rethrow) || d.module === (@__MODULE__) && d.name === :jl_get_excstack) end) && return true
     end
     return false
 end
@@ -2301,7 +2332,9 @@ redefined, so the run-time read and the value at that world are the same.
     length(node.args) in (3, 4) || return nothing
     local constant(v::NirValue) = v isa NirConst ? Some(v.c.val) :
         v isa NirGlobal && nir_binding_is_constant(v.binding) ? Some(v.binding.value) : nothing
-    constant(node.args[1]) == Some(Core.getglobal) || return nothing
+    # (getfield of a module is getglobal, julia/src/builtins.c:1023 jl_f_getfield)
+    local f = constant(node.args[1])
+    f == Some(Core.getglobal) || f == Some(Core.getfield) && length(node.args) == 3 || return nothing
     local mod, name = constant(node.args[2]), constant(node.args[3])
     mod !== nothing && something(mod) isa Module && name !== nothing && something(name) isa Symbol || return nothing
     if length(node.args) == 4

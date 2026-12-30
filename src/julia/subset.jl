@@ -217,7 +217,7 @@ road past it is `Expr(:new)` through `eval`, Julia's counterpart of rust's `tran
                 reached = reached_runtime_ports(codeinfos, world)
                 isempty(ports) || (union!(flow.entries, ports); step!(ports))
                 # under assumptions the analysis always runs, for they are checked against it (answers_hold)
-                answers === nothing && isempty(open) && !untyped(codeinfos) && !holds_open_throw(codeinfos, table) || resolve_open_calls!(flow, codeinfos, step!) || isempty(open) ||
+                answers === nothing && isempty(open) && !untyped(codeinfos) && !holds_open_throw(codeinfos, table) && !holds_open_new(codeinfos) || resolve_open_calls!(flow, codeinfos, step!) || isempty(open) ||
                     # (past the limit of the whole analysis no try that takes more apart is made: each does as much again)
                     (flow.walks <= MAX_WALKS && more_counted!(flow, codeinfos, () -> (OutsideSubset(open, _bodies_by_instance(codeinfos), parents), something(flow.lost))) && return nothing) ||
                     (flow.walks <= MAX_WALKS && !stopping[] && !apart[] && (flow.joined || !isempty(general)) && (before[] = String(something(flow.lost)); apart[] = true) && return nothing) ||
@@ -358,8 +358,8 @@ end
 
 # whether code of this owner belongs to a closed world inferred with `trim_patches`: the code every compile shares, or
 # the code inferred under this program's own FlowAnswers (WasmCacheOwner.answers)
-@quarantine pin"julia/Compiler/src/types.jl:419 cache_owner" "whether a CodeInstance's owner is one WasmTarget's interpreter infers under" WasmTarget.WasmCacheOwner _closed_world_owner(@nospecialize(owner), trim_patches::Bool)::Bool =
-    owner isa WasmCacheOwner && owner.trim === trim_patches
+@quarantine pin"julia/Compiler/src/types.jl:419 cache_owner" "whether a CodeInstance's owner is one WasmTarget's interpreter infers under" WasmTarget.WasmCacheOwner _closed_world_owner(@nospecialize(owner), trim_patches::Bool, world::UInt)::Bool =
+    owner isa WasmCacheOwner && owner.trim === trim_patches && owner.program === hidden_key(world, trim_patches)
 
 # Julia's trim verifier over the closed world: TrimVerifier.get_verify_typeinf_trim (Julia's
 # Compiler/src/verifytrim.jl) with two changes. Julia's takes as a resolved callee only a native
@@ -375,7 +375,7 @@ end
         local item = codeinfos[i]
         item isa Core.CodeInstance || continue
         push!(inspected, item)
-        if _closed_world_owner(item.owner, trim_patches) && item.min_world <= this_world <= item.max_world
+        if _closed_world_owner(item.owner, trim_patches, this_world) && item.min_world <= this_world <= item.max_world
             local mi = Core.Compiler.get_ci_mi(item)
             mi === item.def && (caches[mi] = item)
         end
@@ -875,8 +875,8 @@ end
 # the entry's: RUNTIME_ROOTS', then the build's target's own, STANDALONE_ROOTS' for a standalone build and JS_ROOTS'
 # for a JS-target program
 @quarantine pin"julia/src/rtutils.c:402 jl_push_excstack" "exception-stack runtime roots omitted when Config.exception_mode !== :values (formal(dev/formal/ExceptionMode.tla) NoExcStackOutsideValues)" Core.Symbol const _EXCSTACK_ROOT_NAMES::Tuple{Vararg{Symbol}} = (
-    :jl_copy_excstack, :jl_current_exception, :jl_excstack_bt_data, :jl_excstack_exception,
-    :jl_excstack_state, :jl_push_excstack, :jl_reserve_excstack, :jl_restore_excstack,
+    :jl_copy_excstack, :jl_current_exception, :jl_escape_excstack, :jl_escaped_bt_data, :jl_excstack_bt_data, :jl_excstack_exception,
+    :jl_excstack_state, :jl_land_excstack, :jl_push_excstack, :jl_reserve_excstack, :jl_restore_excstack,
     :jl_rethrow, :jl_rethrow_other,
 )
 @quarantine pin"pkg/vm/lib/transformations/type_flow/native_code.dart:144 PragmaEntryPointsVisitor.visitProcedure" "a runtime root is the specialization Julia compiles for it, as juliac's entrypoint takes it, and every one is a root, as dart's visitor roots each (pkg/vm/lib/transformations/type_flow/native_code.dart:144 PragmaEntryPointsVisitor.visitProcedure); omits excstack roots outside :values (formal(dev/formal/ExceptionMode.tla) NoExcStackOutsideValues)" Base.methods function _runtime_roots(world::UInt, standalone::Bool, exception_mode::Symbol = :values)::Vector{Any}
@@ -1052,6 +1052,21 @@ end
     return false
 end
 
+# whether a body makes an object with no fields whose type a value only run time knows is part of (`Val(x)`): the type flow finds the
+# constants it may be (flow_picked)
+@quarantine pin"julia/src/datatype.c:1627 jl_new_structv" "an object's type is a value, which dart's allocations name" Base.isconcretetype function holds_open_new(codeinfos::Vector{Any})::Bool
+    for (_, ci, src) in flow_bodies(codeinfos)
+        local sp = Core.Compiler.sptypes_from_meth_instance(Core.Compiler.get_ci_mi(ci))
+        for st in src.code
+            local e = flow_rhs(st)
+            Meta.isexpr(e, :new) && length(e.args) == 1 && e.args[1] isa Core.SSAValue || continue
+            local T = flow_type(e.args[1], src, sp)
+            Base.isType(T) && isconcretetype(T.parameters[1]) || return true
+        end
+    end
+    return false
+end
+
 # The MethodInstances of every must-throw unresolved call in `codeinfos` whose unique covering method can be
 # specialized at `world` (_must_throw_resolution), in body order, deduplicated.
 @quarantine pin"julia/src/gf.c:4207 jl_apply_generic" "collects the MethodInstances of single-method must-throw calls left unresolved by Julia's inliner, so check_subset infers and trim-verifies them alongside the entry" Core.MethodInstance function _must_throw_targets(codeinfos::Vector{Any}, table::WasmMethodTable, from::Int = 1)::Vector{Core.MethodInstance}
@@ -1091,7 +1106,7 @@ end
     local caches = IdDict{Core.MethodInstance,Core.CodeInstance}()
     for item in codeinfos
         item isa Core.CodeInstance || continue
-        if _closed_world_owner(item.owner, trim_patches) && item.min_world <= world <= item.max_world
+        if _closed_world_owner(item.owner, trim_patches, world) && item.min_world <= world <= item.max_world
             local mi = Core.Compiler.get_ci_mi(item)
             mi === item.def && (caches[mi] = item)
         end

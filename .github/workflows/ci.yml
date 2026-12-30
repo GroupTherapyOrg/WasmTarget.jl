@@ -63,7 +63,8 @@ jobs:
   test:
     # A hung worker must SELF-KILL, not sit on GitHub's 6-hour default: every slice is an
     # independently bounded, sharded job utilizing multiple in-runner workers (~18-24 min typical).
-    timeout-minutes: 90
+    # GitHub's Macs have 3 cores and 7 GB: two shards of src-core side by side take them past 150 minutes.
+    timeout-minutes: ${{ matrix.os == 'macos-latest' && 240 || 150 }}
     name: Julia ${{ matrix.version }} - ${{ matrix.os }} - ${{ matrix.slice }}${{ matrix.part != '' && format(' {0}', matrix.part) || '' }}
     runs-on: ${{ matrix.os }}
     strategy:
@@ -167,6 +168,24 @@ jobs:
         shell: bash
         run: bash dev/fetch_julia.sh
 
+      # TLC, the model checker L228 runs, at the release and hash dev/formal/run_tlc.sh pins (a cached copy is checked again).
+      - name: Pinned TLA+ tools
+        if: matrix.slice == 'ratchet-probes'
+        shell: bash
+        run: bash dev/formal/run_tlc.sh --fetch
+
+      # GitHub's Macs keep Java under /Users, which the sandbox L228 checks refuses to a landing
+      - name: Java outside the home folder
+        if: matrix.slice == 'ratchet-probes' && runner.os == 'macOS'
+        shell: bash
+        run: |
+          # (`javac` on the PATH is Apple's stand-in, in /usr/bin)
+          home=$(cd "${JAVA_HOME_21_arm64:-$(/usr/libexec/java_home)}" && pwd -P)
+          test -f "$home/release"
+          sudo ditto "$home" /opt/homebrew/wt-jdk
+          /opt/homebrew/wt-jdk/bin/java -version
+          echo /opt/homebrew/wt-jdk/bin >> "$GITHUB_PATH"
+
       - name: Install and precompile dependencies
         shell: bash
         env:
@@ -177,13 +196,14 @@ jobs:
             Pkg.instantiate()
             Pkg.precompile()
             if get(ENV, "WT_PRECOMPILE_TEST_EXTRAS", "") == "1"
-              # Pre-install and precompile test-only [extras] (e.g. Statistics) and their
+              # Pre-install and precompile every package of the test target and their
               # WasmTarget weakdep extensions once before spawning parallel Pkg.test() workers,
               # preventing concurrent package-unpack races on Windows and duplicate precompile work.
               mktempdir() do d
+                path = pwd()
                 Pkg.activate(d)
-                Pkg.develop(path = pwd())
-                Pkg.add(["Base64", "Logging", "Printf", "SHA", "SparseArrays", "Statistics", "TOML", "Test"])
+                Pkg.develop(path = path)
+                Pkg.add(Pkg.TOML.parsefile(joinpath(path, "Project.toml"))["targets"]["test"])
                 Pkg.precompile()
               end
             end

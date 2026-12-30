@@ -281,7 +281,10 @@ end
     @test W.nir_getglobal_ref(call(k(getglobal), k(Base), k("pi"))) === nothing
     @test W.nir_getglobal_ref(call(k(getglobal), k(1), k(:pi))) === nothing
     @test W.nir_getglobal_ref(call(k(getglobal), k(Base))) === nothing
-    @test W.nir_getglobal_ref(call(k(getfield), k(Base), k(:pi))) === nothing
+    @test W.nir_getglobal_ref(call(k(isdefined), k(Base), k(:pi))) === nothing
+    # a module's field is its global (builtins.c:1023 jl_f_getfield); with a third operand, the builtin's call
+    @test W.nir_getglobal_ref(call(k(getfield), k(Base), k(:pi))) == GlobalRef(Base, :pi)
+    @test W.nir_getglobal_ref(call(k(getfield), k(Base), k(:pi), k(true))) === nothing
     # the conversion to NIR makes the call a binding read, a GlobalRef statement's form
     local st = W._nir_stmt(Expr(:call, GlobalRef(Core, :getglobal), Base, QuoteNode(:pi)), bindings, "test")
     @test st isa W.NirGlobalRead && st.ref == GlobalRef(Base, :pi)

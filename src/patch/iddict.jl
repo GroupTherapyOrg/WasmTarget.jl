@@ -53,6 +53,13 @@ end
     end
 end
 
+@quarantine pin"julia/base/iddict.jl:125 empty!" "Base's empty! of an IdDict zeroes a new table's words by memset through its address; WasmGC's new table holds null in each" Base.empty! @consistent_overlay METHOD_TABLE function Base.empty!(d::IdDict{K,V})::IdDict{K,V} where {K, V}
+    d.ht = Memory{Any}(undef, 32)
+    d.ndel = 0
+    d.count = 0
+    return d
+end
+
 @quarantine pin"julia/base/iddict.jl:136 _oidd_nextind" "Base's _oidd_nextind calls the runtime's jl_eqtable_nextind through a ccall; WasmGC calls its port" Base._oidd_nextind @consistent_overlay METHOD_TABLE Base._oidd_nextind(a, i)::Int = reinterpret(Int, jl_eqtable_nextind(a, Base.cconvert(Csize_t, i)))
 
 @quarantine pin"julia/base/iddict.jl:148 get!" "Base's get! of an IdDict calls the runtime's jl_eqtable_get through a ccall; WasmGC calls its port" Base.get! @consistent_overlay METHOD_TABLE function Base.get!(d::IdDict{K,V}, @nospecialize(key), @nospecialize(default))::V where {K, V}

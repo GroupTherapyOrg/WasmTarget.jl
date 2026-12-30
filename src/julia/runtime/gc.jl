@@ -43,11 +43,17 @@ end
 
 @quarantine pin"julia/src/gc-stock.c:369 clear_weak_refs" "the object of a weak reference, which Julia's collector sets to nothing once it is collected and the host's answers so" Core.WeakRef @noinline function jl_weakref_value(w::WeakRef)::Any
     local held = getfield(w, :value)
-    return held isa jl_weak_t ? host_weak_ref_get(held.ref) : nothing
+    # (one the program holds as a constant was made as it compiled: its object is a constant too, and is never collected)
+    return held isa jl_weak_t ? host_weak_ref_get(held.ref) : held
 end
+# read by a name or a position only run time knows, which is checked as any object's is
+@quarantine pin"julia/src/builtins.c:994 get_checked_fieldindex" "a WeakRef's one field, named at run time" Core.getfield @noinline jl_weakref_value(w::WeakRef, k::Union{Int64,Symbol})::Any =
+    (getfield(w, k); jl_weakref_value(w))
 
 @quarantine pin"julia/src/gc-stock.c:360 jl_gc_new_weakref_th" "a weak reference turned to another object" Core.WeakRef @noinline jl_weakref_set!(w::WeakRef, @nospecialize(value::Any))::Any =
     (setfield!(w, :value, value === nothing ? nothing : jl_weak_t(value)); value)
+@quarantine pin"julia/src/builtins.c:994 get_checked_fieldindex" "a WeakRef's one field, named at run time" Core.getfield @noinline jl_weakref_set!(w::WeakRef, k::Union{Int64,Symbol}, @nospecialize(value::Any))::Any =
+    (getfield(w, k); jl_weakref_set!(w, value))
 
 """
 One finalizer of an object, and the one registered before it: the entries of Julia's list (julia/src/julia_threads.h:195

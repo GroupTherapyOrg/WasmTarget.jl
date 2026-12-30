@@ -1,8 +1,7 @@
-# CSV and DataFrames: a file read, a table made, chosen from, sorted and written
+# CSV and DataFrames: a table made, chosen from, sorted, grouped and written (one read from a file: csv.jl)
 module TablePrograms
 using CSV, DataFrames, Dates, Statistics
 people(n) = DataFrame(name = ["ann", "bob", "cy"], age = [30, 25, 40 + n], score = [1.5, 2.5, 3.5])
-f1(n::Int64) = (d = CSV.read(IOBuffer("a,b\n1,2\n3,$n"), DataFrame); string(nrow(d), " ", d.a, " ", d.b))
 f2(n::Int64) = (d = people(n); d.double = d.score .* 2; string(size(d), " ", names(d), " ", sum(d.double), " ", mean(d.age)))
 f3(n::Int64) = (d = people(n); e = d[d.age .> 28, [:name, :age]]; string(e.name, " ", e.age, " ", nrow(e)))
 f4(n::Int64) = (d = sort(people(n), :age); string(d.name, " ", d[1, :age]))
@@ -17,4 +16,5 @@ sales(n) = DataFrame(city = ["b", "a", "b", "c", "a"], year = [2, 1, n, 1, 2], x
 totals(g) = join((string(first(k.city), first(k.year), "=", sum(k.x)) for k in g), " ")
 f10(n::Int64) = string(totals(groupby(sales(n), :city)), "; ", totals(groupby(sales(n), :year)))
 f11(n::Int64) = string(totals(groupby(sales(n), [:city, :year])), "; ", totals(groupby(sales(n), :city; sort = true)))
+f12(n::Int64) = (s = CSV.Tables.Schema([:a, :b], nothing); string(join(s.names, ","), s.types, join(CSV.Tables.Schema((:a, :b), (Int, String)).types, ","), n))
 end

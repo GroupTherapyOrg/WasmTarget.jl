@@ -41,7 +41,8 @@ end
 f6(n::Int) = string(parse(BigFloat, "1e-400"), " ", tryparse(BigFloat, "zz"), " ", repr(BigFloat(n) / 3), " ", [BigFloat(1) / n, BigFloat(2)], " ", hash(BigFloat(n)) == hash(n), " ", rationalize(BigInt, BigFloat(n) / 8), " ", BigFloat(n)^big(3), " ", BigFloat(n)^0.5, " ", log2(BigFloat(8)), " ", sind(BigFloat(30)), " ", setrounding(() -> string(BigFloat(1) / 3), BigFloat, RoundUp), " ", complex(BigFloat(n), 1)^2)
 f7(n::Int) = string(BigFloat(2.1), " ", convert(BigFloat, 1 // n), " ", factorial(big(20)) / BigFloat(3), " ", try sqrt(BigFloat(-n)) catch e; sprint(showerror, e) end, " ", try Int(BigFloat(1.5)) catch e; sprint(showerror, e) end, " ", BigFloat(n) in 1:10, " ", collect(BigFloat(0):BigFloat(1) / 4:1), " ", big(2.0)^-3, " ", BigFloat(n) ÷ 3)
 f8(n::Int) = string(@sprintf("%.40f", BigFloat(n) / 3), " ", @sprintf("%10.3e|%g", BigFloat(n)^50, BigFloat(n) / 7), " ", @sprintf("%d", big(n)^30))
-b9(n::Int) = (e(f) = try string(f()) catch x; sprint(showerror, x) end; join(String[e(() -> isqrt(big(-n))), e(() -> powermod(big(2), -1, big(n - 1))), e(() -> powermod(big(3), -1, big(n * 7))), e(() -> invmod(big(2), big(n - 5))), e(() -> powermod(big(2), 3, big(n - 5))), e(() -> mod(big(3), big(n - 5))), e(() -> fld(big(3), big(n - 5))), e(() -> cld(big(-3), big(n - 5))), e(() -> divrem(big(-3), big(n - 5))), e(() -> rem(big(-3), big(n - 5))), e(() -> big(n) // 0), e(() -> (big(3) // 2) / (n - 5)), e(() -> big(0) // big(n - 5)), e(() -> divrem(big(-17), big(n))), e(() -> fldmod(big(-17), big(n)))], " | "))
+b10(n::Int) = try string(isqrt(big(-n))) catch e; sprint(showerror, e) end
+b9(n::Int) = (e(f) = try string(f()) catch x; sprint(showerror, x) end; join(String[e(() -> powermod(big(2), -1, big(n - 1))), e(() -> powermod(big(3), -1, big(n * 7))), e(() -> invmod(big(2), big(n - 5))), e(() -> powermod(big(2), 3, big(n - 5))), e(() -> mod(big(3), big(n - 5))), e(() -> fld(big(3), big(n - 5))), e(() -> cld(big(-3), big(n - 5))), e(() -> divrem(big(-3), big(n - 5))), e(() -> rem(big(-3), big(n - 5))), e(() -> big(n) // 0), e(() -> (big(3) // 2) / (n - 5)), e(() -> big(0) // big(n - 5)), e(() -> divrem(big(-17), big(n))), e(() -> fldmod(big(-17), big(n)))], " | "))
 # the C functions a package's reader of numbers calls beside those Base does (Parsers.jl's, JSON.jl's)
 function c1(n::Int)
     x, text, stop = BigFloat(), "$n.25e3 rest", Ref{Ptr{UInt8}}()
@@ -62,10 +63,29 @@ function c3(n::Int)
     bytes = Memory{UInt8}(undef, n); bytes .= 0x61:(0x60 + n % UInt8)
     return string(ccall(:jl_genericmemory_to_string, Ref{String}, (Any, Int), bytes, n - 1), ccall(:jl_genericmemory_to_string, Ref{String}, (Any, Int), bytes, 0))
 end
+# the exponents Julia gives MPFR when it starts, the widest it has
+function f10(n::Int)
+    x = ldexp(BigFloat(n), 1 << 40)
+    return string(Base.MPFR.get_emin(), " ", Base.MPFR.get_emax(), " ", exponent(floatmin(BigFloat)), " ", exponent(floatmax(BigFloat)), " ", exponent(x), " ", isfinite(x * x), " ",
+        exponent(exp(BigFloat(10)^9 * n)), " ", ldexp(x, -(1 << 40)), " ", ldexp(big"1.0", typemax(Int)), " ", iszero(ldexp(big"1.0", typemin(Int))))
+end
+# numbers of so many bits that the C libraries' memory for them is freed after each call, once both results are read
+f9(n::Int64) = setprecision(BigFloat, 4_300_000) do
+    x = BigFloat(n) + 0.5
+    f, i = modf(x)
+    s, c = sincos(BigFloat(0))
+    return string(Float64(f), " ", Float64(i), " ", Float64(s), " ", Float64(c), " ", Float64(parse(BigFloat, "1.25")))
+end
 end
 
 @testset "big numbers answer as native Julia" begin
-    texts_match(Texts; inputs = (5, 7))
+    # Julia on Windows holds a BigFloat's exponent in 32 bits, the module's MPFR in 64: a program with one is refused there
+    # (b10: GMP raises SIGFPE for the root of a negative number, which Julia on Windows calls "Unexpected FPE Error 0x8C", signals-win.c:73)
+    local floats = Sys.iswindows() ? (:b6, :f1, :f2, :f3, :f4, :f5, :f6, :f7, :f8, :f9, :f10, :c1) : ()
+    texts_match(Texts; inputs = (5, 7), except = Sys.iswindows() ? (:b10, floats...) : ())
+    for name in floats
+        @test_throws "BigFloat cannot be compiled by Julia on Windows" WasmTarget.compile(getfield(Texts, name), (Int64,))
+    end
 end
 
 end # module

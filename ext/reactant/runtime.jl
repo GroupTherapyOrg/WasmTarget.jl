@@ -389,6 +389,8 @@ function _x_svd(a::Vector{T}, batch::Int, m::Int, n::Int)::Tuple{Vector{T},Vecto
     local us = Vector{T}(undef, batch * m * r)
     local ss = Vector{T}(undef, batch * r)
     local vs = Vector{T}(undef, batch * n * r)
+    # (a matrix with no rows or no columns has no singular values)
+    r == 0 && return (us, ss, vs)
     # the columns of w (big x r) are rotated until orthogonal, z (r x r) gathering the rotations
     local w = Vector{T}(undef, big * r)
     local z = Vector{T}(undef, r * r)
@@ -396,8 +398,16 @@ function _x_svd(a::Vector{T}, batch::Int, m::Int, n::Int)::Tuple{Vector{T},Vecto
     local norms = Vector{T}(undef, r)
     @inbounds for b in 0:(batch - 1)
         local o = b * m * n
+        # scaled by a power of two, exact, so that no square overflows or is lost (LAPACK's gesvj scales as well)
+        local most = zero(T)
+        for i in 1:(m * n)
+            local e = abs(a[o + i])
+            most = e > most ? e : most
+        end
+        local lift = iszero(most) || !isfinite(most) ? 0 : clamp(exponent(most), exponent(floatmin(T)) + 2, exponent(floatmax(T)) - 2)
+        local down = ldexp(one(T), -lift)
         for j in 0:(r - 1), i in 0:(big - 1)
-            w[j * big + i + 1] = wide ? a[o + j * n + i + 1] : a[o + i * n + j + 1]
+            w[j * big + i + 1] = down * (wide ? a[o + j * n + i + 1] : a[o + i * n + j + 1])
         end
         for j in 0:(r - 1), i in 0:(r - 1)
             z[j * r + i + 1] = i == j ? one(T) : zero(T)
@@ -447,11 +457,13 @@ function _x_svd(a::Vector{T}, batch::Int, m::Int, n::Int)::Tuple{Vector{T},Vecto
             end
             order[k + 1] = j
         end
+        # (_x_complete! makes the columns before one of length 1)
+        local least = eps(T) * norms[order[1] + 1]
         for k in 0:(r - 1)
             local j = order[k + 1]
             local s = norms[j + 1]
-            ss[b * r + k + 1] = s
-            if !(s > eps(T) * norms[order[1] + 1])
+            ss[b * r + k + 1] = ldexp(s, lift)
+            if !(s > least) && !_x_apart(w, norms, order, k, big)
                 # a null direction: the unit vector farthest from the columns before it, made orthogonal
                 _x_complete!(w, norms, order, k, big)
                 s = one(T)
@@ -475,6 +487,25 @@ function _x_svd(a::Vector{T}, batch::Int, m::Int, n::Int)::Tuple{Vector{T},Vecto
         end
     end
     return (us, ss, vs)
+end
+
+# Whether the k-th column (in `order`) of w is a direction of its own: not zero, and orthogonal to the k before it for its own length. A
+# small column of a matrix of full rank is; what rounding leaves of a dependent one is not
+function _x_apart(w::Vector{T}, norms::Vector{T}, order::Vector{Int}, k::Int, n::Int)::Bool where {T}
+    local at = order[k + 1] * n
+    @inbounds begin
+        local s = norms[order[k + 1] + 1]
+        # (a length whose square is too small to have all its digits is not known well enough)
+        s * s > floatmin(T) / eps(T) || return false
+        for l in 1:k
+            local d = zero(T)
+            for i in 1:n
+                d += (w[at + i] / s) * (w[order[l] * n + i] / norms[order[l] + 1])
+            end
+            abs(d) <= 8 * eps(T) || return false
+        end
+    end
+    return true
 end
 
 # Put in the k-th column (in `order`) of w a unit vector orthogonal to the k before it, by Gram-Schmidt,

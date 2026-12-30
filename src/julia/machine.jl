@@ -655,6 +655,11 @@ end
 
 @quarantine pin"precedent(julia: Compiler/src/ssair/ir.jl:427 IRCode)" "world-independent CodeInstance -> Dict{(has_results, exception_mode, ir_hash) => CachedStackify} cache used when Config.ir_cache == true (dev/MARCH.md 2.4)" Base.WeakKeyDict const _STACKIFY_CACHE::WeakKeyDict{Core.CodeInstance,Dict{Tuple{Bool,Symbol,UInt64},CachedStackify}} = WeakKeyDict{Core.CodeInstance,Dict{Tuple{Bool,Symbol,UInt64},CachedStackify}}()
 
+"""
+    clear_ir_cache!()
+
+Free the memory the compiler keeps between compiles.
+"""
 @quarantine pin"precedent(julia: Compiler/src/ssair/ir.jl:94 compute_basic_blocks)" "clear the world-independent CFG and stackifier caches (dev/MARCH.md 2.4)" Base.empty! function clear_ir_cache!()::Nothing
     lock(_IR_CACHE_LOCK) do
         empty!(_CFG_CACHE)

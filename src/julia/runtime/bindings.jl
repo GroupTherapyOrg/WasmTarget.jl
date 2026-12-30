@@ -88,6 +88,7 @@ formal(dev/formal/ModuleBindingTable.tla): Sound, Answered
     local objects = statics.binding_object_table[]
     local entries = Dict{Tuple{Module,Symbol},Core.Binding}()
     local answers = Dict{Tuple{Module,Symbol},UInt32}()
+    local unset = Dict{Tuple{Module,Symbol},GlobalRef}()
     for m in mods, s in syms
         local p = ccall(:jl_get_module_binding, Ptr{Cvoid}, (Any, Any, Cint), m, s, 0)
         local bits = UInt32(0)
@@ -103,10 +104,19 @@ formal(dev/formal/ModuleBindingTable.tla): Sound, Answered
                 end
             end
         end
-        answers[(m, s)] = bits | binding_answers(NirBinding(world, GlobalRef(m, s)))
+        local binding = NirBinding(world, GlobalRef(m, s))
+        answers[(m, s)] = bits | binding_answers(binding)
+        # a global declared without a value holds one from the program's first assignment of it
+        binding.defined || (unset[(m, s)] = nir_owner_ref(world, binding.ref))
     end
     _pair_switch(t, fn, mods, syms, consts) do b, m, s
         WasmBuilder.i32_const(b, Int(answers[(m, s)]))
+        if haskey(unset, (m, s))
+            static_field_is_set(t, unset[(m, s)], b)
+            WasmBuilder.i32_const(b, Int(BINDING_DEFINED))
+            WasmBuilder.i32_mul(b)
+            WasmBuilder.i32_or(b)
+        end
     end
     WasmBuilder.i32_const(WasmBuilder.body(fn), -1)
     WasmBuilder.var"end"(WasmBuilder.body(fn))
@@ -144,6 +154,22 @@ end
             WasmBuilder.var"end"(b)
         end
         WasmBuilder.var"end"(b)
+    end
+    return nothing
+end
+
+# whether a global the program declares without a value holds one now: its flag, or its reference not null, set by its first assignment
+# (_generate_setter). One no code of the program reads or writes has no definition, and never holds one
+@quarantine pin"julia/src/module.c:1468 jl_boundp" "whether a global has a value as the program runs, which Julia's runtime reads in its binding; a WasmTarget module keeps it as dart keeps whether a static field is initialized" Base.get function static_field_is_set(t, field::GlobalRef, b)::Nothing
+    local definition = get(t.dart_globals[]._definitions, field, nothing)
+    if definition === nothing
+        WasmBuilder.i32_const(b, 0)
+    elseif definition.initialized_flag !== nothing
+        Dart2Wasm.read_global(t.globals[], b, definition.initialized_flag)
+    else
+        read(definition, t, b)
+        WasmBuilder.ref_is_null(b)
+        WasmBuilder.i32_eqz(b)
     end
     return nothing
 end

@@ -38,6 +38,9 @@ HAS_GPU || println("WEBGPU_NODE is not set: WGSL kernels are generated, not run"
         check_gpu(compares("f32", length(a), "FLOAT"), a, b; label = "compare")
         pa, pb = pairs_of(Float32[1, -1, 2, -2, 0.5, -3])
         check_gpu(binaries(["divide", "remainder"], "f32", length(pa)), pa, pb; label = "divide")
+        ra, rb = pairs_of(Float32[1, 0.1, 0.7, -0.7, 3, 0.3, 1f10, 360, 6.2831855, 7f-3])
+        check_gpu(binaries(["remainder"], "f32", length(ra)), ra, rb; label = "remainder")
+        check_gpu((x, y) -> (rem.(x, y), mod.(x, y)), ra, rb; label = "rem and mod")
         check_gpu(binaries(["power"], "f32", 8), Float32[2, -2, -2, 3, 0.5, 9, 1, 0], Float32[3, 3, -2, -1, 0.5, 1.5, 7, 0]; label = "power")
         check_gpu(converts("f32", 8, ["i8", "i16", "i32", "ui8", "ui16", "ui32", "i1"]), Float32[0, 1.5, -1.5, 127.9, 300, -300, 70000, 1f10]; label = "convert")
     end
@@ -55,6 +58,10 @@ HAS_GPU || println("WEBGPU_NODE is not set: WGSL kernels are generated, not run"
         check_gpu((a, m) -> ifelse.(m, a, 0f0), x, rand(rng, Bool, 6, 5); label = "Bool input")
         check_gpu(a -> (a, a .+ 1), x; label = "argument returned")
         check_gpu(a -> a .+ 1, zeros(Float32, 0, 3); label = "empty")
+        # (Reactant counts the array of no elements among those the function changes)
+        check_gpu(a -> sum(a; dims = 1), zeros(Float32, 0, 3); label = "sum of nothing", changed = 1)
+        check_gpu((a, b) -> a * b, zeros(Float32, 3, 0), zeros(Float32, 0, 2); label = "product over nothing")
+        check_gpu(a -> [sum(a), prod(a)], x; label = "array of numbers")
     end
     @testset "reductions" begin
         x = randn(rng, Float32, 6, 5)
@@ -90,6 +97,9 @@ HAS_GPU || println("WEBGPU_NODE is not set: WGSL kernels are generated, not run"
         loss(p, x, y) = sum(abs2, first(mlp(x, p, mst)) .- y)
         g(p, x, y) = Enzyme.gradient(Enzyme.Reverse, Enzyme.Const(loss), p, Enzyme.Const(x), Enzyme.Const(y))[1]
         check_gpu(g, mps, randn(rng, Float32, 4, 10), randn(rng, Float32, 2, 10); rtol = 1e-3, label = "gradient")
+    end
+    @testset "the error function" begin
+        check_gpu(a -> NNlib.gelu_erf.(a), Float32[0, 1, -1, 2]; label = "gelu_erf")
     end
     @testset "refused" begin
         @test refused(a -> a .+ 1, randn(rng, 3); backend = :webgpu, words = ("Float64",))

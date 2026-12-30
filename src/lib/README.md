@@ -37,7 +37,7 @@ These files also hold the parts of wasi-libc (`LICENSE.wasi-libc`) and of LLVM's
 
 ## The LGPL
 
-GMP and MPFR are under the LGPL v3 or later, and we changed them: `dev/clib/long64.h` and the `spell` step of `dev/clib/build.sh` give them a 64-bit `long` on WebAssembly. `julia_c.o` holds them beside PCRE2, and we share that file as a whole under the LGPL v3 or later. Each library in it keeps its own licence too. `src/julia/runtime/gmp.jl` and `src/julia/runtime/mpfr.jl` hold a few of their functions translated to Julia, under the same licence.
+GMP and MPFR are under the LGPL v3 or later, and we changed them: `dev/clib/long64.h` and the `spell` step of `dev/clib/build.sh` give them a 64-bit `long` on WebAssembly, and MPFR starts with the exponents Julia sets when it starts, the widest it has. `julia_c.o` holds them beside PCRE2, and we share that file as a whole under the LGPL v3 or later. Each library in it keeps its own licence too. `src/julia/runtime/gmp.jl` and `src/julia/runtime/mpfr.jl` hold a few of their functions translated to Julia, under the same licence.
 
 Their source is at the two addresses in `dev/clib/build.sh`, which downloads it, checks it and applies our changes.
 

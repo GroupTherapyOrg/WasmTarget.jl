@@ -2440,7 +2440,7 @@ end
     local constants = t.constants[]
     local T = p.returns::Type
     local none = T <: Integer ? zero(T) : T === Module ? Core : Core.svec()
-    local values = [e === nothing ? none : p.op === :field_names ? jl_field_names(e) : p.op === :object_id_low ? jl_object_id_low(e) : p.op === :object_id_high ? jl_object_id_high(e) : getfield(e.name, p.op) for e in type_value_entries(t)]
+    local values = [e === nothing ? none : p.op === :field_names ? jl_field_names(e) : p.op === :object_id_low ? jl_object_id_low(e) : p.op === :object_id_high ? jl_object_id_high(e) : p.op === :hash_low ? jl_typename_hash_low(e) : p.op === :hash_high ? jl_typename_hash_high(e) : getfield(e.name, p.op) for e in type_value_entries(t)]
     local storage = T <: Integer ? WasmI32 : T
     local entries = T <: Integer ? NirConst[make_wasm_i32(constants, Int(v % Int32)) for v in values] : NirConst[NirConst(Core.Const(v)) for v in values]
     local array_type = array_type_for_dart_type(t, storage; mutable_ = true)
@@ -3132,9 +3132,8 @@ end
         local done = WasmBuilder.if_(b, WasmBuilder.IR.ValueType[], WasmBuilder.IR.ValueType[mem_type])
         instantiate_constant(code_gen, NirConst(Core.Const(M.instance)), mem_type)
         WasmBuilder.else_(b)
-        local fill() = if E !== WasmV128 && (!isprimitivetype(E) || managed_pointer(E) || type_expand_integer(E)) && isbitstype(E)
-            local zero = Base.issingletontype(E) ? E.instance : reinterpret(E, zeros(UInt8, sizeof(E)))[1]
-            instantiate_constant(code_gen, NirConst(Core.Const(zero)), WasmBuilder.unpacked(storage))
+        local fill() = if E !== WasmV128 && (!isprimitivetype(E) || managed_pointer(E) || type_expand_integer(E)) && !holds_reference(E, M.parameters[1] === :atomic)
+            instantiate_constant(code_gen, zero_bits(E), WasmBuilder.unpacked(storage))
             WasmBuilder.local_get(b, n)
             WasmBuilder.i32_wrap_i64(b)
             WasmBuilder.array_new(b, array_type)
@@ -3225,7 +3224,7 @@ end
     # layout->first_ptr >= 0`, classes.jl holds_reference): a boxed element, or one stored inline holding
     # a reference; with no set flags, its #undef is the null (useNull: its type excludes nothing, or it
     # is a struct, never nothing)
-    local may_be_undef = holds_reference(T)
+    local may_be_undef = holds_reference(T, RT.parameters[1] === :atomic)
     local undef_is_null = is_set === nothing && may_be_undef
     # the element's set flag, dart's late field's isSet (late_lowering.dart's getter :295-300 reads it)
     local flag() = begin
@@ -3332,7 +3331,11 @@ end
         length(args) == 4 || return nothing
         empty_check()
         local x = add_local(code_gen, WasmBuilder.unpacked(storage))
-        translate_expression(code_gen, args[2], x.type)
+        # the value checked against the element's type, past the empty memory (codegen.cpp:3956 emit_typecheck)
+        local own = dart_type_of(code_gen, args[2])
+        local value = own <: T ? args[2] : visit_instance_set(code_gen, args[2], own, T, at; checked_by = :memoryrefset!)
+        value === nothing && return x.type
+        translate_expression(code_gen, value, x.type)
         WasmBuilder.local_set(b, x)
         get_data()
         get_offset()
@@ -3348,6 +3351,8 @@ end
             WasmBuilder.i32_const(b, 1)
             WasmBuilder.array_set(b, something(flag_type))
         end
+        # (the value as it was given, where the check took it out of its box)
+        value === args[2] || return translate_expression(code_gen, args[2], translate_type(t, own))
         WasmBuilder.local_get(b, x)
         return x.type
     elseif f === Core.memoryref_isassigned
@@ -3693,7 +3698,7 @@ end
         local r = add_local(code_gen, rinfo.non_nullable_type)
         translate_expression(code_gen, args[1], rinfo.non_nullable_type)
         WasmBuilder.local_set(b, r)
-        if holds_reference(eltype(R))
+        if holds_reference(eltype(R), R.parameters[1] === :atomic)
             for name in ("data", "data#isSet")
                 haskey(mfs, name) || continue
                 local array_type = (translate_type_of_field(t, mfs[name])::WasmBuilder.IR.RefType).heap_type::WasmBuilder.IR.ArrayType
@@ -3970,7 +3975,7 @@ end
         local read = Ref{Any}(nothing)
         store(top, eltype(S)) do
             read[] = generate_static_intrinsic(self, Val(:memory), Core.memoryrefget,
-                NirValue[NirConst(Core.Const(nothing)), NirConst(Core.Const(:not_atomic)), NirConst(Core.Const(true))], (RT, r))
+                NirValue[NirConst(Core.Const(nothing)), NirConst(Core.Const(RT.parameters[1] === :atomic ? :monotonic : :not_atomic)), NirConst(Core.Const(true))], (RT, r))
             read[] === nothing && reject!(Internal("src/intrinsics.jl generateStaticIntrinsic: memoryrefget of a $RT read no element"), at)
             convert_type(t, b, read[]::WasmBuilder.IR.ValueType, top; boxed_class = boxed(eltype(S)))
         end
@@ -4247,7 +4252,8 @@ end
     # compares its fields (builtins.c compare_fields: the bits of an inline field, jl_egal on each
     # pointer field), so each field pair's ref.eq or integer eq, all of them
     local by_reference(F::Type) = a_data_type(F) || egal_by_identity(F)
-    local by_bits(F::Type) = F isa DataType && (F <: Base.BitInteger || F === Bool)
+    # (not an integer of 128 bits, held as an object of its two halves: jl_egal compares those)
+    local by_bits(F::Type) = F isa DataType && (F <: Base.BitInteger && sizeof(F) <= 8 || F === Bool)
     if first_type === second_type && first_type isa DataType && isconcretetype(first_type) && !ismutabletype(first_type) &&
             !isprimitivetype(first_type) && fieldcount(first_type) > 0
         local t = translator(self)
@@ -4653,7 +4659,7 @@ end
     local i64 = WasmBuilder.IR.NumType_i64
     local T = dart_type_of(self, args[1])
     # a type, as a value, is of its kind
-    local own = Base.isType(T) && !(T.parameters[1] isa TypeVar) ? typeof(T.parameters[1]) : T
+    local own = Base.isType(T) && !(T.parameters[1] isa TypeVar) ? type_value_class(T.parameters[1], t.component) : T
     own !== Union{} && (own <: Tuple || isconcretetype(own)) || return nothing
     if isconcretetype(own)
         translate_expression(code_gen, args[1], t.void_marker[])
@@ -4871,6 +4877,9 @@ end
         emit = WasmBuilder.i64_extend_i32_s
     elseif f === Core.Intrinsics.zext_int && (full(from, from_w) || from === Bool) && full(to, to_w) && from_w == i32 && to_w == i64
         emit = WasmBuilder.i64_extend_i32_u
+    elseif f === Core.Intrinsics.sext_int && from === Bool && from_w == i32 && (full(to, to_w) || narrow(to)) && int(to_w)
+        # (a Bool is one bit, an i1 of LLVM: its true sign-extended is -1)
+        emit = b -> (LLVM.promote_int_op_sign_extend(b, i32, 1); to_w == i64 && WasmBuilder.i64_extend_i32_s(b); narrow(to) && put_form(to); nothing)
     elseif (f === Core.Intrinsics.zext_int || f === Core.Intrinsics.bitcast && sizeof(to) == 1) && from === Bool && (full(to, to_w) || narrow(to)) && to_w == i32
         # (a Bool is held as its 0 or 1, the form of an 8-bit integer of either sign)
         emit = _ -> nothing
@@ -5497,7 +5506,10 @@ end
             translate_expression(code_gen, NirConst(Core.Const("invalid atomic ordering")), translate_type(translator(self), String))
             call(code_gen, nir_runtime_member(translator(self).component, throw_atomic_error, at))
             WasmBuilder.unreachable(b)
-            return i64
+            # (what the access answers: the value read, or the pointer written through)
+            local P = dart_type_of(self, args[1])
+            managed_pointer(P) || reject!(Unquarantined("src/intrinsics.jl generateStaticIntrinsic: Julia's $f through a value of type $P"), at)
+            return translate_type(translator(self), loading ? P.parameters[1] : P)
         end
         atomic_access_plain(mo) ||
             reject!(Unquarantined("src/intrinsics.jl generateStaticIntrinsic: Julia's $f with the order $o, whose access is not the plain one"), at)
@@ -5702,7 +5714,7 @@ end
     # element), its data array once (one array type may serve several), flagged where any keeps set flags
     local boxed_arrays() = begin
         local arrays = Pair{WasmBuilder.IR.ArrayType,Bool}[]
-        for M in classes_by_text(DataType[M for M in keys(t.class_info) if M <: GenericMemory && isconcretetype(M) && memory_kind_known(M) && !Base.allocatedinline(M.parameters[2])])
+        for M in classes_by_text(DataType[M for M in keys(t.class_info) if M <: GenericMemory && isconcretetype(M) && memory_kind_known(M) && !stored_inline(M.parameters[2], M.parameters[1] === :atomic)])
             local (a, flagged) = data_array(M)
             local k = findfirst(x -> x.first === a, arrays)
             k === nothing ? push!(arrays, a => flagged) : (arrays[k] = a => (arrays[k].second || flagged))
@@ -6122,6 +6134,14 @@ end
             WasmBuilder.with_nullability(held, true) == WasmBuilder.with_nullability(value, true) : held == value) ||
             reject!(Internal("src/intrinsics.jl generateStaticIntrinsic: $(leaf_info.cls).$(field.name) held as $storage, not the $value a load through a pointer holds"), at)
     end
+    local flag = length(path) == 1 ? class_is_set_field(field) : nothing
+    if flag !== nothing
+        local flag_index = t.field_index[flag]
+        object()
+        leaf_info.struct_.fields[flag_index + 1].type isa WasmBuilder.IR.PackedType ? WasmBuilder.struct_get_u(b, leaf_info.struct_, flag_index) : WasmBuilder.struct_get(b, leaf_info.struct_, flag_index)
+        WasmBuilder.i32_eqz(b)
+        generate_static_intrinsic(self, Val(:pointer_fatal_if), "a load from an uninitialized field $(field.name) of $(julia_text(leaf_cls))", at)
+    end
     object()
     for d in 1:length(path) - 1
         local (pcls, pfld) = path[d]
@@ -6242,6 +6262,13 @@ end
         object()
         emit_value()
         WasmBuilder.struct_set(b, info.struct_, root_index)
+        # the field is set now, as a write by its name marks it (_directSet)
+        local flag = class_is_set_field(root_field)
+        if flag !== nothing
+            object()
+            WasmBuilder.i32_const(b, 1)
+            WasmBuilder.struct_set(b, info.struct_, t.field_index[flag])
+        end
         return nothing
     end
     local root_obj = add_local(code_gen, info.non_nullable_type)
@@ -7609,6 +7636,7 @@ end
             local w = translate_type(t, from)
             translate_expression(code_gen, x, w)
             generate_static_intrinsic(Val(:narrow), from) && (s ? generate_static_intrinsic(self, Val(:signed_view), b, from) : generate_static_intrinsic(self, Val(:unsigned_view), b, from))
+            from === Bool && s && LLVM.promote_int_op_sign_extend(b, w, 1)     # (one bit, as above)
             (w == i64 ? (s ? WasmBuilder.f32_convert_i64_s : WasmBuilder.f32_convert_i64_u) : (s ? WasmBuilder.f32_convert_i32_s : WasmBuilder.f32_convert_i32_u))(b)
             truncate(f32)
             return i32
@@ -7768,6 +7796,8 @@ end
             local from_w = type_of_exp(self, x)
             translate_expression(code_gen, x, from_w)
             narrow(from) && (f === I.sext_int ? signed_view(from) : unsigned_view(from))
+            # (a Bool is one bit, an i1 of LLVM: its true sign-extended is -1)
+            from === Bool && f === I.sext_int && LLVM.promote_int_op_sign_extend(b, from_w, 1)
             local op = add_local(code_gen, from_w)
             WasmBuilder.local_set(b, op)
             return make(to, f === I.sext_int ? LLVM.expand_int_res_sign_extend(b, op) : LLVM.expand_int_res_zero_extend(b, op))

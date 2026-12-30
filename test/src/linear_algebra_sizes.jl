@@ -80,9 +80,32 @@ function a2(n::Int64)
     println(io, "good5 ", said(() -> round(sum(LAPACK.gtsv!(v(n - 1), v(n) .+ 4, v(n - 1), m(n, 1))); digits = 8)))
     println(io, "good6 ", said(() -> round(sum(LAPACK.gesv!(m(n, n), m(n, 2))[1]); digits = 8)))
     println(io, "good7 ", said(() -> round(sum(LAPACK.gesdd!('S', m(n, n))[2]); digits = 8)))
+    # a zero on the diagonal is found before anything is solved, the first of them, with no column to solve for too
+    println(io, "trtrs3 ", said(() -> sum(UpperTriangular([0.0 1.0; 0.0 n]) \ zeros(2, 0))))
+    println(io, "trtrs4 ", said(() -> sum(UpperTriangular([0.0 1.0; 0.0 0.0]) \ Float64[n, 2.0])))
+    println(io, "trtrs5 ", said(() -> sum(LowerTriangular([0.0 0.0; 1.0 0.0])' \ Float64[n, 2.0])))
+    println(io, "trtrs6 ", (local b = Float64[n, 2.0]; said(() -> LAPACK.trtrs!('U', 'N', 'N', [0.0 1.0; 0.0 2.0], b)); b))
+    println(io, "trtri3 ", (local a = [2.0 1.0; 0.0 0.0]; said(() -> LAPACK.trtri!('U', 'N', a)); a), (local b = [0.0 0.0; Float64(n) 0.0]; try; LAPACK.trtri!('L', 'N', b); catch e; e isa LinearAlgebra.LAPACKException ? e.info : 0; end), b)
+    println(io, "getri3 ", said(() -> LAPACK.getri!([2.0 1.0; 0.0 0.0], [1, 2])), said(() -> sum(inv(LowerTriangular([0.0 0.0; Float64(n) 0.0])))))
+    println(io, "gesv3 ", said(() -> LAPACK.gesv!(Float64[n 2n; 2n 4n], [1.0, 2.0])), said(() -> (LAPACK.gesv!([NaN 1.0; 1.0 n], [1.0, 2.0]); "a NaN is let through")), said(() -> LAPACK.posv!('U', Float64[n 2n; 2n n], [1.0, 2.0])))
+    println(io, "geqrt0 ", said(() -> LAPACK.geqrt!(m(n, n), zeros(0, n))), said(() -> size(LAPACK.geqrt!(zeros(0, n), zeros(0, n))[1])))
     println(io, "trtri2 ", said(() -> sum(LAPACK.trtri!('X', 'N', m(n, n)))))
     return String(take!(io))
 end
+end
+# numbers whose inverse overflows: finite answers, right to the six digits such numbers have (OpenBLAS's `lu` of such numbers has fewer, so what is known is asked)
+module Tiny
+using LinearAlgebra
+near(a, b) = abs(a - b) <= 1e-6 * abs(b)
+l1(n::Int64) = (x = n * 1e-315; near(([x x; x 3x] \ [x, x])[1], 1.0) && near(abs(Matrix(qr([x x; x 2x]).R)[2, 2]) / x, sqrt(0.5)) ? "right" : "wrong")
+l2(n::Int64) = (x = n * 1f-40; F = lu([x 2x; 3x x]); abs(F.L[2, 1] - 1f0 / 3) < 1f-4 && abs(abs(Matrix(qr([x x; x 2x]).Q)[2, 1]) - sqrt(0.5f0)) < 1f-4 ? "right" : "wrong")
+l3(n::Int64) = (x = n * 1e-315; near(abs(Matrix(qr(ComplexF64[x x*im; x 2x]).R)[1, 1]) / x, sqrt(2.0)) ? "right" : "wrong")
+end
+@testset "matrices of the smallest numbers" begin
+    for f in (Tiny.l1, Tiny.l2, Tiny.l3)
+        local r = only(Main.WTChild.run_cases([Main.WTChild.RunCase(string(f), WasmTarget.compile(n -> Int64(f(n) == "right"), (Int64,)), (Int64(1),), Int64(1))]))
+        @test r.ok || (@info r.why; false)
+    end
 end
 @testset "BLAS and LAPACK check their arguments as native Julia" begin
     texts_match(Sizes; inputs = 2:4)

@@ -18,6 +18,7 @@ a3(n::Int64) = (v = Any[n]; r = inc.(v[2:end]); string(eltype(r), " ", inc(v[1])
 # a comprehension, and the types asked for by name
 a4(n::Int64) = (v = Any[n]; r = [inc(x) for x in v]; string(eltype(r)))
 a5(n::Int64) = (v = Any[n]; string(Base.promote_op(inc, eltype(v)), " ", inc(v[1])))
+a0(n::Int64) = (x = Any[(1.0, 1.0), (1, 2), (1, 2.0), (true, false)][n]; string(x isa (Tuple{T,T} where {Int<:T<:Real}), x isa (Tuple{T,T} where {T<:Real}), x isa (Tuple{Vararg{T}} where {Int<:T<:Real}), x isa (Tuple{T,Vararg{T}} where {T<:Integer})))
 a6(n::Int64) = string(Core.Compiler.return_type(inc, Tuple{Any}), Core.Compiler.return_type(inc, Tuple{Int64}), inc(Any[n][1]))
 # an array widened by what it is given
 a7(n::Int64) = (v = Any[n, 2.5]; r = inc.(v); string(eltype(r), " ", r[1], " ", r[2]))
