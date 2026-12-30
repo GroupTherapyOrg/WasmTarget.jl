@@ -2114,14 +2114,21 @@ end
 # time (a module or name no literal) is no static field, located
 @parity "dart2wasm/lib/code_generator.dart:2199 AstCodeGenerator.visitStaticSet" function visit_static_set(self::AstCodeGenerator, node::NirCall, expected_type::WasmBuilder.IR.ValueType)::WasmBuilder.IR.ValueType
     local mod, name = node.args[2], node.args[3]
-    mod isa NirConst && mod.c.val isa Module && name isa NirConst && name.c.val isa Symbol ||
+    local ref = nir_setglobal_ref(node)
+    ref === nothing &&
         reject!(Unquarantined("src/julia: a setglobal! of a binding named at run time ($mod, $name)"), "$(julia_text(self.enclosing_member))")
     # the standard streams are the host's (src/julia/wasm_interpreter.jl abstract_eval_globalref reads each as a constant)
-    name.c.val in (:stdout, :stderr) && Base.binding_module(mod.c.val, name.c.val) === Base &&
-        reject!(Unquarantined("src/julia: an assignment of Base.$(name.c.val) (redirect_$(name.c.val)), which a wasm module's host holds; write to an IOBuffer instead"), "$(julia_text(self.enclosing_member))")
+    ref.name in (:stdout, :stderr) && Base.binding_module(ref.mod, ref.name) === Base &&
+        reject!(Unquarantined("src/julia: an assignment of Base.$(ref.name) (redirect_$(ref.name)), which a wasm module's host holds; write to an IOBuffer instead"), "$(julia_text(self.enclosing_member))")
+    # Julia checks both when the call runs (julia/src/module.c jl_checked_assignment): `global x = v` converts the value first
+    local binding = nir_binding(self.translator.component, ref)
+    nir_binding_is_constant(binding) &&
+        reject!(Unquarantined("src/julia: a setglobal! of the constant $(ref.mod).$(ref.name), which Julia refuses when it runs"), "$(julia_text(self.enclosing_member))")
+    dart_type_of(self, node.args[4]) <: binding.type ||
+        reject!(Unquarantined("src/julia: a setglobal! of $(ref.mod).$(ref.name), declared a $(binding.type), to a value inferred as $(dart_type_of(self, node.args[4])); write `global $(ref.name) = value`, which converts it"), "$(julia_text(self.enclosing_member))")
     local b = self.b[]
     local preserved = expected_type != void_marker(self)
-    local reference = FieldReference(GlobalRef(mod.c.val, name.c.val), FieldReferenceKind_setter)
+    local reference = FieldReference(ref, FieldReferenceKind_setter)
     local param_type = only(signature_for_direct_call(self.translator, reference).inputs)
     translate_expression(self, node.args[4], param_type)
     if !preserved
@@ -3951,8 +3958,31 @@ Julia checks no covariant value, so no setter type-checks its argument (needToCh
         WasmBuilder.local_get(b, this_local)
         convert_type(translator, b, this_local.type, struct_type)
     end
+    # a field that may be undefined is read and written as _directGet and _directSet do: tested before the read, dart's late getter, and
+    # marked as set after the write, its late setter
+    local flag = class_is_set_field(field)
+    local raise_undefined() = begin
+        call_reference(translator, nir_runtime_member(translator.component, throw_undef_ref_error, "$(julia_text(self.enclosing_member)): a read of $(julia_text(field.cls)).$(field.name)"), b)
+        WasmBuilder.unreachable(b)
+    end
     if self.is_implicit_getter
         # Implicit getter
+        if flag !== nothing
+            local flag_index = translator.field_index[flag]
+            get_this()
+            struct_.fields[flag_index + 1].type isa WasmBuilder.IR.PackedType ? WasmBuilder.struct_get_u(b, struct_, flag_index) : WasmBuilder.struct_get(b, struct_, flag_index)
+            WasmBuilder.i32_eqz(b)
+            WasmBuilder.if_(b)
+            raise_undefined()
+            WasmBuilder.var"end"(b)
+        elseif field.index > 0 && field_may_be_null(field.cls, field.index) && field_type isa WasmBuilder.IR.RefType && field_type.nullable && !(Nothing <: field.type)
+            get_this()
+            WasmBuilder.struct_get(b, struct_, field_index)
+            WasmBuilder.ref_is_null(b)
+            WasmBuilder.if_(b)
+            raise_undefined()
+            WasmBuilder.var"end"(b)
+        end
         get_this()
         if storage isa WasmBuilder.IR.PackedType
             field.type <: Signed ? WasmBuilder.struct_get_s(b, struct_, field_index) : WasmBuilder.struct_get_u(b, struct_, field_index)
@@ -3968,6 +3998,11 @@ Julia checks no covariant value, so no setter type-checks its argument (needToCh
         WasmBuilder.local_get(b, value_local)
         convert_type(translator, b, value_local.type, field_type; boxed_class = field.type isa DataType ? field.type : nothing)
         WasmBuilder.struct_set(b, struct_, field_index)
+        if flag !== nothing
+            get_this()
+            WasmBuilder.i32_const(b, 1)
+            WasmBuilder.struct_set(b, struct_, translator.field_index[flag])
+        end
         isempty(self.function_type.outputs) ||
             reject!(Internal("dart2wasm/lib/code_generator.dart:4995 ImplicitFieldAccessorCodeGenerator.generateInternal: a setter of $(field.name) with outputs"), "$(julia_text(self.enclosing_member))")
     end

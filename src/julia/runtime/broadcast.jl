@@ -16,6 +16,7 @@ end
     return t
 end
 @quarantine pin"julia/base/tuple.jl:28 length" "a tuple's length" Base.length Base.length(t::OpenTuple)::Int = length(t.values)
+@quarantine pin"julia/base/broadcast.jl:291 _maxndims" "a tuple has one dimension, as Base's own count of a broadcast's says" Base.ndims Base.ndims(::Type{<:OpenTuple})::Int = 1
 @quarantine pin"julia/base/tuple.jl:32 axes" "a tuple's one axis" Base.axes Base.axes(t::OpenTuple)::Tuple{Base.OneTo{Int}} = (Base.OneTo(length(t.values)),)
 @quarantine pin"julia/base/tuple.jl:33 getindex" "a tuple's element at a place of the result, a tuple of one its only one" Base.Broadcast._broadcast_getindex function Base.Broadcast._broadcast_getindex(t::OpenTuple, I)::Any
     return length(t.values) == 1 ? t.values[1] : t.values[I[1]]

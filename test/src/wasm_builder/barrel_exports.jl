@@ -23,7 +23,7 @@ end
 
 @testset "wasm_builder's export directives" begin
     local sdk = WT._pin_sdk()
-    @test sdk !== nothing skip = sdk === nothing && !haskey(ENV, "CI")   # (an installed package has no checkout of the SDK)
+    @test sdk !== nothing skip = sdk === nothing && !(haskey(ENV, "CI") && ispath(joinpath(@__DIR__, "..", "..", "..", ".git")))   # (an installed package has no checkout of the SDK)
     if sdk !== nothing
         @testset "the names a directive shows are public" begin
             @test Base.ispublic(I, :RefType) && Base.ispublic(I, :Module)

@@ -1168,6 +1168,15 @@ end
     reject!(Unquarantined("src/julia/nir.jl: a foreigncall through a function pointer computed at run time, $x"), at)
 end
 
+# the binding an assignment of a global names, setglobal!(module, :name, value) by a constant module and name; nothing for any other call
+@quarantine pin"julia/src/builtins.c:1380 jl_f_setglobal" "the binding a setglobal! writes, a static field dart's StaticSet names in the tree" Core.setglobal! function nir_setglobal_ref(c::NirCall)::Union{Nothing,GlobalRef}
+    length(c.args) >= 4 || return nothing
+    local constant(v::NirValue) = v isa NirConst ? Some(v.c.val) : v isa NirGlobal && nir_binding_is_constant(v.binding) ? Some(v.binding.value) : nothing
+    constant(c.args[1]) == Some(Core.setglobal!) || return nothing
+    local mod, name = constant(c.args[2]), constant(c.args[3])
+    return mod !== nothing && something(mod) isa Module && name !== nothing && something(name) isa Symbol ? GlobalRef(something(mod), something(name)) : nothing
+end
+
 # a statement of Julia's optimized IR as its NirStmt kind; a form outside the census rejects, located
 @quarantine pin"precedent(julia: Compiler/src/abstractinterpretation.jl:3400 abstract_eval_statement_expr)" "Julia's optimized statement forms, read as they are, as Julia's inference reads each Expr head" Core.Expr function _nir_stmt(st, bindings::NirBindings, at::String)::NirStmt
     if st isa Expr
@@ -1185,6 +1194,9 @@ end
             # a getglobal of a constant module and name is the read of the binding it names (nir_getglobal_ref):
             # a GlobalRef statement's form, so every reader of a binding meets it as one
             local ref = nir_getglobal_ref(c)
+            # a global a program assigns and never reads is a static field of it too
+            local assigned = nir_setglobal_ref(c)
+            assigned === nothing || nir_binding!(bindings, assigned)
             return ref === nothing ? c : NirGlobalRead(nir_binding!(bindings, ref))
         end
         if h === :invoke

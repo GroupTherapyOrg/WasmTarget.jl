@@ -487,7 +487,7 @@ const IMMEDIATE = [
     # write that takes Serializable's subtypes alone misses the implementors Julia cannot place there
     @testset "Serializer.write takes every Serializable implementor" begin
         local sdk = WasmTarget._pin_sdk()
-        @test sdk !== nothing skip = sdk === nothing && !haskey(ENV, "CI")   # (an installed package has no checkout of the SDK)
+        @test sdk !== nothing skip = sdk === nothing && !(haskey(ENV, "CI") && ispath(joinpath(@__DIR__, "..", "..", "..", ".git")))   # (an installed package has no checkout of the SDK)
         if sdk !== nothing
             @test WasmTarget.check_serializable_writable(W.serialize, Base.write, W.Serializer, sdk) == 0
             narrow(s::W.Serializer, o::W.Serializable) = nothing

@@ -55,8 +55,8 @@ end
 _wt_qa_include("src_tests.jl")
 # The two families below check the repository and not the package: they need its git history and the pinned sources of Dart and Julia
 # (dev/fetch_dart_sdk.sh). An installed package or a fresh clone has neither, and says so; CI and a run that names them never skip
-const _WT_REPOSITORY = ispath(joinpath(@__DIR__, "..", ".git")) && isdir(joinpath(homedir(), ".cache", "wasmtarget", "dart-sdk")) ||
-    haskey(ENV, "CI") || !isempty(_WT_QA_ONLY)
+const _WT_REPOSITORY = ispath(joinpath(@__DIR__, "..", ".git")) && (haskey(ENV, "CI") || isdir(joinpath(homedir(), ".cache", "wasmtarget", "dart-sdk"))) ||
+    !isempty(_WT_QA_ONLY)
 _WT_REPOSITORY || @info "the checks of the repository itself (depot_isolation.jl, parity_ratchet.jl) are left out: they need its git history and the pinned sources, dev/fetch_dart_sdk.sh"
 # two worktrees loading alternately each keep their compiled image, in their private depots (dev/depot.sh)
 _WT_REPOSITORY && _wt_qa_include("depot_isolation.jl")

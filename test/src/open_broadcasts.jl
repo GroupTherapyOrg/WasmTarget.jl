@@ -47,7 +47,13 @@ n2(n::Int64) = (r = Ref{Any}(ntuple(i -> VS[i], n)); tests(r[]))
 n3(n::Int64) = (r = Ref{Any}(ntuple(i -> VS[1 + 6 * (i % 2)], n)); tests(r[]))
 end
 
+# such a broadcast before its result is made
+module Lazy
+const VALUES = Any[1, 2.0, Int32(3), 4.0f0, Int16(5)]
+b1(n::Int64) = (t = (VALUES[n], VALUES[n+1]); bc = Base.Broadcast.broadcasted(+, t, 1); string(ndims(bc), collect(bc) == collect(bc), sum(collect(bc))))
+end
 @testset "broadcasts over tuples of an open type, as native Julia" begin
+    texts_match(Lazy)
     texts_match(Broadcasts)
     texts_match(Nested)
     texts_match(Sized)

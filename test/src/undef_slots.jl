@@ -3,6 +3,7 @@
 # reference, and #undef. (No case asks for the bits of a plain number left undefined: Julia leaves those arbitrary.)
 module UndefSlotsTest
 using Test, WasmTarget
+const W = WasmTarget
 isdefined(Main, :WTChild) || Base.include(Main, joinpath(@__DIR__, "..", "run_child.jl"))
 
 module Cases
@@ -36,6 +37,8 @@ deep(n::Int64)::Int64 = (v = Vector{Deep}(undef, n); (v[1].r.val === missing) + 
 boxed(n::Int64)::Int64 = (b = Box(n); (b.b.x === missing) + 2 * (b.d.r.val === missing) + 4 * (b.d.s === nothing))
 first_of(n::Int64)::Int64 = (v = Vector{Union{Opted,Int64}}(undef, n); x = v[1]; x isa Opted ? 1 + (x.x === missing) : 3)
 wrapped(n::Int64)::Int64 = (v = Some{Opt}[Some{Opt}(1.0)]; resize!(v, n + 2); (v[n+2].value === missing) + 2 * (v[1].value === 1.0))
+# (written by a pointer to it)
+pointed(n::Int64)::Int64 = (r = Ref{Any}(); p = Ptr{Any}(pointer_from_objref(r)); before = isdefined(r, :x); unsafe_store!(p, n); before + 2 * isdefined(r, :x) + 4 * (r[]::Int64) + 8 * (unsafe_load(p)::Int64))
 mutable struct Address; p::Ptr{Int64}; n::Int64; Address() = new(); end
 address(n::Int64)::Int64 = (q = Address(); (q.p == C_NULL || q.p != C_NULL) + 2 * isdefined(q, :p))
 
@@ -51,11 +54,41 @@ elements(n::Int64)::Int64 = (m = Core.GenericMemory{:atomic,Union{Nothing,Int64}
 end
 
 @testset "$f answers as native Julia" for (f, n) in ((Cases.read, 2), (Cases.splat, 2), (Cases.grown, 2), (Cases.alike, 2), (Cases.shown, 2), (Cases.three, 2), (Cases.square, 2), (Cases.copied, 2),
-        (Cases.field, 2), (Cases.given, 2), (Cases.held, 2), (Cases.same, 2), (Cases.address, 1), (Cases.pairs_of, 2), (Cases.collected, 2), (Cases.rows, 2), (Cases.deep, 1), (Cases.boxed, 1), (Cases.first_of, 1), (Cases.wrapped, 2), (Cases.cell, 1), (Cases.filled, 2), (Cases.empty, 1), (Cases.once, 2), (Cases.elements, 2))
+        (Cases.field, 2), (Cases.given, 2), (Cases.held, 2), (Cases.same, 2), (Cases.address, 1), (Cases.pointed, 2), (Cases.pairs_of, 2), (Cases.collected, 2), (Cases.rows, 2), (Cases.deep, 1), (Cases.boxed, 1), (Cases.first_of, 1), (Cases.wrapped, 2), (Cases.cell, 1), (Cases.filled, 2), (Cases.empty, 1), (Cases.once, 2), (Cases.elements, 2))
     local plain, optimized = WasmTarget.compile(f, (Int64,); optimize = false), WasmTarget.compile(f, (Int64,))
     for r in Main.WTChild.run_cases([Main.WTChild.RunCase("$f($k)", plain, (k,), Main.WTChild.native_answer(f, (k,)); optimized) for k in Int64.(1:n)])
         @test r.ok
         r.ok || @info r.label r.why
     end
+end
+
+# fields that `new()` leaves undefined, read and written through an abstract type of more types than a call is written out for
+module Behind
+abstract type A end
+mutable struct B1 <: A; pad::Int64; x::Any; s::String; u::Union{Nothing,Int64}; r::Ref{Int64}; B1() = new(1); end
+mutable struct B2 <: A; pad::Int64; x::Any; s::String; u::Union{Nothing,Int64}; r::Ref{Int64}; B2() = new(2); end
+mutable struct B3 <: A; pad::Int64; x::Any; s::String; u::Union{Nothing,Int64}; r::Ref{Int64}; B3() = new(3); end
+mutable struct B4 <: A; pad::Int64; x::Any; s::String; u::Union{Nothing,Int64}; r::Ref{Int64}; B4() = new(4); end
+mutable struct B5 <: A; pad::Int64; x::Any; s::String; u::Union{Nothing,Int64}; r::Ref{Int64}; B5() = new(5); end
+mutable struct B6 <: A; pad::Int64; x::Any; s::String; u::Union{Nothing,Int64}; r::Ref{Int64}; B6() = new(6); end
+mutable struct B7 <: A; pad::Int64; x::Any; s::String; u::Union{Nothing,Int64}; r::Ref{Int64}; B7() = new(7); end
+mutable struct B8 <: A; pad::Int64; x::Any; s::String; u::Union{Nothing,Int64}; r::Ref{Int64}; B8() = new(8); end
+mutable struct B9 <: A; pad::Int64; x::Any; s::String; u::Union{Nothing,Int64}; r::Ref{Int64}; B9() = new(9); end
+make(k::Int64)::A = k == 1 ? B1() : k == 2 ? B2() : k == 3 ? B3() : k == 4 ? B4() : k == 5 ? B5() : k == 6 ? B6() : k == 7 ? B7() : k == 8 ? B8() : B9()
+mutable struct Holder; b::A; end
+@noinline setx!(h::Holder, v) = (h.b.x = v; nothing)
+@noinline sets!(h::Holder, v::String) = (h.b.s = v; nothing)
+@noinline setu!(h::Holder, v::Union{Nothing,Int64}) = (h.b.u = v; nothing)
+@noinline getx(h::Holder) = h.b.x
+@noinline gets(h::Holder)::String = h.b.s
+@noinline getu(h::Holder) = h.b.u
+raised(f) = try; f(); catch e; e isa UndefRefError ? "undefined" : "another error"; end
+a1(k::Int64) = (h = Holder(make(k)); string(raised(() -> getx(h)), raised(() -> gets(h)), raised(() -> getu(h)), raised(() -> h.b.r), h.b.pad))
+a2(k::Int64) = (h = Holder(make(3k)); setx!(h, k == 1 ? nothing : k); sets!(h, "abc"); setu!(h, k == 2 ? nothing : k); string(getx(h), gets(h), getu(h)))
+a3(k::Int64) = (v = A[make(i) for i in 1:9]; v[k].x = k; string([raised(() -> b.x) for b in v]))
+end
+include(joinpath(@__DIR__, "..", "programs.jl"))
+@testset "a field left undefined, behind an abstract type, as native Julia" begin
+    texts_match(Behind)
 end
 end

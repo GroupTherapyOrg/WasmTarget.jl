@@ -89,4 +89,28 @@ end
     @test WasmTarget.compile(NameOfNothing.caught, (Int64,); optimize = false) isa Vector{UInt8}
 end
 
+
+# a global a program only assigns, as a page's setter does, and assignments Julia checks as they run
+module Assigned
+global only::Int64 = 0
+global typed::String = "a"
+const FIXED = [1, 2]
+@noinline hide(@nospecialize(x))::Any = x
+set(n::Int64)::Int64 = (global only = n; n + 1)
+converted(n::Int64)::Int64 = try; global typed = n > 5 ? "bc" : hide(n); ncodeunits(typed); catch e; e isa MethodError ? -1 : -2; end
+constant(n::Int64)::Int64 = (setglobal!(@__MODULE__, :FIXED, [n]); FIXED[1])
+unchecked(n::Int64)::Int64 = (setglobal!(@__MODULE__, :typed, hide(n)); ncodeunits(typed))
+end
+@testset "globals a program assigns" begin
+    for f in (Assigned.set, Assigned.converted)
+        local plain, optimized = WasmTarget.compile(f, (Int64,); optimize = false), WasmTarget.compile(f, (Int64,))
+        for r in Main.WTChild.run_cases([Main.WTChild.RunCase("$f($k)", plain, (k,), Main.WTChild.native_answer(f, (k,)); optimized) for k in Int64[1, 6]])
+            @test r.ok || (@info r.label r.why; false)
+        end
+    end
+    for (f, why) in ((Assigned.constant, "a setglobal! of the constant"), (Assigned.unchecked, "which converts it"))
+        @test occursin(why, try; WasmTarget.compile(f, (Int64,); optimize = false); ""; catch e; sprint(showerror, e); end)
+    end
+end
+
 end # module

@@ -142,6 +142,9 @@ which declare Julia's methods, classes and modules as dart's procedures, classes
     end
     for body in translator.component, st in body.stmts
         st isa NirGlobalRead && count(st.binding)
+        # (and those the program assigns alone)
+        local assigned = st isa NirCall ? nir_setglobal_ref(st) : nothing
+        assigned === nothing || count(nir_binding(translator.component, assigned))
         for v in nir_operands(st)
             v isa NirGlobal && count(v.binding)
         end

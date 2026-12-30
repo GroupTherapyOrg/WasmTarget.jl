@@ -45,6 +45,7 @@
                 ("An error that the program does not catch reaches JavaScript as a ", code("WebAssembly.Exception"), ", without its message. Compile with ", code("show_errors = true"), " to print the message to standard error first, as Julia does.", see("test/src/standard_streams.jl")),
                 ("Error messages end before the hints and the list of closest methods.", see("src/patch/show_errors.jl")),
                 ("There is no Julia stack trace. ", code("catch_backtrace()"), " is empty.", see("src/patch/show_errors.jl")),
+                ("Of a failed task only its last exception is kept: ", code("current_exceptions(t)"), " has one entry, also where the task threw inside a ", code("catch"), " block. The running task's own exceptions are all there.", see("src/julia/runtime/task.jl")),
                 ("A log message names its file without the folder.", see("test/src/logging.jl")),
             ),
         ),

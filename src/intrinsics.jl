@@ -6125,6 +6125,14 @@ end
             WasmBuilder.with_nullability(held, true) == WasmBuilder.with_nullability(value, true) : held == value) ||
             reject!(Internal("src/intrinsics.jl generateStaticIntrinsic: $(leaf_info.cls).$(field.name) held as $storage, not the $value a load through a pointer holds"), at)
     end
+    local flag = length(path) == 1 ? class_is_set_field(field) : nothing
+    if flag !== nothing
+        local flag_index = t.field_index[flag]
+        object()
+        leaf_info.struct_.fields[flag_index + 1].type isa WasmBuilder.IR.PackedType ? WasmBuilder.struct_get_u(b, leaf_info.struct_, flag_index) : WasmBuilder.struct_get(b, leaf_info.struct_, flag_index)
+        WasmBuilder.i32_eqz(b)
+        generate_static_intrinsic(self, Val(:pointer_fatal_if), "a load from an uninitialized field $(field.name) of $(julia_text(leaf_cls))", at)
+    end
     object()
     for d in 1:length(path) - 1
         local (pcls, pfld) = path[d]
@@ -6245,6 +6253,13 @@ end
         object()
         emit_value()
         WasmBuilder.struct_set(b, info.struct_, root_index)
+        # the field is set now, as a write by its name marks it (_directSet)
+        local flag = class_is_set_field(root_field)
+        if flag !== nothing
+            object()
+            WasmBuilder.i32_const(b, 1)
+            WasmBuilder.struct_set(b, info.struct_, t.field_index[flag])
+        end
         return nothing
     end
     local root_obj = add_local(code_gen, info.non_nullable_type)
