@@ -78,6 +78,9 @@ The method table [`@wasm_overlay`](@ref) and the package extensions write to: it
 
 @quarantine pin"julia/src/codegen.cpp:4064 emit_builtin_call" "whether a value's static type is that of a field's position or its name" WasmInterpreterPackage.names_field const names_field = WasmInterpreterPackage.names_field
 @quarantine pin"julia/src/codegen.cpp:4064 emit_builtin_call" "whether a value of a static type may be a WeakRef or an object of another type" WasmInterpreterPackage.may_be_weak const may_be_weak = WasmInterpreterPackage.may_be_weak
+@quarantine pin"julia/src/gc-stock.c:360 jl_gc_new_weakref_th" "the runtime functions that hold what a WeakRef holds" WasmInterpreterPackage.WEAK_REFERENCE_PORTS const WEAK_REFERENCE_PORTS = WasmInterpreterPackage.WEAK_REFERENCE_PORTS
+@quarantine pin"julia/src/gc-stock.c:360 jl_gc_new_weakref_th" "whether a method is one of the runtime functions that hold what a WeakRef holds" WasmInterpreterPackage.reads_weak_references const reads_weak_references = WasmInterpreterPackage.reads_weak_references
+@quarantine pin"julia/src/codegen.cpp:4064 emit_builtin_call" "a read or a write of a WeakRef's object" WasmInterpreterPackage.weak_access const weak_access = WasmInterpreterPackage.weak_access
 
 @quarantine pin"julia/Compiler/src/methodtable.jl:37 OverlayMethodTable" "the method table view inference reads, the overlay table over Base's at a world, as the compiler's OverlayMethodTable is; Julia differs: WasmTarget's view answers isoverlayed false, so a call folds natively through it" WasmInterpreterPackage.WasmMethodTable const WasmMethodTable = WasmInterpreterPackage.WasmMethodTable
 

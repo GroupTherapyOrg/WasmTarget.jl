@@ -678,6 +678,8 @@ end
     Base.isdispatchelem(rt) && return rt
     local owner = Core.Compiler.widenconst(argtypes[1])
     owner isa DataType || return rt
+    # what a WeakRef's field holds is the host's reference, which only the ports read there: the program's read is a call of one (weak_access)
+    owner === WeakRef && !(sv !== nothing && reads_weak_references(Core.Compiler.frame_instance(sv).def)) && return rt
     local found = if f === Core.memoryrefget
         owner <: GenericMemoryRef && !(owner.parameters[2] isa TypeVar) ? get(interp.answers.elements, owner.parameters[2], Any) : Any
     else
@@ -1341,18 +1343,15 @@ end
             elseif f === Core.:(===) && length(e.args) == 3 &&
                     (named = same_name_call(e.args[2:end], a -> Core.Compiler.argextype(a, src, sp), a -> a isa Core.SSAValue ? src.code[a.id] : nothing, world)) !== nothing
                 first(named)
+            elseif (f === Core.getfield || f === Core.setfield!) && !reads_weak_references(own) &&
+                    (named = weak_access(f, e.args[2:end], a -> Core.Compiler.argextype(a, src, sp))) !== nothing
+                local access = named
+                named = nothing
+                access
             elseif f === Core.getfield && length(e.args) >= 4 && (named = ordered_read(e.args[2:end], a -> Core.Compiler.argextype(a, src, sp))) !== nothing
                 local read = named
                 named = nothing
                 read
-            elseif (f === Core.getfield || f === Core.setfield!) && length(e.args) >= (f === Core.getfield ? 3 : 4) && (!of_runtime || own.name === :field_at) &&
-                    Core.Compiler.widenconst(Core.Compiler.argextype(e.args[2], src, sp)) === WeakRef
-                # a WeakRef's one field holds the host's reference: read and written as `w.value` is (src/patch/gcutils.jl). A name it
-                # has no field of raises as any object's does
-                local k = Core.Compiler.argextype(e.args[3], src, sp)
-                k isa Core.Const ? k.val === :value || k.val === 1 || continue : names_field(Core.Compiler.widenconst(k)) || continue
-                local port = f === Core.getfield ? PACKAGE.jl_weakref_value : PACKAGE.jl_weakref_set!
-                Expr(:call, port, e.args[2], (k isa Core.Const ? () : (e.args[3],))..., (f === Core.getfield ? () : (e.args[4],))...)
             elseif f === Core.getfield && length(e.args) >= 3 && !of_runtime && may_be_weak(Core.Compiler.widenconst(Core.Compiler.argextype(e.args[2], src, sp))) &&
                     Core.Compiler.argextype(e.args[3], src, sp) in (Core.Const(:value), Core.Const(1))
                 # of a value that may be a WeakRef: each type's own body, a WeakRef's as above
@@ -1481,6 +1480,22 @@ end
     all(isconcretetype, owners) || return true
     k == 0 && return length(owners) > 1
     return length(unique!(Symbol[fieldname(S, k) for S in owners if 1 <= k <= fieldcount(S)])) > 1
+end
+
+# a WeakRef's one field holds the host's reference: read and written as `w.value` is (src/patch/gcutils.jl), by the runtime's exchanges and its
+# reads in an order too, but for the ports themselves (src/julia/runtime/gc.jl). Nothing for a name it has no field of, or an order its
+# field does not take: Core's own access raises as any object's does
+@quarantine pin"julia/src/gc-stock.c:360 jl_gc_new_weakref_th" "the runtime functions that hold what a WeakRef holds" Core.Tuple const WEAK_REFERENCE_PORTS =
+    Core.Tuple((:jl_alloc_weakref, :jl_gc_new_weakref_th, :jl_weakref_value, :jl_weakref_set!))
+@quarantine pin"julia/src/gc-stock.c:360 jl_gc_new_weakref_th" "whether a method is one of the runtime functions that hold what a WeakRef holds" Core.Method reads_weak_references(@nospecialize(m))::Bool =
+    m isa Method && m.name in WEAK_REFERENCE_PORTS && Base.moduleroot(m.module) === PACKAGE
+@quarantine pin"julia/src/codegen.cpp:4064 emit_builtin_call" "a read or a write of a WeakRef's object" Core.WeakRef function weak_access(@nospecialize(f), args::Vector{Any}, value::Function)::Union{Expr,Nothing}
+    local n = f === Core.getfield ? 2 : 3
+    length(args) >= n && Core.Compiler.widenconst(value(args[1])) === WeakRef || return nothing
+    all(a -> (o = value(a); o isa Core.Const && (o.val isa Bool || o.val === :not_atomic)), args[n+1:end]) || return nothing
+    local k = value(args[2])
+    (k isa Core.Const ? k.val === :value || k.val === 1 : names_field(Core.Compiler.widenconst(k))) || return nothing
+    return Expr(:call, f === Core.getfield ? PACKAGE.jl_weakref_value : PACKAGE.jl_weakref_set!, args[1], (k isa Core.Const ? () : (args[2],))..., args[3:n]...)
 end
 
 # a value of more than one type, a WeakRef among them

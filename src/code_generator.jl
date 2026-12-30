@@ -2165,7 +2165,8 @@ end
     local cls = dart_type_of(self, receiver)
     # a type as a value Julia types Type{X} (Core.Typeof); its class is X's kind, typeof(X), whose
     # layout holds the field, as Julia's codegen reads the value's own type (jl_typeof)
-    Base.isType(cls) && !Base.has_free_typevars(cls.parameters[1]) && (cls = type_value_class(cls.parameters[1], self.translator.component))
+    # (one of a few types is of one of their kinds)
+    cls = Union{Type[Base.isType(S) && !Base.has_free_typevars(S.parameters[1]) ? type_value_class(S.parameters[1], self.translator.component) : S for S in Base.uniontypes(cls)]...}
     # a Module's field is its global binding (jl_f_getglobal), a read of a pair a literal names being the NIR's binding read
     cls === Module && return visit_instance_get(self, node, Module)
     local name = node.args[3]
@@ -2243,8 +2244,9 @@ end
         return expected_type
     end
     local fields = class_instance_fields(cls, at)
-    # (a number's box holds it in a field of the module's own, which Julia knows no name of)
-    local k = key isa Symbol ? findfirst(f -> f.name == string(key) && !isprimitivetype(cls), fields) : findfirst(f -> f.index == key, fields)
+    # (a class may hold fields of the module's own, which Julia knows no name or position of: a number's box its value, a Memory its data)
+    local of_julia = key isa Symbol ? Base.fieldindex(cls, key, false) != 0 : 1 <= key <= fieldcount(cls)
+    local k = !of_julia ? nothing : key isa Symbol ? findfirst(f -> f.name == string(key), fields) : findfirst(f -> f.index == key, fields)
     # a name or position that is none of Julia's fields of the class (Nothing's `v` on a union split's
     # arm inference proves throws, a field another subtype declares): Julia's codegen inlines no read
     # (julia/src/codegen.cpp:4533 jl_field_index misses, so emit_builtin_call returns false; an Int
@@ -2252,8 +2254,13 @@ end
     # jl_f_getfield, whose get_checked_fieldindex raises FieldError for a Symbol and BoundsError for an
     # Int (julia/src/builtins.c:994): the run-time name's method below, its switch of no matching arm.
     # Julia's fields: a Symbol jl_field_index finds (julia/src/datatype.c:1781), an Int in 1:nfields
-    k === nothing && !(key isa Symbol ? Base.fieldindex(cls, key, false) != 0 : 1 <= key <= fieldcount(cls)) &&
-        return visit_instance_get(self, node, cls)
+    if !of_julia
+        cls <: Core.GenericMemory || Base.iskindtype(cls) || return visit_instance_get(self, node, cls)
+        # (one whose class layout does not hold its every field has no switch over them)
+        visit_instance_get(self, cls, key, receiver, DataType[cls], Tuple{Vector{DataType},Function}[])
+        WasmBuilder.unreachable(self.b[])
+        return expected_type
+    end
     # a Memory's ptr, its data's address, which its class layout does not hold: the managed pointer to its
     # first element (src/intrinsics.jl element_address)
     if k === nothing && cls <: Core.GenericMemory && (key === :ptr || key == Base.fieldindex(cls, :ptr))
@@ -2769,7 +2776,7 @@ end
         for (id, c) in zip(concrete_class_ids(t, cls), concrete_classes(t, cls))
             c in refused && continue
             local fs = class_instance_fields(c, at)
-            local k = key isa Symbol ? findfirst(f -> f.name == string(key) && !isprimitivetype(c), fs) : findfirst(f -> f.index == key, fs)
+            local k = key isa Symbol ? findfirst(f -> f.name == string(key) && Base.fieldindex(c, key, false) != 0, fs) : findfirst(f -> f.index == key && key > 0, fs)
             k === nothing && continue
             local f = fs[k]
             (f.mutable && !(1 <= f.index <= fieldcount(c) && isconst(c, f.index))) || continue

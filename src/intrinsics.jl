@@ -3975,7 +3975,7 @@ end
         local read = Ref{Any}(nothing)
         store(top, eltype(S)) do
             read[] = generate_static_intrinsic(self, Val(:memory), Core.memoryrefget,
-                NirValue[NirConst(Core.Const(nothing)), NirConst(Core.Const(:not_atomic)), NirConst(Core.Const(true))], (RT, r))
+                NirValue[NirConst(Core.Const(nothing)), NirConst(Core.Const(RT.parameters[1] === :atomic ? :monotonic : :not_atomic)), NirConst(Core.Const(true))], (RT, r))
             read[] === nothing && reject!(Internal("src/intrinsics.jl generateStaticIntrinsic: memoryrefget of a $RT read no element"), at)
             convert_type(t, b, read[]::WasmBuilder.IR.ValueType, top; boxed_class = boxed(eltype(S)))
         end

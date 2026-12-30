@@ -109,6 +109,9 @@ c1(n::Int64) = string(TYPES[n]([3, n]...))
 c2(n::Int64) = (x = n == 1 ? P1(1, 2) : P2(1, 2); string(typeof(x)([5, 6]...)))
 c3(n::Int64) = string(WIDE[n](collect(n:n+11)...))
 c4(n::Int64) = string(TYPES[n]((3, n)...))
+# atomic memory is read in an order of its own
+c5(n::Int64) = (m = Base.AtomicMemory{Int64}(undef, 2); (@atomic m[1] = n); (@atomic m[2] = n + 1); string((m...,)))
+c6(n::Int64) = (m = Base.AtomicMemory{Int64}(undef, 2); (@atomic m[1] = n); (@atomic m[2] = n + 1); string(max(m...), [m...]))
 end
 
 @testset "splats of values of any type into tuples, as native Julia" begin
