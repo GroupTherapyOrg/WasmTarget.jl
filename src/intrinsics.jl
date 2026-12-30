@@ -3331,7 +3331,11 @@ end
         length(args) == 4 || return nothing
         empty_check()
         local x = add_local(code_gen, WasmBuilder.unpacked(storage))
-        translate_expression(code_gen, args[2], x.type)
+        # the value checked against the element's type, past the empty memory (codegen.cpp:3956 emit_typecheck)
+        local own = dart_type_of(code_gen, args[2])
+        local value = own <: T ? args[2] : visit_instance_set(code_gen, args[2], own, T, at; checked_by = :memoryrefset!)
+        value === nothing && return x.type
+        translate_expression(code_gen, value, x.type)
         WasmBuilder.local_set(b, x)
         get_data()
         get_offset()
@@ -3347,6 +3351,8 @@ end
             WasmBuilder.i32_const(b, 1)
             WasmBuilder.array_set(b, something(flag_type))
         end
+        # (the value as it was given, where the check took it out of its box)
+        value === args[2] || return translate_expression(code_gen, args[2], translate_type(t, own))
         WasmBuilder.local_get(b, x)
         return x.type
     elseif f === Core.memoryref_isassigned

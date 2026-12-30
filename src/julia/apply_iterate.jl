@@ -773,7 +773,8 @@ statement an argument is the result of: Julia's inliner gathers the arguments be
         end
         Expr(:call, apply_open, Tuple(kinds), args[2], segments...)
     end
-    isconcretetype(F) || Base.isType(F) || return opened()
+    # (a type picked as the program runs is a DataType or a UnionAll, whose values are each a constructor of its own)
+    isconcretetype(F) && !(F <: Type) || Base.isType(F) || return opened()
     local into_tuple = F === typeof(Core.tuple)
     local ps, open, layout, operands = Any[F], Any[], Bool[], Any[]
     for a in args[3:end]

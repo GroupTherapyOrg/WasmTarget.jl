@@ -1983,7 +1983,9 @@ end
             local value_of(v) = v isa GlobalRef ? value_at(v) : v
             if x.head === :call && length(x.args) >= 3 && (value_of(x.args[1]) === Core.setglobal! || value_of(x.args[1]) === Core.getglobal) &&
                     value_of(x.args[2]) isa Module && (x.args[3] isa QuoteNode || x.args[3] isa Symbol)
-                local r = nir_owner_ref(world, GlobalRef(value_of(x.args[2]), x.args[3] isa QuoteNode ? x.args[3].value : x.args[3]))
+                local r = GlobalRef(value_of(x.args[2]), x.args[3] isa QuoteNode ? x.args[3].value : x.args[3])
+                # (an assignment is of the module's own global, Base's own stdout too)
+                value_of(x.args[1]) === Core.getglobal && (r = nir_owner_ref(world, r))
                 haskey(touched, r) || (touched[r] = init)
             end
             foreach(a -> collect_refs!(a, init), x.args)

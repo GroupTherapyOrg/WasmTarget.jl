@@ -97,8 +97,22 @@ module Generated
 g1(n::Int64) = string(total([n, 2n, 3n][1:min(n, 3)]...))
 g2(n::Int64) = string(isassigned(trues(3, 3), [1, 2n]...), isassigned(trues(3), [n]...))
 end
+# a type picked as the program runs, given an array's elements
+module Constructed
+struct P1; a::Int64; b::Int64; end
+struct P2; a::Int64; b::Int64; end
+struct Wide1; a::NTuple{12,Int64}; Wide1(xs::Vararg{Int64,12}) = new(xs); end
+struct Wide2; a::NTuple{12,Int64}; Wide2(xs::Vararg{Int64,12}) = new(reverse(xs)); end
+const TYPES = [P1, P2, P1]
+const WIDE = [Wide1, Wide2, Wide1]
+c1(n::Int64) = string(TYPES[n]([3, n]...))
+c2(n::Int64) = (x = n == 1 ? P1(1, 2) : P2(1, 2); string(typeof(x)([5, 6]...)))
+c3(n::Int64) = string(WIDE[n](collect(n:n+11)...))
+c4(n::Int64) = string(TYPES[n]((3, n)...))
+end
 
 @testset "splats of values of any type into tuples, as native Julia" begin
+    texts_match(Constructed)
     texts_match(Chosen)
     texts_match(Generated)
     texts_match(Splats)

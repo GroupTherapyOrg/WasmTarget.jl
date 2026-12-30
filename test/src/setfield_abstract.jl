@@ -5,6 +5,8 @@
 # store could take the bits unchecked. Each answer is native Julia's.
 module SetfieldAbstractTest
 using Test, WasmTarget
+const W = WasmTarget
+include(joinpath(@__DIR__, "..", "programs.jl"))
 isdefined(Main, :WTChild) || Base.include(Main, joinpath(@__DIR__, "..", "run_child.jl"))
 
 module SetCases
@@ -35,6 +37,50 @@ const SC = SetCases
     for r in Main.WTChild.run_cases(cases)
         @test r.ok || (@info r.label r.why; false)
     end
+end
+
+# a write no class takes, one through a value that may be nothing, and one of a value of any number (n of 1 to 5)
+module Refused
+struct A; score::Int64; end
+struct B; score::Int64; end
+mutable struct Fixed; const score::Int64; end
+mutable struct Label; text::String; end
+mutable struct Num; n::Int64; end
+abstract type Counter end
+mutable struct CounterA <: Counter; count::Int64; end
+mutable struct CounterB <: Counter; count::Int64; end
+const REALS = Real[1, 2.5, Int32(3), Int16(4), Int8(5)]
+const MIXED = Any[1, 2.5, "a", :b, Int8(5)]
+attempt(f) = try; string(f()); catch e; sprint(showerror, e); end
+@noinline counter(n::Int64)::Counter = n < 3 ? CounterA(0) : CounterB(0)
+@noinline label(n::Int64) = n == 1 ? nothing : Label("a")
+@noinline num(n::Int64) = n == 1 ? nothing : Num(4)
+@noinline text(n::Int64) = isodd(n) ? n : "bc"
+held(c::Counter) = c isa CounterA ? c.count : c isa CounterB ? c.count : -1
+s1(n::Int64) = (x = n > 2 ? A(n) : B(n); attempt(() -> setfield!(x, :score, 3)))
+s2(n::Int64) = (x = n > 2 ? A(n) : Fixed(n); attempt(() -> x.score = 3))
+s3(n::Int64) = (x = n > 2 ? A(n) : Fixed(n); attempt(() -> setfield!(x, :nope, 3)))
+s4(n::Int64) = (x = label(n); v = text(n); string(try; setfield!(x, :text, v); 1; catch e; e isa TypeError ? 2 : e isa ErrorException ? 3 : 4; end, x isa Label ? x.text : "none"))
+s5(n::Int64) = (x = num(n); v = text(n); string(try; setfield!(x, :n, v); 1; catch e; e isa TypeError ? 2 : e isa ErrorException ? 3 : 4; end, x isa Num ? x.n : 0))
+s6(n::Int64) = (c = counter(n); v = REALS[n]; string(attempt(() -> setfield!(c, :count, v)), held(c)))
+s7(n::Int64) = (c = counter(n); v = MIXED[n]; string(attempt(() -> setfield!(c, :count, v)), held(c)))
+end
+# an array's element written past convert, by Julia's own memoryrefset! (julia/src/codegen.cpp:3956)
+module Elements
+import ..Refused: attempt, REALS
+struct Held; x::Int64; end
+@noinline maybe(n::Int64) = n == 1 ? nothing : "world"
+@noinline either(n::Int64) = n == 1 ? [1] : "world"
+@noinline held(n::Int64) = n == 1 ? nothing : Held(n)
+m1(n::Int64) = (m = Memory{String}(undef, 1); m[1] = "hello"; v = maybe(n); string(attempt(() -> Core.memoryrefset!(memoryref(m), v, :not_atomic, true)), isassigned(m, 1), m[1]))
+m2(n::Int64) = (m = Memory{String}(undef, 1); m[1] = "hello"; v = either(n); string(attempt(() -> Core.memoryrefset!(memoryref(m), v, :not_atomic, true)), m[1]))
+m3(n::Int64) = (m = Memory{Int64}(undef, 1); m[1] = 0; v = REALS[n]; string(attempt(() -> Core.memoryrefset!(memoryref(m), v, :not_atomic, true)), m[1]))
+m4(n::Int64) = (m = Memory{Held}(undef, 1); m[1] = Held(0); v = held(n); attempt(() -> Core.memoryrefset!(memoryref(m), v, :not_atomic, true)); string(m[1].x))
+m5(n::Int64) = (m = Memory{String}(undef, 0); v = maybe(n); string(try; Core.memoryrefset!(memoryref(m), v, :not_atomic, true); catch e; nameof(typeof(e)); end))
+end
+@testset "writes that Julia refuses as they run, as native Julia" begin
+    texts_match(Refused; inputs = 1:5)
+    texts_match(Elements; inputs = 1:5)
 end
 
 end # module

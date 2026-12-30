@@ -2378,8 +2378,8 @@ reads it where dart reads TFA's selector ids. A receiver of a concrete type is a
                                     classes_without_field(admitted, name_op.c.val, at)
         admitted = filter(c -> !(c in raising), admitted)
         # no class left whose field it reads: every value the program makes raises at the site, or none is of the receiver's type,
-        # and the site ends there (visitInstanceGet); a selector would have no member
-        isempty(admitted) && !is_setter && continue
+        # and the site ends there (visitInstanceGet, visitInstanceSet); a selector would have no member
+        isempty(admitted) && continue
         local name = field_selector_name(name_op.c.val, admitted)
         # a getter selector reads its field in every class it admits (ImplicitFieldAccessorCodeGenerator):
         # a field WasmTarget holds in another form than Julia's rejects at this site, as _directGet's read

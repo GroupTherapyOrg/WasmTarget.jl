@@ -2748,25 +2748,40 @@ end
         end
         visit_instance_get(self, cls, key, node.args[2], without, others)
     end
+    # no class is left that is written: each raises above, or the program makes no value of the receiver's type
+    # (field_selector_calls names no selector), as a read's (visitInstanceGet)
+    local refused = DataType[without; (cs for (_, cs) in messages)...]
+    if all(c -> c in refused, field_receiver_classes(self.translator, cls))
+        isempty(refused) && (translate_expression(self, receiver, translate_type(self.translator, cls)); WasmBuilder.drop(self.b[]))
+        isempty(refused) && fatal_stop(self.translator, self.b[], "WasmTarget: $(SKIPPED)")
+        WasmBuilder.unreachable(self.b[])
+        return expected_type
+    end
     # jl_f_setfield checks the value against the object's own field type (julia/src/builtins.c:1073): each class the
     # receiver admits whose settable field (mutable, not const: its setter selector's target) does not fit the value's
     # type raises TypeError there, by the receiver's class id, visit_instance_set's value check's arm, before the selector stores; a
     # class whose field fits needs no arm. The class missing the field, its const or immutable case, is the selector's
+    # (the types of the fields written, which the value past the check is of one of)
+    local written = Type[]
     let t = self.translator, own = dart_type_of(self, node.args[4]), where_ = "$(julia_text(self.enclosing_member))", key = name.c.val
         local checks = Tuple{Int,DataType,Type}[]
         for (id, c) in zip(concrete_class_ids(t, cls), concrete_classes(t, cls))
+            c in refused && continue
             local fs = class_instance_fields(c, at)
             local k = key isa Symbol ? findfirst(f -> f.name == string(key), fs) : findfirst(f -> f.index == key, fs)
             k === nothing && continue
             local f = fs[k]
             (f.mutable && !(1 <= f.index <= fieldcount(c) && isconst(c, f.index))) || continue
+            push!(written, f.type)
             own <: f.type || push!(checks, (id, c, f.type))
         end
         if !isempty(checks)
             local b0 = self.b[]
             local recv = translate_type(t, cls)
             translate_expression(self, receiver, recv)
-            load_class_id(b0, t, recv)
+            # (nothing is no struct with a field to write, and raised above)
+            WasmBuilder.nullable(recv) && WasmBuilder.ref_as_non_null(b0)
+            load_class_id(b0, t, WasmBuilder.with_nullability(recv, false))
             class_id_search(b0, [(range = Range(Val(:_), id, id), value = c) for (id, c, _) in checks], WasmBuilder.IR.ValueType[],
                 c -> (visit_instance_set(self, node.args[4], own, checks[findfirst(x -> x[2] === c, checks)][3], where_); nothing),
                 () -> nothing)
@@ -2780,8 +2795,13 @@ end
         signature -> (translate_expression(self, receiver, signature.inputs[1]); nothing),
         function (signature, param_info)
             local param_type = signature.inputs[end]
-            translate_expression(self, node.args[4], param_type)
-            if preserved
+            # a number is taken out of its box as one of a field's type, which the check found it to be
+            local value, own = node.args[4], dart_type_of(self, node.args[4])
+            local fitting = typeintersect(own, Union{written...})
+            param_type isa WasmBuilder.IR.RefType || own <: fitting || fitting === Union{} || (value = NirPi(value, fitting))
+            translate_expression(self, value, param_type)
+            # (one taken out of its box is kept as it was, the value setfield! answers)
+            if preserved && value === node.args[4]
                 temp[] = add_local(self, param_type)
                 WasmBuilder.local_tee(b, temp[])
             end
@@ -2790,6 +2810,7 @@ end
         use_unchecked_entry = false)
     WasmBuilder.drop(b) # Drop `null` from setter call.
     preserved || return void_marker(self)
+    temp[] === nothing && return translate_expression(self, node.args[4], translate_type(self.translator, dart_type_of(self, node.args[4])))
     WasmBuilder.local_get(b, something(temp[]))
     return something(temp[]).type
 end
@@ -2850,8 +2871,9 @@ end
 # Julia's inferred type `own` written to a field of type `ft`: raise TypeError(:setfield!, "", ft, value) where `own` is
 # outside `ft` at every run; where they overlap, types.dart's emitIsTest of the value, the raise where it fails, and the
 # value narrowed to the field's type as the test proved it (Julia's PiNode); nothing where it raises at every run. The
-# one emission of the check, read by a write through a concrete receiver and by each class an abstract one admits
-@parity "dart2wasm/lib/code_generator.dart:2434 AstCodeGenerator.visitInstanceSet" function visit_instance_set(self::AstCodeGenerator, value::NirValue, @nospecialize(own::Type), @nospecialize(ft::Type), where_::String)::Union{NirValue,NirPi,Nothing}
+# one emission of the check, read by a write through a concrete receiver, by each class an abstract one admits, and by a write of an array's
+# element (`checked_by` memoryrefset!, julia/src/codegen.cpp:3956)
+@parity "dart2wasm/lib/code_generator.dart:2434 AstCodeGenerator.visitInstanceSet" function visit_instance_set(self::AstCodeGenerator, value::NirValue, @nospecialize(own::Type), @nospecialize(ft::Type), where_::String; checked_by::Symbol = :setfield!)::Union{NirValue,NirPi,Nothing}
     local t = self.translator
     # the builder, read where the check emits: a write needing no check reaches _directSet first
     local b = self.b[]
@@ -2864,7 +2886,7 @@ end
         emit_is_test(t.types[], self, ft, own; location = where_)
         WasmBuilder.br_if(b, ok)
     end
-    instantiate_constant(t.constants[], b, NirConst(Core.Const(:setfield!)), raiser_inputs[1])
+    instantiate_constant(t.constants[], b, NirConst(Core.Const(checked_by)), raiser_inputs[1])
     translate_expression(self, NirConst(Core.Const(ft)), raiser_inputs[2])
     translate_expression(self, value, raiser_inputs[3])
     call(self, raiser)
