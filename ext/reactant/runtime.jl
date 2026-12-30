@@ -389,6 +389,8 @@ function _x_svd(a::Vector{T}, batch::Int, m::Int, n::Int)::Tuple{Vector{T},Vecto
     local us = Vector{T}(undef, batch * m * r)
     local ss = Vector{T}(undef, batch * r)
     local vs = Vector{T}(undef, batch * n * r)
+    # (a matrix with no rows or no columns has no singular values)
+    r == 0 && return (us, ss, vs)
     # the columns of w (big x r) are rotated until orthogonal, z (r x r) gathering the rotations
     local w = Vector{T}(undef, big * r)
     local z = Vector{T}(undef, r * r)

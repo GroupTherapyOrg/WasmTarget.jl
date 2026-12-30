@@ -63,6 +63,12 @@ function c3(n::Int)
     bytes = Memory{UInt8}(undef, n); bytes .= 0x61:(0x60 + n % UInt8)
     return string(ccall(:jl_genericmemory_to_string, Ref{String}, (Any, Int), bytes, n - 1), ccall(:jl_genericmemory_to_string, Ref{String}, (Any, Int), bytes, 0))
 end
+# the exponents Julia gives MPFR when it starts, the widest it has
+function f10(n::Int)
+    x = ldexp(BigFloat(n), 1 << 40)
+    return string(Base.MPFR.get_emin(), " ", Base.MPFR.get_emax(), " ", exponent(floatmin(BigFloat)), " ", exponent(floatmax(BigFloat)), " ", exponent(x), " ", isfinite(x * x), " ",
+        exponent(exp(BigFloat(10)^9 * n)), " ", ldexp(x, -(1 << 40)), " ", ldexp(big"1.0", typemax(Int)), " ", iszero(ldexp(big"1.0", typemin(Int))))
+end
 # numbers of so many bits that the C libraries' memory for them is freed after each call, once both results are read
 f9(n::Int64) = setprecision(BigFloat, 4_300_000) do
     x = BigFloat(n) + 0.5
@@ -75,7 +81,7 @@ end
 @testset "big numbers answer as native Julia" begin
     # Julia on Windows holds a BigFloat's exponent in 32 bits, the module's MPFR in 64: a program with one is refused there
     # (b10: GMP raises SIGFPE for the root of a negative number, which Julia on Windows calls "Unexpected FPE Error 0x8C", signals-win.c:73)
-    local floats = Sys.iswindows() ? (:b6, :f1, :f2, :f3, :f4, :f5, :f6, :f7, :f8, :f9, :c1) : ()
+    local floats = Sys.iswindows() ? (:b6, :f1, :f2, :f3, :f4, :f5, :f6, :f7, :f8, :f9, :f10, :c1) : ()
     texts_match(Texts; inputs = (5, 7), except = Sys.iswindows() ? (:b10, floats...) : ())
     for name in floats
         @test_throws "BigFloat cannot be compiled by Julia on Windows" WasmTarget.compile(getfield(Texts, name), (Int64,))

@@ -668,6 +668,8 @@ end
     local m, n = size(A)
     local nb, k = size(Tm, 1), min(m, n, size(Tm, 2))
     nb > min(m, n) && throw(ArgumentError(lazy"block size $nb > $(min(m, n)) too large"))
+    # LAPACK's own check of its third argument (dgeqrt.f: NB.LT.1)
+    nb < 1 && min(m, n) > 0 && throw(ArgumentError("invalid argument #3 to LAPACK call"))
     local z = Vector{T}(undef, nb)
     local j0 = 1
     while j0 <= k

@@ -156,11 +156,14 @@ end
 # the concrete types an entry point's parameters are declared of, and those their fields and elements are: a host passes objects
 # of these, whose fields hold what no code of the program shows
 @quarantine pin"pkg/vm/lib/transformations/type_flow/analysis.dart:2008 TypeFlowAnalysis" "the types an entry point is given, dart's addRawCall's; Julia differs: a host's object may come from code outside the program" Core.DataType function flow_given(entries::Vector{Any})::Base.IdSet{DataType}
-    local given = Base.IdSet{DataType}()
     local todo = Any[]
     for x in entries
         x isa Core.MethodInstance && append!(todo, (Base.unwrap_unionall(x.specTypes)::DataType).parameters[2:end])
     end
+    return flow_reached!(Base.IdSet{DataType}(), todo)
+end
+# these types and what an object of them holds
+@quarantine pin"pkg/vm/lib/transformations/type_flow/analysis.dart:2008 TypeFlowAnalysis" "the types a host's object holds others of" Base.fieldtypes function flow_reached!(given::Base.IdSet{DataType}, todo::Vector{Any})::Base.IdSet{DataType}
     while !isempty(todo)
         for T in Base.uniontypes(Base.unwrapva(pop!(todo)))
             T isa DataType && isconcretetype(T) && !(T in given) || continue
@@ -1911,6 +1914,19 @@ end
     return nothing
 end
 
+# A value the analysis cannot follow, narrowed to one type (`x isa T`, `x::T`): an object of it that a host may have made, as one an entry point is
+# given is, whose fields hold what no visible code put there
+@quarantine pin"pkg/vm/lib/transformations/type_flow/analysis.dart:2008 TypeFlowAnalysis" "the types an entry point is given, met where the program tells them apart; Julia differs: a host's object may come from code outside the program" Base.isconcretetype function flow_narrowed!(flow::TypeFlow, @nospecialize(T), types_of::F, @nospecialize(x))::Nothing where {F}
+    T isa DataType && isconcretetype(T) && !isbitstype(T) && !(T in flow.given) || return nothing
+    any(S -> S <: UnknownFlow, types_of(x)) || return nothing
+    local before = copy(flow.given)
+    flow_reached!(flow.given, Any[T])
+    for (key, held) in flow.slots
+        key isa FieldSlot && key.owner in flow.given && !(key.owner in before) && flow_grown!(flow, held)
+    end
+    return nothing
+end
+
 # whether Julia dispatches this statement at run time: a call of no builtin that no
 # must-throw rewriting resolves
 @quarantine pin"julia/Compiler/src/verifytrim.jl:169 verify_codeinstance!" "an open call, the trim verifier's unresolved call" Core.IntrinsicFunction flow_is_open(table::WasmMethodTable, @nospecialize(e), src::Core.CodeInfo, sp::Vector{Core.Compiler.VarState}, pc::Int)::Bool =
@@ -2633,6 +2649,9 @@ end
                     flow_join!(flow, flow.params, (raiser, k, 0), given)
                 end
             end
+            e isa Core.PiNode && flow_narrowed!(flow, Core.Compiler.widenconst(e.typ), types_of, e.val)
+            Meta.isexpr(e, :call) && length(e.args) == 3 && flow_const(e.args[1], src, sp) === Some{Any}(Core.typeassert) &&
+                flow_narrowed!(flow, Core.Compiler.widenconst(flow_type(Core.SSAValue(pc), src, sp)), types_of, e.args[2])
             if e isa Core.ReturnNode
                 isdefined(e, :val) && flow_join!(flow, flow.results, (mi, context), types_of(e.val))
                 isdefined(e, :val) && haskey(flow.values, (mi, 0)) && (held = FlowSet(); flow_values!(held, flow, ci, src, sp, e.val, BitSet()); flow_join!(flow, flow.values, (mi, 0), held))
