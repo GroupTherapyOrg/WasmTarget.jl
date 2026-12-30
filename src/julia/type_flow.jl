@@ -917,36 +917,43 @@ end
 end
 
 # The constants a value may be, each as the Val of it, where one is made a type of (`Val(backend)`): dart keeps a constant beside its class in
-# every set, and here a parameter or a result keeps its own only once it is asked for. Unknown where the value is no constant of the program
-@quarantine pin"pkg/vm/lib/transformations/type_flow/types.dart:1195 ConcreteType" "a value's constant, dart's ConcreteType's attribute; Julia differs: a type may be made of it" Core.Compiler.valid_tparam function flow_values!(out::FlowSet, flow::TypeFlow, ci::Core.CodeInstance, src::Core.CodeInfo, sp::Vector{Core.Compiler.VarState}, @nospecialize(a), seen::BitSet)::Nothing
-    local known = flow_const(a, src, sp)
-    if known !== nothing
-        Core.Compiler.valid_tparam(known.value) ? push!(out, Val{known.value}) : flow_unknown!(out, "a value no type is made of")
+# every set, and here a parameter or a result keeps its own only once it is asked for. Unknown where the value is no constant of the program.
+# `known` holds those of each statement met in one walk of the body, one set for a statement on every path to it, as flow_trace! has. One in a
+# loop answers its own as they stand, and the walk is made again until none of them grows
+@quarantine pin"pkg/vm/lib/transformations/type_flow/types.dart:1195 ConcreteType" "a value's constant, dart's ConcreteType's attribute; Julia differs: a type may be made of it" Core.Compiler.valid_tparam function flow_values!(out::FlowSet, flow::TypeFlow, ci::Core.CodeInstance, src::Core.CodeInfo, sp::Vector{Core.Compiler.VarState}, @nospecialize(a), known::Dict{Int,FlowSet} = Dict{Int,FlowSet}(), seen::BitSet = BitSet())::Nothing
+    local constant = flow_const(a, src, sp)
+    if constant !== nothing
+        Core.Compiler.valid_tparam(constant.value) ? push!(out, Val{constant.value}) : flow_unknown!(out, "a value no type is made of")
         return nothing
     end
     local t = flow_type(a, src, sp)
     t === Bool && (push!(out, Val{true}, Val{false}); return nothing)
     local from = FlowSet()
+    local outermost, before = false, 0
     local mi = Core.Compiler.get_ci_mi(ci)
     local why = "a value only run time knows in $(flow_text(flow, mi.def))"
     if a isa Core.Argument
         union!(from, flow_valued(flow, mi, a.n))
     elseif a isa Core.SSAValue
-        a.id in seen && return nothing
+        if a.id in seen
+            union!(out, get!(FlowSet, known, a.id))
+            return nothing
+        end
+        outermost, before = isempty(seen), sum(flow_size, values(known); init = 0)
         push!(seen, a.id)
         local e = flow_rhs(src.code[a.id])
         if e isa Core.PiNode
-            flow_values!(from, flow, ci, src, sp, e.val, seen)
+            flow_values!(from, flow, ci, src, sp, e.val, known, seen)
         elseif e isa Core.PhiNode
-            foreach(i -> isassigned(e.values, i) && flow_values!(from, flow, ci, src, sp, e.values[i], seen), eachindex(e.values))
+            foreach(i -> isassigned(e.values, i) && flow_values!(from, flow, ci, src, sp, e.values[i], known, seen), eachindex(e.values))
         elseif Meta.isexpr(e, :invoke)
             union!(from, flow_valued(flow, flow_target(e.args[1]), 0))
         elseif Meta.isexpr(e, :call)
             local f = flow_const(e.args[1], src, sp)
             if f !== nothing && f.value === Core.ifelse
-                foreach(x -> flow_values!(from, flow, ci, src, sp, x, seen), e.args[3:4])
+                foreach(x -> flow_values!(from, flow, ci, src, sp, x, known, seen), e.args[3:4])
             elseif f !== nothing && f.value === Core.typeassert
-                flow_values!(from, flow, ci, src, sp, e.args[2], seen)
+                flow_values!(from, flow, ci, src, sp, e.args[2], known, seen)
             elseif flow_is_open(WasmMethodTable(flow.world, flow.trim_patches), e, src, sp, a.id)
                 for (_, target, _) in flow_cases(flow, ci, src, sp, e, a.id)
                     stop_reason(target) === nothing && union!(from, flow_valued(flow, target, 0))
@@ -963,9 +970,12 @@ end
     else
         flow_unknown!(from, why)
     end
-    for V in from
-        (V <: UnknownFlow || V.parameters[1] isa t) && push!(out, V)
+    filter!(V -> V <: UnknownFlow || V.parameters[1] isa t, from)
+    if a isa Core.SSAValue
+        union!(get!(FlowSet, known, a.id), from)
+        outermost && sum(flow_size, values(known); init = 0) > before && return flow_values!(out, flow, ci, src, sp, a, known, BitSet())
     end
+    union!(out, from)
     return nothing
 end
 # the constant tuples made of one constant of each set, unknown where one is or they are many
@@ -1007,7 +1017,7 @@ end
         x isa Core.PhiNode ? count(i -> isassigned(x.values, i) && x.values[i] === e.args[1], eachindex(x.values)) : 0
     sum(uses, src.code) == 1 || return nothing
     local held = FlowSet()
-    flow_values!(held, flow, ci, src, sp, value, BitSet())
+    flow_values!(held, flow, ci, src, sp, value)
     any(V -> V <: UnknownFlow, held) && return nothing
     length(held) > MAX_GATHERED_TYPES && return nothing
     local out = Pair{Any,Any}[]
@@ -2599,7 +2609,7 @@ end
         local types_of(@nospecialize(a)) = (s = FlowSet(); flow.dropped = ""; flow_of!(s, flow, ci, src, sp, a, BitSet()); s)
         # the constants passed to the parameters of a body that ask for them (flow_values!), `shift` before the first operand's
         local pass_values!(callee::Core.MethodInstance, operands::Vector{Any}, shift::Int = 0) = isempty(flow.values) || begin
-            local values_of(k::Int) = (held = FlowSet(); flow_values!(held, flow, ci, src, sp, operands[k], BitSet()); held)
+            local values_of(k::Int) = (held = FlowSet(); flow_values!(held, flow, ci, src, sp, operands[k]); held)
             local gathers = callee.def isa Method && callee.def.isva ? Int(callee.def.nargs) : typemax(Int)
             for k in eachindex(operands)
                 k + shift < gathers && haskey(flow.values, (callee, k + shift)) && flow_join!(flow, flow.values, (callee, k + shift), values_of(k))
@@ -2686,7 +2696,7 @@ end
                 flow_narrowed!(flow, Core.Compiler.widenconst(flow_type(Core.SSAValue(pc), src, sp)), types_of, e.args[2])
             if e isa Core.ReturnNode
                 isdefined(e, :val) && flow_join!(flow, flow.results, (mi, context), types_of(e.val))
-                isdefined(e, :val) && haskey(flow.values, (mi, 0)) && (held = FlowSet(); flow_values!(held, flow, ci, src, sp, e.val, BitSet()); flow_join!(flow, flow.values, (mi, 0), held))
+                isdefined(e, :val) && haskey(flow.values, (mi, 0)) && (held = FlowSet(); flow_values!(held, flow, ci, src, sp, e.val); flow_join!(flow, flow.values, (mi, 0), held))
             elseif Meta.isexpr(e, :new) || Meta.isexpr(e, :splatnew)
                 local made = Meta.isexpr(e, :new) ? flow_new_types(flow, ci, src, sp, e, BitSet()) : nothing
                 if made === nothing

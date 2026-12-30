@@ -72,6 +72,21 @@ mutable struct Box; x::Int64; end
 b1(n::Int64) = (b = Box(0); r = try; setfield!(b, :x, REALS[n]); catch e; e isa TypeError ? :type : :other; end; string(r, b.x))
 b2(n::Int64) = (b = Box(0); r = try; setfield!(b, 1, REALS[n]); catch; nothing; end; string(r isa Int64, b.x))
 end
+# fields of several types that WebAssembly holds in one form, and a value of a type only run time knows
+module Forms
+import ..Refused: attempt
+abstract type Tagged end
+mutable struct T1 <: Tagged; tag_held::Int64; end
+mutable struct T2 <: Tagged; tag_held::UInt64; end
+mutable struct T3 <: Tagged; tag_held::Int64; end
+mutable struct T4 <: Tagged; tag_held::UInt64; end
+mutable struct T5 <: Tagged; tag_held::Int64; end
+kept(t::Tagged)::String = t isa T1 ? string(t.tag_held) : t isa T2 ? string(t.tag_held) : t isa T3 ? string(t.tag_held) : t isa T4 ? string(t.tag_held) : string((t::T5).tag_held)
+made(n::Int64)::Tagged = n == 1 ? T1(1) : n == 2 ? T2(2) : n == 3 ? T3(3) : n == 4 ? T4(4) : T5(5)
+const VALUES = Integer[Int64(-10), UInt64(20), Int32(3), typemax(UInt64), Int64(9)]
+w1(n::Int64) = (t = made(n); v = VALUES[n]; string(attempt(() -> setfield!(t, :tag_held, v)), kept(t)))
+w2(n::Int64) = (t = made(n); v = VALUES[6-n]; r = try; string(setfield!(t, :tag_held, v)); catch e; string(e isa TypeError); end; string(r, kept(t)))
+end
 # an array's element written past convert, by Julia's own memoryrefset! (julia/src/codegen.cpp:3956)
 module Elements
 import ..Refused: attempt, REALS
@@ -88,6 +103,7 @@ end
 @testset "writes that Julia refuses as they run, as native Julia" begin
     texts_match(Refused; inputs = 1:5)
     texts_match(Written; inputs = 1:5)
+    texts_match(Forms; inputs = 1:5)
     texts_match(Elements; inputs = 1:5)
 end
 

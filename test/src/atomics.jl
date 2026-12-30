@@ -47,6 +47,12 @@ d2(n::Int64) = enc((try; @atomic Plain(n).n; 0; catch e; e isa ConcurrencyViolat
 d3(n::Int64) = enc((try; getfield(AT(n), :n, :not_atomic); catch e; e isa ConcurrencyViolationError ? -length(e.msg) : 0; end, getfield(AT(n), :n, :sequentially_consistent, false), getfield(Plain(n), 1, :not_atomic, true)))
 d4(n::Int64) = enc((o = (:acquire, :release, :not_atomic)[n]; try; getfield(AT(n), :n, o); catch e; e isa ConcurrencyViolationError ? -length(e.msg) : 0; end))
 d5(n::Int64) = enc((r = Any[AT(n), Plain(n)][mod1(n, 2)]; try; getfield(r, :n, :monotonic)::Int; catch e; e isa ConcurrencyViolationError ? -length(e.msg) : 0; end))
+# a pointer read or written in an order that is none of a read's or a write's
+bad(f::F) where {F} = try; f(); catch e; e isa ConcurrencyViolationError ? -length(e.msg) : -1; end
+e1(n::Int64) = enc((v = [n + 0.5]; GC.@preserve(v, bad(() -> unsafe_load(pointer(v), :release)))))
+e2(n::Int64) = enc((v = [n]; GC.@preserve(v, (bad(() -> (unsafe_store!(pointer(v), 2, :acquire); 1)), v[1]))))
+e3(n::Int64) = enc((v = [n % UInt8]; GC.@preserve(v, (bad(() -> unsafe_load(pointer(v), :acquire_release)), bad(() -> unsafe_load(pointer(v), :acquire))))))
+e4(n::Int64) = enc((v = [n + 0.5]; GC.@preserve(v, (bad(() -> unsafe_swap!(pointer(v), 2.0, :unordered)), bad(() -> unsafe_swap!(pointer(v), 2.0, :monotonic)), v[1]))))
 d1(n::Int64) = enc((x = AT(n); k = n + 1; r = @atomic :release x.n ((a, b) -> a * k + b) 3; (first(r), last(r))))
 end
 

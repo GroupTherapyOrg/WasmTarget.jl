@@ -5506,7 +5506,9 @@ end
             translate_expression(code_gen, NirConst(Core.Const("invalid atomic ordering")), translate_type(translator(self), String))
             call(code_gen, nir_runtime_member(translator(self).component, throw_atomic_error, at))
             WasmBuilder.unreachable(b)
-            return i64
+            # (what the access answers: the value read, or the pointer written through)
+            local P = dart_type_of(self, args[1])
+            return translate_type(translator(self), loading ? P.parameters[1] : P)
         end
         atomic_access_plain(mo) ||
             reject!(Unquarantined("src/intrinsics.jl generateStaticIntrinsic: Julia's $f with the order $o, whose access is not the plain one"), at)

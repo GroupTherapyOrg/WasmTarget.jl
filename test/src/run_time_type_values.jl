@@ -42,6 +42,36 @@ v3(n::Int64)::Int64 = (v = all_of(n == 1 ? 1 : 4, n == 1 ? 2 : 3); v isa Val{(1,
 v4(n::Int64)::Int64 = (v = OPEN[1](n == 1 ? 1 : 2, 5); v isa Val{(1, 5)} ? 1 : v isa Val{(2, 5)} ? 2 : 0)
 v5(n::Int64)::Int64 = (v = after(:p, n == 1 ? 1 : 2, 7, 8)[2]; v isa Val{(1, 7, 8)} ? 1 : v isa Val{(2, 7, 8)} ? 2 : 0)
 end
+# one value on several paths to the type made of it, each naming its type there
+module Paths
+@noinline touch(x::Int64)::Int64 = x
+@noinline two(n::Int64) = n == 1 ? 1 : :a
+@noinline three(n::Int64) = n == 1 ? 1 : n == 2 ? :a : 2
+which(v)::Int64 = v isa Val{1} ? 10 : v isa Val{:a} ? 20 : v isa Val{2} ? 30 : 0
+function p1(n::Int64)::Int64
+    x = n == 1 ? 1 : :a
+    local y::Union{Int64,Symbol}
+    if x isa Int64; touch(x); y = x else touch(0); y = x end
+    return which(y isa Int64 ? Val(y) : Val(y))
+end
+p2(n::Int64)::Int64 = (x = n == 1 ? 1 : :a; y = ifelse(n < 5, x, x); which(Val(y)))
+function p3(n::Int64)::Int64
+    x = three(n)
+    local y::Union{Int64,Symbol}
+    if x isa Int64; touch(x); y = x else touch(0); y = x end
+    return which(Val(y))
+end
+# a loop that hands its last value on
+function p4(n::Int64)::Int64
+    x::Union{Int64,Symbol} = 1
+    local s = 0
+    for i in 1:n
+        s = 100s + which(Val(x))
+        x = x isa Int64 ? (i == 1 ? :a : 2) : two(i)
+    end
+    return s
+end
+end
 # a type's hash, which a table made as the program compiled is looked up by
 module Hashes
 const TABLE = Dict{Type,Int64}(Int64 => 1, Union{} => 42, Union{Int64,Nothing} => 5, Vector => 6)
@@ -51,6 +81,7 @@ h2(k::Int64)::Int64 = Int64(hash(TYPES[k]) == hash(Union{})) + 2 * Int64(TYPES[k
 end
 @testset "a type made of a run-time value, and a type's hash, as native Julia" begin
     programs_match(OfValues; inputs = 1:2)
+    programs_match(Paths; inputs = 1:4)
     programs_match(Hashes; inputs = 1:6)
 end
 end

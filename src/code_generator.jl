@@ -2806,6 +2806,19 @@ end
             # a number is taken out of its box as one of a field's type, which the check found it to be
             local value, own = node.args[4], dart_type_of(self, node.args[4])
             local fitting = typeintersect(own, Union{written...})
+            if !(param_type isa WasmBuilder.IR.RefType || own <: fitting) && fitting isa Union
+                # (the fields are of several types with one form, an Int64 and a UInt64: out of the box of the one it is)
+                local boxed = translate_type(self.translator, own)
+                local kept = add_local(self, WasmBuilder.with_nullability(boxed, false))
+                translate_expression(self, value, boxed)
+                WasmBuilder.nullable(boxed) && WasmBuilder.ref_as_non_null(b)
+                WasmBuilder.local_tee(b, kept)
+                load_class_id(b, self.translator, kept.type)
+                class_id_search(b, sort!([(range = Range(Val(:_), id, id), value = c) for T in Base.uniontypes(fitting) for (id, c) in zip(concrete_class_ids(self.translator, T), concrete_classes(self.translator, T))]; by = r -> r.range.start),
+                    WasmBuilder.IR.ValueType[param_type],
+                    c -> (WasmBuilder.local_get(b, kept); convert_type(self.translator, b, kept.type, param_type; boxed_class = c); nothing), nothing)
+                return nothing
+            end
             param_type isa WasmBuilder.IR.RefType || own <: fitting || fitting === Union{} || (value = NirPi(value, fitting))
             translate_expression(self, value, param_type)
             # (one taken out of its box is kept as it was, the value setfield! answers)
