@@ -925,7 +925,7 @@ A field Julia holds no value in (`#undef`) holds the null, its set flag false wh
     if v isa ConstDataPointer
         # a pointer into a constant's data (src/julia/classes.jl ConstDataPointer, Julia's ConstDataRef relocation): its
         # class Ptr{T}'s struct, a box's class id then its base, the Memory holding the data, and its offset 0
-        local P = Ptr{eltype(v.data)}
+        local P = v.class
         local pinfo = get(translator.class_info, P, nothing)
         pinfo === nothing && reject!(Internal("$at: the pointer class $P of a constant's relocated field has no class info"), at)
         record_class_allocation(translator.functions[], pinfo._class_id)
@@ -1088,6 +1088,8 @@ A field Julia holds no value in (`#undef`) holds the null, its set flag false wh
             bigint_constant_field(self.constants._constant_accessor[].statics, v, field.index, at)
         elseif cls === BigFloat && field.index != 0
             bigfloat_constant_limbs(self.constants._constant_accessor[].statics, v)
+        elseif cls === Core.TypeName && Symbol(field.name) in TYPENAME_MASKS
+            typename_mask(self.constants._constant_accessor[].statics, v, Symbol(field.name))
         elseif (owner_of = memory_owner(v, field.name)) !== nothing
             # a memory's owner's field (src/julia/classes.jl MEMORY_OWNERS, the one table): an Array's size's elements
             # from its ref's offset, a Dict's filled slots; the rest of its memory (a capacity tail after sizehint!, a
@@ -1609,7 +1611,7 @@ end
         return WasmBuilder.IR.RefType_def(array_type; nullable = false)
     end
     # a pointer into a constant's data is its Ptr class's object (src/julia/classes.jl ConstDataPointer)
-    v isa ConstDataPointer && return _type_of_class(self, Ptr{eltype(v.data)})
+    v isa ConstDataPointer && return _type_of_class(self, v.class)
     return _type_of_class(self, typeof(v))
 end
 

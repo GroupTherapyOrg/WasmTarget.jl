@@ -151,12 +151,12 @@ import ..@closed, ..@exhaustive, ..@late_str, ..@parity, ..@quarantine, ..Abstra
        ..RecordMemberReference, ..RecordRuntimeType, ..RecordToString, ..Reference, ..Rejection,
        ..RejectionError, ..RunTimeArity, ..SKIPPED, ..STANDALONE_EMBEDDER_MODULE, ..STMTS,
        ..SelectorReference, ..SetfieldMessage, ..SetfieldNoField, ..SetfieldRaise, ..StringObject,
-       ..THROW_REF, ..TRIM_RESET_FIELDS, ..TRY_TABLE, ..TYPENAME_CACHES, ..TreeNode_no_offset,
-       ..TupleRecordArray, ..TypeFlowMetadata, ..UNREACHABLE, ..UnionFind, ..Unquarantined,
-       ..WASM_LIBRARY, ..WASM_OPCODE_CATCH, ..WASM_OPCODE_CATCH_ALL_REF, ..WASM_STORAGE_TYPES,
-       ..WasmArray, ..WasmArrayLiteral, ..WasmEqRef, ..WasmExternRef, ..WasmF32, ..WasmF64,
-       ..WasmI16, ..WasmI32, ..WasmI64, ..WasmI8, ..WasmV128, .._holds_back, .._jl_symbol,
-       .._jt_show, .._runtime_written_holder, .._unowned_memory, ..applicable_cache,
+       ..THROW_REF, ..TRIM_RESET_FIELDS, ..TRY_TABLE, ..TYPENAME_CACHES, ..TYPENAME_MASKS,
+       ..TreeNode_no_offset, ..TupleRecordArray, ..TypeFlowMetadata, ..UNREACHABLE, ..UnionFind,
+       ..Unquarantined, ..WASM_LIBRARY, ..WASM_OPCODE_CATCH, ..WASM_OPCODE_CATCH_ALL_REF,
+       ..WASM_STORAGE_TYPES, ..WasmArray, ..WasmArrayLiteral, ..WasmEqRef, ..WasmExternRef,
+       ..WasmF32, ..WasmF64, ..WasmI16, ..WasmI32, ..WasmI64, ..WasmI8, ..WasmV128, .._holds_back,
+       .._jl_symbol, .._jt_show, .._runtime_written_holder, .._unowned_memory, ..applicable_cache,
        ..applies_tuple, ..apply_type_cache, ..apply_type_folds, ..apply_type_operands,
        ..atomic_access_plain, ..bigfloat_constant_limbs, ..bigint_constant_field,
        ..boxed_record_class, ..build_nir, ..c_abi_type, ..cached_stackify, ..cfunction_pointer,
@@ -198,9 +198,9 @@ import ..@closed, ..@exhaustive, ..@late_str, ..@parity, ..@quarantine, ..Abstra
        ..top_held_classes, ..translator_no_counterpart_rejection, ..tuple_record_arity,
        ..tuple_record_class, ..tuple_type_rows, ..type_bits, ..type_expand_integer,
        ..type_operand_values, ..type_promote_integer, ..type_value_entries, ..type_value_unmade,
-       ..typename_cache_pruned, ..types_equal_cache, ..types_equal_identity_premise, ..udivti3,
-       ..uf_add!, ..uf_find!, ..uf_union!, ..umodti3, ..unionall_class, ..verify_nir_foreign_calls,
-       ..wasm_opt_level_flag
+       ..typename_cache_pruned, ..typename_mask, ..types_equal_cache,
+       ..types_equal_identity_premise, ..udivti3, ..uf_add!, ..uf_find!, ..uf_union!, ..umodti3,
+       ..unionall_class, ..verify_nir_foreign_calls, ..wasm_opt_level_flag
 import Base: @nospecializeinfer
 import Core: MethodInstance
 import ..LLVM

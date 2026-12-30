@@ -953,6 +953,11 @@ end
                     push!(work, getfield(cur, i))
                 end
             end
+            # its masks, relocated to copies of their words (typename_mask), as a BigInt's limbs below
+            if any(n -> getfield(cur, n) != C_NULL, TYPENAME_MASKS)
+                _meet_value!(out, seen, Memory{UInt32}, at)
+                _meet_value!(out, seen, Int, at)
+            end
         elseif t === BigInt
             # a BigInt's fields, its `d` relocated to a copy of its limbs (bigint_constant_field, Julia's image writer's
             # arm, julia/src/staticdata.c:1728): the pointer's class, and the Memory{Limb} holding the copy with its
@@ -2435,13 +2440,14 @@ are declared after this file: the struct names them by parameters, as a forward 
     binding_object_table::Base.RefValue{Union{Nothing,F}}
     bigint_limbs::IdDict{BigInt,Memory{Base.GMP.Limb}}
     bigfloat_limbs::IdDict{Memory{Base.GMP.Limb},Memory{Base.GMP.Limb}}
+    field_masks::Dict{Tuple{Core.TypeName,Symbol},Memory{UInt32}}
     cfunction_table::Base.RefValue{Union{Nothing,T}}
     cfunction_slots::Dict{Tuple{Core.MethodInstance,Type,Core.SimpleVector},Int}
     cyclic_checked::Set{K}
     cyclic_scc_definers::Dict{K,Function}
     CompileStatics{F,T,K}() where {F,T,K} = new{F,T,K}(Ref(0), IdDict{GenericMemory,Tuple{GenericMemory,UnitRange{Int}}}(), Base.IdSet{GenericMemory}(),
                            Ref{Union{Nothing,Bool}}(nothing), Int64[], Ref(false), Ref{Union{Nothing,F}}(nothing), Ref(false), Ref{Union{Nothing,F}}(nothing),
-                           IdDict{BigInt,Memory{Base.GMP.Limb}}(), IdDict{Memory{Base.GMP.Limb},Memory{Base.GMP.Limb}}(), Ref{Union{Nothing,T}}(nothing), Dict{Tuple{Core.MethodInstance,Type,Core.SimpleVector},Int}(),
+                           IdDict{BigInt,Memory{Base.GMP.Limb}}(), IdDict{Memory{Base.GMP.Limb},Memory{Base.GMP.Limb}}(), Dict{Tuple{Core.TypeName,Symbol},Memory{UInt32}}(), Ref{Union{Nothing,T}}(nothing), Dict{Tuple{Core.MethodInstance,Type,Core.SimpleVector},Int}(),
                            Set{K}(), Dict{K,Function}())
 end
 
@@ -2457,6 +2463,9 @@ Ptr is one word, its relocated address into the image's constant data.
 """
 @quarantine pin"julia/src/staticdata.c:1485 jl_write_values" "Julia's image writer copies a BigInt's limbs into the image's constant data and relocates its d field to them (a ConstDataRef relocation); a module's pointer into constant data is a managed pointer whose base is the Memory holding those limbs" Core.Memory struct ConstDataPointer{T}
     data::Memory{T}
+    # the field's own pointer type, which may name another element than the data's (a TypeName's masks, Ptr{Cvoid} to words)
+    class::Type{<:Ptr}
+    ConstDataPointer{T}(data::Memory{T}, class::Type{<:Ptr} = Ptr{T}) where {T} = new{T}(data, class)
 end
 
 """
@@ -2487,6 +2496,24 @@ zero: its one limb is 0. Any other value with no limbs, of which Julia's writer 
         m
     end
     return ConstDataPointer{Base.GMP.Limb}(limbs)
+end
+
+# The fields of a TypeName that point to a mask, a bit for each field of the type: which are const, which atomic. Julia's image writer copies
+# the mask's words into the image's constant data and relocates the field to them (julia/src/staticdata.c:2011), as a BigInt's limbs
+@quarantine pin"julia/src/staticdata.c:1485 jl_write_values" "a TypeName's masks of const and of atomic fields are pointers, which Base's isconst and isfieldatomic read" Core.TypeName const TYPENAME_MASKS =
+    filter(n -> fieldtype(Core.TypeName, n) === Ptr{Cvoid}, (:constfields, :atomicfields))
+@quarantine pin"julia/src/staticdata.c:1485 jl_write_values" "a TypeName's mask is written as a copy of its words, one bit a field, and the field relocated to the copy" Base.unsafe_load function typename_mask(statics::CompileStatics, tn::Core.TypeName, name::Symbol)::Union{Ptr{Cvoid},ConstDataPointer{UInt32}}
+    local p = getfield(tn, name)::Ptr{Cvoid}
+    p == C_NULL && return p
+    local words = get!(statics.field_masks, (tn, name)) do
+        local m = Memory{UInt32}(undef, cld(length(tn.names), 32))
+        for k in eachindex(m)
+            m[k] = unsafe_load(Ptr{UInt32}(p), k)
+        end
+        statics.live_memories[m] = (m, eachindex(m))
+        m
+    end
+    return ConstDataPointer{UInt32}(words, Ptr{Cvoid})
 end
 
 """

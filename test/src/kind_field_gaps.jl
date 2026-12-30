@@ -44,4 +44,20 @@ const GC = GapCases
     end
 end
 
+# A type's masks of const and atomic fields are pointers Base reads: a constant's are copies of their words
+module MaskCases
+mutable struct Marked; const a::Int64; b::Int64; @atomic c::Int64; const d::Int64; end
+const NAMES = Any[Marked.name, 1]
+field(k::Int64)::Ptr{Nothing} = (tn = NAMES[1]::Core.TypeName; k == 1 ? tn.constfields : tn.atomicfields)
+word(k::Int64)::Int64 = Int64(unsafe_load(Ptr{UInt32}(field(k)), 1))
+end
+
+@testset "a TypeName's masks of const and atomic fields" begin
+    @test MaskCases.word(1) == 9 && MaskCases.word(2) == 4
+    for n in 1:2
+        local r = only(WTChild.run_cases([WTChild.compiled_case("kind_field_gaps/word($n)", W.compile, MaskCases.word, (Int64(n),))]))
+        @test r.ok || (@info n r.why; false)
+    end
+end
+
 end # module
