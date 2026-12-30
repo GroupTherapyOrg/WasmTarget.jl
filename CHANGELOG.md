@@ -1,5 +1,32 @@
 # Changelog
 
+## [0.9.1](https://github.com/GroupTherapyOrg/WasmTarget.jl/compare/v0.9.0...v0.9.1) (2026-12-30)
+
+Fixes from a review of 0.9.0. No program that compiled correctly needs a change.
+
+### Wrong answers
+
+* `maximum(abs, x)` and `maximum(abs2, x)` of an empty `x` raised an error. They are zero, as in Julia.
+* `fieldtype(T, k)` of a tuple type with a field of an abstract type or a `Union` could raise an error or end the program.
+* A method for a family of tuple types, such as `f(::Type{NTuple{3,T}}) where T`, could be passed over for a more general one.
+* `invoke` with a `Type{T}` in its signature raised a `TypeError` for an argument that fits.
+* `getfield(x, name, order)` ignored the order where its type was known only as the program runs. It is checked, and raises as in Julia.
+* A `WeakRef` read with a bounds check known only as the program runs gave the wrong object.
+* `Threads.nthreadpools()` is 2, and `Threads.threadpoolsize` of a pool that does not exist raises, as in Julia.
+
+### Programs that stopped the compiler
+
+* A loop that makes a type of its last result, such as `x = Val(next_state(x))`. Where the value could be of more than one type, the program is refused, with the line.
+* A call whose argument is a type made of another call's result.
+* `setfield!` of a value that fits no field of that name. The `TypeError` is raised as the program runs.
+* `getfield` with a name that is neither a `Symbol` nor an `Int`. The `TypeError` is raised as the program runs.
+* A `NamedTuple` or `Vararg` type known only as the program runs. It is refused, with the line.
+
+### New
+
+* `empty!` of an `IdDict`, and `Threads.atomic_fence()`.
+* The documentation lists more of what the WebGPU backend cannot do.
+
 ## [0.9.0](https://github.com/GroupTherapyOrg/WasmTarget.jl/compare/v0.8.2...v0.9.0) (2026-12-29)
 
 Most of Julia, its standard library and its most used packages now compile. A program WasmTarget cannot compile is refused, with the reason and the line. The documentation has a table of what works, and the test that checks each row.
