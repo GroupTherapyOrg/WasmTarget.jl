@@ -107,6 +107,7 @@ end
     setfield!(x, :value, min(old, v))
     return old
 end
+@quarantine pin"julia/base/atomics.jl:465 atomic_fence" "Base's fence orders one thread's writes for another's reads; a module has one thread" Base.Threads.atomic_fence @overlay METHOD_TABLE @inline Base.Threads.atomic_fence()::Nothing = nothing
 end
 
 # No finalizer runs in a module but where the program asks (finalize, src/julia/runtime/gc.jl

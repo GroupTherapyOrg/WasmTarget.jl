@@ -27,13 +27,24 @@ function string_key(x::Int64)::Int64
     d["ab"] = 7
     return get(d, string('a', Char(x)), -1)
 end
+# emptied, then filled again past the size it starts with
+function emptied(n::Int64)::Int64
+    local d = IdDict{Any,Int64}("a" => 1, :b => 2, n => 3)
+    local same = empty!(d) === d
+    local before = length(d) + (haskey(d, :b) ? 100 : 0) + (isempty(d) ? 0 : 1000)
+    for i in 1:n
+        d[i] = i * i
+    end
+    delete!(d, 1)
+    return sum(values(d); init = 0) + 10000 * length(d) + before + (same ? 0 : 7)
+end
 end
 
 const IC = IdDictCases
 
 @testset "IdDict over Julia's identity table, iddict.c ported" begin
     local cases = Main.WTChild.RunCase[]
-    for (f, xs) in ((IC.image_identity, (5,)), (IC.image_reads, (5, 6)), (IC.walk, (3,)), (IC.string_key, (98, 99)))
+    for (f, xs) in ((IC.image_identity, (5,)), (IC.image_reads, (5, 6)), (IC.walk, (3,)), (IC.string_key, (98, 99)), (IC.emptied, (0, 3, 40)))
         local (p, o) = Main.WTVerdict._modules(WasmTarget.compile, f, (Int64(1),))
         for x in xs
             push!(cases, Main.WTChild.RunCase("iddict/$(nameof(f))($x)", p, (Int64(x),), Main.WTChild.native_answer(f, (Int64(x),)); optimized = o))
