@@ -51,6 +51,7 @@ const CHANGES = [
         "Tuple{params...}" => "page_type(Tuple, params)::Type",
         "Tuple{ft, unwrapped.parameters...}" => "page_type(Tuple, ft, unwrapped.parameters)",
         "Const(isdefined(arg1.val, idx))" => "Const(page_isdefined(arg1.val, idx))", "nfields(x.val)" => "page_nfields(x.val)", "nfields(sv)" => "page_nfields(sv)",
+        "t = lbt == ubt ?" => "t = (lbt::Type) == (ubt::Type) ?",
         "nfields(type_parameter(x))" => "page_nfields(type_parameter(x))", "tuple(collect_const_args(argtypes, 1)...)" => "page_call_total(UInt(1), tuple, collect_const_args(argtypes, 1))",
         "f(argvals[1], argvals[2], argvals[3])" => "page_call_total(UInt(1), f, argvals)", "f(argvals[1], argvals[2])" => "page_call_total(UInt(1), f, argvals)",
         "f(argvals[1])" => "page_call_total(UInt(1), f, argvals)", "f(argvals...)" => "page_call_total(UInt(1), f, argvals)"],
