@@ -289,9 +289,9 @@ end
         A = randn(rng, T, m, n)
         check(svdvals, A; rtol = 10rt, label = "svdvals")
         # vectors are determined up to their signs, so the factors are checked by what defines them
-        # (of all sizes, and with values far apart)
+        # (of all sizes, and with values far apart; LAPACK's values, since XLA's CPU compiler is off by 1e-4 of them near floatmin)
         for scale in (floatmax(T) / 100, floatmin(T) * 100)
-            check(svdvals, A .* scale; rtol = 10rt, label = "svdvals scaled")
+            check(svdvals, A .* scale; rtol = 10rt, label = "svdvals scaled", expect = svdvals)
         end
         far = T[i == j ? (1 / eps(T)^2)^(2 - i) / 2 : 0 for i in 1:m, j in 1:n]
         for M in (A, repeat(A[:, 1:1], 1, n), zeros(T, m, n), far, A .* T[j == 1 ? 1 / eps(T)^2 : 1 for i in 1:m, j in 1:n])
