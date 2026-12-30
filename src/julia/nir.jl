@@ -1745,8 +1745,22 @@ The binding `ref` at `bindings`' world: read the first time a conversion to NIR 
 NirBinding every later time.
 """
 @quarantine pin"precedent(julia: Compiler/src/abstractinterpretation.jl:3736 abstract_eval_globalref)" "a binding's facts are read once per world, as Julia's inference resolves a GlobalRef's binding partition once at its world" Base.get! function nir_binding!(bindings::NirBindings, ref::GlobalRef)::NirBinding
-    local r = nir_stream_ref(ref)
+    local r = nir_owner_ref(bindings.world, ref)
     return get!(() -> NirBinding(bindings.world, r), bindings.table, r)
+end
+
+# the global a module's name stands for: its own, or another module's that it imports, under that one's name or another (`using ..A: x as y`),
+# followed to its owner as Julia's inference follows it. One global is one static field, whichever module names it, so what one assigns
+# another reads (an UndefVarError of it names the owner). A constant stays the binding named: its value is the same
+@quarantine pin"julia/Compiler/src/abstractinterpretation.jl:3617 walk_binding_partition" "the binding that holds an imported global's value, by Julia's own walk of the partitions, without the worlds it is valid in" Base.binding_kind function nir_owner_ref(world::UInt, ref::GlobalRef)::GlobalRef
+    local read = nir_stream_ref(ref)
+    local owner = convert(Core.Binding, read)
+    local partition = Base.lookup_binding_partition(world, owner)
+    while Base.is_some_binding_imported(Base.binding_kind(partition))
+        owner = Base.partition_restriction(partition)::Core.Binding
+        partition = Base.lookup_binding_partition(world, owner)
+    end
+    return Base.binding_kind(partition) in (Base.PARTITION_KIND_GLOBAL, Base.PARTITION_KIND_DECLARED) ? nir_stream_ref(owner.globalref) : read
 end
 
 """
@@ -1757,7 +1771,7 @@ field, dart's Field reference: globals.dart, the static field initializer, typeO
 body of `world` names is WasmTarget's own defect, an Internal rejection located at it.
 """
 @quarantine pin"precedent(julia: base/runtime_internals.jl:241 convert)" "a static field is named by its binding alone, dart's Field reference, whose facts its closed world read once and keeps by the name, as Julia finds the binding a GlobalRef names" Base.get function nir_binding(world::NirWorld, ref::GlobalRef)::NirBinding
-    local b = get(world.bindings.table, ref, nothing)
+    local b = get(world.bindings.table, nir_owner_ref(world.world, ref), nothing)
     b === nothing && reject!(Internal("src/julia/nir.jl nir_binding: the binding $ref, which no body of the closed world names"), "the binding $ref")
     return b
 end
@@ -1960,7 +1974,7 @@ end
     end
     local collect_refs!(x, init::Function) = begin
         if x isa GlobalRef
-            local ref = nir_stream_ref(x)
+            local ref = nir_owner_ref(world, x)
             haskey(touched, ref) || (touched[ref] = init)
         elseif x isa Expr
             # an assignment of a global is setglobal!(module, :name, value) in Julia's optimized IR, a read
@@ -1969,7 +1983,7 @@ end
             local value_of(v) = v isa GlobalRef ? value_at(v) : v
             if x.head === :call && length(x.args) >= 3 && (value_of(x.args[1]) === Core.setglobal! || value_of(x.args[1]) === Core.getglobal) &&
                     value_of(x.args[2]) isa Module && (x.args[3] isa QuoteNode || x.args[3] isa Symbol)
-                local r = GlobalRef(value_of(x.args[2]), x.args[3] isa QuoteNode ? x.args[3].value : x.args[3])
+                local r = nir_owner_ref(world, GlobalRef(value_of(x.args[2]), x.args[3] isa QuoteNode ? x.args[3].value : x.args[3]))
                 haskey(touched, r) || (touched[r] = init)
             end
             foreach(a -> collect_refs!(a, init), x.args)
@@ -2311,7 +2325,9 @@ redefined, so the run-time read and the value at that world are the same.
     length(node.args) in (3, 4) || return nothing
     local constant(v::NirValue) = v isa NirConst ? Some(v.c.val) :
         v isa NirGlobal && nir_binding_is_constant(v.binding) ? Some(v.binding.value) : nothing
-    constant(node.args[1]) == Some(Core.getglobal) || return nothing
+    # (getfield of a module is getglobal, julia/src/builtins.c:1023 jl_f_getfield)
+    local f = constant(node.args[1])
+    f == Some(Core.getglobal) || f == Some(Core.getfield) && length(node.args) == 3 || return nothing
     local mod, name = constant(node.args[2]), constant(node.args[3])
     mod !== nothing && something(mod) isa Module && name !== nothing && something(name) isa Symbol || return nothing
     if length(node.args) == 4

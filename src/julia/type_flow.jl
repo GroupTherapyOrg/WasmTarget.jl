@@ -141,9 +141,9 @@ end
 @quarantine pin"pkg/vm/lib/transformations/type_flow/analysis.dart:1173 _FieldValue" "the slot of a global, dart's of a static field, by the module that owns it and its name" Core.Module struct GlobalSlot
     owner::Module
     name::Symbol
-    # the binding a module reads (nir_stream_ref): its own display stack, not the compiling session's
-    function GlobalSlot(g::GlobalRef)
-        local read = nir_stream_ref(g)
+    # the binding a module reads (nir_owner_ref): its own display stack, not the compiling session's, and the owner's where it imports one
+    function GlobalSlot(world::UInt, g::GlobalRef)
+        local read = nir_owner_ref(world, g)
         return new(Base.binding_module(read.mod, read.name), read.name)
     end
 end
@@ -777,10 +777,11 @@ end
 @quarantine pin"julia/base/expr.jl:38 isexpr" "a statement's expression, under its slot assignment if it has one" Base.Meta.isexpr function flow_rhs(@nospecialize(st))::Any
     local e = Meta.isexpr(st, :(=)) ? st.args[2] : st
     # `Module.name`, a call of getglobal, reads the global it names, as NIR has it (src/julia/nir.jl nir_getglobal_ref)
-    Meta.isexpr(e, :call) && length(e.args) >= 3 && (e.args[1] === Core.getglobal || e.args[1] isa GlobalRef && e.args[1].name === :getglobal) || return e
+    Meta.isexpr(e, :call) && length(e.args) >= 3 && (e.args[1] === Core.getglobal || e.args[1] === Core.getfield && length(e.args) == 3 ||
+        e.args[1] isa GlobalRef && (e.args[1].name === :getglobal || e.args[1].name === :getfield && length(e.args) == 3)) || return e
     local plain(@nospecialize(x)) = x isa QuoteNode ? x.value : x isa GlobalRef && isdefinedglobal(x.mod, x.name) ? getglobal(x.mod, x.name) : x
     local mod, name = plain(e.args[2]), plain(e.args[3])
-    return mod isa Module && name isa Symbol && plain(e.args[1]) === Core.getglobal ? GlobalRef(mod, name) : e
+    return mod isa Module && name isa Symbol && plain(e.args[1]) in (Core.getglobal, Core.getfield) ? GlobalRef(mod, name) : e
 end
 
 # the values among a type's parameters (an array's number of dimensions), and among those of every type it leads to, which a program
@@ -1763,7 +1764,7 @@ end
             return flow_unknown!(out, "a $(e isa Expr ? e.head : typeof(e)) statement in $(flow_text(flow, mi.def))")
         end
     elseif a isa GlobalRef
-        flow_read!(from, flow, GlobalSlot(a))
+        flow_read!(from, flow, GlobalSlot(flow.world, a))
     else
         return flow_unknown!(out, "the operand $a in $(flow_text(flow, mi.def))")
     end
@@ -2815,7 +2816,7 @@ end
                 elseif f.value === Core.setglobal! && length(e.args) >= 4
                     local owner, name = flow_const(e.args[2], src, sp), flow_const(e.args[3], src, sp)
                     if owner !== nothing && name !== nothing && owner.value isa Module && name.value isa Symbol
-                        flow_join!(flow, flow.slots, GlobalSlot(GlobalRef(owner.value, name.value)), types_of(e.args[4]))
+                        flow_join!(flow, flow.slots, GlobalSlot(flow.world, GlobalRef(owner.value, name.value)), types_of(e.args[4]))
                     else
                         flow_blur!(flow, Core.Binding, "an assignment of a global named at run time in $(flow_text(flow, mi.def))")
                     end

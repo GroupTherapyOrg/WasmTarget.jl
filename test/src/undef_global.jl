@@ -113,4 +113,70 @@ end
     end
 end
 
+# a global one module declares and others import, by its name, by another, or through a module between: one global, whoever assigns it
+module Owner
+global count::Int64 = 1
+global loose = 1
+global words::Vector{String} = ["a"]
+global late::Int64
+global state::Any = Ref(0)
+bump(n::Int64) = (global count = n; global loose = n; global words = [string(n)]; nothing)
+start(n::Int64) = (global late = n; nothing)
+back() = (global count = 1; global loose = 1; global words = ["a"]; nothing)
+export count
+end
+module Between
+using ..Owner: count, words as names
+end
+module Reader
+using ..Owner: Owner, count as c, loose, words, late, bump, start, back
+using ..Between: names
+import ..Between
+renamed(n::Int64)::Int64 = (back(); bump(n); c + 10 * (loose::Int64))
+arrays(n::Int64)::Int64 = (back(); bump(n); push!(names, "x"); length(words) + 10 * ncodeunits(words[1]))
+through(n::Int64)::Int64 = (back(); bump(n); Between.count + getfield(Between, :count) + getglobal(Owner, :count))
+lately(n::Int64)::Int64 = (a = isdefinedglobal(@__MODULE__, :late); start(n); a + 2 * isdefinedglobal(@__MODULE__, :late) + 4 * late)
+end
+# defined as the program runs, and only assigned
+module Later
+global number::Int64
+global text::String
+global either::Union{Nothing,Vector{Int64}}
+global never::Int64
+global free
+struct Held; x::Int64; end
+global kept::Any = Held(1)
+global maybe::Union{Nothing,Held} = nothing
+defined(n::Int64)::Int64 = (a = isdefinedglobal(Later, :number); global number = n; a + 2 * isdefinedglobal(Later, :number) + 4 * number + 1000 * isdefinedglobal(Later, :never))
+referred(n::Int64)::Int64 = (a = @isdefined(text); n > 0 && (global text = "abc"); a + 2 * @isdefined(text) + 4 * n)
+nullable(n::Int64)::Int64 = (a = @isdefined(either); global either = nothing; a + 2 * @isdefined(either) + 4 * n)
+untyped(n::Int64)::Int64 = (a = @isdefined(free); global free = n; a + 2 * @isdefined(free) + 4 * (free::Int64))
+only_kept(n::Int64)::Int64 = (global kept = n; global maybe = nothing; n + 1)
+end
+module Foreign
+using ..Owner: count
+assign(n::Int64)::Int64 = (setglobal!(Foreign, :count, n); n)
+end
+@testset "a global named from other modules, and one defined as the program runs, as native Julia" begin
+    for f in (Later.defined, Later.referred, Later.nullable, Later.untyped, Reader.lately, Reader.renamed, Reader.arrays, Reader.through, Later.only_kept)
+        # compiled before native Julia assigns anything
+        local plain, optimized = WasmTarget.compile(f, (Int64,); optimize = false), WasmTarget.compile(f, (Int64,))
+        for r in Main.WTChild.run_cases([Main.WTChild.RunCase("$f", plain, (5,), Main.WTChild.native_answer(f, (5,)); optimized)])
+            @test r.ok || (@info r.label r.why; false)
+        end
+    end
+    @test occursin("imports from", try; WasmTarget.compile(Foreign.assign, (Int64,); optimize = false); ""; catch e; sprint(showerror, e); end)
+end
+# (a read before any assignment, in a module where nothing has assigned it)
+module Unset
+global number::Int64
+field(n::Int64)::Int64 = (n > 0 && (global number = n); try; getfield(Unset, :number); catch e; e isa UndefVarError ? -1 : -2; end)
+end
+@testset "a module's field read before and after its assignment" begin
+    local w = WasmTarget.compile(Unset.field, (Int64,); optimize = false)
+    for r in Main.WTChild.run_cases([Main.WTChild.RunCase("field $n", w, (n,), Main.WTChild.native_answer(Unset.field, (n,))) for n in Int64[0, 7]])
+        @test r.ok || (@info r.label r.why; false)
+    end
+end
+
 end # module

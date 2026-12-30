@@ -301,7 +301,8 @@ closed world names it).
     local out = NirBinding[]
     for m in ms, s in ss
         local bd = NirBinding(world, GlobalRef(m, s))
-        bd.defined && !bd.constant &&
+        !bd.constant && (bd.defined || Base.binding_kind(bd.partition) in (Base.PARTITION_KIND_GLOBAL, Base.PARTITION_KIND_DECLARED, Base.PARTITION_KIND_IMPLICIT_GLOBAL,
+                                                                         Base.PARTITION_KIND_EXPLICIT, Base.PARTITION_KIND_IMPORTED)) &&
             return "src/julia/classes.jl module_global_pairs: a global read of $(m).$(s), a binding the program may assign, which no body of the closed world names"
         push!(out, bd)
     end
@@ -617,8 +618,12 @@ formal(dev/formal/TypeParamClasses.tla) ParamsClosed, NothingExtra, Terminates: 
             # object graph, as an operand's; the statement's type is met with b.types. A binding with no value
             # has none: its initializer instantiates the binding's name and module, the UndefVarError it
             # raises (nir_binding_initializer, the one list)
-            if st isa NirGlobalRead
-                for c in nir_binding_initializer(st.binding, at)
+            # (as does one the program assigns, whether it reads it or not, of its declared type)
+            local assigned = st isa NirCall ? nir_setglobal_ref(st) : nothing
+            local field = st isa NirGlobalRead ? st.binding : assigned === nothing ? nothing : nir_binding(world, assigned)
+            if field !== nothing
+                assigned === nothing || _meet_value!(out, seen, field.type, at)
+                for c in nir_binding_initializer(field, at)
                     _meet_constant!(out, seen, objs, c, at; mi = b.ci.def, stmt_idx = stmt_idx)
                 end
             end

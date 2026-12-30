@@ -2122,6 +2122,8 @@ end
         reject!(Unquarantined("src/julia: an assignment of Base.$(ref.name) (redirect_$(ref.name)), which a wasm module's host holds; write to an IOBuffer instead"), "$(julia_text(self.enclosing_member))")
     # Julia checks both when the call runs (julia/src/module.c jl_checked_assignment): `global x = v` converts the value first
     local binding = nir_binding(self.translator.component, ref)
+    binding.ref == ref || nir_binding_is_constant(binding) ||
+        reject!(Unquarantined("src/julia: a setglobal! of $(ref.mod).$(ref.name), which $(ref.mod) imports from $(binding.ref.mod): Julia refuses it when it runs"), "$(julia_text(self.enclosing_member))")
     nir_binding_is_constant(binding) &&
         reject!(Unquarantined("src/julia: a setglobal! of the constant $(ref.mod).$(ref.name), which Julia refuses when it runs"), "$(julia_text(self.enclosing_member))")
     dart_type_of(self, node.args[4]) <: binding.type ||
