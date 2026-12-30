@@ -75,11 +75,11 @@ end
 # answering and never an exception a catch observes (WasmTarget.compile is standalone, translator.dart:112
 # isStandalone): the rejection's text to the embedder's print, then the trap. The module imports the JS string
 # builtins, which test/runner.jl does not give, so it runs here with the standalone embedder's imports as test/runner.jl
-# gives them: stringFromAsciiBytes through dart's helper module, read from test/runner.jl's own text, so the reported
+# gives them: stringFromAsciiBytes through dart's helper module, read from src/js/julia_host.mjs's own text, so the reported
 # line is the module's text; the row is read as the climb reads a rejection (dev/climb/core.py:417 UNPORTED_RE =
 # r"unported: the (dart|Julia-only) definition (.*)")
 @testset "jl_egal of host references in a standalone module is the fatal gap: reported, then trapped, no catch run" begin
-    local helper = match(r"Buffer\.from\(\s*'([A-Za-z0-9+/=]+)', 'base64'\)", read(joinpath(@__DIR__, "..", "runner.jl"), String)).captures[1]
+    local helper = match(r"ARRAY_HELPER =\s*'([A-Za-z0-9+/=]+)'", read(joinpath(pkgdir(WasmTarget), "src", "js", "julia_host.mjs"), String)).captures[1]
     for f in (Cases.same_host, Cases.same_host_try)
         local name = string(nameof(f))
         local path = tempname() * ".wasm"
@@ -92,9 +92,8 @@ end
         local cmd = Sys.isunix() ? `perl -e 'alarm 60; exec @ARGV' node -e $script $path $helper` : `node -e $script $path $helper`
         local lines = readlines(cmd)
         @test length(lines) == 2 && lines[2] == "trapped"
-        local row = match(r"unported: the (dart|Julia-only) definition (.*)", lines[1])
-        @test startswith(lines[1], "WasmTarget rejects ") && row !== nothing && row.captures[1] == "Julia-only" &&
-              startswith(row.captures[2], "src/intrinsics.jl generateStaticIntrinsic: === on two values holding a host reference")
+        @test startswith(lines[1], "WasmTarget rejects ") &&
+              occursin(r"=== on two values holding a host reference.*\(unported: the Julia-only definition src/intrinsics\.jl generateStaticIntrinsic\)", lines[1])
         rm(path)
     end
 end

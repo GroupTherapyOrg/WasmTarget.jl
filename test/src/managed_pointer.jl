@@ -75,7 +75,7 @@ end
 # program's catch never runs, unoptimized and optimized; the row read as the climb reads a rejection
 # (dev/climb/core.py UNPORTED_RE), the embedder's imports as test/runner.jl gives them (as test/src/js_string.jl does)
 @testset "intrinsics.jl: a based pointer read as an integer address is the fatal gap, reported then trapped, both modules" begin
-    local helper = match(r"Buffer\.from\(\s*'([A-Za-z0-9+/=]+)', 'base64'\)", read(joinpath(@__DIR__, "..", "runner.jl"), String)).captures[1]
+    local helper = match(r"ARRAY_HELPER =\s*'([A-Za-z0-9+/=]+)'", read(joinpath(pkgdir(WasmTarget), "src", "js", "julia_host.mjs"), String)).captures[1]
     @test PointerCases.address_of(Int64(3)) isa Int64
     for f in (PointerCases.address_of, PointerCases.address_of_try), optimize in (false, true)
         local name = string(nameof(f))
@@ -88,9 +88,8 @@ end
             "const i = await WebAssembly.instantiate(m, {dart}); try { console.log('answered ' + i.exports.$name(3n)); } catch (e) { console.log(e instanceof WebAssembly.RuntimeError ? 'trapped' : 'not a trap'); } })()"
         local lines = readlines(`perl -e 'alarm 60; exec @ARGV' node -e $script $path $helper`)
         @test length(lines) == 2 && lines[end] == "trapped"
-        local row = isempty(lines) ? nothing : match(r"unported: the (dart|Julia-only) definition (.*)", lines[1])
-        @test row !== nothing && row.captures[1] == "Julia-only" &&
-              startswith(row.captures[2], "src/intrinsics.jl generateStaticIntrinsic: a pointer into a wasm array read as an integer address")
+        # the reason, then the definition that lacks it
+        @test !isempty(lines) && occursin(r"a pointer into a wasm array read as an integer address.*\(unported: the Julia-only definition src/intrinsics\.jl generateStaticIntrinsic\)", lines[1])
         (length(lines) == 2 && lines[end] == "trapped") || println(name, " optimize = ", optimize, ": ", lines)
         rm(path)
     end

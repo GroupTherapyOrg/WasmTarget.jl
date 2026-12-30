@@ -7,9 +7,10 @@
 # WasmTarget's own Project. Where the images live, the process that runs a test hands as WT_DART_CORPUS_DIR (dev/check.sh:
 # the repository's common dir's `wt-dart-corpus`, as its own git reads it; the score's src part: its run directory's),
 # since a test process reads no history (spec v17 Z4: its git names no repository); a lane's own run, handed none,
-# asks its git
+# asks its git; an installed package has no history, and its images go with the process
 const _DART_CORPUS_HOME = let dir = let d = get(ENV, "WT_DART_CORPUS_DIR", "")
-                                  isempty(d) ? joinpath(readchomp(`git -C $(@__DIR__) rev-parse --path-format=absolute --git-common-dir`), "wt-dart-corpus") : d
+                                  !isempty(d) ? d : !ispath(joinpath(@__DIR__, "..", "..", ".git")) ? mktempdir() :
+                                      joinpath(readchomp(`git -C $(@__DIR__) rev-parse --path-format=absolute --git-common-dir`), "wt-dart-corpus")
                               end,
                               test = joinpath(@__DIR__, ".."),
                               files = ("smoke_corpus.jl", joinpath("DartCorpus", "Project.toml"), joinpath("DartCorpus", "src", "DartCorpus.jl")),

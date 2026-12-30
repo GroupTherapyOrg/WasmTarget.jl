@@ -3,7 +3,7 @@
 # has a compiled dynamic call written to the targets table (the target's dynamic forwarder) and the class ids table
 # (the class ids, as i31 constants), in the element section for a short run and by a fill in the start function for
 # a run of strideElementTableLimit slots or more. A Julia program places no entry (Julia's trim verifier admits no
-# dynamic call, D32), so every compile walks an empty table; the entries, the selector's compiled call and the
+# dynamic call, D61), so every compile walks an empty table; the entries, the selector's compiled call and the
 # forwarder here are planted, reachable only by hand, as test/src/dispatch_table.jl plants them.
 module DynamicDispatchTableOutputTest
 

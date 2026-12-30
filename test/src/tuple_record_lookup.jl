@@ -154,8 +154,7 @@ const RUNS = [(Q.c_prims, 1:11), (Q.c_refs, 1:9), (Q.c_tvals, 1:6), (Q.c_uval, (
     for (f, n) in ((Q.c_partial, 1), (Q.b_try, 1))
         local r = only(WTChild.run_cases([WTChild.compiled_case("$(nameof(f))($n)", W.compile, f, (Int64(n),))]))
         @test r.outcome === :unported
-        local m = match(r"unported: the (dart|Julia-only) definition (.*)", r.why)
-        @test m !== nothing && startswith(m.captures[2], "julia/src/jltypes.c:2477 jl_inst_arg_tuple_type: ")
+        @test occursin("(unported: the Julia-only definition julia/src/jltypes.c:2477 jl_inst_arg_tuple_type)", r.why)
     end
 end
 

@@ -99,7 +99,7 @@ end
         @test adds["Bar"] == [("bar", 5)] && adds["Baz"] == [("bar", 5)]
         @test !haskey(adds, "Outside") && !haskey(adds, "Instructions")
         @test violation(() -> WasmTarget._dart_builder_adds(["class Other {", "}"])) != ""
-        @test sdk !== nothing
+        @test sdk !== nothing skip = sdk === nothing && !(haskey(ENV, "CI") && ispath(joinpath(@__DIR__, "..", "..", "..", ".git")))   # (an installed package has no checkout of the SDK)
         if sdk !== nothing
             local path(f) = joinpath(sdk, "pkg", "wasm_builder", "lib", "src", f)
             local pinned = WasmTarget._dart_builder_adds(readlines(path("builder/instructions.dart")))

@@ -117,12 +117,10 @@ const IC = IdentityCases
     # an empty String's Memory, its own program: natively each of its four comparisons true, 15
     push!(cases, Main.WTChild.compiled_case("objectid_identity/emptystr", WasmTarget.compile, IC.emptystr, (Int64(3),)))
     @test cases[end].native == 15
-    # a ScopedValue read in its scope, its own program: Julia's trim verifier refuses it, located (with's
-    # PersistentDict{ScopedValue,Any} reaches HashState over its abstract key, an unresolved call,
-    # julia/base/hamt.jl:205), before any id is asked
-    local se = try; WasmTarget.compile(IC.scoped, (Int64,)); nothing; catch x; x; end
-    @test se isa WasmTarget.RejectionError && occursin("outside the strict subset", sprint(showerror, se)) &&
-          occursin("HashState", sprint(showerror, se))
+    # a ScopedValue read in its scope, its own program: its PersistentDict{ScopedValue,Any} is hashed by its abstract
+    # key (julia/base/hamt.jl:205), a run-time call type flow resolves
+    push!(cases, Main.WTChild.compiled_case("objectid_identity/scoped", WasmTarget.compile, IC.scoped, (Int64(7),)))
+    @test cases[end].native == 7
     # a PersistentDict of fresh mutable keys, its own program: with trim_patches=true default, HAMT compiles
     # and runs bit-exact against native Julia in Node (both unoptimized and wasm-opt optimized)
     push!(cases, Main.WTChild.compiled_case("objectid_identity/hamt", WasmTarget.compile, IC.hamt, (Int64(10),)))
@@ -143,7 +141,8 @@ const IC = IdentityCases
         local (p, o) = both(f, (Int64(1),))
         local fatal = only(Main.WTChild.run_cases([Main.WTChild.RunCase("objectid_identity/$label", p, (Int64(1),), native; optimized = o)]))
         @test fatal.outcome === :unported
-        @test occursin("unported: the Julia-only definition julia/src/task.c:727 jl_no_exc_handler: WasmTarget: an object's identity", fatal.why)
+        @test occursin("WasmTarget: an object's identity", fatal.why) &&
+              occursin("(unported: the Julia-only definition julia/src/task.c:727 jl_no_exc_handler)", fatal.why)
         @test occursin("(at run time, ", fatal.why) && occursin("object_patch.jl:", fatal.why) && occursin(", statement %", fatal.why)
     end
     # natively the identity arm raises: Base's own objectid is the answer there

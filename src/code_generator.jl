@@ -920,7 +920,7 @@ end
 # `statement` — a statement node's SSA index, which visitBlock passes down as it visits statements by
 # index, naming a field access's call site (FieldAccessSite) where dart names a TreeNode
 @parity "dart2wasm/lib/code_generator.dart:665 AstCodeGenerator.translateExpression" @nospecializeinfer function translate_expression(self::AstCodeGenerator, @nospecialize(node::Union{NirValue,NirStmt}), @nospecialize(expected_type::WasmBuilder.IR.ValueType);
-        value_type::Union{Type,Nothing} = nothing, statement::Union{Int,Nothing} = nothing)::WasmBuilder.IR.ValueType
+        @nospecialize(value_type::Union{Type,Nothing} = nothing), statement::Union{Int,Nothing} = nothing)::WasmBuilder.IR.ValueType
     try
         # the builder's stack before the visit, against which the visitor's returned type is checked (K4.3);
         # a code generator given no builder emits nothing, its first read of `b` rejecting
@@ -932,9 +932,10 @@ end
             # the callee read as a value: `this` where it carries fields; a singleton callee is no parameter
             # (_initializeThis), its value its type's one instance, as Julia's codegen gives an argument that is
             # not actually passed (julia/src/codegen.cpp:8688 get_specsig_arg's ghostValue, :2221: the ghost
-            # type's value): a MethodError's function, a call's own callee passed on
-            (a::NirArgument) => a.n == 1 ? (self.this_local === nothing && Base.issingletontype(nir_argument_type(self.enclosing_member::Core.MethodInstance, a)) ?
-                                             translate_expression(self, NirConst(Core.Const(nir_argument_type(self.enclosing_member::Core.MethodInstance, a).instance)), expected_type) :
+            # type's value): a MethodError's function, a call's own callee passed on; a constructor's callee, whose type
+            # is Type{T}, is T itself (a keyword constructor passes it to its body)
+            (a::NirArgument) => a.n == 1 ? (self.this_local === nothing && nir_known_callee(self.enclosing_member::Core.MethodInstance) !== nothing ?
+                                             translate_expression(self, something(nir_known_callee(self.enclosing_member::Core.MethodInstance)), expected_type) :
                                              visit_this_expression(self, a, expected_type)) :
                                   visit_variable_get(self, a, expected_type)
             (c::NirConst) => let v = c.c.val
@@ -1178,8 +1179,9 @@ map.
                 call(self, nir_runtime_member(self.translator.component, throw_undef_ref_error, "$(julia_text(self.enclosing_member)): $at"))
             else
                 translate_expression(self, name, translate_type(self.translator, Symbol))
-                translate_expression(self, NirConst(Core.Const(:local)), self.translator.top_type[])
-                call(self, nir_runtime_member(self.translator.component, jl_undefined_var_error, "$(julia_text(self.enclosing_member)): $at"))
+                local raiser = nir_runtime_member(self.translator.component, jl_undefined_var_error, "$(julia_text(self.enclosing_member)): $at")
+                translate_expression(self, NirConst(Core.Const(:local)), signature_for_direct_call(self.translator, raiser).inputs[2])
+                call(self, raiser)
             end
             WasmBuilder.unreachable(b)
             WasmBuilder.var"end"(b)
@@ -1255,7 +1257,7 @@ end
 # (PHIElimination), and BR_TABLE and CONST_I32 read and write FixIrreducibleControlFlow's label
 # registers. A try region is LLVM's: TRY_TABLE opens a label whose one catch clause, dart's catch of
 # its exception tag (visitTryCatch), branches to a BLOCK typed by the values the tag carries; the CATCH
-# after that block's end drops them, where dart's visitTryCatch stashes them in its try block's locals:
+# after that block's end reads the stack trace and drops the rest, where dart's visitTryCatch stashes them in its try block's locals:
 # Julia's catch reads the task's exception stack, whose top the throw pushed (the_exception,
 # jl_current_exception, and rethrow, visit_rethrow), so the payload is no second source of it; an Upsilon writes the register of
 # each PhiC naming it, which the PhiC reads, as Julia's codegen does; UNREACHABLE is wasm's. A nested
@@ -1281,6 +1283,23 @@ end
                 reject!(Internal("src/code_generator.jl visit_block: a PhiC's value $v that no Upsilon gives"), at)
             push!(get!(() -> Int[], upsilon_phics, v.id), p)
         end
+    end
+    # Julia's dynamic scopes, in a program that enters one (nir_enters_scope): the task's scope before each region of this
+    # body, by its enter's statement, put back where the region is left (julia/src/codegen.cpp:6221) and first in its catch
+    # (julia/src/rtutils.c:268 jl_enter_handler saves it, jl_eh_restore_state restores it)
+    local scoped = nir_enters_scope(self.translator.component)
+    local scope_before = Dict{Int,WasmBuilder.IR.Local}()
+    local caught = Dict{Int,Int}(st.catch_dest => k for (k, st) in enumerate(node.stmts) if scoped && st isa NirEnter && st.catch_dest != 0)
+    local save_scope!(k::Int, scope::Union{Nothing,NirValue}) = begin
+        local port = nir_runtime_member(self.translator.component, scope === nothing ? jl_f_current_scope : jl_enter_scope, at)
+        scope === nothing || translate_expression(self, scope, only(signature_for_direct_call(self.translator, port).inputs))
+        local held = only(call(self, port))
+        scope_before[k] = add_local(self, held)
+        WasmBuilder.local_set(b, scope_before[k])
+    end
+    local restore_scope!(k::Int) = begin
+        WasmBuilder.local_get(b, scope_before[k])
+        foreach(_ -> WasmBuilder.drop(b), call(self, nir_runtime_member(self.translator.component, jl_set_scope, at)))
     end
     local label_reg(r::Int) = get!(() -> add_local(self, WasmBuilder.IR.NumType_i32), registers, r)
     local imm(mi::MachineInstr, k::Int) = (mi.operands[k]::MOImm).imm
@@ -1334,9 +1353,16 @@ end
             # dart's visitTryCatch stashes the exception and stack trace its catch pushed in its try
             # block's locals; Julia's catch reads the top of the task's exception stack, which the throw
             # pushed and the unwind left (julia/src/codegen.cpp:6675 jl_current_exception), the entry
-            # the payload carries, so the payload is dropped (dev/formal/TaskExcStack.tla: a landing
-            # reads nothing of it)
-            foreach(_ -> WasmBuilder.drop(b), catch_tag().type.inputs)
+            # the payload carries. Of the payload a landing reads the stack trace alone, to know an exception that passed
+            # through the host, whose entry the export it left took off (jl_land_excstack, dev/formal/TaskExcStackEscape.tla)
+            if self.translator.component.exception_mode === :values
+                call(self, nir_runtime_member(self.translator.component, jl_escaped_bt_data, at))
+                WasmBuilder.ref_eq(b)
+                foreach(_ -> WasmBuilder.drop(b), call(self, nir_runtime_member(self.translator.component, jl_land_excstack, at)))
+                WasmBuilder.drop(b)
+            else
+                foreach(_ -> WasmBuilder.drop(b), catch_tag().type.inputs)
+            end
         elseif op == UNREACHABLE
             WasmBuilder.unreachable(b)
         elseif op == IMPLICIT_DEF
@@ -1350,6 +1376,7 @@ end
         elseif op == STMTS
             for k in imm(mi, 1):imm(mi, 2)
                 local st = node.stmts[k]
+                haskey(caught, k) && restore_scope!(caught[k])
                 if st isa NirPhi
                     # the PHI's destination, a copy of its incoming register
                     local dest = add_local(self, incoming_reg(k).type)
@@ -1390,6 +1417,13 @@ end
                     end
                 else
                     translate_statement(self, st, k in self.used ? NirSSA(k) : nothing; statement = k)
+                    if scoped && st isa NirEnter
+                        save_scope!(k, st.scope)
+                    elseif scoped && st isa NirLeave
+                        # the outermost region left, its last, whose scope before it is the one left with
+                        local left = Int[a.id for a in st.args if a isa NirSSA]
+                        any(e -> (node.stmts[e]::NirEnter).scope !== nothing, left) && restore_scope!(last(left))
+                    end
                 end
             end
         elseif op == COPY
@@ -1742,7 +1776,7 @@ end
     # Julia's `new` may pass fewer values than the struct has fields, never more, and never fewer than
     # the fields its type requires initialized (Core.Compiler.datatype_min_ninitialized): an allocation
     # outside those bounds is none Julia's IR produces, an Internal. Within them, each field left
-    # undefined is a reference past that count, nullable by translateTypeOfField's rule, so it holds the
+    # undefined that holds a reference (field_may_be_null) is nullable by translateTypeOfField's rule, so it holds the
     # null reference, Julia's NULL, and a read of it raises Julia's UndefRefError (_directGet; Julia's
     # closure conversion guards a Core.Box variable's read with isdefined, its UndefVarError). A field
     # whose type admits `nothing` keeps its set flag (class_is_set_field, dart's late lowering's
@@ -1772,7 +1806,7 @@ end
         reject!(Internal("$at: the class layout of $cls holds a field past Julia's that is no set flag"), "$(julia_text(self.enclosing_member))")
     for field in fields[given+1:nf]
         local storage = WasmBuilder.unpacked(info.struct_.fields[self.translator.field_index[field] + 1].type)
-        storage isa WasmBuilder.IR.RefType && storage.nullable || isbitstype(field.type) ||
+        storage isa WasmBuilder.IR.RefType && storage.nullable || !field_may_be_null(cls, field.index) ||
             reject!(Unquarantined("src/code_generator.jl visitConstructorInvocation: the field $(field.name) of $cls left undefined, stored as neither a nullable reference nor isbits bits"), "$(julia_text(self.enclosing_member))")
     end
     WasmBuilder.comment(b, "Allocate wasm struct optimized")
@@ -1785,13 +1819,11 @@ end
             WasmBuilder.i32_const(b, owner[field].index <= given ? 1 : 0)
         elseif field.index <= given
             translate_expression(self, values[field.index], storage)
-        elseif storage isa WasmBuilder.IR.RefType && storage.nullable
+        elseif field_may_be_null(cls, field.index)
             WasmBuilder.ref_null(b, storage.heap_type)
         else
-            # an isbits field left undefined: its type's all-zero bits (emit_new_struct's zero fill)
-            local T = field.type::DataType
-            local zero = Base.issingletontype(T) ? T.instance : reinterpret(T, zeros(UInt8, sizeof(T)))[1]
-            translate_expression(self, NirConst(Core.Const(zero)), storage)
+            # a field of bits left undefined: its type's all-zero bits (emit_new_struct's zero fill)
+            translate_expression(self, zero_bits(field.type), storage)
         end
     end
     WasmBuilder.struct_new(b, info.struct_)
@@ -1810,7 +1842,7 @@ end
     local emode = self.translator.component.exception_mode
     if emode !== :values && target.def isa Method
         local is_throw_helper = (target.def.module === Runtime && target.def.name in (:Error__throw_with_current_stack_trace, :_TypeError__throw_as_check_error)) ||
-            (target.def.module === WasmTarget && target.def.name in (:throw_bounds_error, :throw_divide_error, :throw_field_error, :throw_undef_ref_error, :throw_method_error, :throw_atomic_error, :throw_invalid_memory_size, :throw_out_of_memory, :jl_error, :jl_type_error, :jl_undefined_var_error))
+            (target.def.module === WasmTarget && target.def.name in (:throw_bounds_error, :throw_divide_error, :throw_field_error, :throw_field_name_error, :throw_undef_ref_error, :throw_method_error, :throw_atomic_error, :throw_invalid_memory_size, :throw_out_of_memory, :jl_error, :jl_type_error, :jl_undefined_var_error))
         if is_throw_helper
             if emode === :none
                 WasmBuilder.unreachable(self.b[])
@@ -1820,10 +1852,6 @@ end
             return expected_type
         end
     end
-    # a call of the runtime's run-time subtype tests themselves: the program's type values checked at
-    # link time, as for a type test (src/julia/runtime/rtutils.jl run_time_type_test!)
-    target.def isa Method && target.def.module === Runtime && target.def.name in (:_is_type_subtype, :_TypeUniverse_is_subtype, :_is_subtype, :_as_subtype, :_Type__check_instance) &&
-        run_time_type_test!(self.translator, "$(julia_text(self.enclosing_member))")
     _visit_arguments(self, node, signature_for_direct_call(self.translator, target), param_info_for_direct_call(self.translator, target), 0)
     return output_or_void(self.translator, call(self, target))
 end
@@ -2003,6 +2031,7 @@ the selector has static ranges beside its table's.
         # Unreachable call
         WasmBuilder.comment(b, "Virtual call of $name with no targets at $(julia_text(self.enclosing_member))")
         push_arguments(signature, selector.param_info[])
+        fatal_stop(self.translator, b, "WasmTarget: $(SKIPPED)")
         WasmBuilder.unreachable(b)
         return void_marker(self)
     end
@@ -2085,11 +2114,23 @@ end
 # time (a module or name no literal) is no static field, located
 @parity "dart2wasm/lib/code_generator.dart:2199 AstCodeGenerator.visitStaticSet" function visit_static_set(self::AstCodeGenerator, node::NirCall, expected_type::WasmBuilder.IR.ValueType)::WasmBuilder.IR.ValueType
     local mod, name = node.args[2], node.args[3]
-    mod isa NirConst && mod.c.val isa Module && name isa NirConst && name.c.val isa Symbol ||
+    local ref = nir_setglobal_ref(node)
+    ref === nothing &&
         reject!(Unquarantined("src/julia: a setglobal! of a binding named at run time ($mod, $name)"), "$(julia_text(self.enclosing_member))")
+    # the standard streams are the host's (src/julia/wasm_interpreter.jl abstract_eval_globalref reads each as a constant)
+    ref.name in (:stdout, :stderr) && Base.binding_module(ref.mod, ref.name) === Base &&
+        reject!(Unquarantined("src/julia: an assignment of Base.$(ref.name) (redirect_$(ref.name)), which a wasm module's host holds; write to an IOBuffer instead"), "$(julia_text(self.enclosing_member))")
+    # Julia checks both when the call runs (julia/src/module.c jl_checked_assignment): `global x = v` converts the value first
+    local binding = nir_binding(self.translator.component, ref)
+    binding.ref == ref || nir_binding_is_constant(binding) ||
+        reject!(Unquarantined("src/julia: a setglobal! of $(ref.mod).$(ref.name), which $(ref.mod) imports from $(binding.ref.mod): Julia refuses it when it runs"), "$(julia_text(self.enclosing_member))")
+    nir_binding_is_constant(binding) &&
+        reject!(Unquarantined("src/julia: a setglobal! of the constant $(ref.mod).$(ref.name), which Julia refuses when it runs"), "$(julia_text(self.enclosing_member))")
+    dart_type_of(self, node.args[4]) <: binding.type ||
+        reject!(Unquarantined("src/julia: a setglobal! of $(ref.mod).$(ref.name), declared a $(binding.type), to a value inferred as $(dart_type_of(self, node.args[4])); write `global $(ref.name) = value`, which converts it"), "$(julia_text(self.enclosing_member))")
     local b = self.b[]
     local preserved = expected_type != void_marker(self)
-    local reference = FieldReference(GlobalRef(mod.c.val, name.c.val), FieldReferenceKind_setter)
+    local reference = FieldReference(ref, FieldReferenceKind_setter)
     local param_type = only(signature_for_direct_call(self.translator, reference).inputs)
     translate_expression(self, node.args[4], param_type)
     if !preserved
@@ -2124,7 +2165,8 @@ end
     local cls = dart_type_of(self, receiver)
     # a type as a value Julia types Type{X} (Core.Typeof); its class is X's kind, typeof(X), whose
     # layout holds the field, as Julia's codegen reads the value's own type (jl_typeof)
-    Base.isType(cls) && !Base.has_free_typevars(cls.parameters[1]) && (cls = typeof(cls.parameters[1]))
+    # (one of a few types is of one of their kinds)
+    cls = Union{Type[Base.isType(S) && !Base.has_free_typevars(S.parameters[1]) ? type_value_class(S.parameters[1], self.translator.component) : S for S in Base.uniontypes(cls)]...}
     # a Module's field is its global binding (jl_f_getglobal), a read of a pair a literal names being the NIR's binding read
     cls === Module && return visit_instance_get(self, node, Module)
     local name = node.args[3]
@@ -2177,6 +2219,14 @@ end
         local union_refs = memoryref_union_classes(filter(c -> !(c in without), held_classes), key)
         union_refs === nothing || return generate_static_intrinsic(self.intrinsifier[], Val(:memoryref_union_address), union_refs, receiver)
         statement === nothing && reject!(Internal("$at: a field access on $cls reached with no statement index, its call site unnamed"), "$(julia_text(self.enclosing_member))")
+        # no class is left that holds the field: the raises above took every one, or the program makes no value of the receiver's
+        # type, and the branch that reads it is never taken (field_selector_calls names no selector)
+        if all(c -> c in without, held_classes)
+            isempty(without) && (translate_expression(self, receiver, translate_type(self.translator, cls)); WasmBuilder.drop(self.b[]))
+            isempty(without) && fatal_stop(self.translator, self.b[], "WasmTarget: $(SKIPPED)")
+            WasmBuilder.unreachable(self.b[])
+            return expected_type
+        end
         local reference = SelectorReference(FieldAccessSite(self.enclosing_member::Core.MethodInstance, statement), FieldReferenceKind_getter)
         local result = _virtual_call(self, node, reference, _VirtualCallKind_Get,
             signature -> (translate_expression(self, receiver, signature.inputs[1]); nothing), (signature, param_info) -> nothing;
@@ -2194,7 +2244,9 @@ end
         return expected_type
     end
     local fields = class_instance_fields(cls, at)
-    local k = key isa Symbol ? findfirst(f -> f.name == string(key), fields) : findfirst(f -> f.index == key, fields)
+    # (a class may hold fields of the module's own, which Julia knows no name or position of: a number's box its value, a Memory its data)
+    local of_julia = key isa Symbol ? Base.fieldindex(cls, key, false) != 0 : 1 <= key <= fieldcount(cls)
+    local k = !of_julia ? nothing : key isa Symbol ? findfirst(f -> f.name == string(key), fields) : findfirst(f -> f.index == key, fields)
     # a name or position that is none of Julia's fields of the class (Nothing's `v` on a union split's
     # arm inference proves throws, a field another subtype declares): Julia's codegen inlines no read
     # (julia/src/codegen.cpp:4533 jl_field_index misses, so emit_builtin_call returns false; an Int
@@ -2202,8 +2254,13 @@ end
     # jl_f_getfield, whose get_checked_fieldindex raises FieldError for a Symbol and BoundsError for an
     # Int (julia/src/builtins.c:994): the run-time name's method below, its switch of no matching arm.
     # Julia's fields: a Symbol jl_field_index finds (julia/src/datatype.c:1781), an Int in 1:nfields
-    k === nothing && !(key isa Symbol ? Base.fieldindex(cls, key, false) != 0 : 1 <= key <= fieldcount(cls)) &&
-        return visit_instance_get(self, node, cls)
+    if !of_julia
+        cls <: Core.GenericMemory || Base.iskindtype(cls) || return visit_instance_get(self, node, cls)
+        # (one whose class layout does not hold its every field has no switch over them)
+        visit_instance_get(self, cls, key, receiver, DataType[cls], Tuple{Vector{DataType},Function}[])
+        WasmBuilder.unreachable(self.b[])
+        return expected_type
+    end
     # a Memory's ptr, its data's address, which its class layout does not hold: the managed pointer to its
     # first element (src/intrinsics.jl element_address)
     if k === nothing && cls <: Core.GenericMemory && (key === :ptr || key == Base.fieldindex(cls, :ptr))
@@ -2389,6 +2446,14 @@ end
     # a tuple's field names are its positions (jl_field_names of a tuple type), so a Symbol is none of
     # them and raises FieldError at every run; a tuple's Int read is the intrinsifier's (record classes)
     local tuple = cls isa DataType && cls <: Tuple
+    # a name that is neither an index nor a Symbol raises at every run (julia/src/builtins.c:994 get_checked_fieldindex)
+    if typeintersect(K, Union{Int,Symbol}) === Union{}
+        local raiser = nir_runtime_member(t.component, throw_field_name_error, where_)
+        translate_expression(self, node.args[3], only(signature_for_direct_call(t, raiser).inputs))
+        call(self, raiser)
+        WasmBuilder.unreachable(self.b[])
+        return translate_type(t, Any)
+    end
     cls isa DataType && isconcretetype(cls) && (K === Symbol || K === Int && !tuple) ||
         reject!(Unquarantined("src/code_generator.jl visitInstanceGet: a field of $cls named at run time"), where_)
     length(node.args) == 4 && dart_type_of(self, node.args[4]) !== Bool &&
@@ -2601,7 +2666,7 @@ end
             WasmBuilder.struct_get_u(b, info.struct_, flag_index) : WasmBuilder.struct_get(b, info.struct_, flag_index)
         WasmBuilder.i32_eqz(b)
         WasmBuilder.if_(b)
-        call(self, nir_runtime_member(self.translator.component, throw_undef_ref_error, "$(julia_text(self.enclosing_member)): a read of $(target.cls).$(target.name)"))
+        call(self, nir_runtime_member(self.translator.component, throw_undef_ref_error, "$(julia_text(self.enclosing_member)): a read of $(julia_text(target.cls)).$(target.name)"))
         WasmBuilder.unreachable(b)
         WasmBuilder.var"end"(b)
         WasmBuilder.local_get(b, r)
@@ -2613,7 +2678,7 @@ end
     # (an inline bits union's; one held by reference keeps its set flag, above): the read raises
     # Julia's UndefRefError there (jl_undefref_exception, the runtime's throw_undef_ref_error), and
     # answers the non-nullable field otherwise
-    if target.index > Core.Compiler.datatype_min_ninitialized(target.cls) && field_type isa WasmBuilder.IR.RefType &&
+    if target.index > 0 && field_may_be_null(target.cls, target.index) && field_type isa WasmBuilder.IR.RefType &&
             field_type.nullable && !(Nothing <: target.type)
         local b = self.b[]
         local non_null = WasmBuilder.with_nullability(field_type, false)
@@ -2621,7 +2686,7 @@ end
         translate_expression(self, receiver, receiver_type)
         WasmBuilder.struct_get(b, info.struct_, field_index)
         WasmBuilder.br_on_non_null(b, defined)
-        call(self, nir_runtime_member(self.translator.component, throw_undef_ref_error, "$(julia_text(self.enclosing_member)): a read of $(target.cls).$(target.name)"))
+        call(self, nir_runtime_member(self.translator.component, throw_undef_ref_error, "$(julia_text(self.enclosing_member)): a read of $(julia_text(target.cls)).$(target.name)"))
         WasmBuilder.unreachable(b)
         WasmBuilder.var"end"(b)
         return non_null
@@ -2691,25 +2756,40 @@ end
         end
         visit_instance_get(self, cls, key, node.args[2], without, others)
     end
+    # no class is left that is written: each raises above, or the program makes no value of the receiver's type
+    # (field_selector_calls names no selector), as a read's (visitInstanceGet)
+    local refused = DataType[without; (cs for (_, cs) in messages)...]
+    if all(c -> c in refused, field_receiver_classes(self.translator, cls))
+        isempty(refused) && (translate_expression(self, receiver, translate_type(self.translator, cls)); WasmBuilder.drop(self.b[]))
+        isempty(refused) && fatal_stop(self.translator, self.b[], "WasmTarget: $(SKIPPED)")
+        WasmBuilder.unreachable(self.b[])
+        return expected_type
+    end
     # jl_f_setfield checks the value against the object's own field type (julia/src/builtins.c:1073): each class the
     # receiver admits whose settable field (mutable, not const: its setter selector's target) does not fit the value's
     # type raises TypeError there, by the receiver's class id, visit_instance_set's value check's arm, before the selector stores; a
     # class whose field fits needs no arm. The class missing the field, its const or immutable case, is the selector's
+    # (the types of the fields written, which the value past the check is of one of)
+    local written = Type[]
     let t = self.translator, own = dart_type_of(self, node.args[4]), where_ = "$(julia_text(self.enclosing_member))", key = name.c.val
         local checks = Tuple{Int,DataType,Type}[]
         for (id, c) in zip(concrete_class_ids(t, cls), concrete_classes(t, cls))
+            c in refused && continue
             local fs = class_instance_fields(c, at)
-            local k = key isa Symbol ? findfirst(f -> f.name == string(key), fs) : findfirst(f -> f.index == key, fs)
+            local k = key isa Symbol ? findfirst(f -> f.name == string(key) && Base.fieldindex(c, key, false) != 0, fs) : findfirst(f -> f.index == key && key > 0, fs)
             k === nothing && continue
             local f = fs[k]
             (f.mutable && !(1 <= f.index <= fieldcount(c) && isconst(c, f.index))) || continue
+            push!(written, f.type)
             own <: f.type || push!(checks, (id, c, f.type))
         end
         if !isempty(checks)
             local b0 = self.b[]
             local recv = translate_type(t, cls)
             translate_expression(self, receiver, recv)
-            load_class_id(b0, t, recv)
+            # (nothing is no struct with a field to write, and raised above)
+            WasmBuilder.nullable(recv) && WasmBuilder.ref_as_non_null(b0)
+            load_class_id(b0, t, WasmBuilder.with_nullability(recv, false))
             class_id_search(b0, [(range = Range(Val(:_), id, id), value = c) for (id, c, _) in checks], WasmBuilder.IR.ValueType[],
                 c -> (visit_instance_set(self, node.args[4], own, checks[findfirst(x -> x[2] === c, checks)][3], where_); nothing),
                 () -> nothing)
@@ -2723,8 +2803,26 @@ end
         signature -> (translate_expression(self, receiver, signature.inputs[1]); nothing),
         function (signature, param_info)
             local param_type = signature.inputs[end]
-            translate_expression(self, node.args[4], param_type)
-            if preserved
+            # a number is taken out of its box as one of a field's type, which the check found it to be
+            local value, own = node.args[4], dart_type_of(self, node.args[4])
+            local fitting = typeintersect(own, Union{written...})
+            if !(param_type isa WasmBuilder.IR.RefType || own <: fitting) && fitting isa Union
+                # (the fields are of several types with one form, an Int64 and a UInt64: out of the box of the one it is)
+                local boxed = translate_type(self.translator, own)
+                local kept = add_local(self, WasmBuilder.with_nullability(boxed, false))
+                translate_expression(self, value, boxed)
+                WasmBuilder.nullable(boxed) && WasmBuilder.ref_as_non_null(b)
+                WasmBuilder.local_tee(b, kept)
+                load_class_id(b, self.translator, kept.type)
+                class_id_search(b, sort!([(range = Range(Val(:_), id, id), value = c) for T in Base.uniontypes(fitting) for (id, c) in zip(concrete_class_ids(self.translator, T), concrete_classes(self.translator, T))]; by = r -> r.range.start),
+                    WasmBuilder.IR.ValueType[param_type],
+                    c -> (WasmBuilder.local_get(b, kept); convert_type(self.translator, b, kept.type, param_type; boxed_class = c); nothing), nothing)
+                return nothing
+            end
+            param_type isa WasmBuilder.IR.RefType || own <: fitting || fitting === Union{} || (value = NirPi(value, fitting))
+            translate_expression(self, value, param_type)
+            # (one taken out of its box is kept as it was, the value setfield! answers)
+            if preserved && value === node.args[4]
                 temp[] = add_local(self, param_type)
                 WasmBuilder.local_tee(b, temp[])
             end
@@ -2733,6 +2831,7 @@ end
         use_unchecked_entry = false)
     WasmBuilder.drop(b) # Drop `null` from setter call.
     preserved || return void_marker(self)
+    temp[] === nothing && return translate_expression(self, node.args[4], translate_type(self.translator, dart_type_of(self, node.args[4])))
     WasmBuilder.local_get(b, something(temp[]))
     return something(temp[]).type
 end
@@ -2793,8 +2892,9 @@ end
 # Julia's inferred type `own` written to a field of type `ft`: raise TypeError(:setfield!, "", ft, value) where `own` is
 # outside `ft` at every run; where they overlap, types.dart's emitIsTest of the value, the raise where it fails, and the
 # value narrowed to the field's type as the test proved it (Julia's PiNode); nothing where it raises at every run. The
-# one emission of the check, read by a write through a concrete receiver and by each class an abstract one admits
-@parity "dart2wasm/lib/code_generator.dart:2434 AstCodeGenerator.visitInstanceSet" function visit_instance_set(self::AstCodeGenerator, value::NirValue, @nospecialize(own::Type), @nospecialize(ft::Type), where_::String)::Union{NirValue,NirPi,Nothing}
+# one emission of the check, read by a write through a concrete receiver, by each class an abstract one admits, and by a write of an array's
+# element (`checked_by` memoryrefset!, julia/src/codegen.cpp:3956)
+@parity "dart2wasm/lib/code_generator.dart:2434 AstCodeGenerator.visitInstanceSet" function visit_instance_set(self::AstCodeGenerator, value::NirValue, @nospecialize(own::Type), @nospecialize(ft::Type), where_::String; checked_by::Symbol = :setfield!)::Union{NirValue,NirPi,Nothing}
     local t = self.translator
     # the builder, read where the check emits: a write needing no check reaches _directSet first
     local b = self.b[]
@@ -2807,7 +2907,7 @@ end
         emit_is_test(t.types[], self, ft, own; location = where_)
         WasmBuilder.br_if(b, ok)
     end
-    instantiate_constant(t.constants[], b, NirConst(Core.Const(:setfield!)), raiser_inputs[1])
+    instantiate_constant(t.constants[], b, NirConst(Core.Const(checked_by)), raiser_inputs[1])
     translate_expression(self, NirConst(Core.Const(ft)), raiser_inputs[2])
     translate_expression(self, value, raiser_inputs[3])
     call(self, raiser)
@@ -2855,7 +2955,10 @@ end
         written = type_checked()
         written === nothing && return after
     end
-    return _direct_set(self, f, receiver, written; preserved = preserved, use_unchecked_entry = false)
+    # (a number narrowed to its field's type is written unboxed, and the expression's value is the one given)
+    written === value && return _direct_set(self, f, receiver, written; preserved = preserved, use_unchecked_entry = false)
+    _direct_set(self, f, receiver, written; preserved = false, use_unchecked_entry = false)
+    return preserved ? translate_expression(self, value, after) : void_marker(self)
 end
 
 # The raise of one of setfield!'s errors whose message Julia's runtime spells (jl_errorf's
@@ -2896,7 +2999,7 @@ end
     ord isa NirConst && ord.c.val isa Symbol || gap("with an order only run time knows")
     # jl_get_atomic_order(order, loading = 1, storing = 1)
     local s = ord.c.val
-    local order = s === :not_atomic ? :notatomic : s in (:monotonic, :acquire_release, :sequentially_consistent) ? :atomic : :invalid
+    local order = s === :not_atomic ? :notatomic : s in (:monotonic, :acquire, :release, :acquire_release, :sequentially_consistent) ? :atomic : :invalid
     order === :invalid && return visit_instance_set(self, throw_atomic_error, "invalid atomic ordering", expected_type)
     local key = name.c.val
     local idx = key isa Symbol ? something(Base.fieldindex(cls, key, false), 0) : 1 <= key <= fieldcount(cls) ? key : 0
@@ -3261,8 +3364,7 @@ end
     local tested_static = dart_type_of(self, node.args[3])
     # the tested type, a type value's literal (its static type Type{T}), or the value itself where only run
     # time knows it (emitIsTest's general arm takes it)
-    local tested = tested_static isa DataType && tested_static <: Type && length(tested_static.parameters) == 1 && tested_static.parameters[1] isa Type ?
-        tested_static.parameters[1] : node.args[3]
+    local tested = @something tested_type(node.args[3], tested_static) node.args[3]
     local boxed_operand_type = Nothing <: operand_type ? self.translator.top_type[] : self.translator.top_type_non_nullable[]
     translate_expression(self, operand, boxed_operand_type)
     emit_is_test(self.translator.types[], self, tested, operand_type; location = "$(julia_text(self.enclosing_member))")
@@ -3325,8 +3427,7 @@ end
     local tested_static = dart_type_of(self, node.args[3])
     local boxed_operand_type = Nothing <: operand_type ? self.translator.top_type[] : self.translator.top_type_non_nullable[]
     # the tested type, a literal, or the value itself where only run time knows it (emitAsCheck's general arm)
-    local tested = tested_static isa DataType && tested_static <: Type && length(tested_static.parameters) == 1 && tested_static.parameters[1] isa Type ?
-        tested_static.parameters[1] : node.args[3]
+    local tested = @something tested_type(node.args[3], tested_static) node.args[3]
     translate_expression(self, operand, boxed_operand_type)
     return emit_as_check(self.translator.types[], self, tested, operand_type, boxed_operand_type; location = "$(julia_text(self.enclosing_member))")
 end
@@ -3409,7 +3510,15 @@ checked: a disagreement rejects as `Internal`.
     local record_shape = RecordShape_from_type(receiver_type)
     local fields = class_instance_fields(receiver_type, at)
     local i = index.c.val
-    1 <= i <= length(fields) || reject!(Internal("$at: the field $i of $receiver_type, which has $(length(fields))"), "$(julia_text(self.enclosing_member))")
+    if !(1 <= i <= length(fields))
+        # no field: Julia's BoundsError of the tuple and the position (julia/src/cgutils.cpp:1987 emit_bounds_check)
+        local b, top = self.b[], self.translator.top_type[]
+        translate_expression(self, receiver, top)
+        WasmBuilder.i64_const(b, i)
+        call(self, nir_runtime_member(self.translator.component, throw_bounds_error, "$(julia_text(self.enclosing_member)): the field $i of $receiver_type"))
+        WasmBuilder.unreachable(b)
+        return expected_type
+    end
     self.translator.field_index[fields[i]] == get_positional_index(record_shape, i - 1) ||
         reject!(Internal("$at: the shape's index of field $i of $receiver_type disagrees with its class layout"), "$(julia_text(self.enclosing_member))")
     return _direct_get(self, fields[i], receiver)
@@ -3431,7 +3540,13 @@ index is checked against the class layout's.
     local record_shape = RecordShape_from_type(receiver_type)
     local fields = class_instance_fields(receiver_type, at)
     local k = findfirst(f -> f.name == string(name.c.val), fields)
-    k === nothing && reject!(Internal("$at: no field $(name.c.val) in $receiver_type"), "$(julia_text(self.enclosing_member))")
+    if k === nothing
+        # no field of the name: Julia's FieldError of the type and the name (julia/src/rtutils.c:169 jl_has_no_field_error), as a
+        # struct's (visitInstanceGet), which a read of one of a few types, each looked at in turn, compiles for the types without it
+        visit_instance_get(self, receiver_type, name.c.val, receiver, DataType[receiver_type], Tuple{Vector{DataType},Function}[])
+        WasmBuilder.unreachable(self.b[])
+        return expected_type
+    end
     self.translator.field_index[fields[k]] == get_name_index(record_shape, string(name.c.val)) ||
         reject!(Internal("$at: the shape's index of field $(name.c.val) of $receiver_type disagrees with its class layout"), "$(julia_text(self.enclosing_member))")
     return _direct_get(self, fields[k], receiver)
@@ -3753,8 +3868,9 @@ writes nothing.
     if !binding.defined
         # late_lowering.dart:271's `throw LateError.fieldNI(name)`: Julia's jl_undefined_var_error(name, module)
         translate_expression(self, NirConst(Core.Const(init[1])), translate_type(translator, Symbol))
-        translate_expression(self, NirConst(Core.Const(init[2])), translator.top_type[])
-        call(self, nir_runtime_member(translator.component, jl_undefined_var_error, "$(field) initializer"))
+        local raiser = nir_runtime_member(translator.component, jl_undefined_var_error, "$(field) initializer")
+        translate_expression(self, NirConst(Core.Const(init[2])), signature_for_direct_call(translator, raiser).inputs[2])
+        call(self, raiser)
         WasmBuilder.unreachable(b)
         WasmBuilder.var"end"(b)
         return nothing
@@ -3890,8 +4006,31 @@ Julia checks no covariant value, so no setter type-checks its argument (needToCh
         WasmBuilder.local_get(b, this_local)
         convert_type(translator, b, this_local.type, struct_type)
     end
+    # a field that may be undefined is read and written as _directGet and _directSet do: tested before the read, dart's late getter, and
+    # marked as set after the write, its late setter
+    local flag = class_is_set_field(field)
+    local raise_undefined() = begin
+        call_reference(translator, nir_runtime_member(translator.component, throw_undef_ref_error, "$(julia_text(self.enclosing_member)): a read of $(julia_text(field.cls)).$(field.name)"), b)
+        WasmBuilder.unreachable(b)
+    end
     if self.is_implicit_getter
         # Implicit getter
+        if flag !== nothing
+            local flag_index = translator.field_index[flag]
+            get_this()
+            struct_.fields[flag_index + 1].type isa WasmBuilder.IR.PackedType ? WasmBuilder.struct_get_u(b, struct_, flag_index) : WasmBuilder.struct_get(b, struct_, flag_index)
+            WasmBuilder.i32_eqz(b)
+            WasmBuilder.if_(b)
+            raise_undefined()
+            WasmBuilder.var"end"(b)
+        elseif field.index > 0 && field_may_be_null(field.cls, field.index) && field_type isa WasmBuilder.IR.RefType && field_type.nullable && !(Nothing <: field.type)
+            get_this()
+            WasmBuilder.struct_get(b, struct_, field_index)
+            WasmBuilder.ref_is_null(b)
+            WasmBuilder.if_(b)
+            raise_undefined()
+            WasmBuilder.var"end"(b)
+        end
         get_this()
         if storage isa WasmBuilder.IR.PackedType
             field.type <: Signed ? WasmBuilder.struct_get_s(b, struct_, field_index) : WasmBuilder.struct_get_u(b, struct_, field_index)
@@ -3907,6 +4046,11 @@ Julia checks no covariant value, so no setter type-checks its argument (needToCh
         WasmBuilder.local_get(b, value_local)
         convert_type(translator, b, value_local.type, field_type; boxed_class = field.type isa DataType ? field.type : nothing)
         WasmBuilder.struct_set(b, struct_, field_index)
+        if flag !== nothing
+            get_this()
+            WasmBuilder.i32_const(b, 1)
+            WasmBuilder.struct_set(b, struct_, translator.field_index[flag])
+        end
         isempty(self.function_type.outputs) ||
             reject!(Internal("dart2wasm/lib/code_generator.dart:4995 ImplicitFieldAccessorCodeGenerator.generateInternal: a setter of $(field.name) with outputs"), "$(julia_text(self.enclosing_member))")
     end
@@ -4096,7 +4240,7 @@ end
 end
 
 # formal(dev/formal/ClassIdSearch.tla) Routes, Misses, AreaSound, Depth: each leaf's range inside its search area
-@parity "dart2wasm/lib/code_generator.dart:5729 MacroAssembler._binaryClassIdSearch" function _binary_class_id_search(self::WasmBuilder.InstructionsBuilder, ranges::Vector{NamedTuple{(:range, :value), Tuple{Range, T}}}, outputs::Vector{WasmBuilder.IR.ValueType}, match::Function, miss::Union{Nothing,Function})::Nothing where {T}
+@parity "dart2wasm/lib/code_generator.dart:5729 MacroAssembler._binaryClassIdSearch" function _binary_class_id_search(self::WasmBuilder.InstructionsBuilder, ranges::Vector{NamedTuple{(:range, :value), Tuple{Range, T}}}, outputs::Vector{WasmBuilder.IR.ValueType}, @nospecialize(match::Function), @nospecialize(miss::Union{Nothing,Function}))::Nothing where {T}
     local at = "dart2wasm/lib/code_generator.dart:5729 MacroAssembler._binaryClassIdSearch"
     isempty(ranges) && miss === nothing && reject!(Internal("$at: no range and no miss"), at)
     if miss !== nothing && isempty(ranges)
@@ -4168,7 +4312,7 @@ end
 end
 
 # formal(dev/formal/ClassIdSearch.tla) Routes, Misses, Depth: `(id - start) <u length`, unsigned
-@parity "dart2wasm/lib/code_generator.dart:5805 MacroAssembler._linearClassIdSearch" function _linear_class_id_search(self::WasmBuilder.InstructionsBuilder, ranges::Vector{NamedTuple{(:range, :value), Tuple{Range, T}}}, outputs::Vector{WasmBuilder.IR.ValueType}, match::Function, miss::Union{Nothing,Function})::Nothing where {T}
+@parity "dart2wasm/lib/code_generator.dart:5805 MacroAssembler._linearClassIdSearch" function _linear_class_id_search(self::WasmBuilder.InstructionsBuilder, ranges::Vector{NamedTuple{(:range, :value), Tuple{Range, T}}}, outputs::Vector{WasmBuilder.IR.ValueType}, @nospecialize(match::Function), @nospecialize(miss::Union{Nothing,Function}))::Nothing where {T}
     local at = "dart2wasm/lib/code_generator.dart:5805 MacroAssembler._linearClassIdSearch"
     isempty(ranges) && miss === nothing && reject!(Internal("$at: no range and no miss"), at)
     if miss !== nothing && isempty(ranges)

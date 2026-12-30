@@ -43,7 +43,7 @@ sig_of(f, S) = only(Base.unwrap_unionall(m.sig).parameters[2:end] for m in metho
 end
 
 @testset "dynamic_dispatchers.dart: no dispatcher's code generator exists" begin
-    # a dispatcher is generated only for a dynamic call (D32): its generator holds a field of type Union{}, as
+    # a dispatcher is generated only for a dynamic call (D61): its generator holds a field of type Union{}, as
     # NoCounterpart does, and the row registering it names it
     @test fieldtype(D._DynamicDispatcherCodeGenerator, :_never) === Union{}
     local row = only(r for r in W.NO_COUNTERPART_CONSTRUCTS if r.first[2] == "_DynamicDispatcherCodeGenerator")

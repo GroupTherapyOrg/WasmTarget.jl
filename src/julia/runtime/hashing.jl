@@ -18,11 +18,16 @@ end
 # its wasm data array's elements, and the bytes of a bits value stored into a byte Memory (bits_hash)
 @quarantine pin"julia/src/support/hashing.c:68 memhash_seed" "julia/src/support/hashing.c:68 memhash_seed reads `n` bytes at `buf`; a String's are its data array's" Core.String murmur3_length(s::String)::Int = wasm_string_length(s)
 @quarantine pin"julia/src/support/hashing.c:68 memhash_seed" "julia/src/support/hashing.c:68 memhash_seed reads `n` bytes at `buf`; a bits value's are a byte Memory's elements" Base.length murmur3_length(m::Memory{UInt8})::Int = length(m)
+@quarantine pin"julia/src/support/hashing.c:68 memhash_seed" "julia/src/support/hashing.c:68 memhash_seed reads `n` bytes at `buf`; a SubString's are some of its String's" Base.ncodeunits murmur3_length(s::SubString{String})::Int = ncodeunits(s)
+@quarantine pin"julia/src/support/MurmurHash3.c:220 MurmurHash3_x64_128" "julia/src/support/MurmurHash3.c:220 MurmurHash3_x64_128 reads the byte at `data + i`; a SubString's is its String's, from its offset" Core.String murmur3_byte(s::SubString{String}, i::Int)::UInt8 = wasm_string_codeunit(s.string, s.offset + i)
 @quarantine pin"julia/src/support/MurmurHash3.c:220 MurmurHash3_x64_128" "julia/src/support/MurmurHash3.c:220 MurmurHash3_x64_128 reads the byte at `data + i`; a String's is its data array's element" Core.String murmur3_byte(s::String, i::Int)::UInt8 = wasm_string_codeunit(s, i)
 @quarantine pin"julia/src/support/MurmurHash3.c:220 MurmurHash3_x64_128" "julia/src/support/MurmurHash3.c:220 MurmurHash3_x64_128 reads the byte at `data + i`; a bits value's is a byte Memory's element" Core.Memory murmur3_byte(m::Memory{UInt8}, i::Int)::UInt8 = @inbounds m[i + 1]
+# (and the bytes at a pointer, with their number, which a package's own strings are hashed by)
+@quarantine pin"julia/src/support/hashing.c:68 memhash_seed" "julia/src/support/hashing.c:68 memhash_seed reads `n` bytes at `buf`" Core.Ptr murmur3_length(b::Tuple{Ptr{UInt8},Int})::Int = b[2]
+@quarantine pin"julia/src/support/MurmurHash3.c:220 MurmurHash3_x64_128" "julia/src/support/MurmurHash3.c:220 MurmurHash3_x64_128 reads the byte at `data + i`" Base.unsafe_load murmur3_byte(b::Tuple{Ptr{UInt8},Int}, i::Int)::UInt8 = unsafe_load(b[1], i + 1)
 
 # the little-endian 64-bit word of `s`'s bytes from `offset` (from 0), jl_load_unaligned_i64's read
-@quarantine pin"julia/src/support/MurmurHash3.c:220 MurmurHash3_x64_128" "julia/src/support/MurmurHash3.c:220 MurmurHash3_x64_128 reads each block as a little-endian 64-bit word (jl_load_unaligned_i64)" Base.:<< function murmur3_block(s::Union{String,Memory{UInt8}}, offset::Int)::UInt64
+@quarantine pin"julia/src/support/MurmurHash3.c:220 MurmurHash3_x64_128" "julia/src/support/MurmurHash3.c:220 MurmurHash3_x64_128 reads each block as a little-endian 64-bit word (jl_load_unaligned_i64)" Base.:<< function murmur3_block(s::Union{String,SubString{String},Memory{UInt8},Tuple{Ptr{UInt8},Int}}, offset::Int)::UInt64
     local k = UInt64(0)
     for j in 0:7
         k |= UInt64(murmur3_byte(s, offset + j)) << (8j)
@@ -37,7 +42,7 @@ Julia's runtime hash of the bytes of `s`, a String or a byte Memory, under `seed
 64-bit half (hashing.c memhash_seed's `out[1]`), the 16-byte blocks, the tail of up to 15 bytes falling
 through as the C switch does, the length mixed in and each half finalized.
 """
-@quarantine pin"julia/src/support/hashing.c:68 memhash_seed" "julia/src/support/hashing.c:68 memhash_seed answers MurmurHash3_x64_128's second half (julia/src/support/MurmurHash3.c:220)" Base.bitrotate function memhash_seed(s::Union{String,Memory{UInt8}}, seed::UInt32)::UInt64
+@quarantine pin"julia/src/support/hashing.c:68 memhash_seed" "julia/src/support/hashing.c:68 memhash_seed answers MurmurHash3_x64_128's second half (julia/src/support/MurmurHash3.c:220)" Base.bitrotate function memhash_seed(s::Union{String,SubString{String},Memory{UInt8},Tuple{Ptr{UInt8},Int}}, seed::UInt32)::UInt64
     local len = murmur3_length(s)
     local nblocks = len ÷ 16
     local h1 = UInt64(seed)
@@ -81,6 +86,9 @@ through as the C switch does, the length mixed in and each half finalized.
     h2 += h1
     return h2
 end
+
+# the runtime's own export, by the name Base.memhash gives it, which a package calls for bytes of its own (DataStrings.jl's hash)
+@quarantine pin"julia/src/support/hashing.c:68 memhash_seed" "julia/src/support/hashing.c:68 memhash_seed, by its C signature" Base.Csize_t memhash_seed_at(buf::Ptr{UInt8}, n::Csize_t, seed::UInt32)::UInt64 = memhash_seed((buf, Int(n)), seed)
 
 # Julia's object id (julia/src/builtins.c:313-508 jl_object_id and its helpers), which Base's objectid
 # calls through a ccall (julia/base/runtime_internals.jl:854) and hash(::Any) and hash(::Symbol) call
@@ -149,23 +157,38 @@ end
     return !(Base.allocatedinline(ft) && (!Base.isfieldatomic(T, i) || ft isa DataType))
 end
 
+# the unsigned integer that holds `N` bytes
+@quarantine pin"julia/src/builtins.c:315 bits_hash" "the integer of a primitive value's bits" Core.UInt128 function bits_integer(::Val{N})::Type{<:Unsigned} where {N}
+    return N == 1 ? UInt8 : N == 2 ? UInt16 : N <= 4 ? UInt32 : N <= 8 ? UInt64 : UInt128
+end
+
 # a bits value's bytes stored at byte offset `o` of `m` in its layout: none for a value of no size (a
 # singleton field of a struct occupies no byte of the block bits_hash reads, its jl_field_size 0, so
 # Julia's hash never reads it), a leaf's least significant first (src/patch/reinterpretarray.jl
 # _packed_store!), any other primitive's as Base's reinterpret reads its bytes, and a struct's fields
 # each at its field offset (Julia's fieldoffset)
-@quarantine pin"julia/src/builtins.c:315 bits_hash" "julia/src/builtins.c:315 bits_hash reads a bits value's bytes at its address; WasmGC has none, so its leaves are stored into a byte Memory at their field offsets" Base.fieldoffset @inline function bits_store!(m::Memory{UInt8}, o::Int, x::T)::Nothing where {T}
+@quarantine pin"julia/src/builtins.c:315 bits_hash" "julia/src/builtins.c:315 bits_hash reads a bits value's bytes at its address; WasmGC has none, so its leaves are stored into a byte Memory at their field offsets" Base.datatype_nfields @inline function bits_store!(m::Memory{UInt8}, o::Int, x::T)::Nothing where {T}
     if sizeof(T) == 0
         # no bytes: the block holds none of it (julia/src/builtins.c:424 bits_hash(v, sz) over the parent's)
     elseif x isa Union{Base.BitInteger, Base.IEEEFloat, Bool, Char}
         _packed_store!(m, o, x)
     elseif Int(Base.datatype_nfields(T)) == 0
-        local bytes = reinterpret(NTuple{sizeof(T), UInt8}, x)
-        for k in 1:sizeof(T)
-            @inbounds m[o + k] = bytes[k]
+        if sizeof(T) <= 16
+            # a primitive type of the program's own (`primitive type Kind 16 end`): the integer of its bits
+            local word = sizeof(T) in (1, 2, 4, 8, 16) ? Core.Intrinsics.bitcast(bits_integer(Val(sizeof(T))), x) :
+                Core.Intrinsics.zext_int(bits_integer(Val(sizeof(T))), x)
+            for k in 1:sizeof(T)
+                @inbounds m[o + k] = (word >> (8 * (k - 1))) % UInt8
+            end
+        else
+            local bytes = reinterpret(NTuple{sizeof(T), UInt8}, x)
+            for k in 1:sizeof(T)
+                @inbounds m[o + k] = bytes[k]
+            end
         end
     else
-        ntuple(i -> (Base.@constprop :aggressive; bits_store!(m, o + Int(fieldoffset(T, i)), getfield(x, i))), Val(Int(Base.datatype_nfields(T))))
+        local offsets = field_offsets(T)
+        ntuple(i -> (Base.@constprop :aggressive; bits_store!(m, o + offsets[i], getfield(x, i))), Val(Int(Base.datatype_nfields(T))))
     end
     return nothing
 end
@@ -209,21 +232,20 @@ for a field never set.
 """
 @quarantine pin"julia/src/builtins.c:412 immut_id_" "julia/src/builtins.c:412 immut_id_ hashes a value's bits block or mixes each field's id into the seed" Base.datatype_nfields function immut_id_(x::T, h::UInt64)::UInt64 where {T}
     sizeof(T) == 0 && return ~h
+    # a MemoryRef's first field is an address into its Memory's data, which a WasmGC array has none of: the element's place in the
+    # Memory stands for it, beside the Memory's own id, so that two references have one id where Julia's are one
+    T <: GenericMemoryRef && return bitmix(bitmix(h, int64hash(UInt64(Core.memoryrefoffset(x)))), jl_object_id(x.mem))
     local nf = Int(Base.datatype_nfields(T))
     if nf == 0 || (!Base.datatype_haspadding(T) && Base.datatype_isbitsegal(T) && Base.datatype_pointerfree(T))
         return xor(bits_hash(x), h)
     end
-    # each field's id mixed into h in turn, the fields unrolled (Base's ntuple over Val); the
-    # @constprop :aggressive is this port's hint that each call's field index stays a constant (Base's
-    # ntuple carries none), sound because where inference declines it the field's getfield and isdefined
-    # by an index run time knows reject, located, never a value
-    return foldl(bitmix, ntuple(i -> (Base.@constprop :aggressive; immut_field_id(x, i)), Val(nf)); init = h)
+    # each field's id mixed into h in turn, the fields unrolled, each index in its call's type
+    return foldl(bitmix, map(at -> immut_field_id(x, at), ntuple(Val, Val(nf))); init = h)
 end
 
 # the id of field `i` of `x` (immut_id_'s loop body): 0 for a field never set, a reference field's
 # jl_object_id, an inline field's (a union's selected member's) immut_id_ from 0
-@quarantine pin"julia/src/builtins.c:412 immut_id_" "julia/src/builtins.c:412 immut_id_'s loop takes each field's id by whether it is stored as a reference" Base.isdefined @inline function immut_field_id(x::T, i::Int)::UInt64 where {T}
-    Base.@constprop :aggressive
+@quarantine pin"julia/src/builtins.c:412 immut_id_" "julia/src/builtins.c:412 immut_id_'s loop takes each field's id by whether it is stored as a reference" Base.isdefined @inline function immut_field_id(x::T, ::Val{i})::UInt64 where {T,i}
     isdefined(x, i) || return UInt64(0)
     return jl_field_isptr(T, i) ? jl_object_id(getfield(x, i)) : immut_id_(getfield(x, i), UInt64(0))
 end
@@ -367,7 +389,7 @@ and any other value as the hash). Julia's differs from dart's: a constant's id i
 since Julia's compiler folds objectid of a constant (@_total_meta) and a constant Dict's slots are laid
 out by it.
 """
-@quarantine pin"julia/src/staticdata.c:1485 jl_write_values" "a WasmGC object has no word before its header for the id Julia's image keeps; its identity slot's sign marks the image and indexes the module's table of the compiling process's ids" Base.objectid function image_slot!(statics::CompileStatics, component::NirWorld, object, at::String)::Union{Int32,Nothing}
+@quarantine pin"julia/src/staticdata.c:1485 jl_write_values" "a WasmGC object has no word before its header for the id Julia's image keeps; its identity slot's sign marks the image and indexes the module's table of the compiling process's ids" Base.objectid function image_slot!(statics::CompileStatics, component::NirWorld, @nospecialize(object), at::String)::Union{Int32,Nothing}
     local reads = statics.reads_identity[]
     if reads === nothing
         # a call of the slot's read, which the code generator lowers at its call (its row of LOWERED_PRIMITIVES,
@@ -441,6 +463,13 @@ carries is no value's.
     return nothing
 end
 
+# a Module's hash, which jl_new_module__ sets: its name's mixed with its parent's, and a module that is its own parent's with the
+# hash of the type Module
+@quarantine pin"julia/src/module.c:497 jl_new_module__" "Julia stores a module's hash as it makes the module; WasmTarget computes it from the names, which decide it" Core.Module function module_hash(m::Module)::UInt64
+    local parent = jl_module_parent(m)
+    return bitmix(wasm_symbol_hash(jl_module_name(m)), parent === m ? datatype_hash(Module) : module_hash(parent))
+end
+
 """
     jl_object_id(x) -> UInt64
 
@@ -450,14 +479,15 @@ Symbol's stored hash (wasm_symbol_hash, the one mk_symbol stored); a String's me
 (jl_object_id_identity: the id an image constant keeps, else int64hash of its serial); an immutable
 value's immut_id_ from its type's hash, the compiling process's folded in (datatype_hash: native
 Julia's in that process, and in every process for a type of a module saved in an image, never for one
-of a module made at run time). A type value's id (its DataType's, TypeName's or kind's hash), a
-Module's and a SimpleVector's are Base's ccall, a located rejection where it is reached.
+of a module made at run time); a Module's the hash made of its names (module_hash). A type value's id (its
+DataType's, TypeName's or kind's hash) and a SimpleVector's are Base's ccall, a located rejection where it is reached.
 """
 @quarantine pin"julia/src/builtins.c:489 jl_object_id_" "julia/src/builtins.c:489 jl_object_id_ answers by the value's type tag: a Symbol's hash, a String's memhash, an immutable's immut_id_" Core.Symbol function jl_object_id(x::T)::UInt64 where {T}
     T === Symbol && return wasm_symbol_hash(x)
     T === String && return memhash_seed(x, 0xedc3b677)
     jl_object_id_identity_arm(T) && return jl_object_id_identity(x)
-    # a type value's id is its own hash, a Module's and a SimpleVector's their own: Base's ccall
+    T === Module && return module_hash(x)
+    # a type value's id is its own hash, a SimpleVector's its own: Base's ccall
     (T <: Type || jl_object_id_by_hash(T)) && return ccall(:jl_object_id, UInt, (Any,), x)
     return immut_id_(x, datatype_hash(T))
 end

@@ -23,28 +23,15 @@ end
 
 const IC = IsaCases
 
-@testset "x isa an open tuple type tests a record's elements, as Julia's subtype_tuple, or rejects, located" begin
+@testset "x isa an open tuple type tests a record's elements, as Julia's subtype_tuple" begin
     local cases = Main.WTChild.RunCase[]
-    local rejected = Symbol[]
     for (f, xs) in ((IC.types_isa, (0, 1, 2, 3)), (IC.types_isa_of_types, (0, 1, 2)), (IC.ints_isa, (0, 2, 3)),
                     (IC.mixed_isa, (1, -1)), (IC.mixed_isa_head, (1, -1)))
-        # the test of a record against Tuple{Vararg{Type{Int}}} is the runtime's subtype test, which a Vararg tuple
-        # type's run-time length leaves a gap (src/julia/runtime/rtutils.jl run_time_type_gap): a rejection, located,
-        # never the class table's answer
-        local mods = try
-            Main.WTVerdict._modules(WasmTarget.compile, f, (Int64(1),))
-        catch e
-            e isa WasmTarget.RejectionError || rethrow()
-            @test e.rejection isa WasmTarget.Unquarantined && occursin("Tuple{Vararg{Type{Int64}}}", sprint(showerror, e))
-            push!(rejected, nameof(f))
-            continue
-        end
+        local mods = Main.WTVerdict._modules(WasmTarget.compile, f, (Int64(1),))
         for x in xs
             push!(cases, Main.WTChild.RunCase("open_tuple_isa/$(nameof(f))($x)", mods[1], (Int64(x),), Main.WTChild.native_answer(f, (Int64(x),)); optimized = mods[2]))
         end
     end
-    # only the Type{Int} tests may reject; the member tests serve the rest
-    @test issubset(rejected, [:types_isa, :types_isa_of_types])
     # native's answers: a tuple's isa reads its type, its elements' types (Int's is DataType): Tuple{Vararg{Type{Int}}}
     # holds the empty tuple alone; Ints are Ints
     @test [IC.types_isa(x) for x in 0:3] == [1, 0, 0, 0] && [IC.types_isa_of_types(x) for x in 0:2] == [1, 0, 0]

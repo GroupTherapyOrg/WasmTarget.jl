@@ -952,7 +952,7 @@ dart's walk to a type parameter's bound has nothing to walk.
         cls = length(kinds) == 1 ? kinds[1] : supertype(DataType)
     end
     cls isa DataType && Base.isType(cls) && cls.parameters[1] isa TypeVar && (cls = supertype(DataType))
-    cls isa DataType && Base.isType(cls) && !(cls.parameters[1] isa TypeVar) && (cls = typeof(cls.parameters[1]))
+    cls isa DataType && Base.isType(cls) && !(cls.parameters[1] isa TypeVar) && (cls = type_value_class(cls.parameters[1], self.component))
     cls isa DataType || reject!(Unquarantined("src/translator.jl toMostSpecificInterfaceType: $original_type, no class but a $(typeof(cls))"), at)
     return Nothing <: original_type && cls !== Any ? Union{Nothing,cls} : cls
 end
@@ -1093,7 +1093,7 @@ variable rejects, located.
 @parity "dart2wasm/lib/translator.dart:1205 Translator.arrayTypeForDartType" function array_type_for_dart_type(self::Translator, type_::Type; mutable_::Bool)::WasmBuilder.IR.ArrayType
     Base.has_free_typevars(type_) &&
         reject!(Unquarantined("src/translator.jl arrayTypeForDartType: the element type $type_, whose free type variables an unspecialized method leaves open"), "Translator.arrayTypeForDartType")
-    return wasm_array_type(self, translate_storage_type(self, type_; unbox = false), string(type_); mutable_ = mutable_)
+    return wasm_array_type(self, translate_storage_type(self, type_; unbox = false), julia_text(type_); mutable_ = mutable_)
 end
 
 """The wasm array type of `type_` elements, mutable or not, defined once per element type and kept."""
@@ -1511,7 +1511,7 @@ nullable, its own class's box), so `this` and an argument of the class read one 
         reject!(Internal("$at: $member, a method of a function or a constructor, has no `this`"), at)
     if cls isa DataType && Base.isType(cls)
         local x = cls.parameters[1]
-        cls = x isa TypeVar ? Base.unwrap_unionall(Type) : typeof(x)
+        cls = x isa TypeVar ? Base.unwrap_unionall(Type) : type_value_class(x, self.component)
     elseif cls isa UnionAll
         cls = cls <: Type ? Base.unwrap_unionall(Type) : unionall_class(cls, at)
     end
@@ -1607,12 +1607,12 @@ Reshaped: `node` — a NIR argument carries no type; the member and the argument
 """
 The wasm type of a field. dart asserts its field is not late; a Julia struct's reference field past
 the fields every constructor assigns may be undefined (`new()` leaves it so, `isdefined` false), so
-past Julia's own count of them (`Core.Compiler.datatype_min_ninitialized`) a reference field is
+past Julia's own count of them a field holding a reference (`field_may_be_null`) is
 nullable, its read checking for Julia's UndefRefError.
 """
 @parity "dart2wasm/lib/translator.dart:2096 Translator.translateTypeOfField" function translate_type_of_field(self::Translator, node::Union{ClassField,GlobalRef})::WasmBuilder.IR.ValueType
     local wasm_type = translate_type(self, type_of_field(self, node))
-    if node isa ClassField && node.index > Core.Compiler.datatype_min_ninitialized(node.cls) && wasm_type isa WasmBuilder.IR.RefType
+    if node isa ClassField && node.index > 0 && field_may_be_null(node.cls, node.index) && wasm_type isa WasmBuilder.IR.RefType
         return WasmBuilder.with_nullability(wasm_type, true)
     end
     return wasm_type

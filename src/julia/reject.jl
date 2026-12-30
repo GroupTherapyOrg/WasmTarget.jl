@@ -881,7 +881,8 @@ end
 @quarantine pin"julia/Compiler/src/verifytrim.jl:110 verify_print_error" "why a rejection stops the compile, one text per kind, as the verifier's verify_print_error has one method per record it prints; Julia differs: the kinds are a closed sum matched by one @exhaustive switch, as dart switches over a sealed class, where the verifier dispatches" Base.string function _reason(r::Rejection)::String
     @exhaustive r::Rejection begin
         (u::Unported) => "unported: the dart definition $(u.anchor)"
-        (q::Unquarantined) => "unported: the Julia-only definition $(q.row)"
+        # the reason first, and last the part of WasmTarget that lacks it
+        (q::Unquarantined) => (m = match(r"^(\S+ \S+): (.+)$"s, q.row); m === nothing ? "unported: the Julia-only definition $(q.row)" : "$(m[2]) (unported: the Julia-only definition $(m[1]))")
         (o::OutsideSubset) => "outside the strict subset: $(_trim_texts(o.errors, o.ci_to_ir, o.parents))"
         (p::ProgramError) => "the program's error: $(p.text)"
         (i::InvalidModule) => "invalid module at $(i.site)"

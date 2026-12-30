@@ -7,7 +7,7 @@ Unique dynamic call dispatchers per-module.
 A dynamic call will use a dynamic call dispatcher in the same module. The dispatcher will be
 specialized to the shape of the caller.
 
-Julia's trim verifier, whose subset WasmTarget compiles (ledger D32), rejects every call it cannot
+Julia's trim verifier, which reads a program after its type flow resolved its run-time calls (ledger D61), rejects every call it cannot
 resolve statically but one whose result is Union{}, which it lets through as a warning
 (Compiler/src/verifytrim.jl:254-256 downgrades every unresolved call of that result); that call is
 a call Julia proved throws, Julia's MethodError where no method matches, else the matched method's own exception, the code generator's to emit (visitStaticInvocation), never a dynamic call. So no NIR statement is a dynamic call and no
@@ -52,7 +52,7 @@ end
 """
 Generates dispatching code to call the right dynamic function.
 
-A dispatcher is generated only for a dynamic call, which Julia's trim verifier admits none of (D32): the
+A dispatcher is generated only for a dynamic call, which Julia's trim verifier admits none of (D61): the
 no-counterpart table's _DynamicDispatcherCodeGenerator row. Beside dart's fields the struct holds one of
 type `Union{}`, the type of no value, as NoCounterpart does, so no generator exists and none of its methods
 can be called; the code below is dart's, kept at its place in dart's structure.
@@ -475,7 +475,7 @@ Generate code that checks shape and type of the closure.
 with default type arguments (if needed). `no_such_method_block` is used as the `br` target when the
 shape check fails.
 `no_such_method_block` is the noSuchMethod path of a dynamic closure call, the no-counterpart table's
-Object.noSuchMethod row, a NoCounterpart: Julia's trim verifier admits no dynamic call (D32), so no call is
+Object.noSuchMethod row, a NoCounterpart: Julia's trim verifier admits no dynamic call (D61), so no call is
 written; the code is dart's, kept at its place.
 """
 @parity "dart2wasm/lib/dynamic_dispatchers.dart:596 generateDynamicClosureCallShapeAndTypeCheck" function generate_dynamic_closure_call_shape_and_type_check(translator::Translator, b::WasmBuilder.InstructionsBuilder, closure_local::WasmBuilder.IR.Local,
@@ -611,7 +611,7 @@ end
 end
 
 # the Invocation noSuchMethod takes for a dynamic get's miss: `member_name` is the name of a dynamic get,
-# Kernel's DynamicGet, whose row is NoCounterpart (D32), so no call is written; the code is dart's
+# Kernel's DynamicGet, whose row is NoCounterpart (D61), so no call is written; the code is dart's
 @parity "dart2wasm/lib/dynamic_dispatchers.dart:766 createGetterInvocationObject" function create_getter_invocation_object(translator::Translator, b::WasmBuilder.InstructionsBuilder, member_name::NoCounterpart)::Nothing
     instantiate_constant(translator.constants[], b, NirConst(Core.Const(getter_symbol_from_name(translator.symbols, member_name))),
         translator.class_info[Symbol].non_nullable_type)
@@ -620,7 +620,7 @@ end
 end
 
 # the Invocation noSuchMethod takes for a dynamic set's miss: `member_name` is the name of a dynamic set,
-# Kernel's DynamicSet, whose row is NoCounterpart (D32), so no call is written; the code is dart's
+# Kernel's DynamicSet, whose row is NoCounterpart (D61), so no call is written; the code is dart's
 @parity "dart2wasm/lib/dynamic_dispatchers.dart:780 createSetterInvocationObject" function create_setter_invocation_object(translator::Translator, b::WasmBuilder.InstructionsBuilder, member_name::NoCounterpart, positional_arg_local::WasmBuilder.IR.Local)::Nothing
     instantiate_constant(translator.constants[], b, NirConst(Core.Const(setter_symbol_from_name(translator.symbols, member_name))),
         translator.class_info[Symbol].non_nullable_type)

@@ -516,11 +516,11 @@ end
     st
 end
 
-@parity "wasm_builder/lib/src/builder/instructions.dart:494 InstructionsBuilder._verifyTypes" function _verify_types(b::InstructionsBuilder, inputs::Vector{IR.ValueType}, outputs::Vector{IR.ValueType}; trace::Union{Tuple,Nothing}=nothing, reachable_after::Bool=true)::Bool
+@parity "wasm_builder/lib/src/builder/instructions.dart:494 InstructionsBuilder._verifyTypes" function _verify_types(b::InstructionsBuilder, inputs::Vector{IR.ValueType}, outputs::Vector{IR.ValueType}; @nospecialize(trace::Union{Tuple,Nothing}=nothing), reachable_after::Bool=true)::Bool
     _verify_types_fun(b, inputs, _ -> outputs; trace, reachable_after)
 end
 
-@parity "wasm_builder/lib/src/builder/instructions.dart:508 InstructionsBuilder._verifyTypesFun" @nospecializeinfer function _verify_types_fun(b::InstructionsBuilder, inputs::Vector{IR.ValueType}, @nospecialize(outputs_fun::Base.Callable); trace::Union{Tuple,Nothing}=nothing, reachable_after::Bool=true)::Bool
+@parity "wasm_builder/lib/src/builder/instructions.dart:508 InstructionsBuilder._verifyTypesFun" @nospecializeinfer function _verify_types_fun(b::InstructionsBuilder, inputs::Vector{IR.ValueType}, @nospecialize(outputs_fun::Base.Callable); @nospecialize(trace::Union{Tuple,Nothing}=nothing), reachable_after::Bool=true)::Bool
     b._reachable || return _debug_trace(b, trace; reachable_after=false)
     base_stack_height = _top_of_label_stack(b).base_stack_height[]
     if length(b._stack_types) - length(inputs) < base_stack_height

@@ -186,3 +186,53 @@ end
 @quarantine pin"julia/stdlib/Random/src/XoshiroSimd.jl:168 xoshiro_bulk" "5-arg default-f entry for julia/stdlib/Random/src/XoshiroSimd.jl:168 xoshiro_bulk routing to pure-Julia N-lane _xoshiro_bulk_simd and xoshiro_bulk_nosimd" Random.XoshiroSimd.xoshiro_bulk @consistent_overlay METHOD_TABLE @inline function Random.XoshiroSimd.xoshiro_bulk(rng::Union{Random.TaskLocalRNG, Random.Xoshiro}, dst::Ptr{UInt8}, len::Int, T::Union{Type{UInt8}, Type{Bool}, Type{Float16}, Type{Float32}, Type{Float64}}, ::Val{N})::Nothing where {N}
     return Random.XoshiroSimd.xoshiro_bulk(rng, dst, len, T, Val(N), Random.XoshiroSimd._id)
 end
+
+# MersenneTwister fills its cache by dSFMT, which writes sixteen bytes at a time and so asks for an array aligned to them. In a module
+# it writes its own copy (src/julia/runtime/c_library.jl), aligned by its malloc, and the array has no address to ask
+@quarantine pin"julia/stdlib/Random/src/DSFMT.jl:83 dsfmt_fill_array_close1_open2!" "Random asserts the array's address is a multiple of 16 before dSFMT fills it; a wasm module's array has no address, and the copy dSFMT fills is aligned" Random.DSFMT.dsfmt_fill_array_close1_open2! @consistent_overlay METHOD_TABLE function Random.DSFMT.dsfmt_fill_array_close1_open2!(s::Random.DSFMT.DSFMT_state, A::Ptr{Float64}, n::Int)::Nothing
+    @assert Random.DSFMT.dsfmt_min_array_size <= n && iseven(n)
+    ccall((:dsfmt_fill_array_close1_open2, :libdSFMT), Cvoid, (Ptr{Cvoid}, Ptr{Float64}, Int), s.val, A, n)
+    return nothing
+end
+@quarantine pin"julia/stdlib/Random/src/DSFMT.jl:92 dsfmt_fill_array_close_open!" "Random asserts the array's address is a multiple of 16 before dSFMT fills it; a wasm module's array has no address, and the copy dSFMT fills is aligned" Random.DSFMT.dsfmt_fill_array_close_open! @consistent_overlay METHOD_TABLE function Random.DSFMT.dsfmt_fill_array_close_open!(s::Random.DSFMT.DSFMT_state, A::Ptr{Float64}, n::Int)::Nothing
+    @assert Random.DSFMT.dsfmt_min_array_size <= n && iseven(n)
+    ccall((:dsfmt_fill_array_close_open, :libdSFMT), Cvoid, (Ptr{Cvoid}, Ptr{Float64}, Int), s.val, A, n)
+    return nothing
+end
+@quarantine pin"julia/stdlib/Random/src/RNGs.jl:566 rand!" "Random shifts what dSFMT writes by how far the array's address is from a multiple of 16; a wasm module's array has no address, and stands at one" Random.rand! @consistent_overlay METHOD_TABLE function Random.rand!(r::Random.MersenneTwister, A::Random.UnsafeView{Float64}, I::Random.SamplerTrivial{<:Random.FloatInterval_64})::Random.UnsafeView{Float64}
+    local n = length(A)
+    local n2 = (n - 2) ÷ 2 * 2
+    n2 < Random.DSFMT.dsfmt_get_min_array_size() && return Random._rand_max383!(r, A, I[])
+    Random.fill_array!(r, A.ptr, n2, I[])
+    for i in n2+1:n
+        A[i] = rand(r, I[])
+    end
+    return A
+end
+
+# a value of the host's random bits (src/julia/runtime/rtutils.jl jl_rand)
+@quarantine pin"julia/base/libc.jl:426 getrandom!" "libuv fills a buffer with the OS's random bytes; a wasm array is written a value at a time" Base.reinterpret function random_bits(::Type{T})::T where {T}
+    # Julia 1.13 seeds a generator with a tuple
+    T <: NTuple && return ntuple(_ -> random_bits(eltype(T)), Val(fieldcount(T)))
+    sizeof(T) == 1 && return reinterpret(T, jl_rand() % UInt8)
+    sizeof(T) == 2 && return reinterpret(T, jl_rand() % UInt16)
+    sizeof(T) == 4 && return reinterpret(T, jl_rand() % UInt32)
+    sizeof(T) == 8 && return reinterpret(T, jl_rand())
+    sizeof(T) == 16 && return reinterpret(T, (jl_rand() % UInt128) << 64 | jl_rand())
+    throw(ArgumentError("random bytes fill values of 1, 2, 4, 8 or 16 bytes"))
+end
+@quarantine pin"julia/base/libc.jl:426 getrandom!" "libuv fills a buffer with the OS's random bytes, or fails; a wasm module has its host's, which do not" Base.Libc.getrandom! @overlay METHOD_TABLE function Base.Libc.getrandom!(A::Union{Array,Base.RefValue})::Union{Array,Base.RefValue}
+    A isa Base.RefValue && (A[] = random_bits(eltype(A)); return A)
+    for i in eachindex(A)
+        A[i] = random_bits(eltype(A))
+    end
+    return A
+end
+
+# Random seeds the task a session starts in as it is loaded (RNGs.jl:433 __init__). A module's is seeded when it first draws a number, so
+# one that draws none asks its host for no random bytes; a state of zeros alone is none a generator has
+@quarantine pin"julia/stdlib/Random/src/Xoshiro.jl:225 getstate" "a module runs no __init__: the task's generator, never seeded, is seeded where its state is first read" Random.getstate @overlay METHOD_TABLE @inline function Random.getstate(x::Random.TaskLocalRNG)::NTuple{5,UInt64}
+    local t = current_task()
+    t.rngState0 | t.rngState1 | t.rngState2 | t.rngState3 == 0 && Random.seed!(x, nothing)
+    return (t.rngState0, t.rngState1, t.rngState2, t.rngState3, t.rngState4)
+end

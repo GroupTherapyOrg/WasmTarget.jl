@@ -462,8 +462,14 @@ end
     end
     if !hit
         local info = Core.Compiler.compute_trycatch(code)
-        handler_at = info === nothing ? zeros(Int, length(code)) :
-            Int[h == 0 ? 0 : info.handlers[h].enter_idx for (h, _) in info.handler_at]
+        # a region with a scope and no catch (catch_dest 0) handles nothing: its statements' handler is the one around it
+        local catching(h::Int) = begin
+            while h != 0 && code[info.handlers[h].enter_idx].catch_dest == 0
+                h = info.handler_at[info.handlers[h].enter_idx][1]
+            end
+            h == 0 ? 0 : info.handlers[h].enter_idx
+        end
+        handler_at = info === nothing ? zeros(Int, length(code)) : Int[catching(h) for (h, _) in info.handler_at]
         exception_at = info === nothing ? zeros(Int, length(code)) :
             Int[e == 0 ? 0 : info.handlers[e].enter_idx for (_, e) in info.handler_at]
         cfg = Core.Compiler.compute_basic_blocks(code)
@@ -474,6 +480,12 @@ end
         end
     end
     local stmts = NirStmt[_nir_stmt(st, bindings, at) for st in code]
+    # a phi's value of type Union{}, a variable never assigned on the path its edge ends, is as one Julia left out: codegen gives LLVM's
+    # phi an undef there (julia/src/codegen.cpp:9497)
+    for (pc, st) in enumerate(stmts)
+        types !== nothing && st isa NirPhi && any(v -> v isa NirSSA && types[v.id] === Union{}, st.values) || continue
+        stmts[pc] = NirPhi(st.edges, Union{Nothing,NirValue}[v isa NirSSA && types[v.id] === Union{} ? nothing : v for v in st.values])
+    end
     # Julia's Compiler/src/tfuncs.jl:3006 intrinsic_nothrow marks pointerref/pointerset IR_FLAG_NOTHROW even when
     # the pointer's element type is non-isbits (which julia/src/intrinsics.cpp:760 is_valid_intrinsic_elptr rejects
     # with jl_error at run time). Keeping them throwing lets the Wasm stackifier wrap them in try_table so Julia
@@ -1156,6 +1168,15 @@ end
     reject!(Unquarantined("src/julia/nir.jl: a foreigncall through a function pointer computed at run time, $x"), at)
 end
 
+# the binding an assignment of a global names, setglobal!(module, :name, value) by a constant module and name; nothing for any other call
+@quarantine pin"julia/src/builtins.c:1380 jl_f_setglobal" "the binding a setglobal! writes, a static field dart's StaticSet names in the tree" Core.setglobal! function nir_setglobal_ref(c::NirCall)::Union{Nothing,GlobalRef}
+    length(c.args) >= 4 || return nothing
+    local constant(v::NirValue) = v isa NirConst ? Some(v.c.val) : v isa NirGlobal && nir_binding_is_constant(v.binding) ? Some(v.binding.value) : nothing
+    constant(c.args[1]) == Some(Core.setglobal!) || return nothing
+    local mod, name = constant(c.args[2]), constant(c.args[3])
+    return mod !== nothing && something(mod) isa Module && name !== nothing && something(name) isa Symbol ? GlobalRef(something(mod), something(name)) : nothing
+end
+
 # a statement of Julia's optimized IR as its NirStmt kind; a form outside the census rejects, located
 @quarantine pin"precedent(julia: Compiler/src/abstractinterpretation.jl:3400 abstract_eval_statement_expr)" "Julia's optimized statement forms, read as they are, as Julia's inference reads each Expr head" Core.Expr function _nir_stmt(st, bindings::NirBindings, at::String)::NirStmt
     if st isa Expr
@@ -1167,9 +1188,15 @@ end
             local c = length(st.args) >= 2 && _nir_static_eval(st.args[1], bindings) == Some{Any}(Core.Intrinsics.cglobal) ?
                 NirCall(NirValue[_nir_operand(st.args[1], bindings, at); _nir_ccall_name(st.args[2], bindings, at); ops(st.args[3:end])]) :
                 NirCall(ops(st.args))
+            # the builtin finalizer ignores what the inliner appends to it, a flag and the finalizer's own code (julia/src/builtins.c:2078
+            # jl_f_finalizer): the function and the object are the call
+            length(c.args) > 3 && _nir_static_eval(st.args[1], bindings) == Some{Any}(Core.finalizer) && return NirCall(c.args[1:3])
             # a getglobal of a constant module and name is the read of the binding it names (nir_getglobal_ref):
             # a GlobalRef statement's form, so every reader of a binding meets it as one
             local ref = nir_getglobal_ref(c)
+            # a global a program assigns and never reads is a static field of it too
+            local assigned = nir_setglobal_ref(c)
+            assigned === nothing || nir_binding!(bindings, assigned)
             return ref === nothing ? c : NirGlobalRead(nir_binding!(bindings, ref))
         end
         if h === :invoke
@@ -1302,6 +1329,19 @@ counterpart of rust's `transmute`.
     host_modules::Vector{String}
     exception_mode::Symbol
     ir_cache::Bool
+    # each body's caller on the shortest path from an entry, found once, when a place is first named (_rejection_call_chain)
+    callers::Base.RefValue{Union{Nothing,IdDict{Core.MethodInstance,Core.MethodInstance}}}
+    # each Union and UnionAll the program's constants hold, by Julia's equality, as the walk of its classes met it (closed_world_classes):
+    # two equal ones may hold type variables of their own, and the classes numbered are of the one met
+    met_types::IdDict{Type,Type}
+    # each Union, UnionAll and TypeName the program's constants hold, in the order that walk met them
+    named_types::Vector{Union{Type,Core.TypeName}}
+    # each DataType one of those UnionAlls equals, its variables of one type each (one_type_spelling): `Vector{Int}` where the program
+    # holds `Vector{T} where Int<:T<:Int`
+    respelled::Base.IdSet{DataType}
+    # why each statement that ends the program could not be compiled, the ClosedWorld's own list, which code generation adds to;
+    # nothing where such a statement refuses the program
+    stops::Union{Nothing,Vector{String}}
     # the one constructor is the conversion of a verified world (build_nir's text says what it does): every
     # function of the ClosedWorld, each statement and operand of NIR's sums, rejecting Unquarantined a form
     # outside the census; no constructor takes the fields, so no NirWorld holds bodies no verified world gave.
@@ -1346,7 +1386,8 @@ counterpart of rust's `transmute`.
         if world.exception_mode !== :values
             _verify_exception_mode(bodies, world.exception_mode, world.parents, at)
         end
-        return new(world.entry, world.entries, bodies, bindings.world, bindings, world.ports, world.host_modules, world.exception_mode, world.ir_cache)
+        return new(world.entry, world.entries, bodies, bindings.world, bindings, world.ports, world.host_modules, world.exception_mode, world.ir_cache,
+                   Base.RefValue{Union{Nothing,IdDict{Core.MethodInstance,Core.MethodInstance}}}(nothing), IdDict{Type,Type}(), Union{Type,Core.TypeName}[], Base.IdSet{DataType}(), world.stops)
     end
 end
 
@@ -1478,7 +1519,8 @@ end
 
 Every reader of where a statement was written, by what it reads (C1, K1.6): Julia's functions over a debuginfo, and
 the fields that hold one (`debuginfo`, `codelocs`, `linetable`), each => the WasmTarget functions whose methods read
-it, exactly. Julia's trim verifier's frames are read by `nir_statement_frames` alone; every other row has no reader.
+it, exactly. Julia's trim verifier's frames are read by `nir_statement_frames` alone; `inflate_owned_ir!` hands a body's
+debuginfo back to Julia's inliner with its owner and reads no location from it; every other row has no reader.
 A method that reads a row's callee or field and is not its row's is a second reader, and a row's reader that no
 longer reads it is a stale row; both refuse the load (`construction_check(::Val{:one_location_reader})`): the table
 is exact, never a floor (D20).
@@ -1493,7 +1535,7 @@ is exact, never a floor (D20).
     Base.IRShow.debuginfo_firstline => (),
     Base.IRShow.DILineInfoPrinter => (),
     Core.Compiler.getdebugidx => (),
-    :debuginfo => (),
+    :debuginfo => (inflate_owned_ir!,),
     :codelocs => (),
     :linetable => (),
 )
@@ -1658,6 +1700,12 @@ the packed tuple (NirVarargPacking).
     return Type[ps[1:va.first-1]..., va.packed]
 end
 
+# the callee of a body, its argument 1, where its type alone says which value it is: a singleton's instance, a Type{T}'s T
+@quarantine pin"julia/Compiler/src/typeutils.jl:9 isconstType" "a function or a type called is a value its own type names, which no body takes as a parameter" Core.Compiler.isconstType function nir_known_callee(mi::Core.MethodInstance)::Union{NirConst,Nothing}
+    local T = nir_argument_type(mi, NirArgument(1))
+    return Base.issingletontype(T) ? NirConst(Core.Const(T.instance)) : Core.Compiler.isconstType(T) ? NirConst(Core.Const(T.parameters[1])) : nothing
+end
+
 """
     nir_argument_type(mi, a) -> Type
 
@@ -1696,8 +1744,24 @@ treats as a constant (`Core.Compiler.isconstType`). The one source every receive
 The binding `ref` at `bindings`' world: read the first time a conversion to NIR meets it (NirBinding's one constructor), the same
 NirBinding every later time.
 """
-@quarantine pin"precedent(julia: Compiler/src/abstractinterpretation.jl:3736 abstract_eval_globalref)" "a binding's facts are read once per world, as Julia's inference resolves a GlobalRef's binding partition once at its world" Base.get! nir_binding!(bindings::NirBindings, ref::GlobalRef)::NirBinding =
-    get!(() -> NirBinding(bindings.world, ref), bindings.table, ref)
+@quarantine pin"precedent(julia: Compiler/src/abstractinterpretation.jl:3736 abstract_eval_globalref)" "a binding's facts are read once per world, as Julia's inference resolves a GlobalRef's binding partition once at its world" Base.get! function nir_binding!(bindings::NirBindings, ref::GlobalRef)::NirBinding
+    local r = nir_owner_ref(bindings.world, ref)
+    return get!(() -> NirBinding(bindings.world, r), bindings.table, r)
+end
+
+# the global a module's name stands for: its own, or another module's that it imports, under that one's name or another (`using ..A: x as y`),
+# followed to its owner as Julia's inference follows it. One global is one static field, whichever module names it, so what one assigns
+# another reads (an UndefVarError of it names the owner). A constant stays the binding named: its value is the same
+@quarantine pin"julia/Compiler/src/abstractinterpretation.jl:3617 walk_binding_partition" "the binding that holds an imported global's value, by Julia's own walk of the partitions, without the worlds it is valid in" Base.binding_kind function nir_owner_ref(world::UInt, ref::GlobalRef)::GlobalRef
+    local read = nir_stream_ref(ref)
+    local owner = convert(Core.Binding, read)
+    local partition = Base.lookup_binding_partition(world, owner)
+    while Base.is_some_binding_imported(Base.binding_kind(partition))
+        owner = Base.partition_restriction(partition)::Core.Binding
+        partition = Base.lookup_binding_partition(world, owner)
+    end
+    return Base.binding_kind(partition) in (Base.PARTITION_KIND_GLOBAL, Base.PARTITION_KIND_DECLARED) ? nir_stream_ref(owner.globalref) : read
+end
 
 """
     nir_binding(world, ref) -> NirBinding
@@ -1707,7 +1771,7 @@ field, dart's Field reference: globals.dart, the static field initializer, typeO
 body of `world` names is WasmTarget's own defect, an Internal rejection located at it.
 """
 @quarantine pin"precedent(julia: base/runtime_internals.jl:241 convert)" "a static field is named by its binding alone, dart's Field reference, whose facts its closed world read once and keeps by the name, as Julia finds the binding a GlobalRef names" Base.get function nir_binding(world::NirWorld, ref::GlobalRef)::NirBinding
-    local b = get(world.bindings.table, ref, nothing)
+    local b = get(world.bindings.table, nir_owner_ref(world.world, ref), nothing)
     b === nothing && reject!(Internal("src/julia/nir.jl nir_binding: the binding $ref, which no body of the closed world names"), "the binding $ref")
     return b
 end
@@ -1910,7 +1974,8 @@ end
     end
     local collect_refs!(x, init::Function) = begin
         if x isa GlobalRef
-            haskey(touched, x) || (touched[x] = init)
+            local ref = nir_owner_ref(world, x)
+            haskey(touched, ref) || (touched[ref] = init)
         elseif x isa Expr
             # an assignment of a global is setglobal!(module, :name, value) in Julia's optimized IR, a read
             # by getglobal: the binding they name
@@ -1919,6 +1984,8 @@ end
             if x.head === :call && length(x.args) >= 3 && (value_of(x.args[1]) === Core.setglobal! || value_of(x.args[1]) === Core.getglobal) &&
                     value_of(x.args[2]) isa Module && (x.args[3] isa QuoteNode || x.args[3] isa Symbol)
                 local r = GlobalRef(value_of(x.args[2]), x.args[3] isa QuoteNode ? x.args[3].value : x.args[3])
+                # (an assignment is of the module's own global, Base's own stdout too)
+                value_of(x.args[1]) === Core.getglobal && (r = nir_owner_ref(world, r))
                 haskey(touched, r) || (touched[r] = init)
             end
             foreach(a -> collect_refs!(a, init), x.args)
@@ -2014,10 +2081,21 @@ code generator's static type of an expression (dartTypeOf) and the closed world'
 # a literal's type is its value's own, read with no body (a static field's initializer, a constant)
 @quarantine pin"julia/Compiler/src/typelattice.jl:688 widenconst" "a literal's type is its value's type, as Julia's widenconst of a Const gives its value's type; Julia differs: the literal is read with no body, a static field's initializer or a constant, and a Type value is its own type object's type, Core.Typeof" Core.Typeof nir_const_type(c::NirConst)::Type = Core.Typeof(c.c.val)
 
+# a tuple type of any length is written two ways, NTuple{N,T} where N and Tuple{Vararg{T}}, one type by Julia's `==`: the second
+# here, a DataType, whose elements are read by its parameters
+@quarantine pin"julia/src/jltypes.c:2019 normalize_unionalls" "the one form of a tuple type of any length, whose two are equal" Base.unwrapva function nir_tuple_of_any_length(@nospecialize(T))::Type
+    T isa UnionAll && T.body isa DataType && T.body <: Tuple && T.var.lb === Union{} && T.var.ub === Any && !isempty(T.body.parameters) || return T
+    local ps = T.body.parameters
+    local last_ = ps[end]
+    last_ isa Core.TypeofVararg && isdefined(last_, :N) && last_.N === T.var || return T
+    any(p -> Base.has_typevar(p, T.var), Any[ps[1:end-1]..., Base.unwrapva(last_)]) && return T
+    return Tuple{ps[1:end-1]...,Vararg{Base.unwrapva(last_)}}
+end
+
 @quarantine pin"precedent(julia: Compiler/src/abstractinterpretation.jl:3736 abstract_eval_globalref)" "a Julia operand's type is its statement's inferred type, its argument's specialization or its value's type, a constant binding's its value's or a mutable binding's declared type at the program's world (NirBinding)" Core.Typeof function nir_value_type(body::NirBody, v::NirValue)::Type
     @exhaustive v::NirValue begin
-        (s::NirSSA) => body.types[s.id]
-        (a::NirArgument) => nir_argument_type(body.ci.def, a)
+        (s::NirSSA) => nir_tuple_of_any_length(body.types[s.id])
+        (a::NirArgument) => nir_tuple_of_any_length(nir_argument_type(body.ci.def, a))
         (c::NirConst) => nir_const_type(c)
         (g::NirGlobal) => nir_binding_is_constant(g.binding) ? Core.Typeof(g.binding.value) : g.binding.type
     end
@@ -2108,9 +2186,9 @@ end
                     reject!(ProgramError("Config.exception_mode = :none cannot compile reachable try/catch at $loc; use exception_mode = :control or :values"), at)
                 elseif st isa NirInvoke
                     local d = nir_invoke_target(st).def
-                    if d isa Method && (d in rethrow_methods || d in curr_exc_methods)
+                    if d isa Method && (d in rethrow_methods || d in curr_exc_methods || (d.module === (@__MODULE__) && d.name === :jl_get_excstack))
                         local loc = _exception_mode_location(b.ci, k, parents)
-                        reject!(ProgramError("Config.exception_mode = :none cannot compile reachable $(d.name) at $loc; use exception_mode = :control or :values"), at)
+                        reject!(ProgramError("Config.exception_mode = :none cannot compile reachable $(d.name === :jl_get_excstack ? :current_exceptions : d.name) at $loc; use exception_mode = :control or :values"), at)
                     end
                 end
             end
@@ -2127,9 +2205,9 @@ end
                     reject!(ProgramError("Config.exception_mode = :control cannot read the caught exception value at $loc; use exception_mode = :values"), at)
                 elseif st isa NirInvoke
                     local d = nir_invoke_target(st).def
-                    if d isa Method && (d in curr_exc_methods || (d.module === (@__MODULE__) && d.name === :jl_current_exception) || (d in rethrow_methods && length(st.args) >= 2))
+                    if d isa Method && (d in curr_exc_methods || (d.module === (@__MODULE__) && d.name in (:jl_current_exception, :jl_get_excstack)) || (d in rethrow_methods && length(st.args) >= 2))
                         local loc = _exception_mode_location(b.ci, k, parents)
-                        reject!(ProgramError("Config.exception_mode = :control cannot inspect or replace exception values via $(d.name) at $loc; use exception_mode = :values"), at)
+                        reject!(ProgramError("Config.exception_mode = :control cannot inspect or replace exception values via $(d.name === :jl_get_excstack ? :current_exceptions : d.name) at $loc; use exception_mode = :values"), at)
                     end
                 end
             end
@@ -2138,11 +2216,17 @@ end
     return nothing
 end
 
-@quarantine pin"julia/src/task.c:801 jl_rethrow" "only a catch or a rethrow in :values mode reads Julia's task exception stack; a program with neither (or in :control/:none mode, formal(dev/formal/ExceptionMode.tla) NoExcStackOutsideValues) never observes it" Base.rethrow function nir_reads_exception_stack(world::NirWorld)::Bool
+# whether a program enters a dynamic scope: it holds the ports a scope region's enter reaches (libjulia_ports)
+@quarantine pin"julia/src/codegen.cpp:6818 get_scope_field" "a program with no scope region never reads a task's scope, so saves and restores none" Core.current_scope function nir_enters_scope(world::NirWorld)::Bool
+    isempty(libjulia_ports(Core.current_scope)) && return false
+    local port = only(methods(jl_set_scope))
+    return any(b -> b.ci.def.def === port, world)
+end
+@quarantine pin"julia/src/task.c:801 jl_rethrow" "only a catch, a rethrow or current_exceptions in :values mode reads Julia's task exception stack; a program with none of them (or in :control/:none mode, formal(dev/formal/ExceptionMode.tla) NoExcStackOutsideValues) never observes it" Base.rethrow function nir_reads_exception_stack(world::NirWorld)::Bool
     world.exception_mode === :values || return false
     for b in world, st in b.stmts
         st isa NirEnter && st.catch_dest != 0 && return true
-        st isa NirInvoke && (let d = nir_invoke_target(st).def; d isa Method && d in methods(Base.rethrow) end) && return true
+        st isa NirInvoke && (let d = nir_invoke_target(st).def; d isa Method && (d in methods(Base.rethrow) || d.module === (@__MODULE__) && d.name === :jl_get_excstack) end) && return true
     end
     return false
 end
@@ -2179,9 +2263,7 @@ end
 An operand's value where compile time knows it, Julia's Const of it: a literal, or a constant binding's
 value at the program's world (nir_binding_value, abstract_eval_globalref's Const); `nothing` where only
 run time knows it. The one reading of such an operand: the apply_type, applicable and jl_types_equal arms
-key their caches by it (src/intrinsics.jl Val(:cache_operands)) and emit no such operand, so the link-time check of the program's type
-values (check_run_time_type_values) passes over an apply_type operand it answers, one no run-time
-value holds.
+key their caches by it (src/intrinsics.jl Val(:cache_operands)) and emit no such operand.
 """
 @quarantine pin"precedent(julia: Compiler/src/abstractinterpretation.jl:3736 abstract_eval_globalref)" "an operand's value is known at compile time where Julia's inference holds its Const: a literal, or a constant binding's value at the program's world (NirBinding)" Base.Some function nir_compile_time_operand(a::NirValue, at::String)::Union{Some{Any},Nothing}
     a isa NirConst && return Some{Any}(a.c.val)
@@ -2245,7 +2327,9 @@ redefined, so the run-time read and the value at that world are the same.
     length(node.args) in (3, 4) || return nothing
     local constant(v::NirValue) = v isa NirConst ? Some(v.c.val) :
         v isa NirGlobal && nir_binding_is_constant(v.binding) ? Some(v.binding.value) : nothing
-    constant(node.args[1]) == Some(Core.getglobal) || return nothing
+    # (getfield of a module is getglobal, julia/src/builtins.c:1023 jl_f_getfield)
+    local f = constant(node.args[1])
+    f == Some(Core.getglobal) || f == Some(Core.getfield) && length(node.args) == 3 || return nothing
     local mod, name = constant(node.args[2]), constant(node.args[3])
     mod !== nothing && something(mod) isa Module && name !== nothing && something(name) isa Symbol || return nothing
     if length(node.args) == 4
@@ -2406,6 +2490,32 @@ the end, julia/src/llvm-late-gc-lowering.cpp:2010 LateLowerGCFrame::CleanupIR).
     end
 end
 
+# each body's caller on the shortest path of calls from an entry, one walk of the program in the order of its calls
+@quarantine pin"julia/Compiler/src/verifytrim.jl:125 verify_create_stackframes" "the caller of each body, the parents Julia's verifier keeps as it walks" Core.MethodInstance function _entry_callers(component::NirWorld, entry_mis::Vector{Core.MethodInstance})::IdDict{Core.MethodInstance,Core.MethodInstance}
+    local body_by_mi = IdDict{Core.MethodInstance,NirBody}()
+    for b in component.bodies
+        get!(body_by_mi, b.ci.def::Core.MethodInstance, b)
+    end
+    local parent = IdDict{Core.MethodInstance,Core.MethodInstance}()
+    local queue = copy(entry_mis)
+    local visited = Base.IdSet{Core.MethodInstance}(entry_mis)
+    local head = 1
+    while head <= length(queue)
+        local cur = queue[head]
+        head += 1
+        haskey(body_by_mi, cur) || continue
+        for st in body_by_mi[cur].stmts
+            st isa Union{NirInvoke,NirInvokeModify} || continue
+            local callee = st.target isa Core.CodeInstance ? st.target.def : st.target
+            callee isa Core.MethodInstance && !(callee in visited) || continue
+            push!(visited, callee)
+            parent[callee] = cur
+            push!(queue, callee)
+        end
+    end
+    return parent
+end
+
 """
     locate_rejection(member, body, stmt_idx, node, value_type) -> String
 
@@ -2417,46 +2527,9 @@ specializes or invalidates callers (C6, C10).
 @quarantine pin"julia/Compiler/src/verifytrim.jl:125 verify_create_stackframes" "computes shortest entry-to-target NIR call chain via BFS on the rejection slow path (zero compile-time fast-path overhead, C6, C10)" Core.MethodInstance @nospecializeinfer function _rejection_call_chain(component::NirWorld, target::Core.MethodInstance)::String
     local entry_mis = Core.MethodInstance[first(e) for e in component.entries]
     target in entry_mis && return ""
-    local body_by_mi = Base.IdDict{Core.MethodInstance,NirBody}()
-    for b in component.bodies
-        local mi = b.ci.def
-        mi isa Core.MethodInstance && !haskey(body_by_mi, mi) && (body_by_mi[mi] = b)
-    end
-    local parent = Base.IdDict{Core.MethodInstance,Core.MethodInstance}()
-    local queue = Core.MethodInstance[]
-    local visited = Base.IdSet{Core.MethodInstance}()
-    for emi in entry_mis
-        push!(visited, emi)
-        push!(queue, emi)
-    end
-    local head = 1
-    local found = false
-    while head <= length(queue) && !found
-        local cur = queue[head]
-        head += 1
-        local b = get(body_by_mi, cur, nothing)
-        b === nothing && continue
-        for st in b.stmts
-            local callee_mi = nothing
-            if st isa NirInvoke
-                local t = st.target
-                callee_mi = t isa Core.CodeInstance ? t.def : t
-            elseif st isa NirInvokeModify
-                local t = st.target
-                callee_mi = t isa Core.CodeInstance ? t.def : t
-            end
-            callee_mi isa Core.MethodInstance || continue
-            callee_mi in visited && continue
-            push!(visited, callee_mi)
-            parent[callee_mi] = cur
-            if callee_mi === target
-                found = true
-                break
-            end
-            push!(queue, callee_mi)
-        end
-    end
-    found || return ""
+    local known = component.callers[]
+    local parent = known === nothing ? (component.callers[] = _entry_callers(component, entry_mis)) : known
+    haskey(parent, target) || return ""
     local path = Core.MethodInstance[target]
     local cur = target
     while haskey(parent, cur) && length(path) < 64

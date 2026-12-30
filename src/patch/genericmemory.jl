@@ -115,3 +115,74 @@ end
     end
     return true
 end
+
+# Any[a, b, ...] with a few elements, each an argument of its own: Base's method takes them as one tuple, and a tuple of values whose
+# types only run time knows is one of as many types as they have combinations
+@quarantine pin"julia/base/array.jl:420 getindex" "Base takes the elements as one tuple, whose type a module holds for every combination of theirs; each apart needs none" Base.getindex @consistent_overlay METHOD_TABLE function Base.getindex(::Type{Any}, @nospecialize(a))::Vector{Any}
+    local v = Vector{Any}(undef, 1)
+    @inbounds v[1] = a
+    return v
+end
+@quarantine pin"julia/base/array.jl:420 getindex" "Base takes the elements as one tuple, whose type a module holds for every combination of theirs; each apart needs none" Base.getindex @consistent_overlay METHOD_TABLE function Base.getindex(::Type{Any}, @nospecialize(a), @nospecialize(b))::Vector{Any}
+    local v = Vector{Any}(undef, 2)
+    @inbounds v[1] = a
+    @inbounds v[2] = b
+    return v
+end
+@quarantine pin"julia/base/array.jl:420 getindex" "Base takes the elements as one tuple, whose type a module holds for every combination of theirs; each apart needs none" Base.getindex @consistent_overlay METHOD_TABLE function Base.getindex(::Type{Any}, @nospecialize(a), @nospecialize(b), @nospecialize(c))::Vector{Any}
+    local v = Vector{Any}(undef, 3)
+    @inbounds v[1] = a
+    @inbounds v[2] = b
+    @inbounds v[3] = c
+    return v
+end
+@quarantine pin"julia/base/array.jl:420 getindex" "Base takes the elements as one tuple, whose type a module holds for every combination of theirs; each apart needs none" Base.getindex @consistent_overlay METHOD_TABLE function Base.getindex(::Type{Any}, @nospecialize(a), @nospecialize(b), @nospecialize(c), @nospecialize(d))::Vector{Any}
+    local v = Vector{Any}(undef, 4)
+    @inbounds v[1] = a
+    @inbounds v[2] = b
+    @inbounds v[3] = c
+    @inbounds v[4] = d
+    return v
+end
+@quarantine pin"julia/base/array.jl:420 getindex" "Base takes the elements as one tuple, whose type a module holds for every combination of theirs; each apart needs none" Base.getindex @consistent_overlay METHOD_TABLE function Base.getindex(::Type{Any}, @nospecialize(a), @nospecialize(b), @nospecialize(c), @nospecialize(d), @nospecialize(e))::Vector{Any}
+    local v = Vector{Any}(undef, 5)
+    @inbounds v[1] = a
+    @inbounds v[2] = b
+    @inbounds v[3] = c
+    @inbounds v[4] = d
+    @inbounds v[5] = e
+    return v
+end
+@quarantine pin"julia/base/array.jl:420 getindex" "Base takes the elements as one tuple, whose type a module holds for every combination of theirs; each apart needs none" Base.getindex @consistent_overlay METHOD_TABLE function Base.getindex(::Type{Any}, @nospecialize(a), @nospecialize(b), @nospecialize(c), @nospecialize(d), @nospecialize(e), @nospecialize(f))::Vector{Any}
+    local v = Vector{Any}(undef, 6)
+    @inbounds v[1] = a
+    @inbounds v[2] = b
+    @inbounds v[3] = c
+    @inbounds v[4] = d
+    @inbounds v[5] = e
+    @inbounds v[6] = f
+    return v
+end
+@quarantine pin"julia/base/array.jl:420 getindex" "Base takes the elements as one tuple, whose type a module holds for every combination of theirs; each apart needs none" Base.getindex @consistent_overlay METHOD_TABLE function Base.getindex(::Type{Any}, @nospecialize(a), @nospecialize(b), @nospecialize(c), @nospecialize(d), @nospecialize(e), @nospecialize(f), @nospecialize(g))::Vector{Any}
+    local v = Vector{Any}(undef, 7)
+    @inbounds v[1] = a
+    @inbounds v[2] = b
+    @inbounds v[3] = c
+    @inbounds v[4] = d
+    @inbounds v[5] = e
+    @inbounds v[6] = f
+    @inbounds v[7] = g
+    return v
+end
+@quarantine pin"julia/base/array.jl:420 getindex" "Base takes the elements as one tuple, whose type a module holds for every combination of theirs; each apart needs none" Base.getindex @consistent_overlay METHOD_TABLE function Base.getindex(::Type{Any}, @nospecialize(a), @nospecialize(b), @nospecialize(c), @nospecialize(d), @nospecialize(e), @nospecialize(f), @nospecialize(g), @nospecialize(h))::Vector{Any}
+    local v = Vector{Any}(undef, 8)
+    @inbounds v[1] = a
+    @inbounds v[2] = b
+    @inbounds v[3] = c
+    @inbounds v[4] = d
+    @inbounds v[5] = e
+    @inbounds v[6] = f
+    @inbounds v[7] = g
+    @inbounds v[8] = h
+    return v
+end

@@ -154,7 +154,7 @@ unmade exactly where constant_unmade rejects its class, the one source of which 
             return nothing
         end
         # any other value is an instance constant of its class, made where constant_unmade (the one source)
-        # finds no rejection: a Vararg parameter's Core.TypeofVararg is of no class of the closed world
+        # finds no rejection
         return constant_unmade(translator, typeof(x)) === nothing ? nothing : Some(x)
     end
     return walk(T)
@@ -174,7 +174,7 @@ the operands' unions (typeutils.jl:261 switchtupleunion), under the bound infere
 max_union_splitting`): every key the statement can meet at run time is a case's, so the split is fully
 covered. Each entry's type is Julia's own fold of the call (Compiler/src/tfuncs.jl:1753 apply_type_tfunc,
 a Const where every operand is one and the call cannot raise), a type value that has a constant
-(type_value_unmade) and that a run-time type test decides (run_time_type_gap), so every answer is one of
+(type_value_unmade), so every answer is one of
 WasmTarget's canonical constants and `===` on it stays the ref.eq of the identical arm. An operand of any
 other type, operands whose split passes the bound, a key whose fold is Union{} (the call raises, Julia's
 TypeError) or no Const (apply_type_tfunc answers a wider type), or an entry with no constant rejects at
@@ -191,15 +191,13 @@ cases rather than making it or looking it up in a typename's cache.
 
 formal(dev/formal/TypeCacheLookup.tla) Total, Agrees: every key the operands can hold finds an entry, the one of its own key
 """
-@quarantine pin"julia/src/jltypes.c:1112 lookup_type" "each type an apply_type statement makes is one of WasmTarget's type value constants, which run time compares by ref.eq (constants.jl _lowerTypeToConstant); a fold with no constant, or one a run-time type test cannot decide, is refused at the statement" Core.Type function apply_type_cache(translator, operands::Vector{Any}, at::String)::Vector{Pair{Vector{Any},Any}}
+@quarantine pin"julia/src/jltypes.c:1112 lookup_type" "each type an apply_type statement makes is one of WasmTarget's type value constants, which run time compares by ref.eq (constants.jl _lowerTypeToConstant); a fold with no constant is refused at the statement" Base.Pair function apply_type_cache(translator, operands::Vector{Any}, at::String)::Vector{Pair{Vector{Any},Any}}
     local folds = apply_type_folds(operands)
     folds isa String && reject!(Unquarantined(folds), at)
     for (k, r) in folds
         local why = type_value_unmade(translator, r)
         why === nothing ||
             reject!(Unquarantined("src/julia/classes.jl type_value_unmade: Julia's apply_type answering $r, whose type value has no constant ($(something(why)))"), at)
-        local gap = r isa Type ? run_time_type_gap(r) : nothing
-        gap === nothing || reject!(gap, "$at: Julia's apply_type answering $r")
     end
     return folds
 end
@@ -303,7 +301,8 @@ closed world names it).
     local out = NirBinding[]
     for m in ms, s in ss
         local bd = NirBinding(world, GlobalRef(m, s))
-        bd.defined && !bd.constant &&
+        !bd.constant && (bd.defined || Base.binding_kind(bd.partition) in (Base.PARTITION_KIND_GLOBAL, Base.PARTITION_KIND_DECLARED, Base.PARTITION_KIND_IMPLICIT_GLOBAL,
+                                                                         Base.PARTITION_KIND_EXPLICIT, Base.PARTITION_KIND_IMPORTED)) &&
             return "src/julia/classes.jl module_global_pairs: a global read of $(m).$(s), a binding the program may assign, which no body of the closed world names"
         push!(out, bd)
     end
@@ -394,6 +393,18 @@ formal(dev/formal/TypeCacheLookup.tla) Total, Agrees: every key the operands can
 end
 
 """
+    tested_type(operand, static) -> Union{Nothing,Type}
+
+The type an isa or a typeassert tests against, `static` the type of its operand: the operand where it is a literal, else the one type
+its own type names; nothing where only run time knows it. Never a literal by its type: Julia's type cache holds one `Type{Type{X}}` for all
+equal `Type{X}` (julia/src/jltypes.c:952 typekey_eq), so that of `Type{Vector{T} where Int<:T<:Int}` may name `Type{Vector{Int}}`.
+"""
+@quarantine pin"julia/src/jltypes.c:952 typekey_eq" "a literal type is itself, where the type of it may name an equal one" Core.DataType function tested_type(@nospecialize(operand), @nospecialize(static))::Union{Nothing,Type}
+    operand isa NirConst && operand.c.val isa Type && return operand.c.val
+    return static isa DataType && static <: Type && length(static.parameters) == 1 && static.parameters[1] isa Type ? static.parameters[1] : nothing
+end
+
+"""
     types_equal_identity_premise(X) -> Bool
 
 Whether every DataType equal to `X` is `X` itself, so Julia's jl_types_equal of `X` and another DataType answers by
@@ -401,8 +412,8 @@ identity (julia/src/subtype.c:436 obviously_unequal): `X` a DataType, neither Ty
 Type{Union{}} (:438-441, equal though distinct), and either a concrete non-tuple DataType, which
 jl_type_equality_is_identity (julia/src/jltypes.c:1354) answers by identity against every concrete type (every
 DataType of its name with no free variable concrete, jltypes.c:1841 jl_precompute_memoized_dt), or a DataType of no
-parameter, the one DataType of its name (subtype.c:458). Among DataTypes of no free variable: the run-time type
-test's link-time check excludes the others (src/julia/runtime/rtutils.jl check_run_time_type_values). The one
+parameter, the one DataType of its name (subtype.c:458). A DataType of a free
+type variable is equal to no type of the premise: Julia compares an unbound variable by its bounds. The one
 reading of the premise: the compile-time cache's (types_equal_cache) and the run-time port's, through the closed
 world's table by class id (src/julia/runtime/jltypes.jl jl_types_equal, jl_type_identity_premise).
 """
@@ -426,9 +437,7 @@ by Julia's own jl_types_equal of the two X at compile time, which is every value
 being an equivalence (mutual subtyping). A `DataType` member, whose values no split
 can key, is answered against the other operand's member `Type{X}` by two entries, in this order: the
 key of X itself (Julia's answer, true), then the remainder, the `DataType` key, false. The remainder is
-exact only where every DataType equal to X is X itself (types_equal_identity_premise). The free variables
-are the program's type values' check, the run-time type test's (src/julia/runtime/rtutils.jl
-check_run_time_type_values, registered by run_time_type_test!). Where no key splits the operands (a member
+exact only where every DataType equal to X is X itself (types_equal_identity_premise). Where no key splits the operands (a member
 of any other type, such as an operand typed `Type`; two `DataType` operands; an X of no identity premise
 against `DataType`) the answer is `nothing`: the run-time port answers (src/julia/runtime/rtutils.jl
 jl_types_equal). An operand typed Union{}, a `Type{X}` of no unique representation beside another member,
@@ -460,7 +469,7 @@ formal(dev/formal/TypesEqualSplit.tla) Total, Agrees: every pair the operands ca
             all(m -> m === DataType || Base.isType(m) && !(m.parameters[1] isa TypeVar), ms) || return nothing
             # a Type{X} of no unique representation holds every type equal to X, which no ref.eq tells
             # apart from another member's values: only as the operand's one member, never tested
-            length(ms) == 1 || all(m -> m === DataType || Core.Compiler.isconstType(m), ms) ||
+            length(ms) == 1 || all(m -> m === DataType || Core.Compiler.isconstType(m) && !(m.parameters[1] in translator.component.respelled), ms) ||
                 reject!(Unquarantined("src/julia/classes.jl types_equal_cache: an operand of jl_types_equal typed $op, a member of which holds every type equal to its parameter (no unique representation, Compiler/src/typeutils.jl:12 hasuniquerep), which no ref.eq with one constant tests at run time"), at)
             push!(members, ms)
         end
@@ -478,14 +487,16 @@ formal(dev/formal/TypesEqualSplit.tla) Total, Agrees: every pair the operands ca
         local X = narrow.parameters[1]
         # no identity premise for X: the run-time port answers, by the other operand's premise or its gap (nothing)
         types_equal_identity_premise(X) || return nothing
-        # the remainder is exact only for DataTypes of no free variable: the program's type values' check
-        run_time_type_test!(translator, at)
         push!(entries, Any[narrow, narrow] => answer(X, X))
         push!(entries, (m1 === DataType ? Any[DataType, narrow] : Any[narrow, DataType]) => false)
     end
     # the constants the run-time tests compare with: each Type{X} key of an operand of more than one key
     for j in 1:2
-        local column = unique(k[j] for (k, _) in entries)
+        # each class once, by identity: a Set hashes a class by a method compiled for it alone
+        local column, met = DataType[], Base.IdSet{DataType}()
+        for (k, _) in entries
+            k[j] in met || (push!(met, k[j]); push!(column, k[j]))
+        end
         length(column) > 1 || continue
         for m in column
             m === DataType && continue
@@ -575,13 +586,16 @@ Julia's differs: a program declares no class list, so the list is the types Juli
 values, each met once, and a parametric instance (`Vector{Int64}`) is a class of its own, as Julia's
 `supertype` gives it.
 
+The world's `named_types` are left each `Union`, `UnionAll` and `TypeName` the program's constants hold, in the order met: the values of
+those kinds a module holds before it runs. The numbering of the classes walks the world, and code generation reads them from there.
+
 formal(dev/formal/ValueClasses.tla) Once, ValuesCovered, SupertypeClosed, FieldsClosed, NothingExtra: every class a value can have listed once, closed under supertype and fields, nothing extra
 formal(dev/formal/TypeParamClasses.tla) ParamsClosed, NothingExtra, Terminates: where a type value is held, every listed class's type parameters are listed, at any depth, nothing extra, the pass ends
 """
 @quarantine pin"julia/Compiler/src/typeinfer.jl:1534 typeinf_ext_toplevel" "a Julia program declares no class list; its classes are the types Julia inferred for its values over the closed world julia/Compiler/src/typeinfer.jl:1534 typeinf_ext_toplevel infers for a trimmed program" Base.unwrap_unionall function closed_world_classes(world::NirWorld, at::String)::Vector{DataType}
     local out = DataType[]
     local seen = Base.IdSet{DataType}()
-    local objs = Set{NirConst}()
+    local objs = LinkedHashSet{NirConst}()
     local erased_memref_types = Type[]
     for b in world
         foreach(t -> _meet_value!(out, seen, t, at), Base.unwrap_unionall(b.ci.def.specTypes).parameters)
@@ -604,8 +618,12 @@ formal(dev/formal/TypeParamClasses.tla) ParamsClosed, NothingExtra, Terminates: 
             # object graph, as an operand's; the statement's type is met with b.types. A binding with no value
             # has none: its initializer instantiates the binding's name and module, the UndefVarError it
             # raises (nir_binding_initializer, the one list)
-            if st isa NirGlobalRead
-                for c in nir_binding_initializer(st.binding, at)
+            # (as does one the program assigns, whether it reads it or not, of its declared type)
+            local assigned = st isa NirCall ? nir_setglobal_ref(st) : nothing
+            local field = st isa NirGlobalRead ? st.binding : assigned === nothing ? nothing : nir_binding(world, assigned)
+            if field !== nothing
+                assigned === nothing || _meet_value!(out, seen, field.type, at)
+                for c in nir_binding_initializer(field, at)
                     _meet_constant!(out, seen, objs, c, at; mi = b.ci.def, stmt_idx = stmt_idx)
                 end
             end
@@ -629,6 +647,11 @@ formal(dev/formal/TypeParamClasses.tla) ParamsClosed, NothingExtra, Terminates: 
             if st isa NirCall && nir_callee(st) === Core.apply_type
                 local folds = apply_type_folds(apply_type_operands(b, st.args[2:end], at))
                 folds isa String || foreach(((_, r),) -> r isa Type && _meet_value!(out, seen, Type{r}, at), folds)
+            end
+            # the type a typeassert or an isa tests against (tested_type), an operand the walk above passes over as a name
+            if st isa NirCall && (nir_callee(st) === Core.typeassert || nir_callee(st) === Core.isa) && length(st.args) == 3
+                local tested = tested_type(st.args[3], nir_value_type(b, st.args[3]))
+                tested === nothing || _meet_constant!(out, seen, objs, tested, at; mi = b.ci.def, stmt_idx = stmt_idx)
             end
             # a tuple whose length only run time knows, Core.tuple(v...) (julia/src/builtins.c:661
             # jl_f__apply_iterate then :946 jl_f_tuple): the record of its run-time arity where the world has
@@ -700,15 +723,21 @@ formal(dev/formal/TypeParamClasses.tla) ParamsClosed, NothingExtra, Terminates: 
         local c = out[k += 1]
         if held
             for p in c.parameters
-                p isa Core.TypeofVararg || _meet_constant!(out, seen, objs, p, at)
+                _meet_constant!(out, seen, objs, p, at)
             end
         end
         local r = boxed_record_class(c)
         r === nothing || _meet_value!(out, seen, r, at)
-        if !isempty(erased_memref_types) && c <: Core.GenericMemory && c.parameters[1] === :not_atomic && c.parameters[3] === Core.CPU &&
+        if !isempty(erased_memref_types) && c <: Core.GenericMemory && memory_kind_known(c) &&
                 any(RT -> c <: RT, erased_memref_types)
             _meet_value!(out, seen, Core.GenericMemoryRef{c.parameters...}, at)
         end
+    end
+    copy!(world.named_types, Union{Type,Core.TypeName}[k.c.val for k in objs if k.c.val isa Union || k.c.val isa UnionAll || k.c.val isa Core.TypeName])
+    for T in world.named_types
+        T isa Type && get!(world.met_types, T, T)
+        local spelled = T isa UnionAll ? one_type_spelling(T) : T
+        T isa UnionAll && spelled isa DataType && push!(world.respelled, spelled)
     end
     return out
 end
@@ -883,7 +912,7 @@ end
 # a Set.identity of the constants met, record_class_generator.dart:773; kernel's
 # VisitOnceConstantVisitor.visitConstant, visitor.dart:1546, the same rule). Julia's differs: a constant
 # is no canonical node, so an immutable value is met by === (its NirConst key), a mutable one by identity.
-@quarantine pin"pkg/dart2wasm/lib/record_class_generator.dart:773 _RecordVisitor.defaultConstantReference" "a constant's object graph is walked once per object with an explicit worklist, as dart2wasm's record class collection visits each constant's children once (pkg/dart2wasm/lib/record_class_generator.dart:773 _RecordVisitor.defaultConstantReference); a Julia constant is keyed by === where dart's canonical node is keyed by identity" Base.Set function _meet_constant!(out::Vector{DataType}, seen::Base.IdSet{DataType}, objs::Set{NirConst}, @nospecialize(v), at::String; mi::Union{Nothing,Core.MethodInstance} = nothing, stmt_idx::Int = 0)::Nothing
+@quarantine pin"pkg/dart2wasm/lib/record_class_generator.dart:773 _RecordVisitor.defaultConstantReference" "a constant's object graph is walked once per object with an explicit worklist, as dart2wasm's record class collection visits each constant's children once (pkg/dart2wasm/lib/record_class_generator.dart:773 _RecordVisitor.defaultConstantReference); a Julia constant is keyed by === where dart's canonical node is keyed by identity" Core.Typeof function _meet_constant!(out::Vector{DataType}, seen::Base.IdSet{DataType}, objs::LinkedHashSet{NirConst}, @nospecialize(v), at::String; mi::Union{Nothing,Core.MethodInstance} = nothing, stmt_idx::Int = 0)::Nothing
     local work = Any[v]
     while !isempty(work)
         local cur = pop!(work)
@@ -899,6 +928,9 @@ end
             reject!(host_unmade, loc)
         end
         _meet_value!(out, seen, Core.Typeof(cur), at)
+        # two equal types may be two objects (`Tuple{Int,Vararg}` and `Tuple{Int,Vararg{Any}}`), of which Julia's `Type{T}` names the one the
+        # session made first: the class met is that of the object the constant holds
+        cur isa DataType && _meet_class!(out, seen, cur, at)
         if t === Core.SimpleVector
             for i in length(cur):-1:1
                 push!(work, cur[i])
@@ -1022,7 +1054,8 @@ The class representing a value of the UnionAll type `U` (one not under `Type`): 
 on Julia's supertype chain of `U`'s body that holds `U` whole, the first with none of `U`'s free type variables
 (`Vector`'s `Any`; `F{T} where T`'s supertype where it binds no `T`). The one answer of the walk
 (_meet_value!) and of the translator's toMostSpecificInterfaceType, which also takes it for a Union whose
-join is a UnionAll. A body that is no DataType (`Union{A{T},B{T}} where T`) rejects, located.
+join is a UnionAll. Of a body that is a Union (`AbstractVecOrMat`, `Union{A{T},B{T}} where T`) the walk starts at
+any member that is a class: the class that holds them all is on every member's chain.
 
 precedent(dart: dart2wasm/lib/translator.dart:940 Translator.toMostSpecificInterfaceType walks a type
 parameter's type to its bound, an interface type whose class is its representation). Julia's differs: a
@@ -1033,11 +1066,17 @@ formal(dev/formal/UnionAllClass.tla) IsClass, HoldsAll, Nearest, Ends: the class
 """
 @quarantine pin"pkg/dart2wasm/lib/translator.dart:940 Translator.toMostSpecificInterfaceType" "pkg/dart2wasm/lib/translator.dart:940 Translator.toMostSpecificInterfaceType walks a type parameter to its bound, an interface type, the class representing every value of the type; a Julia UnionAll's instances are each a class of their own, their nearest common superclass on Julia's supertype chain" Base.supertype function unionall_class(@nospecialize(U::UnionAll), at::String)::DataType
     local c = Base.unwrap_unionall(U)
-    c isa DataType || reject!(Unquarantined("src/julia/classes.jl: the UnionAll type $U, whose body $c is no class"), at)
+    if c isa Union
+        local members = Any[Base.unwrap_unionall(m) for m in Base.uniontypes(c)]
+        local k = findfirst(m -> m isa DataType, members)
+        c = k === nothing ? Any : members[k]
+    end
+    c isa DataType || reject!(Internal("src/julia/classes.jl: the UnionAll type $U, whose body $c is no class"), at)
     # a class with a free variable of U's is no class a value has, and Julia's subtyping reads that variable
     # as any type (`Vector <: Array{T,1}` holds), so the free-variable test is what moves the walk on; the
     # first class free of them already holds U whole, the subtype test a guard of that claim
-    # (formal(dev/formal/UnionAllClass.tla): IsClass, HoldsAll, Nearest)
+    # (formal(dev/formal/UnionAllClass.tla): IsClass, HoldsAll, Nearest; a Union's body,
+    # formal(dev/formal/UnionBodyClass.tla): IsClass, HoldsAll, Nearest)
     while Base.has_free_typevars(c) || !(U <: c)
         c = supertype(c)
     end
@@ -1060,7 +1099,7 @@ end
             _meet_value!(out, seen, f.type, at)
         end
     elseif t === Symbol || t === Module
-        # a symbol holds its name, a String, and a module its name, a Symbol, outside Julia's fields
+        # a symbol holds its name, a String, and a module its name, a Symbol, and its parent, outside Julia's fields
         # (_symbol_instance_fields, _module_instance_fields)
         for f in class_instance_fields(t, at)
             _meet_value!(out, seen, f.type, at)
@@ -1227,7 +1266,7 @@ a base's address as an integer is no value WasmTarget has (rejected at run time 
 src/intrinsics.jl's pointer arm).
 """
 @quarantine pin"precedent(dart: sdk/lib/_internal/wasm/common/typed_data.dart:92 ByteDataBase)" "a Ptr is an address; WasmTarget holds its base, the object holding the data it points into, beside its byte offset, as dart's ByteData holds its buffer's data array beside its offsetInBytes; Julia differs: a Ptr is one integer, and a pointer of no object keeps that integer as its offset with no base" Core.Ptr managed_pointer(@nospecialize(T::Any))::Bool =
-    T isa DataType && T <: Ptr
+    T isa DataType && (T <: Ptr || T === Cstring || T === Cwstring)
 
 """    object_pointer_base(T) -> Bool
 
@@ -1262,7 +1301,7 @@ into the data array it points into and the byte offset within it, the two fields
 no object, which a dart view, always over a buffer, never is.
 """
 @quarantine pin"precedent(dart: sdk/lib/_internal/wasm/common/typed_data.dart:93 ByteDataBase.offsetInBytes)" "a Ptr's address is its base and its byte offset within it, as dart's byte view is its buffer's data array and its final offsetInBytes; Julia differs: a Ptr is one word, and its base is nullable, none for an integer address" Core.Ptr function _pointer_instance_fields(c::DataType, at::String)::Vector{ClassField}
-    c <: Ptr || reject!(Internal("src/julia/classes.jl _pointer_instance_fields: $c, no Ptr"), at)
+    c <: Core.Ptr || managed_pointer(c) || reject!(Internal("src/julia/classes.jl _pointer_instance_fields: $c, no pointer"), at)
     return ClassField[ClassField(c, 0, "base", Union{Nothing,WasmEqRef}, false), ClassField(c, 0, "offset", UInt64, false)]
 end
 
@@ -1429,15 +1468,37 @@ allocation may leave undefined whose type admits `nothing`, dart's late lowering
 end
 
 """
-    holds_reference(T) -> Bool
+    stored_inline(T, atomic) -> Bool
+
+Whether Julia stores a slot of type `T` inline: a type it can lay out inline, but no union in an atomic
+slot (datatype.c:531 and :729, `!isatomic || jl_is_datatype(fld)`), which holds a reference.
+"""
+@quarantine pin"julia/src/datatype.c:629 jl_compute_field_offsets" "julia/src/datatype.c:729 jl_compute_field_offsets: a field is inline where its type is and it is not an atomic union; :531 the same of a memory's elements" Base.allocatedinline stored_inline(@nospecialize(T), atomic::Bool)::Bool =
+    Base.allocatedinline(T) && (!atomic || T isa DataType)
+
+"""
+    holds_reference(T, atomic = false) -> Bool
 
 Whether a slot of type `T` holds a reference Julia's NULL can stand in, its #undef: one Julia stores
 boxed (`jl_field_isptr`, a memory's `arrayelem_isboxed`), or inline holding a pointer
 (`jl_type_hasptr`, a memory's `first_ptr >= 0`). An inline slot of bits (a primitive, an isbits
 struct, an isbits union) is never #undef: it holds bits.
 """
-@quarantine pin"julia/src/cgutils.cpp:2768 field_may_be_null" "julia/src/cgutils.cpp:2768 field_may_be_null tests a slot's reference as jl_field_isptr || jl_type_hasptr" Base.allocatedinline holds_reference(@nospecialize(T))::Bool =
-    !Base.allocatedinline(T) || (T isa DataType && !Base.datatype_pointerfree(T))
+@quarantine pin"julia/src/cgutils.cpp:2768 field_may_be_null" "julia/src/cgutils.cpp:2768 field_may_be_null tests a slot's reference as jl_field_isptr || jl_type_hasptr" Base.datatype_pointerfree holds_reference(@nospecialize(T), atomic::Bool = false)::Bool =
+    !stored_inline(T, atomic) || (T isa DataType && !Base.datatype_pointerfree(T))
+
+"""
+    zero_bits(T) -> NirConst
+
+What a slot of bits holds where nothing was stored in it, all of its bytes zero: a singleton's one
+value, or for an isbits union the first of its types' (its selector byte 0 too, datatype.c:551's
+`zi = 1`, which genericmemory.c:71 and cgutils.cpp:4362 clear a memory and an object by).
+"""
+@quarantine pin"julia/src/genericmemory.c:55 _new_genericmemory_" "julia/src/genericmemory.c:71 _new_genericmemory_ clears a memory's data and selector bytes: an element reads as its type's zero bits, a union's of its selector 0" Base.uniontypes function zero_bits(@nospecialize(T))::NirConst
+    # an object whose fields are not stored, which the runtime clears (datatype.c:1713), a singleton's one value: a type
+    # of bits may hold a union's selector in a field, so no array of bytes is reinterpreted as it
+    return NirConst(Core.Const(ccall(:jl_new_struct_uninit, Any, (Any,), first(Base.uniontypes(T))::DataType)))
+end
 
 """
     generic_memory_elsize(M, add_isunion) -> Int
@@ -1457,7 +1518,7 @@ the ones every constructor assigns (the trailing `n_uninitialized` of its type's
 `Core.Compiler.datatype_min_ninitialized`) holding a reference (`holds_reference`).
 """
 @quarantine pin"julia/src/cgutils.cpp:2768 field_may_be_null" "julia/src/cgutils.cpp:2768 field_may_be_null: a field past n_uninitialized's start holding a reference" Core.Compiler.datatype_min_ninitialized field_may_be_null(c::DataType, i::Int)::Bool =
-    1 <= i <= fieldcount(c) && i > Core.Compiler.datatype_min_ninitialized(c) && holds_reference(class_field_type(c, i))
+    1 <= i <= fieldcount(c) && i > Core.Compiler.datatype_min_ninitialized(c) && holds_reference(class_field_type(c, i), Base.isfieldatomic(c, i))
 
 """
     class_is_set_field(field) -> Union{ClassField,Nothing}
@@ -1471,7 +1532,7 @@ getter throws (:295), and `isdefined` reads it. Every other field that may be un
 null for #undef (useNull). The one test the layout, an allocation, a read, a write and `isdefined` ask.
 """
 @quarantine pin"pkg/front_end/lib/src/kernel/late_lowering.dart:12 lateIsSetSuffix" "pkg/front_end/lib/src/kernel/late_lowering.dart:12 lateIsSetSuffix names a potentially nullable late slot's set flag (useIsSetField)" Core.Bool function class_is_set_field(field::ClassField)::Union{ClassField,Nothing}
-    field.index > 0 && field_may_be_null(field.cls, field.index) && _needs_is_set(field.type) || return nothing
+    field.index > 0 && field_may_be_null(field.cls, field.index) && _needs_is_set(field.type, Base.isfieldatomic(field.cls, field.index)) || return nothing
     return ClassField(field.cls, 0, field.name * "#isSet", Bool, field.mutable)
 end
 
@@ -1548,8 +1609,9 @@ process (each fixed when Julia makes the type; `hash` the compiling process's, a
   of is made (a singleton has no fields), else a gap.
 - `hash` (Int32) and `flags` (UInt16): bits, always set.
 - `name`, Julia's TypeName (julia.h jl_typename_t), and `layout`, a host address (`const
-  jl_datatype_layout_t *`): every entry a gap. No TypeName is a class of the closed world (its layout,
-  with Julia's method caches, is not ported) and a WasmGC module has no addresses.
+  jl_datatype_layout_t *`): every entry a gap. A TypeName holds its type's wrapper, and through it types no
+  constant is made of, and a WasmGC module has no addresses. The two names a TypeName holds are read from the
+  type's own text (src/julia/wasm_interpreter.jl type_symbol).
 """
 # The Julia fields of a class its class layout does not hold that a table by class id does (kind_field_table): a
 # DataType's (jl_datatype_t, julia/src/julia.h:605-626) whose type value holds dart's _InterfaceType layout (classId,
@@ -1568,7 +1630,7 @@ end
     local held = Base.IdSet{DataType}(e for e in entries if e !== nothing)
     local n = length(entries)
     f in (:name, :layout) && return KindFieldTable(f, fieldtype(DataType, i), nothing, fill(KIND_ENTRY_GAP, n),
-        f === :name ? "julia/src/julia.h jl_typename_t: a DataType's name, a TypeName, which no class of the closed world holds (Julia's method caches live only in the host runtime)" :
+        f === :name ? "julia/src/julia.h jl_typename_t: a DataType's name, a TypeName, whose record holds the type's wrapper and through it types no constant is made of" :
                       "julia/src/julia.h:611 jl_datatype_t.layout: a host address, which a WasmGC module does not have")
     f in (:super, :types, :instance, :hash, :flags) ||
         reject!(Internal("src/julia/classes.jl kind_field_table: DataType's field $f, which the type value's layout holds or Julia does not have"), at)
@@ -1759,6 +1821,11 @@ the 16 bytes does: no write through one element reaches another.
     return Union{T,Nothing}
 end
 
+# whether a memory's or a reference's kind is one of Julia's two, in the CPU's address space. An atomic memory's elements
+# are laid out as a plain one's (jl_get_genericmemory_layout adds a lock word past 16 bytes, which one thread needs none of)
+@quarantine pin"julia/src/datatype.c:511 jl_get_genericmemory_layout" "the memories Julia's runtime lays out: :not_atomic and :atomic, in Core.CPU" Core.CPU memory_kind_known(@nospecialize(M::DataType))::Bool =
+    M.parameters[1] in (:not_atomic, :atomic) && M.parameters[3] === Core.CPU
+
 """
     _memory_instance_fields(c, at) -> Vector{ClassField}
 
@@ -1809,15 +1876,15 @@ SimpleVector's does (`_svec_instance_fields`).
 """
 @quarantine pin"julia/src/julia.h:181 jl_genericmemory_t" "a Memory's elements lie outside its fields: Julia's jl_genericmemory_t, its length beside its inline data, a byte memory's data owner (julia.h:1326) and the data's identity where a wrap holds another's" Core.GenericMemory function _memory_instance_fields(c::DataType, at::String)::Vector{ClassField}
     c <: Core.GenericMemory || reject!(Internal("src/julia/classes.jl _memory_instance_fields: $c, no GenericMemory"), at)
-    c.parameters[1] === :not_atomic && c.parameters[3] === Core.CPU ||
-        reject!(Unquarantined("src/julia/classes.jl _memory_instance_fields: $c, an atomic memory or one of another address space"), at)
+    memory_kind_known(c) ||
+        reject!(Unquarantined("src/julia/classes.jl _memory_instance_fields: $c, a memory of another address space"), at)
     local T = c.parameters[2]
     local data = ClassField(c, 0, "data", WasmArray{_memory_element_storage(T, at)}, false)
     # Julia's `length` is const (jltypes.c:3334 memory_constfields), and a byte memory's is written once
     # more, to 0, by Julia's runtime when a String takes it (jl_genericmemory_to_string, genericmemory.c:200)
     local length = ClassField(c, Base.fieldindex(c, :length), "length", fieldtype(c, :length), false, c === Memory{UInt8})
     # elements that may hold nothing, each its set flag (_needs_is_set), as one array beside the data
-    local fields = _needs_is_set(T) ? ClassField[data, ClassField(c, 0, "data#isSet", WasmArray{WasmI8}, false), length] :
+    local fields = _needs_is_set(T, c.parameters[1] === :atomic) ? ClassField[data, ClassField(c, 0, "data#isSet", WasmArray{WasmI8}, false), length] :
                    ClassField[data, length]
     # a byte memory's data owner (julia.h:1326, genericmemory.c:109-113)
     c === Memory{UInt8} && insert!(fields, 2, ClassField(c, 0, "data#owner", Union{String,Nothing}, false))
@@ -1827,7 +1894,7 @@ SimpleVector's does (`_svec_instance_fields`).
 end
 
 """
-    _needs_is_set(T) -> Bool
+    _needs_is_set(T, atomic) -> Bool
 
 Whether a slot of type `T` that no write has set (Julia's #undef) keeps a separate set flag. dart's
 late lowering answers how a slot tells unset apart from its values: under the strategy dart2wasm's
@@ -1837,10 +1904,10 @@ potentially nullable type keeps a flag, `useIsSetField`, which the setter sets (
 and the getter tests before reading the slot, throwing when it is false (:295); a slot of any other type
 uses null for unset (`useNull`). WasmTarget's `nothing` is dart's null, so a reference slot whose type
 admits `nothing` (`Nothing <: T`, potentially nullable) takes the flag; one Julia stores inline
-(`Base.allocatedinline`) holds bits, never #undef, and takes none.
+(`stored_inline`) holds bits, never #undef, and takes none.
 """
-@quarantine pin"pkg/front_end/lib/src/kernel/late_lowering.dart:560 computeIsSetEncoding" "pkg/front_end/lib/src/kernel/late_lowering.dart:560 computeIsSetEncoding keeps a potentially nullable slot's set state in a separate flag (useIsSetField); WasmTarget's nothing is dart's null" Base.allocatedinline _needs_is_set(@nospecialize(T))::Bool =
-    !Base.allocatedinline(T) && Nothing <: T
+@quarantine pin"pkg/front_end/lib/src/kernel/late_lowering.dart:560 computeIsSetEncoding" "pkg/front_end/lib/src/kernel/late_lowering.dart:560 computeIsSetEncoding keeps a potentially nullable slot's set state in a separate flag (useIsSetField); WasmTarget's nothing is dart's null" Core.Nothing _needs_is_set(@nospecialize(T), atomic::Bool)::Bool =
+    !stored_inline(T, atomic) && Nothing <: T
 
 """
     _memoryref_instance_fields(c, at) -> Vector{ClassField}
@@ -1856,8 +1923,8 @@ the only one.
 """
 @quarantine pin"julia/src/julia.h:187 jl_genericmemoryref_t" "a MemoryRef is Julia's element address or index beside its memory; a wasm array has no addresses, so the index" Core.GenericMemoryRef function _memoryref_instance_fields(c::DataType, at::String)::Vector{ClassField}
     c <: Core.GenericMemoryRef || reject!(Internal("src/julia/classes.jl _memoryref_instance_fields: $c, no GenericMemoryRef"), at)
-    c.parameters[1] === :not_atomic && c.parameters[3] === Core.CPU ||
-        reject!(Unquarantined("src/julia/classes.jl _memoryref_instance_fields: $c, an atomic memory reference or one of another address space"), at)
+    memory_kind_known(c) ||
+        reject!(Unquarantined("src/julia/classes.jl _memoryref_instance_fields: $c, a memory reference of another address space"), at)
     return ClassField[ClassField(c, Base.fieldindex(c, :ptr_or_offset), "ptr_or_offset", Int, false),
                       ClassField(c, Base.fieldindex(c, :mem), "mem", fieldtype(c, :mem), false)]
 end
@@ -2011,6 +2078,31 @@ end
 end
 
 """
+The Ptr fields of Base's mutable types that hold a handle made on first use, null until then: a Regex's compiled pattern, which
+`compile` makes where it is C_NULL (julia/base/regex.jl:70). Julia's serializer writes a mutable's Ptr field as C_NULL, so a
+Regex literal of a precompiled package is compiled again by the process that loads it, and so a module's is. A Ptr field of any
+other type has no such rule: a constant holding a host address there is refused.
+"""
+@quarantine pin"julia/base/regex.jl:23 Regex" "a Regex's compiled pattern is a pointer of the process that made it, null in a saved image and made again on first use" Base.Regex const REMADE_POINTER_FIELDS =
+    ((Regex, :regex),)
+
+# types in the order of their texts, each printed once: a program's classes come from an IdDict, whose order is by address
+@quarantine pin"julia/base/sort.jl:1952 sortperm" "a sort by a costly key, computed once for each value" Base.sortperm classes_by_text(classes::Vector{DataType})::Vector{DataType} = classes[sortperm(map(julia_text, classes))]
+
+"""
+    image_field(v, i) -> Any
+
+The field `i` of a constant as Julia's image writer leaves it: a OncePerProcess and a OncePerThread hold what the process that
+compiles made on first use, which their initializers have the image writer set back (jl_set_precompile_field_replace,
+julia/base/lock.jl:725 and :859), so a module makes its own as the process that loads an image does.
+"""
+@quarantine pin"julia/src/staticdata.c:2937 jl_set_precompile_field_replace" "the fields a once-made value's initializer has the image writer set back" Base.OncePerProcess function image_field(@nospecialize(v), i::Int)::Any
+    v isa Base.OncePerProcess && i <= 2 && return i == 1 ? nothing : Base.PerStateInitial
+    v isa Base.OncePerThread && i <= 2 && return fieldtype(typeof(v), i)()
+    return getfield(v, i)
+end
+
+"""
     typename_cache_pruned(held, tn, f) -> Core.SimpleVector
 
 A TypeName constant `tn`'s type cache, its field `f` (`TYPENAME_CACHES`), as Julia's image writer leaves it: an
@@ -2040,23 +2132,22 @@ end
 """
     _module_instance_fields(c, at) -> Vector{ClassField}
 
-The fields of a `Module`, whose data Julia holds outside its fields (`fieldcount(Module) == 0`): one
-field, `name`, of type `Symbol`, immutable, in Symbol's own form (`_symbol_instance_fields`). Julia's
-layout (julia.h:806 `jl_module_t` at v1.12.7): `name` (:808), the module's name, which `nameof` reads,
-then `parent` (:809) and the bindings (:810), which are left out. `parent` is a cycle an eager
-constant cannot build (a root module is its own parent), and a program reads it only through
-`parentmodule`, a foreigncall. The bindings are runtime state: `getglobal` of a module known only at
+The fields of a `Module`, whose data Julia holds outside its fields (`fieldcount(Module) == 0`), Julia's
+layout's first two (julia.h:806 `jl_module_t` at v1.12.7): `name` (:808), the module's name, which `nameof` reads,
+immutable, in Symbol's own form (`_symbol_instance_fields`), then `parent` (:809), which `parentmodule` reads. A root
+module is its own parent, a cycle an eager constant cannot build, so it holds `nothing` there
+(src/julia/runtime/rtutils.jl jl_module_parent). The bindings (:810) are left out: they are runtime state: `getglobal` of a module known only at
 run time is a builtin over them, which the strict subset rejects. A module's identity is the one
-instance each module constant is (constants are canonical by `===`). The field is not one of Julia's
-(a Module has none), so it takes index 0, like a Symbol's `_name`.
+instance each module constant is (constants are canonical by `===`). The fields are not Julia's
+(a Module has none), so each takes index 0, like a Symbol's `_name`.
 
 precedent(julia: jl_module_t, its name its first field after the header; dart: none, a library is no
 value). Julia's differs: a module is a value a program can hold (a GlobalRef's `mod`, TypeError's
 context), so it is a class, its layout Julia's own leading field.
 """
-@quarantine pin"julia/src/julia.h:831 jl_module_t" "a Module's data lies outside its fields (Julia's jl_module_t); dart has no library value, so the layout is Julia's own, its leading name" Core.Module function _module_instance_fields(c::DataType, at::String)::Vector{ClassField}
+@quarantine pin"julia/src/julia.h:831 jl_module_t" "a Module's data lies outside its fields (Julia's jl_module_t); dart has no library value, so the layout is Julia's own, its leading name and parent" Core.Module function _module_instance_fields(c::DataType, at::String)::Vector{ClassField}
     c === Module || reject!(Internal("src/julia/classes.jl _module_instance_fields: $c, no Module"), at)
-    return ClassField[ClassField(c, 0, "name", Symbol, false)]
+    return ClassField[ClassField(c, 0, "name", Symbol, false), ClassField(c, 0, "parent", Union{Nothing,Module}, false)]
 end
 
 # a field's name, its Julia name as text: a struct's field's, or a module binding's
@@ -2089,9 +2180,10 @@ end
 # the class ids of a type's concrete classes, ClassIdNumbering.getConcreteClassIdRange's ranges read out
 # id by id, and their classes, each id's in the translator's class list (dart's translator.classes,
 # indexed by class id): the one projection of the one reading, which every site taking a type's
-# concrete classes calls
+# concrete classes calls. A tuple type of variables (NTuple, what `x isa NTuple` leaves a value) holds the records of the tuple type
+# that covers it: a record is under no type of a variable, and its fields may be of one type all the same
 @quarantine pin"dart2wasm/lib/class_info.dart:831 ClassIdNumbering.getConcreteClassIdRange" "a type's concrete classes are the ids dart2wasm/lib/class_info.dart:831 ClassIdNumbering.getConcreteClassIdRange answers, each a class of the translator's list" Core.Type concrete_class_ids(t, T::Type)::Vector{Int} =
-    Int[id for r in Dart2Wasm.get_concrete_class_id_range(t.class_id_numbering[], T) for id in r.start:r.end_]
+    Int[id for r in Dart2Wasm.get_concrete_class_id_range(t.class_id_numbering[], T isa UnionAll && T <: Tuple ? covering_tuple(T) : T) for id in r.start:r.end_]
 @quarantine pin"dart2wasm/lib/class_info.dart:831 ClassIdNumbering.getConcreteClassIdRange" "a type's concrete classes are the ids dart2wasm/lib/class_info.dart:831 ClassIdNumbering.getConcreteClassIdRange answers, each a class of the translator's list" Core.DataType concrete_classes(t, T::Type)::Vector{DataType} =
     DataType[t.classes[][id + 1].cls for id in concrete_class_ids(t, T)]
 
@@ -2285,6 +2377,9 @@ reads it where dart reads TFA's selector ids. A receiver of a concrete type is a
         local raising = is_setter ? filter(c -> setfield_raise(c, name_op.c.val, order, at) !== nothing, admitted) :
                                     classes_without_field(admitted, name_op.c.val, at)
         admitted = filter(c -> !(c in raising), admitted)
+        # no class left whose field it reads: every value the program makes raises at the site, or none is of the receiver's type,
+        # and the site ends there (visitInstanceGet, visitInstanceSet); a selector would have no member
+        isempty(admitted) && continue
         local name = field_selector_name(name_op.c.val, admitted)
         # a getter selector reads its field in every class it admits (ImplicitFieldAccessorCodeGenerator):
         # a field WasmTarget holds in another form than Julia's rejects at this site, as _directGet's read
@@ -2351,13 +2446,14 @@ are declared after this file: the struct names them by parameters, as a forward 
     binding_table_made::Base.RefValue{Bool}
     binding_object_table::Base.RefValue{Union{Nothing,F}}
     bigint_limbs::IdDict{BigInt,Memory{Base.GMP.Limb}}
+    bigfloat_limbs::IdDict{Memory{Base.GMP.Limb},Memory{Base.GMP.Limb}}
     cfunction_table::Base.RefValue{Union{Nothing,T}}
     cfunction_slots::Dict{Tuple{Core.MethodInstance,Type,Core.SimpleVector},Int}
     cyclic_checked::Set{K}
     cyclic_scc_definers::Dict{K,Function}
     CompileStatics{F,T,K}() where {F,T,K} = new{F,T,K}(Ref(0), IdDict{GenericMemory,Tuple{GenericMemory,UnitRange{Int}}}(), Base.IdSet{GenericMemory}(),
                            Ref{Union{Nothing,Bool}}(nothing), Int64[], Ref(false), Ref{Union{Nothing,F}}(nothing), Ref(false), Ref{Union{Nothing,F}}(nothing),
-                           IdDict{BigInt,Memory{Base.GMP.Limb}}(), Ref{Union{Nothing,T}}(nothing), Dict{Tuple{Core.MethodInstance,Type,Core.SimpleVector},Int}(),
+                           IdDict{BigInt,Memory{Base.GMP.Limb}}(), IdDict{Memory{Base.GMP.Limb},Memory{Base.GMP.Limb}}(), Ref{Union{Nothing,T}}(nothing), Dict{Tuple{Core.MethodInstance,Type,Core.SimpleVector},Int}(),
                            Set{K}(), Dict{K,Function}())
 end
 
@@ -2403,6 +2499,23 @@ Julia's writer reads nw of them: refused, located.
         m
     end
     return ConstDataPointer{Base.GMP.Limb}(limbs)
+end
+
+"""
+    bigfloat_constant_limbs(statics, x) -> Memory{Limb}
+
+The field `d` of the BigFloat constant `x`: a copy of its limbs with the word MPFR's struct keeps its significand's address in 0,
+which in Julia's process is an address in `x` itself (julia/base/mpfr.jl:228 unsafe_convert remakes it "after any deserialization") and
+which no module reads (src/julia/runtime/mpfr.jl); made once a compile for each constant.
+"""
+@quarantine pin"julia/src/staticdata.c:1485 jl_write_values" "a BigFloat's limbs hold their own address, which Base remakes after a serialization (julia/base/mpfr.jl unsafe_convert); a module's constant holds 0 there" Base.copy function bigfloat_constant_limbs(statics::CompileStatics, x::BigFloat)::Memory{Base.GMP.Limb}
+    local d = getfield(x, :d)
+    return get!(statics.bigfloat_limbs, d) do
+        local m = copy(d)
+        m[Base.MPFR.offset_d ÷ sizeof(Base.GMP.Limb) + 1] = 0
+        statics.live_memories[m] = (m, eachindex(m))
+        m
+    end
 end
 
 """
@@ -2633,13 +2746,20 @@ end
     get!(statics.live_memories, m, (m, eachindex(m)))
     return m
 end
+# an IdSet's `idxs`: C fills the memory with 0 as it makes it (smallintset.c), then writes each key's number, so every element is the set's.
+# A module looks for a key in `list` itself (src/patch/iddict.jl) and never reads it
+@quarantine pin"julia/base/idset.jl:44 haskey" "an IdSet's index of its keys, each element of it written by C" Base.eachindex function _idset_index_owned(statics::CompileStatics, d::IdSet, name::String, at::String)::GenericMemory
+    local m = getfield(d, :idxs)
+    get!(statics.live_memories, m, (m, eachindex(m)))
+    return m
+end
 """
     MEMORY_OWNERS
 
 The owners of a constant's memory (spec v17 Y6), the one table: each a type, a field of it whose memory it defines,
 and the function that gives that memory with its live elements alone, each pinned to Julia's own definition (an
 Array's size from its ref's offset, _array_owned; a Dict's filled slots, _dict_owned, and its `slots` bytes, every
-one its Dict's, _dict_slots_owned; a Set is its Dict). A constant
+one its Dict's, _dict_slots_owned; a Set is its Dict; an IdSet's `idxs`, _idset_index_owned). A constant
 reaches an isbits memory through no owner here (a bare Memory{T}(undef, n), IOBuffer's `data`, a MemoryRef, any other
 struct's field) only as a refusal, located (_unowned_memory): Julia records nowhere which of its elements a write
 defined, so its bytes are no value to emit. A boxed element type keeps #undef as the null. Julia differs: its image
@@ -2647,7 +2767,7 @@ writer (src/staticdata.c jl_write_values) copies such bytes as they are.
 """
 @quarantine pin"precedent(julia: base/array.jl:194 size)" "a memory's live elements are its owner's to define; Julia keeps no other record of them" Base.Dict const MEMORY_OWNERS =
     ((Array, "ref", (s, v, f, at) -> _array_owned(s, v, at)), (Dict, "keys", _dict_owned), (Dict, "vals", _dict_owned),
-     (Dict, "slots", _dict_slots_owned))
+     (Dict, "slots", _dict_slots_owned), (IdSet, "idxs", _idset_index_owned))
 """    memory_owner(v, name) -> the owner's function, or nothing (MEMORY_OWNERS)"""
 @quarantine pin"precedent(julia: base/array.jl:194 size)" "MEMORY_OWNERS read: the owner of a constant's field, the one dispatch" Core.isa function memory_owner(v, name::String)::Union{Function,Nothing}
     for (T, f, g) in MEMORY_OWNERS

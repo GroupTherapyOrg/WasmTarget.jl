@@ -323,7 +323,12 @@ held by the file name dart writes it to (io_util.dart's writeJsRuntime and write
     for (module_metadata, module_) in modules
         module_metadata.skip_emit && continue
         # dart's serializer.data after module.serialize: a ModuleBytes, the serializer's alone (src/julia/module_bytes.jl)
-        wasm_files[module_metadata.module_name] = ModuleBytes(module_; strip_names = options.strip_wasm)
+        local module_bytes = ModuleBytes(module_; strip_names = options.strip_wasm)
+        # the C functions the module imports, linked into it (src/julia/wasm_link.jl): dart2wasm links none, its programs calling none
+        local functions = unique!(String[i.name for i in WasmBuilder.imports(module_).functions if i.module_ == WASM_LIBRARY])
+        wasm_files[module_metadata.module_name] = isempty(functions) ? module_bytes :
+            ModuleBytes(module_bytes, functions, String[e.name for e in WasmBuilder.exports(module_).exported],
+                        push!(filter(startswith("--enable-"), _binaryen_flags()), "--enable-multimemory"), options.strip_wasm, at)
     end
     local js_files = LinkedHashMap{String,String}()
     if !options.translator_options.standalone
@@ -374,6 +379,8 @@ holds is that module's bytes. A failure of wasm-opt rejects, located (src/julia/
         !(drop_tnh && f == "--traps-never-happen") &&
         !(exception_mode === :none && f == "--enable-exception-handling")]
     options.strip_toolchain_annotations && push!(wasm_opt_flags, "--strip-toolchain-annotations")
+    # a program with a memory of its own and a linked C library, whose memory is another (_run_codegen_phase): dart's has one
+    push!(wasm_opt_flags, "--enable-multimemory")
     # dart passes --emit-module-names, which keeps the module's name in the name section; wasm-opt 130,
     # Binaryen_jll's newest and the one pinned (dev/PARITY_MASTER.md), predates it, dart's binaryen
     # rev being newer: the one gap, the name section alone, the code untouched

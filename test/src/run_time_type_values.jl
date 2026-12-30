@@ -1,7 +1,6 @@
-# The link-time check of the program's type values beside a run-time type test (src/julia/runtime/rtutils.jl
-# check_run_time_type_values): an apply_type operand compile time knows, the UnionAll `RtvFoo` of `RtvFoo{T}`, is a
-# key of the statement's cache (src/julia/classes.jl apply_type_cache), never a run-time value, so the program
-# compiles and answers as native; the same UnionAll held as a value a run-time test may meet still rejects, located.
+# An apply_type operand compile time knows, the UnionAll `RtvFoo` of `RtvFoo{T}`, is a key of the statement's cache
+# (src/julia/classes.jl apply_type_cache), never a run-time value; the same UnionAll held as a value is one a run-time test
+# may meet, answered from the module's tables (src/julia/runtime/rtutils.jl OpenTypeTables). Both answer as native.
 # The program is dart_is/is4's shape: Foo{T} made at run time, its methods testing values against T.
 module RunTimeTypeValues
 using Test, WasmTarget
@@ -19,15 +18,70 @@ rtv_main(n::Int64) = rtv_all(RtvFoo{n == 1 ? String : Int64}()) * 10 + Int64(isa
 # the UnionAll RtvFoo returned as a value, beside the same run-time test: a value the runtime's test could meet
 @noinline rtv_wrapper_at(j::Int64)::Any = j == 1 ? RtvFoo : Int64
 rtv_held(n::Int64) = rtv_main(n) + (rtv_wrapper_at(n) === Int64 ? 2 : 0)
-@testset "check_run_time_type_values: an apply_type operand compile time knows is a key, never a run-time value" begin
+@testset "a UnionAll applied, and one held as a value, beside a run-time type test" begin
     local (p, o) = Main.WTVerdict._modules(W.compile, rtv_main, (Int64(1),))
     local cases = [Main.WTChild.RunCase("rtv_main($n)", p, (n,), Main.WTChild.native_answer(rtv_main, (n,)); optimized = o) for n in (Int64(1), Int64(2))]
+    local (hp, ho) = Main.WTVerdict._modules(W.compile, rtv_held, (Int64(1),))
+    append!(cases, [Main.WTChild.RunCase("rtv_held($n)", hp, (n,), Main.WTChild.native_answer(rtv_held, (n,)); optimized = ho) for n in (Int64(1), Int64(2))])
     for r in Main.WTChild.run_cases(cases)
         @test r.ok || (@info r.label r.why; false)
     end
-    local e = try; W.compile(rtv_held, (Int64,)); nothing; catch x; x; end
-    @test (e isa W.RejectionError && e.rejection isa W.Unquarantined &&
-           startswith(e.rejection.row, "src/julia/runtime/rtutils.jl run_time_type_gap: the type $(RtvFoo), a UnionAll")) ||
-          (@info "rtv_held" e === nothing ? "compiled" : sprint(showerror, e); false)
+end
+
+# an object whose type is made of a value only run time knows, the constants it may be written in the program
+include(joinpath(@__DIR__, "..", "programs.jl"))
+module OfValues
+@noinline one(x::Int64) = Val(x)
+@noinline name(x::Symbol) = Val(x)
+@noinline all_of(xs::Int64...) = Val(xs)
+@noinline after(p::Symbol, xs::Int64...) = (p, Val(xs))
+const OPEN = Any[all_of, sin]
+v1(n::Int64)::Int64 = (v = one(n == 1 ? 3 : 4); v isa Val{3} ? 1 : v isa Val{4} ? 2 : 0)
+v2(n::Int64)::Int64 = (v = name(n == 1 ? :a : :b); v isa Val{:a} ? 1 : v isa Val{:b} ? 2 : 0)
+v3(n::Int64)::Int64 = (v = all_of(n == 1 ? 1 : 4, n == 1 ? 2 : 3); v isa Val{(1, 2)} ? 12 : v isa Val{(4, 3)} ? 43 : 0)
+v4(n::Int64)::Int64 = (v = OPEN[1](n == 1 ? 1 : 2, 5); v isa Val{(1, 5)} ? 1 : v isa Val{(2, 5)} ? 2 : 0)
+v5(n::Int64)::Int64 = (v = after(:p, n == 1 ? 1 : 2, 7, 8)[2]; v isa Val{(1, 7, 8)} ? 1 : v isa Val{(2, 7, 8)} ? 2 : 0)
+end
+# one value on several paths to the type made of it, each naming its type there
+module Paths
+@noinline touch(x::Int64)::Int64 = x
+@noinline two(n::Int64) = n == 1 ? 1 : :a
+@noinline three(n::Int64) = n == 1 ? 1 : n == 2 ? :a : 2
+which(v)::Int64 = v isa Val{1} ? 10 : v isa Val{:a} ? 20 : v isa Val{2} ? 30 : 0
+function p1(n::Int64)::Int64
+    x = n == 1 ? 1 : :a
+    local y::Union{Int64,Symbol}
+    if x isa Int64; touch(x); y = x else touch(0); y = x end
+    return which(y isa Int64 ? Val(y) : Val(y))
+end
+p2(n::Int64)::Int64 = (x = n == 1 ? 1 : :a; y = ifelse(n < 5, x, x); which(Val(y)))
+function p3(n::Int64)::Int64
+    x = three(n)
+    local y::Union{Int64,Symbol}
+    if x isa Int64; touch(x); y = x else touch(0); y = x end
+    return which(Val(y))
+end
+# a loop that hands its last value on
+function p4(n::Int64)::Int64
+    x::Union{Int64,Symbol} = 1
+    local s = 0
+    for i in 1:n
+        s = 100s + which(Val(x))
+        x = x isa Int64 ? (i == 1 ? :a : 2) : two(i)
+    end
+    return s
+end
+end
+# a type's hash, which a table made as the program compiled is looked up by
+module Hashes
+const TABLE = Dict{Type,Int64}(Int64 => 1, Union{} => 42, Union{Int64,Nothing} => 5, Vector => 6)
+const TYPES = Type[Int64, Float64, String, Union{Int64,Nothing}, Union{}, Vector]
+h1(k::Int64)::Int64 = get(TABLE, TYPES[k], -1)
+h2(k::Int64)::Int64 = Int64(hash(TYPES[k]) == hash(Union{})) + 2 * Int64(TYPES[k] in Set{Type}([Int64, Union{}]))
+end
+@testset "a type made of a run-time value, and a type's hash, as native Julia" begin
+    programs_match(OfValues; inputs = 1:2)
+    programs_match(Paths; inputs = 1:4)
+    programs_match(Hashes; inputs = 1:6)
 end
 end

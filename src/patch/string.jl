@@ -262,3 +262,15 @@ end
     end
     return false
 end
+
+# the same of the bytes at a pointer, C's memchr
+@quarantine pin"julia/base/strings/cstring.jl:78 containsnul" "Base.containsnul of a pointer calls C's memchr for a NUL; WasmGC reads the bytes through the pointer" Base.containsnul @consistent_overlay METHOD_TABLE function Base.containsnul(p::Ptr, len)::Bool
+    for i in 1:len
+        unsafe_load(Ptr{UInt8}(p), i) == 0x00 && return true
+    end
+    return false
+end
+
+# a Symbol's name as C reads it, jl_symbol_name's pointer: the pointer into the String that is its name, which holds it
+@quarantine pin"julia/base/pointer.jl:60 unsafe_convert" "a Symbol's name lies at jl_symbol_name's pointer; WasmTarget's is the String the Symbol holds, the pointer into its bytes" Base.unsafe_convert @overlay METHOD_TABLE Base.unsafe_convert(::Type{Ptr{UInt8}}, x::Symbol)::Ptr{UInt8} = pointer(wasm_symbol_name(x))
+@quarantine pin"julia/base/pointer.jl:61 unsafe_convert" "a Symbol's name lies at jl_symbol_name's pointer; WasmTarget's is the String the Symbol holds, the pointer into its bytes" Base.unsafe_convert @overlay METHOD_TABLE Base.unsafe_convert(::Type{Ptr{Int8}}, x::Symbol)::Ptr{Int8} = Ptr{Int8}(pointer(wasm_symbol_name(x)))

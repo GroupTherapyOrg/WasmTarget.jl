@@ -13,6 +13,8 @@ const WTChild = Main.WTChild
 const _DICT_CONST = Dict("a" => 1, "bb" => 2, "ccc" => 3)
 _dict_const_bb() = _DICT_CONST["bb"]
 @testset "a Dict constant's unfilled slots: its live elements alone (spec v15 W3)" begin
+    # (a session's first compile infers what the package's image does not hold, and may meet the program's types in another order)
+    WasmTarget.compile(_dict_const_bb, (); optimize = false)
     local before = WasmTarget.compile(_dict_const_bb, ())
     local before_plain = WasmTarget.compile(_dict_const_bb, (); optimize = false)
     local dead = [i for i in eachindex(_DICT_CONST.vals) if !Base.isslotfilled(_DICT_CONST, i)]

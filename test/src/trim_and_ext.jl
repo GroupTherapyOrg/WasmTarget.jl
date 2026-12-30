@@ -118,7 +118,12 @@ end
     k == 3 && return (Int64(1), Int64(2), Int64(3))
     return (Int64(1), Int64(2), Int64(3), Int64(4))
 end
-caller_of_abs_callee(k::Int64)::Int64 = sum(callee_returns_abs(k))
+# an array of a run-time rank and a size of the callee's: the call no pass resolves takes the callee's answer itself
+caller_of_abs_callee(k::Int64)::Int64 = sizeof(Array{Int8,RANK[]}(undef, callee_returns_abs(k)))
+# an array whose number of dimensions, and so whose type, only run time knows: no closed world holds its class, so a
+# program with this call keeps the verifier's errors for all its others, which type flow resolves in a program without it
+const RANK = Ref(2)
+@noinline run_time_rank()::Int64 = (n = RANK[]; sizeof(Array{Int8,n}(undef, ntuple(_ -> 2, n))))
 
 @noinline _bad_fc_a(x::Int64)::Int64 = ccall(:wt_precodegen_sym_a, Int64, (Int64,), x)
 @noinline _bad_fc_b(x::Int64)::Int64 = ccall(:wt_precodegen_sym_b, Int64, (Int64,), x)
@@ -134,16 +139,19 @@ end
 abs_field_fn(b::AbsFieldBox)::Float64 = Float64(b.x + 1.0)
 
 nonconst_glob_val = 42
-nonconst_glob_fn()::Int64 = Int64(nonconst_glob_val + 1)
+nonconst_glob_fn()::Int64 = Int64(nonconst_glob_val + 1) + run_time_rank()
 
 @noinline function unspec_fn_helper(x::Float64, @nospecialize(op::Function))::Float64
     return Float64(op(x) + op(x + 1.0))
 end
-unspec_fn_caller(x::Float64)::Float64 = unspec_fn_helper(x, sin)
+const _UNSPEC_FN_BOX = Ref{Function}(sin)
+unspec_fn_caller(x::Float64)::Float64 = unspec_fn_helper(x, _UNSPEC_FN_BOX[]) + run_time_rank()
+# a function the caller names has a body of its own, whatever its mark asks of a session
+unspec_fn_known(x::Float64)::Float64 = unspec_fn_helper(x, sin) + unspec_fn_helper(x, cos)
 
 const _UNSPEC_TYPE_BOX = Ref{DataType}(Float64)
 @noinline unspec_type_helper(@nospecialize(T::Type)) = zero(T)
-unspec_type_caller() = unspec_type_helper(_UNSPEC_TYPE_BOX[])
+unspec_type_caller() = unspec_type_helper(_UNSPEC_TYPE_BOX[]) + run_time_rank()
 
 Base.@assume_effects :foldable @noinline function foldable_taint_helper(::Type{T}) where {T}
     local ps = T.parameters
@@ -154,7 +162,11 @@ Base.@assume_effects :foldable @noinline function foldable_taint_helper(::Type{T
     return acc
 end
 foldable_taint_caller(x::Float64)::Float64 = foldable_taint_helper(Tuple{Float64, Int64}) ? x : 0.0
+foldable_taint_rejected(x::Float64)::Float64 = foldable_taint_caller(x) + run_time_rank()
 
+# a method that asks not to be specialized still knows its arguments' types, and which of them it reads only run time does
+@noinline widened_varargs(@nospecialize(xs...)) = string(xs[RANK[]])
+mixed_varargs_fn()::Int64 = length(widened_varargs(1, 3 // 2, "a", 'c')::String)
 function mixed_hvcat_varargs_fn()::Int64
     local M = Rational{Int64}[
         1 -1 0 0 0 0;
@@ -163,13 +175,14 @@ function mixed_hvcat_varargs_fn()::Int64
         25 // 12 -4 3 -4 // 3 1 // 4 0;
         137 // 60 -5 5 -10 // 3 5 // 4 -1 // 5
     ]
-    return Int64(numerator(M[1, 1]))
+    return Int64(numerator(M[5, 4]))
 end
 
 function tuple_slice_origin_fn(d::Int64)::Int64
     local sz = (4, 5, 6)
     return Int64(prod(sz[1:d]; init = 1))
 end
+tuple_slice_rejected_fn(d::Int64)::Int64 = (sz = (4, 5, 6); Int64(prod(sz[1:d]; init = 1)) + run_time_rank())
 
 end # module TrimCases
 const TC = TrimCases
@@ -195,8 +208,8 @@ const TC = TrimCases
     local ov_raw = W.compile(Entry(TC.overlay_caller, (Int64,)); config = Config(; optimize = false))
     local ov_opt = W.compile(Entry(TC.overlay_caller, (Int64,)); config = Config(; optimize = true))
 
-    # 3. All 5 General-safe stdlib weakdep extensions loaded
-    for ext in (:WasmTargetLoggingExt, :WasmTargetPrintfExt, :WasmTargetSparseArraysExt, :WasmTargetStatisticsExt, :WasmTargetTOMLExt)
+    # 3. All 4 General-safe stdlib weakdep extensions loaded
+    for ext in (:WasmTargetPrintfExt, :WasmTargetSparseArraysExt, :WasmTargetStatisticsExt, :WasmTargetTOMLExt)
         @test Base.get_extension(WasmTarget, ext) !== nothing
     end
 
@@ -275,7 +288,7 @@ const TC = TrimCases
     @test occursin("Provenance (origin of abstract type):", ng_msg)
     @test occursin("non-const global", ng_msg) && occursin("nonconst_glob_val", ng_msg)
 
-    local ts_err = try; W.compile(Entry(TC.tuple_slice_origin_fn, (Int64,)); config = Config(; optimize = false)); nothing; catch e; e; end
+    local ts_err = try; W.compile(Entry(TC.tuple_slice_rejected_fn, (Int64,)); config = Config(; optimize = false)); nothing; catch e; e; end
     @test ts_err isa W.RejectionError
     local ts_msg = sprint(showerror, ts_err)
     @test occursin("Provenance (origin of abstract type):", ts_msg)
@@ -310,20 +323,23 @@ const TC = TrimCases
     @test !occursin("`T::F where {F}`", ut_msg)
 
     # 10. @assume_effects :foldable tainted by isoverlayed = true
-    local ft_err = try; W.compile(Entry(TC.foldable_taint_caller, (Float64,)); config = Config(; optimize = false)); nothing; catch e; e; end
+    local ft_err = try; W.compile(Entry(TC.foldable_taint_rejected, (Float64,)); config = Config(; optimize = false)); nothing; catch e; e; end
     @test ft_err isa W.RejectionError
     local ft_msg = sprint(showerror, ft_err)
     @test occursin("@assume_effects :foldable", ft_msg)
     @test occursin("@consistent_overlay", ft_msg)
     @test occursin("Core._call_in_world_total", ft_msg)
 
-    # 11. Varargs tuple widening on mixed-type matrix literal (FBDF pattern)
-    local hv_err = try; W.compile(Entry(TC.mixed_hvcat_varargs_fn, ()); config = Config(; optimize = false)); nothing; catch e; e; end
-    @test hv_err isa W.RejectionError
-    local hv_msg = sprint(showerror, hv_err)
-    @test occursin("varargs parameter", hv_msg)
-    @test occursin("mixed-type arguments", hv_msg)
-    @test occursin("Int64", hv_msg) && occursin("Rational{Int64}", hv_msg)
+    # 11. the mixed-type matrix literal (FBDF's pattern) compiles and runs, as do a method of mixed varargs, a function handed on, a slice and a sum of tuples whose length only run
+    # time knows
+    isdefined(Main, :WTChild) || Base.include(Main, joinpath(@__DIR__, "..", "run_child.jl"))
+    for r in Main.WTChild.run_cases([Main.WTChild.compiled_case("mixed_hvcat", W.compile, TC.mixed_hvcat_varargs_fn, ());
+                                         Main.WTChild.compiled_case("mixed_varargs", W.compile, TC.mixed_varargs_fn, ());
+                                         Main.WTChild.compiled_case("unspec_fn_known", W.compile, TC.unspec_fn_known, (0.5,));
+                                         Main.WTChild.compiled_case("foldable_taint", W.compile, TC.foldable_taint_caller, (2.5,));
+                                     [Main.WTChild.compiled_case("tuple_slice($k)", W.compile, TC.tuple_slice_origin_fn, (Int64(k),)) for k in (0, 2, 3)]])
+        @test r.ok || (@info r.label r.why; false)
+    end
 end
 
 end # module TrimAndExtTest

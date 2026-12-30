@@ -21,8 +21,10 @@ include("julia/reject.jl")
 include("julia/show.jl")
 include("julia/wasm_interpreter.jl")
 include("julia/interpreter.jl")
+include("julia/type_flow.jl")
 include("julia/subset.jl")
 include("julia/nir.jl")
+include("julia/linked_hash_map.jl")
 include("julia/classes.jl")
 include("julia/kernel.jl")
 include("julia/code_generator_no_counterpart.jl")
@@ -32,8 +34,8 @@ include("julia/linear_memory.jl")
 include("julia/simd.jl")
 include("julia/entry.jl")
 include("julia/wasm_opt.jl")
+include("julia/wasm_link.jl")
 include("julia/late.jl")
-include("julia/linked_hash_map.jl")
 include("julia/collection.jl")
 include("julia/union_find.jl")
 include("julia/forward.jl")
@@ -46,7 +48,18 @@ include("julia/runtime/jltypes.jl")
 include("julia/runtime/iddict.jl")
 include("julia/runtime/bindings.jl")
 include("julia/runtime/runtime_intrinsics.jl")
+include("julia/runtime/c_library.jl")
 include("julia/runtime/gmp.jl")
+include("julia/runtime/mpfr.jl")
+include("julia/runtime/pcre2.jl")
+include("julia/runtime/zlib.jl")
+include("julia/runtime/libgmp_libmpfr.jl")
+include("julia/runtime/task.jl")
+include("julia/runtime/gc.jl")
+include("julia/runtime/jl_uv.jl")
+include("julia/runtime/broadcast.jl")
+include("julia/runtime/iterators.jl")
+include("julia/runtime/tuples.jl")
 include("julia/spec_validation.jl")
 include("julia/module_bytes.jl")
 # forward-declare check_emitted_type (defined in src/julia/emitted.jl after WasmBuilder loads)
@@ -54,6 +67,7 @@ include("julia/module_bytes.jl")
 function check_emitted_type end
 function ensure_cyclic_scc_constant end
 function define_cyclic_scc_in_module end
+function fatal_stop end
 include("julia/packages.jl")
 include("julia/serializable.jl")
 include("julia/validation.jl")
@@ -68,6 +82,7 @@ include("julia/lowered.jl")
 include("julia/emitted.jl")
 # general Tarjan-SCC cyclic heap constant serialization (dev/MARCH.md 2.2, formal(dev/formal/TarjanCyclicConstant.tla) Complete, NoEarlyRead, Valid, Ends)
 include("julia/cyclic_constants.jl")
+include("julia/fatal_stop.jl")
 
 # the overlays of Base methods in WasmInterpreter's method table, each file of the overlay table
 # (src/julia/parity.jl PATCH_FILES), after every other file, whose definitions they call
@@ -75,6 +90,9 @@ include_patch(PATCH_FILES...)
 
 # layered juliac --trim overlays in TRIM_METHOD_TABLE (D58, active when Config.trim_patches == true)
 include("julia/trim/base.jl")
+# the programs the package image compiles (this file, at its end), defined before the checks read every definition
+import PrecompileTools
+include("julia/workload.jl")
 
 # The load-time checks that need every definition to exist, so the package does not load otherwise:
 # the file map, the anchors and the quarantine (src/julia/parity.jl), no abstract type that is
@@ -131,5 +149,12 @@ construction_check(Val(:SPEC_VALIDATION))
 construction_check(Val(:ModuleBytes))
 # dart2wasm's `w.` reaches only what wasm_builder.dart exports, composed through its directives
 _pin_sdk() === nothing || construction_check(Val(:check_dart_exports))
+
+# the package image holds the compiler's own native code, so a session's first compile runs it, not Julia's code
+# generator: a workload as PrecompileTools runs one, over a program that prints a number, dispatches at run time and
+# catches an error, the paths most programs take. optimize = false: wasm-opt is a process, with no code to save
+PrecompileTools.@compile_workload begin
+    compile(Entry[Entry(_workload, (Int64,)), Entry(_workload_arrays, (Int64,))]; config = Config(; optimize = false))
+end
 
 end # module

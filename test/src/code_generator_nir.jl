@@ -129,6 +129,7 @@ module FieldGenCases
 struct P; a::Int32; b::Float64; end
 struct N; x::Int8; y::UInt8; end
 getb(p::P) = p.b
+getk(p::P, k::Int) = getfield(p, k > 2 ? :b : k)
 mk(x::Int32) = P(x, 2.0)
 mkn(x::Int8) = N(x, 0x01)
 end
@@ -144,8 +145,11 @@ end
     local e = rejection(() -> D.translate_expression(g, gf, IR.NumType_f64))
     @test e.rejection isa W.Internal && occursin("_directGet: no class info", e.rejection.site)
     # a field named at run time, or a receiver Julia leaves abstract, rejects before any class lookup
-    local dyn = W.NirCall(W.NirValue[gf.args[1], gf.args[2], W.NirArgument(2)])
-    @test rejection(() -> D.visit_instance_get(g, dyn, IR.NumType_f64)).rejection isa W.Unquarantined
+    local td = translator_of(FieldGenCases.getk, (FieldGenCases.P, Int))
+    local bd = entry_body(td.component)
+    local gd = D.SynchronousProcedureCodeGenerator(Val(:_), td, IR.FunctionType(IR.ValueType[], IR.ValueType[]), bd.ci.def, bd)
+    local dyn = bd.stmts[findfirst(s -> s isa W.NirCall && W.nir_callee(s) === Core.getfield, bd.stmts)]::W.NirCall
+    @test rejection(() -> D.visit_instance_get(gd, dyn, IR.NumType_f64)).rejection isa W.Unquarantined
     # Expr(:new): the allocation, its class the type operand's value
     local t2 = translator_of(FieldGenCases.mk, (Int32,))
     local b2 = entry_body(t2.component)

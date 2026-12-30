@@ -20,6 +20,7 @@ module Scratch
         bytes::Vector{UInt8}
         Bytes(m::WT.AbstractModule) = new(UInt8[])
         Bytes(b::Bytes, flags::Vector{String}, at::String) = new(b.bytes)
+        Bytes(b::Bytes, functions::Vector{String}, exports::Vector{String}, features::Vector{String}, strip_names::Bool, at::String) = new(b.bytes)
     end
     struct Holder
         wasm_files::WT.LinkedHashMap{String,Bytes}
@@ -31,6 +32,7 @@ module Scratch
         bytes::Vector{UInt8}
         Extra(m::WT.AbstractModule) = new(UInt8[])
         Extra(b::Extra, flags::Vector{String}, at::String) = new(b.bytes)
+        Extra(b::Extra, functions::Vector{String}, exports::Vector{String}, features::Vector{String}, strip_names::Bool, at::String) = new(b.bytes)
         Extra(b::Vector{UInt8}) = new(b)
     end
 end
@@ -61,13 +63,13 @@ end
         # a holder of plain bytes
         @test WT.module_bytes_faults(Scratch.Bytes, here, Tuple{DataType,Symbol}[(Scratch.RawHolder, :wasm_files)]) ==
               ["RawHolder.wasm_files holds $(WT.LinkedHashMap{String,Vector{UInt8}}), not LinkedHashMap{String,Bytes}"]
-        # a third constructor, of raw bytes
+        # a fourth constructor, of raw bytes
         local extra = WT.module_bytes_faults(Scratch.Extra, here, Tuple{DataType,Symbol}[])
-        @test any(f -> occursin("Extra has 3 constructor methods", f), extra)
-        @test any(f -> occursin("neither the serializer's nor wasm-opt's", f), extra)
+        @test any(f -> occursin("Extra has 4 constructor methods", f), extra)
+        @test any(f -> occursin("none of the serializer's, wasm-opt's and the linker's", f), extra)
         # constructors defined outside the newtype's file
         local elsewhere = WT.module_bytes_faults(Scratch.Bytes, joinpath(pkgdir(WT), "src", "julia", "module_bytes.jl"), Tuple{DataType,Symbol}[])
-        @test length(elsewhere) == 2 && all(f -> occursin("outside module_bytes.jl", f), elsewhere)
+        @test length(elsewhere) == 3 && all(f -> occursin("outside module_bytes.jl", f), elsewhere)
     end
 end
 

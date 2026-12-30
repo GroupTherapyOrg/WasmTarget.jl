@@ -126,10 +126,11 @@ function unconsumed_files(files::AbstractVector{<:AbstractString}, texts::Abstra
         ".gitignore", ".gitattributes", "docs/Project.toml", "docs/input.css"])
     # directories a loader walks, each with the files that loader consumes: run_tlc.sh (the
     # models and their instances), the docs site's file routing, Pkg's [extensions], GitHub Actions,
-    # test/src_tests.jl (every test of ported code) and test/corpus_loader.jl (every unit a landing added,
+    # test/src_tests.jl (every test of ported code), test/packages/runtests.jl (every group of package
+    # programs) and test/corpus_loader.jl (every unit a landing added,
     # test/corpus/<slug>.jl, in git's order: no file names a unit). Anything else in them is consumed by nothing.
     walked = ("dev/formal/" => r"\.(tla|cfg)$", "docs/src/" => r"", "ext/" => r"\.jl$", ".github/workflows/" => r"\.ya?ml$",
-              "test/src/" => r"\.jl$", "test/corpus/" => r"\.jl$")
+              "test/src/" => r"\.jl$", "test/corpus/" => r"\.jl$", "test/packages/" => r"\.jl$")
     not_consumers = Set(["dev/MARCH.md", "dev/HISTORY.md", "CHANGELOG.md"])
     local consumers = [(g, t) for (g, t) in texts if !(g in not_consumers)]
     bad = String[]
@@ -1039,7 +1040,10 @@ function patch_negatives_missed(wt::Module, refuses::Function, passes::Function)
         struct Q; v::Vector{Int}; end
         @noinline helper(p::P)::Int = Base.sizeof(p)
     end))
-    local interp() = getfield(wt, :WasmInterpreter)(Base.get_world_counter(); inf_params = Core.Compiler.InferenceParams())
+    # as the load's own check infers (src/julia/parity.jl construction_check(::Val{:include_dart})): the lowered primitives, whose
+    # native bodies only stand in for wasm instructions, are leaves
+    local interp() = getfield(wt, :WasmInterpreter)(Base.get_world_counter(); inf_params = Core.Compiler.InferenceParams(),
+        leaves = Core.Method[p.method for p in getfield(wt, :LOWERED_PRIMITIVES)], trim_patches = false)
     local planted(f, code) = begin
         local before = Method[]
         Base.visit(m -> push!(before, m), table)
@@ -2429,6 +2433,7 @@ function module_bytes_negatives_missed(wt::Module)::Vector{String}
             bytes::Vector{UInt8}
             Bytes(m::WT.AbstractModule) = new(UInt8[])
             Bytes(b::Bytes, flags::Vector{String}, at::String) = new(b.bytes)
+            Bytes(b::Bytes, functions::Vector{String}, exports::Vector{String}, features::Vector{String}, strip_names::Bool, at::String) = new(b.bytes)
         end
         struct Holder
             wasm_files::WT.LinkedHashMap{String,Bytes}
@@ -2440,6 +2445,7 @@ function module_bytes_negatives_missed(wt::Module)::Vector{String}
             bytes::Vector{UInt8}
             Extra(m::WT.AbstractModule) = new(UInt8[])
             Extra(b::Extra, flags::Vector{String}, at::String) = new(b.bytes)
+            Extra(b::Extra, functions::Vector{String}, exports::Vector{String}, features::Vector{String}, strip_names::Bool, at::String) = new(b.bytes)
             Extra(b::Vector{UInt8}) = new(b)
         end
     """, f)
@@ -3230,8 +3236,8 @@ const DartTestEntry = Pair{String,Dict{String,Union{String,Vector{String}}}}
 # the exclusions of dev/PARITY_MASTER.md's Scope, by its own words (each must stand in that section): a
 # directory is not portable only by one of them, every file under it then outside WT's scope; any other
 # directory is split by file, its runtime files ported and each static one not portable by its own reason
-const DART_SCOPE_EXCLUSIONS = ["reflection", "eval", "world-age mutation", "runtime method definition", "async", "tasks",
-                               "threads", "atomics", "deferred loading", "ccall", "dlopen", "filesystem", "sockets"]
+const DART_SCOPE_EXCLUSIONS = ["eval", "world-age mutation", "runtime method definition", "async",
+                               "threads", "deferred loading", "ccall", "dlopen", "filesystem", "sockets"]
 # a hedged reason admits portable files under it (dev/AUDIT.md A41E6)
 const DART_HEDGE = r"\b(mostly|largely|mainly|partly|ported under)\b"i
 _dart_names(text::AbstractString, term::AbstractString) = occursin(Regex("\\b" * replace(term, "-" => "\\-") * "\\b", "i"), text)
@@ -4249,6 +4255,10 @@ const REACH_ALLOWED = Set([
     # the judge's own test that a test file's child runner gets no record variable (spec v18 P2: run_child.jl's
     # explicit environment), which must name them to plant them
     "test/src/verdict.jl: names the harness's records (WT_SRC_*)",
+    # programs that read the clock themselves, compiled and native: time passing is what they test
+    "test/src/standard_streams.jl: the clock (time_ns)", "test/src/standard_streams.jl: the clock (time)",
+    "test/src/tasks.jl: the clock (time_ns)",
+    "test/src/dates.jl: the clock (now)", "test/src/dates.jl: the clock (time)", "test/src/dates.jl: the clock (today)",
     # a wall bound on the keeper's runner (test/src/runner.jl, the judge builder's file: spec v17 Y5 rewrites it)
     "test/src/runner.jl: the clock (time)"])
 _reach_name(x) = x isa Symbol ? String(x) : x isa GlobalRef ? String(x.name) : x isa Expr && x.head === :. && length(x.args) == 2 && x.args[2] isa QuoteNode ?
@@ -6275,7 +6285,7 @@ const LOCKS = convert(Vector{Pair{String,Lock}}, [
         Construction(:NirValue, :WasmTarget,
             "rust: enum + exhaustive match; dart: sealed class + exhaustive switch",
             "a Union of the four concrete operand forms of Julia's optimized IR, a literal held as Julia's own Core.Const, @closed, value_form an @exhaustive match over it, checked where it is written and when the package loads")),
-    "L220_closed_world_typestate" => Lock("every stage after the strict subset's check takes the ClosedWorld Julia's trim verifier accepted, by construction (ledger D32; MAP K6.1): src/julia/subset.jl's ClosedWorld has one constructor method, in subset.jl, whose body IS the trim verification taking the program's inputs `(Vector{Entry}, String, UInt, Bool, Vector{String}, Bool)` and never the struct's fields, so no unverified ClosedWorld can be constructed (replacing the token and L224 stopgap); construction_check(::Val{:ClosedWorld}) asserts it when WasmTarget loads (`check_verifying_constructor`), and also asserts every runtime root in `RUNTIME_ROOTS` and `STANDALONE_ROOTS` resolves to one method (`check_runtime_roots`), where `RUNTIME_ROOTS` is generated from dart's `@pragma(\"wasm:entry-point\")` declarations and Julia's own runtime section in `rtutils.jl`; this lock only calls it, with its plants (`check_verifying_constructor` refusing a second constructor, a field-taking constructor and an outside-file constructor; `check_runtime_roots`, `entry_point_ports` and `packages_text` plants) (dev/CHARTER.md C6)",
+    "L220_closed_world_typestate" => Lock("every stage after the strict subset's check takes the ClosedWorld Julia's trim verifier accepted, by construction (ledger D61; MAP K6.1): src/julia/subset.jl's ClosedWorld has one constructor method, in subset.jl, whose body IS the trim verification taking the program's inputs `(Vector{Entry}, String, UInt, Bool, Vector{String}, Bool)` and never the struct's fields, so no unverified ClosedWorld can be constructed (replacing the token and L224 stopgap); construction_check(::Val{:ClosedWorld}) asserts it when WasmTarget loads (`check_verifying_constructor`), and also asserts every runtime root in `RUNTIME_ROOTS` and `STANDALONE_ROOTS` resolves to one method (`check_runtime_roots`), where `RUNTIME_ROOTS` is generated from dart's `@pragma(\"wasm:entry-point\")` declarations and Julia's own runtime section in `rtutils.jl`; this lock only calls it, with its plants (`check_verifying_constructor` refusing a second constructor, a field-taking constructor and an outside-file constructor; `check_runtime_roots`, `entry_point_ports` and `packages_text` plants) (dev/CHARTER.md C6)",
         Construction(:ClosedWorld, :WasmTarget,
             "rust: Parse, don't validate — a validating newtype constructor that runs the check before producing the value",
             "Julia has no private module visibility, so ClosedWorld's sole inner constructor runs the trim verifier itself over the program inputs (never taking the fields) and check_verifying_constructor verifies its sole method and file when WasmTarget loads")),
@@ -6339,7 +6349,7 @@ const LOCKS = convert(Vector{Pair{String,Lock}}, [
         Construction(:AbstractDispatchTable, :WasmTarget,
             "c: a forward-declared struct, `struct Module;`; ocaml: a signature before its implementation",
             "Julia has no forward declaration, so an abstract type stands for the struct and its one subtype is checked by reflection over every loaded module's bindings when the package loads")),
-    "L237_trim_causes_a_closed_sum" => Lock("the causes Julia's trim verifier reports are a closed sum matched exhaustively (Dale: every program outside the strict subset a located rejection, dev/LEDGER.md D32; closed sums matched exhaustively, D8): TrimCause is `@closed const TrimCause = Union{TrimCallMissing, TrimCCallableMissing, TrimEntryText}` in src/julia/reject.jl, each kind concrete and subtyping nothing, and every match over it @exhaustive, so a rejection's text and numbering name each cause and nothing else; when WasmTarget loads construction_check(::Val{:TrimCause}) asserts the sum is @closed, an @exhaustive match covers it and every match over it gives each kind its arm (check_sum_matched), and this lock only calls it, with its plants (@closed's refusals of an open, abstract, undefined or single kind and of a sum that is no Union; a closed sum no match covers and a name no @closed declares each refused; the sum with its match passed) (dev/CHARTER.md C6)",
+    "L237_trim_causes_a_closed_sum" => Lock("the causes Julia's trim verifier reports are a closed sum matched exhaustively (Dale: every program outside the strict subset a located rejection, dev/LEDGER.md D61; closed sums matched exhaustively, D8): TrimCause is `@closed const TrimCause = Union{TrimCallMissing, TrimCCallableMissing, TrimEntryText}` in src/julia/reject.jl, each kind concrete and subtyping nothing, and every match over it @exhaustive, so a rejection's text and numbering name each cause and nothing else; when WasmTarget loads construction_check(::Val{:TrimCause}) asserts the sum is @closed, an @exhaustive match covers it and every match over it gives each kind its arm (check_sum_matched), and this lock only calls it, with its plants (@closed's refusals of an open, abstract, undefined or single kind and of a sum that is no Union; a closed sum no match covers and a name no @closed declares each refused; the sum with its match passed) (dev/CHARTER.md C6)",
         Construction(:TrimCause, :WasmTarget,
             "rust: enum + exhaustive match; dart: sealed class + exhaustive switch",
             "a Union of the trim verifier's three concrete causes that subtype nothing, @closed, each match over it @exhaustive, checked where it is written and when the package loads, since Julia checks no match at compile time")),

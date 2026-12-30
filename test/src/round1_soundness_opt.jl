@@ -165,8 +165,8 @@ end
         # Verify NIR live blocks and statements shrink for @inbounds compared to checked
         local e_inb = Entry(many_inbounds_sum, (Int64,))
         local e_chk = Entry(many_checked_sum, (Int64,))
-        local w_inb = W.ClosedWorld([e_inb], "", Base.get_world_counter(), true, String[], true, :control, false)
-        local w_chk = W.ClosedWorld([e_chk], "", Base.get_world_counter(), true, String[], true, :control, false)
+        local w_inb = W.ClosedWorld([e_inb], "", Base.get_world_counter(), true, String[], true, :control, false, :safe, false)
+        local w_chk = W.ClosedWorld([e_chk], "", Base.get_world_counter(), true, String[], true, :control, false, :safe, false)
         local nw_inb = W.NirWorld(w_inb, "")
         local nw_chk = W.NirWorld(w_chk, "")
         local live_stmts_inb = count(s -> !(s isa W.NirNothing), nw_inb.bodies[1].stmts)

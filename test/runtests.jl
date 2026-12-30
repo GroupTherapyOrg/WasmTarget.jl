@@ -53,10 +53,15 @@ end
 # every test of ported code, each file under test/src/ (late.jl, classes.jl, the serializer's among them),
 # the same set a landing runs (dev/check.sh)
 _wt_qa_include("src_tests.jl")
+# The two families below check the repository and not the package: they need its git history and the pinned sources of Dart and Julia
+# (dev/fetch_dart_sdk.sh). An installed package or a fresh clone has neither, and says so; CI and a run that names them never skip
+const _WT_REPOSITORY = ispath(joinpath(@__DIR__, "..", ".git")) && (haskey(ENV, "CI") || isdir(joinpath(homedir(), ".cache", "wasmtarget", "dart-sdk"))) ||
+    !isempty(_WT_QA_ONLY)
+_WT_REPOSITORY || @info "the checks of the repository itself (depot_isolation.jl, parity_ratchet.jl) are left out: they need its git history and the pinned sources, dev/fetch_dart_sdk.sh"
 # two worktrees loading alternately each keep their compiled image, in their private depots (dev/depot.sh)
-_wt_qa_include("depot_isolation.jl")
+_WT_REPOSITORY && _wt_qa_include("depot_isolation.jl")
 # the charter's checks (dev/CHARTER.md): every lock at 0, every ratchet at most its baseline
-if _wt_qa("parity_ratchet.jl")
+if _WT_REPOSITORY && _wt_qa("parity_ratchet.jl")
     _wt_ratchet_t0 = time()
     ENV["WT_RATCHET_INCLUDED"] = "1"
     include("parity_ratchet.jl")
@@ -66,9 +71,9 @@ if _wt_qa("parity_ratchet.jl")
     println("WT_QA_TIME\t", round(time() - _wt_ratchet_t0; digits = 3), "\tparity_ratchet.jl")
 end
 
-# optional Reactant.jl weakdep integration suite (Lux, NNlib, Enzyme, Tsit5, Adam, WebGPU)
+# the Reactant extension's tests (Lux, NNlib, Enzyme, Tsit5, Adam, WebGPU), which need test/reactant's project
 if get(ENV, "WT_REACTANT_TEST", "") == "1"
-    _wt_qa_include("reactant_suite.jl")
+    _wt_qa_include("reactant/runtests.jl")
 end
 
 # WT_QA_ONLY: a name that is no QA family fails the run

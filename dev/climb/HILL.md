@@ -12,7 +12,7 @@ there without drifting and without burning the week's tokens in a day.
 wasm-opt's) in node, and every answer equals native Julia's on this machine. That is the only thing
 that raises S. Of the cases that do not pass:
 
-- `outside`: Julia's trim verifier rejects the program (D32). This is a correct answer and cannot be
+- `outside`: Julia's trim verifier rejects the program (D61). This is a correct answer and cannot be
   climbed. It is left out of the denominator.
 - `unported`: the compile reaches a definition WT has not written yet, or WasmTarget rejects the reader of
   its answer. Climb these.

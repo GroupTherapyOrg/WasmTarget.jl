@@ -46,9 +46,14 @@ isempty(SRC_TESTS) && error("test/src/ holds no test file: the walk found nothin
 # check, a score's src part, a red file run again alone, a bisect's step, dev/climb/measure.py src_run). Exactly those
 # run, in the walk's order; a path the walk does not hold, a set that names none and a set file that is missing are
 # refused (D9), never read as every file. Without it every file the walk finds runs
+# These compare WasmTarget's tables with the sources they were made from, checkouts of julia and utf8proc at their pins (dev/fetch_julia.sh).
+# An installed package or a fresh clone has none, and says so; the repository's CI never skips them
+const _WT_OF_SOURCES = ("julia_parser_ops.jl", "unicode.jl", "unicode_case.jl", "unicode_grapheme.jl")
+const _WT_NO_SOURCES = !(haskey(ENV, "CI") && ispath(joinpath(@__DIR__, "..", ".git"))) && any(p -> WasmTarget._c_pin_checkout(p) === nothing, (:julia, :utf8proc))
+_WT_NO_SOURCES && @info "the tests that read Julia's and utf8proc's own sources ($(join(_WT_OF_SOURCES, ", "))) are left out: dev/fetch_julia.sh fetches them"
 const SRC_SET = let p = get(ENV, "WT_SRC_SET", "")
     if isempty(p)
-        SRC_TESTS
+        filter(f -> !(_WT_NO_SOURCES && f in _WT_OF_SOURCES), SRC_TESTS)
     else
         isfile(p) || error("WT_SRC_SET names $p, which is no file: no set of test files to run")
         local want = [String(strip(l)) for l in eachline(p) if !isempty(strip(l)) && !startswith(strip(l), "#")]

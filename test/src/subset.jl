@@ -48,13 +48,16 @@ end
 end
 
 module SubsetErrors
-dyn(x::Int) = Base.inferencebarrier(x) + 1
+# the function called is a binding whose name only run time knows, which type flow cannot bound either
+@noinline name(x::Int) = x > 0 ? :sin : :cos
+dyn(x::Int) = getglobal(Base, name(x))(x)
 end
 
 # a recursion back to the entry with a call inference cannot resolve: the verifier's parents form a
 # cycle (ping's parent pong, pong's ping), which verify_create_stackframes alone never leaves
 module SubsetCycle
-@noinline ping(n::Int) = n <= 0 ? Base.inferencebarrier(n) + 1 : pong(n - 1)
+@noinline name(x::Int) = x > 0 ? :sin : :cos
+@noinline ping(n::Int) = n <= 0 ? getglobal(Base, name(n))(n) : pong(n - 1)
 @noinline pong(n::Int) = n <= 0 ? 0 : ping(n - 1)
 end
 
@@ -76,8 +79,8 @@ end
     @test !isempty(t.frames) && t.frames[1].func === :dyn
     # shown in Julia's own words, numbered as juliac numbers them
     @test occursin("Verifier error #1: unresolved call from statement", sprint(showerror, e))
-    # an unimplemented builtin and an entry with no method each have their kind
-    @test only(rejection(SubsetCases.dw, (Int,); trim_patches = false).rejection.errors).kind == W.unimplemented_invoke_in_world
+    # a call in the latest world is a call of a closed program, and an entry with no method has its kind
+    @test only(rejection(SubsetCases.dw, (Int,); trim_patches = false).rejection.errors).kind == W.unresolved_call
     local nm = only(rejection(SubsetCases.g, (String,)).rejection.errors)
     @test nm.kind == W.no_unique_method && nm.codeinst === nothing && isempty(nm.frames)
     # its text is Julia's `which` text alone, no verifier number
@@ -89,7 +92,8 @@ end
     # a trim error inside a recursion back to the entry: a located rejection, its frames the chain from
     # the error up to its first repeat (ping, its parent pong, then ping again, cut)
     local ce = rejection(SubsetCycle.ping, (Int,))
-    @test ce.at == "subset" && ce.rejection isa W.OutsideSubset
+    # located at the entry, with what type flow could not follow
+    @test startswith(ce.at, "subset (") && occursin("the result of getglobal in ping", ce.at) && ce.rejection isa W.OutsideSubset
     local ct = only(ce.rejection.errors)
     @test ct.kind == W.unresolved_call && Core.Compiler.get_ci_mi(ct.codeinst).def.name === :ping
     @test [f.func for f in ct.frames if !f.inlined] == [:ping, :pong]

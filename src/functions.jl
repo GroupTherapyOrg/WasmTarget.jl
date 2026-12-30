@@ -185,32 +185,39 @@ unused where Julia's effects prove it (hasWasmPureFunctionPragma).
     local function_ = WasmBuilder.define(module_.functions[], ftype, get_function_name(self, target))
     function_.is_pure = is_pure
     function_.inline_hint = inline_hint
-    if export_name !== nothing && !nir_reads_exception_stack(translator.component)
-        # a program that never reads Julia's exception stack: the host calls the function itself
+    if export_name !== nothing && !nir_reads_exception_stack(translator.component) && !nir_enters_scope(translator.component)
+        # a program that never reads Julia's exception stack or enters a dynamic scope: the host calls the function itself
         function_.is_js_called = true
         WasmBuilder.var"export"(module_.exports, export_name, function_)
     elseif export_name !== nothing
         # The host calls an export through an entry of its own, "<export name> (export)" (as dart names
         # an import "<name> (import)"): the host is the catching frame of its call, Julia's JL_TRY and
         # JL_CATCH (julia/src/julia.h:2548 and :2555), which record the depth of the task's exception
-        # stack at the call (jl_excstack_state) and restore it after an escape (jl_restore_excstack). The
+        # stack at the call (jl_excstack_state) and restore it after an escape (jl_escape_excstack, which keeps the
+        # entry for a Julia frame outside the host's to catch: jl_land_excstack). The
         # entry records the depth, calls the function inside a try_table catching every exception, and on
         # an escape restores the depth and throws the exception on (throw_ref), so a call the host makes,
         # top-level or from inside an import, leaves the stack as it found it. Wasm catches no trap, so a
-        # call after a trap starts where the trap left the stack (dev/formal/TaskExcStack.tla, ESCAPES).
+        # call after a trap starts where the trap left the stack (dev/formal/TaskExcStackEscape.tla, ESCAPES).
         # The module's own calls call the function itself, so a call from inside a catch keeps the
         # caller's stack
-        local state = get_function(self, nir_runtime_member(translator.component, jl_excstack_state, "$target"))
-        local restore = get_function(self, nir_runtime_member(translator.component, jl_restore_excstack, "$target"))
-        state.type.inputs == WasmBuilder.IR.ValueType[] && state.type.outputs == WasmBuilder.IR.ValueType[WasmBuilder.IR.NumType_i64] &&
-            restore.type.inputs == WasmBuilder.IR.ValueType[WasmBuilder.IR.NumType_i64] ||
-            reject!(Internal("dart2wasm/lib/functions.dart:90 FunctionCollector.getFunction: jl_excstack_state $(state.type) and jl_restore_excstack $(restore.type), not () -> i64 and (i64) -> ()"), "get_function")
+        # The task's dynamic scope is saved and restored so too, as JL_TRY's handler does (julia/src/rtutils.c:268)
+        local kept = Tuple{Function,Function}[]
+        nir_reads_exception_stack(translator.component) && push!(kept, (jl_excstack_state, jl_escape_excstack))
+        nir_enters_scope(translator.component) && push!(kept, (jl_f_current_scope, jl_set_scope))
+        local ports = [(get_function(self, nir_runtime_member(translator.component, r, "$target")), get_function(self, nir_runtime_member(translator.component, w, "$target"))) for (r, w) in kept]
+        for (read, write) in ports
+            isempty(read.type.inputs) && length(read.type.outputs) == 1 && write.type.inputs == read.type.outputs && isempty(write.type.outputs) ||
+                reject!(Internal("dart2wasm/lib/functions.dart:90 FunctionCollector.getFunction: a state's reader $(read.type) and writer $(write.type), not () -> t and (t) -> ()"), "get_function: $target")
+        end
         local entry = WasmBuilder.define(module_.functions[], ftype, "$export_name (export)")
         entry.is_js_called = true
         local b = WasmBuilder.body(entry)
-        local depth = WasmBuilder.add_local(b, WasmBuilder.IR.NumType_i64)
-        call_function(translator, state, b)
-        WasmBuilder.local_set(b, depth)
+        local before = [WasmBuilder.add_local(b, only(read.type.outputs)) for (read, _) in ports]
+        for (l, (read, _)) in zip(before, ports)
+            call_function(translator, read, b)
+            WasmBuilder.local_set(b, l)
+        end
         local escaped = WasmBuilder.block(b, WasmBuilder.IR.ValueType[], WasmBuilder.IR.ValueType[WasmBuilder.IR.RefType_exn(; nullable = true)])
         WasmBuilder.try_table(b, WasmBuilder.TryTableCatch[WasmBuilder.CatchAllRef(escaped)], WasmBuilder.IR.ValueType[], ftype.outputs)
         foreach(l -> WasmBuilder.local_get(b, l), WasmBuilder.locals(entry)[1:length(ftype.inputs)])
@@ -218,8 +225,10 @@ unused where Julia's effects prove it (hasWasmPureFunctionPragma).
         WasmBuilder.var"end"(b)
         WasmBuilder.return_(b)
         WasmBuilder.var"end"(b)
-        WasmBuilder.local_get(b, depth)
-        call_function(translator, restore, b)
+        for (l, (_, write)) in zip(before, ports)
+            WasmBuilder.local_get(b, l)
+            call_function(translator, write, b)
+        end
         WasmBuilder.throw_ref(b)
         WasmBuilder.var"end"(b)
         WasmBuilder.var"export"(module_.exports, export_name, entry)
@@ -270,7 +279,7 @@ end
 """
 The function forwarding a dynamic call of `shape` to `target`, made on first request and queued.
 `target` is a dynamic selector's (DynamicSelector.targets), the member _lookupTarget answers for the
-Kernel table's DynamicInvocation row, a NoCounterpart (D32): no call is written; the code is dart's.
+Kernel table's DynamicInvocation row, a NoCounterpart (D61): no call is written; the code is dart's.
 """
 @parity "dart2wasm/lib/functions.dart:202 FunctionCollector.getDynamicForwarder" function get_dynamic_forwarder(self::FunctionCollector, target::NoCounterpart, @nospecialize(shape::CallShape))::WasmBuilder.IR.BaseFunction
     local forwarders = get!(() -> LinkedHashMap{CallShape,WasmBuilder.IR.BaseFunction}(), self._dynamic_forwarder_functions, target)
@@ -289,7 +298,7 @@ end
 
 """
 The function creating an Invocation for a call of `shape`, made on first request in the main module.
-`shape` is a dynamic call's, Kernel's DynamicInvocation, whose row is NoCounterpart (D32): no call is
+`shape` is a dynamic call's, Kernel's DynamicInvocation, whose row is NoCounterpart (D61): no call is
 written; the code is dart's.
 """
 @parity "dart2wasm/lib/functions.dart:221 FunctionCollector.getInvocationCreatorStub" function get_invocation_creator_stub(self::FunctionCollector, shape::NoCounterpart)::WasmBuilder.IR.BaseFunction
@@ -395,7 +404,7 @@ suffix of the accessor's kind.
             local params = (Base.unwrap_unionall(m.specTypes)::DataType).parameters;
             "$(julia_text(method.module)).$(method.name)($(join(("::$(julia_text(p))" for p in params[2:end]), ", ")))")
         (r::FieldReference) => (local f = r.field;
-            local member_name = f isa GlobalRef ? string(f) : "$(f.cls).$(f.name)";
+            local member_name = f isa GlobalRef ? string(f) : "$(julia_text(f.cls)).$(f.name)";
             r.kind === FieldReferenceKind_setter ? "$member_name= implicit setter" :
             r.kind === FieldReferenceKind_initializer ? "$member_name field initializer" : "$member_name implicit getter")
         # a generated member's: its record class and dart's member name (record_class_generator.dart's)
@@ -466,7 +475,7 @@ end
 end
 
 # `target` is a dynamic selector's, the member _lookupTarget answers for the Kernel table's DynamicInvocation row, a
-# NoCounterpart (D32): no call is written; the code is dart's
+# NoCounterpart (D61): no call is written; the code is dart's
 @parity "dart2wasm/lib/functions.dart:431 FunctionCollector.recordClassDynamicTargetUse" function record_class_dynamic_target_use(self::FunctionCollector, class_id::Int64, shape::CallShape, target::NoCounterpart)::Nothing
     if class_id in self._allocated_classes
         get_dynamic_forwarder(self, target, shape)
@@ -641,7 +650,7 @@ end
 
 # dart's signature returns an Invocation, noSuchMethod's argument record (translator.dart:309's
 # invocationType). A Julia program has no noSuchMethod: a call with no method is a MethodError, and a
-# dynamic call one Julia's trim verifier refuses (D32), so `shape`, a dynamic call's, is the Kernel
+# dynamic call one Julia's trim verifier refuses (D61), so `shape`, a dynamic call's, is the Kernel
 # table's DynamicInvocation row, a NoCounterpart, and no call is written
 @parity "dart2wasm/lib/functions.dart:875 makeInvocationCreatorSignature" make_invocation_creator_signature(translator::Translator, shape::NoCounterpart)::Union{} =
     no_counterpart_rejection("DynamicInvocation", "dart2wasm/lib/functions.dart:875 makeInvocationCreatorSignature", "make_invocation_creator_signature")

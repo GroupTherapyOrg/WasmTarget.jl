@@ -78,20 +78,27 @@ differential runner checks the optimized module against native Julia beside the 
 A reachable construct outside the supported surface rejects loudly and located
 (`reject!`, src/julia/reject.jl); an exclusion never permits a stub that returns a value.
 
-- **One frozen, closed-world module (single or multi-entry).** Reflection, `eval`, world-age
-  mutation and runtime method definition are not part of it; neither are async, tasks, threads,
-  atomics or deferred loading. Build-time cyclic constant graphs are lowered via formal-first
-  Tarjan-SCC lazy initializers (`dev/formal/CyclicConstant.tla`), and opt-in trim overlays layer
-  over `WasmInterpreter` without mutating `Base`. No method call is dispatched at run time: a call inference splits over
-  its matching methods compiles as the `isa` tests Julia emitted, and one it leaves unresolved
-  is outside the strict subset, rejected by Julia's trim verifier (OutsideSubset,
-  `unresolved_call`; D32). A field access on a receiver Julia left abstract (`getfield`, a
-  builtin the verifier admits) does dispatch at run time, through dart's dispatch table of
-  field selectors (src/dispatch_table.jl; dev/formal/FieldSelectorTable.tla).
+- **One frozen, closed-world module (single or multi-entry).** `eval`, world-age mutation
+  and runtime method definition are not part of it yet (`dev/MARCH.md`), nor is deferred loading. Build-time cyclic constant graphs are lowered via formal-first Tarjan-SCC lazy
+  initializers (`dev/formal/CyclicConstant.tla`), and trim overlays layer over `WasmInterpreter`
+  without mutating `Base`.
+- **Calls that run time resolves.** A call inference splits over its matching methods compiles as
+  the `isa` tests Julia emitted. One it leaves open is resolved by the program's type flow
+  (src/julia/type_flow.jl, dart's `pkg/vm` type flow): each type that can reach it is a case, tested
+  in turn, and a call no method takes raises Julia's MethodError. Where the type flow cannot say
+  what reaches a call, the program is rejected at that call. A field access on a receiver Julia left
+  abstract dispatches through dart's table of field selectors (src/dispatch_table.jl;
+  dev/formal/FieldSelectorTable.tla).
+- **Tasks and atomics, on one thread.** Tasks, channels, timers and locks run in the order of a
+  Julia started with one thread, over the host's stack switching (JSPI); atomic operations are plain
+  ones. Browsers cannot share WasmGC objects between threads, so there are no threads beyond
+  the first. dart's async functions (`async`, `async*`, `sync*`, with `Future` and `Stream`) are a form of
+  dart's own, which Julia has no counterpart of.
 - **Native and host capabilities.** Arbitrary `ccall`, `dlopen`, `Ptr`-based libraries,
   BLAS/LAPACK/SuiteSparse binaries, the filesystem, sockets, host entropy and time do not
   become browser-safe because their Julia call sites are visible. Each needs an explicit host
-  import, a pure-Julia overlay, or a separately built linear-memory sidecar module
+  import, a pure-Julia overlay, a C library compiled to wasm and linked into the module
+  (src/lib: PCRE2, GMP, MPFR), or a separately built linear-memory sidecar module
   (its ownership protocol modeled spec-first in `dev/formal/` before landing). Existing
   host JLL artifacts cannot be loaded by a browser.
 - **Evidence.** The differential corpus proves the signatures and compositions it tests, not

@@ -627,6 +627,12 @@ end
 # end with opt (wasm-opt), or `own` when the caller holds that compile already; none when `optimized` is false
 function _modules(compile, f, args::Tuple; optimized::Bool = true, own::Vector{UInt8} = UInt8[])::Tuple{Vector{UInt8},Vector{UInt8}}
     local argtypes = Tuple(map(typeof, args))
+    # every program run as a check of the compiler too, each value against the types the compiler found for it (Config.assert_types); a
+    # test's stand-in for compile takes no such switch
+    if get(ENV, "WT_ASSERT_TYPES", "") == "1" && compile isa Function && nameof(compile) === :compile
+        local checked = (g, ts; optimize = true) -> compile(g, ts; optimize, assert_types = true)
+        return _modules(checked, f, args; optimized, own)
+    end
     local plain = compile(f, argtypes; optimize = false)
     local opt = !optimized ? UInt8[] : isempty(own) ? compile(f, argtypes) : own
     return (plain, isempty(opt) || opt == plain ? UInt8[] : opt)
@@ -665,7 +671,7 @@ function bind(s::Shape, args::Tuple, compile; a::Union{Answer,Nothing} = nothing
         f′, args′ = isempty(P) ? (f, args) : (Bound{f,P,S}(), Tuple(x for x in args if !(x isa String)))
     end
     length(args′) == s.nargs || throw(BindMismatch("the answer has $(s.nargs) wire arguments, the case $(length(args′))"))
-    local mods(prog, xs, key) = f === nothing ? _modules((_, _; optimize = true) -> compile(key; optimize), nothing, xs; optimized) :
+    local mods(prog, xs, key) = f === nothing ? _modules((_, _; optimize = true, assert_types = false) -> compile(key; optimize), nothing, xs; optimized) :
         _modules(compile, prog, xs; optimized)
     local plain, opt = own !== nothing ? own : mods(f′, args′, s.key)
     local native = a === nothing ? nothing : a.native

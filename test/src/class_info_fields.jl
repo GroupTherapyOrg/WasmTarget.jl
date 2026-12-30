@@ -53,9 +53,9 @@ end
     # (dart's Symbol._name)
     @test [(f.name, f.type, f.index) for f in fields(Symbol)] == [("left", Union{Nothing,Symbol}, 0), ("right", Union{Nothing,Symbol}, 0),
                                                                   ("hash", UInt64, 0), ("_name", String, 0)]
-    # a Module: its name, one Symbol (jl_module_t's leading field); with it every concrete class of
-    # Core and Base that holds its data outside its fields has its representation
-    @test [(f.name, f.type, f.index) for f in fields(Module)] == [("name", Symbol, 0)]
+    # a Module: its name and its parent (jl_module_t's leading fields), a root's parent nothing; with it every concrete
+    # class of Core and Base that holds its data outside its fields has its representation
+    @test [(f.name, f.type, f.index) for f in fields(Module)] == [("name", Symbol, 0), ("parent", Union{Nothing,Module}, 0)]
     # the collector over a translator: no class masquerades in Julia; typeType, read only for a
     # class's type parameters, which Julia's classes do not have, stays unassigned
     local t = D.Translator(WasmTarget.build_nir(W.check_subset(ClassInfoCases.f_shapes, (Int,), at, Base.get_world_counter()), "test"), D.build_module_output_data(D.DefaultModuleStrategy(D.WasmCompilerOptions_default_options())), D.TranslatorOptions(optimization_level = 2))

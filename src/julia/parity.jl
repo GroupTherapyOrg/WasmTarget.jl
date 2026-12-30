@@ -755,8 +755,8 @@ differs: `include` takes any path, so the overlays' file map is a table too, bes
 """
 @quarantine pin"julia/base/experimental.jl:421 consistent_overlay" "julia/base/experimental.jl:421 consistent_overlay defines a method in an overlay table, from any file; the overlay table's files are a table, each one include_patch loads" Core.String const PATCH_FILES::Tuple{Vararg{String}} = (
     "patch/string.jl", "patch/substring.jl", "patch/genericmemory.jl", "patch/hashing.jl", "patch/floatfuncs.jl", "patch/io.jl", "patch/ryu.jl", "patch/reinterpretarray.jl",
-    "patch/utf8proc_data.jl", "patch/unicode.jl", "patch/runtime_internals.jl", "patch/strtod.jl", "patch/pointer.jl", "patch/iddict.jl",
-    "patch/reduce.jl", "patch/show_errors.jl", "patch/logging.jl", "patch/random.jl", "patch/linearalgebra.jl",
+    "patch/utf8proc_data.jl", "patch/unicode.jl", "patch/runtime_internals.jl", "patch/strtod.jl", "patch/pointer.jl", "patch/iddict.jl", "patch/hamt.jl",
+    "patch/reduce.jl", "patch/ntuple.jl", "patch/iterators.jl", "patch/show_errors.jl", "patch/logging.jl", "patch/random.jl", "patch/linearalgebra.jl", "patch/pcre.jl", "patch/mpfr.jl", "patch/multimedia.jl", "patch/env.jl", "patch/namedtuple.jl", "patch/gcutils.jl", "patch/meta.jl",
 )
 
 # the patch files include_patch has loaded, in order
@@ -821,13 +821,16 @@ an overlay names nothing but its method's signature, so the load reads each over
             push!(out, "the overlay $m lies outside $patchdir")
             return
         end
-        local f = Base.unwrap_unionall(m.sig).parameters[1]
+        local params = Base.unwrap_unionall(m.sig).parameters
+        # a definition with keywords is two methods, its own and Core.kwcall's of its function (julia/base/boot.jl:357),
+        # whose function type follows the keywords; an overlay of the second alone names either
+        local fs = params[1] === typeof(Core.kwcall) ? (params[1], params[3]) : (params[1],)
         local named = false
         for e in REGISTRY
             e isa QuarantineEntry && _norm_path(string(e.file)) == _norm_path(file) && e.first <= m.line <= e.last || continue
             local api = _resolve_name(e.mod, Meta.parse(e.api))
             # the method's function type as Julia's signatures write it: a constructor's is Type{T}
-            named |= api !== nothing && Core.Typeof(something(api)) === f
+            named |= api !== nothing && any(f -> Core.Typeof(something(api)) === f, fs)
         end
         named || push!(out, "the overlay $m at $(file):$(m.line) is under no @quarantine naming the function it replaces")
     end
@@ -862,7 +865,8 @@ table of Compiler/src/methodtable.jl:37 OverlayMethodTable). Julia's differs: it
     local out = String[]
     for sig in sigs
         local a, b = answer(sig, native), answer(sig, interp)
-        a === b || push!(out, "$sig answers $a natively and $b over the overlay table")
+        # equal as types: two UnionAlls whose variables are named apart are one type
+        a == b || push!(out, "$sig answers $a natively and $b over the overlay table")
     end
     # an effects claim (@assume_effects, a Method's purity), which Julia's inference trusts to fold or delete
     # a call, stands only on an overlay that claims what the Base method it replaces claims, read from that

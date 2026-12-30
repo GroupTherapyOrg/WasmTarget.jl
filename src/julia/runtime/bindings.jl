@@ -88,6 +88,7 @@ formal(dev/formal/ModuleBindingTable.tla): Sound, Answered
     local objects = statics.binding_object_table[]
     local entries = Dict{Tuple{Module,Symbol},Core.Binding}()
     local answers = Dict{Tuple{Module,Symbol},UInt32}()
+    local unset = Dict{Tuple{Module,Symbol},GlobalRef}()
     for m in mods, s in syms
         local p = ccall(:jl_get_module_binding, Ptr{Cvoid}, (Any, Any, Cint), m, s, 0)
         local bits = UInt32(0)
@@ -97,16 +98,25 @@ formal(dev/formal/ModuleBindingTable.tla): Sound, Answered
                 local B = unsafe_pointer_to_objref(p)::Core.Binding
                 # the partition the program's world reads, made where Julia's runtime makes it (module.c:402)
                 Base.invoke_in_world(world, () -> ccall(:jl_get_binding_partition, Any, (Any, UInt), B, world))
-                if _binding_graph_numbered(t, B)
+                if haskey(consts.constant_info, NirConst(Core.Const(B))) || _binding_graph_numbered(t, B)
                     bits |= BINDING_ENTRY
                     entries[(m, s)] = B
                 end
             end
         end
-        answers[(m, s)] = bits | binding_answers(NirBinding(world, GlobalRef(m, s)))
+        local binding = NirBinding(world, GlobalRef(m, s))
+        answers[(m, s)] = bits | binding_answers(binding)
+        # a global declared without a value holds one from the program's first assignment of it
+        binding.defined || (unset[(m, s)] = nir_owner_ref(world, binding.ref))
     end
     _pair_switch(t, fn, mods, syms, consts) do b, m, s
         WasmBuilder.i32_const(b, Int(answers[(m, s)]))
+        if haskey(unset, (m, s))
+            static_field_is_set(t, unset[(m, s)], b)
+            WasmBuilder.i32_const(b, Int(BINDING_DEFINED))
+            WasmBuilder.i32_mul(b)
+            WasmBuilder.i32_or(b)
+        end
     end
     WasmBuilder.i32_const(WasmBuilder.body(fn), -1)
     WasmBuilder.var"end"(WasmBuilder.body(fn))
@@ -148,6 +158,22 @@ end
     return nothing
 end
 
+# whether a global the program declares without a value holds one now: its flag, or its reference not null, set by its first assignment
+# (_generate_setter). One no code of the program reads or writes has no definition, and never holds one
+@quarantine pin"julia/src/module.c:1468 jl_boundp" "whether a global has a value as the program runs, which Julia's runtime reads in its binding; a WasmTarget module keeps it as dart keeps whether a static field is initialized" Base.get function static_field_is_set(t, field::GlobalRef, b)::Nothing
+    local definition = get(t.dart_globals[]._definitions, field, nothing)
+    if definition === nothing
+        WasmBuilder.i32_const(b, 0)
+    elseif definition.initialized_flag !== nothing
+        Dart2Wasm.read_global(t.globals[], b, definition.initialized_flag)
+    else
+        read(definition, t, b)
+        WasmBuilder.ref_is_null(b)
+        WasmBuilder.i32_eqz(b)
+    end
+    return nothing
+end
+
 """
     module_binding_object_table(translator, at) -> FunctionBuilder
 
@@ -167,6 +193,17 @@ body, which makes both (_make_module_binding_table).
         WasmBuilder.define_function(Dart2Wasm.types_builder(t), inputs, WasmBuilder.IR.ValueType[t.class_info[Core.Binding].non_nullable_type]), "module binding table (bindings)")
     statics.binding_object_table[] = fn
     return fn
+end
+
+# the names a type holds: its variables', and those that are its parameters
+@quarantine pin"julia/src/staticdata.c:2694 jl_prune_module_bindings" "a type constant brings the names of its variables" Core.TypeVar function type_variables(@nospecialize(T))::Vector{Symbol}
+    T isa UnionAll && return push!(type_variables(T.body), T.var.name)
+    T isa TypeVar && return Symbol[T.name]
+    T isa Union && return append!(type_variables(T.a), type_variables(T.b))
+    T isa Core.TypeofVararg && return isdefined(T, :T) ? type_variables(T.T) : Symbol[]
+    # a named tuple's names are a parameter, a tuple of them
+    T isa Symbol && return Symbol[T]
+    return T isa Union{DataType,Tuple} ? reduce(append!, Any[type_variables(p) for p in (T isa Tuple ? T : T.parameters)]; init = Symbol[]) : Symbol[]
 end
 
 """
@@ -194,6 +231,8 @@ formal(dev/formal/BindingEntries.tla): NoUnnumbered, AnsweredNumbered
             haskey(consts.constant_info, NirConst(Core.Const(x))) || return false
         elseif x isa Type
             type_value_unmade(t, x) === nothing || return false
+            # a type's variables bring their names
+            append!(stack, type_variables(x))
         elseif isbitstype(typeof(x))
             haskey(t.class_info, typeof(x)) || return false
         else
@@ -222,8 +261,41 @@ number), else the table's Binding (module_binding_object_table); natively no tab
 @quarantine pin"julia/src/module.c:1524 jl_get_module_binding" "Julia's runtime finds a module's binding, making it where alloc asks and none is held; the closed world's module answers it from the table, which makes none at run time" Core.Binding jl_get_module_binding(m::Module, s::Symbol, alloc::Cint)::Core.Binding =
     module_binding_object(m, s)
 
-@quarantine pin"julia/src/module.c:1137 jl_module_globalref" "Julia's runtime answers the GlobalRef of a module's binding, the binding's globalref (made by new_binding); the closed world's module reads it from the table's Binding" Core.GlobalRef jl_module_globalref(m::Module, s::Symbol)::GlobalRef =
-    module_binding_object(m, s).globalref
+# whether the table holds the pair's Binding object: the intrinsifier lowers a call to the table's answers, no for a pair outside it
+@quarantine pin"julia/src/module.c:1524 jl_get_module_binding" "Julia's runtime looks a pair up in the module; the closed world's module asks its table whether it holds the pair's Binding" Core.Bool @noinline module_binding_held(m::Module, s::Symbol)::Bool =
+    _wasm_only(Bool)
+
+# the bindings made as the program runs, each held once so that a pair's GlobalRef is one object: a list, newest first, and the one
+# cell that holds it, none before the first
+@quarantine pin"julia/src/module.c:1524 jl_get_module_binding" "Julia's module keeps the bindings made for its names; a WasmTarget module keeps those its table does not hold" Core.GlobalRef struct MadeBinding
+    globalref::GlobalRef
+    before::Union{Nothing,MadeBinding}
+end
+@quarantine pin"julia/src/module.c:1524 jl_get_module_binding" "the cell of the bindings a module made" Core.Nothing mutable struct MadeBindings
+    last::Union{Nothing,MadeBinding}
+end
+@quarantine pin"julia/src/module.c:1524 jl_get_module_binding" "no binding is made before the program runs" Core.nothing const made_bindings = MadeBindings(nothing)
+
+# new_binding: the GlobalRef of a Binding with no value and no partitions. Julia's Binding also holds its GlobalRef, a const field
+# only C sets after the object is made; this one's is never set, and a read of it raises UndefRefError
+@eval begin
+@quarantine pin"julia/src/module.c:769 new_binding" "a new binding's GlobalRef, the binding empty" Core.GlobalRef function new_binding(m::Module, s::Symbol)::GlobalRef
+    local b = $(Expr(:new, Core.Binding))
+    return $(Expr(:new, Core.GlobalRef, :m, :s, :b))
+end
+end
+
+@quarantine pin"julia/src/module.c:1137 jl_module_globalref" "Julia's runtime answers the GlobalRef of a module's binding, made where the module holds none; the closed world's module reads it from the table's Binding, and makes one, kept, for a pair the table does not hold" Core.GlobalRef function jl_module_globalref(m::Module, s::Symbol)::GlobalRef
+    module_binding_held(m, s) && return module_binding_object(m, s).globalref
+    local at = made_bindings.last
+    while at !== nothing
+        at.globalref.mod === m && at.globalref.name === s && return at.globalref
+        at = at.before
+    end
+    local made = new_binding(m, s)
+    made_bindings.last = MadeBinding(made, made_bindings.last)
+    return made
+end
 
 """
     jl_get_binding_partition(b, world) -> Core.BindingPartition

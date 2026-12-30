@@ -277,4 +277,18 @@ end
     end
 end
 
+# a write of a value whose type is known, through a pointer that does not say whose element it is: what the array held before is no
+# answer to a later read of it
+module KnownWrites
+store(n::Int64) = (v = Any[n]; w = ["s"]; GC.@preserve v w unsafe_store!(Ptr{Any}(pointer(v)), w[1]); string(v[1]))
+store_atomic(n::Int64) = (v = Any[n]; w = ["s"]; GC.@preserve v w unsafe_store!(Ptr{Any}(pointer(v)), w[1], :sequentially_consistent); string(v[1]))
+swap(n::Int64) = (v = Any[n]; w = ["s"]; GC.@preserve v w unsafe_swap!(Ptr{Any}(pointer(v)), w[1]); string(v[1]))
+replace(n::Int64) = (v = Any[n]; w = ["s"]; GC.@preserve v w unsafe_replace!(Ptr{Any}(pointer(v)), v[1], w[1]); string(v[1]))
+end
+@testset "a write of a known type through a pointer to any object is not lost to the analysis" begin
+    for f in (KnownWrites.store, KnownWrites.store_atomic, KnownWrites.swap, KnownWrites.replace)
+        @test_throws "a write through a pointer in" W.compile(n -> ncodeunits(f(n)), (Int64,))
+    end
+end
+
 end

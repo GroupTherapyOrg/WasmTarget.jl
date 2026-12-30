@@ -46,6 +46,8 @@ function catch_reads_payload(x::Int64)::Int64
     end
 end
 
+catch_counts_exceptions(x::Int64)::Int64 = try x > 0 && throw(DomainError(x)); 0 catch; length(current_exceptions()) end
+
 function catch_rethrow_other(x::Int64)::Int64
     try
         try
@@ -156,7 +158,7 @@ end
     @test length(ctrl_opt) < length(val_div_opt)
 
     # 5. :control mode rejects reading caught exception payload or rethrow(e) (ControlNoPayload)
-    for (fn, label) in [(catch_reads_payload, "the_exception"), (catch_rethrow_other, "rethrow(e)")]
+    for (fn, label) in [(catch_reads_payload, "the_exception"), (catch_rethrow_other, "rethrow(e)"), (catch_counts_exceptions, "current_exceptions")]
         err = try
             W.compile(Entry(fn, (Int64,)); config = Config(; exception_mode = :control))
             nothing

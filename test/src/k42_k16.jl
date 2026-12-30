@@ -138,11 +138,13 @@ end
     local seam_keys = [(r[1], r[2]) for r in W.HETEROGENEOUS_SEAMS]
     @test seam_keys == [
         (W.ClosedWorld, :codeinfos),
+        (W.TypeFlow, :scanned), (W.TypeFlow, :named), (W.jl_weak_t, :target), (W.jl_finalizer_t, :finalizer),
+        (W.jl_task_state_t, :events),
         (W.NirBinding, :value),
         (W.KindFieldTable, :values),
         (W.Late, :value),
         (W.LinkedHashMap, :_slots),
-        (W.jl_excstack_t, :raw),
+        (W.jl_excstack_slot_t, :value),
         (W.CompileStatics, :live_memories),
         (W.CompileStatics, :whole_memories),
         (W.WasmArrayLiteral, :owner),
@@ -241,7 +243,8 @@ end
 
     # LOCATION_READERS names nir_statement_frames as the sole reader
     local active = [r for r in W.LOCATION_READERS if !isempty(r[2])]
-    @test active == [Core.Compiler.TrimVerifier.verify_create_stackframes => (W.nir_statement_frames,)]
+    # (inflate_owned_ir! hands a body's debuginfo back to Julia's inliner and reads no location from it)
+    @test active == [Core.Compiler.TrimVerifier.verify_create_stackframes => (W.nir_statement_frames,), :debuginfo => (W.inflate_owned_ir!,)]
 
     # nir_statement_frames and nir_statement_frame read real compiled bodies (including inlined frames)
     local w = Base.get_world_counter()

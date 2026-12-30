@@ -313,8 +313,9 @@ end
     @test !t.options.standalone
     @test !D.guard_can_match_js_exception(t, Any)
     @test !D.guard_can_match_js_exception(t, Exception) && !D.guard_can_match_js_exception(t, TypeVar(:T))
-    local task_c = readlines(joinpath(homedir(), ".cache", "wasmtarget", "julia", "src", "task.c"))
-    @test occursin("static void JL_NORETURN throw_internal(", task_c[756])
+    # (where a checkout of Julia's sources is there, dev/fetch_julia.sh)
+    local task_c = joinpath(homedir(), ".cache", "wasmtarget", "julia", "src", "task.c")
+    isfile(task_c) && @test occursin("static void JL_NORETURN throw_internal(", readlines(task_c)[756])
     # standalone mode has no JS exceptions: no guard catches one
     local ts = D.Translator(WasmTarget.build_nir(W.check_subset(CodegenCases.f_add, (Int32,), "code_generator", Base.get_world_counter()), "test"),
         D.build_module_output_data(D.DefaultModuleStrategy(D.WasmCompilerOptions_default_options())), D.TranslatorOptions(; standalone = true))

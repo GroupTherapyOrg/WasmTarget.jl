@@ -76,4 +76,32 @@ refusal(f) = try; f(); nothing; catch e; e isa W.ConstructionViolation ? e : ret
     @test r !== nothing && occursin("the arm c", r.what) && occursin("lowers no row", r.what)
 end
 
+# a program's inference leaves the cache every later one reads as it would be had it been first: compiled after one whose broadcast splits a
+# call over an open tuple, a program that prints a Symbol found that to never return
+module After
+const CS = Any[Any[[1, 2]], Any[[1, 2], ["a", "bb"]], Any[["a"], [2.5], [1]]]
+columns(n) = (c = CS[n]; ntuple(i -> c[i], length(c)))
+first_one(n::Int64) = string(length.(columns(n)) .* [1, 2, 3][1:n])
+end
+@testset "a primitive is never inferred over the overlays that call it" begin
+    @test_throws UndefKeywordError W.WasmInterpreter(Base.get_world_counter(); inf_params = Core.Compiler.InferenceParams())
+    W.compile(After.first_one, (Int64,))
+    local world = Base.get_world_counter()
+    local owner = W.WasmInterpreterPackage.WasmCacheOwner(true)
+    for p in W.LOWERED_PRIMITIVES, mi in Base.specializations(p.method)
+        local ci = isdefined(mi, :cache) ? mi.cache : nothing
+        while ci !== nothing
+            @test ci.owner !== owner
+            ci = isdefined(ci, :next) ? ci.next : nothing
+        end
+    end
+    local print_it = Base.specialize_method(only(Base._methods_by_ftype(Tuple{typeof(print),IOBuffer,Symbol}, -1, world)))
+    local ci = print_it.cache
+    while true
+        ci.owner === owner && @test ci.rettype === Nothing
+        isdefined(ci, :next) || break
+        ci = ci.next
+    end
+end
+
 end

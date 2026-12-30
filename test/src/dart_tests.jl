@@ -21,7 +21,7 @@
 # compiles, and every fact of its answer the runner reads equals native's; a fact the runner cannot read yet (a
 # type test/runner.jl does not marshal, or a reader WasmTarget rejects as Unported or Unquarantined) is the
 # runner's own gap, named, never WT's; once every fact reads it fails until re-recorded :compiled. A case recorded :outside stands outside the strict subset by
-# Julia's verifier (D32), and must keep rejecting as OutsideSubset. A failing case prints its outcome, the
+# Julia's verifier (D61), and must keep rejecting as OutsideSubset. A failing case prints its outcome, the
 # rejection's own text among it (A51E9). Native Julia's answer does not depend on
 # WasmTarget's code, so it runs for each case whose group text or record the change adds or edits against
 # CHECK_BASE (dev/check.sh's base, origin/wt2 by default; HEAD~1 under dev/ship.sh), proving a new or edited
@@ -93,7 +93,7 @@ const DART_NATIVE_DUE = let base_c = _dart_group_texts(_dart_at_base("test/smoke
 end
 
 
-# a case outside the strict subset (D32): Julia's verifier's verdict, recorded by the kind of each error
+# a case outside the strict subset (D61): Julia's verifier's verdict, recorded by the kind of each error
 # it reports (WasmTarget.TrimErrorKind), which names no line of the corpus and no printed operand type
 # (those vary with what inference cached before, `n::Int64` after a native run and `n::Any` before one)
 const _Outside = Tuple{Symbol,Vector{WasmTarget.TrimErrorKind}}
@@ -784,17 +784,17 @@ const DART_CASES = Dict{String,Symbol}(
     "dart_string/const_interpolation2" => :rejects,
     "dart_string/escapes" => :rejects,
     "dart_string/interpolate_null" => :rejects,
-    "dart_string/interpolate" => :outside,
+    "dart_string/interpolate" => :compiled,
     "dart_string/interpolate2" => :rejects,
     "dart_string/interpolation_and_buffer" => :rejects,
     "dart_string/interpolation_newline" => :compiled,
-    "dart_string/interpolation_runtime" => :outside,
-    "dart_string/interpolation" => :outside,
+    "dart_string/interpolation_runtime" => :compiled,
+    "dart_string/interpolation" => :compiled,
     "dart_string/interpolation7" => :rejects,
     "dart_string/interpolation8" => :rejects,
     "dart_string/intrinsics" => :rejects,
     "dart_string/join" => :compiled,
-    "dart_string/literals" => :outside,
+    "dart_string/literals" => :compiled,
     "dart_string/multiline_newline" => :rejects,
     "dart_string/multiline_newline_runtime" => :rejects,
     "dart_string/multiline_newline_runtime_1" => :rejects,
@@ -960,7 +960,7 @@ const DART_CASES = Dict{String,Symbol}(
     # tests/language/if_null/
     "dart_if_null/assignment_behavior_instance" => :rejects,
     "dart_if_null/assignment_behavior_static" => :rejects,
-    "dart_if_null/assignment_behavior_receiver" => :outside,
+    "dart_if_null/assignment_behavior_receiver" => :compiled,
     "dart_if_null/assignment_static" => :rejects,
     "dart_if_null/behavior" => :rejects,
     "dart_if_null/evaluation_order" => :rejects,
@@ -968,13 +968,13 @@ const DART_CASES = Dict{String,Symbol}(
     # tests/language/set_literals/
     "dart_set_literals/big_set_literal" => :rejects,
     "dart_set_literals/const_big_set_literal" => :rejects,
-    "dart_set_literals/const_set_literal" => :outside,
-    "dart_set_literals/set_literal" => :outside,
+    "dart_set_literals/const_set_literal" => :compiled,
+    "dart_set_literals/set_literal" => :compiled,
     # tests/language/cascade/
-    "dart_cascade/cascade2" => :outside,
+    "dart_cascade/cascade2" => :compiled,
     "dart_cascade/cascade3" => :rejects,
     "dart_cascade/cascade" => :rejects,
-    "dart_cascade/in_expression_function" => :outside,
+    "dart_cascade/in_expression_function" => :compiled,
     "dart_cascade/in_initializer_list" => :rejects,
     "dart_cascade/nested" => :compiled,
     "dart_cascade/precedence" => :rejects,
@@ -982,15 +982,15 @@ const DART_CASES = Dict{String,Symbol}(
     "dart_this/as_covariant_call_checks" => :rejects,
     "dart_this/as_dynamic_call_checks" => :rejects,
     "dart_this/call_this" => :compiled,
-    "dart_this/implicit_runtime" => :outside,
-    "dart_this/implicit_this" => :outside,
+    "dart_this/implicit_runtime" => :compiled,
+    "dart_this/implicit_this" => :compiled,
     # tests/language/assert/
     "dart_assert/assert" => :compiled,
     "dart_assert/initializer" => :compiled,
     "dart_assert/message" => :compiled,
     "dart_assert/trailing_comma_error" => :rejects,
     "dart_assert/trailing_comma" => :rejects,
-    "dart_assert/with_message" => :outside,
+    "dart_assert/with_message" => :compiled,
     "dart_assert/with_type_test_or_cast" => :rejects,
     # tests/language/final/
     "dart_final/field_initialization_order" => :rejects,
@@ -1004,26 +1004,26 @@ const DART_CASES = Dict{String,Symbol}(
     "dart_abstract/override_adds_optional_args" => :compiled,
     # tests/language/null/
     "dart_null/access_error" => :rejects,
-    "dart_null/inline" => :outside,
+    "dart_null/inline" => :compiled,
     "dart_null/is2" => :compiled,
     "dart_null/is" => :rejects,
     "dart_null/method" => :rejects,
     "dart_null/no_such_method" => :rejects,
-    "dart_null/null2" => :outside,
-    "dart_null/null" => :outside,
-    "dart_null/to_string2" => :outside,
+    "dart_null/null2" => :compiled,
+    "dart_null/null" => :compiled,
+    "dart_null/to_string2" => :compiled,
     "dart_null/to_string" => :rejects,
     # tests/language/null_aware/
     "dart_null_aware/access" => :rejects,
     "dart_null_aware/assignment" => :rejects,
-    "dart_null_aware/dynamic" => :outside,
+    "dart_null_aware/dynamic" => :compiled,
     "dart_null_aware/increment_decrement_postfix" => :rejects,
     "dart_null_aware/increment_decrement_prefix" => :rejects,
     "dart_null_aware/invocation" => :compiled,
     "dart_null_aware/null_aware_index_on_null" => :rejects,
     "dart_null_aware/null_shortening_invocation" => :rejects,
     "dart_null_aware/null_shortening" => :rejects,
-    "dart_null_aware/opt" => :outside,
+    "dart_null_aware/opt" => :compiled,
     # tests/language/double/
     "dart_double/identical" => :compiled,
     "dart_double/int_addition" => :compiled,
@@ -1042,7 +1042,7 @@ const DART_CASES = Dict{String,Symbol}(
     "dart_number/identity2" => :compiled,
     "dart_number/identity" => :compiled,
     "dart_number/infinity" => :rejects,
-    "dart_number/int2" => :outside,
+    "dart_number/int2" => :compiled,
     "dart_number/int64_literal" => :rejects,
     "dart_number/int" => :rejects,
     "dart_number/numbers" => :compiled,
@@ -1050,10 +1050,10 @@ const DART_CASES = Dict{String,Symbol}(
     "dart_number/separators_bigint" => :compiled,
     "dart_number/syntax" => :rejects,
     # tests/language/setter/
-    "dart_setter/checked2" => :outside,
+    "dart_setter/checked2" => :compiled,
     "dart_setter/checked3" => :rejects,
-    "dart_setter/checked_setter" => :outside,
-    "dart_setter/no_getter_call_runtime" => :outside,
+    "dart_setter/checked_setter" => :compiled,
+    "dart_setter/no_getter_call_runtime" => :compiled,
     "dart_setter/override2" => :compiled,
     "dart_setter/override3" => :compiled,
     "dart_setter/override" => :rejects,
@@ -1068,7 +1068,7 @@ const DART_CASES = Dict{String,Symbol}(
     "dart_is/is2" => :rejects,
     "dart_is/is4" => :rejects,
     "dart_is/nan" => :rejects,
-    "dart_is/object" => :outside,
+    "dart_is/object" => :compiled,
     "dart_is/operator_clash" => :rejects,
     "dart_is/operator" => :compiled,
     "dart_is/optimized" => :rejects,
@@ -1152,7 +1152,8 @@ end
 # use (a process's first compile ~30 s, a new path's ~20 s) is no case's cost, and which case pays it depends
 # on the corpus's order. A compile that never returns is cut by dev/check.sh's hard limit (dev/corpus.sh's in
 # the whole run), which names the case _dart_outcome wrote to WT_PROGRESS.
-const DART_COMPILE_BUDGET = get(ENV, "CI", "") == "true" ? 30.0 : 10.0
+# (an installed package's tests run on any machine: there it stops only what never ends)
+const DART_COMPILE_BUDGET = get(ENV, "CI", "") == "true" ? 30.0 : ispath(joinpath(@__DIR__, "..", "..", ".git")) ? 10.0 : 300.0
 _dart_secs(t::NamedTuple)::Float64 = t.time - t.compile_time
 
 # each case's hard limit, its watchdog and its cut (test/dart_limit.jl)
@@ -1187,7 +1188,7 @@ function _dart_breaks(today::Symbol, got)::String
         # compiles; its facts are judged after the runs, a runner gap admitted only here
         got === :compiled || return "recorded :unread, now: $(_dart_said(got))"
     elseif today === :outside
-        # Julia's verifier's verdict (D32): the program stands outside the strict subset, a fact of the
+        # Julia's verifier's verdict (D61): the program stands outside the strict subset, a fact of the
         # program and of Julia, never of a lane's progress
         got isa _Outside || return "recorded :outside, now: $(_dart_said(got))"
     elseif today === :wt_bug

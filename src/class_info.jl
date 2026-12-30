@@ -161,7 +161,8 @@ an is check pick one class for one tuple.
             else
                 push!(get!(() -> DataType[], subclasses, super_class), cls)
             end
-            local sups = get!(() -> class_supertypes(cls, world), supertypes, cls)
+            haskey(supertypes, cls) || (supertypes[cls] = class_supertypes(cls, world))
+            local sups = supertypes[cls]
             for interface in class_implemented_types(sups, chain, cls, world)
                 push!(get!(() -> DataType[], implementors, interface), cls)
             end
@@ -777,7 +778,7 @@ formal(dev/formal/ClassIdNumbering.tla) ConcreteDense, RangeIsa: a class's range
 @parity "dart2wasm/lib/class_info.dart:831 ClassIdNumbering.getConcreteClassIdRange" function get_concrete_class_id_range(self::ClassIdNumbering, klass::Type)::Vector{Range}
     # a singleton type Type{X}: the classes of its one member, X's kind (jl_isa's Type{T} arm)
     klass isa DataType && Base.isType(klass) && !(klass.parameters[1] isa TypeVar) && !(typeof(klass.parameters[1]) <: klass) &&
-        return get_concrete_class_id_range(self, typeof(klass.parameters[1]))
+        return get_concrete_class_id_range(self, type_value_class(klass.parameters[1], self.translator.component))
     local cached = get(self._concrete_class_id_ranges, klass, nothing)
     cached === nothing || return cached
     local ranges = Range[]

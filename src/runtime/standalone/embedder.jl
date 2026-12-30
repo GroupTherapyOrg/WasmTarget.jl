@@ -35,6 +35,13 @@ function, never inlined, as stack_trace_get_current; the array crosses as a refe
     ccall((:stringFromAsciiBytes, "dart"), WasmExternRef, (Any, Int32, Int32), char_codes, start, length)
 
 """
+A new table of the embedder's from objects to a value kept for each while the object lives (dart's `@pragma("wasm:import",
+"dart.expandoCreate") external WasmExternRef expandoCreate()`), read and written by src/julia/runtime/gc.jl.
+"""
+@parity "sdk/lib/_internal/wasm/standalone/embedder.dart:172 expandoCreate" @noinline expando_create()::WasmExternRef =
+    ccall((:expandoCreate, "dart"), WasmExternRef, ())
+
+"""
 The embedder's print of a host string (dart's `@pragma("wasm:import", "dart.print") external WasmVoid
 print(WasmExternRef? line)`): the line to the host's console, where a standalone module's text goes. A method of
 Base's `print` on WasmTarget's own host reference type, since the module Runtime's `print` is Base's.

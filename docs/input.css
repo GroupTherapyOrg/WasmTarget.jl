@@ -222,18 +222,26 @@
   .wt-accent {
     color: var(--accent);
   }
-  .wt-eyebrow {
-    font-family: var(--font-mono);
-    font-size: 0.78rem;
-    font-weight: 500;
-    letter-spacing: 0.01em;
-    color: var(--text-3);
-  }
   .wt-lede {
     color: var(--text-2);
     font-size: 1.125rem;
     line-height: 1.66;
     letter-spacing: -0.01em;
+  }
+  .wt-h2 {
+    font-family: var(--font-sans);
+    font-size: 1.5rem;
+    font-weight: 650;
+    letter-spacing: -0.02em;
+    line-height: 1.25;
+    color: var(--text);
+    padding-bottom: 0.5rem;
+    border-bottom: 1px solid var(--hairline);
+  }
+  .wt-prose {
+    font-size: 0.96875rem;
+    line-height: 1.72;
+    color: var(--text-2);
   }
   .wt-link {
     color: var(--accent);
@@ -260,16 +268,6 @@
     -webkit-box-decoration-break: clone;
   }
 
-  /* Strict neutral monochrome metadata tag (used sparingly in tables only) */
-  /* Understated editorial surface note (uniform 1px hairline, no colored left stripe) */
-  .wt-callout {
-    border-radius: 10px;
-    background: var(--surface);
-    border: 1px solid var(--stage-border);
-    padding: 1rem 1.25rem;
-    box-shadow: none;
-  }
-
   /* Restrained editorial status tags (high-contrast, zero rainbow soup) */
   .wt-status {
     display: inline-flex;
@@ -289,16 +287,6 @@
     color: var(--accent);
     background: var(--accent-soft);
     border-color: var(--accent-edge);
-  }
-  .wt-status-concrete {
-    color: #1e4d7b;
-    background: #eef4fb;
-    border-color: rgba(30, 77, 123, 0.24);
-  }
-  .dark .wt-status-concrete {
-    color: #93c5fd;
-    background: rgba(147, 197, 253, 0.10);
-    border-color: rgba(147, 197, 253, 0.28);
   }
   .wt-status-wip {
     color: #854d0e;
@@ -320,36 +308,6 @@
     background: rgba(148, 163, 184, 0.07);
     border: 1px dashed rgba(148, 163, 184, 0.28);
   }
-  .wt-status-queued {
-    color: var(--text-3);
-    background: transparent;
-    border: 1px solid var(--hairline);
-  }
-
-  .wt-badge {
-    display: inline-flex;
-    align-items: center;
-    height: 1.45rem;
-    padding: 0 0.5rem;
-    border-radius: 0.3rem;
-    background: var(--surface-2);
-    border: 1px solid var(--hairline);
-    color: var(--text-2);
-    font-family: var(--font-mono);
-    font-size: 0.7rem;
-    font-weight: 500;
-    white-space: nowrap;
-  }
-
-  /* Quiet neutral pipeline numeral (used only inside pipeline steps & pillars) */
-  .wt-step-num {
-    font-family: var(--font-mono);
-    font-size: 0.74rem;
-    font-weight: 600;
-    letter-spacing: 0.04em;
-    color: var(--text-3);
-  }
-
   /* Borderless navbar links */
   .wt-nav-link {
     display: inline-flex;
@@ -441,20 +399,147 @@
     box-shadow: inset 0 0 0 1px rgba(0, 0, 0, 0.16), var(--pill-shadow);
   }
 
-  /* Single-level elevated stage (never nested inside another card) */
-  .wt-stage {
+  /* A program: its source, its input and Run, its output, in one frame */
+  .wt-example {
     border-radius: var(--stage-radius);
-    background: var(--surface);
     border: 1px solid var(--stage-border);
+    background: var(--surface);
     box-shadow: var(--shadow);
     overflow: hidden;
   }
-
-  /* Compact flat control group inside interactive islands */
-  .wt-control-bar {
+  .wt-example-bar {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 0.6rem 0.9rem;
+    padding: 0.75rem 1.1rem;
+    border-bottom: 1px solid var(--hairline);
+  }
+  .wt-example-input {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.6rem;
+    font-size: 0.875rem;
+    font-weight: 500;
+    color: var(--text-2);
+  }
+  .wt-example-input input {
+    width: 5.5rem;
+    height: 2.35rem;
+    padding: 0 0.6rem;
     border-radius: 0.5rem;
-    background: var(--stage-bg);
-    border: 1px solid var(--hairline);
+    border: 1px solid var(--hairline-strong);
+    background: var(--bg);
+    color: var(--text);
+    font-family: var(--font-mono);
+    font-size: 0.875rem;
+  }
+  .wt-example-input input:invalid {
+    border-color: var(--jl-l);
+  }
+  .wt-output {
+    min-height: 7.5rem;
+    max-height: 22rem;
+    overflow: auto;
+    margin: 0;
+    padding: 1rem 1.3rem;
+    font-family: var(--font-mono);
+    font-size: 0.8125rem;
+    line-height: 1.6;
+    color: var(--text);
+    white-space: pre;
+  }
+  .wt-output:empty::before {
+    content: "Press Run to see the output.";
+    font-family: var(--font-sans);
+    color: var(--text-3);
+  }
+  .wt-example[data-running] .wt-output:empty::before {
+    content: "";
+  }
+
+  /* The plot of an example; its colors are those of paper, in both themes */
+  .wt-plot {
+    background: #fff;
+    padding: 0.75rem;
+  }
+  .wt-plot canvas {
+    display: block;
+    width: 100%;
+    height: auto;
+  }
+  .wt-example-input input.wt-range {
+    width: 7rem;
+    height: 1.25rem;
+    padding: 0;
+    accent-color: var(--accent);
+  }
+  .wt-live .wt-example-input input.wt-range {
+    width: 5rem;
+  }
+
+  /* A program beside what it makes: the other half sets the height, and the code scrolls in its own */
+  .wt-live {
+    container-type: inline-size;
+  }
+  .wt-live-code .wt-code-panel > :last-child {
+    min-height: 0;
+    max-height: 22rem;
+    overflow: auto;
+  }
+  .wt-live-grid {
+    display: flex;
+    flex-direction: column;
+  }
+  .wt-live-code {
+    order: 1;
+  }
+  .wt-live-run {
+    display: flex;
+    flex-direction: column;
+    height: 100%;
+  }
+  .wt-live-run .wt-plot {
+    flex: 1;
+    display: grid;
+    place-items: center;
+  }
+  .wt-live-run canvas {
+    max-width: 44rem;
+  }
+  .wt-live-foot {
+    display: flex;
+    justify-content: space-between;
+    padding: 0.55rem 1.1rem;
+    border-top: 1px solid var(--hairline);
+    font-size: 0.8125rem;
+    font-variant-numeric: tabular-nums;
+    color: var(--text-2);
+  }
+  @container (min-width: 47rem) {
+    .wt-live-grid {
+      display: grid;
+      grid-template-columns: minmax(0, 1.08fr) minmax(0, 1fr);
+    }
+    .wt-live-grid .wt-live-code {
+      order: 0;
+      position: relative;
+    }
+    .wt-live-grid .wt-code-panel {
+      position: absolute;
+      inset: 0;
+    }
+    .wt-live-grid .wt-code-panel > :last-child {
+      max-height: none;
+    }
+  }
+
+  /* A group of rows in the table of what works */
+  .wt-table tr.wt-group td {
+    background: var(--surface-2);
+    font-weight: 600;
+    color: var(--text);
+    padding: 0.5rem 1rem;
   }
 
   /* Mobile dropdown panel */
@@ -463,11 +548,6 @@
     background: var(--surface);
     border: 1px solid var(--hairline-strong);
     box-shadow: var(--shadow-lift);
-  }
-
-  /* Hairline divider */
-  .wt-divider {
-    border-top: 1px solid var(--hairline);
   }
 
   /* Collapsible source disclosure */
@@ -645,6 +725,12 @@
   html { scroll-behavior: auto; }
 }
 
+.wt-example .wt-code-panel {
+  border: none;
+  border-radius: 0;
+  box-shadow: none;
+}
+
 /* Unlayered Prism Overrides & High-Contrast Syntax Palette */
 .wt-pre code[class*="language-"],
 .wt-pre code {
@@ -678,6 +764,13 @@ pre.wt-pre[class*="language-"] {
   border-radius: 0;
   box-shadow: none;
   padding-right: 1.3rem;
+}
+.wt-live-code pre.wt-pre[class*="language-"] {
+  overflow: visible;
+  width: max-content;
+  min-width: 100%;
+  font-size: 0.75rem;
+  line-height: 1.6;
 }
 
 .wt-pre .token.comment,
@@ -739,77 +832,11 @@ pre.wt-pre[class*="language-"] {
 .wt-copy[data-copied] .wt-copy-done,
 .wt-copy-inline[data-copied] .wt-copy-done { display: inline; }
 
-/* API Reference Search & Hairline Entries */
-.wt-search-bar {
-  position: sticky;
-  top: 4rem;
-  z-index: 20;
-  padding: 0.75rem 0;
-  background: var(--bg);
-  border-bottom: 1px solid var(--hairline);
-}
-.wt-search {
-  width: 100%;
-  height: 2.6rem;
-  padding: 0 0.95rem;
-  border-radius: 0.5rem;
-  background: var(--surface);
-  color: var(--text);
-  font-size: 0.9rem;
-  border: 1px solid var(--hairline-strong);
-  box-shadow: var(--pill-shadow);
-  outline: none;
-  transition: border-color 150ms, box-shadow 150ms;
-}
-.wt-search::placeholder { color: var(--text-3); }
-.wt-search:focus {
-  border-color: var(--focus);
-  box-shadow: 0 0 0 2px var(--accent-soft);
-}
-
-.wt-api-entry {
-  scroll-margin-top: 6rem;
-  border-top: 1px solid var(--hairline);
-  padding: 1.5rem 0;
-  display: flex;
-  flex-direction: column;
-  gap: 0.75rem;
-}
-.wt-api-head {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  justify-content: space-between;
-  gap: 0.5rem 0.75rem;
-}
-.wt-api-name {
-  font-family: var(--font-mono);
-  font-weight: 600;
-  font-size: 0.9375rem;
-  color: var(--text);
-  word-break: break-word;
-}
-.wt-api-kind {
-  font-family: var(--font-mono);
-  font-size: 0.7rem;
-  font-weight: 500;
-  text-transform: uppercase;
-  letter-spacing: 0.05em;
-  padding: 0.14rem 0.5rem;
-  border-radius: 0.3rem;
-  color: var(--text-2);
-  background: var(--surface-2);
-  border: 1px solid var(--hairline);
-}
-
 /* Anchor scroll offsets clearing sticky header */
 h2[id],
 h3[id],
 section[id] {
   scroll-margin-top: 5.5rem;
-}
-[data-api-section][id] {
-  scroll-margin-top: 9.25rem;
 }
 
 /* Long prose identifiers wrap cleanly on narrow viewports without breaking table code pills */

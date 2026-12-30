@@ -30,6 +30,7 @@ jobs:
         with:
           julia-version: '1.12'
           project: docs
+          fresh-registry: 'true'
           cache-key-extra: cpu-generic-${{ hashFiles('src/**/*.jl', 'Project.toml') }}
 
       - name: Build docs (incremental Therapy.jl cache)
@@ -40,20 +41,38 @@ jobs:
           output-dir: docs/dist
           optimize: '2'
 
-      - name: Verify interactive docs islands compiled
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: '26'
+
+      - name: Verify every page and example was built
         run: |
-          test -s docs/dist/_therapy/islands/livescimlude.wasm
-          test -s docs/dist/_therapy/islands/lorenzexplorer.wasm
-          test -s docs/dist/_therapy/islands/imagestudio.wasm
-          test -s docs/dist/_therapy/islands/wavespectrumlab.wasm
-          test -s docs/dist/_therapy/islands/numerickernelbench.wasm
+          for page in index getting-started/index works/index examples/index differences/index api/index; do
+            test -s "docs/dist/$page.html"
+          done
+          for program in shapes tasks dates regex bignum matrix parser lorenz table; do
+            test -s "docs/dist/programs/$program.wasm"
+          done
           test -s docs/dist/_therapy/islands/darkmodetoggle.wasm
-          grep -F 'window.TherapyHydrate["livescimlude"]' docs/dist/index.html
-          grep -F 'window.TherapyHydrate["lorenzexplorer"]' docs/dist/showcase/index.html
-          grep -F 'window.TherapyHydrate["imagestudio"]' docs/dist/showcase/index.html
-          grep -F 'window.TherapyHydrate["wavespectrumlab"]' docs/dist/showcase/index.html
-          grep -F 'window.TherapyHydrate["numerickernelbench"]' docs/dist/showcase/index.html
+          test -s docs/dist/_therapy/islands/pendulumplot.wasm
+          grep -F 'data-example="shapes"' docs/dist/examples/index.html
           grep -F 'rel="icon" type="image/svg+xml"' docs/dist/index.html
+
+      - name: Compare every example with native Julia
+        run: julia --project=docs docs/checks/run.jl
+
+      - name: Check what the site says does not work, and random numbers
+        run: |
+          julia --project=docs docs/checks/refused.jl
+          julia --project=docs docs/checks/random.jl
+
+      - name: Press Run on every example in Chromium
+        run: |
+          npm install --no-save playwright
+          npx playwright install --with-deps chromium
+          julia --project=docs docs/checks/start.jl
+          node docs/checks/browser.mjs docs/dist
 
       - name: Upload GitHub Pages artifact
         uses: GroupTherapyOrg/actions/deploy-pages@v1

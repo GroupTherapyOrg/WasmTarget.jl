@@ -164,6 +164,11 @@ reference). Julia's differs: its runtime has no wasm array, so the type names th
 no Julia operation reads it.
 """
 @quarantine pin"sdk/lib/_wasm/wasm_types.dart:731 WasmArray" "dart:_wasm's WasmArray, a class of dart's runtime naming a wasm array of T; Julia differs: Julia's runtime has no wasm array, so a 64-bit primitive type names the representation in a value's type and no Julia operation reads it" Core.Any primitive type WasmArray{T} <: Any 64 end
+"""
+    ImmutableWasmArray{T}
+
+A wasm array of `T` whose elements never change.
+"""
 @quarantine pin"sdk/lib/_wasm/wasm_types.dart:814 ImmutableWasmArray" "dart:_wasm's ImmutableWasmArray, a class of dart's runtime naming an immutable wasm array of T; Julia differs: Julia's runtime has no wasm array, so a field's type names it" Core.Union struct ImmutableWasmArray{T}
     _never::Union{}
     ImmutableWasmArray{T}(args...) where {T} = reject!(Internal("src/julia/wasm_array.jl: ImmutableWasmArray has no Julia value; a field of its type holds the wasm array itself"), "ImmutableWasmArray")
@@ -677,6 +682,26 @@ as dart's byte view holds the index of its first byte in its buffer's data array
 @quarantine pin"precedent(dart: sdk/lib/_internal/wasm/common/typed_data.dart:93 ByteDataBase.offsetInBytes)" "a pointer's byte offset from its base's first element, as dart's byte view holds its offsetInBytes into its buffer's data array; Julia differs: natively a Ptr's address is its offset in the one address space, UInt of it" Core.Ptr @noinline wasm_pointer_offset(p::Ptr)::UInt = UInt(p)
 
 """
+    wasm_pointer_extent(p) -> Int
+
+How many bytes the data array the pointer `p` points into holds, or -1 where its base is no array (an object of its own, or
+none): dart's byte view of a buffer knows as many, its data array's length times its element's size
+(sdk/lib/_internal/wasm/common/typed_data.dart:94 ByteDataBase.lengthInBytes). Julia's differs: natively an address says
+nothing of the object it is in, so always -1, hidden from inference as wasm_pointer_based's answer is.
+"""
+@quarantine pin"precedent(dart: sdk/lib/_internal/wasm/common/typed_data.dart:94 ByteDataBase.lengthInBytes)" "the bytes of the data array a pointer points into, as dart's byte buffer reads its length from its data array; Julia differs: natively a Ptr is an address, which says nothing of the object it is in" Core.compilerbarrier @noinline wasm_pointer_extent(p::Ptr)::Int = Core.compilerbarrier(:const, -1)
+
+"""
+    wasm_pointer_one_storage(dst, src, n) -> Bool
+
+Whether `n` bytes at `src` copy to `dst` by one `array.copy`: both point into data arrays of one storage, on whole elements, and `n`
+is a number of them, the test dart's typed lists make before they copy so (sdk/lib/_internal/wasm/common/typed_data.dart:2459
+WasmI8ArrayBase._trySetRangeFastPath, whose `false` sends the copy to the walk of the elements). Julia's differs: natively every
+copy is C's memmove, so always true, hidden from inference as wasm_pointer_based's answer is.
+"""
+@quarantine pin"sdk/lib/_internal/wasm/common/typed_data.dart:2459 WasmI8ArrayBase._trySetRangeFastPath" "whether two pointers' bytes copy by one array.copy, as dart's typed lists ask before they walk the elements; Julia differs: natively every copy is C's memmove" Core.compilerbarrier @noinline wasm_pointer_one_storage(dst::Ptr{Cvoid}, src::Ptr{Cvoid}, n::UInt)::Bool = Core.compilerbarrier(:const, true)
+
+"""
     wasm_pointer_copy!(dst, src, n) -> Nothing
 
 Copies `n` bytes from the pointer `src` to the pointer `dst`, the ranges possibly overlapping: C's memmove
@@ -694,6 +719,17 @@ so the code generator meets the call and lowers it; natively C's memmove.
     return nothing
 end
 
+
+"""
+    known_constant(x) -> Bool
+
+Whether `x` is a constant where inference meets this call, which the call then is too: LLVM's `llvm.is.constant`, by which a function
+that Julia folds for a constant argument has another body for one only run time knows. A method that asks is written
+`@constprop :aggressive`, and returns one type either way. Natively always true: nothing is slower there for being folded late.
+"""
+@quarantine pin"julia/Compiler/src/abstractinterpretation.jl:2653 abstract_call_known" "whether an argument is a constant of the program, which WasmTarget's inference answers as Julia's answers the calls it knows" Core.compilerbarrier @noinline function known_constant(@nospecialize(x))::Bool
+    return Core.compilerbarrier(:const, true)::Bool
+end
 
 """
     to_js_string(s::String) -> WasmExternRef

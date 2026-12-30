@@ -118,7 +118,7 @@ layout holds it as each kind's first field, written from Julia's `Nothing <: T` 
 kinds' fields). dart reads its field from any kind; a Julia kind's struct shares no prefix with
 another's, so the answer is Julia's own, by kind, as jl_isa answers `nothing` (julia/src/subtype.c:2511):
 a DataType is a supertype of Nothing only as Nothing or Any, a Union where either member is, Union{}
-never.
+never, a UnionAll as Julia answered when the module was compiled (src/julia/runtime/rtutils.jl open_type_answer).
 """
 @parity "sdk/lib/_internal/wasm/common/type.dart:68 _Type.isDeclaredNullable" function _Type_is_declared_nullable(t::Type)::Bool
     jl_typetagis(t, DataType) && return (d = unsafe_cast(DataType, t); d === Nothing || d === Any)
@@ -126,6 +126,7 @@ never.
         local u = unsafe_cast(Union, t)
         return _Type_is_declared_nullable(unsafe_cast(Type, u.a)) || _Type_is_declared_nullable(unsafe_cast(Type, u.b))
     end
+    jl_typetagis(t, UnionAll) && return open_type_answer(open_type_row(t), Int32(0), _InterfaceType_class_id(Nothing))
     return false
 end
 
@@ -145,9 +146,8 @@ type class, here a switch over Julia's kinds by the type value's own class:
   is of either member, subtype.c's rule for a concrete type on the left (julia/src/subtype.c:1419
   subtype, its `jl_is_uniontype(y)` arm), each member a type again;
 - `Union{}`'s kind is dart's `_BottomType`: no value.
-A UnionAll or an open tuple type never reaches here from the program: a run-time type test
-compiles only where the program's type values hold none (src/julia/runtime/rtutils.jl
-check_run_time_type_values, at link time); a UnionAll of WasmTarget's own runtime raises, loud.
+A UnionAll, a Vararg tuple type and a `Type{X}` of one are answered first, from the module's tables of Julia's own
+answers (src/julia/runtime/rtutils.jl open_isa).
 
 precedent(julia: julia/src/subtype.c:2511 jl_isa, the kinds told apart by the type value's tag).
 Julia's differs from dart: its Union is a kind of its own, where dart's nullable type is a flag.
@@ -156,6 +156,8 @@ Julia's differs from dart: its Union is a kind of its own, where dart's nullable
     # Any, dart's _TopType (Object?), whose class row the class table does not hold (types.jl
     # _buildTypeRules skips the top): every value is of it
     t === Any && return _TopType__check_instance(o)
+    local open = open_type_row(t)
+    open >= Int32(0) && return open_isa(o, t, open)
     if jl_typetagis(t, DataType)
         local d = unsafe_cast(DataType, t)
         # a tuple type is dart's record type (_RecordType), any other DataType its interface type
@@ -172,10 +174,8 @@ Julia's differs from dart: its Union is a kind of its own, where dart's nullable
     elseif jl_typetagis(t, Core.TypeofBottom)
         return _BottomType__check_instance(o)
     end
-    # a UnionAll, which no type value of the program is where a run-time test compiles (the code
-    # generator's link-time check), here only one of WasmTarget's own runtime (a TypeError's `Type`):
-    # loud, never an answer
-    Error__throw_with_current_stack_trace(ErrorException("WasmTarget: a run-time type test against a UnionAll, which Julia's subtype decides by its environment"))
+    # every kind of type value is answered above (open_type_row raises for a UnionAll made as the program ran)
+    Error__throw_with_current_stack_trace(ErrorException("WasmTarget: a type test of a value that is no type"))
 end
 
 """
@@ -205,8 +205,7 @@ Whether the tuple type `s` is a subtype of the tuple type `t` (dart's `_TypeUniv
 the same shape, Julia's same number of fields, and each of `s`'s fields a subtype of `t`'s at its
 index, Julia's covariant tuple (julia/src/subtype.c:1348 subtype_tuple), each field under the walk's union
 decisions `e` (Julia's jl_stenv_t, where dart passes its type environments), so a Union in a field is decided by
-one member as subtype_tuple's walk decides it. No Vararg field reaches here (src/julia/runtime/rtutils.jl
-run_time_type_gap).
+one member as subtype_tuple's walk decides it. No Vararg field reaches here (src/julia/runtime/rtutils.jl open_subtype).
 """
 @parity "sdk/lib/_internal/wasm/common/type.dart:1322 _TypeUniverse.isRecordSubtype" function _TypeUniverse_is_record_subtype(s::DataType, t::DataType, e::Union{Nothing,JlStEnv})::Bool
     local sp = s.parameters
@@ -267,8 +266,8 @@ side decided by one member by that side's union decisions in `e`, Julia's jl_ste
 type environments, the walk run inside Julia's loops over them, every choice of the left's with some of the
 right's: src/julia/runtime/jltypes.jl jl_subtype), then two classes' DataTypes by the class
 table, the one relation the instance check reads, two tuple types by dart's record rule (type.dart:1440,
-isRecordSubtype, Julia's subtype_tuple), and Julia's Type{X} by subtype.c:1550's rule. A program holding
-a UnionAll beside a run-time subtype test rejects, located, at link time.
+isRecordSubtype, Julia's subtype_tuple), and Julia's Type{X} by subtype.c:1550's rule. A UnionAll, a
+Vararg tuple type and a `Type{X}` of one, whose answer Julia's environment gives, are read from the module's tables.
 dart's function, FutureOr and type-parameter rules have no Julia kind.
 """
 @parity "sdk/lib/_internal/wasm/common/type.dart:1351 _TypeUniverse.isSubtype" function _TypeUniverse_is_subtype(s::Type, t::Type, e::Union{Nothing,JlStEnv})::Bool
@@ -282,6 +281,10 @@ dart's function, FutureOr and type-parameter rules have no Julia kind.
     t === Any && return true
     # Right bottom:
     jl_typetagis(t, Core.TypeofBottom) && return false
+    # A UnionAll, a Vararg tuple type or a `Type{X}` of one on either side: Julia's own answer, from the module's tables
+    # (src/julia/runtime/rtutils.jl open_subtype)
+    local open = open_subtype(s, t)
+    open >= Int32(0) && return open == Int32(1)
     # Julia's Union (julia/src/subtype.c:1419 subtype), left then right, each decided by one member by its side's
     # union decisions (pick_union_element), the right past a member that is the left itself (obviously_in_union):
     # the walk runs inside Julia's loops over them, every choice of the left's with some of the right's
@@ -309,8 +312,7 @@ dart's function, FutureOr and type-parameter rules have no Julia kind.
     # other type is below Nothing (julia/src/subtype.c:1419 subtype)
     (s === Nothing || t === Nothing) && return false
     # two DataTypes: tuple types by the record rule, a Type{X} by subtype.c:1550's, any other by the
-    # class table; a UnionAll, which a program holding beside a run-time subtype test rejects, located,
-    # at link time (src/julia/runtime/rtutils.jl check_run_time_type_values), never reaches here
+    # class table
     if jl_typetagis(s, DataType) && jl_typetagis(t, DataType)
         local sd = unsafe_cast(DataType, s)
         local td = unsafe_cast(DataType, t)
@@ -335,9 +337,7 @@ dart's function, FutureOr and type-parameter rules have no Julia kind.
         end
         return _TypeUniverse_is_interface_subtype(sd, td)
     end
-    # a UnionAll, which that link-time check rejects in the program; here only one of WasmTarget's own
-    # runtime: loud, never an answer
-    Error__throw_with_current_stack_trace(ErrorException("WasmTarget: a run-time subtype test of a UnionAll, which Julia's subtype decides by its environment"))
+    Error__throw_with_current_stack_trace(ErrorException("WasmTarget: a subtype test of a value that is no type"))
 end
 
 """

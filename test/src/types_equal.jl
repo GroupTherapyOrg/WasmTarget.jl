@@ -3,7 +3,6 @@
 # answered by Julia's own jl_types_equal, an operand typed DataType keyed by its remainder where Julia's
 # obviously_unequal answers by identity (subtype.c:436), run by the bool_cases arm (src/intrinsics.jl). The model:
 # dev/formal/TypesEqualSplit.tla (Total, Agrees). Julia's equality is no identity: two distinct types can be equal.
-# The walk of the program's type values (check_run_time_type_values) meets the Dict's #undef key slots.
 module TypesEqualTest
 using Test, WasmTarget
 isdefined(Main, :WTChild) || Base.include(Main, joinpath(@__DIR__, "..", "run_child.jl"))

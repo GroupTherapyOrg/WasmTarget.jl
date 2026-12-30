@@ -102,6 +102,8 @@ const C = Cases
         WTChild.compiled_case("entry_false(3.5)", W.compile, C.entry_false, (3.5,)),
         WTChild.compiled_case("entry_false(-1.25)", W.compile, C.entry_false, (-1.25,)),
         WTChild.compiled_case("entry_true(3.5)", W.compile, C.entry_true, (3.5,)),
+        WTChild.compiled_case("entry_dyn(3.5, true)", W.compile, C.entry_dyn, (3.5, true)),
+        WTChild.compiled_case("entry_dyn(3.5, false)", W.compile, C.entry_dyn, (3.5, false)),
         WTChild.compiled_case("entry_union_same_env(true)", W.compile, C.entry_union_same_env, (true,)),
         WTChild.compiled_case("entry_union_same_env(false)", W.compile, C.entry_union_same_env, (false,)),
         WTChild.compiled_case("gref_push_name(5)", W.compile, C.gref_push_name, (Int64(5),)),
@@ -113,18 +115,8 @@ const C = Cases
         @test (r.label => r.why) == (r.label => "")
     end
 
-    # 3. Unfoldable Core._compute_sparams (dynamic flag::Bool produces distinct envs)
-    # fails fast with a located RejectionError naming the statement rather than hanging.
-    local dyn_err = try
-        W.compile(C.entry_dyn, (Float64, Bool))
-        nothing
-    catch e
-        e
-    end
-    @test dyn_err isa W.RejectionError
-    @test occursin("entry_dyn", dyn_err.at)
-    @test occursin("statement", dyn_err.at)
-    @test occursin("host_runtime_constant_unmade", sprint(showerror, dyn_err))
+    # 3. A flag only run time knows is one of two types (test/src/open_types.jl runs such programs)
+    @test W.compile(C.entry_dyn, (Float64, Bool)) isa Vector{UInt8}
 
     # 4. Direct and nested host-runtime constants reject fast with located RejectionError.
     for (fn, expected_type) in (

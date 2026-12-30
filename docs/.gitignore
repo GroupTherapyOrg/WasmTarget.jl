@@ -1,0 +1,3 @@
+# The examples as a build compiled them
+.cache/
+.therapy-cache/

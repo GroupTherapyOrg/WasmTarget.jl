@@ -2,11 +2,10 @@
 # WasmTarget.jl Documentation Site
 #
 # Usage (from WasmTarget.jl root directory, Julia 1.12 or 1.13):
-#   julia --project=docs docs/app.jl dev                 # Development server with surgical HMR
-#   julia --project=docs docs/app.jl build               # Build static site to docs/dist
-#   julia --project=docs docs/app.jl preview --port 4174 # Serve built docs/dist locally over HTTP
-#
-# Built with Therapy.jl, WasmTarget.jl, and WasmMakie.jl.
+#   julia --project=docs docs/app.jl dev                 # Development server (the examples run in a build only)
+#   julia --project=docs docs/app.jl build               # Compile the examples and build the site in docs/dist
+#   julia --project=docs docs/app.jl preview --port 4174 # Serve docs/dist
+#   julia --project=docs docs/checks/run.jl              # Run every example and compare it with native Julia
 
 if !haskey(ENV, "JULIA_PROJECT")
     using Pkg
@@ -14,15 +13,9 @@ if !haskey(ENV, "JULIA_PROJECT")
 end
 
 using Therapy
-using WasmMakie
+using WasmMakie # draws the plot of an example, in a canvas Therapy gives it
 
-# Register WasmMakie as the Canvas2D host provider so @island plots compile
-# against its 72-op "canvas2d" host module and embed its JS glue cleanly.
-Therapy.register_canvas_provider!(
-    name = "WasmMakie",
-    import_specs = WasmMakie.import_specs,
-    js_glue = WasmMakie.js_glue,
-)
+include("compile_programs.jl")
 
 # Preserve relative THERAPY_CACHE_DIR (e.g. ".therapy-cache" from CI actions)
 # before switching cwd into docs/, so actions/cache restores and saves the exact dir.
@@ -41,6 +34,16 @@ const DOCS_FAVICON = "data:image/svg+xml,%3Csvg%20xmlns%3D%27http%3A%2F%2Fwww.w3
 
 const DOCS_HEAD_EXTRA = """<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">"""
 
+# The examples are compiled first, so a page can say how large each one is.
+const CACHE = get(ENV, "THERAPY_CACHE_DIR", "")
+const PROGRAM_CACHE = joinpath(isempty(CACHE) ? joinpath(@__DIR__, ".cache") : CACHE, "programs")
+const PROGRAM_BYTES = Dict{String,Int}()
+if IS_BUILD
+    for name in CompilePrograms.NAMES
+        PROGRAM_BYTES[name] = filesize(CompilePrograms.compiled(name, PROGRAM_CACHE))
+    end
+end
+
 app = App(
     routes_dir = "src/routes",
     components_dir = "src/components",
@@ -54,6 +57,8 @@ app = App(
 )
 
 Therapy.run(app)
+
+IS_BUILD && CompilePrograms.build(app.output_dir, PROGRAM_CACHE)
 
 # Post-build: version the generated stylesheet URL so browsers never pair a
 # cached stylesheet with newly deployed HTML. No-op in dev/preview modes.

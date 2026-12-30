@@ -5,7 +5,7 @@
 The tables of dynamic calls: for each call shape a dynamic call site has, the classes whose member
 answers it, by class id, a targets table and a class ids table, packed with unique offsets.
 
-Julia's trim verifier, whose subset WasmTarget compiles (ledger D32), rejects every call it cannot
+Julia's trim verifier, which reads a program after its type flow resolved its run-time calls (ledger D61), rejects every call it cannot
 resolve statically but one whose result is Union{}, which it lets through as a warning
 (Compiler/src/verifytrim.jl:254-256 downgrades every unresolved call of that result); that call is
 a call Julia proved throws, Julia's MethodError where no method matches, else the matched method's own exception, the code generator's to emit (visitStaticInvocation), never a dynamic call. So no NIR statement is a dynamic call, no call shape is
@@ -41,7 +41,7 @@ end
 
 """
 A dynamic selector: a call shape a dynamic call site has, its wasm signature, its targets by class id
-and its offset in the tables once placed. Julia's trim verifier leaves no dynamic call (ledger D32),
+and its offset in the tables once placed. Julia's trim verifier leaves no dynamic call (ledger D61),
 so DynamicDispatchTable.build makes none in a Julia program. Equal by shape, as dart's is. Its targets
 are the members _lookupTarget answers, which takes the Kernel table's DynamicInvocation row, a
 NoCounterpart: a target is one too, so the map holds no value and no forwarder can be asked for.
@@ -92,7 +92,7 @@ unique offsets; define the targets and class ids tables. A Julia program has no 
     self.dynamic_selectors[] = LinkedHashMap{CallShape,DynamicSelector}()
     # dart's loop making a DynamicSelector per shape (:54-59): a shape is the collector's error
     isempty(dynamic_call_shapes) ||
-        reject!(Internal("dart2wasm/lib/dynamic_dispatch_table.dart:52 DynamicDispatchTable.build: $(length(dynamic_call_shapes)) dynamic call shape(s), where Julia's trim verifier admits no dynamic call (D32)"), "DynamicDispatchTable.build")
+        reject!(Internal("dart2wasm/lib/dynamic_dispatch_table.dart:52 DynamicDispatchTable.build: $(length(dynamic_call_shapes)) dynamic call shape(s), where Julia's trim verifier admits no dynamic call (D61)"), "DynamicDispatchTable.build")
     local rows = Row{TableEntry}[]
     # A dynamic call may not succeed, so the offsets are unique
     self._table[] = build_row_displacement_table(rows; unique_offsets = true)
@@ -106,7 +106,7 @@ end
 The member a class's instance answers a dynamic selector with, or `nothing`: dart looks the selector's name up
 in the class's members (ClassHierarchy.getDispatchTarget), for build, over the selectors it makes from the
 program's dynamic call shapes. A dynamic selector is a dynamic call's (Kernel's DynamicInvocation, DynamicGet and
-DynamicSet), which Julia's trim verifier admits none of (D32), so build rejects any shape before it would make one,
+DynamicSet), which Julia's trim verifier admits none of (D61), so build rejects any shape before it would make one,
 and the selector this looks up is NoCounterpart, which no value inhabits: no call reaches it. Its rejection reads
 the Kernel table's DynamicInvocation row (no_counterpart_rejection, src/julia/kernel.jl), the one source of why.
 """
@@ -124,7 +124,7 @@ Write the targets table: each run of slots from a slot whose shape has a compile
 holding one target and shape at consecutive class ids (calculateStrideWith), is set to the target's dynamic
 forwarder for that shape where one was made, in the element section of the target's module, or, a run of
 strideElementTableLimit slots or more, by `table.fill` in that module's start function, the forwarder declared.
-A Julia program places no entry (the type's docstring: Julia's trim verifier admits no dynamic call, D32), so
+A Julia program places no entry (the type's docstring: Julia's trim verifier admits no dynamic call, D61), so
 the first _findNextEntry ends the walk and nothing is written.
 """
 @parity "dart2wasm/lib/dynamic_dispatch_table.dart:199 DynamicDispatchTable.outputTargetTable" function output_target_table(self::DynamicDispatchTable)::Nothing
@@ -263,7 +263,7 @@ end
 
 """
 The call shapes of `component`'s dynamic call sites. dart visits Kernel's dynamic invocations,
-gets and sets and its calls of a Function value; Julia's trim verifier (D32) leaves no unresolved
+gets and sets and its calls of a Function value; Julia's trim verifier (D61) leaves no unresolved
 call in the NIR, and a call of a function value is an invoke of its MethodInstance, so no Julia
 statement is any of them (the Kernel table's DynamicInvocation, DynamicGet, DynamicSet and
 FunctionInvocation rows, NoCounterpart): no statement is visited and none adds a shape.

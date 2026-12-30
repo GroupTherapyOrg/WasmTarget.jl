@@ -223,8 +223,8 @@ isdefined(Main, :WTChild) || Base.include(Main, joinpath(@__DIR__, "..", "run_ch
     k == 6 ? (1, 2.0) : k == 7 ? ((1, 2), 3) : ()
 rt_isa(k::Int64, j::Int64) = isa(value_at(k), type_at(j)) ? 1 : 0
 rt_as(k::Int64, j::Int64) = (typeassert(value_at(k), type_at(j)); 1)
-# the same test where the program holds a type value the runtime decides by no ported kind: an open
-# tuple type, and a UnionAll
+# the same test where the program holds a type value the class table does not decide: an open tuple type, and a
+# UnionAll
 @noinline open_type_at(j::Int64)::Any = j == 1 ? Int64 : Tuple{Any}
 rt_open(k::Int64, j::Int64) = isa(value_at(k), open_type_at(j)) ? 1 : 0
 # a concrete tuple type: (1, 2) in a top-typed slot is its arity's record, which no class-table row puts
@@ -275,21 +275,18 @@ rt_all(k::Int64, j::Int64) = isa(value_at(k), all_type_at(j)) ? 1 : 0
     for r in Main.WTChild.run_cases([Main.WTChild.RunCase("rt_kind_pair($k)", kp, (k,), Main.WTChild.native_answer(rt_kind_pair, (k,))) for k in 1:5])
         @test r.ok || (@info r.label r.why; false)
     end
-    # Tuple{T,T} where T: the general arm, rejected at run_time_type_gap's UnionAll row, located
-    local se = try; W.compile(rt_same_pair, (Int64,)); nothing; catch x; x; end
-    @test se isa W.RejectionError && se.rejection isa W.Unquarantined &&
-          startswith(se.rejection.row, "src/julia/runtime/rtutils.jl run_time_type_gap: the type Tuple{T, T} where T, a UnionAll")
-    # a Vararg tuple type, its length only run time knows: rejected at the test, located (Julia's own row)
-    local ve = try; W.compile(rt_vararg, (Int64, Int64)); nothing; catch x; x; end
-    @test ve isa W.RejectionError && occursin("Vararg", sprint(showerror, ve))
-    # one holding the UnionAll Vector: its constant is made (the closed world numbers Vector.body,
-    # constants.dart:430 _makeInterfaceTypeConstant), so the link-time check of the program's type values
-    # meets it, rejected at run_time_type_gap's UnionAll row, located (Julia's jl_isa decides it by its
-    # environment, subtype.c:1419)
-    local u = try; W.compile(rt_all, (Int64, Int64)); nothing; catch x; x; end
-    @test u isa W.RejectionError && u.rejection isa W.Unquarantined &&
-          startswith(u.rejection.row, "src/julia/runtime/rtutils.jl run_time_type_gap: the type Vector, a UnionAll") &&
-          occursin("a run-time type test where the program holds the type Vector", sprint(showerror, u))
+    # Tuple{T,T} where T, a Vararg tuple type and the UnionAll Vector: Julia's own answers, from the module's tables
+    # (src/julia/runtime/rtutils.jl open_isa)
+    local open_cases = Main.WTChild.RunCase[]
+    local sb = W.compile(rt_same_pair, (Int64,))
+    append!(open_cases, [Main.WTChild.RunCase("rt_same_pair($k)", sb, (k,), Main.WTChild.native_answer(rt_same_pair, (k,))) for k in 1:8])
+    for f in (rt_vararg, rt_all)
+        local fb = W.compile(f, (Int64, Int64))
+        append!(open_cases, [Main.WTChild.RunCase("$(nameof(f))($k, $j)", fb, (k, j), Main.WTChild.native_answer(f, (k, j))) for k in 1:8 for j in 1:2])
+    end
+    for r in Main.WTChild.run_cases(open_cases)
+        @test r.ok || (@info r.label r.why; false)
+    end
 end
 end
 

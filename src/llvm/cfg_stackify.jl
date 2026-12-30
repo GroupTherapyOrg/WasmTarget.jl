@@ -402,8 +402,8 @@ formal(dev/formal/CFGStackify.tla) WellNested, CatchDepthCorrect: the markers st
     #     ... catch handler body ...
     local insert_pos = get_latest_insert_pos(mf, h, before_set, after_set)
     # the CATCH clause: its destination BLOCK returns the caught value, WasmTarget's tag's payload
-    local catch_ = mf.blocks[mbb].instrs[1]
-    catch_.opcode == CATCH || reject!(Internal("src/llvm/cfg_stackify.jl place_try_table_marker: the EH pad $mbb does not begin with its CATCH"), "placeTryTableMarker")
+    # (past the END_LOOP of a loop that ends where the pad begins)
+    find_catch(mf, mbb) === nothing && reject!(Internal("src/llvm/cfg_stackify.jl place_try_table_marker: the EH pad $mbb does not begin with its CATCH"), "placeTryTableMarker")
     local block = MachineInstr(BLOCK, MachineOperand[MOImm(BLOCK_TYPE_CATCH)], h)
     # the TRY_TABLE's operands: its block type, its catch clause count, the clause (wasm's catch, 0x00,
     # of the one tag) and the clause's destination

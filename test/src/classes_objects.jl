@@ -84,8 +84,8 @@ end
         D.build_module_output_data(D.DefaultModuleStrategy(D.WasmCompilerOptions_default_options())), D.TranslatorOptions())
     local mi = only(nb.ci.def for nb in t.component if nb.ci.def.def.name === :made)
     local g = D.get_inlinable_member_code_generator(t, IR.FunctionType(IR.ValueType[], IR.ValueType[]), mi)
-    # Base's stdout is host state Base.__init__ set: the tear-off's read of it rejects there, located
-    local e = try; D.visit_static_tear_off(g, W.NirGlobal(W.nir_binding!(W.NirBindings(t.component.world), GlobalRef(Base, :stdout))), IR.NumType_i32); nothing; catch x; x; end
+    # Base's stdin is host state Base.__init__ set: the tear-off's read of it rejects there, located
+    local e = try; D.visit_static_tear_off(g, W.NirGlobal(W.nir_binding!(W.NirBindings(t.component.world), GlobalRef(Base, :stdin))), IR.NumType_i32); nothing; catch x; x; end
     @test e isa W.RejectionError && e.rejection isa W.Unquarantined && occursin("Base.__init__", e.rejection.row)
     # Tuple{...}.parameters: a getfield of a type constant, its class DataType, run against native
     local f = EgalCases.nparams
@@ -136,9 +136,8 @@ end
     @test W.managed_pointer(P) && !W.managed_pointer(Int) && W.type_promote_integer(P) === nothing
     @test W.class_instance_fields(P, "classes") == [W.ClassField(P, 0, "base", Union{Nothing,W.WasmEqRef}, false), W.ClassField(P, 0, "offset", UInt64, false)]
     @test W.class_instance_fields(Memory{P}, "classes")[1].type === W.WasmArray{Union{P,Nothing}}
-    # an atomic memory: a located rejection
-    local e = try; W.class_instance_fields(AtomicMemory{Int}, "classes"); nothing; catch x; x; end
-    @test e isa W.RejectionError && e.rejection isa W.Unquarantined
+    # an atomic memory holds its elements as a plain one does: one thread runs a module
+    @test [(f.name, f.type) for f in W.class_instance_fields(AtomicMemory{Int}, "classes")] == [(f.name, f.type) for f in W.class_instance_fields(Memory{Int}, "classes")]
     # a memory of 128-bit primitives holds each element's struct of two halves by reference (de233c7a,
     # LegalizeIntegerTypes.cpp ExpandIntOp_STORE), as a memory of pointers holds each pointer's struct
     @test W.class_instance_fields(Memory{Int128}, "classes")[1].type === W.WasmArray{Union{Int128,Nothing}}
