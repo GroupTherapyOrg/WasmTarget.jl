@@ -32,27 +32,46 @@ The Dart version WasmTarget is pinned to has them no more, so the port cites 3.1
 Two things are Julia's alone:
 
 1. **Types are values.** The compiler handles a page's new types as `DataType` objects, data like any other, and seldom an object of them. So the
-   compiled compiler needs no new struct types to compile code about new types. This is what makes the first step small.
+   compiled compiler needs no new struct types to compile code about new types.
 2. **World ages.** Julia runs its compiler in the world it was built in (`jl_typeinf_world`), so a program that redefines a method of Base
    does not change it. A closed compiled world is that by construction. (Today a redefined `string` drops the compiler's own code
    too, and compiling in the page becomes unusable.)
+
+## What was measured
+
+Time in the page for one small function with a comprehension, interpreted: parsing 25 ms, lowering 75 ms, inference and optimizing about 100 ms
+the first time. So the parser and lowering are half of it, and they work on text and trees and seldom ask about types.
+
+## Where the precedent does not fit
+
+Found by an adversarial review of this plan, and to be settled before step 4:
+
+- WasmTarget holds what it knows of a type (its name, supertype, field types, hash) in tables by class id, made when the program is compiled. A type
+  made in the page has no row. The compiled compiler reads those fields of the page's types all the time.
+- Two objects for one type would make `===` false. Either every type constant of the compiled part is the image's object, or the two are translated
+  where one side calls the other.
+- Dart's later modules only add classes to calls that look at one receiver. A method of Julia is chosen by all its arguments, and may be added for types the
+  compiled part already has.
+
+The likely answer is that the compiled compiler works on the page's own type objects (`PData`, `PObj`), its queries (`<:`, method lookup, bindings) going to
+the page's ports, and only its own data (IR, lattice elements, work lists) being WasmTarget's structs.
 
 ## Steps
 
 Each has a number that says whether to go on.
 
-1. **What stands in the way.** Compile `Base.Compiler`'s entry (`typeinf_ext_toplevel`) with WasmTarget as it is, and count the refusals by cause.
-2. **Inference of one function.** The compiled compiler infers and optimizes `f(x) = x + 1` against the image's methods. The runtime calls it makes
-   (`julia/src/gf.c`, `subtype.c`) go to the ports, over the same `DataType` objects as the compiled code. Compare the optimized code with native
-   Julia's, statement by statement. Measure the time and the size.
-3. **All programs**, with the compiled compiler in place of the interpreted one, and the size of the download, raw and compressed.
-4. **Shared layouts**: the page's generator reads and writes compiled objects directly, by the table above.
-5. **Lowering and the parser** the same way.
-6. **Binaryen in the page**: measured with and without, kept as an optional download if it clearly helps.
-7. **The REPL**: Julia's own, over a terminal in the page.
+1. **The parser**: JuliaSyntax compiled by WasmTarget, as `Meta.parse` already is for ordinary programs. Text in, the page's `Expr` or syntax tree
+   out. Measure the time and the size.
+2. **Lowering**: JuliaLowering the same way. Its questions about modules go to the page's ports, macros to the interpreter.
+3. **What stands in the way of the compiler**: compile `Base.Compiler`'s entry (`typeinf_ext_toplevel`) as it is, and count the refusals by cause.
+4. **Inference of one function** by the compiled compiler, its optimized code compared with native Julia's, statement by statement.
+5. **All programs**, with the compiled compiler in place of the interpreted one, and the size of the download, raw and compressed.
+6. **Shared layouts** for the code the page makes.
+7. **Binaryen in the page**: measured with and without, kept as an optional download if it clearly helps.
+8. **The REPL**: Julia's own, over a terminal in the page.
 
 ## Open questions
 
 - Whether WasmTarget itself, which is Julia code, can be compiled the same way and take the place of the small generator for code that runs often.
 - What the compiler keeps in global state that a closed world would have to give back to the page (`CodeInstance` caches, bindings).
-- Which refusals of step 1 come from the compiler's own use of `Any`, and whether the type flow resolves them.
+- Which refusals of step 3 come from the compiler's own use of `Any`, and whether the type flow resolves them.

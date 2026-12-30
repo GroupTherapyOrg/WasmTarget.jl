@@ -255,3 +255,5 @@ Base.remove_linenums!(@macroexpand @show a + b)
 Base.remove_linenums!(@macroexpand @elapsed work())
 -- 119
 macro m7(e); quote; try; $(esc(e)); catch err; (a, b) = (err, 1); f(; k = a, b); end; end; end; Base.remove_linenums!(@macroexpand @m7 risky())
+-- 120
+q(v, k) = (a -> a + k, a -> a > 1); f, g = q(1, 2); g1(v, k) = [a + k for a in v if a > 1]; (f(3), g(3), typeof(f) === typeof(g), g1([1, 2, 3], 2))

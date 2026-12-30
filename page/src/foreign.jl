@@ -313,7 +313,9 @@ function foreign(n::Symbol, a::Vector{Any}, fr::Frame)      # a[1] is the type o
         local b = binding(a[2]::PModule, a[3]::Symbol)
         rt isa PData || return b
         rt.name === T_.Ptr || return b
-        return PPtr(rt, b.kind == GUARD && length(a) > 3 && !flag(a[4]) ? nothing : b, 0)
+        # one made on purpose is there from then on, as lowering reserves the names of a function's closures (module.c jl_get_module_binding)
+        length(a) > 3 && flag(a[4]) && b.kind == GUARD && b.how == -1 && (b.how = RESERVED)
+        return PPtr(rt, b.kind == GUARD && length(a) > 3 && !flag(a[4]) && b.how != RESERVED ? nothing : b, 0)
     elseif n === :jl_get_module_of_binding
         local b = binding(a[2]::PModule, a[3]::Symbol)
         b = b.kind == GUARD || b.kind == IMPORT ? resolve(b) : b

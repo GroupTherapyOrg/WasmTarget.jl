@@ -359,3 +359,5 @@ quote
         Main.f(; k = var"#21#a", b = var"#22#b")
     end
 end
+-- 120
+(5, true, false, [4, 5])

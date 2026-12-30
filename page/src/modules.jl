@@ -2,6 +2,7 @@
 
 const USING_EPOCH = Ref(0)
 const FROM_THE_START = 32                                    # a constant of Core that no world is without (1.14's `world1_const`)
+const RESERVED = -2                                          # made by its name alone, with no value yet (-1 where only asked for)
 function binding(m::PModule, n::Symbol)::PBinding
     local had = get(m.bindings, n, nothing)
     had === nothing || return had::PBinding
