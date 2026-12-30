@@ -53,8 +53,25 @@ Found by an adversarial review of this plan, and to be settled before step 4:
 - Dart's later modules only add classes to calls that look at one receiver. A method of Julia is chosen by all its arguments, and may be added for types the
   compiled part already has.
 
-The likely answer is that the compiled compiler works on the page's own type objects (`PData`, `PObj`), its queries (`<:`, method lookup, bindings) going to
+The first idea was that the compiled compiler works on the page's own type objects (`PData`, `PObj`), its queries (`<:`, method lookup, bindings) going to
 the page's ports, and only its own data (IR, lattice elements, work lists) being WasmTarget's structs.
+
+### Types made while the page runs
+
+WasmTarget keeps a `DataType` as two values, its class id and its parameters. Its other fields (`name`, `super`, `types`, `hash`, `flags`) are read from
+tables by class id, and `name` and `layout` from none. A type made in the page has no class id, so no row.
+
+The proposal, after `jl_datatype_t` (`julia/src/julia.h:626`) and dart's modules above:
+
+- A type value gets one more field, `made`: empty for a type of the compiled part, whose tables answer as today, and for a type made in the page a record
+  of Julia's own fields.
+- A class id past the main module's last is a type the page made. A read of a field looks at the id first.
+- `jl_apply_type1`, `jl_apply_type2` and `jl_apply_tuple_type` make such types, and look in one cache first, so that a type is one object and `===`
+  compares references. The types of the compiled part are put in that cache when the page starts.
+- The ports in `src/types.jl` and `src/intersect.jl` work on `PData` today. Written over an interface of six reads (`name`, `super`, `parameters`, `types`,
+  `hash`, `flags`), one text serves both.
+
+Not tried yet. The first test is `Vector{T}` for a `T` the program picks as it runs, its fields and supertype read back and compared with native Julia's.
 
 ## Steps
 
