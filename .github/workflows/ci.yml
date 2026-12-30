@@ -195,13 +195,14 @@ jobs:
             Pkg.instantiate()
             Pkg.precompile()
             if get(ENV, "WT_PRECOMPILE_TEST_EXTRAS", "") == "1"
-              # Pre-install and precompile test-only [extras] (e.g. Statistics) and their
+              # Pre-install and precompile every package of the test target and their
               # WasmTarget weakdep extensions once before spawning parallel Pkg.test() workers,
               # preventing concurrent package-unpack races on Windows and duplicate precompile work.
               mktempdir() do d
+                path = pwd()
                 Pkg.activate(d)
-                Pkg.develop(path = pwd())
-                Pkg.add(["Base64", "Logging", "Printf", "SHA", "SparseArrays", "Statistics", "TOML", "Test"])
+                Pkg.develop(path = path)
+                Pkg.add(Pkg.TOML.parsefile(joinpath(path, "Project.toml"))["targets"]["test"])
                 Pkg.precompile()
               end
             end

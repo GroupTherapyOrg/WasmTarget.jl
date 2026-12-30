@@ -72,6 +72,23 @@ function p4(n::Int64)::Int64
     return s
 end
 end
+# a value from one call of many types, made the type of an argument of another
+module FromCall
+@noinline pick(x::Int64)::Symbol = :a
+@noinline pick(x::String)::Symbol = :b
+@noinline pick(x::Float64)::Symbol = :c
+@noinline pick(x::Bool)::Symbol = :d
+@noinline pick(x::Char)::Symbol = :e
+const ITEMS = Any[1, "hi", 2.5, true, 'x']
+for (k, s) in enumerate((:a, :b, :c, :d, :e))
+    @eval @noinline handle(a::Int64, b::Int64, ::Val{$(QuoteNode(s))})::Int64 = a + b + $k
+    @eval @noinline first_of(::Val{$(QuoteNode(s))}, x::$(typeof(ITEMS[k])))::Int64 = 10 * $k
+end
+@noinline first_of(::Val, x)::Int64 = 7
+q1(i::Int64)::Int64 = (s = pick(ITEMS[i])::Symbol; handle(i, i + 1, Val(s)))
+q2(i::Int64)::Int64 = (x = ITEMS[i]; s = pick(x)::Symbol; first_of(Val(s), x))
+q3(i::Int64)::Int64 = (s = pick(ITEMS[i])::Symbol; first_of(Val(s), ITEMS[6-i]))
+end
 # a type's hash, which a table made as the program compiled is looked up by
 module Hashes
 const TABLE = Dict{Type,Int64}(Int64 => 1, Union{} => 42, Union{Int64,Nothing} => 5, Vector => 6)
@@ -82,6 +99,7 @@ end
 @testset "a type made of a run-time value, and a type's hash, as native Julia" begin
     programs_match(OfValues; inputs = 1:2)
     programs_match(Paths; inputs = 1:4)
+    programs_match(FromCall; inputs = 1:5)
     programs_match(Hashes; inputs = 1:6)
 end
 end

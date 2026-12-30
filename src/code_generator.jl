@@ -2795,6 +2795,11 @@ end
                 () -> nothing)
         end
     end
+    # a value that fits no field of the name: each class raised above
+    if !isempty(written) && typeintersect(dart_type_of(self, node.args[4]), Union{written...}) === Union{}
+        WasmBuilder.unreachable(self.b[])
+        return expected_type
+    end
     # a receiver Julia left abstract has no single target: the field's setter selector (_virtualCall),
     # the value kept where the expression's value is used, the setter's synthesized null dropped
     local b = self.b[]
@@ -2806,9 +2811,9 @@ end
             # a number is taken out of its box as one of a field's type, which the check found it to be
             local value, own = node.args[4], dart_type_of(self, node.args[4])
             local fitting = typeintersect(own, Union{written...})
-            if !(param_type isa WasmBuilder.IR.RefType || own <: fitting) && fitting isa Union
+            local boxed = translate_type(self.translator, own)
+            if !(param_type isa WasmBuilder.IR.RefType) && fitting isa Union && boxed isa WasmBuilder.IR.RefType
                 # (the fields are of several types with one form, an Int64 and a UInt64: out of the box of the one it is)
-                local boxed = translate_type(self.translator, own)
                 local kept = add_local(self, WasmBuilder.with_nullability(boxed, false))
                 translate_expression(self, value, boxed)
                 WasmBuilder.nullable(boxed) && WasmBuilder.ref_as_non_null(b)

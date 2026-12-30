@@ -5508,6 +5508,7 @@ end
             WasmBuilder.unreachable(b)
             # (what the access answers: the value read, or the pointer written through)
             local P = dart_type_of(self, args[1])
+            managed_pointer(P) || reject!(Unquarantined("src/intrinsics.jl generateStaticIntrinsic: Julia's $f through a value of type $P"), at)
             return translate_type(translator(self), loading ? P.parameters[1] : P)
         end
         atomic_access_plain(mo) ||

@@ -1451,8 +1451,18 @@ end
 
 # `invoke(f, T, args...)` of an argument whose type does not say it is of T's: checked as the call is made, then of the types it was found to have
 @quarantine pin"julia/src/builtins.c:1606 jl_f_invoke" "the arguments of a call of a method named by its signature are of the signature's types, or none" Core.invoke function invoke_within(f::F, ::Type{T}, args::Vararg{Any,N})::Any where {F,T,N}
-    args isa T || throw(TypeError(Symbol("invoke: argument type error"), "", T, args))
-    return invoke(f, T, args...)
+    each_isa(args, T) || throw(TypeError(Symbol("invoke: argument type error"), "", T, args))
+    return invoke(f, T, each_of(args, T)...)
+end
+# each argument by itself, as Julia checks them: a type is of `Type{Int64}`, which a tuple that holds it is not of `Tuple{Type{Int64}}`
+@quarantine pin"julia/src/subtype.c:2464 jl_tuple_isa" "whether each argument is of its own parameter's type" Core.fieldtype function each_isa(args::Tuple, ::Type{T})::Bool where {T}
+    args === () && return Tuple{} <: T
+    T === Tuple{} && return false
+    return args[1] isa fieldtype(T, 1) && each_isa(Base.tail(args), Base.tuple_type_tail(T))
+end
+@quarantine pin"julia/src/subtype.c:2464 jl_tuple_isa" "the arguments, each known to be of its parameter's type" Core.fieldtype function each_of(args::Tuple, ::Type{T})::Tuple where {T}
+    args === () && return ()
+    return (args[1]::fieldtype(T, 1), each_of(Base.tail(args), Base.tuple_type_tail(T))...)
 end
 
 # `invoke(f, Tuple{...}, args...)` left open by an argument's type names its method all the same: the call of that method's
@@ -1492,7 +1502,7 @@ end
 @quarantine pin"julia/src/codegen.cpp:4064 emit_builtin_call" "a read or a write of a WeakRef's object" Core.WeakRef function weak_access(@nospecialize(f), args::Vector{Any}, value::Function)::Union{Expr,Nothing}
     local n = f === Core.getfield ? 2 : 3
     length(args) >= n && Core.Compiler.widenconst(value(args[1])) === WeakRef || return nothing
-    all(a -> (o = value(a); o isa Core.Const && (o.val isa Bool || o.val === :not_atomic)), args[n+1:end]) || return nothing
+    all(a -> (o = value(a); o isa Core.Const ? o.val isa Bool || o.val === :not_atomic : Core.Compiler.widenconst(o) === Bool), args[n+1:end]) || return nothing
     local k = value(args[2])
     (k isa Core.Const ? k.val === :value || k.val === 1 : names_field(Core.Compiler.widenconst(k))) || return nothing
     return Expr(:call, f === Core.getfield ? PACKAGE.jl_weakref_value : PACKAGE.jl_weakref_set!, args[1], (k isa Core.Const ? () : (args[2],))..., args[3:n]...)

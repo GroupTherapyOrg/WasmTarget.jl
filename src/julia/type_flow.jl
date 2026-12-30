@@ -2437,23 +2437,25 @@ end
     local table = WasmMethodTable(flow.world, flow.trim_patches)
     local out = Tuple{DataType,Core.MethodInstance,Dict{Int,FlowSet}}[]
     local operands = Vector{Any}[]
+    # (an operand may ask of another call's cases, by a value a type is made of: this call's own are kept apart until all are known)
+    local sets, drops = FlowSet[], String[]
     # a combination not resolved: the program is refused, or stops where the combination, or any, is met
     local lose!(why::String, types::DataType = NTuple{length(e.args),Any}, wide::Dict{Int,FlowSet} = Dict{Int,FlowSet}()) =
-        (why = flow_since(why, join(first(filter(!isempty, flow.drops), 1)));
+        (why = flow_since(why, join(first(filter(!isempty, drops), 1)));
          flow.stopping ? push!(out, (types, flow_stop(flow, why), wide)) : flow_lost!(flow, why); nothing)
-    empty!(flow.drops)
-    empty!(flow.operands)
     for a in e.args
         local s = FlowSet()
         flow.dropped = ""
         flow_of!(s, flow, ci, src, sp, a, BitSet())
-        push!(flow.drops, flow.dropped)
+        push!(drops, flow.dropped)
         for t in s
-            t <: UnknownFlow && (flow.drops[end] = get(flow.roots, t.parameters[1], ""); lose!("$(t.parameters[1]), which $(flow_text(flow, Core.Compiler.get_ci_mi(ci).def)) calls $(flow_text(flow, flow_type(e.args[1], src, sp))) with"); return out)
+            t <: UnknownFlow && (drops[end] = get(flow.roots, t.parameters[1], ""); lose!("$(t.parameters[1]), which $(flow_text(flow, Core.Compiler.get_ci_mi(ci).def)) calls $(flow_text(flow, flow_type(e.args[1], src, sp))) with"); return out)
         end
         push!(operands, flow_sorted(flow, s))
-        push!(flow.operands, s)
+        push!(sets, s)
     end
+    copy!(flow.drops, drops)
+    copy!(flow.operands, sets)
     # many type values one method takes are one case, of their kind, but where the method's answer is each type's own
     local one_case(types) = (found = @something(flow_match(Tuple{types...}, table), flow_family(flow, Tuple{types...}, table), Some(nothing)); found !== nothing && !any(p -> stands_in(last(p).method, last(p).spec_types), found))
     if any(o -> count(Base.isType, o) > MAX_TYPES_PER_CASE, operands)

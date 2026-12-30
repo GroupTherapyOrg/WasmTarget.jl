@@ -32,6 +32,10 @@ o7(n::Int64)::Int64 = (a = [n]; b = [n + 1]; w = WeakRef(a); r = modifyfield!(w,
 o8(n::Int64)::Int64 = (x = [n]; w = WeakRef(nothing); setfield!(w, :value, x, :not_atomic); Int64(w.value === x))
 end
 
+# read with a check that only run time knows
+module Checked
+p1(n::Int64)::Int64 = (o = [n]; w = WeakRef(o); (getfield(w, :value, n > 2) === o) + 2 * (getfield(w, :value, :not_atomic, n > 2) === o) + 4 * (getfield(w, 1, n > 2) === o))
+end
 # a class may hold fields of the module's own, which Julia knows no name or position of
 module Fields
 struct R1 <: Real; value::Int64; end
@@ -59,6 +63,7 @@ end
 
 @testset "a weak reference's object, and a field no value has, as native Julia" begin
     programs_match(Weak; inputs = 1:6)
+    programs_match(Checked; inputs = 1:4)
     programs_match(Fields; inputs = 1:6)
 end
 end # module

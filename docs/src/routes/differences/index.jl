@@ -52,7 +52,7 @@
         section(
             "tasks", "Tasks and threads",
             points(
-                ("There is one thread, and ", code("Threads.nthreads()"), " is 1. Threads in a browser cannot share Julia's objects. ", code("Threads.@threads"), " and ", code("Threads.@spawn"), " work, on that one thread.", see("src/patch/runtime_internals.jl")),
+                ("There is one thread, and ", code("Threads.nthreads()"), " is 1: the default pool has it, and the interactive pool has none. Threads in a browser cannot share Julia's objects. ", code("Threads.@threads"), " and ", code("Threads.@spawn"), " work, on that one thread.", see("src/patch/runtime_internals.jl")),
                 ("Tasks need a browser with JavaScript Promise Integration. The tasks example runs in current versions of Chromium, Firefox and WebKit, the engine of Safari.", see("docs/checks/browser.mjs")),
                 ("When every task is waiting and nothing can wake one, the call stops with an error. Native Julia waits forever.", see("test/src/tasks.jl")),
             ),
