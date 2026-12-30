@@ -1383,13 +1383,14 @@ end
     return _la_gttrs!('N', dl_, d_, du_, du2, ipiv, B)
 end
 
-@quarantine pin"julia/base/experimental.jl:421 consistent_overlay" "pure-Julia LAPACK gesv! in-place kernel replacing libblastrampoline dgesv/sgesv/zgesv/cgesv foreign calls" LinearAlgebra.SingularException function _la_gesv_inplace!(A::AbstractMatrix{T}, ipiv::AbstractVector{Int64}, B::AbstractVecOrMat{T})::Nothing where {T<:Union{Float32, Float64, ComplexF32, ComplexF64}}
+@quarantine pin"julia/base/experimental.jl:421 consistent_overlay" "pure-Julia LAPACK gesv! in-place kernel replacing libblastrampoline dgesv/sgesv/zgesv/cgesv foreign calls" LinearAlgebra.LAPACKException function _la_gesv_inplace!(A::AbstractMatrix{T}, ipiv::AbstractVector{Int64}, B::AbstractVecOrMat{T})::Nothing where {T<:Union{Float32, Float64, ComplexF32, ComplexF64}}
     LinearAlgebra.require_one_based_indexing(A, B)
     LinearAlgebra.chkstride1(A, B)
     local n = LinearAlgebra.checksquare(A)
     size(B, 1) != n && throw(DimensionMismatch(lazy"B has leading dimension $(size(B, 1)), but needs $n"))
-    local _, _, info = _la_getrf!(A, ipiv, true)
-    info > 0 && throw(LinearAlgebra.SingularException(info))
+    # (dgesv's info is thrown as it is, and A is not looked through for a NaN, as LAPACK.gesv! has them)
+    local _, _, info = _la_getrf!(A, ipiv, false)
+    info > 0 && throw(LinearAlgebra.LAPACKException(info))
     _la_getrs!('N', A, ipiv, B)
     return nothing
 end

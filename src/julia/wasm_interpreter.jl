@@ -149,6 +149,9 @@ end
     local t = Base.unwrap_unionall(Base.isType(f) ? f.parameters[1] : f)
     return t isa DataType ? Base.moduleroot(parentmodule(t)) : nothing
 end
+# whether an overlay is one of WasmTarget's, or of its extensions: one a program or a package adds (@wasm_overlay) is its own choice, and
+# stands before every method, as a method table's overlays do in GPUCompiler
+@quarantine pin"julia/Compiler/src/methodtable.jl:73 findall" "whose an overlay is" Base.moduleroot of_wasmtarget(m::Method)::Bool = startswith(string(nameof(Base.moduleroot(m.module))), "WasmTarget")
 @quarantine pin"julia/Compiler/src/methodtable.jl:73 findall" "the methods of hidden_methods, for the world and the setting they were last asked for; a session's own, no part of a package's image, whose worlds are others" Base.OncePerProcess const HIDDEN_METHODS =
     Base.OncePerProcess{Base.RefValue{Tuple{UInt,Bool,Vector{Pair{Method,Method}}}}}(() -> Base.RefValue{Tuple{UInt,Bool,Vector{Pair{Method,Method}}}}((UInt(0), true, Pair{Method,Method}[])))
 @quarantine pin"julia/Compiler/src/methodtable.jl:73 findall" "each overlay with a method of the program that takes some of its calls and is not less specific" Base.visit function hidden_methods(world::UInt, trim_patches::Bool)::Vector{Pair{Method,Method}}
@@ -162,7 +165,7 @@ end
     isempty(own) || for table in (trim_patches ? (EXT_METHOD_TABLE, TRIM_METHOD_TABLE, METHOD_TABLE) : (EXT_METHOD_TABLE, METHOD_TABLE))
         Base.visit(table) do overlay
             # a package's extension of WasmTarget stands for that package's methods; a program's own overlay is what the program asks for
-            startswith(string(nameof(Base.moduleroot(overlay.module))), "WasmTarget") || return
+            of_wasmtarget(overlay) || return
             local owner = function_owner(overlay.sig)
             for m in get(own, overlay.name, ())
                 !(overlay.sig <: m.sig) && typeintersect(overlay.sig, m.sig) !== Union{} && !(owner !== nothing && of_package(m, owner)) && push!(out, overlay => m)
@@ -175,6 +178,7 @@ end
 @quarantine pin"julia/Compiler/src/methodtable.jl:73 findall" "the code of a program whose own methods stand before an overlay is cached apart" Base.objectid hidden_key(world::UInt, trim_patches::Bool)::UInt =
     foldl((h, p) -> hash(objectid(p.second), h), hidden_methods(world, trim_patches); init = UInt(0))
 
+@quarantine pin"julia/Compiler/src/methodtable.jl:73 findall" "whether a method is an overlay a program or a package adds" Core.isdefined of_others(m::Method)::Bool = isdefined(m, :external_mt) && !of_wasmtarget(m)
 # The program's own methods that take some of a call's values. Loops over typed arrays, and no variable both captured and assigned: what
 # Julia cannot type here it compiles again after each later definition of a method, with the whole of its compiler
 @quarantine pin"julia/Compiler/src/methodtable.jl:73 findall" "the program's methods, of those an overlay takes calls of, that take some of a call's" Base.typeintersect function own_methods(@nospecialize(sig::Type), table::WasmMethodTable)::Vector{Method}
@@ -193,7 +197,7 @@ end
 # With it, whether a call may be of two methods, neither the more specific
 @quarantine pin"julia/Compiler/src/methodtable.jl:73 findall" "the program's own methods and the overlays in the order Julia's lookup gives them" Core.Compiler._findsup function own_first(overlays::Vector{Any}, all_::Core.Compiler.MethodLookupResult, own::Vector{Method}, world::UInt)::Tuple{Vector{Any},Bool}
     # (Julia finds none, though the program's own takes some of the calls, where two are ambiguous for them all)
-    isempty(all_.matches) && return (Any[], all_.ambig)
+    isempty(all_.matches) && return (Any[x for x in overlays if of_others((x::Core.MethodMatch).method)], all_.ambig)
     local front, before, after = Any[], Any[], Any[]
     for x in all_.matches
         holds_method(own, (x::Core.MethodMatch).method) && push!(front, x)
@@ -202,8 +206,8 @@ end
     for x in overlays
         local overlay = x::Core.MethodMatch
         holds_method(own, overlay.method) && continue
-        local first_ = false
-        for y in front
+        local first_ = of_others(overlay.method)
+        first_ || for y in front
             local both = typeintersect(overlay.spec_types, (y::Core.MethodMatch).spec_types)
             both === Union{} && continue
             local julias = first(Core.Compiler._findsup(both, nothing, world))
@@ -267,7 +271,7 @@ end
         max_w = min(max_w, wr.max_world)
         m === nothing && continue
         # (as in findall: the program's own method where Julia's lookup answers with it, and none where it answers none)
-        local own = mt === nothing ? Method[] : own_methods(sig, table)
+        local own = mt === nothing || of_others(m.method) ? Method[] : own_methods(sig, table)
         if !isempty(own)
             local julias, seen = Core.Compiler._findsup(sig, nothing, table.world)
             local worlds = Core.Compiler.WorldRange(max(min_w, seen.min_world), min(max_w, seen.max_world))

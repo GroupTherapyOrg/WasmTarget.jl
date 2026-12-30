@@ -91,6 +91,10 @@ module Given
 struct Row; cells::Vector{Any}; end
 text(v::Vector{Any}) = ncodeunits(string(v[1]))
 row(r::Row) = ncodeunits(string(r.cells[1]))
+# the same, though the program makes and reads others of the type
+struct Held; x::Any; end
+beside(v::Vector{Any}) = (tmp = Any[1]; ncodeunits(string(v[1])) + (tmp[1]::Int64))
+held(b::Held) = (tmp = Held(1); ncodeunits(string(b.x)) + (tmp.x::Int64))
 end
 @testset "a field's type made of the types of values, as native Julia" begin
     texts_match(Applied)
@@ -98,9 +102,9 @@ end
     @test_throws WasmTarget.RejectionError WasmTarget.compile(Applied.of_alias, (Int64,); optimize = false)
 end
 @testset "an array only a host makes is refused where its elements' types matter" begin
-    for (f, T) in ((Given.text, Vector{Any}), (Given.row, Given.Row))
+    for (f, T) in ((Given.text, Vector{Any}), (Given.row, Given.Row), (Given.beside, Vector{Any}), (Given.held, Given.Held))
         why = try; WasmTarget.compile(f, (T,); optimize = false); ""; catch e; sprint(showerror, e); end
-        @test occursin("an entry point is given, which no visible code fills", why)
+        @test occursin(f === Given.held ? "Given.Held, which no visible code fills" : "an entry point is given, which no visible code fills", why)
     end
 end
 @testset "two spellings of one type, as native Julia" begin

@@ -67,6 +67,8 @@ The method table [`@wasm_overlay`](@ref) and the package extensions write to: it
 @quarantine pin"julia/Compiler/src/methodtable.jl:73 findall" "the program's own methods that take some of a call's values" WasmInterpreterPackage.own_methods const own_methods = WasmInterpreterPackage.own_methods
 @quarantine pin"julia/Compiler/src/methodtable.jl:73 findall" "whether a method is one of some" WasmInterpreterPackage.holds_method const holds_method = WasmInterpreterPackage.holds_method
 @quarantine pin"julia/Compiler/src/methodtable.jl:73 findall" "the program's own methods and the overlays in order" WasmInterpreterPackage.own_first const own_first = WasmInterpreterPackage.own_first
+@quarantine pin"julia/Compiler/src/methodtable.jl:73 findall" "whose an overlay is" WasmInterpreterPackage.of_wasmtarget const of_wasmtarget = WasmInterpreterPackage.of_wasmtarget
+@quarantine pin"julia/Compiler/src/methodtable.jl:73 findall" "whether a method is an overlay a program or a package adds" WasmInterpreterPackage.of_others const of_others = WasmInterpreterPackage.of_others
 @quarantine pin"julia/Compiler/src/methodtable.jl:73 findall" "what the code of such a program is cached under" WasmInterpreterPackage.hidden_key const hidden_key = WasmInterpreterPackage.hidden_key
 @quarantine pin"julia/src/runtime_intrinsics.c:967 jl_iintrinsic_1" "an intrinsic of one number, by the type it has as it runs" WasmInterpreterPackage.intrinsic_of const intrinsic_of = WasmInterpreterPackage.intrinsic_of
 @quarantine pin"julia/src/runtime_intrinsics.c:967 jl_iintrinsic_1" "an intrinsic's operand of several number types" WasmInterpreterPackage.one_of_numbers const one_of_numbers = WasmInterpreterPackage.one_of_numbers

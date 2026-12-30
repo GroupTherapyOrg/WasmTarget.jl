@@ -66,6 +66,28 @@ Base.show(io::IO, ::MIME"image/png", b::Box) = print(io, b.n)
 asked(n::Int64) = Int64(showable(MIME("image/png"), Box(n)))
 end
 
+# a replacement the program chooses (@wasm_overlay) stands before its own method and before WasmTarget's, for the calls it takes
+module Chosen
+using WasmTarget
+struct Chart end
+struct Other end
+Base.showable(::MIME"image/svg+xml", ::Union{Chart,Other}) = false
+Base.showable(::MIME, ::Chart) = false
+WasmTarget.@wasm_overlay Base.showable(::MIME"image/svg+xml", ::Chart) = true
+asked(n::Int64) = Int64(showable(MIME("image/svg+xml"), Chart())) + 10 * Int64(showable(MIME("text/plain"), Chart())) + 100 * Int64(showable(MIME("image/svg+xml"), Other())) + 1000n
+of_any(n::Int64) = Int64(showable(MIME("image/svg+xml"), Any[Chart(), Other(), "text"][n]))
+end
+
+@testset "a program's own replacement stands before all" begin
+    for (f, ns, answers) in ((Chosen.asked, 0:1, (1, 1001)), (Chosen.of_any, 1:3, (1, 0, 0)))
+        local (plain, optimized) = Main.WTVerdict._modules(W.compile, f, (Int64(1),))
+        for (n, answer) in zip(ns, answers)
+            local r = only(Main.WTChild.run_cases([Main.WTChild.RunCase("$f($n)", plain, (Int64(n),), Int64(answer); optimized)]))
+            @test r.ok || (@info r.label r.why; false)
+        end
+    end
+end
+
 @testset "a program's own methods stand before an overlay" begin
     programs_match(P)
     @testset "one added after a compile" begin

@@ -1860,8 +1860,19 @@ end
             local what = key isa FieldSlot ? "field $(key.index) of $(flow_text(flow, key.owner))" : "an array of $(flow_text(flow, key.eltype))"
             # an array no code stores in has no element to read: each read of one raises UndefRefError. One an entry point is given is the host's
             if key isa MemorySlot
-                isempty(s) && key.made <= 0 && any(T -> T <: GenericMemory && eltype(T) === key.eltype, flow.given) &&
+                (isempty(s) && key.made <= 0 || key.made == 0 && !any(T -> T <: UnknownFlow, s)) && any(T -> T <: GenericMemory && eltype(T) === key.eltype, flow.given) &&
                     (flow_unknown!(s, "an element of $what an entry point is given, which no visible code fills"); flow_grown!(flow, s))
+                continue
+            end
+            # a field of a struct an entry point is given holds what the host put there, whatever the program stores in others of its type
+            if key.made == 0 && !isempty(s) && key.owner in flow.given && !(key.owner <: Tuple) && (parentmodule(key.owner) !== Core || key.owner <: Union{NamedTuple,Pair} || key.owner in CODE_NODES)
+                local kinds = named <: Type ? flow_kinds(named) : FlowSet()
+                if named <: Type
+                    issubset(kinds, s) || (union!(s, kinds); get!(flow.bare, s, "$what an entry point is given"); flow_grown!(flow, s))
+                elseif !any(T -> T <: UnknownFlow, s)
+                    flow_unknown!(s, "$what an entry point is given, which no visible code fills")
+                    flow_grown!(flow, s)
+                end
                 continue
             end
             # a field that holds types, of a tuple made elsewhere or of a type the runtime keeps, holds some kind of type

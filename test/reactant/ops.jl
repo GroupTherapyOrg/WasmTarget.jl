@@ -289,7 +289,12 @@ end
         A = randn(rng, T, m, n)
         check(svdvals, A; rtol = 10rt, label = "svdvals")
         # vectors are determined up to their signs, so the factors are checked by what defines them
-        for M in (A, repeat(A[:, 1:1], 1, n), zeros(T, m, n))
+        # (of all sizes, and with values far apart)
+        for scale in (floatmax(T) / 100, floatmin(T) * 100)
+            check(svdvals, A .* scale; rtol = 10rt, label = "svdvals scaled")
+        end
+        far = T[i == j ? (1 / eps(T)^2)^(2 - i) / 2 : 0 for i in 1:m, j in 1:n]
+        for M in (A, repeat(A[:, 1:1], 1, n), zeros(T, m, n), far, A .* T[j == 1 ? 1 / eps(T)^2 : 1 for i in 1:m, j in 1:n])
             art = WasmTarget.compile_reactant(a -> Reactant.Ops.svd(a)[1:3], M)
             U, S, Vt = run_artifact(art, [Any[M]])[1]
             r = min(m, n)
