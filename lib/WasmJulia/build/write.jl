@@ -1,4 +1,4 @@
-# Writes the image: `julia +rc --startup-file=no page/build/write.jl <file>`. What is in it is what this session's Core and Base are, their
+# Writes the image: `julia +rc --startup-file=no lib/WasmJulia/build/write.jl <file>`. What is in it is what this session's Core and Base are, their
 # parser and lowering among them, and what running the programs below asked its own inference and lowering for.
 include("../src/kernel.jl"); include("../src/lift.jl")
 "A second runtime, which runs the programs: what they leave behind (tasks, buffers, new types) is not the image's."

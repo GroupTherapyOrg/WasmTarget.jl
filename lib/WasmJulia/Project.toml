@@ -1,0 +1,13 @@
+name = "WasmJulia"
+uuid = "9f58ba50-abd1-49b2-a75c-a80a0125b1fb"
+version = "0.1.0-DEV"
+authors = ["Dale Black and contributors"]
+
+[deps]
+WasmTarget = "9f3a1415-1112-405b-ae89-c61daf9872bd"
+
+[sources]
+WasmTarget = {path = "../.."}
+
+[compat]
+julia = "1.14"

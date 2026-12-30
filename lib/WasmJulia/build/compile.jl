@@ -1,4 +1,4 @@
-# Compiles the runtime to WasmGC: `julia --project=<WasmTarget> --startup-file=no page/build/compile.jl <folder>`
+# Compiles the runtime to WasmGC: `julia --project=<WasmTarget> --startup-file=no lib/WasmJulia/build/compile.jl <folder>`
 using WasmTarget
 module Page
 include("../src/kernel.jl")

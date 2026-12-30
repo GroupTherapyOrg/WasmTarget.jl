@@ -1,4 +1,4 @@
-# What native Julia 1.14 answers to programs.txt, as `evaluate` writes it: `julia +rc --startup-file=no page/build/answers.jl`
+# What native Julia 1.14 answers to programs.txt, as `evaluate` writes it: `julia +rc --startup-file=no lib/WasmJulia/build/answers.jl`
 # (those of redefine.txt change Base itself, so each runs in a session of its own: with a number, only that one)
 const HERE = joinpath(@__DIR__, "..", "test")
 texts(name) = [String(strip(s)) for s in split(read(joinpath(HERE, name), String), r"^-- .*\n"m; keepempty = false)]

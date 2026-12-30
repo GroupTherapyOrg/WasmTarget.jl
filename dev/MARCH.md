@@ -27,6 +27,11 @@ right or it is rejected with its reason and its line.
 
 ## Phase 4: Julia's compiler in the page, right after v0.9.0 (Dale, 2026-12-25)
 
+Two packages in this repository (Dale, 2026-12-30). WasmTarget is the one compiler, for Julia 1.12 to 1.14: 0.10 is the release that adds
+1.14. `lib/WasmJulia`, a working name, is Julia itself in the page, for 1.14 and later, with versions of its own; nobody gets it who does
+not add it. Work on the compiler goes to `main` in small pull requests tested on every version of Julia it supports, and what a program
+that needs no running Julia compiles to does not grow by it (`test/probe_bytes.jl`).
+
 | # | Clause | Work | Exit |
 |---|---|---|---|
 | 4.2 | C6 | `eval`: JuliaLowering compiled by WasmTarget, as JuliaSyntax is for `Meta.parse`, then a port of `julia/src/interpreter.c` over a method table that grows as the page runs; compiled Base stays a sealed world, only new methods and `invokelatest` dispatch by world. First a trial of these three alone, its size, compile time and time to the first answer measured, before the code generator changes. The specification to test it against: MilesCranmer/julia2lean, a Lean model of lowered IR, with its example programs | a page evaluates typed Julia code |
