@@ -26,13 +26,19 @@ import Pkg, Downloads, FileWatching
                 local at = string("gh/", m[1], "/", m[2], "@", tag)
                 local list = page_file(string("https://data.jsdelivr.com/v1/packages/", at, "?structure=flat"))
                 list === nothing && continue
+                local files = String[]
                 for f in eachmatch(r"\"name\":\s*\"(/[^\"]+)\",\s*\"hash\":\s*\"[^\"]*\",\s*\"size\":\s*(\d+)", String(list::Vector{UInt8}))
                     local name = String(f[1]::SubString{String})
                     startswith(name, string(head, "/")) || continue
                     local own = name[ncodeunits(head)+1:end]
                     page_wants(own, parse(Int, f[2]::SubString{String})) || continue
-                    local bytes = page_file(string("https://cdn.jsdelivr.net/", at, name))
-                    bytes === nothing && pkgerror("could not get ", name, " of ", pkg.name)
+                    push!(files, own)
+                end
+                local from = string("https://cdn.jsdelivr.net/", at, head)
+                ccall(:page_ahead, Cvoid, (Any,), join((from * own for own in files), "\n"))
+                for own in files
+                    local bytes = page_file(from * own)
+                    bytes === nothing && pkgerror("could not get ", own, " of ", pkg.name)
                     mkpath(dirname(string(path, own)))
                     write(string(path, own), bytes::Vector{UInt8})
                 end

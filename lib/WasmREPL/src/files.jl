@@ -39,6 +39,7 @@ const NOT_THERE = Set{String}()
 function file_at(p::String)::Union{Nothing,PageFile}
     local f = get(FILES, p, nothing)
     f === nothing && startswith(p, REGISTRY) && endswith(p, ".toml") && p != "/home/web_user/.julia/registries/General.toml" && !(p in NOT_THERE) || return f
+    occursin("/.", SubString(p, ncodeunits(REGISTRY) + 1)) && return f      # (the registry has none, and jsDelivr takes a minute to say so)
     local bytes = fetched(string(REGISTRY_FROM, p[ncodeunits(REGISTRY)+1:end]))
     bytes === nothing && (push!(NOT_THERE, p); return nothing)
     f = FILES[p] = new_file(false)
@@ -48,6 +49,13 @@ end
 @noinline host_fetch()::Int32 = ccall((:fetch, "julia_fast"), Int32, ())
 @noinline host_word(at::Int32)::Int32 = ccall((:word, "julia_fast"), Int32, (Int32,), at)
 "What a browser is given at an address, or nothing. The program waits for it."
+@noinline host_ahead()::Nothing = ccall((:ahead, "julia_fast"), Cvoid, ())
+"Tell the browser of files that will be asked for one after the other, for it to get side by side."
+function fetch_ahead(urls::String)::Nothing
+    FAST[] || return nothing
+    for b in codeunits(urls); host_byte(Int32(b)); end
+    return host_ahead()
+end
 function fetched(url::String)::Union{Nothing,Vector{UInt8}}
     FAST[] || return nothing
     for b in codeunits(url); host_byte(Int32(b)); end

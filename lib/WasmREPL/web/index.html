@@ -106,6 +106,7 @@ function start() {
   worker.onmessage = ({ data: { kind, value, id } }) => {
     if (kind === 'loading') state.textContent = `Loading Julia, ${Math.round(100 * value)}%`;
     else if (kind === 'output') show(value);
+    else if (kind === 'ahead') { for (const url of value) fetch(url).then((r) => r.arrayBuffer()).catch(() => {}); }      // (into the browser's cache, where the worker finds them)
     else if (kind === 'broken') { state.textContent = 'This browser could not start it: ' + value; }
     else if (kind === 'answer') { asked.get(id)?.(value); asked.delete(id); }
     else { state.textContent = kind === 'ready' ? `Ready in ${seconds(value)}` : `Ran in ${seconds(value)}`; set(false); }
