@@ -14,6 +14,10 @@ const ANSWERED = Dict(
     :show => "an OpaqueClosure, which no program WasmTarget compiles holds",
     :show_function => "the one method Base has, less the abstract types",
     :tail => "the empty tuple's, whose error the replacement raises",
+    (VERSION < v"1.13-" ? () : (
+        :rehash! => "Julia 1.13's, of any integer: the replacement converts it as the call to C does",
+        :throw_eachindex_mismatch_indices => "Julia 1.13's one method, which Base calls with a text and never with an index style",
+    ))...,
     :utf8proc_decompose => "of no function to map the text by, which the replacement tells apart",
     :with_output_color => "the one method Base has, less the abstract types",
     :write => "a String's and a byte Vector's, which the replacement writes as they do",
