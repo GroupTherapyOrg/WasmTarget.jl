@@ -17,6 +17,8 @@ issubset(CHOSEN, GROUPS) || error("no such group: $(join(setdiff(CHOSEN, GROUPS)
     @testset "a replacement answers for every method it takes calls of" begin
         local answered = Dict(
             :_erase_callback_types => "a set whose types are erased already, which is itself",
+            :Schema => "names without types, which the replacement holds as it holds the rest",
+            :_blocked_lu_fma => "a multiply-add of each lane, for every width there is an instruction for",
             :anyeltypedual => "asks the package's own method, as the program is compiled",
             :isequal_row => "a tuple of one column, the last of the package's calls to itself",
             :isinplace => "a SciMLFunction's, which the replacement asks for; and a FunctionWrappersWrapper's, which holds host pointers",

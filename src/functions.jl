@@ -175,7 +175,7 @@ unused where Julia's effects prove it (hasWasmPureFunctionPragma).
     # (get_function(::FunctionCollector, ::NirForeignImport, ...)), so the namer answers nothing for every member
     local import_name = target isa MethodInstance ? get_import_name(interop_namer(self), target) : nothing
     import_name === nothing ||
-        reject!(Internal("dart2wasm/lib/functions.dart:90 FunctionCollector.getFunction: the member $target with the wasm:import $(sprint(show, import_name)), which no Julia member carries"), "get_function")
+        reject!(Internal("dart2wasm/lib/functions.dart:90 FunctionCollector.getFunction: the member $(julia_text(target)) with the wasm:import $(sprint(show, import_name)), which no Julia member carries"), "get_function")
     local module_ = module_for_reference(translator, target)
     # an exported member's function type is the external one
     local export_name = get_export_name(self, target)
@@ -205,10 +205,10 @@ unused where Julia's effects prove it (hasWasmPureFunctionPragma).
         local kept = Tuple{Function,Function}[]
         nir_reads_exception_stack(translator.component) && push!(kept, (jl_excstack_state, jl_escape_excstack))
         nir_enters_scope(translator.component) && push!(kept, (jl_f_current_scope, jl_set_scope))
-        local ports = [(get_function(self, nir_runtime_member(translator.component, r, "$target")), get_function(self, nir_runtime_member(translator.component, w, "$target"))) for (r, w) in kept]
+        local ports = [(get_function(self, nir_runtime_member(translator.component, r, julia_text(target))), get_function(self, nir_runtime_member(translator.component, w, julia_text(target)))) for (r, w) in kept]
         for (read, write) in ports
             isempty(read.type.inputs) && length(read.type.outputs) == 1 && write.type.inputs == read.type.outputs && isempty(write.type.outputs) ||
-                reject!(Internal("dart2wasm/lib/functions.dart:90 FunctionCollector.getFunction: a state's reader $(read.type) and writer $(write.type), not () -> t and (t) -> ()"), "get_function: $target")
+                reject!(Internal("dart2wasm/lib/functions.dart:90 FunctionCollector.getFunction: a state's reader $(read.type) and writer $(write.type), not () -> t and (t) -> ()"), "get_function: $(julia_text(target))")
         end
         local entry = WasmBuilder.define(module_.functions[], ftype, "$export_name (export)")
         entry.is_js_called = true

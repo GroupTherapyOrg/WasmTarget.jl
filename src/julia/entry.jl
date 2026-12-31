@@ -98,6 +98,20 @@ end
                          "make them const, or pass them as arguments"), at)
 end
 
+# the world this package was loaded in, in which its image's code was checked and is valid: the compiler runs there, as Julia's own does in the
+# world it was built in (jl_typeinf_world) and Revise in its own. Code a package loaded later makes stale is stale in the newer worlds alone, so
+# none is compiled again. What a program's modules hold is asked for in the program's world (nir.jl NirBindings) or the newest (_jt_julia)
+@quarantine pin"julia/src/gf.c:957 jl_set_typeinf_func" "the world Julia's compiler runs in, kept as it is set up" Base.RefValue const COMPILER_WORLD = Base.RefValue{UInt}(typemax(UInt))
+@quarantine pin"julia/src/gf.c:957 jl_set_typeinf_func" "the world Julia's compiler runs in, kept as it is set up" Base.get_world_counter function __init__()::Nothing
+    COMPILER_WORLD[] = Base.get_world_counter()
+    return nothing
+end
+# (where Revise is loaded and the package is no installed one, someone is changing it: the newest world has the changes)
+@quarantine pin"julia/src/gf.c:957 jl_set_typeinf_func" "the compiler is called in the world it was loaded in" Base.invoke_in_world function in_compiler_world(f::Function, args...)::Pair{Vector{UInt8},Vector{String}}
+    local revised = any(id -> id.name == "Revise", keys(Base.loaded_modules)) && !occursin(joinpath("packages", "WasmTarget"), pathof(@__MODULE__)::String)
+    return revised ? f(args...) : Base.invoke_in_world(COMPILER_WORLD[], f, args...)
+end
+
 """
     compile(entries::AbstractVector{Entry}; config::Config = Config()) -> Vector{UInt8}
     compile(entry::Entry; config::Config = Config()) -> Vector{UInt8}
@@ -115,15 +129,20 @@ be built as written (two exports of one name) rejects with `ProgramError`, the u
     end
     local world = isempty(config.pre_image_hooks) ? config.world : max(config.world, Base.get_world_counter())
     local at = isempty(entries) ? "compile(Entry[])" : join([e.label for e in entries], ", ")
+    local bytes, stops = in_compiler_world(compile_entries, entries, config, world, at)
+    isempty(stops) ||
+        @warn "$at has $(length(stops)) kinds of statement WasmTarget cannot compile, which end the program if they are reached:\n$(join(stops, "\n"))"
+    return bytes
+end
+# the module, and the statements a program that may stop, stops at
+@quarantine pin"precedent(dart: pkg/dart2wasm/lib/compile.dart:216 compile)" "the compile of checked entries, in the compiler's own world" WasmTarget.Entry function compile_entries(entries::AbstractVector{Entry}, config::Config, world::UInt, at::String)::Pair{Vector{UInt8},Vector{String}}
     local standalone = config.host === :standalone
     foreach(e -> check_entry_holds_nothing(e, at), entries)
     config.show_errors && (entries = Entry[showing_errors(e) for e in entries])
     local closed = check_subset(entries, at, world; standalone = standalone, host_modules = config.host_modules, trim_patches = config.trim_patches, exception_mode = config.exception_mode, ir_cache = config.ir_cache, trim = config.trim, assert_types = config.assert_types)
     local bytes = compile_world(closed, at;
                          optimize = config.optimize, opt_level = config.opt_level, strip_names = config.strip_names, unsafe_traps_never_happen = config.unsafe_traps_never_happen)
-    closed.stops === nothing || isempty(closed.stops) ||
-        @warn "$at has $(length(closed.stops)) kinds of statement WasmTarget cannot compile, which end the program if they are reached:\n$(join(closed.stops, "\n"))"
-    return bytes
+    return bytes => something(closed.stops, String[])
 end
 @quarantine pin"precedent(dart: pkg/dart2wasm/lib/compile.dart:216 compile)" "single-Entry shorthand delegating to compile(::AbstractVector{Entry}; config)" WasmTarget.Entry function compile(entry::Entry; config::Config = Config())::Vector{UInt8}
     return compile(Entry[entry]; config = config)

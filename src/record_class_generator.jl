@@ -158,7 +158,7 @@ answers the world's types and reports any other, located.
         RunTimeArity => reject!(Internal("$at: the array class's _recordRuntimeType, which no typeof site calls"), at)
     end
     local info = get(t.class_info, cls, nothing)
-    info === nothing && reject!(Internal("$at: the record class $cls has no class info"), at)
+    info === nothing && reject!(Internal("$at: the record class $(julia_text(cls)) has no class info"), at)
     local fields = class_instance_fields(cls, at)
     local array_type = array_type_for_dart_type(t, Union{Nothing,DataType}; mutable_ = true)
     local rec = WasmBuilder.add_local(b, info.non_nullable_type)

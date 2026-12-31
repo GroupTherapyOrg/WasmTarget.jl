@@ -437,8 +437,8 @@ end
 # which inference reads (abstract_eval_globalref below) and NIR too (src/julia/nir.jl nir_binding!). So with the stack of displays, which the compiling session
 # may have pushed its own on: a module's starts as Julia's does (src/patch/multimedia.jl). Any other binding is itself
 @quarantine pin"julia/base/boot.jl:750 io_pointer" "Base.stdout and Base.stderr hold the compiling session's libuv streams; a wasm module's are Core's, written through its host" Base.binding_module nir_stream_ref(ref::GlobalRef)::GlobalRef =
-    (ref.name === :stdout || ref.name === :stderr) && Base.binding_module(ref.mod, ref.name) === Base ? GlobalRef(Core, ref.name) :
-    ref.name === :displays && Base.binding_module(ref.mod, ref.name) === Base.Multimedia ? GlobalRef(Base.moduleroot(@__MODULE__), :module_displays) : ref
+    (ref.name === :stdout || ref.name === :stderr) && Base.invokelatest(Base.binding_module, ref.mod, ref.name) === Base ? GlobalRef(Core, ref.name) :
+    ref.name === :displays && Base.invokelatest(Base.binding_module, ref.mod, ref.name) === Base.Multimedia ? GlobalRef(Base.moduleroot(@__MODULE__), :module_displays) : ref
 
 # `stdout` and `stderr` are the program's standard streams, Core's (julia/base/coreio.jl:39, the value each is
 # declared with), which a wasm module writes through its host. In the session that compiles, each holds that session's

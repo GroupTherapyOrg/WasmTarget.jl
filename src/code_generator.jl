@@ -1766,7 +1766,7 @@ end
 @parity "dart2wasm/lib/code_generator.dart:1637 AstCodeGenerator.visitConstructorInvocation" function visit_constructor_invocation(self::AstCodeGenerator, cls::DataType, values::Vector{Union{NirValue,NirPi}}, expected_type::WasmBuilder.IR.ValueType)::WasmBuilder.IR.ValueType
     local at = "dart2wasm/lib/code_generator.dart:1637 AstCodeGenerator.visitConstructorInvocation"
     local info = get(self.translator.class_info, cls, nothing)
-    info === nothing && reject!(Internal("$at: no class info for $cls"), "$(julia_text(self.enclosing_member))")
+    info === nothing && reject!(Internal("$at: no class info for $(julia_text(cls))"), "$(julia_text(self.enclosing_member))")
     local b = self.b[]
     if is_cyclic(info)
         # Cyclic types cannot be instantiated. Any code that tries to instantiate them will fail with
@@ -1793,11 +1793,11 @@ end
     local nf = fieldcount(cls)
     local given = length(values)
     given <= nf ||
-        reject!(Internal("$at: an allocation of $cls passing $given values to its $nf fields, which Julia's IR never produces"), "$(julia_text(self.enclosing_member))")
+        reject!(Internal("$at: an allocation of $(julia_text(cls)) passing $given values to its $nf fields, which Julia's IR never produces"), "$(julia_text(self.enclosing_member))")
     given >= Core.Compiler.datatype_min_ninitialized(cls) ||
-        reject!(Internal("$at: an allocation of $cls passing $given values where its type requires $(Core.Compiler.datatype_min_ninitialized(cls)) initialized, which Julia's IR never produces"), "$(julia_text(self.enclosing_member))")
+        reject!(Internal("$at: an allocation of $(julia_text(cls)) passing $given values where its type requires $(Core.Compiler.datatype_min_ninitialized(cls)) initialized, which Julia's IR never produces"), "$(julia_text(self.enclosing_member))")
     all(i -> fields[i].index == i, 1:nf) ||
-        reject!(Internal("$at: the class layout of $cls does not begin with Julia's $nf fields"), "$(julia_text(self.enclosing_member))")
+        reject!(Internal("$at: the class layout of $(julia_text(cls)) does not begin with Julia's $nf fields"), "$(julia_text(self.enclosing_member))")
     # each set flag's field (class_is_set_field), the flags following Julia's fields
     local owner = Dict{ClassField,ClassField}()
     for field in fields[1:nf]
@@ -1805,11 +1805,11 @@ end
         flag === nothing || (owner[flag] = field)
     end
     length(fields) == nf + length(owner) && all(f -> haskey(owner, f), fields[nf+1:end]) ||
-        reject!(Internal("$at: the class layout of $cls holds a field past Julia's that is no set flag"), "$(julia_text(self.enclosing_member))")
+        reject!(Internal("$at: the class layout of $(julia_text(cls)) holds a field past Julia's that is no set flag"), "$(julia_text(self.enclosing_member))")
     for field in fields[given+1:nf]
         local storage = WasmBuilder.unpacked(info.struct_.fields[self.translator.field_index[field] + 1].type)
         storage isa WasmBuilder.IR.RefType && storage.nullable || !field_may_be_null(cls, field.index) ||
-            reject!(Unquarantined("src/code_generator.jl visitConstructorInvocation: the field $(field.name) of $cls left undefined, stored as neither a nullable reference nor isbits bits"), "$(julia_text(self.enclosing_member))")
+            reject!(Unquarantined("src/code_generator.jl visitConstructorInvocation: the field $(field.name) of $(julia_text(cls)) left undefined, stored as neither a nullable reference nor isbits bits"), "$(julia_text(self.enclosing_member))")
     end
     WasmBuilder.comment(b, "Allocate wasm struct optimized")
     push_object_header_fields(b, self.translator, info)
@@ -2182,7 +2182,7 @@ end
         local t = self.translator
         local b = self.b[]
         local where_ = "$(julia_text(self.enclosing_member))"
-        local raiser = nir_runtime_member(t.component, throw_field_error, "$where_: a field of $cls named at run time")
+        local raiser = nir_runtime_member(t.component, throw_field_error, "$where_: a field of $(julia_text(cls)) named at run time")
         local inputs = signature_for_direct_call(t, raiser).inputs
         local typ = generate_static_intrinsic(self.intrinsifier[], Val(:to_typeof), NirValue[receiver]; tag_of_value = true, statement = node)
         convert_type(t, b, typ, inputs[1])
@@ -2204,7 +2204,7 @@ end
     # which the intrinsifier writes for an open tuple type and a Union of tuple types at an Int index;
     # no selector serves it (field_selector_calls skips a tuple receiver), located
     cls isa Type && !(cls isa DataType) && cls <: Tuple &&
-        reject!(Unquarantined("src/intrinsics.jl generateInstanceGetterIntrinsic: a field read on $cls, a tuple type of no layout read at no Int index or with free parameters, dart's DynamicGet over the record classes, not lowered"), "$(julia_text(self.enclosing_member))")
+        reject!(Unquarantined("src/intrinsics.jl generateInstanceGetterIntrinsic: a field read on $(julia_text(cls)), a tuple type of no layout read at no Int index or with free parameters, dart's DynamicGet over the record classes, not lowered"), "$(julia_text(self.enclosing_member))")
     if !(cls isa DataType && isconcretetype(cls))
         # a class the receiver holds that has no field of the name or position: Julia's getfield checks the
         # field against the value's own type before it reads (julia/src/builtins.c:994 get_checked_fieldindex),
@@ -2220,7 +2220,7 @@ end
         # switch over them (memoryref_union_classes, the classes field_selector_calls leaves no selector)
         local union_refs = memoryref_union_classes(filter(c -> !(c in without), held_classes), key)
         union_refs === nothing || return generate_static_intrinsic(self.intrinsifier[], Val(:memoryref_union_address), union_refs, receiver)
-        statement === nothing && reject!(Internal("$at: a field access on $cls reached with no statement index, its call site unnamed"), "$(julia_text(self.enclosing_member))")
+        statement === nothing && reject!(Internal("$at: a field access on $(julia_text(cls)) reached with no statement index, its call site unnamed"), "$(julia_text(self.enclosing_member))")
         # no class is left that holds the field: the raises above took every one, or the program makes no value of the receiver's
         # type, and the branch that reads it is never taken (field_selector_calls names no selector)
         if all(c -> c in without, held_classes)
@@ -2277,7 +2277,7 @@ end
         local got = visit_instance_get(self, kind_field_table(self.translator, index, where_), ty -> translate_expression(self, receiver, ty), site)
         return got === nothing ? expected_type : got
     end
-    k === nothing && reject!(Unquarantined("src/julia/classes.jl: the field $key of $cls, which its class layout (a kind's runtime type layout) does not hold"), "$(julia_text(self.enclosing_member))")
+    k === nothing && reject!(Unquarantined("src/julia/classes.jl: the field $key of $(julia_text(cls)), which its class layout (a kind's runtime type layout) does not hold"), "$(julia_text(self.enclosing_member))")
     return _direct_get(self, fields[k], receiver)
 end
 
@@ -2300,11 +2300,11 @@ end
     local t = self.translator
     local b = self.b[]
     local rt = translate_type(t, cls)
-    rt isa WasmBuilder.IR.RefType || reject!(Internal("$at: a field access on $cls, held as $rt, no reference"), "$(julia_text(self.enclosing_member))")
+    rt isa WasmBuilder.IR.RefType || reject!(Internal("$at: a field access on $(julia_text(cls)), held as $rt, no reference"), "$(julia_text(self.enclosing_member))")
     local fielderror_type(c::DataType) = begin
         local T = record_typeof_unmade(c) ? record_typeof(cls, c) : c
         T === nothing &&
-            reject!(Unquarantined("src/julia/classes.jl record_typeof: Julia's FieldError for a tuple held as $c in a $cls, whose type, the tuple type of its elements' types, only run time knows, not yet written"), "$(julia_text(self.enclosing_member))")
+            reject!(Unquarantined("src/julia/classes.jl record_typeof: Julia's FieldError for a tuple held as $c in a $(julia_text(cls)), whose type, the tuple type of its elements' types, only run time knows, not yet written"), "$(julia_text(self.enclosing_member))")
         local why = type_value_unmade(t, T)
         why === nothing ||
             reject!(Unquarantined("src/julia/classes.jl type_value_unmade: Julia's FieldError for $T, whose type value has no constant ($(something(why)))"), "$(julia_text(self.enclosing_member))")
@@ -2317,7 +2317,7 @@ end
             WasmBuilder.local_get(b, held)
             convert_type(t, b, rt, t.top_type[])
             WasmBuilder.i64_const(b, key::Int)
-            call(self, nir_runtime_member(t.component, throw_bounds_error, "$(julia_text(self.enclosing_member)): a field of $cls at position $key"))
+            call(self, nir_runtime_member(t.component, throw_bounds_error, "$(julia_text(self.enclosing_member)): a field of $(julia_text(cls)) at position $key"))
         end))
     else
         for c in without
@@ -2325,7 +2325,7 @@ end
             push!(raises, (DataType[c], held -> begin
                 translate_expression(self, NirConst(Core.Const(T)), translate_type(t, DataType))
                 translate_expression(self, NirConst(Core.Const(key)), translate_type(t, Symbol))
-                call(self, nir_runtime_member(t.component, throw_field_error, "$(julia_text(self.enclosing_member)): a field of $cls named $key"))
+                call(self, nir_runtime_member(t.component, throw_field_error, "$(julia_text(self.enclosing_member)): a field of $(julia_text(cls)) named $key"))
             end))
         end
     end
@@ -2457,9 +2457,9 @@ end
         return translate_type(t, Any)
     end
     cls isa DataType && isconcretetype(cls) && (K === Symbol || K === Int && !tuple) ||
-        reject!(Unquarantined("src/code_generator.jl visitInstanceGet: a field of $cls named at run time"), where_)
+        reject!(Unquarantined("src/code_generator.jl visitInstanceGet: a field of $(julia_text(cls)) named at run time"), where_)
     length(node.args) == 4 && dart_type_of(self, node.args[4]) !== Bool &&
-        reject!(Unquarantined("src/code_generator.jl visitInstanceGet: a field of $cls named at run time with a memory order, jl_f_getfield's atomic check (julia/src/builtins.c:1045)"), where_)
+        reject!(Unquarantined("src/code_generator.jl visitInstanceGet: a field of $(julia_text(cls)) named at run time with a memory order, jl_f_getfield's atomic check (julia/src/builtins.c:1045)"), where_)
     local b = self.b[]
     local result = Ref{WasmBuilder.IR.ValueType}()
     local at = "dart2wasm/lib/code_generator.dart:2258 AstCodeGenerator.visitInstanceGet"
@@ -2573,7 +2573,7 @@ end
     local where_ = "$(julia_text(self.enclosing_member))"
     local t = self.translator
     local K = dart_type_of(self, name)
-    K === Symbol || K === Int || reject!(Internal("$at: a field of $cls named by a $K, which get_checked_fieldindex raises as a TypeError (julia/src/builtins.c:1015) and its callers take no further"), where_)
+    K === Symbol || K === Int || reject!(Internal("$at: a field of $(julia_text(cls)) named by a $K, which get_checked_fieldindex raises as a TypeError (julia/src/builtins.c:1015) and its callers take no further"), where_)
     # Julia's fields in Julia's order (jl_field_names), each the field of the class's layout at its index;
     # a DataType's field its type value's layout does not hold is its table by class id (kind_field_table)
     local layout = class_instance_fields(cls, at)
@@ -2586,10 +2586,10 @@ end
             push!(unheld, fieldname(cls, i))
     end
     isempty(unheld) ||
-        reject!(Unquarantined("src/julia/classes.jl: the fields $(join(unheld, ", ")) of $cls, which its class layout (a kind's runtime type layout) does not hold, named at run time"), where_)
+        reject!(Unquarantined("src/julia/classes.jl: the fields $(join(unheld, ", ")) of $(julia_text(cls)), which its class layout (a kind's runtime type layout) does not hold, named at run time"), where_)
     local why = type_value_unmade(t, cls)
     why === nothing ||
-        reject!(Unquarantined("src/julia/classes.jl type_value_unmade: a field of $cls named at run time, whose type value has no constant for Julia's FieldError ($(something(why)))"), where_)
+        reject!(Unquarantined("src/julia/classes.jl type_value_unmade: a field of $(julia_text(cls)) named at run time, whose type value has no constant for Julia's FieldError ($(something(why)))"), where_)
     local b = self.b[]
     local index_of(f::Union{ClassField,KindFieldTable})::Int = f isa ClassField ? f.index : Base.fieldindex(DataType, f.field)
     local results = result(fields)::Vector{WasmBuilder.IR.ValueType}
@@ -2617,11 +2617,11 @@ end
     if K === Symbol
         translate_expression(self, NirConst(Core.Const(cls)), translate_type(t, DataType))
         WasmBuilder.local_get(b, key)
-        call(self, nir_runtime_member(t.component, throw_field_error, "$where_: a field of $cls named at run time"))
+        call(self, nir_runtime_member(t.component, throw_field_error, "$where_: a field of $(julia_text(cls)) named at run time"))
     else
         translate_expression(self, receiver, t.top_type[])
         WasmBuilder.local_get(b, key)
-        call(self, nir_runtime_member(t.component, throw_bounds_error, "$where_: a field of $cls named at run time"))
+        call(self, nir_runtime_member(t.component, throw_bounds_error, "$where_: a field of $(julia_text(cls)) named at run time"))
     end
     WasmBuilder.unreachable(b)
     WasmBuilder.var"end"(b)
@@ -2648,7 +2648,7 @@ end
     local unheld = declared_type_unheld(target.cls, target.index)
     unheld === nothing || reject!(unheld, "$(julia_text(self.enclosing_member))")
     local info = get(self.translator.class_info, target.cls, nothing)
-    info === nothing && reject!(Internal("dart2wasm/lib/code_generator.dart:2353 AstCodeGenerator._directGet: no class info for $(target.cls)"), "$(julia_text(self.enclosing_member))")
+    info === nothing && reject!(Internal("dart2wasm/lib/code_generator.dart:2353 AstCodeGenerator._directGet: no class info for $(julia_text(target.cls))"), "$(julia_text(self.enclosing_member))")
     local field_index = self.translator.field_index[target]
     local receiver_type = info.non_nullable_type
     local storage = info.struct_.fields[field_index + 1].type
@@ -2724,13 +2724,13 @@ end
     cls isa DataType && isconcretetype(cls) && return visit_instance_set(self, node, cls, expected_type)
     local name = node.args[3]
     name isa NirConst && name.c.val isa Union{Symbol,Int} ||
-        reject!(Unquarantined("src/code_generator.jl visitInstanceSet: a field of $cls named at run time"), "$(julia_text(self.enclosing_member))")
+        reject!(Unquarantined("src/code_generator.jl visitInstanceSet: a field of $(julia_text(cls)) named at run time"), "$(julia_text(self.enclosing_member))")
     local key = name.c.val
     local order = setfield_order(length(node.args) == 5 ? node.args[5] : nothing)
     order === nothing &&
         reject!(Unquarantined("src/code_generator.jl visitInstanceSet: setfield!'s memory order $(node.args[5]), which jl_f_setfield checks at run time (julia/src/builtins.c:1061 JL_TYPECHK, :1062 jl_get_atomic_order_checked)"), "$(julia_text(self.enclosing_member))")
     order === :invalid && return visit_instance_set(self, throw_atomic_error, "invalid atomic ordering", expected_type)
-    statement === nothing && reject!(Internal("$at: a field access on $cls reached with no statement index, its call site unnamed"), "$(julia_text(self.enclosing_member))")
+    statement === nothing && reject!(Internal("$at: a field access on $(julia_text(cls)) reached with no statement index, its call site unnamed"), "$(julia_text(self.enclosing_member))")
     # each class jl_f_setfield refuses before it writes: the key finding no field raises as a read's
     # (visitInstanceGet's site check), each message the runtime's raiser of it, the classes sharing one raising
     # it once. formal(dev/formal/MCFieldSelectorTableSetCheck.tla) SetCheckTraps
@@ -2872,7 +2872,7 @@ end
         if idx != 0 && !Base.has_free_typevars(fieldtype(cls, idx))
             local fields = class_instance_fields(cls, at)
             local k = key isa Symbol ? findfirst(f -> f.name == string(key), fields) : findfirst(f -> f.index == key, fields)
-            k === nothing && reject!(Unquarantined("src/julia/classes.jl: the field $key of $cls, which its class layout (a kind's runtime type layout) does not hold"), where_)
+            k === nothing && reject!(Unquarantined("src/julia/classes.jl: the field $key of $(julia_text(cls)), which its class layout (a kind's runtime type layout) does not hold"), where_)
             return visit_instance_set(self, fields[k], receiver, value, order, preserved; inline = true)
         end
     end
@@ -2881,7 +2881,7 @@ end
         return visit_instance_set(self, jl_error, "setfield!: immutable struct of type $(cls.name.name) cannot be changed", expected_type)
     local K = dart_type_of(self, name)
     K === Symbol || K === Int ||
-        reject!(Unquarantined("src/code_generator.jl visitInstanceSet: a field of $cls named at run time by a $K, which jl_f_setfield's get_checked_fieldindex tests at run time (julia/src/builtins.c:1012)"), where_)
+        reject!(Unquarantined("src/code_generator.jl visitInstanceSet: a field of $(julia_text(cls)) named at run time by a $K, which jl_f_setfield's get_checked_fieldindex tests at run time (julia/src/builtins.c:1012)"), where_)
     visit_instance_get(self, cls, name, receiver, _ -> WasmBuilder.IR.ValueType[],
         function (f::Union{ClassField,KindFieldTable})
             # a DataType's field its type value's layout does not hold is a table of constants by class id
@@ -3001,7 +3001,7 @@ end
     local callee = fop isa NirConst ? fop.c.val : fop isa NirGlobal && nir_binding_is_constant(fop.binding) ? fop.binding.value : nothing
     callee === Core.modifyfield! || gap("of the callee $callee, not modifyfield!")
     local cls = dart_type_of(self, receiver)
-    cls isa DataType && isconcretetype(cls) || gap("on a receiver of $cls, whose class only run time knows")
+    cls isa DataType && isconcretetype(cls) || gap("on a receiver of $(julia_text(cls)), whose class only run time knows")
     name isa NirConst && name.c.val isa Union{Symbol,Int} || gap("of a field named at run time")
     ord isa NirConst && ord.c.val isa Symbol || gap("with an order only run time knows")
     # jl_get_atomic_order(order, loading = 1, storing = 1)
@@ -3010,7 +3010,7 @@ end
     order === :invalid && return visit_instance_set(self, throw_atomic_error, "invalid atomic ordering", expected_type)
     local key = name.c.val
     local idx = key isa Symbol ? something(Base.fieldindex(cls, key, false), 0) : 1 <= key <= fieldcount(cls) ? key : 0
-    idx != 0 && !Base.has_free_typevars(fieldtype(cls, idx)) || gap("of the field $key of $cls, which jl_f_modifyfield finds at run time")
+    idx != 0 && !Base.has_free_typevars(fieldtype(cls, idx)) || gap("of the field $key of $(julia_text(cls)), which jl_f_modifyfield finds at run time")
     local isatomic = Base.isfieldatomic(cls, idx)
     isatomic == (order === :notatomic) &&
         return visit_instance_set(self, throw_atomic_error, isatomic ? "modifyfield!: atomic field cannot be written non-atomically" : "modifyfield!: non-atomic field cannot be written atomically", expected_type)
@@ -3018,10 +3018,10 @@ end
     isconst(cls, idx) && return visit_instance_set(self, jl_error, "modifyfield!: const field .$(fieldname(cls, idx)) of type $(cls.name.name) cannot be changed", expected_type)
     local fields = class_instance_fields(cls, where_)
     local k = findfirst(f -> f.index == idx, fields)
-    k === nothing && reject!(Internal("src/code_generator.jl visitInstanceSet: the field $key of $cls, which its class layout does not hold"), where_)
+    k === nothing && reject!(Internal("src/code_generator.jl visitInstanceSet: the field $key of $(julia_text(cls)), which its class layout does not hold"), where_)
     local f = fields[k]
     local info = get(t.class_info, cls, nothing)
-    info === nothing && reject!(Internal("src/code_generator.jl visitInstanceSet: no class info for $cls"), where_)
+    info === nothing && reject!(Internal("src/code_generator.jl visitInstanceSet: no class info for $(julia_text(cls))"), where_)
     local field_index = t.field_index[f]
     local storage = info.struct_.fields[field_index + 1].type
     local field_type = WasmBuilder.unpacked(storage)
@@ -3115,7 +3115,7 @@ end
     local unheld = declared_type_unheld(target.cls, target.index)
     unheld === nothing || reject!(unheld, "$(julia_text(self.enclosing_member))")
     local info = get(self.translator.class_info, target.cls, nothing)
-    info === nothing && reject!(Internal("dart2wasm/lib/code_generator.dart:2477 AstCodeGenerator._directSet: no class info for $(target.cls)"), "$(julia_text(self.enclosing_member))")
+    info === nothing && reject!(Internal("dart2wasm/lib/code_generator.dart:2477 AstCodeGenerator._directSet: no class info for $(julia_text(target.cls))"), "$(julia_text(self.enclosing_member))")
     local field_index = self.translator.field_index[target]
     local param_type = WasmBuilder.unpacked(info.struct_.fields[field_index + 1].type)
     translate_expression(self, receiver, info.non_nullable_type)
@@ -3485,12 +3485,12 @@ in a slot whose static type is open.
         return generate_static_intrinsic(self.intrinsifier[], Val(:open_tuple), record_type, values, at)
     end
     local record_class_info = get(self.translator.class_info, record_type, nothing)
-    record_class_info === nothing && reject!(Internal("$at: no class info for $record_type"), "$(julia_text(self.enclosing_member))")
+    record_class_info === nothing && reject!(Internal("$at: no class info for $(julia_text(record_type))"), "$(julia_text(self.enclosing_member))")
     record_class_allocation(self.translator.functions[], class_id(record_class_info))
     local b = self.b[]
     push_object_header_fields(b, self.translator, record_class_info)
     local fields = class_instance_fields(record_type, at)
-    length(fields) == length(args) || reject!(Internal("$at: $(length(args)) operands for the $(length(fields)) fields of $record_type"), "$(julia_text(self.enclosing_member))")
+    length(fields) == length(args) || reject!(Internal("$at: $(length(args)) operands for the $(length(fields)) fields of $(julia_text(record_type))"), "$(julia_text(self.enclosing_member))")
     for (k, field) in enumerate(fields)
         local field_index = self.translator.field_index[field]
         translate_expression(self, args[k], WasmBuilder.unpacked(record_class_info.struct_.fields[field_index + 1].type))

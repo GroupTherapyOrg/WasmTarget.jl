@@ -144,7 +144,7 @@ end
     # the binding a module reads (nir_owner_ref): its own display stack, not the compiling session's, and the owner's where it imports one
     function GlobalSlot(world::UInt, g::GlobalRef)
         local read = nir_owner_ref(world, g)
-        return new(Base.binding_module(read.mod, read.name), read.name)
+        return new(Base.invokelatest(Base.binding_module, read.mod, read.name)::Module, read.name)
     end
 end
 
@@ -301,7 +301,7 @@ end
 # a type's text, or a method's or its instance's, each made once, and without the aliases Julia looks for in every module's names: for a union it
 # intersects each with the whole of it, in a time that doubles with each member
 @quarantine pin"julia/base/show.jl:969 _show_type" "a type's text without its aliases" Base.show function flow_name(flow::TypeFlow, @nospecialize(x))::String
-    haskey(flow.texts, x) || (flow.texts[x] = sprint(show, x; context = :compact => false))
+    haskey(flow.texts, x) || (flow.texts[x] = Base.invokelatest(sprint, show, x; context = :compact => false))
     return flow.texts[x]
 end
 # the same for a message, cut where a reader would stop
@@ -779,7 +779,7 @@ end
     # `Module.name`, a call of getglobal, reads the global it names, as NIR has it (src/julia/nir.jl nir_getglobal_ref)
     Meta.isexpr(e, :call) && length(e.args) >= 3 && (e.args[1] === Core.getglobal || e.args[1] === Core.getfield && length(e.args) == 3 ||
         e.args[1] isa GlobalRef && (e.args[1].name === :getglobal || e.args[1].name === :getfield && length(e.args) == 3)) || return e
-    local plain(@nospecialize(x)) = x isa QuoteNode ? x.value : x isa GlobalRef && isdefinedglobal(x.mod, x.name) ? getglobal(x.mod, x.name) : x
+    local plain(@nospecialize(x)) = x isa QuoteNode ? x.value : x isa GlobalRef && Base.invokelatest(isdefinedglobal, x.mod, x.name) ? Base.invokelatest(getglobal, x.mod, x.name) : x
     local mod, name = plain(e.args[2]), plain(e.args[3])
     return mod isa Module && name isa Symbol && plain(e.args[1]) in (Core.getglobal, Core.getfield) ? GlobalRef(mod, name) : e
 end

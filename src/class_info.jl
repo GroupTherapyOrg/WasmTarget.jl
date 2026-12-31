@@ -212,7 +212,7 @@ an is check pick one class for one tuple.
                     haskey(class_ids, cls) || (class_ids[cls] = (next_abstract_class_id += 1) - 1)
                     return next_concrete_class_id
                 end
-                haskey(class_ids, cls) && reject!(Internal("$at: the concrete class $cls is numbered twice"), at)
+                haskey(class_ids, cls) && reject!(Internal("$at: the concrete class $(julia_text(cls)) is numbered twice"), at)
                 class_ids[cls] = (next_concrete_class_id += 1) - 1
                 return next_concrete_class_id - 1
             end,
@@ -367,11 +367,11 @@ with the vtable and the function type, when the layouter defines the struct
                 break
             end
         end
-        field === nothing && reject!(Internal("$at: $cls doesn't have field $name"), "FieldIndex.validate")
+        field === nothing && reject!(Internal("$at: $(julia_text(cls)) doesn't have field $name"), "FieldIndex.validate")
         local actual_index = get(translator.field_index, field, nothing)
-        actual_index === nothing && reject!(Internal("$at: $cls field $name doesn't have an index assigned"), "FieldIndex.validate")
+        actual_index === nothing && reject!(Internal("$at: $(julia_text(cls)) field $name doesn't have an index assigned"), "FieldIndex.validate")
         actual_index == expected_index ||
-            reject!(Internal("$at: $cls field $name expected index = $expected_index, actual index = $actual_index"), "FieldIndex.validate")
+            reject!(Internal("$at: $(julia_text(cls)) field $name expected index = $expected_index, actual index = $actual_index"), "FieldIndex.validate")
         return nothing
     end
 
@@ -551,7 +551,7 @@ counterpart: Julia's classes are instances, their parameters bound, and implemen
     local info::ClassInfo
     if superclass === nothing
         local super_info = self.top_info[]
-        local struct_ = WasmBuilder.define_struct(types_builder(translator), string(cls);
+        local struct_ = WasmBuilder.define_struct(types_builder(translator), Base.invokelatest(string, cls)::String;
                                                   super_type = super_info.struct_, brand = something(brand, unique_types(translator.options)))
         info = ClassInfo(cls, class_id, super_info.depth + 1, struct_, super_info)
         # Mark Top type as implementing Object to force the representation

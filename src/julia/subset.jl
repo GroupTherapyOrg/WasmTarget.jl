@@ -118,7 +118,7 @@ road past it is `Expr(:new)` through `eval`, Julia's counterpart of rust's `tran
                           (isdefined(m, :ccallable) ? (length(m.ccallable) == 3 ? m.ccallable[3]::String : string(m.name)) : string(m.name))
             local prev = get(seen_entry_name, mi, nothing)
             if prev !== nothing
-                prev == ename || reject!(ProgramError("$(mi.def) is declared with two different export names: \"$prev\" and \"$ename\""), at)
+                prev == ename || reject!(ProgramError("$(julia_text(mi.def)) is declared with two different export names: \"$prev\" and \"$ename\""), at)
                 continue
             end
             seen_entry_name[mi] = ename
@@ -277,7 +277,7 @@ road past it is `Expr(:new)` through `eval`, Julia's counterpart of rust's `tran
         end
         for emi in entry_mis
             any(x -> x isa Core.CodeInstance && x.def === emi, codeinfos) ||
-                reject!(Internal("src/julia/subset.jl check_subset: declared entry $emi is not in the closed world"), at)
+                reject!(Internal("src/julia/subset.jl check_subset: declared entry $(julia_text(emi)) is not in the closed world"), at)
         end
         return new(entry, resolved, codeinfos, notes, parents, world, reached, standalone, host_modules, trim_patches, exception_mode, ir_cache, trim === :unsafe_warn ? stops : nothing)
     end
@@ -802,7 +802,7 @@ end
     for (emi, ename) in entries
         local other = get!(by_name, ename, emi)
         other === emi && continue
-        reject!(ProgramError("$(other.def) and $(emi.def) both export the name \"$ename\": one symbol for two methods; give one a name of its own (Entry(f, args; name = \"...\") or Base.@ccallable \"name\" f(...))"), at)
+        reject!(ProgramError("$(julia_text(other.def)) and $(julia_text(emi.def)) both export the name \"$ename\": one symbol for two methods; give one a name of its own (Entry(f, args; name = \"...\") or Base.@ccallable \"name\" f(...))"), at)
     end
     for x in codeinfos
         x isa Core.CodeInstance && x.def isa Core.MethodInstance || continue
@@ -811,7 +811,7 @@ end
         name === nothing && continue
         local other = get!(by_name, name, mi)
         other === mi && continue
-        reject!(ProgramError("$(other.def) and $(mi.def) both export the name \"$name\": one symbol for two methods; give one a name of its own (Base.@ccallable \"name\" f(...))"), at)
+        reject!(ProgramError("$(julia_text(other.def)) and $(julia_text(mi.def)) both export the name \"$name\": one symbol for two methods; give one a name of its own (Base.@ccallable \"name\" f(...))"), at)
     end
     return nothing
 end
