@@ -284,16 +284,14 @@ wrap_all(vars::Vector{PVar}, @nospecialize(t)) = (for i in length(vars):-1:1; t 
 rewrap_all(@nospecialize(t), @nospecialize(u)) = u isa PAll ? make_all(u.var, rewrap_all(t, u.body)) : t
 
 "`T{p}` (`jl_apply_type1`)."
-function apply_type1(@nospecialize(t), @nospecialize(p))
-    t isa PAll || throw(TypeError(:Type, "Type{...} expression", UnionAll, t))
+function apply_type1(t::PAll, @nospecialize(p))
     local v = t.var
     if !(p isa PVar || has_free(p) || has_free(v.lb) || has_free(v.ub))
         ok = v.ub === NAMES.any && v.lb isa PBottomType || (ptype(p) ? subtype(p, v.ub) && subtype(v.lb, p) : false)
-        ok || throw(TypeError(Symbol(show_type(rewrap_name(t))), string("in ", v.name), v, p))
+        ok || err(:TypeError, (local b = unwrap_all(t); b isa PData ? b.name.name : :Type), string(v.name), v, p)
     end
     return subst(t.body, v, p)
 end
-rewrap_name(@nospecialize(t)) = (local b = unwrap_all(t); b isa PData ? b.name.wrapper : t)
 
 function super_of(d::PData)
     d.super === nothing || return d.super
@@ -495,9 +493,9 @@ function sub(@nospecialize(x), @nospecialize(y), e::SEnv, inv::Bool)::Bool
     end
     x === y && return true
     x isa PBottomType && return ptype(y)
+    y === NAMES.any && return true                                       # (a plain value too: `Tuple{1} <: Tuple`)
     ptype(x) && ptype(y) || return same_type(x, y)
     x isa PUnion && y isa PUnion && same_type(x, y) && return true
-    y === NAMES.any && return true
     x isa PUnion && return choose(y, x, e, inv, false)
     # a variable of the left is any type at all, so it is there before one of the right is looked for
     x isa PAll && return (y isa PAll && same_type(x, y)) || with_var(x, y, e, inv, false)

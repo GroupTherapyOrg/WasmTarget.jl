@@ -13,12 +13,22 @@ pair_of(@nospecialize(T), @nospecialize(a), @nospecialize(b)) = new_object(apply
 replaced(@nospecialize(T), @nospecialize(old), ok::Bool) = make_named(Any[:old, :success], Any[old, ok], Any[T, T_.prims[1]])
 make_named(ns::Vector{Any}, vs::Vector{Any}, ts::Vector{Any}) = PObj(make_type(NAMES.NamedTuple, Any[PTuple(ns), tuple_type(ts)]), vs)
 
+"Whether a type can have it as a parameter (`jl_valid_type_param`): a type, a symbol, a module, plain bits, or a tuple of those."
+function valid_parameter(@nospecialize(x))::Bool
+    (ptype(x) || x isa PVar || x isa Symbol || x isa PModule) && return true
+    x isa PVararg && return false
+    x isa PTuple && return all(valid_element, x.v)
+    local T = type_of(x)
+    T isa PData && T.name === NAMES.NamedTuple && return all(valid_element, x.f)
+    return T isa PData && is_bits(T)
+end
+valid_element(@nospecialize(x))::Bool = x isa Symbol || x isa PTuple && valid_parameter(x) || (local T = type_of(x); T isa PData && is_bits(T))
 function apply_type(@nospecialize(t), ps::Vector{Any})
     if t === KINDS.Union
         return make_union(ps)
     elseif t === NAMES.Tuple.wrapper
         for (i, p) in enumerate(ps)
-            ptype(p) || p isa PVar || p isa PVararg && i == length(ps) || type_error(:Tuple, TYPE[], p)
+            valid_parameter(p) || p isa PVararg && i == length(ps) || err(:TypeError, :Tuple, p isa PVararg ? "non-final parameter" : "parameter", TYPE[], p)
         end
         return tuple_type(ps)
     elseif (t === KINDS.TypeEq || t === KINDS.TypeEgal) && t !== KINDS.DataType
@@ -31,8 +41,16 @@ function apply_type(@nospecialize(t), ps::Vector{Any})
         n isa Int && n < 0 && err(:ArgumentError, string("Vararg length is negative: ", n))
         return PVararg(isempty(ps) ? NAMES.any : ps[1], length(ps) > 1 ? ps[2] : NOLENGTH)
     end
+    ptype(t) || err(:TypeError, Symbol("Type{...} expression"), "", KINDS.UnionAll, t)
+    t isa PAll || err(:TypeError, :apply_type, "", KINDS.UnionAll, t)
+    local whole = t
     for p in ps
-        t isa PAll || err(:ErrorException, "too many parameters for type")
+        if !(t isa PAll)
+            local n, b = 0, whole
+            while b isa PAll; n += 1; b = b.body; end
+            err(:ErrorException, b isa PData ? string("too many parameters for type `", b.name.name, "`: expected ", n, ", got ", length(ps)) : "too many parameters for type")
+        end
+        valid_parameter(p) || err(:TypeError, :Type, "parameter", TYPE[], p)
         t = apply_type1(t, p)
     end
     return t

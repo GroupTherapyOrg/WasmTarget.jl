@@ -1,0 +1,25 @@
+Tuple{1}, Tuple{Int,1}, Tuple{:a,Int}, Tuple{1.5}, Tuple{(1, 2)}, Tuple{nothing}
+f(x::Ref{Tuple{N,1}}) where N = N; f(Ref{Tuple{3,1}}())
+Tuple{"a"}
+Tuple{[1]}
+Tuple{Vararg{Int},Int}
+Array{[1],1}
+Val{"s"}
+Val{(1, "a")}
+Val{Base}, Val{(a = 1,)}, Val{((1, 2), :a)}, Tuple{Base}
+struct Sized{S<:Tuple,T}; data::T; end; g(::Sized{Tuple{N,1}}) where N = N; g(::Sized{Tuple{N,M}}) where {N,M} = (N, M); g(Sized{Tuple{4,1},Int}(1)), g(Sized{Tuple{4,2},Int}(1))
+Tuple{typeof(sin),1,Vararg{Any}}
+Vector{Vararg{Int}}
+Tuple{1} <: NTuple{1,Any}, Tuple{1} <: NTuple, Tuple{1} <: Tuple{Any}, Tuple{1} <: Tuple, Tuple{1} <: (Tuple{T} where T), Tuple{1,1} <: NTuple{2}, Tuple{1} <: Tuple{Int}, Tuple{1} <: Tuple{1}, Tuple{:a} <: Tuple{:b}
+Ref{1} <: Ref{Any}, Ref{Tuple{1}} <: Ref{<:Tuple}, Ref{Tuple{1}} <: Ref{Tuple{Any}}, Tuple{1} <: Tuple{Vararg{1}}, Tuple{1,2} <: NTuple{2,Any}, Tuple{1,2} <: NTuple{2}, Tuple{Any} <: Tuple{1}
+typeintersect(Tuple{1}, Tuple), typeintersect(Tuple{1,Int}, Tuple{Any,Integer}), typeintersect(Tuple{1}, Tuple{Int})
+struct Whole{T<:Integer} end; Whole{String}
+struct Whole2{T<:Integer} end; Whole2{1}
+Int{3}
+Vector{Int}{Int}
+Array{Int,1,2}
+try; Complex{String}; catch e; (e.func, e.context, e.expected, e.got); end
+5{Int}
+sin{Int}
+Array{Int,1,2,3}
+Vector{Int,2}
