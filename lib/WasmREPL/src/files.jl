@@ -140,7 +140,7 @@ function whole_path(p::String, follow::Bool = true, deep::Int = 0)::String
     end
     return string('/', join(out, '/'))
 end
-folder(p::String)::String = (local i = findlast('/', p)::Int; i == 1 ? "/" : p[1:i-1])
+folder(p::String)::String = (local i = findlast('/', p)::Int; i == 1 ? "/" : p[1:prevind(p, i)])
 is_folder(p::String)::Bool = (local f = file_at(p); f !== nothing && f.dir)
 "The names in a folder."
 function names_in(p::String)::Vector{String}
@@ -337,7 +337,7 @@ function stat_field(n::Symbol)
     n === :jl_stat_uid || n === :jl_stat_gid || n === :jl_stat_rdev ? UInt32(0) : n === :jl_stat_size ? UInt64(f.link === nothing ? length(f.bytes) : ncodeunits(f.link::String)) :
     n === :jl_stat_blksize ? UInt64(4096) : n === :jl_stat_blocks ? UInt64(cld(length(f.bytes), 512)) : f.changed
 end
-free_name(like::String)::String = (while true; local p = string(like[1:end-6], join(rand(['a':'z'; 'A':'Z'; '0':'9'], 6))); haskey(FILES, whole_path(p)) || return p; end)
+free_name(like::String)::String = (while true; local p = string(like[1:prevind(like, ncodeunits(like) - 5)], join(rand(['a':'z'; 'A':'Z'; '0':'9'], 6))); haskey(FILES, whole_path(p)) || return p; end)
 
 "A call on files by path or descriptor: libuv's, and Julia's over it (jl_uv.c, sys.c)."
 function file_call(n::Symbol, a::Vector{Any})
