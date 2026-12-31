@@ -88,20 +88,21 @@ function introduced(e::PObj)::Union{Nothing,Vector{Any}}
         return append!(positional_names(head_of(x) === :tuple ? args_of(x) : Any[x]), typevar_names(vars))
     elseif h === :where && length(a) >= 1
         return typevar_names(a[2:end])
-    elseif h === :let && length(a) == 2
+    elseif h === :let && length(a) == 2                     # (each before those of the binding above it, as the Scheme conses them)
         local out = Any[]
         for b in let_binds(e)
             local u = unescape(b)
-            if u isa Symbol || head_of(u) === :(::); push!(out, let_name(u))
+            if u isa Symbol || head_of(u) === :(::); pushfirst!(out, let_name(u))
             elseif is_assign(b) && length(args_of(b)) == 2
                 u = unescape(args_of(b)[1])
-                if u isa Symbol || head_of(u) === :(::); push!(out, let_name(u))
+                if u isa Symbol || head_of(u) === :(::); pushfirst!(out, let_name(u))
                 elseif eventually_call(args_of(b)[1])
                     local f = args_of(b)[1]
                     while head_of(f) in (:call, :curly, :where) || head_of(f) === :(::) && eventually_call(f); f = args_of(f)[1]; end
-                    push!(out, f)
-                elseif head_of(args_of(b)[1]) === :tuple; for x in args_of(args_of(b)[1]); push!(out, let_name(x)); end end
-            end
+                    pushfirst!(out, f)
+                elseif head_of(args_of(b)[1]) === :tuple; prepend!(out, Any[let_name(x) for x in args_of(args_of(b)[1])])
+                else; return nothing end
+            else; return nothing end
         end
         return out
     elseif h === :for && length(a) == 2
@@ -182,10 +183,13 @@ function new_env(@nospecialize(e), env::Vector{Renamed}, outermost::Bool)::Vecto
     declared!(mine, e, :local, true); assigned!(mine, e, true)
     vars === nothing || append!(mine, vars)
     local out = Renamed[x for x in mine if x isa Renamed]
-    for x in mine
-        x isa Symbol || continue
-        !has_name(globals, x) && !has_name(env, x) && !has_name(out, x) || continue
-        push!(out, Renamed(x, Symbol(string("#", COUNTS[3] += 1, "#", x))))
+    # (delete-duplicates keeps the last of a name, of more than twenty the first; and a number is taken for each, those the scope around has renamed too)
+    filter!(x -> x isa Symbol, mine)
+    local first_kept = length(mine) > 20
+    for (i, x) in enumerate(mine)
+        !has_name(globals, x) && !any(j -> mine[j] === x, first_kept ? (1:i-1) : (i+1:length(mine))) || continue
+        local to = Symbol(string("#", COUNTS[3] += 1, "#", x))
+        has_name(env, x) || push!(out, Renamed(x, to))
     end
     is_quoted(e) || for k in introduced_keywords(e::PObj); k isa Symbol && push!(out, Renamed(k, k)); end
     return append!(out, env)
@@ -230,13 +234,17 @@ function resolved(@nospecialize(e), s::HScope, inarg::Bool)
             return make_expr(:kw, length(d) == 1 ? make_expr(:(::), t) : make_expr(:(::), inarg ? resolved(d[1], s, inarg) : unescape(d[1]), t), in_new_env(a[2], s, inarg))
         end
         return make_expr(:kw, inarg ? resolved(a[1], s, inarg) : unescape(a[1]), in_new_env(a[2], s, inarg))
-    elseif h === :let
+    elseif h === :let                                        # (the body first, as the Scheme does: the numbers follow)
         local inner = HScope(new_env(e, s.env, false), s.mod, s.rest, s.up)
-        return make_expr(:let, make_expr(:block, Any[let_assign(b, s, inner, inarg) for b in let_binds(e)]), resolved(a[2], inner, inarg))
-    elseif h === :for
+        local body = resolved(a[2], inner, inarg)
+        return make_expr(:let, make_expr(:block, Any[let_assign(b, s, inner, inarg) for b in let_binds(e)]), body)
+    elseif h === :for                                        # (its scope is made on the way in and once more here, which takes numbers)
+        new_env(e, s.env, false)
+        local body = resolved(a[2], s, inarg)
         local rs = Any[let_assign(r, s, s, inarg) for r in ranges_of(a[1])]
-        return make_expr(:for, length(rs) == 1 ? rs[1] : make_expr(:block, rs), resolved(a[2], s, inarg))
+        return make_expr(:for, length(rs) == 1 ? rs[1] : make_expr(:block, rs), body)
     elseif h === :generator
+        new_env(e, s.env, false)
         local body = resolved(a[1], s, inarg)
         if head_of(a[2]) === :filter
             local f = args_of(a[2])

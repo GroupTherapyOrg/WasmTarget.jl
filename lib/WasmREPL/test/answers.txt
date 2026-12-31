@@ -361,3 +361,49 @@ quote
 end
 -- 120
 (5, true, false, [4, 5])
+-- 121
+quote
+    local var"#26#ll" = 2
+    for var"#27#k" = 1:3
+        Main.g(var"#27#k")
+    end
+    local var"#28#z" = 1
+    let var"#29#y" = 1
+    end
+end
+-- 122
+quote
+    local var"#34#ll" = 2
+    for var"#33#k" = 1:3
+        var"#34#ll" = var"#33#k"
+    end
+    let var"#35#y" = 1
+    end
+end
+-- 123
+quote
+    let var"#41#a" = 1, var"#42#b" = var"#41#a", (var"#43#c", var"#44#d") = var"#42#b"
+        for var"#45#i" = 1:2, var"#46#j" = 1:var"#45#i"
+            let var"#47#q" = var"#45#i"
+                var"#47#q"
+            end
+        end
+        [var"#48#m" * var"#49#n" for $(Expr(:filter, :(var"#48#m" > var"#49#n"), :(var"#48#m" = 1:2), :(var"#49#n" = 1:3)))]
+    end
+end
+-- 124
+quote
+    function var"#70#f"(var"#73#x"; w = 1) where var"#74#T"
+        let var"#73#x" = var"#73#x", var"#71#h"(Main.t) = begin
+                    Main.t + var"#73#x"
+                end
+            local var"#72#v" = var"#71#h"(var"#73#x")
+            var"#72#v"
+        end
+    end
+    try
+        Main.g()
+    catch var"#78#e"
+        var"#78#e"
+    end
+end

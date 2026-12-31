@@ -556,6 +556,9 @@ end
 "Run code on a call's arguments. Optimized code has no variables but these (`optimized`)."
 function run_code(m::PMethod, code::PCode, a::Vector{Any}, sparams::Vector{Any}, optimized::Bool = false)
     code.fast < 0 && return run_ahead(-code.fast, consts_of(code), sparams, a)
+    return interpret(m, code, a, sparams, optimized)
+end
+function interpret(m::PMethod, code::PCode, a::Vector{Any}, sparams::Vector{Any}, optimized::Bool)
     local as_given = !m.isva && (optimized || code.nslots == length(a))
     local slots = as_given ? a : Vector{Any}(undef, optimized ? m.nargs : code.nslots)
     as_given || optimized || fill!(slots, UNDEF)

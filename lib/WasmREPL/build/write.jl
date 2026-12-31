@@ -207,6 +207,7 @@ function trained!()
     return Any[hash_type(lift(tt)) => lift(t) for (tt, t) in Trainer.INFERRED if of_session(tt) && of_session(t)]
 end
 function write_image(path::String, inferred::Vector{Any})
+    foreach(empty!, (INDEX, QUEUE, BYTES, PLAIN, SYMBOLS, SYMBOL_LIST, NATIVE_MODULES, SEEN, BINDING_BLOBS, MODULE_RECORDS)); RECORDS.n = 0      # (it may be asked again)
     local o = UInt8[]
     for (n, m) in MODULES; NATIVE_MODULES[m] = n; end
     value!(o, NAMES.any.name); value!(o, NAMES.Tuple)

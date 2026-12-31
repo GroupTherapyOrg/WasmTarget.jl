@@ -1,7 +1,9 @@
-# Compiles the runtime to WasmGC: `julia --project=<WasmTarget> --startup-file=no lib/WasmREPL/build/compile.jl <folder>`
+# Compiles the runtime to WasmGC: `julia --project=<WasmTarget> --startup-file=no lib/WasmREPL/build/compile.jl <folder>`, AHEAD=<file> with the
+# functions build/select.jl picked, QUICK=1 without wasm-opt
 using WasmTarget
 module Page
 include("../src/kernel.jl")
+haskey(ENV, "AHEAD") && include(abspath(ENV["AHEAD"]))
 # what JavaScript calls: the image and the source text come in eight bytes at a time
 const INPUT = Ref(UInt8[])
 reserve(n::Int64)::Nothing = (INPUT[] = Vector{UInt8}(undef, n); nothing)
@@ -17,7 +19,7 @@ fast()::Nothing = (FAST[] = true; nothing)
 run_prompt()::Nothing = (print(evaluate(String(copy(INPUT[])), true)); nothing)
 end
 const dir = ARGS[1]
-const quick = length(ARGS) > 1
+const quick = length(ARGS) > 1 || haskey(ENV, "QUICK")
 const NUMBERS = Dict(Page.I32 => Int32, Page.I64 => Int64, Page.F32 => Float32, Page.F64 => Float64)
 const HELPERS = [Entry(getfield(Page, name), Tuple(NUMBERS[p] for p in params)) for (name, params, _) in Page.HELPERS]
 t = @elapsed bytes = WasmTarget.compile([Entry(Page.reserve, (Int64,)), Entry(Page.put, (Int64, Int64)), Entry(Page.boot, ()), Entry(Page.run_source, ()), Entry(Page.run_prompt, ()), Entry(Page.compile_after, (Int64,)), Entry(Page.fast, ()), HELPERS...];

@@ -42,5 +42,5 @@ function select_ahead(from::String, to::String, wanted)
     println(length(ids), " of ", length(bodies), " functions, ", filesize(to), " bytes of text")
 end
 if abspath(PROGRAM_FILE) == @__FILE__
-    select_ahead(ARGS[1], ARGS[2], ARGS[3] == "all" ? nothing : parse.(Int, eachline(ARGS[3])))
+    select_ahead(ARGS[1], ARGS[2], ARGS[3] == "all" ? nothing : Int[parse(Int, first(split(l))) for l in eachline(ARGS[3])])
 end

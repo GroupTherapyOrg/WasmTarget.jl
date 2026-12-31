@@ -257,3 +257,11 @@ Base.remove_linenums!(@macroexpand @elapsed work())
 macro m7(e); quote; try; $(esc(e)); catch err; (a, b) = (err, 1); f(; k = a, b); end; end; end; Base.remove_linenums!(@macroexpand @m7 risky())
 -- 120
 q(v, k) = (a -> a + k, a -> a > 1); f, g = q(1, 2); g1(v, k) = [a + k for a in v if a > 1]; (f(3), g(3), typeof(f) === typeof(g), g1([1, 2, 3], 2))
+-- 121
+macro q(); quote; local ll = 2; for k in 1:3; g(k); end; local z = 1; let y = 1; end; end; end; Base.remove_linenums!(@macroexpand @q)
+-- 122
+macro q(); quote; local ll = 2; for k in 1:3; ll = k; end; let y = 1; end; end; end; Base.remove_linenums!(@macroexpand @q)
+-- 123
+macro q(); quote; let a = 1, b = a, (c, d) = b; for i in 1:2, j in 1:i; let q = i; q; end; end; [m * n for m in 1:2, n in 1:3 if m > n]; end; end; end; Base.remove_linenums!(@macroexpand @q)
+-- 124
+macro q(); quote; function f(x; w = 1) where T; let x = x, h(t) = t + x; local v = h(x); v; end; end; try; g(); catch e; e; end; end; end; Base.remove_linenums!(@macroexpand @q)
