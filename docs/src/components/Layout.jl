@@ -2,6 +2,7 @@
 
 const _WT_NAV_ITEMS = [
     ("getting-started", "Getting Started"),
+    ("playground", "Playground"),
     ("works", "What Works"),
     ("examples", "Examples"),
     ("differences", "Differences"),

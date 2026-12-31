@@ -843,3 +843,9 @@ section[id] {
 #page-content :not(pre):not(td):not(th) > code {
   overflow-wrap: break-word;
 }
+
+/* what is shown before it is finished */
+.wt-dev { padding: .2rem .65rem; border: 1px solid var(--accent-edge); border-radius: 999px; background: var(--accent-soft); color: var(--accent); font-size: .8125rem; font-weight: 600; }
+
+/* The playground's card before its script has run: the room it will take */
+.wt-playground { min-height: clamp(26rem, 68vh, 42rem); border-radius: var(--stage-radius); background: #101521; }
