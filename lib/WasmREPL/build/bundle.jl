@@ -15,7 +15,7 @@ mktempdir() do dir
     cp(joinpath(Sys.BINDIR, "..", "LICENSE.md"), joinpath(dir, "JULIA_LICENSE.md"))
     for f in readdir(dir; join = true)
         local bytes = read(f)
-        for p in (homedir(), normpath(joinpath(@__DIR__, "..", "..", "..")), tempdir())
+        for p in (homedir(), normpath(joinpath(@__DIR__, "..", "..", "..")), tempdir(), dirname(abspath(image)), "/private/tmp/")
             findfirst(codeunits(p), bytes) === nothing || error(basename(f), " holds a path of this machine")
         end
     end

@@ -46,10 +46,11 @@ new_record(@nospecialize(x))::Int = (push!(QUEUE, (RECORDS.n += 1) => x); RECORD
 const Out = Vector{UInt8}
 "A text without the folders of the machines this Julia was built and is run on."
 const HERE = normpath(joinpath(@__DIR__, "..", "..", ".."))       # (the folder of WasmTarget and WasmREPL, wherever it is built)
+const OUT_FOLDER = Ref(isempty(ARGS) ? homedir() : dirname(abspath(ARGS[1])))      # (what the writer was asked is among this session's strings)
 "A file's name without the machine it was built on."
 function placeless(s::String)::String
-    occursin("/Users/", s) || occursin(homedir(), s) || occursin(HERE, s) || return s
-    return replace(replace(s, HERE => "/usr/share/julia/", r"/Users/[^\n\"]*?/share/julia/" => "/usr/share/julia/"), dirname(Sys.BINDIR) => "/usr", homedir() => "/home/web_user")
+    occursin("/Users/", s) || occursin(homedir(), s) || occursin(HERE, s) || occursin(OUT_FOLDER[], s) || return s
+    return replace(replace(s, OUT_FOLDER[] => "/home/web_user", HERE => "/usr/share/julia/", r"/Users/[^\n\"]*?/share/julia/" => "/usr/share/julia/"), dirname(Sys.BINDIR) => "/usr", homedir() => "/home/web_user")
 end
 function number!(o::Out, x::Integer)
     local u = x % UInt64
@@ -291,7 +292,7 @@ function write_image(path::String, inferred::Vector{Any})
     put(2, length(file)); foreach(u32, places)
     put(3, length(SYMBOL_LIST)); put(4, RECORDS.n)
     put(5, length(file)); append!(file, o)
-    for p in (HERE, homedir(), tempdir())
+    for p in (HERE, homedir(), tempdir(), OUT_FOLDER[], "/private/tmp/")
         local r = findfirst(Vector{UInt8}(codeunits(p)), file)
         r === nothing || error("a path of this machine is in the image: ", String(file[max(1, first(r) - 40):min(end, last(r) + 80)]))
     end
