@@ -14,7 +14,11 @@ words and not of types.
 @quarantine pin"pkg/vm/lib/transformations/type_flow/types.dart:27 TFClass" "the number a set knows a type by, dart's classId; Julia differs: a program lists no types, so each is numbered when it is met" Base.IdDict struct FlowIds
     ids::IdDict{FlowType,Int}
     types::Vector{FlowType}
-    FlowIds() = new(IdDict{FlowType,Int}(), FlowType[])
+    # the arrays told apart: each by the number of its type and its own (flow_instance!), and those of each type
+    arrays::Dict{Tuple{Int,Int},Int}
+    made::Vector{Int}
+    of_type::Dict{Int,BitSet}
+    FlowIds() = new(IdDict{FlowType,Int}(), FlowType[], Dict{Tuple{Int,Int},Int}(), Int[], Dict{Int,BitSet}())
 end
 @quarantine pin"julia/base/lock.jl:950 OncePerTask" "the numbers of the analysis under way, each analysis its own (TypeFlow)" Base.OncePerTask const FLOW_IDS = Base.OncePerTask{Base.RefValue{FlowIds}}(() -> Ref(FlowIds()))
 @quarantine pin"pkg/vm/lib/transformations/type_flow/types.dart:27 TFClass" "a type's number, given it when it is first met" Base.get function flow_id!(ids::FlowIds, @nospecialize(T))::Int
@@ -23,16 +27,23 @@ end
     push!(ids.types, T)
     return ids.ids[T] = length(ids.types)
 end
+@quarantine pin"pkg/vm/lib/transformations/type_flow/types.dart:1195 ConcreteType" "the number of one array of a type, by which a set knows it as it knows a type; dart makes each ConcreteType with its attributes once" Base.get function flow_array!(ids::FlowIds, type::Int, id::Int)::Int
+    local known = get(ids.arrays, (type, id), 0)
+    known == 0 || return known
+    push!(ids.made, id)
+    push!(get!(BitSet, ids.of_type, type), length(ids.made))
+    return ids.arrays[(type, id)] = length(ids.made)
+end
 
 """
-The concrete types that reach a value, dart's SetType, and for each array type among them which arrays (flow_tracked): `made` has the numbers of
-their instances (flow_instance!), or 0 for one of that type made nobody knows where. A type put in by itself is of 0, so what does not follow an
+The concrete types that reach a value, dart's SetType, and for each array type among them which arrays (flow_tracked): `made` has a number for
+each (flow_array!), or for the 0 of one of that type made nobody knows where. A type put in by itself is of 0, so what does not follow an
 array loses which it is and never says a wrong one.
 """
 @quarantine pin"pkg/vm/lib/transformations/type_flow/types.dart:564 SetType" "the concrete types that reach a value, dart's SetType; Julia differs: a concrete type is its DataType, so the set is one of types, and an array's elements have types of their own" Base.BitSet mutable struct FlowSet <: AbstractSet{FlowType}
     const ids::FlowIds
     const types::BitSet
-    made::Union{Nothing,IdDict{DataType,BitSet}}
+    made::Union{Nothing,BitSet}
     FlowSet() = new(FLOW_IDS()[], BitSet(), nothing)
 end
 @quarantine pin"pkg/vm/lib/transformations/type_flow/types.dart:564 SetType" "how many types a set has" Base.length Base.length(s::FlowSet)::Int = length(s.types)
@@ -43,15 +54,17 @@ end
     return next === nothing ? nothing : (s.ids.types[next[1]], next[2])
 end
 @quarantine pin"pkg/vm/lib/transformations/type_flow/types.dart:564 SetType" "a type put in a set, an array's as one made anywhere" Base.push! Base.push!(s::FlowSet, @nospecialize(T))::FlowSet = flow_tracked(T) ? flow_instance!(s, T, 0) : (push!(s.types, flow_id!(s.ids, exact_type(T))); s)
-@quarantine pin"pkg/vm/lib/transformations/type_flow/types.dart:564 SetType" "a type taken out of a set" Base.delete! Base.delete!(s::FlowSet, @nospecialize(T))::FlowSet = (delete!(s.types, get(s.ids.ids, T, 0)); s.made === nothing || delete!(s.made, T); s)
+@quarantine pin"pkg/vm/lib/transformations/type_flow/types.dart:564 SetType" "a type taken out of a set" Base.delete! function Base.delete!(s::FlowSet, @nospecialize(T))::FlowSet
+    local type = get(s.ids.ids, T, 0)
+    delete!(s.types, type)
+    s.made === nothing || !haskey(s.ids.of_type, type) || setdiff!(s.made, s.ids.of_type[type])
+    return s
+end
 @quarantine pin"pkg/vm/lib/transformations/type_flow/types.dart:564 SetType" "one set joined into another, dart's SetType.union" Base.union! function Base.union!(s::FlowSet, other::FlowSet)::FlowSet
     # (a set of an analysis within another's is of its own numbers)
-    s.ids === other.ids ? union!(s.types, other.types) : foreach(T -> push!(s.types, flow_id!(s.ids, T)), other)
-    other.made === nothing && return s
-    s.made === nothing && (s.made = IdDict{DataType,BitSet}())
-    for (T, ids) in other.made
-        union!(get!(BitSet, s.made, T), ids)
-    end
+    s.ids === other.ids || return foldl((s, T) -> flow_keep!(s, other, T), other; init = s)
+    union!(s.types, other.types)
+    other.made === nothing || (s.made === nothing ? (s.made = copy(other.made)) : union!(s.made, other.made))
     return s
 end
 @quarantine pin"pkg/vm/lib/transformations/type_flow/types.dart:564 SetType" "a set like another" Base.copy Base.copy(s::FlowSet)::FlowSet = union!(FlowSet(), s)
@@ -91,24 +104,39 @@ end
 
 # the array `id` of type T put in a set
 @quarantine pin"pkg/vm/lib/transformations/type_flow/types.dart:1195 ConcreteType" "a concrete type with what is known of the value beside it, as dart's ConcreteType has its attributes" Base.push! function flow_instance!(s::FlowSet, @nospecialize(T), id::Int)::FlowSet
-    push!(s.types, flow_id!(s.ids, T))
-    s.made === nothing && (s.made = IdDict{DataType,BitSet}())
-    push!(get!(BitSet, s.made, T), id)
+    local type = flow_id!(s.ids, T)
+    push!(s.types, type)
+    s.made === nothing && (s.made = BitSet())
+    push!(s.made, flow_array!(s.ids, type, id))
     return s
 end
 # which arrays of type T a set has, 0 alone for a type not told apart
-@quarantine pin"pkg/vm/lib/transformations/type_flow/types.dart:1195 ConcreteType" "what is known of the values of one type in a set" Base.get flow_made(s::FlowSet, @nospecialize(T))::BitSet =
-    s.made === nothing ? BitSet((0,)) : get(() -> BitSet((0,)), s.made, T)
+@quarantine pin"pkg/vm/lib/transformations/type_flow/types.dart:1195 ConcreteType" "what is known of the values of one type in a set" Base.get function flow_made(s::FlowSet, @nospecialize(T))::BitSet
+    local out = BitSet()
+    local type = get(s.ids.ids, T, 0)
+    s.made === nothing || !haskey(s.ids.of_type, type) || foreach(n -> push!(out, s.ids.made[n]), intersect(s.made, s.ids.of_type[type]))
+    return isempty(out) ? push!(out, 0) : out
+end
 # type T of one set put in another as it is there; by itself where it is not
 @quarantine pin"pkg/vm/lib/transformations/type_flow/types.dart:1195 ConcreteType" "one type of a set, with what is known of its values" Base.push! function flow_keep!(out::FlowSet, from, @nospecialize(T))::FlowSet
     from isa FlowSet && flow_tracked(T) && T in from || return push!(out, T)
+    # (by their numbers as they are, in sets of one analysis)
+    local type = from.ids.ids[T]
+    if out.ids === from.ids && from.made !== nothing && haskey(from.ids.of_type, type)
+        local these = intersect(from.made, from.ids.of_type[type])
+        if !isempty(these)
+            push!(out.types, type)
+            out.made === nothing ? (out.made = these) : union!(out.made, these)
+            return out
+        end
+    end
     for id in flow_made(from, T)
         flow_instance!(out, T, id)
     end
     return out
 end
 # how much a set says, which grows with it
-@quarantine pin"pkg/vm/lib/transformations/type_flow/types.dart:564 SetType" "whether a set grew" Base.length flow_size(s::FlowSet)::Int = length(s) + (s.made === nothing ? 0 : sum(length, values(s.made); init = 0))
+@quarantine pin"pkg/vm/lib/transformations/type_flow/types.dart:564 SetType" "whether a set grew" Base.length flow_size(s::FlowSet)::Int = length(s) + (s.made === nothing ? 0 : length(s.made))
 
 # the set of one type. A vector written of it would be Base.vect's of that type: a method Julia compiles for each, and looks up by comparing it
 # with every one before, in a time that doubles with each union of a tuple in a tuple
