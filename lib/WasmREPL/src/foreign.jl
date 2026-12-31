@@ -55,7 +55,7 @@ function foreign(n::Symbol, a::Vector{Any}, fr::Frame)      # a[1] is the type o
     elseif n === :jl_lower
         return call(global_value(ROOT.JuliaLowering, :_core_lowering_hook), a[2], a[3], NOW, false, a[6] isa PObj ? a[6] : PObj(T_.LineNumberNode, Any[0, :none]))
     elseif n === :jl_stored_inline
-        return Int32(a[2] isa PData && is_bits(a[2]) || a[2] isa PUnion && isbits_union(a[2]))
+        return Int32(bits_inside(a[2]) || held_inline(a[2]))
     elseif n === :jl_islayout_inline
         local inline = a[2] isa PData && is_bits(a[2]) || a[2] isa PUnion && isbits_union(a[2])
         store!(as_ptr(a[3]), T_.prims[9], UInt64(elem_width(a[2])), 0)
@@ -156,8 +156,19 @@ function foreign(n::Symbol, a::Vector{Any}, fr::Frame)      # a[1] is the type o
         return global_value((a[2]::PObj).f[1]::PModule, (a[2]::PObj).f[2]::Symbol)
     elseif n === :jl_get_ptls_states
         return PPtr(T_.PtrNothing, nothing, 0)
-    elseif n === :getenv                                     # a page has no environment
-        return PPtr(rt::PData, nothing, 0)
+    elseif n === :getenv
+        local v = get(ENVIRONMENT, text_of(a[2]), nothing)
+        return PPtr(rt::PData, v, 0)
+    elseif n === :setenv
+        local k = text_of(a[2])
+        flag(a[4]) || !haskey(ENVIRONMENT, k) || return Int32(0)
+        ENVIRONMENT[k] = text_of(a[3])
+        return Int32(0)
+    elseif n === :unsetenv
+        delete!(ENVIRONMENT, text_of(a[2]))
+        return Int32(0)
+    elseif n === :jl_module_usings
+        return new_vector(T_.ArrayAny, Any[u for u in (a[2]::PModule).usings])
     elseif n === :jl_module_uuid
         local u = (a[2]::PModule).uuid
         return PTuple(Any[(u >> 64) % UInt64, u % UInt64])
@@ -247,7 +258,7 @@ function foreign(n::Symbol, a::Vector{Any}, fr::Frame)      # a[1] is the type o
     elseif n === :jl_gensym
         return Symbol(string("##", COUNTS[3] += 1))
     elseif n === :jl_tagged_gensym
-        return Symbol(string("##", bytes_string(as_ptr(a[2]), count_of(a[3])), "#", COUNTS[3] += 1))
+        return Symbol(string("##", a[3] === typemax(UInt64) ? text_of(a[2]) : bytes_string(as_ptr(a[2]), count_of(a[3])), "#", COUNTS[3] += 1))
     elseif n === :jl_type_unionall
         local v, t = a[2]::PVar, a[3]
         return t isa PVararg ? PVararg(make_all(v, t.T), t.N) : make_all(v, t)
@@ -398,6 +409,38 @@ function foreign(n::Symbol, a::Vector{Any}, fr::Frame)      # a[1] is the type o
         err(:ErrorException, "a page has no process to end")
     elseif n === :jl_gc_active_impl
         return PPtr(rt::PData, "the browser's collector", 0)
+    elseif n === :JLJITGetJuliaOJIT
+        return PPtr(rt::PData, nothing, 0)
+    elseif n === :JLJITGetTripleString
+        return PPtr(rt::PData, "wasm32-unknown-browser", 0)
+    elseif n === :jl_reflect_clone_targets                     # one target, by its name, without features
+        return byte_vector(rt::PData, UInt8[1, 0, 0, 0, 0, 0, 0, 0, 255, 255, 255, 255, 0, 0, 0, 0, 6, 0, 0, 0, codeunits("wasmgc")..., 0, 0, 0, 0])
+    elseif n === :jl_feature_bits_to_string
+        return ""
+    elseif n === :uv_cpu_info                                  # one processor, about which a page is told nothing
+        local T = (as_ptr(a[2]).type.params[1]::PData).params[1]::PData
+        local one = PObj(T, Any[PPtr(field_types(T)[1]::PData, "WebAssembly", 0), Int32(0), UInt64(0), UInt64(0), UInt64(0), UInt64(0), UInt64(0)])
+        local cpus = new_mem(make_type(T_.Memory, Any[:not_atomic, T, T_.CPU]), 1)
+        mem_set!(cpus, 0, one)
+        store!(as_ptr(a[2]), as_ptr(a[2]).type.params[1]::PData, PPtr(as_ptr(a[2]).type.params[1]::PData, cpus, 0), 0)
+        store!(as_ptr(a[3]), T_.prims[6], Int32(1), 0)
+        return Int32(0)
+    elseif n === :_NSGetEnviron || n === :jl_environ
+        local T = (rt::PData).params[1]::PData
+        local none = new_mem(make_type(T_.Memory, Any[:not_atomic, T.params[1], T_.CPU]), length(ENVIRONMENT) + 1)
+        local at = 0
+        for (k, v) in ENVIRONMENT; mem_set!(none, at, PPtr(T.params[1]::PData, string(k, '=', v), 0)); at += 1; end
+        mem_set!(none, at, PPtr(T.params[1]::PData, nothing, 0))
+        local list = new_mem(make_type(T_.Memory, Any[:not_atomic, T, T_.CPU]), 1)
+        mem_set!(list, 0, PPtr(T, none, 0))
+        return PPtr(rt::PData, list, 0)
+    elseif n === :uv_free_cpu_info
+        return nothing
+    elseif n === :jl_ptr_to_array_1d
+        return array_at(a[2]::PData, as_ptr(a[3]), count_of(a[4]))
+    elseif n === :jl_resolve_definition_effects_in_ir
+        resolve_calls!(array_elems(a[2]::PObj), nothing)
+        return nothing
     elseif n === :jl_get_backtrace
         return PSvec(entries(isempty(EXCEPTIONS) ? Place[] : last(EXCEPTIONS).places, 0))
     elseif n === :jl_backtrace_from_here
@@ -600,6 +643,8 @@ function foreign_global(n::Symbol)::PPtr
     return PPtr(T_.PtrNothing, m, 0)
 end
 const C_GLOBALS = Dict{Symbol,PMem}()
+"The environment, which is empty as a page starts."
+const ENVIRONMENT = Dict{String,String}()
 
 idset_find(m::PMem, @nospecialize(k))::Int = (for i in 1:m.n; local e = m.v[i]; e isa Undef || values_egal(e, k) && return i - 1; end; -1)
 function module_names(m::PModule, all::Bool, imported::Bool, usings::Bool)::Vector{Any}
@@ -608,9 +653,28 @@ function module_names(m::PModule, all::Bool, imported::Bool, usings::Bool)::Vect
     for b_ in values(m.bindings)
         local b = b_::PBinding
         # (an exported name is listed whether or not it was looked up yet: module.c append_module_names)
-        (b.exported || b.public || all && b.kind != IMPORT && b.kind != GUARD || imported && b.kind == IMPORT) && push!(out, b.name)
+        local own = b.kind != IMPORT && b.kind != GUARD
+        local main = m === ROOT.Main && b.name !== :eval && b.name !== :include
+        local how = b.how >= 0 ? b.how & 31 : 5
+        (b.exported || b.public || own && (all || main) || b.kind == IMPORT && (imported && (how == 1 || how == 6) || usings && how == 5)) || continue
+        all || !startswith(String(b.name), '#') || continue
+        push!(out, b.name)
+    end
+    usings || return out
+    for u in m.usings                                          # append_exported_names
+        all_names!(u)
+        for b_ in values(u.bindings); (b_::PBinding).exported && push!(out, (b_::PBinding).name); end
     end
     return out
+end
+"The vector whose elements a pointer leads to: the memory's own where it is one of the page, a copy of a string's bytes."
+function array_at(T::PData, p::PPtr, n::Int)::PObj
+    local E = T.params[1]::PData
+    local m = p.base
+    if m isa PMem && elem_type(m) === E && p.at % elem_width(E) == 0
+        return PObj(T, Any[PRef(ref_to(m).type, m, p.at ÷ elem_width(E)), PTuple(Any[n])])
+    end
+    return new_vector(T, Any[load(p, E, i) for i in 0:n-1])
 end
 "Who says what a call returns: the image, or the session that builds one."
 abstract type ReturnTypes end
@@ -650,12 +714,12 @@ uv_text(code::Int, text::Bool)::String =
     code == Base.UV_ENOTDIR ? (text ? "not a directory" : "ENOTDIR") : code == Base.UV_EISDIR ? (text ? "illegal operation on a directory" : "EISDIR") :
     code == Base.UV_ENOTEMPTY ? (text ? "directory not empty" : "ENOTEMPTY") : code == Base.UV_EPERM ? (text ? "operation not permitted" : "EPERM") : string("Unknown system error ", code)
 "The values a value refers to, those of the values held inside it among them (datatype.c get_nth_pointer)."
-function held_values!(out::Vector{Any}, @nospecialize(x))::Vector{Any}
-    if x isa PObj
-        for (t, v) in zip(field_types(x.type), x.f)
-            t isa PData && concrete(t) && is_bits(t) && continue
-            t isa PData && concrete(t) && !t.name.mutable && !(v isa Undef) && v isa PObj ? held_values!(out, v) : push!(out, v)
-        end
+function held_values!(out::Vector{Any}, @nospecialize(x), T::PData = type_of(x))::Vector{Any}
+    local vs = x isa PObj ? x.f : x isa PTuple ? x.v : x isa PRef ? Any[UNDEF, x.mem] : Any[]
+    for (i, t) in enumerate(field_types(T))
+        bits_inside(t) && continue
+        local v = i <= length(vs) ? vs[i] : UNDEF
+        held_inline(t) ? held_values!(out, v, t::PData) : push!(out, v)
     end
     return out
 end

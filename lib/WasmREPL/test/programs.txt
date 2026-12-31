@@ -294,7 +294,7 @@ using UUIDs; u = uuid5(UUID("6ba7b810-9dad-11d1-80b4-00c04fd430c8"), "x"); strin
 -- 138
 using Unicode; Unicode.normalize("é", :NFD) |> length, titlecase("hello world"), isuppercase('A'), lowercase("ÀB")
 -- 139
-abstract type T1 end; struct S1 <: T1 end; struct S2 <: T1 end; using InteractiveUtils; subtypes(T1), supertypes(Int), supertype(Float64)
+abstract type T1 end; struct S1 <: T1 end; struct S2 <: T1 end; using InteractiveUtils; subtypes(@__MODULE__, T1), supertypes(Int), supertype(Float64)
 -- 140
 f(n) = begin; @label top; n += 1; n < 5 && @goto top; n; end; f(0)
 -- 141
@@ -387,3 +387,43 @@ try; open("none.txt"); catch e; sprint(showerror, e); end, try; readdir("nowhere
 [1, 2.0, nothing], [nothing, 1], [missing, 1.5], Union{Nothing,Float64}, Union{Float64,Nothing}, typeof([1, "a", nothing])
 -- 185
 map(x -> x > 1 ? x : nothing, [1, 2, 3]), [string(i) for i in 1:2], map(x -> (x, x^2), 1:3), broadcast((x, y) -> x + y, [1, 2], [0.5 1.5]), Dict(i => i^2 for i in 1:3), Set(x % 2 for x in 1:4)
+-- 186
+f(n) = n == 0 ? 0 : 1 + f(n - 1); f(20000)
+-- 187
+g(n) = g(n + 1) + 1; try; g(1); catch e; e; end
+-- 188
+struct A1; x; y::Tuple{Int,String}; z::Int; end; a = A1([1], (2, "ab"), 3); Base.summarysize(a), Base.summarysize([a, a]), Base.summarysize((1, "x", :a)), Base.datatype_npointers(A1)
+-- 189
+Base.summarysize(Dict(1 => "a", 2 => "bb")), Base.summarysize([(1, "a"), (2, "b")]), Base.summarysize(Ref{Any}(1)), Base.summarysize(@view [1,2,3][1:2])
+-- 190
+isconcretetype(NamedTuple{(:a,),Tuple{Any}}), isconcretetype(NamedTuple{(:a, :b),Tuple{Int,Real}}), isconcretetype(Tuple{Any}), NamedTuple{(:a, :b),Tuple{Int,Any}}((1, "x"))
+-- 191
+x = @NamedTuple{a::Int, b}((1, 2)); x.b, typeof(x), Base.setindex(x, "q", :b)
+-- 192
+ENV["A_B"] = "x"; r = haskey(ENV, "A_B"), ENV["A_B"], withenv(() -> ENV["C_D"], "C_D" => "1"), haskey(ENV, "C_D"); delete!(ENV, "A_B"); r, haskey(ENV, "A_B")
+-- 193
+Meta.parse(SubString("1 + 2 x", 1, 5)), Meta.parse("f(x) = begin x + 1 end")
+-- 194
+using SparseArrays; s = sparse([1, 2, 3], [1, 2, 3], [1.0, 2.0, 3.0]); s * [1.0, 1.0, 1.0], nnz(s), s + s == 2s, Matrix(s)
+-- 195
+using SparseArrays; a = sprand(20, 20, 0.2); b = a * a; b == sparse(Matrix(a) * Matrix(a)) || maximum(abs, b - Matrix(a) * Matrix(a)) < 1e-12, dropzeros(spzeros(3, 3)), findnz(sparse([0 1; 2 0]))
+-- 196
+using Serialization; b = IOBuffer(); serialize(b, Dict(:a => [1, 2], :b => (1.5, "x"))); seekstart(b); d = deserialize(b); d[:a], d[:b]
+-- 197
+import REPL; f(s, n) = ((c, r, ok) = REPL.completions(s, n); (map(REPL.completion_text, c), r)); f("(1:3).", 6), f("Base.Iterators.fla", 18), f("\\alp", 4), f("Base.VERSION.m", 14)
+-- 198
+import REPL; sprint(show, MIME("text/plain"), Core.eval(@__MODULE__, REPL.helpmode(IOBuffer(), "cbrt")))
+-- 199
+struct P0; x; end; d = Dict(:a => P0(3), :b => P0(1)); for i in 1:100; d[Symbol(:k, i)] = P0(i); end; length(d), d[:k7].x, sum(p.x for p in values(d))
+-- 200
+let z = 0.0 + 0.0im; for i in 1:50; z = z^2 + (0.3 + 0.5im); end; z; end
+-- 201
+mandel(c) = (z = c; for n in 1:80; abs2(z) > 4 && return n - 1; z = z^2 + c; end; 80); [mandel(complex(r, i)) for i in -1:0.5:1, r in -2:0.5:0.5]
+-- 202
+s = gensym("x"); startswith(string(s), "##x#"), startswith(string(gensym(:abc)), "##abc#")
+-- 203
+v = Union{Int,Nothing}[1, nothing, 3]; count(isnothing, v), sum(something.(v, 0)), Base.summarysize(v)
+-- 204
+bub(v) = (for i in 1:length(v), j in 1:length(v)-1; v[j] > v[j+1] && ((v[j], v[j+1]) = (v[j+1], v[j])); end; v); bub([5, 3, 9, 1, 2, 2])
+-- 205
+m = Memory{Int}(undef, 5); for i in 1:5; m[i] = i^2; end; sum(m), m[3], unsafe_wrap(Vector{Int}, pointer(m, 2), 3)

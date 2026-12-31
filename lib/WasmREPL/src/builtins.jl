@@ -7,7 +7,7 @@ const BUILTINS = Symbol[Symbol("==="), :getfield, :tuple, :isa, :typeof, :memory
     :_structtype, Symbol("_setsuper!"), Symbol("_typebody!"), :_equiv_typedef, :_import, :_using, Symbol("memoryrefunset!"), Symbol("memoryrefswap!"), Symbol("memoryrefmodify!"),
     Symbol("memoryrefreplace!"), Symbol("memoryrefsetonce!"), Symbol("swapfield!"), Symbol("modifyfield!"), Symbol("replacefield!"), Symbol("setfieldonce!"), Symbol("swapglobal!"),
     Symbol("modifyglobal!"), Symbol("replaceglobal!"), Symbol("setglobalonce!"), :const_memoryrefget, :bitsizeof, :has_free_typevars, :throw_methoderror, :_task, :task_result_type,
-    :depwarn_binding, :intrinsic_call, :opaque_closure_call]
+    :depwarn_binding, :intrinsic_call, :opaque_closure_call, :getglobal_partition, :isdefinedglobal_partition]
 
 pair_of(@nospecialize(T), @nospecialize(a), @nospecialize(b)) = new_object(apply_type(known(:Pair).name.wrapper, Any[T, T]), Any[a, b])
 replaced(@nospecialize(T), @nospecialize(old), ok::Bool) = make_named(Any[:old, :success], Any[old, ok], Any[T, T_.prims[1]])
@@ -63,6 +63,8 @@ function builtin(c::Int, a::Vector{Any})
     local x = length(a) > 1 ? a[2] : nothing
     if c == 1
         return values_egal(x, a[3])
+    elseif c == 0
+        err(:ErrorException, string("the page has no `", (a[1]::PBuiltin).name, "`"))
     elseif c == 2
         return x isa PModule ? global_value(x, a[3]::Symbol) : get_field(x, a[3])
     elseif c == 3
@@ -181,6 +183,11 @@ function builtin(c::Int, a::Vector{Any})
         return NAMES.any
     elseif c == 72
         return nothing
+    elseif c == 75
+        return global_value((x::PObj).f[1]::PModule, x.f[2]::Symbol)
+    elseif c == 76
+        local b = (x::PObj).f[4]::PBinding
+        return global_defined(b.mod, b.name)
     end
     err(:ErrorException, string("the page has no `", BUILTINS[c], "`"))
 end
@@ -188,7 +195,7 @@ end
 function size_value(@nospecialize(x))::Int
     x isa String && return ncodeunits(x)
     x isa Symbol && return ncodeunits(String(x))
-    x isa PMem && return x.n * mem_width(x)
+    x isa PMem && return x.n * (mem_width(x) + (elem_type(x) isa PUnion && isbits_union(elem_type(x)) ? 1 : 0))      # (which type each is, in a byte)
     x isa PSvec && return 8 + 8length(x.v)
     if ptype(x)
         local w = unwrap_all(x)                              # (every `Ptr` is of one size)

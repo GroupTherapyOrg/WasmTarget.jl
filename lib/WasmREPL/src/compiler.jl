@@ -219,6 +219,10 @@ function compiler_call(n::Symbol, a::Vector{Any})
     local rt = a[1]
     if n === :jl_specializations_get_linfo
         return method_instance(a[2]::PMethod, a[3], a[4]::PSvec)
+    elseif n === :jl_method_instance_for_thunk                 # (of no method: its `def` is the module it runs in)
+        local x = blank(instance_type())
+        x.f[MI_DEF] = a[3]::PModule; x.f[MI_TYPES] = tuple_type(Any[]); x.f[MI_SPARAMS] = PSvec(Any[])
+        return x
     elseif n === :jl_method_lookup_by_tt
         return instance_for_call(a[2])
     elseif n === :jl_specializations_lookup

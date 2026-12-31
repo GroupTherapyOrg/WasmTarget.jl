@@ -481,7 +481,7 @@ end
 "Whether a method of the program itself has a loop: it is compiled before it runs, for it may never return to be compiled later."
 function has_own_loop(m::PMethod)::Bool
     local at = m.mod
-    while at !== ROOT.Main; at.parent isa PModule && at.parent !== at || return false; at = at.parent::PModule; end
+    while at !== ROOT.Main; at !== ROOT.Base && at !== ROOT.Core && at.parent isa PModule && at.parent !== at || return false; at = at.parent::PModule; end
     m.generator === nothing || return false
     for (i, o) in enumerate(code_of_method(m).ops); (o.code == O_GOTO || o.code == O_IFNOT) && o.a <= i && return true; end
     return false

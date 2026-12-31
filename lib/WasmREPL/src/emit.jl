@@ -760,7 +760,7 @@ fast_field_i32(i::Int32, n::Int32)::Int32 = i32_of(record_at(i, n))
 fast_field_i64(i::Int32, n::Int32)::Int64 = i64_of(record_at(i, n))
 fast_field_f64(i::Int32, n::Int32)::Float64 = record_at(i, n)::Float64
 fast_size(i::Int32, n::Int32)::Int64 = (((held_at(i)::PObj).f[2]::PTuple).v[n])::Int64
-memory_at(i::Int32)::PRef = (local x = held_at(i); x isa PRef ? x : (x::PObj).f[1]::PRef)
+memory_at(i::Int32)::PRef = (local x = held_at(i); x isa PRef ? x : x isa PMem ? ref_to(x) : (x::PObj).f[1]::PRef)
 fast_get_i32(i::Int32, at::Int64)::Int32 = (local r = memory_at(i); i32_of(mem_get(r.mem, r.at + at - 1)))
 fast_get_i64(i::Int32, at::Int64)::Int64 = (local r = memory_at(i); i64_of(mem_get(r.mem, r.at + at - 1)))
 fast_get_f64(i::Int32, at::Int64)::Float64 = (local r = memory_at(i); mem_get(r.mem, r.at + at - 1)::Float64)

@@ -1,5 +1,6 @@
 # What native Julia 1.14 answers to programs.txt, as `evaluate` writes it: `julia +rc --startup-file=no lib/WasmREPL/build/answers.jl`
 # (those of redefine.txt change Base itself, so each runs in a session of its own: with a number, only that one)
+import REPL, SparseArrays, Serialization, InteractiveUtils          # (loaded in a page, so that `@doc` shows what the prompt does)
 const HERE = joinpath(@__DIR__, "..", "test")
 texts(name) = [String(strip(s)) for s in split(read(joinpath(HERE, name), String), r"^-- .*\n"m; keepempty = false)]
 if isempty(ARGS)

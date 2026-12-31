@@ -240,6 +240,7 @@ function value_hash(@nospecialize(x))::UInt
     (ptype(x) || x isa PVararg) && return hash_type(x)
     x isa PIntrinsic && return UInt(47) + x.code % UInt
     x isa Undef && return UInt(53)
+    x isa NoLength && return UInt(59)
     (x isa PModule || x isa PName) && return x.id
     x isa PBuiltin && return x.type.id
     return get!(fresh_id, _object_ids, x)
@@ -383,6 +384,13 @@ function holds_name(@nospecialize(t), n::PName, seen::Vector{UInt})::Bool
     return any(x -> holds_name(x, n, seen), field_types(t))
 end
 const HOLDS_ITSELF = Dict{UInt,Bool}()
+"Whether a value of this type is plain bits where it is held."
+bits_inside(@nospecialize(t))::Bool = t isa PData ? is_bits(t) : t isa PUnion && isbits_union(t)
+"Whether a value of this type lies inside what holds it, though it refers to others."
+held_inline(@nospecialize(t))::Bool = t isa PData && !is_bits(t) && concrete(t) && !filled(t.name).mutable && !holds_itself(t) &&
+    !(t === T_.String || t === T_.Symbol || t === T_.Module || t === T_.svec || t.name === T_.Memory || t === KINDS.DataType || t === KINDS.Union || t === KINDS.UnionAll)
+"How many references a value of this type holds, those of the values inside it among them."
+references(T::PData)::Int = (local n = 0; for t in field_types(T); bits_inside(t) || (n += held_inline(t) ? references(t::PData) : 1); end; n)
 function size_of(T::PData)::Int       # with C's padding (datatype.c jl_compute_field_offsets)
     local w = bit_width(T)
     w > 0 && return w >> 3
@@ -406,13 +414,13 @@ function layout_of(T::PData)::PMem
         local inline = E isa PData && is_bits(E); local union = E isa PUnion && isbits_union(E)
         local ts = array || T.name.primitive > 0 || T === T_.String || T === T_.Symbol || T === T_.Module || T === T_.svec ? Any[] : field_types(T)
         local size, align = array ? (elem_width(E), align_of(E)) : (T === T_.String || T === T_.Symbol || T === T_.svec || T === T_.Module ? 8 : size_of(T), maximum(align_of, ts; init = isempty(ts) && T.name.primitive > 0 ? align_of(T) : 1))
-        local boxed = count(t -> !(t isa PData && is_bits(t) || t isa PUnion && isbits_union(t)), ts)
+        local boxed = isempty(ts) ? 0 : references(T)
         local filled_ = sum(t -> elem_width(t) + (t isa PUnion && isbits_union(t) ? 1 : 0), ts; init = 0)
         local padding = !isempty(ts) && (filled_ < size || any(t -> t isa PData && is_bits(t) && layout_of(t).b[17+2] & 0x01 == 0x01, ts))
         local flags = (padding ? 1 : 0) | 2 << 1 | (array ? (inline ? 0 : union ? 2 : 1) << 3 : 0) | (is_bits(T) && !padding ? 1 << 7 : 0)
         append!(u8, u32(size)); append!(u8, u32(length(ts))); append!(u8, u32(array ? 1 : boxed)); append!(u8, u32(0xffffffff)); append!(u8, u16(align)); append!(u8, u16(flags))
         for (i, t) in enumerate(ts)
-            append!(u8, u32(elem_width(t) << 1 | (t isa PData && is_bits(t) || t isa PUnion && isbits_union(t) ? 0 : 1)))
+            append!(u8, u32(elem_width(t) << 1 | (bits_inside(t) || held_inline(t) ? 0 : 1)))
             append!(u8, u32(offset_of(T, i)))
         end
         PMem(T_.MemoryUInt8, length(u8), u8, Any[])

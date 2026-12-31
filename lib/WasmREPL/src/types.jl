@@ -330,7 +330,7 @@ function concrete(d::PData)::Bool
     local r = if d.name === NAMES.Tuple
         all_concrete(d.params)
     elseif d.name === NAMES.NamedTuple
-        !(d.params[1] isa PVar) && is_concrete(d.params[2])
+        !d.free                                                # (its fields may be abstract, as a struct's may)
     else
         !filled(d.name).abstract
     end

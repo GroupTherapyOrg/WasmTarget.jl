@@ -9,6 +9,7 @@ include("pure.jl"); include("optimize.jl")
 # a page has no folders to look for a package in: the packages it has are those of its image
 @eval Base identify_package_env(where::PkgId, name::String) = (for key in keys(loaded_modules); key.name == name && return key, nothing; end; nothing)
 empty!(LOAD_PATH); empty!(DEPOT_PATH)
+Core.eval(Sys, :(global CPU_NAME = "webassembly"; global CPU_THREADS = 1; global EFFECTIVE_CPU_THREADS = 1))   # (not the builder's)
 filter!(m -> Base.moduleroot(m) !== Main, Base.Docs.modules)           # (the runtime's own help texts)
 init_types!()
 load_methods!()
