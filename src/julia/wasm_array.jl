@@ -647,6 +647,21 @@ itself. Lowered by the code generator (src/intrinsics.jl's memory_data arm, data
 @quarantine pin"julia/src/cgutils.cpp:3371 emit_genericmemoryowner" "Julia identifies a memory's data by its address; WasmGC has none, so the data's identity is the object holding its range, the data owner or, for a wrap of a pointer, the root it recorded" Core.Memory @noinline wasm_memory_data_root(m::Memory)::Any =
     ccall(:jl_genericmemory_owner, Any, (Any,), m)
 
+"""
+    wasm_memory_data(m) -> WasmArray{WasmI64}
+    wasm_memory_bytes(m) -> WasmArray{WasmI8}
+
+The wasm array holding a memory's elements, its class's `data` field, itself and not a copy: what an entry point answers so
+that another module reads and writes the elements by `array.get` and `array.set`. A wasm array's type is its own recursion
+group, so two modules' `(array (mut i64))` are one type, where a struct's is this module's. dart's class of a list hands
+out its storage the same way (sdk/lib/_internal/wasm/common/typed_data.dart, a list's `data` getter). Never inlined, so the
+code generator lowers the call (src/intrinsics.jl's memory_data arm); no wasm array exists natively.
+"""
+@quarantine pin"sdk/lib/_wasm/wasm_types.dart:737 WasmArray" "dart's byte lists hold a WasmArray their own library reads; a Memory's is a field of its class no Julia code names, so it is one operation" Core.Memory @noinline wasm_memory_data(m::Memory{UInt64})::WasmArray{WasmI64} =
+    _wasm_only(WasmArray{WasmI64})
+@quarantine pin"sdk/lib/_wasm/wasm_types.dart:737 WasmArray" "as the memory of 64-bit words, of bytes" Core.Memory @noinline wasm_memory_bytes(m::Memory{UInt8})::WasmArray{WasmI8} =
+    _wasm_only(WasmArray{WasmI8})
+
 # ---- a managed pointer's parts (src/julia/classes.jl managed_pointer) ------------------------------------
 # A Ptr is its class's struct of a base, the owner of the data it points into or none, and a byte offset. Base's
 # comparisons of two pointers (julia/base/pointer.jl:310-312) read their integer addresses; these read the

@@ -189,7 +189,8 @@ function value(o::Op, fr::Frame)
     elseif c == O_COPYAST
         return copy_ast(value(o.args[1], fr))
     elseif c == O_FOREIGN
-        return foreign((o.x::PSvec).v[1]::Symbol, values_of(o.args, fr), fr)
+        local n = (o.x::PSvec).v[1]::Symbol; local a = values_of(o.args, fr)
+        return answer_of(foreign(n, a, fr), a[1], n)
     elseif c == O_TUPLE
         return PTuple(values_of(o.args, fr))
     elseif c == O_SPLATNEW

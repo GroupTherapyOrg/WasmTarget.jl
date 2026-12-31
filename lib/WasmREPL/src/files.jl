@@ -150,7 +150,38 @@ function read_until!(o::OpenFile, delim::UInt8, most::Int = typemax(Int))::Vecto
     end
     return out
 end
-byte_vector(T::PData, b::Vector{UInt8})::PObj = new_vector(T, Any[u for u in b])
+function byte_vector(T::PData, b::Vector{UInt8})::PObj
+    local m = new_mem(T_.MemoryUInt8, length(b))
+    copyto!(m.b, 1, b, 1, length(b))
+    return PObj(T, Any[ref_to(m), PTuple(Any[length(b)])])
+end
+"""The packages of a registry's index from the byte after `at`: for each its UUID, name and path. Nothing where a line is not of the form
+`uuid = { name = "Name", path = "N/Name" }`."""
+function registry_index(text::String, at::Int)::Union{Nothing,PSvec}
+    local out = Any[]; local n = ncodeunits(text); local i = at + 1
+    while i <= n
+        local j = i
+        while j <= n && codeunit(text, j) != 0x0a; j += 1; end
+        if j > i
+            local u = UInt128(0); local digits = 0
+            j - i > 60 || return nothing
+            for k in i:i+35
+                local b = codeunit(text, k)
+                b == 0x2d && continue
+                local h = 0x30 <= b <= 0x39 ? b - 0x30 : 0x61 <= b <= 0x66 ? b - 0x57 : 0xff
+                h == 0xff && return nothing
+                u = u << 4 | h; digits += 1
+            end
+            digits == 32 && SubString(text, i + 36, i + 48) == " = { name = \"" || return nothing
+            local e = i + 49
+            while e < j && codeunit(text, e) != 0x22; e += 1; end
+            e + 10 < j && SubString(text, e, e + 10) == "\", path = \"" && SubString(text, j - 3, j - 1) == "\" }" || return nothing
+            push!(out, u); push!(out, String(SubString(text, i + 49, e - 1))); push!(out, String(SubString(text, e + 11, j - 4)))
+        end
+        i = j + 1
+    end
+    return PSvec(out)
+end
 failed(code::Int)::Int32 = (ERRNO[] = Int32(-code); Int32(-1))
 "Write a C string and its end where a program made room for it, as libuv does: the room it needs where there is too little."
 function put_text(text::String, out::PPtr, size::PPtr)::Int32

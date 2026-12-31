@@ -11,14 +11,17 @@ const HELPERS = Tuple{Symbol,Vector{UInt8},Vector{UInt8}}[(:fast_step, [I32], []
     (:fast_put_i32, [I32, I32, I32], []), (:fast_put_i64, [I32, I32, I64], []), (:fast_put_f32, [I32, F32], []), (:fast_put_f64, [I32, F64], []), (:fast_test, [I32], [I32]),
     (:fast_phi, [I32, I32], []), (:fast_merge, [I32], []), (:fast_return, [I32], []), (:fast_return_i32, [I32, I32], []), (:fast_return_i64, [I32, I64], []), (:fast_return_f32, [F32], []),
     (:fast_return_f64, [F64], []), (:fast_field_i32, [I32, I32], [I32]), (:fast_field_i64, [I32, I32], [I64]), (:fast_field_f64, [I32, I32], [F64]), (:fast_size, [I32, I32], [I64]),
-    (:fast_get_i32, [I32, I64], [I32]), (:fast_get_i64, [I32, I64], [I64]), (:fast_get_f64, [I32, I64], [F64]),
-    (:fast_set_i32, [I32, I64, I32, I32], []), (:fast_set_i64, [I32, I64, I32, I64], []), (:fast_set_f64, [I32, I64, F64], []),
+    (:fast_offset, [I32], [I32]),
     (:fast_part_i32, [I32, I32], []), (:fast_part_i64, [I32, I64], []), (:fast_part_f64, [F64], []), (:fast_pack, [I32, I32], []),
     (:fast_overflows, [I64, I64], [I32]), (:fast_load, [I32, I32, I64], []), (:fast_store, [I32, I64, I32], []), (:fast_part, [I32, I32, I32], []),
     (:fast_deep_i32, [I32], [I32]), (:fast_deep_i64, [I32], [I64]), (:fast_deep_f64, [I32], [F64])]
 const H_STEP, H_I32, H_I64, H_F32, H_F64, H_PUT_I32, H_PUT_I64, H_PUT_F32, H_PUT_F64, H_TEST, H_PHI, H_MERGE, H_RETURN, H_RETURN_I32, H_RETURN_I64, H_RETURN_F32, H_RETURN_F64,
-    H_FIELD_I32, H_FIELD_I64, H_FIELD_F64, H_SIZE, H_GET_I32, H_GET_I64, H_GET_F64, H_SET_I32, H_SET_I64, H_SET_F64,
-    H_PART_I32, H_PART_I64, H_PART_F64, H_PACK, H_OVERFLOWS, H_LOAD, H_STORE, H_PART, H_DEEP_I32, H_DEEP_I64, H_DEEP_F64 = 0:37
+    H_FIELD_I32, H_FIELD_I64, H_FIELD_F64, H_SIZE, H_OFFSET,
+    H_PART_I32, H_PART_I64, H_PART_F64, H_PACK, H_OVERFLOWS, H_LOAD, H_STORE, H_PART, H_DEEP_I32, H_DEEP_I64, H_DEEP_F64 = 0:32
+# The arrays that hold a memory's numbers are of types every module has alike, so code made here reads and writes them itself: two more imports give
+# them, and the types of the arrays and of those imports come after the helpers' and the function's own.
+const N_IMPORTS = length(HELPERS) + 2
+const T_WORDS, T_BYTES, T_CALLS = length(HELPERS) + 2, length(HELPERS) + 3, length(HELPERS) + 5
 const MOST_DIRECT = 2000                                     # calls inside each other on the browser's stack, before the interpreter goes on with them
 
 mutable struct Emitter
@@ -48,6 +51,11 @@ mutable struct Emitter
     const part_places::Vector{Int}          # the first of those locals,
     const slot_parts::Vector{Vector{Int}}   # and those of each argument
     const slot_part_places::Vector{Int}
+    const views::Vector{Int}       # the arrays whose numbers the code reads and writes itself, each by what the frame holds it by,
+    const view_bytes::Vector{Bool} # whether they are bytes,
+    const view_reads::Vector{Bool} # and are read or written at all,
+    const view_sizes::Vector{Int}  # how many of its sizes are read,
+    const view_places::Vector{Int} # and the first of its locals: whether the others hold, the numbers, the offset less one, the sizes
     calling::Bool                  # whether it calls another function, or itself, with no frame between them
     const around::Vector{Int}      # what the code is inside of, the innermost last: a block that ends before `b` (b), the loop of `b` (-b), an `if` (0)
 end
@@ -350,10 +358,10 @@ function statement!(e::Emitter, i::Int)::Nothing
         i32!(e, i); help!(e, H_STEP)
         k > 0 && (fetch!(e, i, k); index!(e, 0x21, e.places[i]))
         load_parts!(e, i)
-        return nothing
+        return changed!(e, harmless(e.ops[i]) ? i : 0)
     end
     own_code!(e, i)
-    e.how[i] == 4 && return load_parts!(e, i)
+    e.how[i] == 4 && (load_parts!(e, i); return changed!(e, i))
     index!(e, 0x21, e.places[i])
     e.asked[i] && keep!(e, i)
     return nothing
@@ -497,7 +505,7 @@ array_field(e::Emitter, i::Int, n::Symbol)::Int = (local o = e.ops[i]; local T =
     builtin_of(o) === :getfield && T isa PData && T.name === T_.Array && is_named(o.args[3], n) ? held_by(e, o.args[2]) : 0)
 "Whether a statement leaves every array's memory and size as they are."
 function harmless(o::Op)::Bool
-    o.code == O_CONST || o.code == O_SSA || o.code == O_SLOT || o.code == O_PHI || o.code == O_GLOBAL && return true
+    (o.code == O_CONST || o.code == O_SSA || o.code == O_SLOT || o.code == O_PHI || o.code == O_GLOBAL) && return true
     o.code == O_CALL || return false
     local f = callee(o.args[1])
     return f isa PIntrinsic || f isa PBuiltin && f.name in (:getfield, :memoryrefnew, :memoryrefget, :memoryrefset!, :(===), :isa, :tuple, :ifelse)
@@ -533,7 +541,7 @@ function read_past!(e::Emitter)::Nothing
             length(o.args) == at + 1 && r.code == O_SSA && is_named(o.args[at], :not_atomic) && unchecked(o.args[at+1]) || continue
             local k = f === :memoryrefget ? e.kinds[i] : kind_of(e, o.args[3])
             local T = e.types[r.a]
-            T isa PData && T.name === T_.MemoryRef && k != 13 || continue
+            T isa PData && T.name === T_.MemoryRef || continue
             if k == 0 || k != e.kinds[i]                     # a value the frame holds: read into it, or out of it with nothing left behind
                 e.kinds[i] == 0 && k == 0 && (f === :memoryrefget || uses[i] == 0 && held_by(e, o.args[3]) != 0) || continue
             else
@@ -592,9 +600,9 @@ end
 "The code of a read or write of an array, or of a number in a record, its result left on the stack; 0 where there is none."
 function reached!(e::Emitter, i::Int, f::Symbol)::Int
     local o = e.ops[i]; local k = e.kinds[i]; local w = HELD[k]
-    w == F32 && return 0
+    f === :getfield && w == F32 && return 0
     if f === :getfield
-        e.past[i][1] != 0 && (e.framed = true; i32!(e, e.past[i][1]); i32!(e, o.args[3].x::Int); help!(e, H_SIZE); return 1)
+        e.past[i][1] != 0 && (e.framed = true; index!(e, 0x20, viewed!(e, e.past[i][1]) + 2 + o.args[3].x::Int); return 1)
         local T = wide(type_at(e, o.args[2])); local by = held_by(e, o.args[2])
         by != 0 && T isa PData && o.args[3].code == O_CONST && concrete(T) || return 0
         local name = o.args[3].x
@@ -609,15 +617,55 @@ function reached!(e::Emitter, i::Int, f::Symbol)::Int
     local by, m = e.past[i]
     by == 0 && return 0
     e.framed = true
-    i32!(e, by); number!(e, e.ops[m].args[3])
+    local at = viewed!(e, by)
+    index!(e, 0x20, at + 1)
+    number!(e, e.ops[m].args[3]); byte!(e, 0xa7); index!(e, 0x20, at + 2); byte!(e, 0x6a)
     if f === :memoryrefget
-        help!(e, w == I32 ? H_GET_I32 : w == I64 ? H_GET_I64 : H_GET_F64)
+        byte!(e, 0xfb)
+        if k <= 3
+            index!(e, k == 2 ? 0x0c : 0x0d, T_BYTES)
+        else
+            index!(e, 0x0b, T_WORDS)
+            w == F64 ? byte!(e, 0xbf) : w == I64 || byte!(e, 0xa7)
+            k == 4 ? byte!(e, 0xc1) : w == F32 && byte!(e, 0xbe)
+        end
     else
-        w == F64 || i32!(e, k)
-        number!(e, o.args[3]); help!(e, w == I32 ? H_SET_I32 : w == I64 ? H_SET_I64 : H_SET_F64)
+        number!(e, o.args[3])
+        if k > 3
+            w == F32 && byte!(e, 0xbc)
+            k == 4 && (i32!(e, 65535); byte!(e, 0x71))
+            w == F64 ? byte!(e, 0xbd) : w == I64 || byte!(e, 0xad)
+        end
+        byte!(e, 0xfb); index!(e, 0x0e, k <= 3 ? T_BYTES : T_WORDS)
         number!(e, o.args[3])
     end
     return 1
+end
+"""See to it that the locals of an array hold what it is now, and tell the first of them. They are read again only after a statement that could
+have changed an array (`changed!`): a loop that calls nothing reads them once."""
+function viewed!(e::Emitter, by::Int)::Int
+    local j = findfirst(==(by), e.views)::Int; local at = e.view_places[j]
+    index!(e, 0x20, at); byte!(e, 0x45); byte!(e, 0x04); byte!(e, 0x40)
+    if e.view_reads[j]
+        i32!(e, by); index!(e, 0x10, length(HELPERS) + (e.view_bytes[j] ? 1 : 0)); index!(e, 0x21, at + 1)
+        i32!(e, by); help!(e, H_OFFSET); index!(e, 0x21, at + 2)
+    end
+    for n in 1:e.view_sizes[j]; i32!(e, by); i32!(e, n); help!(e, H_SIZE); index!(e, 0x21, at + 2 + n); end
+    i32!(e, 1); index!(e, 0x21, at); byte!(e, 0x0b)
+    return at
+end
+"What the locals of arrays hold is no more: of the one the frame holds by `by`, or of all."
+changed!(e::Emitter, by::Int)::Nothing = (for (j, b) in enumerate(e.views); by == 0 || b == by || continue; i32!(e, 0); index!(e, 0x21, e.view_places[j]); end; nothing)
+"Find the arrays whose numbers or sizes are read and written where they are."
+function find_views!(e::Emitter)::Nothing
+    for (i, (by, m)) in enumerate(e.past)
+        by != 0 && e.kinds[i] > 0 || continue
+        local j = findfirst(==(by), e.views)
+        j === nothing && (push!(e.views, by); push!(e.view_bytes, false); push!(e.view_reads, false); push!(e.view_sizes, 0); push!(e.view_places, 0); j = length(e.views))
+        if m == 0; e.view_sizes[j] = max(e.view_sizes[j], e.ops[i].args[3].x::Int)
+        else; e.view_reads[j] = true; e.view_bytes[j] = e.kinds[i] <= 3; end
+    end
+    return nothing
 end
 """A call of a function on numbers from its like, with no frame between them: `PCode.direct` tells the kinds of the callee's arguments and result,
 and its place in the table is the one after that of the function that runs on a frame."""
@@ -638,10 +686,10 @@ function called!(e::Emitter, i::Int, mine::Vector{UInt8})::Int
         isempty(ps) ? number!(e, o.args[j]) : for (h, k) in enumerate(ps); part!(e, o.args[j], h, k); end
     end
     e.calling = true
-    own && return (index!(e, 0x10, length(HELPERS)); 1)
+    own && return (index!(e, 0x10, N_IMPORTS); 1)
     local t = findfirst(==(want), e.calls)
     t === nothing && (push!(e.calls, want); t = length(e.calls))
-    i32!(e, (s.code::PCode).fast + 1); index!(e, 0x11, length(HELPERS) + 1 + t); byte!(e, 0x00)
+    i32!(e, (s.code::PCode).fast + 1); index!(e, 0x11, T_CALLS + t); byte!(e, 0x00)
     return 1
 end
 
@@ -798,7 +846,7 @@ function branch!(e::Emitter, b::Int, to::Int)::Nothing
             for h in reverse(eachindex(e.parts[i])); index!(e, 0x21, e.part_places[i] + h - 1); end
             continue
         end
-        e.kinds[i] == 0 ? (i32!(e, i); help!(e, H_MERGE)) : index!(e, 0x21, e.places[i])
+        e.kinds[i] == 0 ? (i32!(e, i); help!(e, H_MERGE); changed!(e, i)) : index!(e, 0x21, e.places[i])
     end
     for i in ps; e.kinds[i] > 0 && e.asked[i] && keep!(e, i); end
     if e.order[to] <= e.order[b] || e.entered[to] > 1
@@ -831,7 +879,7 @@ function emitted(ops::Vector{Op}, types::Vector{Any}, args::Vector{Any}, me::Uni
     ops[1].code == O_PHI && return none
     local e = Emitter(ops, Int[local_kind(t) for t in types], Int[local_kind(t) for t in args], zeros(Int, n), zeros(Int, length(args)), zeros(Int, n), fill(false, n), UInt8[],
         Int[], Int[], Vector{Int}[], Int[], Int[], Int[], Int[], Bool[], types, args, fill((0, 0), n), me, Vector{UInt8}[], framed,
-        [Int[] for _ in 1:n], zeros(Int, n), [Int[] for _ in args], zeros(Int, length(args)), false, Int[])
+        [Int[] for _ in 1:n], zeros(Int, n), [Int[] for _ in args], zeros(Int, length(args)), Int[], Bool[], Bool[], Int[], Int[], false, Int[])
     find_parts!(e)
     local direct = framed ? UInt8[] : own_kinds(e)
     framed || !isempty(direct) || return none
@@ -848,6 +896,11 @@ function emitted(ops::Vector{Op}, types::Vector{Any}, args::Vector{Any}, me::Uni
         e.part_places[i] = length(held); for p in e.parts[i]; push!(held, HELD[p]); end
     end
     read_past!(e)
+    find_views!(e)
+    for j in eachindex(e.views)
+        e.view_places[j] = length(held)
+        push!(held, I32); push!(held, e.view_bytes[j] ? 0x01 : 0x02); push!(held, I32); for _ in 1:e.view_sizes[j]; push!(held, I64); end
+    end
     local own = 0
     for (i, o) in enumerate(ops)
         ends_block(o.code) && continue
@@ -921,7 +974,7 @@ function type!(b::Vector{UInt8}, kinds::Vector{UInt8})::Nothing
 end
 function body!(out::Vector{UInt8}, held::Vector{UInt8}, code::Vector{UInt8})::Nothing
     local b = UInt8[]
-    unsigned!(b, length(held)); for w in held; push!(b, 0x01); push!(b, w); end
+    unsigned!(b, length(held)); for w in held; push!(b, 0x01); w <= 0x02 ? (push!(b, 0x63); unsigned!(b, w == 0x01 ? T_BYTES : T_WORDS)) : push!(b, w); end
     append!(b, code); push!(b, 0x0b)
     unsigned!(out, length(b)); append!(out, b)
     return nothing
@@ -932,22 +985,25 @@ function module_of(e::Emitter, held::Vector{UInt8}, direct::Vector{UInt8})::Vect
     local two = !isempty(direct)
     local out = UInt8[0x00, 0x61, 0x73, 0x6d, 0x01, 0x00, 0x00, 0x00]
     local b = UInt8[]
-    unsigned!(b, n + 2 + length(e.calls))
+    unsigned!(b, n + 6 + length(e.calls))
     append!(b, UInt8[0x60, 0x00, 0x00])                      # type 0, the function's own
     for (_, ps, rs) in HELPERS; push!(b, 0x60); unsigned!(b, length(ps)); append!(b, ps); unsigned!(b, length(rs)); append!(b, rs); end
     two ? type!(b, direct) : append!(b, UInt8[0x60, 0x00, 0x00])
+    append!(b, UInt8[0x5e, I64, 0x01, 0x5e, 0x78, 0x01])      # (the array of words, the array of bytes)
+    for t in (T_WORDS, T_BYTES); append!(b, UInt8[0x60, 0x01, I32, 0x01, 0x64]); unsigned!(b, t); end
     for ks in e.calls; type!(b, ks); end
     section!(out, 0x01, b)
     b = UInt8[]
-    unsigned!(b, n + 2)
+    unsigned!(b, n + 4)
     for (k, h) in enumerate(HELPERS); text!(b, "p"); text!(b, String(h[1])); push!(b, 0x00); unsigned!(b, k); end
+    for (k, name) in enumerate(("fast_words", "fast_bytes")); text!(b, "p"); text!(b, name); push!(b, 0x00); unsigned!(b, T_BYTES + k); end
     text!(b, "t"); text!(b, "t"); append!(b, UInt8[0x01, 0x70, 0x00, 0x00])
     text!(b, "t"); text!(b, "d"); append!(b, UInt8[0x03, I32, 0x01])
     section!(out, 0x02, b)
     b = UInt8[two ? 0x02 : 0x01]; unsigned!(b, two ? n + 1 : 0); two && push!(b, 0x00)
     section!(out, 0x03, b)
-    b = UInt8[two ? 0x02 : 0x01]; text!(b, "f"); push!(b, 0x00); unsigned!(b, two ? n + 1 : n)
-    two && (text!(b, "g"); push!(b, 0x00); unsigned!(b, n))
+    b = UInt8[two ? 0x02 : 0x01]; text!(b, "f"); push!(b, 0x00); unsigned!(b, two ? n + 3 : n + 2)
+    two && (text!(b, "g"); push!(b, 0x00); unsigned!(b, n + 2))
     section!(out, 0x07, b)
     b = UInt8[two ? 0x02 : 0x01]
     body!(b, two ? held[length(direct):end] : held, code)    # (its arguments are its first locals)
@@ -959,7 +1015,7 @@ function module_of(e::Emitter, held::Vector{UInt8}, direct::Vector{UInt8})::Vect
             i > 1 && isempty(e.slot_parts[i]) && fetch!(e, -i, k)
             for (j, p) in enumerate(e.slot_parts[i]); field!(e, -i, j, p); end
         end
-        index!(e, 0x10, n)
+        index!(e, 0x10, N_IMPORTS)
         help!(e, HELD[r] == I32 ? H_RETURN_I32 : HELD[r] == I64 ? H_RETURN_I64 : HELD[r] == F32 ? H_RETURN_F32 : H_RETURN_F64)
         body!(b, UInt8[], e.out)
     end
@@ -986,18 +1042,15 @@ fast_put_i64(i::Int32, k::Int32, x::Int64)::Nothing = ((FRAME[]::Frame).ssa[i] =
 fast_put_f32(i::Int32, x::Float32)::Nothing = ((FRAME[]::Frame).ssa[i] = x; nothing)
 fast_put_f64(i::Int32, x::Float64)::Nothing = ((FRAME[]::Frame).ssa[i] = x; nothing)
 small(k::Int32, x::Int32) = k == 1 ? x != 0 : k == 6 ? x : of_code(Int(k), (x % UInt32) % UInt128)
-record_at(i::Int32, n::Int32) = (local x = held_at(i); x isa PObj ? x.f[n] : x isa PTuple ? x.v[n] : get_field(x, Int(n)))
+record_at(i::Int32, n::Int32) = (local x = held_at(i); x isa PTuple ? x.v[n] : get_field(x, Int(n)))
 fast_field_i32(i::Int32, n::Int32)::Int32 = i32_of(record_at(i, n))
 fast_field_i64(i::Int32, n::Int32)::Int64 = i64_of(record_at(i, n))
 fast_field_f64(i::Int32, n::Int32)::Float64 = record_at(i, n)::Float64
 fast_size(i::Int32, n::Int32)::Int64 = (((held_at(i)::PObj).f[2]::PTuple).v[n])::Int64
 memory_at(i::Int32)::PRef = (local x = held_at(i); x isa PRef ? x : x isa PMem ? ref_to(x) : (x::PObj).f[1]::PRef)
-fast_get_i32(i::Int32, at::Int64)::Int32 = (local r = memory_at(i); i32_of(mem_get(r.mem, r.at + at - 1)))
-fast_get_i64(i::Int32, at::Int64)::Int64 = (local r = memory_at(i); i64_of(mem_get(r.mem, r.at + at - 1)))
-fast_get_f64(i::Int32, at::Int64)::Float64 = (local r = memory_at(i); mem_get(r.mem, r.at + at - 1)::Float64)
-fast_set_i32(i::Int32, at::Int64, k::Int32, x::Int32)::Nothing = (local r = memory_at(i); mem_set!(r.mem, r.at + at - 1, small(k, x)); nothing)
-fast_set_i64(i::Int32, at::Int64, k::Int32, x::Int64)::Nothing = (local r = memory_at(i); mem_set!(r.mem, r.at + at - 1, k == 8 ? x : x % UInt64); nothing)
-fast_set_f64(i::Int32, at::Int64, x::Float64)::Nothing = (local r = memory_at(i); mem_set!(r.mem, r.at + at - 1, x); nothing)
+fast_offset(i::Int32)::Int32 = Int32(memory_at(i).at - 1)
+words_at(i::Int32)::Memory{UInt64} = memory_at(i).mem.w.ref.mem      # (build/compile.jl gives the page the arrays inside them)
+bytes_at(i::Int32)::Memory{UInt8} = memory_at(i).mem.b.ref.mem
 fast_overflows(x::Int64, y::Int64)::Int32 = Int32(Base.mul_with_overflow(x, y)[2])
 function fast_load(i::Int32, by::Int32, at::Int64)::Nothing
     local r = memory_at(by)

@@ -43,6 +43,8 @@ each row here has a native one, Julia's evaluation of it, so the row names the f
     LoweredPrimitive(wasm_memory_fill!, :memory_data, :fill, Core.Nothing),
     LoweredPrimitive(wasm_memory_overlaps, :memory_data, :overlaps, Core.Bool),
     LoweredPrimitive(wasm_memory_data_root, :memory_data, :root, Core.Any),
+    LoweredPrimitive(wasm_memory_data, :memory_data, :data, WasmArray{WasmI64}),
+    LoweredPrimitive(wasm_memory_bytes, :memory_data, :data, WasmArray{WasmI8}),
     # a managed pointer's parts, the pointer_query arm
     LoweredPrimitive(wasm_pointer_based, :pointer_query, :based, Core.Bool),
     LoweredPrimitive(wasm_pointer_same_base, :pointer_query, :same_base, Core.Bool),

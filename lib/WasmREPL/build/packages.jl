@@ -55,31 +55,43 @@ import Pkg, Downloads, FileWatching
     build_versions(ctx::Context, uuids::Set{UUID}; verbose = false, allow_reresolve::Bool = true) = nothing
     download_artifacts(ctx::Context, pkgs; platform = nothing, julia_version = VERSION, verbose::Bool = false, io::IO = stderr_f(), include_lazy::Bool = false, include_project::Bool = true) = nothing
 end
-# General's index has a line of one form for each of its 15,000 packages, which RegistryTools writes; any other index is read as TOML
+# General's index has a line of one form for each of its 15,000 packages, which RegistryTools writes: the page's runtime reads them (src/files.jl).
+# Any other index is read as TOML, as Pkg does.
 @eval Pkg.Registry begin
-    function parsefile(::Nothing, folder::AbstractString, file::AbstractString)
-        file == "Registry.toml" || return _parsefile(joinpath(folder, file))
-        local text = read(joinpath(folder, file), String)
-        local at = findfirst("\n[packages]\n", text)
-        at === nothing && return _parsefile(joinpath(folder, file))
-        local d = Base.TOML.parse(Base.TOML.Parser{Dates}(text[1:first(at)]; filepath = file))
-        local packages = Dict{String,Any}()
-        sizehint!(packages, 16000)
-        local i = last(at) + 1
-        while i <= ncodeunits(text)
-            local j = something(findnext('\n', text, i), ncodeunits(text) + 1)
-            if j > i
-                local n = findnext('"', text, i + 49)
-                j - i > 50 && n !== nothing && codeunit(text, i + 48) == UInt8('"') || return _parsefile(joinpath(folder, file))
-                startswith(SubString(text, n), "\", path = \"") && codeunit(text, j - 3) == UInt8('"') || return _parsefile(joinpath(folder, file))
-                packages[String(SubString(text, i, i + 35))] = Dict{String,Any}("name" => String(SubString(text, i + 49, n - 1)), "path" => String(SubString(text, n + 11, j - 4)))
+    @noinline function _ensure_registry_loaded_slow!(r::RegistryInstance)
+        return @lock r.load_lock begin
+            isdefined(r, :pkgs) && return r
+            r.cache = nothing
+            r.in_memory_registry = nothing
+            local text = read(joinpath(getfield(r, :path), "Registry.toml"), String)
+            local at = findfirst("\n[packages]\n", text)
+            local index = at === nothing ? nothing : ccall(:page_index, Any, (Any, Int), text, last(at))
+            local d = Base.TOML.parse(Base.TOML.Parser{Dates}(index === nothing ? text : text[1:first(at)]; filepath = "Registry.toml"))
+            r.name = d["name"]::String
+            r.uuid = UUID(d["uuid"]::String)
+            r.repo = get(d, "repo", nothing)::Union{String, Nothing}
+            r.description = get(d, "description", nothing)::Union{String, Nothing}
+            local pkgs = Dict{UUID, PkgEntry}()
+            if index === nothing
+                for (uuid, info) in d["packages"]::Dict{String, Any}
+                    local u = UUID(uuid)
+                    pkgs[u] = PkgEntry((info::Dict{String, Any})["path"]::String, getfield(r, :path), info["name"]::String, u)
+                end
+            else
+                sizehint!(pkgs, length(index::Core.SimpleVector) ÷ 3)
+                for k in 1:3:length(index)
+                    local u = UUID(index[k]::UInt128)
+                    pkgs[u] = PkgEntry(index[k+2]::String, getfield(r, :path), index[k+1]::String, u)
+                end
             end
-            i = j + 1
+            r.pkgs = pkgs
+            r.name_to_uuids = Dict{String, Vector{UUID}}()
+            return r
         end
-        d["packages"] = packages
-        return d
     end
 end
+# the resolver Pkg had until 1.14, in Julia, which it still comes with: the new one asks a C library
+@eval Pkg.Operations resolver_backend() = :maxsum
 @eval FileWatching.Pidfile mkpidlock(f::Function, at::String, pid::Cint; kwopts...) = f()      # (a page's files are its own)
 @eval Downloads function download(url::AbstractString, output::Union{ArgWrite, Nothing} = nothing; method = nothing, headers = Pair{String,String}[], timeout::Real = Inf,
         progress = nothing, verbose::Bool = false, debug = nothing, downloader = nothing)

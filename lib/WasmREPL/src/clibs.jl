@@ -19,7 +19,7 @@ end
 function write_big!(@nospecialize(x), v::BigInt)::Nothing
     local o = big_object(x); local n = abs(Int(v.size))
     local m = new_mem(make_type(T_.Memory, Any[:not_atomic, T_.prims[9], T_.CPU]), max(n, 1))
-    GC.@preserve v for i in 1:n; m.v[i] = unsafe_load(v.d, i); end
+    GC.@preserve v for i in 1:n; m.w[i] = unsafe_load(v.d, i); end
     o.f[1] = Int32(max(n, 1)); o.f[2] = Int32(v.size)
     o.f[3] = PPtr(field_types(o.type)[3]::PData, m, 0)
     return nothing
@@ -120,7 +120,7 @@ function gmp(n::Symbol, a::Vector{Any})
         elseif f === :limbs_write
             local o = big_object(a[2]); local k = count_of(a[3])
             local m = new_mem(make_type(T_.Memory, Any[:not_atomic, T_.prims[9], T_.CPU]), max(k, 1))
-            for i in 1:abs(Int(o.f[2]::Int32)); i <= k && (m.v[i] = load(o.f[3]::PPtr, T_.prims[9]::PData, i - 1)); end
+            for i in 1:abs(Int(o.f[2]::Int32)); i <= k && (m.w[i] = load(o.f[3]::PPtr, T_.prims[9]::PData, i - 1)::UInt64); end
             o.f[1] = Int32(m.n); o.f[3] = PPtr(field_types(o.type)[3]::PData, m, 0)
             return o.f[3]
         elseif f === :limbs_finish

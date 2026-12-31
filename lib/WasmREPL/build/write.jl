@@ -9,7 +9,7 @@ include("packages.jl"); include("pure.jl"); include("optimize.jl")
 # a page finds packages as Julia does, in its own files: the standard libraries by their projects, though their code is the image's, and any other
 # from its source, as there is no precompiling. File names are told apart as on Linux, whose way this is in Base.
 @eval Base isfile_casesensitive(path) = isaccessiblefile(path)
-START_FILES[] = Trainer.START_FILES[] = String[x for d in readdir(Sys.STDLIB; join = true) for f in ("Project.toml",) if isfile(joinpath(d, f))
+START_FILES[] = String[x for d in readdir(Sys.STDLIB; join = true) for f in ("Project.toml",) if isfile(joinpath(d, f))
     for x in (string("/usr/share/julia/stdlib/v", VERSION.major, ".", VERSION.minor, "/", basename(d), "/", f), read(joinpath(d, f), String))]
 for d in readdir(Sys.STDLIB; join = true)                    # (of one that is in the image, a name for the lookup to find)
     local n = basename(d); local src = joinpath(d, "src")
@@ -21,7 +21,10 @@ for d in readdir(Sys.STDLIB; join = true)                    # (of one that is i
         push!(START_FILES[], string("/usr/share/julia/stdlib/v", VERSION.major, ".", VERSION.minor, "/", n, "/src", file[ncodeunits(src)+1:end]), held ? "# in the image\n" : read(file, String))
     end
 end
-Trainer.START_FILES[] = START_FILES[]
+# (what tells Pkg that the registry's folder is the one it read before)
+push!(START_FILES[], "/home/web_user/.julia/registries/General/.tree_info.toml", "git-tree-sha1 = \"$('0'^40)\"\n")
+# (the trainer's constants are this session's, the library's folder among them; the image's are made placeless)
+Trainer.START_FILES[] = [startswith(s, "/usr/share/julia/stdlib/") && isodd(i) ? string(dirname(Sys.STDLIB), s[length("/usr/share/julia/stdlib")+1:end]) : s for (i, s) in enumerate(START_FILES[])]
 append!(empty!(LOAD_PATH), Base.DEFAULT_LOAD_PATH); append!(empty!(DEPOT_PATH), ["/home/web_user/.julia"])
 Core.eval(Sys, :(global CPU_NAME = "webassembly"; global CPU_THREADS = 1; global EFFECTIVE_CPU_THREADS = 1))   # (not the builder's)
 filter!(m -> Base.moduleroot(m) !== Main, Base.Docs.modules)           # (the runtime's own help texts)
@@ -110,7 +113,10 @@ function write_record!(o::Out, @nospecialize(x))
             number!(o, R_OBJ); value!(o, x.type); number!(o, length(x.f)); own_id!(o, x); for y in x.f; value!(o, y); end
         end
     elseif x isa PMem
-        if isempty(x.v) && x.n > 0
+        if x.kind > 3
+            number!(o, R_NUMBERS); value!(o, x.type); number!(o, x.n); own_id!(o, x)
+            for u in x.w, k in 0:mem_width(x)-1; push!(o, (u >> 8k) % UInt8); end
+        elseif isempty(x.v) && x.n > 0
             number!(o, R_BYTES); value!(o, x.type); number!(o, x.n); own_id!(o, x); append!(o, x.b)
         elseif x.n > 0 && x.type.params[2] in T_.prims
             local w = bit_width(x.type.params[2]) >> 3

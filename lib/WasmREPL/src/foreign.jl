@@ -38,6 +38,13 @@ function partition(b::PBinding, world::UInt64)::PObj
     local how = b.how >= 0 ? b.how & 31 : b.kind == CONST ? 0 : b.kind == GLOBAL ? (b.value isa Undef ? 8 : 2) : b.kind == IMPORT ? 5 : 9
     return PObj(T_.BindingPartition, Any[b.kind == IMPORT ? (b.how == 4 ? resolve(b).value : b.target) : b.kind == CONST ? b.value : b.type, UInt64(0), typemax(UInt64), b, UInt64(how)])
 end
+"What a C function gave, as the number its caller says it is: compiled code counts on that."
+function answer_of(@nospecialize(v), @nospecialize(rt), n::Symbol)
+    rt isa PData && rt.name.primitive > 0 && rt.name !== T_.Ptr || return v
+    type_of(v) === rt && return v
+    v isa Union{Bool,Int8,UInt8,Int16,UInt16,Int32,UInt32,Int64,UInt64} || err(:ErrorException, string("the page's C function `", n, "` gave no number"))
+    return of_bits(rt, prim_bits(v))
+end
 function foreign(n::Symbol, a::Vector{Any}, fr::Frame)      # a[1] is the type of the result
     local rt = a[1]
     if n === :jl_string_ptr || n === :jl_symbol_name
@@ -182,6 +189,28 @@ function foreign(n::Symbol, a::Vector{Any}, fr::Frame)      # a[1] is the type o
         return Int32(8)
     elseif n === :jl_gc_new_weakref_th
         return PObj(rt::PData, Any[a[3]])
+    elseif n === :localtime_r || n === :mktime || n === :wcsftime
+        return calendar_call(n, a)
+    elseif n === :uv_os_get_passwd || n === :uv_os_get_passwd2
+        local T = as_ptr(a[2]).type.params[1]::PData; local C = field_types(T)[1]::PData
+        store!(as_ptr(a[2]), T, PObj(T, Any[PPtr(C, "web_user", 0), UInt64(1000), UInt64(1000), PPtr(C, nothing, 0), PPtr(C, "/home/web_user", 0), PPtr(C, nothing, 0)]), 0)
+        return Int32(0)
+    elseif n === :uv_os_free_passwd || n === :jl_flush_cstdio || n === :jl_wakeup_threadpool || n === :jl_membarrier
+        return nothing
+    elseif n === :jl_rand
+        return rand(UInt64)
+    elseif n === :uv_random
+        local p = as_ptr(a[4])
+        for i in 0:count_of(a[5])-1; set_byte!(p.base, p.at + i, rand(UInt8)); end
+        return Int32(0)
+    elseif n === :jl_cache_flags
+        return 0x00
+    elseif n === :uv_os_getpid
+        return Int32(1)
+    elseif n === :jl_wakeup_thread || n === :jl_in_threaded_region || n === :jl_get_zero_subnormals || n === :jl_get_fenv_rounding || n === :jl_is_gc_logging_enabled || n === :jl_gc_is_in_finalizer
+        return Int32(0)
+    elseif n === :jl_method_morespecific
+        return Int32(specific((a[2]::PMethod).sig, (a[3]::PMethod).sig))
     elseif n === :getuid
         return UInt32(1000)
     elseif n === :uv_get_constrained_memory
@@ -383,7 +412,7 @@ function foreign(n::Symbol, a::Vector{Any}, fr::Frame)      # a[1] is the type o
     elseif n === :jl_object_in_image || n === :jl_ir_flag_has_image_globalref
         return zero_of(rt::PData)
     elseif n === :jl_check_top_level_effect || n === :jl_uv_flush || n === :jl_gc_disable_finalizers_internal || n === :jl_gc_enable_finalizers_internal ||
-           n === :jl_gc_run_pending_finalizers || n === :jl_set_peek_cond || n === :jl_enter_threaded_region || n === :jl_exit_threaded_region || n === :jl_wakeup_thread || n === :jl_cpu_wake || n === :jl_cpu_suspend ||
+           n === :jl_gc_run_pending_finalizers || n === :jl_set_peek_cond || n === :jl_enter_threaded_region || n === :jl_exit_threaded_region || n === :jl_cpu_wake || n === :jl_cpu_suspend ||
            n === :jl_sigatomic_begin || n === :jl_sigatomic_end || n === :jl_iolock_begin || n === :jl_iolock_end || n === :uv_update_time || n === :free
         return nothing
     elseif n === :jl_binding_resolved_p || n === :jl_boundp
@@ -412,6 +441,13 @@ function foreign(n::Symbol, a::Vector{Any}, fr::Frame)      # a[1] is the type o
         return Int32(Base.is_id_char(Char(a[2]::UInt32)))
     elseif n === :jl_hrtime
         return time_ns()
+    elseif n === :jl_gettimeofday                              # (seconds and microseconds, two `Int64`s)
+        local t = time(); local whole = floor(t)
+        local to = as_ptr(a[2])
+        for (k, x) in ((0, unsafe_trunc(Int64, whole)), (1, unsafe_trunc(Int64, (t - whole) * 1.0e6))), j in 0:7
+            set_byte!(to.base, to.at + 8k + j, (x >> 8j) % UInt8)
+        end
+        return Int32(0)
     elseif n === :jl_clock_now
         return time()
     elseif n === :jl_exit
@@ -421,6 +457,8 @@ function foreign(n::Symbol, a::Vector{Any}, fr::Frame)      # a[1] is the type o
     elseif n === :page_fetch                                   # (what the build's packages.jl calls for a download)
         local bytes = fetched(text_of(a[2]))
         return bytes === nothing ? nothing : byte_vector(make_type(T_.Array, Any[T_.prims[3], 1]), bytes)
+    elseif n === :page_index                                   # (and for a registry's index)
+        return registry_index(a[2]::String, count_of(a[3]))
     elseif n === :jl_crc32c
         return crc32c(a[2]::UInt32, as_ptr(a[3]), count_of(a[4]))
     elseif n === :JLJITGetJuliaOJIT
@@ -578,7 +616,10 @@ function copy_bytes!(to::PPtr, from::PPtr, n::Int)::Nothing
             copyto!(t.b, to.at + 1, codeunits(f), from.at + 1, n)
             return nothing
         end
-    elseif t isa PMem && f isa PMem && isempty(f.b) && mem_width(t) == mem_width(f)
+    elseif t isa PMem && f isa PMem && t.kind > 3 && f.kind > 3 && mem_width(t) == mem_width(f) && to.at % mem_width(t) == 0 && from.at % mem_width(t) == 0
+        copyto!(t.w, to.at ÷ mem_width(t) + 1, f.w, from.at ÷ mem_width(t) + 1, n ÷ mem_width(t))
+        return nothing
+    elseif t isa PMem && f isa PMem && has_values(t) && has_values(f) && mem_width(t) == mem_width(f)
         local w = mem_width(t)
         copyto!(t.v, to.at ÷ w + 1, f.v, from.at ÷ w + 1, n ÷ w)
         return nothing
@@ -594,7 +635,9 @@ place(m::PMem, @nospecialize(p))::Int = p isa PPtr ? p.at ÷ max(1, mem_width(m)
 function copy_elements!(to::PMem, @nospecialize(p), from::PMem, @nospecialize(q), n::Int)::Nothing
     n == 0 && return nothing
     local i, j = place(to, p), place(from, q)
-    if isempty(to.b) && isempty(from.b)
+    if to.kind > 3 && to.kind == from.kind
+        copyto!(to.w, i + 1, from.w, j + 1, n)
+    elseif has_values(to) && has_values(from)
         copyto!(to.v, i + 1, from.v, j + 1, n)
     elseif !isempty(to.b) && !isempty(from.b)
         copyto!(to.b, i + 1, from.b, j + 1, n)
@@ -651,7 +694,7 @@ function foreign_global(n::Symbol)::PPtr
             n === :jl_n_threads_per_pool ? Any[PPtr(make_type(T_.Ptr, Any[T_.prims[6]]), foreign_global(:pools).base, 0)] : n === :jl_options ? Any[OPTIONS[]] : Any[UInt64(0)]
         local T = type_of(x[1])
         local mem = new_mem(make_type(T_.Memory, Any[:not_atomic, T, T_.CPU]), length(x))
-        copyto!(mem.v, x)
+        for i in eachindex(x); mem_set!(mem, i - 1, x[i]); end
         mem
     end
     return PPtr(T_.PtrNothing, m, 0)

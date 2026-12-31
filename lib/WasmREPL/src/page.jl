@@ -14,6 +14,12 @@ function stopped(@nospecialize(e))::String
 end
 "The places from the program's own top-level code on, without what the page called to run it."
 of_program(places::Vector{Place})::Vector{Place} = (local k = findfirst(p -> !(p.frame.method isa PMethod), places); k === nothing ? places : places[k:end])
+"What can be said of an error whose own text could not be made: its type and where it was, and why there is no text."
+function unshown(@nospecialize(x), places::Vector{Place}, @nospecialize(why))::String
+    local named(@nospecialize(v)) = (local t = type_of(v); t isa PData ? string(t.name.name, v isa PObj && !isempty(v.f) && v.f[1] isa String ? string(": ", v.f[1]) : "") : "error")
+    local at(ps::Vector{Place}) = join(map(frame_name, ps[1:min(end, 8)]), " < ")
+    return string(named(x), " in ", at(places), "\n(its text could not be made: ", why isa PageThrow ? string(named(why.value), " in ", at(why.places)) : "the page itself failed", ")")
+end
 "Run source text in `Main` as a file of it would run; what it printed, then its value as `repr` writes it or as the prompt shows it, or the error as Julia shows it."
 function evaluate(source::String, prompt::Bool = false)::String
     empty!(EXCEPTIONS); empty!(STACK); NESTED[] = 0
@@ -26,7 +32,7 @@ function evaluate(source::String, prompt::Bool = false)::String
         local x = e.value
         while x isa PObj && x.type.name.name === :LoadError; x = x.f[3]; end
         string("ERROR: ", try; call(prompt ? Any[base(:sprint), base(:showerror), x, call(Any[base(:_reformat_bt), entries(of_program(e.places), 0)...])] : Any[base(:sprint), base(:showerror), x])::String
-        catch; "an error that cannot be shown"; end)
+        catch e2; unshown(x, e.places, e2); end)
     end
     return string(printed(), shown)
 end

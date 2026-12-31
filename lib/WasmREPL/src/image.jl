@@ -95,15 +95,21 @@ function read_memory!(r::Reader, i::Int, kind::Int)::PMem
     elseif kind == R_NUMBERS
         local T = t.params[2]::PData; local c = code_of(T); local w = bit_width(T) >> 3
         for k in 1:n
+            if m.kind > 3
+                local u = UInt64(0)
+                for j in 0:w-1; u |= UInt64(IMAGE.bytes[r.at += 1]) << (8j); end
+                m.w[k] = u
+                continue
+            end
             local x = UInt128(0)
             for j in 0:w-1; x |= UInt128(IMAGE.bytes[r.at += 1]) << (8j); end
-            m.v[k] = of_code(c, x)
+            mem_set!(m, k - 1, of_code(c, x))
         end
     else
         local k = 0
         while k < n                                          # runs of the same value, most of a table being empty
             local times = Int(number!(r)); local v = value!(r)
-            for _ in 1:times; m.v[k+=1] = v; end
+            for _ in 1:times; mem_set!(m, k, v); k += 1; end
         end
     end
     return m

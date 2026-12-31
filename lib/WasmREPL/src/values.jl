@@ -7,9 +7,10 @@ mutable struct PObj; const type::PData; const f::Vector{Any}; end
 "A tuple; its type is worked out when something asks."
 mutable struct PTuple; const v::Vector{Any}; type::Any; end
 PTuple(v::Vector{Any}) = PTuple(v, nothing)
-"A `Memory`: bytes where its elements are bytes, else its elements."
-mutable struct PMem; const type::PData; const n::Int; const b::Vector{UInt8}; const v::Vector{Any}; ref::Any; end
-PMem(t::PData, n::Int, b::Vector{UInt8}, v::Vector{Any}) = PMem(t, n, b, v, nothing)
+"A `Memory`: bytes where its elements are of one byte; a word for each where they are other numbers, `kind` the place of their type in `PRIMS`; else its elements."
+mutable struct PMem; const type::PData; const n::Int; const b::Vector{UInt8}; const w::Vector{UInt64}; const kind::Int; const v::Vector{Any}; ref::Any; end
+const NO_BYTES, NO_WORDS, NO_VALUES = UInt8[], UInt64[], Any[]
+PMem(t::PData, n::Int, b::Vector{UInt8}, v::Vector{Any}) = PMem(t, n, b, NO_WORDS, isempty(b) ? 0 : 3, v, nothing)
 "A `MemoryRef`, `at` its position from 0."
 struct PRef; type::PData; mem::PMem; at::Int; end
 "A `Ptr`: a place, counted in bytes, in what it points into; into nothing, an address."
@@ -337,13 +338,26 @@ const ADDRESS_OF = IdDict{Any,Int}()
 base_bytes(@nospecialize(b))::Int = b isa String ? ncodeunits(b) + 1 : b isa PMem ? b.n * mem_width(b) : b isa CMemory ? 1 << 20 : 8
 function address(p::PPtr)::Int
     p.base === nothing && return p.at
+    p.base === LAST_PLACE.base && return LAST_PLACE.from + p.at         # (a string is found by its whole text, so a search asks once)
     local a = get(ADDRESS_OF, p.base, 0)
     if a == 0
         a = isempty(ADDRESSES) ? 1 << 50 : last(ADDRESSES).to
+        length(ADDRESSES) >= MOST_ADDRESSES && forget_addresses!()
         push!(ADDRESSES, Pointed(a, (a + base_bytes(p.base) + 32) & ~15, p.base))
         ADDRESS_OF[p.base] = a
     end
+    LAST_PLACE.base = p.base; LAST_PLACE.from = a
     return a + p.at
+end
+"The object whose address was asked last."
+mutable struct Asked; base::Any; from::Int; end
+const LAST_PLACE = Asked(UNDEF, 0)
+"How many objects are kept for their addresses: past it, the older half is let go. (A pointer holds its object; only a number made of one does not.)"
+const MOST_ADDRESSES = 100_000
+function forget_addresses!()::Nothing
+    for i in 1:MOST_ADDRESSES÷2; delete!(ADDRESS_OF, ADDRESSES[i].base); end
+    deleteat!(ADDRESSES, 1:MOST_ADDRESSES÷2)
+    return nothing
 end
 function pointed(T::PData, a::Int)::PPtr
     local lo, hi = 1, length(ADDRESSES)
@@ -356,7 +370,8 @@ function pointed(T::PData, a::Int)::PPtr
 end
 elem_type(m::PMem) = m.type.params[2]
 elem_width(@nospecialize(T))::Int = T isa PData ? (local w = bit_width(T); w > 0 ? w >> 3 : T === NAMES.any || filled(T.name).abstract || filled(T.name).mutable || holds_itself(T) ? 8 : size_of(T)) : T isa PUnion && isbits_union(T) ? maximum(elem_width, union_parts(T)) : 8
-mem_width(m::PMem)::Int = isempty(m.b) && m.n > 0 ? elem_width(elem_type(m)) : 1
+has_values(m::PMem)::Bool = isempty(m.b) && isempty(m.w)
+mem_width(m::PMem)::Int = m.kind > 3 ? WIDTHS[m.kind] >> 3 : isempty(m.b) && m.n > 0 ? elem_width(elem_type(m)) : 1
 isbits_union(u::PUnion)::Bool = (for p in union_parts(u); p isa PData && is_bits(p) || return false; end; true)
 function is_bits(T::PData)::Bool
     T.bits >= 0 && return T.bits == 1
@@ -427,15 +442,19 @@ function layout_of(T::PData)::PMem
         PMem(T_.MemoryUInt8, length(u8), u8, Any[])
     end
 end
-is_byte(@nospecialize(T))::Bool = T === T_.prims[3] || T === T_.prims[2]
+"How numbers of this type are kept in a memory: 1 to 3 as bytes, more as words, 0 as values."
+stored_kind(@nospecialize(T))::Int = T isa PData ? (local k = code_of(T); k == 10 || k == 11 || k == 12 ? 0 : k) : 0
 function new_mem(type::PData, n::Int)::PMem
     n < 0 && throw(ArgumentError("invalid GenericMemory size: the number of elements is either negative or too large for system address width"))
     local T = type.params[2]
-    is_byte(T) && return PMem(type, n, zeros(UInt8, n), Any[])
+    local k = stored_kind(T)
+    k > 0 && n > 0 && return k <= 3 ? PMem(type, n, zeros(UInt8, n), NO_WORDS, k, NO_VALUES, nothing) : PMem(type, n, NO_BYTES, zeros(UInt64, n), k, NO_VALUES, nothing)
     local v = Vector{Any}(undef, n)
     fill!(v, T isa PData && is_bits(T) ? zero_of(T) : UNDEF)
-    return PMem(type, n, UInt8[], v)
+    return PMem(type, n, NO_BYTES, v)
 end
+@inline word_value(k::Int, u::UInt64) = k == 8 ? u % Int64 : k == 14 ? reinterpret(Float64, u) : k == 9 ? u : of_code(k, u % UInt128)
+@inline word_of(@nospecialize(x))::UInt64 = x isa Int64 ? x % UInt64 : x isa Float64 ? reinterpret(UInt64, x) : x isa UInt64 ? x : prim_bits(x) % UInt64
 function zero_of(T::PData)
     bit_width(T) > 0 && return of_bits(T, UInt128(0))
     T.name === NAMES.Tuple && return PTuple(Any[zero_of(t::PData) for t in T.params], T)
@@ -445,11 +464,15 @@ function zero_of(T::PData)
     return PObj(T, Any[t isa PData ? zero_of(t) : zero_of(first(union_parts(t))::PData) for t in field_types(T)])
 end
 @inline function mem_get(m::PMem, i::Int)       # i from 0
-    isempty(m.b) || return elem_type(m) === T_.prims[3] ? m.b[i + 1] : m.b[i + 1] % Int8
+    local k = m.kind
+    k > 3 && return word_value(k, m.w[i + 1])
+    k > 0 && return k == 3 ? m.b[i + 1] : k == 2 ? m.b[i + 1] % Int8 : m.b[i + 1] != 0x00
     return m.v[i + 1]
 end
 @inline function mem_set!(m::PMem, i::Int, @nospecialize(x))::Nothing
-    isempty(m.b) ? (m.v[i + 1] = x) : (m.b[i + 1] = x isa UInt8 ? x : (x::Int8) % UInt8)
+    if m.kind > 3; m.w[i + 1] = word_of(x)
+    elseif m.kind == 0; m.v[i + 1] = x
+    else; m.b[i + 1] = x isa UInt8 ? x : x isa Bool ? UInt8(x) : (x::Int8) % UInt8; end
     return nothing
 end
 
@@ -459,6 +482,7 @@ function get_byte(@nospecialize(b), at::Int)::UInt8
     elseif b isa PMem
         isempty(b.b) || return b.b[at + 1]
         local w = mem_width(b)
+        b.kind > 3 && return (b.w[at ÷ w + 1] >> (8(at % w))) % UInt8
         return byte_of(b.v[at ÷ w + 1], at % w, elem_type(b))
     elseif b isa Symbol
         return get_byte(String(b), at)
@@ -492,6 +516,11 @@ function set_byte!(@nospecialize(b), at::Int, u::UInt8)::Nothing
     elseif b isa PMem
         isempty(b.b) || (b.b[at + 1] = u; return nothing)
         local w = mem_width(b)
+        if b.kind > 3
+            local s = 8(at % w)
+            b.w[at ÷ w + 1] = b.w[at ÷ w + 1] & ~(UInt64(0xff) << s) | UInt64(u) << s
+            return nothing
+        end
         b.v[at ÷ w + 1] = with_byte(b.v[at ÷ w + 1], at % w, u)
     elseif b isa PObj
         local off = 0
@@ -520,7 +549,8 @@ function load(p::PPtr, T::PData, i::Int)       # i from 0, in elements
     local b = p.base
     if b isa PMem && isempty(b.b) && b.n > 0
         local w = mem_width(b); local at = p.at + i * elem_width(T)
-        at % w == 0 && (elem_type(b) === T || !is_bits(T)) && return b.v[at ÷ w + 1]
+        at % w == 0 && (elem_type(b) === T || !is_bits(T)) && return mem_get(b, at ÷ w)
+        b.kind > 3 && at % w == 0 && elem_width(T) == w && stored_kind(T) > 3 && return word_value(stored_kind(T), b.w[at ÷ w + 1])
     elseif b isa PSvec                                         # (a length, then the values)
         return b.v[(p.at + 8i) ÷ 8]
     elseif b isa PObj && p.at == 0 && i == 0 && length(b.f) == 1 && type_of(b.f[1]) === T
@@ -552,7 +582,8 @@ function store!(p::PPtr, T::PData, @nospecialize(x), i::Int)::Nothing
     local w = elem_width(T)
     if b isa PMem && isempty(b.b) && b.n > 0
         local mw = mem_width(b); local at = p.at + i * w
-        at % mw == 0 && (elem_type(b) === T || !is_bits(T)) && (b.v[at ÷ mw + 1] = x; return nothing)
+        at % mw == 0 && (elem_type(b) === T || !is_bits(T)) && (mem_set!(b, at ÷ mw, x); return nothing)
+        b.kind > 3 && at % mw == 0 && w == mw && stored_kind(T) > 3 && (b.w[at ÷ mw + 1] = word_of(x); return nothing)
     elseif b isa PObj && p.at == 0 && i == 0 && length(b.f) == 1 && (b.f[1] isa Undef || type_of(b.f[1]) === T)
         b.f[1] = x
         return nothing

@@ -3618,7 +3618,7 @@ end
     local t = translator(self)
     local b = code_gen.b[]
     local at = "$(julia_text(code_gen.enclosing_member)): a memory's data"
-    op in (:copy, :unset, :fill, :overlaps, :root) || reject!(Internal("src/intrinsics.jl generateStaticIntrinsic: a memory data operation $op"), at)
+    op in (:copy, :unset, :fill, :overlaps, :root, :data) || reject!(Internal("src/intrinsics.jl generateStaticIntrinsic: a memory data operation $op"), at)
     if op === :root
         # the root holding the memory's data (data_root), read as the top type it is (a Memory or a String)
         local M = Base.unwrap_unionall(target.specTypes).parameters[2]
@@ -3630,6 +3630,16 @@ end
         generate_static_intrinsic(self, Val(:data_root), M, at)
         WasmBuilder.ref_cast(b, t.top_type_non_nullable[])
         return t.top_type_non_nullable[]
+    end
+    if op === :data
+        # the memory's data array itself (dart's WasmArray, a field of the list class that holds it)
+        local M = Base.unwrap_unionall(target.specTypes).parameters[2]
+        local minfo = get(t.class_info, M, nothing)
+        minfo === nothing && reject!(Internal("src/intrinsics.jl generateStaticIntrinsic: the data of a $M, which has no class info"), at)
+        local mfs = Dict{String,ClassField}(f.name => f for f in class_instance_fields(M, at))
+        translate_expression(code_gen, args[1], minfo.non_nullable_type)
+        WasmBuilder.struct_get(b, minfo.struct_, t.field_index[mfs["data"]])
+        return translate_type_of_field(t, mfs["data"])
     end
     if op === :overlaps
         # whether dest's element doffs lies among src's n from soffs: their data arrays one array (ref.eq,
