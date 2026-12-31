@@ -1098,7 +1098,7 @@ methods of one name are two), and its line, `"<module>.<name><signature>:<line>"
 records no column, so two sites on one line are one key (nir_js_sites refuses two codes at one).
 """
 @quarantine pin"pkg/dart2wasm/lib/js/inline_expander.dart:21 InlineExpander.expand" "dart makes one inline JS procedure per written site (pkg/dart2wasm/lib/js/inline_expander.dart:21 InlineExpander.expand); Julia records a statement's method and line in its debug info, no column" Core.Method nir_js_site(m::Method, line::Int)::String =
-    "$(m.module).$(m.name)$(Base.unwrap_unionall(m.sig).parameters[2:end]):$line"
+    "$(m.module).$(m.name)$(Base.invokelatest(string, Base.unwrap_unionall(m.sig).parameters[2:end])::String):$line"
 
 """
     nir_js_sites(world, mi) -> Vector{Tuple{String,String,String}}

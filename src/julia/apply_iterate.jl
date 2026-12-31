@@ -278,10 +278,10 @@ end
 end
 @quarantine pin"julia/src/ccall.cpp:571 interpret_symbol_arg" "a module, or a name in one, that an expression for a library names" Core.getglobal function library_operand(@nospecialize(x))::Union{Nothing,Symbol,String,Module,Function}
     x isa QuoteNode && (x = x.value)
-    x isa GlobalRef && (x = isdefinedglobal(x.mod, x.name) ? getglobal(x.mod, x.name) : nothing)
+    x isa GlobalRef && (x = Base.invokelatest(isdefinedglobal, x.mod, x.name) ? Base.invokelatest(getglobal, x.mod, x.name) : nothing)
     if Meta.isexpr(x, :call, 3) && library_operand(x.args[1]) in (getproperty, getglobal, getfield)
         local m, name = library_operand(x.args[2]), library_operand(x.args[3])
-        x = m isa Module && name isa Symbol && isdefinedglobal(m, name) ? getglobal(m, name) : nothing
+        x = m isa Module && name isa Symbol && Base.invokelatest(isdefinedglobal, m, name) ? Base.invokelatest(getglobal, m, name) : nothing
     end
     return x isa Union{Symbol,String,Module,Function} ? x : nothing
 end
@@ -689,7 +689,7 @@ end
     T === Core.SimpleVector && return Any[Vararg{Any}]
     T <: NamedTuple && (T = T.parameters[2])
     T <: Tuple && return Any[p isa Core.TypeofVararg ? Vararg{Base.unwrapva(p)} : p for p in T.parameters]
-    local E = segment_eltype(T)
+    local E = Base.invokelatest(segment_eltype, T)::Type
     # an array with no elements to give; or a value there is no iterating, whose error is raised where it is gathered
     return E !== Union{} ? Any[Vararg{E}] : T <: Union{Array,GenericMemory} ? Any[] : Any[Vararg{Any}]
 end

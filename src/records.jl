@@ -45,7 +45,7 @@ formal(dev/formal/RecordLayout.tla) IndexIsPlace, EqualIsLayout, OpenRejects: a 
     elseif record_type isa DataType && record_type <: Tuple && !Base.isvatuple(record_type)
         return RecordShape(length(record_type.parameters), String[])
     end
-    reject!(Unquarantined("src/records.jl RecordShape.fromType: $record_type, no tuple type of a known shape"), "RecordShape.fromType")
+    reject!(Unquarantined("src/records.jl RecordShape.fromType: $(julia_text(record_type)), no tuple type of a known shape"), "RecordShape.fromType")
 end
 
 # dart's toString, a Map printing as `{k: v, ...}`; Julia's show writes to the stream it is given

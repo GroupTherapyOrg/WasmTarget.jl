@@ -431,7 +431,7 @@ type of, its own kind's instance: the one the walk of the program's classes met 
         local met = self.translator.component.met_types
         return NirConst(Core.Const(haskey(met, type_) ? met[type_] : type_))
     end
-    reject!(Internal("dart2wasm/lib/constants.dart:387 Constants._lowerTypeConstantImpl: Unexpected DartType: $type_"), "Constants._lowerTypeConstantImpl")
+    reject!(Internal("dart2wasm/lib/constants.dart:387 Constants._lowerTypeConstantImpl: Unexpected DartType: $(julia_text(type_))"), "Constants._lowerTypeConstantImpl")
 end
 
 """
@@ -451,7 +451,7 @@ type arguments, its parameters bound.
 """
 @parity "dart2wasm/lib/constants.dart:430 Constants._makeInterfaceTypeConstant" function _make_interface_type_constant(self::Constants, type_::DataType)::NirConst
     haskey(self.translator.class_id_numbering[].class_ids, type_) ||
-        reject!(Unquarantined("src/constants.jl _makeInterfaceTypeConstant: the type $type_ as a value, a class the closed world does not number"), "Constants._makeInterfaceTypeConstant")
+        reject!(Unquarantined("src/constants.jl _makeInterfaceTypeConstant: the type $(julia_text(type_)) as a value, a class the closed world does not number"), "Constants._makeInterfaceTypeConstant")
     return NirConst(Core.Const(type_))
 end
 
@@ -460,19 +460,19 @@ end
 
 """dart's RecordType type constant: a Julia tuple type is a DataType (Tuple{...}), its type object an interface type's."""
 @parity "dart2wasm/lib/constants.dart:448 Constants._makeRecordTypeConstant" function _make_record_type_constant(self::Constants, type_::Type)::NirConst
-    type_ isa DataType || reject!(Internal("dart2wasm/lib/constants.dart:448 Constants._makeRecordTypeConstant: $type_ is no DataType"), "Constants._makeRecordTypeConstant")
+    type_ isa DataType || reject!(Internal("dart2wasm/lib/constants.dart:448 Constants._makeRecordTypeConstant: $(julia_text(type_)) is no DataType"), "Constants._makeRecordTypeConstant")
     return _make_interface_type_constant(self, type_)
 end
 
 """dart's FunctionType type constant: a Julia function's type is its singleton's DataType, its type object an interface type's."""
 @parity "dart2wasm/lib/constants.dart:464 Constants._makeFunctionTypeConstant" function _make_function_type_constant(self::Constants, type_::Type)::NirConst
-    type_ isa DataType || reject!(Internal("dart2wasm/lib/constants.dart:464 Constants._makeFunctionTypeConstant: $type_ is no DataType"), "Constants._makeFunctionTypeConstant")
+    type_ isa DataType || reject!(Internal("dart2wasm/lib/constants.dart:464 Constants._makeFunctionTypeConstant: $(julia_text(type_)) is no DataType"), "Constants._makeFunctionTypeConstant")
     return _make_interface_type_constant(self, type_)
 end
 
 """dart's TopType type constant: Julia's one top type, Any, is a DataType, its type object an interface type's."""
 @parity "dart2wasm/lib/constants.dart:499 Constants._makeTopTypeConstant" function _make_top_type_constant(self::Constants, type_::Type)::NirConst
-    type_ isa DataType || reject!(Internal("dart2wasm/lib/constants.dart:499 Constants._makeTopTypeConstant: $type_ is no DataType"), "Constants._makeTopTypeConstant")
+    type_ isa DataType || reject!(Internal("dart2wasm/lib/constants.dart:499 Constants._makeTopTypeConstant: $(julia_text(type_)) is no DataType"), "Constants._makeTopTypeConstant")
     return _make_interface_type_constant(self, type_)
 end
 
@@ -484,7 +484,7 @@ end
 @parity "dart2wasm/lib/constants.dart:521 Constants._makeAbstractRecordTypeConstant" _make_abstract_record_type_constant(self::Constants, type_::DataType)::NirConst = _lower_type_constant_impl(self, type_)
 
 @parity "dart2wasm/lib/constants.dart:530 Constants._makeBottomTypeConstant" function _make_bottom_type_constant(self::Constants, type_::Type)::NirConst
-    type_ === Union{} || reject!(Internal("dart2wasm/lib/constants.dart:531 Constants._makeBottomTypeConstant: $type_ is no bottom type"), "Constants._makeBottomTypeConstant")
+    type_ === Union{} || reject!(Internal("dart2wasm/lib/constants.dart:531 Constants._makeBottomTypeConstant: $(julia_text(type_)) is no bottom type"), "Constants._makeBottomTypeConstant")
     return NirConst(Core.Const(type_))
 end
 
@@ -696,7 +696,7 @@ rule keeps) is rejected, located.
         local per_module_global = get(module_map, b.module_builder, nothing)
         if per_module_global === nothing
             local info = get(translator.class_info, cls, nothing)
-            info === nothing && reject!(Internal("$at: the class $cls of the boxed constant has no class info"), at)
+            info === nothing && reject!(Internal("$at: the class $(julia_text(cls)) of the boxed constant has no class info"), at)
             local global_type = WasmBuilder.IR.GlobalType(WasmBuilder.IR.RefType(info.struct_; nullable = false); mutable = false)
             local defined_global = WasmBuilder.define(b.module_builder.globals[], global_type,
                 _constant_name(self.constants._constant_accessor[], constant))
@@ -832,7 +832,7 @@ end
 # formal(dev/formal/Constants.tla) SharesOnlyEgal, NoFabrication: one info per === constant, none made for a value no field holds
 @parity "dart2wasm/lib/constants.dart:820 ConstantCreator.createConstant" function create_constant(self::ConstantCreator, constant::Union{NirConst,DummyValueConstant}, child_constants::Vector{ConstantInfo}, type_::WasmBuilder.IR.RefType,
         generator::Function; can_be_eager::Bool, force_lazy_constant::Union{Function,Nothing} = nothing)::ConstantInfo
-    type_.nullable && reject!(Internal("dart2wasm/lib/constants.dart:828 ConstantCreator.createConstant: the nullable type $type_"), "ConstantCreator.createConstant")
+    type_.nullable && reject!(Internal("dart2wasm/lib/constants.dart:828 ConstantCreator.createConstant: the nullable type $(julia_text(type_))"), "ConstantCreator.createConstant")
 
     can_be_eager = can_be_eager && all(c -> c.can_be_eager, child_constants)
 
@@ -953,7 +953,7 @@ A field Julia holds no value in (`#undef`) holds the null, its set flag false wh
     # a builtin type's value is its builtin constant (constant_unmade answers nothing for it), never an
     # instance constant: one reaching here with no class info is WasmTarget's fault, located
     local info = get(translator.class_info, cls, nothing)
-    info === nothing && reject!(Internal("$at: the class $cls of the constant has no class info"), at)
+    info === nothing && reject!(Internal("$at: the class $(julia_text(cls)) of the constant has no class info"), at)
     record_class_allocation(translator.functions[], info._class_id)
     local type_ = info.non_nullable_type
 
@@ -992,7 +992,7 @@ A field Julia holds no value in (`#undef`) holds the null, its set flag false wh
     local closings = Tuple{ClassField,Any,ClassInfo,Vector{Union{NirConst,Nothing}}}[]
     for field in class_instance_fields(cls, at)
         local index = translator.field_index[field]
-        sub_constants[index + 1] === nothing || reject!(Internal("$at: the field index $index of $cls is given twice"), at)
+        sub_constants[index + 1] === nothing || reject!(Internal("$at: the field index $index of $(julia_text(cls)) is given twice"), at)
         local field_value = if field.index == 0 && cls === Core.SimpleVector
             # a SimpleVector's one field, its elements as an immutable wasm array (src/julia/classes.jl
             # _svec_instance_fields), the constant dart's _makeInterfaceTypeConstant makes of its
@@ -1042,7 +1042,7 @@ A field Julia holds no value in (`#undef`) holds the null, its set flag false wh
             # the half LLVM's ExpandIntRes_Constant splits off the literal
             local halves = class_instance_fields(cls, at)
             local k = findfirst(==(field), halves)
-            k === nothing && reject!(Internal("$at: the field $(field.name) of $cls is neither of its halves"), at)
+            k === nothing && reject!(Internal("$at: the field $(field.name) of $(julia_text(cls)) is neither of its halves"), at)
             reinterpret(UInt64, LLVM.expand_int_res_constant(reinterpret(UInt128, v))[k])
         elseif managed_pointer(cls)
             # a pointer constant is an integer address, Julia's constant pointer its inttoptr
@@ -1053,10 +1053,10 @@ A field Julia holds no value in (`#undef`) holds the null, its set flag false wh
             local raw = reinterpret(UInt64, v)
             if raw != 0 && raw != typemax(UInt64)
                 local prov = constant_provenance(self._visiting, ".$(field.name)=0x$(string(raw, base = 16))")
-                reject!(Unquarantined("src/constants.jl visitInstanceConstant: a $cls constant holding the host address 0x$(string(raw, base = 16)), which is wrong in any other process (julia/src/staticdata.c resets a mutable's Ptr fields and a memory's Ptr elements to C_NULL, what the program does not read in its own) [$(prov)]"), at)
+                reject!(Unquarantined("src/constants.jl visitInstanceConstant: a $(julia_text(cls)) constant holding the host address 0x$(string(raw, base = 16)), which is wrong in any other process (julia/src/staticdata.c resets a mutable's Ptr fields and a memory's Ptr elements to C_NULL, what the program does not read in its own) [$(prov)]"), at)
             end
             field.name == "base" ? nothing : field.name == "offset" ? raw :
-                reject!(Internal("$at: the field $(field.name) of the pointer $cls, neither its base nor its offset"), at)
+                reject!(Internal("$at: the field $(field.name) of the pointer $(julia_text(cls)), neither its base nor its offset"), at)
         elseif field.index == 0 && cls === Module
             # a module's two fields (src/julia/classes.jl _module_instance_fields), the values Julia holds in
             # jl_module_t's name and parent (julia.h:808-809) and reads with `nameof` and `parentmodule` (module.c
@@ -1073,10 +1073,10 @@ A field Julia holds no value in (`#undef`) holds the null, its set flag false wh
             # and _InterfaceType.classId, the
             # id of the class T denotes, as dart's _makeTypeConstant and _makeInterfaceTypeConstant
             # fill them
-            Base.iskindtype(cls) || reject!(Internal("$at: the field $(field.name) of $cls, no kind, has no index"), at)
+            Base.iskindtype(cls) || reject!(Internal("$at: the field $(field.name) of $(julia_text(cls)), no kind, has no index"), at)
             field.name == "isDeclaredNullable" ? (encoded_nullability(v) == 1) :
             field.name == "classId" ? Int32(translator.class_id_numbering[].class_ids[v]) :
-            reject!(Internal("$at: the kind $cls's field $(field.name), not one of classes.jl's"), at)
+            reject!(Internal("$at: the kind $(julia_text(cls))'s field $(field.name), not one of classes.jl's"), at)
         elseif cls <: GenericMemoryRef && field.name == "ptr_or_offset"
             # a MemoryRef's index into its memory, from 0 (src/julia/classes.jl _memoryref_instance_fields),
             # where Julia holds an address: Julia's memoryrefoffset, from 1
@@ -1109,7 +1109,7 @@ A field Julia holds no value in (`#undef`) holds the null, its set flag false wh
             local plan = Union{NirConst,Nothing}[]
             for wf in class_instance_fields(typeof(w), at)
                 wf.index != 0 && isdefined(w, wf.index) ||
-                    reject!(Unquarantined("src/constants.jl visitInstanceConstant: the field $(field.name) of a $cls constant holds a $(typeof(w)) whose field $(wf.name) is no plain defined field, which its allocate-then-set build does not make"), at)
+                    reject!(Unquarantined("src/constants.jl visitInstanceConstant: the field $(field.name) of a $(julia_text(cls)) constant holds a $(typeof(w)) whose field $(wf.name) is no plain defined field, which its allocate-then-set build does not make"), at)
                 local x = getfield(w, wf.index)
                 if x === v
                     push!(plan, nothing)
@@ -1133,13 +1133,13 @@ A field Julia holds no value in (`#undef`) holds the null, its set flag false wh
             cls === Core.TypeName && Symbol(field.name) in TYPENAME_CACHES && held isa Core.SimpleVector &&
                 (held = typename_cache_pruned(Base.IdSet{DataType}(e for e in type_value_entries(translator) if e !== nothing), v, Symbol(field.name)))
             held isa field.type ||
-                reject!(Unquarantined("src/constants.jl visitInstanceConstant: the field $(field.name) of a $cls constant holds a $(typeof(held)), outside its declared type $(field.type)"), at)
+                reject!(Unquarantined("src/constants.jl visitInstanceConstant: the field $(field.name) of a $(julia_text(cls)) constant holds a $(typeof(held)), outside its declared type $(field.type)"), at)
             held
         else
             # #undef, the null an allocation leaves (visitConstructorInvocation), its set flag false
             # where it keeps one; a field Julia's codegen holds may not be null rejects, located
             field_may_be_null(cls, field.index) ||
-                reject!(Internal("$at: the field $(field.name) of the constant $cls holds no value (#undef), which Julia's field_may_be_null rules out"), at)
+                reject!(Internal("$at: the field $(field.name) of the constant $(julia_text(cls)) holds no value (#undef), which Julia's field_may_be_null rules out"), at)
             nothing
         end
         local sub_constant = NirConst(Core.Const(field_value))
@@ -1626,7 +1626,7 @@ end
 
 @parity "dart2wasm/lib/constants.dart:1818 TypeOfConstantVisitor._typeOfClass" function _type_of_class(self::TypeOfConstantVisitor, klass::DataType)::WasmBuilder.IR.RefType
     local info = get(self.translator.class_info, klass, nothing)
-    info === nothing && reject!(Internal("dart2wasm/lib/constants.dart:1819 TypeOfConstantVisitor._typeOfClass: the class $klass has no class info"), "TypeOfConstantVisitor._typeOfClass")
+    info === nothing && reject!(Internal("dart2wasm/lib/constants.dart:1819 TypeOfConstantVisitor._typeOfClass: the class $(julia_text(klass)) has no class info"), "TypeOfConstantVisitor._typeOfClass")
     return info.non_nullable_type
 end
 

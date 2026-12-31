@@ -22,7 +22,7 @@ end
 # (Core.IntrinsicFunction), matched by identity, so the lookup files only the members the runtime ports
 @parity "dart2wasm/lib/intrinsics.dart:73 MemberIntrinsic" function MemberIntrinsic(library::String, cls::Union{String,Nothing}, name::String)::MemberIntrinsic
     local v = get(get(get(MemberIntrinsic__lookup[], library, Dict{Union{String,Nothing},Dict{String,MemberIntrinsic}}()), cls, Dict{String,MemberIntrinsic}()), name, nothing)
-    v === nothing && reject!(Internal("dart2wasm/lib/intrinsics.dart:73 MemberIntrinsic: no member intrinsic stands for the dart member ($library, $cls, $name); a Julia intrinsic is a function of its own, matched by identity"), "MemberIntrinsic")
+    v === nothing && reject!(Internal("dart2wasm/lib/intrinsics.dart:73 MemberIntrinsic: no member intrinsic stands for the dart member ($library, $(julia_text(cls)), $name); a Julia intrinsic is a function of its own, matched by identity"), "MemberIntrinsic")
     return v
 end
 
@@ -57,7 +57,7 @@ end
 # operations are its builtins, which generateStaticIntrinsic matches by the callee
 @parity "dart2wasm/lib/intrinsics.dart:399 StaticIntrinsic" function StaticIntrinsic(library::String, cls::Union{String,Nothing}, name::String)::StaticIntrinsic
     local v = get(get(get(StaticIntrinsic__lookup[], library, Dict{Union{String,Nothing},Dict{String,StaticIntrinsic}}()), cls, Dict{String,StaticIntrinsic}()), name, nothing)
-    v === nothing && reject!(Internal("dart2wasm/lib/intrinsics.dart:399 StaticIntrinsic: no static intrinsic stands for the dart member ($library, $cls, $name); Julia's operations are its builtins, matched by the callee"), "StaticIntrinsic")
+    v === nothing && reject!(Internal("dart2wasm/lib/intrinsics.dart:399 StaticIntrinsic: no static intrinsic stands for the dart member ($library, $(julia_text(cls)), $name); Julia's operations are its builtins, matched by the callee"), "StaticIntrinsic")
     return v
 end
 
@@ -2469,7 +2469,7 @@ end
     local modes = args[2] isa NirConst ? Int64[args[2].c.val] : Int64[0, 1, 2]
     # the text of the entry `push_index` leaves the index of, among `entries`, at the stream's mode
     local entry(entries::Vector, push_index::Function)::Nothing = begin
-        local texts = NirConst[NirConst(Core.Const(e === nothing ? "" : jl_type_text(e, mode))) for mode in modes for e in entries]
+        local texts = NirConst[NirConst(Core.Const(e === nothing ? "" : Base.invokelatest(jl_type_text, e, mode)::String)) for mode in modes for e in entries]
         length(texts) == 1 && (instantiate_constant(constants, b, only(texts), text); return nothing)
         local array_type = array_type_for_dart_type(t, String; mutable_ = true)
         instantiate_constant(constants, b, make_array_of(constants, String, texts), WasmBuilder.IR.RefType_def(array_type; nullable = false))
@@ -2497,7 +2497,7 @@ end
         local spans = get!(rtt.type_text_spans, modes) do
             local out = Int32[]
             for mode in modes, e in entries
-                local s = e === nothing ? "" : jl_type_text(e, mode)
+                local s = e === nothing ? "" : Base.invokelatest(jl_type_text, e, mode)::String
                 haskey(rtt.type_text_starts, s) ||
                     (rtt.type_text_starts[s] = length(segment); WasmBuilder.append(segment, Vector{UInt8}(codeunits(s))))
                 push!(out, rtt.type_text_starts[s], ncodeunits(s))
@@ -2685,7 +2685,7 @@ end
     load_class_id(b, t, top_nn)
     class_id_search(b, ranges, WasmBuilder.IR.ValueType[i32], cls -> begin
             local r = tuple_record_arity(cls)
-            r === nothing && reject!(Internal("$at: class $cls under the open tuple type is no record"), at)
+            r === nothing && reject!(Internal("$at: class $(julia_text(cls)) under the open tuple type is no record"), at)
             local n = @exhaustive r::RecordArity begin
                 (f::FixedArity) => f.n
                 RunTimeArity => nothing
@@ -2869,7 +2869,7 @@ end
     end
     tag_of_value || (lookup(() -> translate_expression(self.code_gen, only(args), WasmBuilder.IR.NumType_i32)); return result)
     local operand_type = dart_type_of(self, only(args))
-    local at = "$(julia_text(self.code_gen.enclosing_member)): Julia's typeof on $operand_type"
+    local at = "$(julia_text(self.code_gen.enclosing_member)): Julia's typeof on $(julia_text(operand_type))"
     # a tuple's record (src/julia/classes.jl TupleRecord) is no Julia type: Julia's typeof of a tuple is the
     # tuple type of its elements' types (julia/src/builtins.c:946 jl_f_tuple), found in its type cache or
     # made. Each record class the operand admits is its own arm, by its class id, ahead of the table, whose
@@ -3507,7 +3507,7 @@ end
     local code_gen = self.code_gen
     local t = translator(self)
     local b = code_gen.b[]
-    local at = "$(julia_text(code_gen.enclosing_member)): Julia's $(nameof(f)) on $(join((dart_type_of(self, a) for a in args), ", "))"
+    local at = "$(julia_text(code_gen.enclosing_member)): Julia's $(nameof(f)) on $(join((julia_text(dart_type_of(self, a)) for a in args), ", "))"
     local operands = generate_static_intrinsic(self, Val(:cache_operands), args, at)
     local folds = apply_type_folds(operands)
     folds isa String && generate_static_intrinsic(self, Val(:stop_or_refuse), folds, at) && return t.top_type[]
@@ -3550,7 +3550,7 @@ end
 @parity "dart2wasm/lib/intrinsics.dart:1194 Intrinsifier.generateStaticIntrinsic" @nospecializeinfer function generate_static_intrinsic(self::Intrinsifier, ::Val{:applicable}, @nospecialize(f::Core.Builtin), args::Vector{NirValue})::WasmBuilder.IR.ValueType
     local code_gen = self.code_gen
     local t = translator(self)
-    local at = "$(julia_text(code_gen.enclosing_member)): Julia's $(nameof(f)) on $(join((dart_type_of(self, a) for a in args), ", "))"
+    local at = "$(julia_text(code_gen.enclosing_member)): Julia's $(nameof(f)) on $(join((julia_text(dart_type_of(self, a)) for a in args), ", "))"
     local operands = generate_static_intrinsic(self, Val(:cache_operands), args, at)
     local cache = applicable_cache(t, operands, at)
     return generate_static_intrinsic(self, Val(:bool_cases), args, operands, cache, at)
@@ -3795,7 +3795,7 @@ end
     local t = translator(self)
     local b = code_gen.b[]
     local I32, I64 = WasmBuilder.IR.NumType_i32, WasmBuilder.IR.NumType_i64
-    local at = "$(julia_text(code_gen.enclosing_member)): Julia's _apply_iterate on $(join((dart_type_of(self, a) for a in args), ", "))"
+    local at = "$(julia_text(code_gen.enclosing_member)): Julia's _apply_iterate on $(join((julia_text(dart_type_of(self, a)) for a in args), ", "))"
     applies_tuple(args[2]) ||
         reject!(Unquarantined("src/intrinsics.jl generateStaticIntrinsic: julia/src/builtins.c:661 jl_f__apply_iterate: a splat into $(dart_type_of(self, args[2])), outside supported tuple splats"), at)
     local top = t.top_type[]
@@ -4666,7 +4666,7 @@ end
         WasmBuilder.i64_const(b, fieldcount(own))
         return i64
     end
-    local at = "$(julia_text(code_gen.enclosing_member)): Julia's nfields of a $T"
+    local at = "$(julia_text(code_gen.enclosing_member)): Julia's nfields of a $(julia_text(T))"
     # the closed world's concrete classes below T, their ids read through the one reading of a type's
     # concrete classes (getConcreteClassIdRange), each id's class the translator's (translator.classes)
     local ids = concrete_class_ids(t, T)
@@ -4741,7 +4741,7 @@ end
         return i64
     end
     sty isa DataType && sty <: GenericMemory || return nothing
-    local at = "$(julia_text(code_gen.enclosing_member)): Julia's sizeof of a $T"
+    local at = "$(julia_text(code_gen.enclosing_member)): Julia's sizeof of a $(julia_text(T))"
     (T isa DataType && isconcretetype(T)) ||
         reject!(Unquarantined("julia/src/cgutils.cpp:3292 emit_genericmemoryelsize: the element size of a memory of type $T, which only its run-time type's layout holds"), at)
     T.parameters[1] === :not_atomic ||
@@ -7552,7 +7552,7 @@ end
     local i32, i64, f32, f64 = WasmBuilder.IR.NumType_i32, WasmBuilder.IR.NumType_i64, WasmBuilder.IR.NumType_f32, WasmBuilder.IR.NumType_f64
     local I = Core.Intrinsics
     local H = Float16
-    local at = "$(julia_text(code_gen.enclosing_member)): Julia's $f on $(join((dart_type_of(self, a) for a in args), ", "))"
+    local at = "$(julia_text(code_gen.enclosing_member)): Julia's $f on $(join((julia_text(dart_type_of(self, a)) for a in args), ", "))"
     local gap() = reject!(Unquarantined("src/intrinsics.jl generateStaticIntrinsic: Julia's $f on a Float16, outside supported soft-promoted half operations (CodeGen/SelectionDAG/LegalizeFloatTypes.cpp SoftPromoteHalfResult and SoftPromoteHalfOperand)"), at)
     local half(a::NirValue) = dart_type_of(self, a) === H
     # GetSoftPromotedHalf: the operand's 16 bits, zero-extended in its i32 (the view a UInt16 is passed in)
@@ -8481,7 +8481,7 @@ method, Julia having resolved it, so no call is one.
     # Every other intrinsic's dart member has no runtime port (MemberIntrinsic.fromProcedure), so none
     # reaches here
     intrinsic === MemberIntrinsic_errorThrow ||
-        reject!(Internal("dart2wasm/lib/intrinsics.dart:2943 Intrinsifier.generateMemberIntrinsic: the member intrinsic $intrinsic, whose dart member the runtime does not port"), "$target")
+        reject!(Internal("dart2wasm/lib/intrinsics.dart:2943 Intrinsifier.generateMemberIntrinsic: the member intrinsic $intrinsic, whose dart member the runtime does not port"), julia_text(target))
     local mode = translator(self).component.exception_mode
     if mode === :none
         WasmBuilder.unreachable(b)
@@ -8498,7 +8498,7 @@ method, Julia having resolved it, so no call is one.
     # on the task's exception stack before it jumps to the handler (julia/src/task.c:756
     # throw_internal's jl_push_excstack), which the_exception and rethrow read; a rethrow raises the
     # top without a push (src/code_generator.jl visit_rethrow), never through here
-    local push = nir_runtime_member(translator(self).component, jl_push_excstack, "$target")
+    local push = nir_runtime_member(translator(self).component, jl_push_excstack, julia_text(target))
     local push_inputs = signature_for_direct_call(translator(self), push).inputs
     WasmBuilder.local_get(b, object_local)
     convert_type(translator(self), b, object_local.type, push_inputs[1])

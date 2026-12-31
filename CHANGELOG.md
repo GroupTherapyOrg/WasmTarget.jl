@@ -1,5 +1,15 @@
 # Changelog
 
+## [0.9.2](https://github.com/GroupTherapyOrg/WasmTarget.jl/compare/v0.9.1...v0.9.2) (2026-12-30)
+
+### Fixed
+
+* `getfield(t, 2)` where `t` is a tuple or `nothing` stopped the program. It reads the field, and raises as Julia does where there is none.
+
+### Faster
+
+* The first compile in a session that also loads large packages is quicker: a program that groups a DataFrame compiles in 29 seconds, where it took 71. Packages loaded after WasmTarget no longer make Julia compile it again. The modules are the same.
+
 ## [0.9.1](https://github.com/GroupTherapyOrg/WasmTarget.jl/compare/v0.9.0...v0.9.1) (2026-12-30)
 
 Fixes from a review of 0.9.0. No program that compiled correctly needs a change.
