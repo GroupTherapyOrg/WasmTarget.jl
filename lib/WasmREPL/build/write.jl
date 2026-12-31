@@ -45,7 +45,12 @@ new_record(@nospecialize(x))::Int = (push!(QUEUE, (RECORDS.n += 1) => x); RECORD
 
 const Out = Vector{UInt8}
 "A text without the folders of the machines this Julia was built and is run on."
-placeless(s::String)::String = occursin("/Users/", s) || occursin(homedir(), s) ? replace(replace(s, r"/Users/[^\n\"]*?/share/julia/" => "/usr/share/julia/"), dirname(Sys.BINDIR) => "/usr", homedir() => "/home/web_user") : s
+const HERE = normpath(joinpath(@__DIR__, "..", "..", ".."))       # (the folder of WasmTarget and WasmREPL, wherever it is built)
+"A file's name without the machine it was built on."
+function placeless(s::String)::String
+    occursin("/Users/", s) || occursin(homedir(), s) || occursin(HERE, s) || return s
+    return replace(replace(s, HERE => "/usr/share/julia/", r"/Users/[^\n\"]*?/share/julia/" => "/usr/share/julia/"), dirname(Sys.BINDIR) => "/usr", homedir() => "/home/web_user")
+end
 function number!(o::Out, x::Integer)
     local u = x % UInt64
     while u >= 0x80; push!(o, (u % UInt8) | 0x80); u >>= 7; end
@@ -285,9 +290,14 @@ function write_image(path::String, inferred::Vector{Any})
     put(3, length(SYMBOL_LIST)); put(4, RECORDS.n)
     put(5, length(file)); append!(file, o)
     write(path, Packer.pack(file))
+    for p in (HERE, homedir(), tempdir())
+        local r = findfirst(Vector{UInt8}(codeunits(p)), file)
+        r === nothing || error("a path of this machine is in the image: ", String(file[max(1, first(r) - 40):min(end, last(r) + 80)]))
+    end
     println(length(file), " bytes, ", RECORDS.n, " records, ", length(SYMBOL_LIST), " symbols; ", join(["$k $(v ÷ 1000)k" for (k, v) in sort!(collect(sizes); by = p -> -last(p))], ", "))
 end
 if abspath(PROGRAM_FILE) == @__FILE__
+    const GIVEN = copy(ARGS); empty!(ARGS)                    # (a page's Julia is started with none)
     programs = [String(strip(s)) for s in split(read(joinpath(@__DIR__, "..", "test", "programs.txt"), String), r"^-- .*\n"m; keepempty = false)]
     @eval Trainer function fetched(url::String, other::String = "")::Union{Nothing,Vector{UInt8}}      # (a page asks its browser)
         for _ in 1:3
@@ -306,8 +316,8 @@ if abspath(PROGRAM_FILE) == @__FILE__
     println("trained in ", round(@elapsed((Trainer.init_types!(); Trainer.load_methods!(); Trainer.train!(programs))); digits = 1), " s: ", length(Trainer.EXPANDED), " expansions, ", length(Trainer.INFERRED), " answers of inference")
     inferred = trained!()
     println("optimized in ", round(@elapsed(optimize!()); digits = 1), " s"); flush(stdout)
-    length(ARGS) > 1 && (println("written ahead in ", round(@elapsed(write_ahead(ARGS[2])); digits = 1), " s"); flush(stdout))
-    t = @elapsed try; write_image(ARGS[1], inferred)
+    length(GIVEN) > 1 && (println("written ahead in ", round(@elapsed(write_ahead(GIVEN[2])); digits = 1), " s"); flush(stdout))
+    t = @elapsed try; write_image(GIVEN[1], inferred)
     catch e                                                  # (an error of the page's Julia, whose value leads to all of it)
         e isa PageThrow || rethrow()
         println("the page's Julia threw a ", e.value.type.name.name, ": ", [y isa PTuple ? [type_name(type_of(z)) for z in y.v] : type_name(type_of(y)) for y in e.value.f], " in ", map(frame_name, e.places))

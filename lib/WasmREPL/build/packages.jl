@@ -22,7 +22,9 @@ import Pkg, Downloads, FileWatching
                 entry === nothing || (sub = Registry.registry_info(reg, entry).subdir)
             end
             local head = sub === nothing ? "" : string("/", sub)
-            for tag in (string("v", pkg.version), string(pkg.name, "-v", pkg.version))
+            # (a library's package, `X_jll`, is tagged `X-v1.2.3+0`, whose `+` a URL writes as %2B)
+            local version = replace(string(pkg.version), "+" => "%2B")
+            for tag in (string("v", version), string(pkg.name, "-v", version), string(chopsuffix(pkg.name, "_jll"), "-v", version))
                 local at = string("gh/", m[1], "/", m[2], "@", tag)
                 local list = page_file(string("https://data.jsdelivr.com/v1/packages/", at, "?structure=flat"))
                 list === nothing && continue
