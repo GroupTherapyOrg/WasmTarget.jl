@@ -441,3 +441,12 @@ Core.declare_const(Main, :late); f7() = late; a = Base.infer_return_type(f7), is
 module U1; import Base: *; struct Dm{N}; end; @generated function *(a0::Dm, a::Dm...); d = Any[]; for x in (a0, a...); append!(d, x.parameters[1]); end; t = (sort!(d; by = string)...,); :(Dm{$t}()); end; end; g5(c) = mapreduce(first, *, c; init = U1.Dm{()}()); c = Tuple{Any}[(U1.Dm{(2,)}(),), (U1.Dm{(1,)}(),)]; string(g5(c)), Base.infer_return_type(g5, (typeof(c),)), isdefined(which(*, (U1.Dm{()}, U1.Dm{()})), :source)
 -- 212
 fr(n::Int, m) = n == 0 ? 0 : fr(n - 1, (m,)); fq(n::Int, m) = n == 0 ? 0 : fq(n - 1, (m,)); r = which(fr, (Int, Int)); a = isdefined(r, :recursion_relation); r.recursion_relation = (a...) -> false; a, isdefined(r, :recursion_relation), isdefined(which(fq, (Int, Int)), :recursion_relation), fr(3, 1), Base.infer_return_type(fr, (Int, Int))
+-- 213
+"What a lamp says."
+@enum Lamp begin
+    red = 0
+    green = 1
+end
+green, Lamp(0), string(@doc(Lamp))[1:4]
+-- 214
+x = macroexpand(Main, :(@enum E8 a8 b8)); [a isa Expr ? a.head : nameof(typeof(a)) for a in x.args][1:4], macroexpand(Main, :(@inline f(x) = 1)), macroexpand(Main, :(@__MODULE__))

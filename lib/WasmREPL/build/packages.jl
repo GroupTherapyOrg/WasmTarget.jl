@@ -12,6 +12,18 @@ import Pkg, Downloads, FileWatching
         any(x -> endswith(name, x), (".png", ".gif", ".svg", ".jpg", ".md", ".ipynb", ".yml", ".yaml")) && return false
         return size < 4_000_000
     end
+    "The commit whose files are this tree, for a version that was registered and never tagged: GitHub says it of a repository's last hundred."
+    function page_commit(repo::String, tree::Union{Nothing,SHA1})
+        tree === nothing && return nothing
+        local list = page_file(string("https://api.github.com/repos/", repo, "/commits?per_page=100"))
+        list === nothing && return nothing
+        local text = String(list::Vector{UInt8})
+        local commit = nothing
+        for m in eachmatch(r"\"sha\":\s*\"([0-9a-f]{40})\",\s*\"(node_id|url)\"", text)            # (a commit's number, its tree's, its parents')
+            m[2] == "node_id" ? (commit = String(m[1]::SubString{String})) : m[1] == string(tree) && return commit
+        end
+        return nothing
+    end
     function page_install(ctx::Context, pkg::DownloadPkg, urls::Set{String}, path::String)
         for url in urls
             local m = match(r"^https://github\.com/([^/]+)/([^/]+?)(\.git)?/?$", url)
@@ -24,7 +36,9 @@ import Pkg, Downloads, FileWatching
             local head = sub === nothing ? "" : string("/", sub)
             # (a library's package, `X_jll`, is tagged `X-v1.2.3+0`, whose `+` a URL writes as %2B)
             local version = replace(string(pkg.version), "+" => "%2B")
-            for tag in (string("v", version), string(pkg.name, "-v", version), string(chopsuffix(pkg.name, "_jll"), "-v", version))
+            for tag in (string("v", version), string(pkg.name, "-v", version), string(chopsuffix(pkg.name, "_jll"), "-v", version), nothing)
+                tag === nothing && sub === nothing && (tag = page_commit(string(m[1], "/", m[2]), pkg.tree_hash))
+                tag === nothing && continue
                 local at = string("gh/", m[1], "/", m[2], "@", tag)
                 local list = page_file(string("https://data.jsdelivr.com/v1/packages/", at, "?structure=flat"))
                 list === nothing && continue
@@ -118,6 +132,12 @@ let file = joinpath(pkgdir(Pkg), "src", "Operations.jl"), text = read(file, Stri
 end
 # the resolver Pkg had until 1.14, in Julia, which it still comes with: the new one asks a C library
 @eval Pkg.Operations resolver_backend() = :maxsum
+# A page is no machine a library was built for: a binary package loads and says it has none here, instead of looking for the one of the machine that
+# wrote the image.
+@eval Base.BinaryPlatforms begin
+    HostPlatform() = Platform("wasm32", "wasi")
+    platform_names["wasi"] = "WebAssembly"
+end
 # (a page has no files of precompiled code to look for, and `Pkg.status` would mark every package for it)
 @eval Base isprecompiled(pkgs::AbstractVector{PkgId}; ignore_loaded::Bool = false) = fill(true, length(pkgs))
 @eval FileWatching.Pidfile mkpidlock(f::Function, at::String, pid::Cint; kwopts...) = f()      # (a page's files are its own)

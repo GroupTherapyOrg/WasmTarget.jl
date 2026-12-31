@@ -606,3 +606,11 @@ StackOverflowError()
 ("Main.U1.Dm{(1, 2)}()", Any, false)
 -- 212
 (false, true, false, 0, Int64)
+-- 213
+(Main.green, Main.red, "What")
+-- 214
+([:LineNumberNode, Symbol("hygienic-scope"), :LineNumberNode, Symbol("hygienic-scope")], :(f(x) = begin
+          $(Expr(:meta, :inline))
+          #= page:1 =#
+          1
+      end), Main)

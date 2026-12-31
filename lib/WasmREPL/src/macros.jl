@@ -49,11 +49,9 @@ function expand_quote(@nospecialize(x))
     return e isa Splat ? make_expr(:error, "\"...\" expression outside call") : e
 end
 
-function plain_expr(x::PObj)::Bool
-    local h = x.f[1]::Symbol
-    return h === :inert || h === :module || h === :toplevel || h === :meta || h === :quote
-end
-need_escape(@nospecialize(x))::Bool = x isa PObj && x.type === T_.Expr && !plain_expr(x) || x isa Symbol                                            # need_esc_node: what a scope could mean something else in
+"What a macro may give that no scope could mean something else by (ast.c is_self_escaping_expr)."
+plain_expr(x::PObj)::Bool = x.f[1]::Symbol in (:inert, :leave, :core, :line, :lineinfo, :meta, :boundscheck, :inline, :noinline)
+need_escape(@nospecialize(x))::Bool = x isa PObj && (x.type === T_.Expr && !plain_expr(x) || x.type === T_.GlobalRef) || x isa Symbol                                            # need_esc_node: what a scope could mean something else in
 struct MacroScope; mod::PModule; up::Union{Nothing,MacroScope}; end
 function expand_macros(@nospecialize(x), m::PModule, scope::Union{Nothing,MacroScope}, once::Bool)
     x isa PObj || return x
