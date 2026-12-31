@@ -89,7 +89,7 @@ end
 plain(x::Op)::Op = x.code == O_PHI ? x :                      # (its operands are marked with the statement each comes from)
     x.code == O_CONST && (x.a != 0 || x.b != 0) ? Op(O_CONST, 0, 0, x.b == 1 ? nothing : x.x, NO_OPS) : x.code == O_FOREIGN ? Op(O_FOREIGN, 0, 0, PSvec(Any[(x.x::PSvec).v[1]]), Op[plain(a) for a in x.args]) :
     Op(x.code, x.a, x.b, x.x, Op[plain(a) for a in x.args])
-include("ahead.jl"); include("pack.jl")
+include("ahead.jl")
 function code!(o::Out, c::PCode)
     number!(o, length(c.names)); for n in c.names; symbol!(o, n); end
     c.nslots == length(c.names) || error("slots without names")
@@ -232,6 +232,7 @@ function trained!()
     end
     return Any[hash_type(lift(tt)) => lift(t) for (tt, t) in Trainer.INFERRED if of_session(tt) && of_session(t)]
 end
+const LIVE_LIMIT = Ref(typemax(Int))                          # live bytes from which the collector may run again while an image is written
 function write_image(path::String, inferred::Vector{Any})
     foreach(empty!, (INDEX, QUEUE, BYTES, PLAIN, SYMBOLS, SYMBOL_LIST, NATIVE_MODULES, SEEN, BINDING_BLOBS, MODULE_RECORDS)); RECORDS.n = 0      # (it may be asked again)
     local o = UInt8[]
@@ -269,6 +270,7 @@ function write_image(path::String, inferred::Vector{Any})
         write_record!(q, x)
         haskey(ENV, "IMAGE_TRACE") && time() - t0 > 1 && println("slow ", round(time() - t0; digits = 1), " s ", typeof(x), " ", x isa PMethod || x isa PName || x isa PModule ? x.name : x isa PObj ? x.type.name.name : "", " ", length(q))
         BYTES[i] = q
+        at % 100_000 == 0 && (println(at, " of ", length(QUEUE), ", ", Base.gc_live_bytes() >> 20, " MB"); flush(stdout); Base.gc_live_bytes() > LIVE_LIMIT[] && GC.enable(true))
         if haskey(ENV, "IMAGE_TRACE") && at % 200_000 == 0
             local k = Dict{String,Int}(); for e in QUEUE[at:end]; local y = last(e); local n = y isa PObj ? string("PObj ", y.type.name.name) : string(typeof(y)); k[n] = get(k, n, 0) + 1; end
             println(at, " of ", length(QUEUE), " ", first(sort!(collect(k); by = p -> -last(p)), 6)); flush(stdout)
@@ -289,11 +291,13 @@ function write_image(path::String, inferred::Vector{Any})
     put(2, length(file)); foreach(u32, places)
     put(3, length(SYMBOL_LIST)); put(4, RECORDS.n)
     put(5, length(file)); append!(file, o)
-    write(path, Packer.pack(file))
     for p in (HERE, homedir(), tempdir())
         local r = findfirst(Vector{UInt8}(codeunits(p)), file)
         r === nothing || error("a path of this machine is in the image: ", String(file[max(1, first(r) - 40):min(end, last(r) + 80)]))
     end
+    # packed by a Julia of its own: this one holds many gigabytes that the packer has no use for
+    local raw = path * ".raw"; write(raw, file)
+    Base.run(`$(Base.julia_cmd()) -O2 --startup-file=no $(joinpath(@__DIR__, "pack.jl")) $raw $path`); Base.rm(raw)
     println(length(file), " bytes, ", RECORDS.n, " records, ", length(SYMBOL_LIST), " symbols; ", join(["$k $(v ÷ 1000)k" for (k, v) in sort!(collect(sizes); by = p -> -last(p))], ", "))
 end
 if abspath(PROGRAM_FILE) == @__FILE__
@@ -317,6 +321,10 @@ if abspath(PROGRAM_FILE) == @__FILE__
     inferred = trained!()
     println("optimized in ", round(@elapsed(optimize!()); digits = 1), " s"); flush(stdout)
     length(GIVEN) > 1 && (println("written ahead in ", round(@elapsed(write_ahead(GIVEN[2])); digits = 1), " s"); flush(stdout))
+    # Nearly all there is stays in use while it is written, so a collection would walk gigabytes, on a small machine from the disk, and free little.
+    # One before, and none until what was made since comes to 6 GB.
+    println("collected in ", round(@elapsed(GC.gc()); digits = 1), " s, ", Base.gc_live_bytes() >> 20, " MB in use"); flush(stdout)
+    LIVE_LIMIT[] = Base.gc_live_bytes() + 6 << 30; GC.enable(false)
     t = @elapsed try; write_image(GIVEN[1], inferred)
     catch e                                                  # (an error of the page's Julia, whose value leads to all of it)
         e isa PageThrow || rethrow()
