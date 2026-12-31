@@ -2259,6 +2259,14 @@ end
     return out
 end
 
+# the tuple class among a receiver's classes that is held as its own struct, never as a record: the only class such a receiver holds
+# beside Nothing (field_receiver_classes), so the one left once a read's site has raised for that
+@quarantine pin"pkg/dart2wasm/lib/translator.dart:1597 Translator.convertType" "a value type in a slot of its own type is not boxed, and is read there without a dispatch" Core.Tuple function own_tuple_class(classes::Vector{DataType})::Union{Nothing,DataType}
+    length(classes) == 1 || return nothing
+    local c = only(classes)
+    return c <: Tuple && boxed_record_class(c) !== nothing ? c : nothing
+end
+
 # the name of the field Julia's getfield reads at position `f` of a value of the class `c`, or nothing past
 # its fields: get_checked_fieldindex (julia/src/builtins.c:994) checks the index against jl_datatype_nfields
 # of the value's own type and raises BoundsError of the value and the index past it (:1006 jl_bounds_error).
@@ -2414,6 +2422,8 @@ reads it where dart reads TFA's selector ids. A receiver of a concrete type is a
         # no class left whose field it reads: every value the program makes raises at the site, or none is of the receiver's type,
         # and the site ends there (visitInstanceGet, visitInstanceSet); a selector would have no member
         isempty(admitted) && continue
+        # the one tuple class of a receiver held as its own struct is read there (visitInstanceGet)
+        own_tuple_class(admitted) === nothing || continue
         local name = field_selector_name(name_op.c.val, admitted)
         # a getter selector reads its field in every class it admits (ImplicitFieldAccessorCodeGenerator):
         # a field WasmTarget holds in another form than Julia's rejects at this site, as _directGet's read

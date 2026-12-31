@@ -2229,6 +2229,13 @@ end
             WasmBuilder.unreachable(self.b[])
             return expected_type
         end
+        # one tuple class, held as its own struct (a tuple or nothing, the nothing raised for above): its field, read directly. A selector's
+        # receiver is of the top type, which the tuple would be boxed for into a record the selector has no target for
+        local own = own_tuple_class(filter(c -> !(c in without), held_classes))
+        if own !== nothing
+            local own_fields = class_instance_fields(own, at)
+            return _direct_get(self, own_fields[something(findfirst(f -> key isa Symbol ? f.name == string(key) : f.index == key, own_fields))], receiver)
+        end
         local reference = SelectorReference(FieldAccessSite(self.enclosing_member::Core.MethodInstance, statement), FieldReferenceKind_getter)
         local result = _virtual_call(self, node, reference, _VirtualCallKind_Get,
             signature -> (translate_expression(self, receiver, signature.inputs[1]); nothing), (signature, param_info) -> nothing;
@@ -2346,8 +2353,10 @@ end
     if isempty(tested)
         WasmBuilder.drop(b)
     else
-        convert_type(t, b, WasmBuilder.with_nullability(rt, false), t.top_type_non_nullable[])
-        load_class_id(b, t, t.top_type_non_nullable[])
+        # (a tuple held as its own struct is of its own class: at the top type it would be a record, of another)
+        local receiver_type = own_tuple_class(filter(c -> c !== Nothing, field_receiver_classes(t, cls))) === nothing ? t.top_type_non_nullable[] : WasmBuilder.with_nullability(rt, false)
+        convert_type(t, b, WasmBuilder.with_nullability(rt, false), receiver_type)
+        load_class_id(b, t, receiver_type)
         local class_id_ = add_local(self, WasmBuilder.IR.NumType_i32)
         WasmBuilder.local_set(b, class_id_)
         for i in tested
