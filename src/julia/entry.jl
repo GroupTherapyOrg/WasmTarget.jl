@@ -109,7 +109,14 @@ end
 # (where Revise is loaded and the package is no installed one, someone is changing it: the newest world has the changes)
 @quarantine pin"julia/src/gf.c:957 jl_set_typeinf_func" "the compiler is called in the world it was loaded in" Base.invoke_in_world function in_compiler_world(f::Function, args...)::Pair{Vector{UInt8},Vector{String}}
     local revised = any(id -> id.name == "Revise", keys(Base.loaded_modules)) && !occursin(joinpath("packages", "WasmTarget"), pathof(@__MODULE__)::String)
-    return revised ? f(args...) : Base.invoke_in_world(COMPILER_WORLD[], f, args...)
+    revised && return f(args...)
+    try
+        return Base.invoke_in_world(COMPILER_WORLD[], f, args...)
+    catch e
+        # (a method or a global of the program's, asked for in this world, where it is not yet: the newest has it, and the compile starts again there)
+        e isa Union{MethodError,UndefVarError} && e.world == COMPILER_WORLD[] || rethrow()
+    end
+    return f(args...)
 end
 
 """

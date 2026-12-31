@@ -2869,7 +2869,7 @@ end
     end
     tag_of_value || (lookup(() -> translate_expression(self.code_gen, only(args), WasmBuilder.IR.NumType_i32)); return result)
     local operand_type = dart_type_of(self, only(args))
-    local at = "$(julia_text(self.code_gen.enclosing_member)): Julia's typeof on $operand_type"
+    local at = "$(julia_text(self.code_gen.enclosing_member)): Julia's typeof on $(julia_text(operand_type))"
     # a tuple's record (src/julia/classes.jl TupleRecord) is no Julia type: Julia's typeof of a tuple is the
     # tuple type of its elements' types (julia/src/builtins.c:946 jl_f_tuple), found in its type cache or
     # made. Each record class the operand admits is its own arm, by its class id, ahead of the table, whose
@@ -3507,7 +3507,7 @@ end
     local code_gen = self.code_gen
     local t = translator(self)
     local b = code_gen.b[]
-    local at = "$(julia_text(code_gen.enclosing_member)): Julia's $(nameof(f)) on $(join((dart_type_of(self, a) for a in args), ", "))"
+    local at = "$(julia_text(code_gen.enclosing_member)): Julia's $(nameof(f)) on $(join((julia_text(dart_type_of(self, a)) for a in args), ", "))"
     local operands = generate_static_intrinsic(self, Val(:cache_operands), args, at)
     local folds = apply_type_folds(operands)
     folds isa String && generate_static_intrinsic(self, Val(:stop_or_refuse), folds, at) && return t.top_type[]
@@ -3550,7 +3550,7 @@ end
 @parity "dart2wasm/lib/intrinsics.dart:1194 Intrinsifier.generateStaticIntrinsic" @nospecializeinfer function generate_static_intrinsic(self::Intrinsifier, ::Val{:applicable}, @nospecialize(f::Core.Builtin), args::Vector{NirValue})::WasmBuilder.IR.ValueType
     local code_gen = self.code_gen
     local t = translator(self)
-    local at = "$(julia_text(code_gen.enclosing_member)): Julia's $(nameof(f)) on $(join((dart_type_of(self, a) for a in args), ", "))"
+    local at = "$(julia_text(code_gen.enclosing_member)): Julia's $(nameof(f)) on $(join((julia_text(dart_type_of(self, a)) for a in args), ", "))"
     local operands = generate_static_intrinsic(self, Val(:cache_operands), args, at)
     local cache = applicable_cache(t, operands, at)
     return generate_static_intrinsic(self, Val(:bool_cases), args, operands, cache, at)
@@ -3795,7 +3795,7 @@ end
     local t = translator(self)
     local b = code_gen.b[]
     local I32, I64 = WasmBuilder.IR.NumType_i32, WasmBuilder.IR.NumType_i64
-    local at = "$(julia_text(code_gen.enclosing_member)): Julia's _apply_iterate on $(join((dart_type_of(self, a) for a in args), ", "))"
+    local at = "$(julia_text(code_gen.enclosing_member)): Julia's _apply_iterate on $(join((julia_text(dart_type_of(self, a)) for a in args), ", "))"
     applies_tuple(args[2]) ||
         reject!(Unquarantined("src/intrinsics.jl generateStaticIntrinsic: julia/src/builtins.c:661 jl_f__apply_iterate: a splat into $(dart_type_of(self, args[2])), outside supported tuple splats"), at)
     local top = t.top_type[]
@@ -4666,7 +4666,7 @@ end
         WasmBuilder.i64_const(b, fieldcount(own))
         return i64
     end
-    local at = "$(julia_text(code_gen.enclosing_member)): Julia's nfields of a $T"
+    local at = "$(julia_text(code_gen.enclosing_member)): Julia's nfields of a $(julia_text(T))"
     # the closed world's concrete classes below T, their ids read through the one reading of a type's
     # concrete classes (getConcreteClassIdRange), each id's class the translator's (translator.classes)
     local ids = concrete_class_ids(t, T)
@@ -4741,7 +4741,7 @@ end
         return i64
     end
     sty isa DataType && sty <: GenericMemory || return nothing
-    local at = "$(julia_text(code_gen.enclosing_member)): Julia's sizeof of a $T"
+    local at = "$(julia_text(code_gen.enclosing_member)): Julia's sizeof of a $(julia_text(T))"
     (T isa DataType && isconcretetype(T)) ||
         reject!(Unquarantined("julia/src/cgutils.cpp:3292 emit_genericmemoryelsize: the element size of a memory of type $T, which only its run-time type's layout holds"), at)
     T.parameters[1] === :not_atomic ||
@@ -7552,7 +7552,7 @@ end
     local i32, i64, f32, f64 = WasmBuilder.IR.NumType_i32, WasmBuilder.IR.NumType_i64, WasmBuilder.IR.NumType_f32, WasmBuilder.IR.NumType_f64
     local I = Core.Intrinsics
     local H = Float16
-    local at = "$(julia_text(code_gen.enclosing_member)): Julia's $f on $(join((dart_type_of(self, a) for a in args), ", "))"
+    local at = "$(julia_text(code_gen.enclosing_member)): Julia's $f on $(join((julia_text(dart_type_of(self, a)) for a in args), ", "))"
     local gap() = reject!(Unquarantined("src/intrinsics.jl generateStaticIntrinsic: Julia's $f on a Float16, outside supported soft-promoted half operations (CodeGen/SelectionDAG/LegalizeFloatTypes.cpp SoftPromoteHalfResult and SoftPromoteHalfOperand)"), at)
     local half(a::NirValue) = dart_type_of(self, a) === H
     # GetSoftPromotedHalf: the operand's 16 bits, zero-extended in its i32 (the view a UInt16 is passed in)

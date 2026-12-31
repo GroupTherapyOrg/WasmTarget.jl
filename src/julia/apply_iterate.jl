@@ -689,7 +689,7 @@ end
     T === Core.SimpleVector && return Any[Vararg{Any}]
     T <: NamedTuple && (T = T.parameters[2])
     T <: Tuple && return Any[p isa Core.TypeofVararg ? Vararg{Base.unwrapva(p)} : p for p in T.parameters]
-    local E = segment_eltype(T)
+    local E = Base.invokelatest(segment_eltype, T)::Type
     # an array with no elements to give; or a value there is no iterating, whose error is raised where it is gathered
     return E !== Union{} ? Any[Vararg{E}] : T <: Union{Array,GenericMemory} ? Any[] : Any[Vararg{Any}]
 end

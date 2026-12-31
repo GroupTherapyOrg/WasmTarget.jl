@@ -1637,7 +1637,7 @@ end
             thrower isa Core.MethodInstance && push!(flow.called, thrower)
         elseif Meta.isexpr(e, :cfunction)
             local f = flow_const(e.args[2], src, sp)
-            f === nothing || foreach(m -> push!(flow.entries, m), Base.methods(f.value isa QuoteNode ? f.value.value : f.value))
+            f === nothing || foreach(m -> push!(flow.entries, m), Base.invokelatest(Base.methods, f.value isa QuoteNode ? f.value.value : f.value))
         end
     end
     return nothing

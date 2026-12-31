@@ -2120,7 +2120,7 @@ end
     ref === nothing &&
         reject!(Unquarantined("src/julia: a setglobal! of a binding named at run time ($mod, $name)"), "$(julia_text(self.enclosing_member))")
     # the standard streams are the host's (src/julia/wasm_interpreter.jl abstract_eval_globalref reads each as a constant)
-    ref.name in (:stdout, :stderr) && Base.binding_module(ref.mod, ref.name) === Base &&
+    ref.name in (:stdout, :stderr) && Base.invokelatest(Base.binding_module, ref.mod, ref.name) === Base &&
         reject!(Unquarantined("src/julia: an assignment of Base.$(ref.name) (redirect_$(ref.name)), which a wasm module's host holds; write to an IOBuffer instead"), "$(julia_text(self.enclosing_member))")
     # Julia checks both when the call runs (julia/src/module.c jl_checked_assignment): `global x = v` converts the value first
     local binding = nir_binding(self.translator.component, ref)
