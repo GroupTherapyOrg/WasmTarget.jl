@@ -1,5 +1,16 @@
 # Changelog
 
+## [0.9.3](https://github.com/GroupTherapyOrg/WasmTarget.jl/compare/v0.9.2...v0.9.3) (2026-12-31)
+
+### New
+
+* [Bumper](https://github.com/MasonProtter/Bumper.jl) works, with every buffer it has. A scratch array has memory of its own element type, and Bumper's own code counts it, runs out of room and gives it back. So an array returned from its block raises Bumper's error, and a full `AllocBuffer` raises too. Subtracting the addresses of two scratch arrays ends the program. Started by Zijin Zhang.
+* UnsafeArrays works, which Bumper's arrays are made of.
+
+### Fixed
+
+* A program that has a finalizer and prints a task's result, or an error that holds one, was refused.
+
 ## [0.9.2](https://github.com/GroupTherapyOrg/WasmTarget.jl/compare/v0.9.1...v0.9.2) (2026-12-30)
 
 ### Fixed

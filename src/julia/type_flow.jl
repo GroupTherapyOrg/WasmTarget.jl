@@ -1788,6 +1788,10 @@ end
             # the host answers an object a weak reference was made to (src/julia/runtime/gc.jl jl_weak_t), or nothing
             push!(from, Nothing)
             flow_read!(from, flow, FieldSlot(jl_weak_t, 2))
+        elseif flow_host_name(e) === :expandoGet
+            # the host answers what its table keeps for an object, the last of its finalizers (gc.jl jl_gc_add_finalizer_), or nothing
+            push!(from, Nothing)
+            push!(from, jl_finalizer_t)
         elseif Meta.isexpr(e, :foreigncall) && flow_port(flow, e) !== nothing
             local callee = something(flow_port(flow, e))
             push!(flow.asked, (callee, 0))
