@@ -101,7 +101,7 @@ function write_record!(o::Out, @nospecialize(x))
     if x isa Blob; x.write(o)
     elseif x isa String; x = placeless(x); number!(o, R_STRING); number!(o, ncodeunits(x)); append!(o, codeunits(x))
     elseif x isa Prim; number!(o, R_PRIM); number!(o, prim_code_of(x)); append!(o, reinterpret(UInt8, [prim_bits(x)]))
-    elseif x isa PBits; number!(o, R_BITS); value!(o, x.type); append!(o, reinterpret(UInt8, [x.bits]))
+    elseif x isa PBits; isempty(x.words) || error("an image holds no constant wider than 128 bits: ", show_type(x.type)); number!(o, R_BITS); value!(o, x.type); append!(o, reinterpret(UInt8, [x.bits]))
     elseif x isa PPtr; number!(o, R_PTR); value!(o, x.type); value!(o, x.base isa CMemory ? nothing : x.base); int!(o, x.at)      # (a C library starts anew)
     elseif x isa PVar; number!(o, R_VAR); symbol!(o, x.name); value!(o, x.lb); value!(o, x.ub)
     elseif x isa PData
@@ -125,9 +125,9 @@ function write_record!(o::Out, @nospecialize(x))
         elseif isempty(x.v) && x.n > 0
             number!(o, R_BYTES); value!(o, x.type); number!(o, x.n); own_id!(o, x); append!(o, x.b)
         elseif x.n > 0 && x.type.params[2] in T_.prims
-            local w = bit_width(x.type.params[2]) >> 3
+            local w = elem_width(x.type.params[2])
             number!(o, R_NUMBERS); value!(o, x.type); number!(o, x.n); own_id!(o, x)
-            for y in x.v, k in 0:w-1; push!(o, (prim_bits(y) >> 8k) % UInt8); end
+            for y in x.v, k in 0:w-1; push!(o, byte_of(y, k, x.type.params[2])); end
         else
             number!(o, R_MEM); value!(o, x.type); number!(o, x.n); own_id!(o, x)
             local k = 1

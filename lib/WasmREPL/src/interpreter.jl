@@ -441,7 +441,7 @@ function entered(o::Op, fr::Frame)
 end
 "How many loops of the interpreter run inside each other, each on the browser's stack."
 const NESTED = Ref(0)
-const MOST_NESTED, MOST_FRAMES = 100, 100_000
+const MOST_NESTED, MOST_FRAMES = Ref(100), 100_000           # (the browser's stack decides the first: `nest_most`)
 function finish(@nospecialize(x))
     x isa Frame || return x
     NESTED[] += 1
@@ -613,7 +613,7 @@ function enter_method(m::PMethod, a::Vector{Any}, sparams::Vector{Any})
 end
 "Run code on a call's arguments. Optimized code has no variables but these (`optimized`)."
 function enter_code(m::PMethod, code::PCode, a::Vector{Any}, sparams::Vector{Any}, optimized::Bool = false)
-    code.fast < 0 && (isempty(WHOLE_OF) ? (return run_ahead(-code.fast, consts_of(code), sparams, a)) : NESTED[] < MOST_NESTED && return run_whole(-code.fast, m, a))
+    code.fast < 0 && (isempty(WHOLE_OF) ? (return run_ahead(-code.fast, consts_of(code), sparams, a)) : NESTED[] < MOST_NESTED[] && return run_whole(-code.fast, m, a))
     return new_frame(m, code, a, sparams, optimized)
 end
 function new_frame(m::PMethod, code::PCode, a::Vector{Any}, sparams::Vector{Any}, optimized::Bool)
@@ -632,7 +632,7 @@ function new_frame(m::PMethod, code::PCode, a::Vector{Any}, sparams::Vector{Any}
     local fr = Frame(code, slots, Vector{Any}(undef, length(code.ops)), sparams, m, 0, 0)
     length(STACK) < MOST_FRAMES || err(:StackOverflowError)
     push!(STACK, fr)
-    code.fast > 0 && NESTED[] < MOST_NESTED || return fr
+    code.fast > 0 && NESTED[] < MOST_NESTED[] || return fr
     NESTED[] += 1
     local out = run_fast(fr)
     NESTED[] -= 1

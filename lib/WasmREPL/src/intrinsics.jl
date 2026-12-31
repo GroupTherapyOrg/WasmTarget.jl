@@ -30,7 +30,8 @@ function intrinsic(c::Int, a::Vector{Any})       # a[1] is the intrinsic itself;
         local k, p = code_of(x), prim_code(y)
         is_small(k) && is_small(p) && WIDTHS[k] == WIDTHS[p] && return of_small(k, small_bits(y))
         is_prim(y) || err(:ErrorException, "bitcast: value not a primitive type")
-        bit_width(x) == width(y) || err(:ErrorException, "bitcast: argument size does not match size of target type")
+        bit_width(x) == width(y) || err(:ErrorException, "bitcast: argument bitsize does not match bitsize of target type")
+        width(y) > 128 && return of_words(x, words_of(y))
         return of_bits(x, prim_bits(y))
     elseif 25 <= c <= 30 || 1 <= c <= 8 || 40 <= c <= 50 || c == 72 || 60 <= c <= 69
         return integer(c, x, length(a) > 2 ? a[3] : x)
@@ -147,6 +148,7 @@ function wide_integer(c::Int, @nospecialize(x), @nospecialize(y))
     is_prim(x) && is_prim(y) || wants(INTRINSICS[c + 1])
     local w = width(x)
     44 <= c <= 46 || width(y) == w || err(:ErrorException, string(INTRINSICS[c + 1], ": types of a and b must match"))
+    (w > 128 || width(y) > 128) && return words_integer(c, x, y)
     local a, b = prim_bits(x), prim_bits(y)
     c == 1 && return like(x, low(-a, w))
     c == 2 && return like(x, low(a + b, w))
@@ -193,6 +195,116 @@ function wide_integer(c::Int, @nospecialize(x), @nospecialize(y))
     return PTuple(Any[like(x, cut), over || sign(cut, w) != r])
 end
 
+# ---- numbers wider than 128 bits, 64 to a word, the lowest first ----------------------------------------------------------------------------
+
+bit_at(a::Vector{UInt64}, i::Int)::Bool = a[i >> 6 + 1] >> (i & 63) & 1 == 1                 # (from 0)
+"The words of a signed number of `v` bits, filled up with its sign to `w`."
+function signed_words(a::Vector{UInt64}, v::Int, w::Int)::Vector{UInt64}
+    local below = bit_at(a, v - 1); local out = zeros(UInt64, cld(w, 64))
+    for i in eachindex(out)
+        local at = 64(i - 1)                                 # the place of the word's first bit
+        out[i] = at >= v ? (below ? ~UInt64(0) : UInt64(0)) : below && at + 64 > v ? a[i] | ~UInt64(0) << (v - at) : a[i]
+    end
+    return out
+end
+function add_words(a::Vector{UInt64}, b::Vector{UInt64}, one::Bool)::Vector{UInt64}
+    local out = similar(a); local carry = one
+    for i in eachindex(a)
+        local s = a[i] + b[i]; local over = s < a[i]
+        out[i] = s + UInt64(carry); carry = over || carry && out[i] == 0
+    end
+    return out
+end
+not_words(a::Vector{UInt64})::Vector{UInt64} = UInt64[~u for u in a]
+minus_words(a::Vector{UInt64})::Vector{UInt64} = add_words(not_words(a), zeros(UInt64, length(a)), true)
+cut_words!(a::Vector{UInt64}, w::Int)::Vector{UInt64} = (w & 63 == 0 || (a[end] &= UInt64(1) << (w & 63) - UInt64(1)); a)
+less_words(a::Vector{UInt64}, b::Vector{UInt64})::Bool = (for i in length(a):-1:1; a[i] == b[i] || return a[i] < b[i]; end; false)
+"The whole product, of twice as many words."
+function mul_words(a::Vector{UInt64}, b::Vector{UInt64})::Vector{UInt64}
+    local n = length(a); local out = zeros(UInt64, 2n)
+    for i in 1:n
+        a[i] == 0 && continue
+        local carry = UInt64(0)
+        for j in 1:n
+            local t = UInt128(a[i]) * UInt128(b[j]) + out[i + j - 1] + carry
+            out[i + j - 1] = t % UInt64; carry = (t >> 64) % UInt64
+        end
+        out[i + n] = carry
+    end
+    return out
+end
+function shift_words(a::Vector{UInt64}, n::Int, left::Bool, fill::UInt64)::Vector{UInt64}
+    local q, r = n >> 6, n & 63
+    local at(i) = i < 1 ? UInt64(0) : i > length(a) ? fill : a[i]
+    return UInt64[left ? at(i - q) << r | at(i - q - 1) >> (64 - r) : at(i + q) >> r | at(i + q + 1) << (64 - r) for i in eachindex(a)]
+end
+"Long division, a bit at a time: the quotient and the rest."
+function div_words(a::Vector{UInt64}, b::Vector{UInt64})::Tuple{Vector{UInt64},Vector{UInt64}}
+    local q, r = zeros(UInt64, length(a)), zeros(UInt64, length(a) + 1)
+    local d = push!(copy(b), UInt64(0)); local less = minus_words(d)
+    for i in 64length(a)-1:-1:0
+        r = shift_words(r, 1, true, UInt64(0)); bit_at(a, i) && (r[1] |= UInt64(1))
+        less_words(r, d) || (r = add_words(r, less, false); q[i >> 6 + 1] |= UInt64(1) << (i & 63))
+    end
+    return q, pop_word(r)
+end
+pop_word(r::Vector{UInt64})::Vector{UInt64} = (pop!(r); r)
+"The operations of `wide_integer` where a number has more than 128 bits."
+function words_integer(c::Int, @nospecialize(x), @nospecialize(y))
+    local T = type_of(x)::PData; local w = width(x)
+    local a, b = words_of(x), words_of(y)
+    if 44 <= c <= 46
+        local n = b[1] >= w || any(!=(UInt64(0)), @view b[2:end]) ? w : b[1] % Int
+        c == 46 && return of_words(T, shift_words(signed_words(a, w, 64length(a)), n, false, bit_at(a, w - 1) ? ~UInt64(0) : UInt64(0)))
+        return of_words(T, shift_words(a, n, c == 44, UInt64(0)))
+    end
+    c == 1 && return of_words(T, minus_words(a))
+    c == 2 && return of_words(T, add_words(a, b, false))
+    c == 3 && return of_words(T, add_words(a, not_words(b), true))
+    c == 4 && return of_words(T, mul_words(a, b))
+    c == 25 && return a == b
+    c == 26 && return a != b
+    c == 28 && return less_words(a, b)
+    c == 30 && return !less_words(b, a)
+    c == 40 && return of_words(T, UInt64[a[i] & b[i] for i in eachindex(a)])
+    c == 41 && return of_words(T, UInt64[a[i] | b[i] for i in eachindex(a)])
+    c == 42 && return of_words(T, UInt64[a[i] ⊻ b[i] for i in eachindex(a)])
+    c == 43 && return of_words(T, not_words(a))
+    c == 47 && return of_words(T, shift_words(UInt64[bswap(a[i]) for i in length(a):-1:1], 64length(a) - w, false, UInt64(0)))
+    c == 48 && return of_words(T, UInt64[sum(count_ones, a) % UInt64])
+    if c == 49 || c == 50
+        local at = c == 49 ? findlast(!=(UInt64(0)), a) : findfirst(!=(UInt64(0)), a)
+        at === nothing && return of_words(T, UInt64[w % UInt64])
+        return of_words(T, UInt64[(c == 49 ? w - 64at + leading_zeros(a[at]) : 64(at - 1) + trailing_zeros(a[at])) % UInt64])
+    end
+    local below_a, below_b = bit_at(a, w - 1), bit_at(b, w - 1)
+    c == 72 && return below_b ? of_words(T, minus_words(a)) : x
+    c == 27 && return below_a == below_b ? less_words(a, b) : below_a
+    c == 29 && return below_a == below_b ? !less_words(b, a) : below_a
+    if 5 <= c <= 8 || 66 <= c <= 69
+        all(==(UInt64(0)), b) && err(:DivideError)
+        local signs, whole = c in (5, 7, 66, 68), c in (5, 6, 66, 67)
+        local n = signs && below_a ? cut_words!(minus_words(a), w) : a
+        local d = signs && below_b ? cut_words!(minus_words(b), w) : b
+        local q, r = div_words(n, d)
+        whole || return of_words(T, signs && below_a ? minus_words(r) : r)
+        signs && below_a == below_b && bit_at(q, w - 1) && err(:DivideError)
+        return of_words(T, signs && below_a != below_b ? minus_words(q) : q)
+    end
+    # with whether it overflowed
+    if c == 64 || c == 65
+        local minus = c == 64 && below_a != below_b
+        local p = c == 65 ? mul_words(a, b) : mul_words(below_a ? cut_words!(minus_words(a), w) : a, below_b ? cut_words!(minus_words(b), w) : b)
+        local most = zeros(UInt64, length(p))                # the largest there is: 2^w - 1, or 2^(w - 1) - 1, and one more below zero
+        for i in 0:(c == 65 ? w : w - 1)-1; most[i >> 6 + 1] |= UInt64(1) << (i & 63); end
+        minus && (most = add_words(most, zeros(UInt64, length(p)), true))
+        return PTuple(Any[of_words(T, minus ? minus_words(p) : p), less_words(most, p)])
+    end
+    local r = words_of(of_words(T, c == 60 || c == 61 ? add_words(a, b, false) : add_words(a, not_words(b), true)))
+    local over = c == 61 ? less_words(r, a) : c == 63 ? less_words(a, b) : c == 60 ? below_a == below_b && bit_at(r, w - 1) != below_a : below_a != below_b && bit_at(r, w - 1) != below_a
+    return PTuple(Any[of_words(T, r), over])
+end
+
 function float(c::Int, a::Vector{Any})
     local x = a[2]
     x isa Float64 && return float_op(c, x, length(a) > 2 ? a[3]::Float64 : x, length(a) > 3 ? a[4]::Float64 : x)
@@ -226,6 +338,11 @@ end
 function convert_wide(c::Int, T::PData, @nospecialize(x))
     is_prim(x) || wants(INTRINSICS[c + 1])
     local w, v = bit_width(T), width(x)
+    if c <= 53 && (w > 128 || v > 128)
+        (c == 53 ? w < v : w > v) || err(:ErrorException, string(INTRINSICS[c + 1], ": output bitsize must be ", c == 53 ? "<" : ">", " input bitsize"))
+        return of_words(T, c == 51 ? signed_words(words_of(x), v, w) : words_of(x))
+    end
+    (w > 128 || v > 128) && err(:ErrorException, string("the page has no `", INTRINSICS[c + 1], "` of a number wider than 128 bits"))
     if c == 51
         w > v || err(:ErrorException, "sext_int: output bitsize must be > input bitsize")
         return of_bits(T, low(sign(prim_bits(x), v) % UInt128, w))

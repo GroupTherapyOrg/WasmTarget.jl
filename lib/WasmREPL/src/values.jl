@@ -17,8 +17,9 @@ struct PRef; type::PData; mem::PMem; at::Int; end
 struct PPtr; type::PData; base::Any; at::Int; end
 "Memory of a C library, as the base of a page pointer into it."
 mutable struct CMemory; const p::Ptr{Cvoid}; end
-"A value of a primitive type that the module has none of its own for."
-struct PBits; type::PData; bits::UInt128; end
+"A value of a primitive type that the module has none of its own for: its lowest 128 bits and, of a wider one, all of them, 64 to a word, the lowest first."
+struct PBits; type::PData; bits::UInt128; words::Vector{UInt64}; end
+PBits(t::PData, u::UInt128) = PBits(t, u, NO_WORDS)
 struct PIntrinsic; code::Int; name::Symbol; end
 struct PBuiltin; type::PData; code::Int; name::Symbol; end
 struct PSvec; v::Vector{Any}; end
@@ -229,6 +230,8 @@ function values_egal(@nospecialize(a), @nospecialize(b))::Bool
         return ptype(b) && same_type(a, b)
     elseif a isa PVararg
         return b isa PVararg && same_type(a, b)
+    elseif a isa PBits
+        return b isa PBits && a.type === b.type && a.bits == b.bits && a.words == b.words
     end
     return false
 end
@@ -243,7 +246,7 @@ function value_hash(@nospecialize(x))::UInt
     x isa PSvec && return hash_values(x.v, UInt(37))
     x isa PPtr && return mix(address(x) % UInt, UInt(41))
     x isa PRef && return mix(value_hash(x.mem), x.at % UInt)
-    x isa PBits && return mix(x.bits % UInt, x.type.id)
+    x isa PBits && return (local h = mix(x.bits % UInt, x.type.id); for u in x.words; h = mix(u % UInt, h); end; h)
     x isa Nothing && return UInt(43)
     (ptype(x) || x isa PVararg) && return hash_type(x)
     x isa PIntrinsic && return UInt(47) + x.code % UInt
@@ -332,7 +335,26 @@ function of_bits(T::PData, u::UInt128)
     T.name === T_.Ptr && return pointed(T, u % Int64)
     local w = bit_width(T)
     w == 0 && throw(ArgumentError("not a primitive type: $(show_type(T))"))
+    w > 128 && return of_words(T, UInt64[u % UInt64, (u >> 64) % UInt64])
     return PBits(T, w >= 128 ? u : u & ((UInt128(1) << w) - 1))
+end
+
+"How many bytes a number of `w` bits takes where it is held: a power of two up to 16, more in steps of 16 (datatype.c jl_new_primitivetype)."
+bytes_of(w::Int)::Int = (local n = cld(w, 8); local a = min(nextpow(2, n), 16); cld(n, a) * a)
+"The bits of a number of any width, 64 to a word, the lowest first."
+function words_of(@nospecialize(x))::Vector{UInt64}
+    x isa PBits && !isempty(x.words) && return x.words
+    local u = prim_bits(x)
+    return UInt64[u % UInt64, (u >> 64) % UInt64]
+end
+"The number of type `T` with these bits, cut or filled up with zeros to its width."
+function of_words(T::PData, ws::Vector{UInt64})
+    local w = bit_width(T); local n = max(cld(w, 64), 2)
+    local v = UInt64[i <= length(ws) ? ws[i] : UInt64(0) for i in 1:n]
+    local u = UInt128(v[1]) | UInt128(v[2]) << 64
+    w <= 128 && return of_bits(T, u)
+    w & 63 == 0 || (v[n] &= UInt64(1) << (w & 63) - UInt64(1))
+    return PBits(T, u, v)
 end
 
 # ---- pointers -----------------------------------------------------------------------------------------------------------------------------
@@ -375,7 +397,7 @@ function pointed(T::PData, a::Int)::PPtr
     return PPtr(T, nothing, a)
 end
 elem_type(m::PMem) = m.type.params[2]
-elem_width(@nospecialize(T))::Int = T isa PData ? (local w = bit_width(T); w > 0 ? w >> 3 : T === NAMES.any || filled(T.name).abstract || filled(T.name).mutable || holds_itself(T) ? 8 : size_of(T)) : T isa PUnion && isbits_union(T) ? maximum(elem_width, union_parts(T)) : 8
+elem_width(@nospecialize(T))::Int = T isa PData ? (local w = bit_width(T); w > 0 ? bytes_of(w) : T === NAMES.any || filled(T.name).abstract || filled(T.name).mutable || holds_itself(T) ? 8 : size_of(T)) : T isa PUnion && isbits_union(T) ? maximum(elem_width, union_parts(T)) : 8
 has_values(m::PMem)::Bool = isempty(m.b) && isempty(m.w)
 mem_width(m::PMem)::Int = m.kind > 3 ? WIDTHS[m.kind] >> 3 : isempty(m.b) && m.n > 0 ? elem_width(elem_type(m)) : 1
 isbits_union(u::PUnion)::Bool = (for p in union_parts(u); p isa PData && is_bits(p) || return false; end; true)
@@ -415,7 +437,7 @@ held_inline(@nospecialize(t))::Bool = t isa PData && !is_bits(t) && concrete(t) 
 references(T::PData)::Int = (local n = 0; for t in field_types(T); bits_inside(t) || (n += held_inline(t) ? references(t::PData) : 1); end; n)
 function size_of(T::PData)::Int       # with C's padding (datatype.c jl_compute_field_offsets)
     local w = bit_width(T)
-    w > 0 && return w >> 3
+    w > 0 && return bytes_of(w)
     local at = 0; local al = 1
     for t in field_types(T)
         local s = elem_width(t); local a = align_of(t)
@@ -424,7 +446,7 @@ function size_of(T::PData)::Int       # with C's padding (datatype.c jl_compute_
     end
     return (at + al - 1) ÷ al * al
 end
-align_of(@nospecialize(t))::Int = t isa PData ? (local w = bit_width(t); w > 0 ? min(w >> 3, 16) : is_bits(t) ? maximum(align_of, field_types(t); init = 1) : 8) : t isa PUnion && isbits_union(t) ? maximum(align_of, union_parts(t)) : 8
+align_of(@nospecialize(t))::Int = t isa PData ? (local w = bit_width(t); w > 0 ? min(nextpow(2, cld(w, 8)), 16) : is_bits(t) ? maximum(align_of, field_types(t); init = 1) : 8) : t isa PUnion && isbits_union(t) ? maximum(align_of, union_parts(t)) : 8
 
 const LAYOUTS = Dict{UInt,PMem}()
 "What `DataType.layout` points at (julia.h jl_datatype_layout_t): the header, then each field's size and place, in 32 bits each."
@@ -502,6 +524,7 @@ function get_byte(@nospecialize(b), at::Int)::UInt8
     err(:ErrorException, "a pointer into nothing was read")
 end
 function byte_of(@nospecialize(x), at::Int, @nospecialize(T))::UInt8
+    x isa PBits && !isempty(x.words) && return at >> 3 < length(x.words) ? (x.words[at >> 3 + 1] >> (8(at & 7))) % UInt8 : 0x00
     (x isa Prim || x isa PBits || x isa PPtr || x isa PIntrinsic) && return (prim_bits(x) >> (8at)) % UInt8
     local off = 0
     local fs = x isa PTuple ? x.v : (x::PObj).f
@@ -549,6 +572,11 @@ function with_byte(@nospecialize(x), at::Int, u::UInt8)
         bytes[at + 1] = u
         return from_bytes(bytes, 0, T)
     end
+    if x isa PBits && !isempty(x.words)
+        local ws = copy(x.words); local s = 8(at & 7)
+        at >> 3 < length(ws) && (ws[at >> 3 + 1] = ws[at >> 3 + 1] & ~(UInt64(0xff) << s) | UInt64(u) << s)
+        return of_words(x.type, ws)
+    end
     return of_bits(type_of(x)::PData, prim_bits(x) & ~(UInt128(0xff) << (8at)) | UInt128(u) << (8at))
 end
 function load(p::PPtr, T::PData, i::Int)       # i from 0, in elements
@@ -572,8 +600,13 @@ end
 function from_bytes(bytes::Vector{UInt8}, from::Int, T::PData)
     local w = bit_width(T)
     if w > 0
+        if w > 128
+            local ws = zeros(UInt64, cld(w, 64))
+            for k in 0:cld(w, 8)-1; ws[k >> 3 + 1] |= UInt64(bytes[from + k + 1]) << (8(k & 7)); end
+            return of_words(T, ws)
+        end
         local u = UInt128(0)
-        for k in 0:(w >> 3)-1; u |= UInt128(bytes[from + k + 1]) << (8k); end
+        for k in 0:cld(w, 8)-1; u |= UInt128(bytes[from + k + 1]) << (8k); end
         return of_bits(T, u)
     end
     local at = 0; local vs = Any[]

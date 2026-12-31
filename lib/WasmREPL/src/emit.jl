@@ -1086,7 +1086,7 @@ function deep(id::Int32)
         else; push!(a, put_together(t::PData, v[at:at+n-1])); at += n; end
     end
     local nested, frame = NESTED[], FRAME[]
-    NESTED[] = MOST_NESTED
+    NESTED[] = MOST_NESTED[]
     local out = try
         run_spec(s, a)
     catch

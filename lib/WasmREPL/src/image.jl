@@ -93,7 +93,7 @@ function read_memory!(r::Reader, i::Int, kind::Int)::PMem
     if kind == R_BYTES
         copyto!(m.b, 1, IMAGE.bytes, r.at + 1, n)
     elseif kind == R_NUMBERS
-        local T = t.params[2]::PData; local c = code_of(T); local w = bit_width(T) >> 3
+        local T = t.params[2]::PData; local c = code_of(T); local w = elem_width(T)
         for k in 1:n
             if m.kind > 3
                 local u = UInt64(0)

@@ -15,6 +15,7 @@ function put(at::Int64, x::Int64)::Nothing
 end
 boot()::Nothing = open_image!(INPUT[])
 run_source()::Nothing = (print(evaluate(String(copy(INPUT[])))); nothing)
+nest_most(n::Int64)::Nothing = (MOST_NESTED[] = n; nothing)
 compile_after(n::Int64)::Nothing = (COMPILE_AT[] = n; WARM_AT[] = min(n, 300); nothing)
 fast()::Nothing = (FAST[] = true; nothing)
 fast_words(i::Int32) = WasmTarget.wasm_memory_data(words_at(i))
@@ -36,7 +37,7 @@ const HELPERS = [Entry(getfield(Page, name), Tuple(NUMBERS[p] for p in params)) 
 # A host may link modules, and so give one an object whose fields another filled: WasmTarget knows nothing of what those hold. A page has no other
 # module that makes objects of the runtime's types: what comes in (`WHOLE`) is what went out, and every field was filled by code of this one.
 Core.eval(WasmTarget, :(flow_given(entries::Vector{Any})::Base.IdSet{DataType} = Base.IdSet{DataType}()))
-t = @elapsed bytes = WasmTarget.compile([Entry(Page.reserve, (Int64,)), Entry(Page.put, (Int64, Int64)), Entry(Page.boot, ()), Entry(Page.run_source, ()), Entry(Page.run_prompt, ()), Entry(Page.compile_after, (Int64,)), Entry(Page.fast, ()), Entry(Page.keep_files, ()), Entry(Page.put_file, ()), Entry(Page.fast_words, (Int32,)), Entry(Page.fast_bytes, (Int32,)), HELPERS...,
+t = @elapsed bytes = WasmTarget.compile([Entry(Page.reserve, (Int64,)), Entry(Page.put, (Int64, Int64)), Entry(Page.boot, ()), Entry(Page.run_source, ()), Entry(Page.nest_most, (Int64,)), Entry(Page.run_prompt, ()), Entry(Page.compile_after, (Int64,)), Entry(Page.fast, ()), Entry(Page.keep_files, ()), Entry(Page.put_file, ()), Entry(Page.fast_words, (Int32,)), Entry(Page.fast_bytes, (Int32,)), HELPERS...,
     WHOLE..., Entry(Page.whole_base, (Int64,)), Entry(Page.whole_record, (Int64,))];
     config = Config(; optimize = !quick, opt_level = :O3, strip_names = !quick, host_modules = ["julia_fast"], show_errors = false))
 write(joinpath(dir, "page.wasm"), bytes)

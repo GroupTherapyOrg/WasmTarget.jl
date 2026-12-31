@@ -73,7 +73,7 @@ function whole_slow(k::Int32)
 end
 function whole_deep(k::Int32)
     local nested = NESTED[]; local deep = host_depth()
-    NESTED[] = MOST_NESTED
+    NESTED[] = MOST_NESTED[]
     local out = whole_slow(k)
     NESTED[] = nested; host_to_depth(deep)
     return out

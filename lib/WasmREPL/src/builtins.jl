@@ -137,7 +137,12 @@ function builtin(c::Int, a::Vector{Any})
     elseif c == 18
         return x isa PObj ? length(x.f) : x isa PTuple ? length(x.v) : length(field_types(type_of(x)::PData))
     elseif c == 19 || c == 67
-        return size_value(x) * (c == 67 ? 8 : 1)
+        if c == 67                                           # (a number's own bits, without what fills them up)
+            local T = ptype(x) ? x : type_of(x)
+            T isa PData && filled(T.name).primitive != 0 && return T.name.primitive
+            return 8size_value(x)
+        end
+        return size_value(x)
     elseif c == 20
         return field_type(x, a[3])
     elseif c == 21
@@ -218,7 +223,7 @@ function size_value(@nospecialize(x))::Int
     x isa PSvec && return 8 + 8length(x.v)
     if ptype(x)
         local w = unwrap_all(x)                              # (every `Ptr` is of one size)
-        w isa PData && filled(w.name).primitive != 0 && return cld(w.name.primitive, 8)
+        w isa PData && filled(w.name).primitive != 0 && return bytes_of(w.name.primitive)
         x isa PData && concrete(x) || (x isa PUnion && isbits_union(x) || err(:ErrorException, string("Argument is an abstract type and does not have a definite size.")))
         x isa PUnion && return elem_width(x)
         (x === T_.String || x.name === T_.Memory) && err(:ErrorException, string("Argument is an incomplete ", x.name.name, " type and does not have a definite size."))
@@ -369,7 +374,7 @@ function defining(c::Int, a::Vector{Any})
     elseif c == 46
         local n = new_type_name(module_of(x), a[3]::Symbol, a[4]::PSvec)
         n.primitive = a[5]::Int
-        n.primitive % 8 == 0 && n.primitive <= 128 || err(:ErrorException, string("a page's primitive type has 8 to 128 bits, in whole bytes: ", n.name))
+        1 <= n.primitive < 1 << 23 || err(:ErrorException, string("invalid number of bits in primitive type ", n.name))
         return n.wrapper
     elseif c == 47
         local n = new_type_name(module_of(x), a[3]::Symbol, a[4]::PSvec)
