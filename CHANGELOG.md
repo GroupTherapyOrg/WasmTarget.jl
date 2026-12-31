@@ -1,6 +1,6 @@
 # Changelog
 
-## [0.9.2](https://github.com/GroupTherapyOrg/WasmTarget.jl/compare/v0.9.1...v0.9.2)
+## [0.9.2](https://github.com/GroupTherapyOrg/WasmTarget.jl/compare/v0.9.1...v0.9.2) (2026-12-30)
 
 ### Fixed
 
