@@ -6,7 +6,8 @@ const WEB = joinpath(@__DIR__, "..", "web")
 mktempdir() do dir
     for f in ("page.wasm", "julia_host.mjs", "julia_task.mjs"); cp(joinpath(page, f), joinpath(dir, f)); end
     cp(joinpath(@__DIR__, "..", "src", "fast.mjs"), joinpath(dir, "fast.mjs"))
-    for f in ("repl.mjs", "repl.css", "worker.js"); cp(joinpath(WEB, f), joinpath(dir, f)); end
+    for f in ("repl.mjs", "repl.css", "worker.js", "registry.mjs"); cp(joinpath(WEB, f), joinpath(dir, f)); end
+    cp(joinpath(@__DIR__, "registry.jl"), joinpath(dir, "registry.jl"))         # (the site writes its registry.gz with it)
     cp(compiler, joinpath(dir, "compiler.wasm"))
     run(pipeline(`gzip -9 -n -c $image`, joinpath(dir, "julia.image.gz")))
     write(joinpath(dir, "sizes.json"), "{\"julia.image.gz\": $(filesize(joinpath(dir, "julia.image.gz")))}\n")

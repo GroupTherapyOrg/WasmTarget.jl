@@ -98,6 +98,24 @@ end
         end
     end
 end
+# The resolver Pkg had until 1.14 reads the registry's entry of every package that any version of another names, its weak dependencies too: for JSON
+# those are 600 packages. One reached through weak dependencies alone is never installed, so Pkg's new resolver leaves it out (SATResolve.jl
+# build_pkg_data). Here it stands in the graph with no versions, as Pkg has a weak dependency that no registry knows.
+let file = joinpath(pkgdir(Pkg), "src", "Operations.jl"), text = read(file, String)
+    local from = first(findfirst("function deps_graph(", text))
+    local source = text[from:last(findnext("\nend\n", text, from))]
+    local change(s, p) = (count(p.first, s) == 1 || error("Pkg's deps_graph has changed: ", p.first); replace(s, p))
+    source = change(source, r"union!\(uuids, deps_set\)\n(?= *union!\(all_weak_uuids)" => "\n")
+    source = change(source, r"(?=    # Track weak dependencies that are not available in any registry\n)" => """
+        for uuid in setdiff(all_weak_uuids, seen)
+            push!(uuids, uuid)
+            all_deps_compressed[uuid] = []; all_compat_compressed[uuid] = []
+            weak_deps_compressed[uuid] = []; weak_compat_compressed[uuid] = []
+            pkg_versions[uuid] = VersionNumber[]; pkg_versions_per_registry[uuid] = []
+        end
+    """)
+    include_string(Pkg.Operations, source, "Operations.jl")
+end
 # the resolver Pkg had until 1.14, in Julia, which it still comes with: the new one asks a C library
 @eval Pkg.Operations resolver_backend() = :maxsum
 # (a page has no files of precompiled code to look for, and `Pkg.status` would mark every package for it)
