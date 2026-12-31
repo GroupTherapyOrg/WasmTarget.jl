@@ -19,6 +19,13 @@ compile_after(n::Int64)::Nothing = (COMPILE_AT[] = n; WARM_AT[] = min(n, 300); n
 fast()::Nothing = (FAST[] = true; nothing)
 fast_words(i::Int32) = WasmTarget.wasm_memory_data(words_at(i))
 fast_bytes(i::Int32) = WasmTarget.wasm_memory_bytes(bytes_at(i))
+keep_files()::Nothing = keep_files!()
+"A file of an earlier visit: the length of its path in eight bytes, the path, what is in it."
+function put_file()::Nothing
+    local b = INPUT[]; local n = 0
+    for k in 8:-1:1; n = n << 8 | Int(b[k]); end
+    return restore_file!(String(b[9:8+n]), b[9+n:end])
+end
 run_prompt()::Nothing = (print(evaluate(String(copy(INPUT[])), true)); nothing)
 end
 const dir = ARGS[1]
@@ -29,7 +36,7 @@ const HELPERS = [Entry(getfield(Page, name), Tuple(NUMBERS[p] for p in params)) 
 # A host may link modules, and so give one an object whose fields another filled: WasmTarget knows nothing of what those hold. A page has no other
 # module that makes objects of the runtime's types: what comes in (`WHOLE`) is what went out, and every field was filled by code of this one.
 Core.eval(WasmTarget, :(flow_given(entries::Vector{Any})::Base.IdSet{DataType} = Base.IdSet{DataType}()))
-t = @elapsed bytes = WasmTarget.compile([Entry(Page.reserve, (Int64,)), Entry(Page.put, (Int64, Int64)), Entry(Page.boot, ()), Entry(Page.run_source, ()), Entry(Page.run_prompt, ()), Entry(Page.compile_after, (Int64,)), Entry(Page.fast, ()), Entry(Page.fast_words, (Int32,)), Entry(Page.fast_bytes, (Int32,)), HELPERS...,
+t = @elapsed bytes = WasmTarget.compile([Entry(Page.reserve, (Int64,)), Entry(Page.put, (Int64, Int64)), Entry(Page.boot, ()), Entry(Page.run_source, ()), Entry(Page.run_prompt, ()), Entry(Page.compile_after, (Int64,)), Entry(Page.fast, ()), Entry(Page.keep_files, ()), Entry(Page.put_file, ()), Entry(Page.fast_words, (Int32,)), Entry(Page.fast_bytes, (Int32,)), HELPERS...,
     WHOLE..., Entry(Page.whole_base, (Int64,)), Entry(Page.whole_record, (Int64,))];
     config = Config(; optimize = !quick, opt_level = :O3, strip_names = !quick, host_modules = ["julia_fast"], show_errors = false))
 write(joinpath(dir, "page.wasm"), bytes)

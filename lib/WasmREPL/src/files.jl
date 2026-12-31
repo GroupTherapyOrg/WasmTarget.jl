@@ -29,6 +29,7 @@ function start_files!()::Nothing
         local f = FILES[p] = new_file(false)
         append!(f.bytes, codeunits(fs[k+1]))
     end
+    for (p, f) in FILES; !f.dir && stays(p) && (KEPT[p] = (f.id, f.changed)); end
     return nothing
 end
 "The folder whose files come over the network as each is first read (Emscripten's lazy files): Julia's registry of packages, which Pkg then reads as its own."
@@ -67,6 +68,44 @@ function fetched(url::String)::Union{Nothing,Vector{UInt8}}
         for k in 0:3; at + k < n && (out[at+k+1] = (w >> (8k)) % UInt8); end
     end
     return out
+end
+# ---- files that stay ------------------------------------------------------------------------------------------------------------------------------
+
+# What a program leaves in its home folder is there on the next visit, as Emscripten's IDBFS does it: the browser is given each file that changed
+# after a run, and gives them all back before the next page's first. The registry is not among them: it comes over the network, always as new as it is.
+const HOME = "/home/web_user/"
+const KEPT = Dict{String,Tuple{Int,Float64}}()               # by path: which file the browser has, and from when
+stays(p::String)::Bool = startswith(p, HOME) && !startswith(p, REGISTRY)
+@noinline host_keep(what::Int32)::Nothing = ccall((:keep, "julia_fast"), Cvoid, (Int32,), what)
+function keep_files!()::Nothing
+    FAST[] && !isempty(FILES) || return nothing
+    for (p, f) in FILES
+        !f.dir && f.link === nothing && stays(p) && get(KEPT, p, (0, 0.0)) != (f.id, f.changed) || continue
+        KEPT[p] = (f.id, f.changed)
+        for b in codeunits(p); host_byte(Int32(b)); end
+        host_keep(Int32(0))
+        for b in f.bytes; host_byte(Int32(b)); end
+        host_keep(Int32(1))
+    end
+    for p in collect(keys(KEPT))
+        haskey(FILES, p) && continue
+        delete!(KEPT, p)
+        for b in codeunits(p); host_byte(Int32(b)); end
+        host_keep(Int32(0)); host_keep(Int32(2))
+    end
+    return nothing
+end
+"A file of an earlier visit."
+function restore_file!(p::String, bytes::Vector{UInt8})::Nothing
+    start_files!()
+    stays(p) || return nothing
+    local up = folder(p); local missing_ = String[]
+    while !haskey(FILES, up); push!(missing_, up); up = folder(up); end
+    for d in missing_; FILES[d] = new_file(true); end
+    local f = FILES[p] = new_file(false)
+    append!(f.bytes, bytes)
+    KEPT[p] = (f.id, f.changed)
+    return nothing
 end
 "The checksum CRC-32C (`jl_crc32c`), a byte at a time by a table."
 function crc32c(crc::UInt32, p::PPtr, n::Int)::UInt32

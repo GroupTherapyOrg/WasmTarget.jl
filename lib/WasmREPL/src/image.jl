@@ -1,24 +1,25 @@
 # The image: Julia's own types, methods and values in one array of bytes, each record read when something first asks for it. It is to the
-# page what the system image is to Julia (julia/src/staticdata.c), written by build/write.jl.
+# page what the system image is to Julia (julia/src/staticdata.c), written by build/write.jl and packed by build/pack.jl.
 #
 # A reference is a number whose two low bits say what it is: a record, a symbol, a small integer, or one of the few values below.
 
-const IMAGE_FORMAT = 9
+const IMAGE_FORMAT = 10
 const R_STRING, R_PRIM, R_BITS, R_PTR, R_VAR, R_DATA, R_UNION, R_ALL, R_VARARG, R_TYPEOF, R_TUPLE, R_SVEC, R_OBJ, R_MEM, R_REF, R_MODULE, R_BINDING, R_METHOD,
     R_NAME, R_INTRINSIC, R_BUILTIN, R_INSTANCE, R_BYTES, R_NUMBERS, R_SPEC = 1:25
 
 mutable struct Image
     bytes::Vector{UInt8}
-    records::Int                   # where the table of records' places is,
-    symbols::Int                   # and the symbols'
+    records::Vector{Int32}         # where each record is,
+    symbols::Vector{Int32}         # and each symbol
+    shapes::Vector{Int}            # which fields the operations of each shape have
     objects::Vector{Any}           # those read
     names::Vector{Symbol}
     named::Vector{Bool}
 end
-const IMAGE = Image(UInt8[], 0, 0, Any[], Symbol[], Bool[])
+const IMAGE = Image(UInt8[], Int32[], Int32[], Int[], Any[], Symbol[], Bool[])
 "The record that holds the rest of another."
 struct AtImage <: Lazy; record::Int; end
-place(i::Int)::Int = fixed(IMAGE.records + 4(i - 1))
+place(i::Int)::Int = Int(IMAGE.records[i])
 
 mutable struct Reader; at::Int; end
 function number!(r::Reader)::UInt64
@@ -31,7 +32,6 @@ function number!(r::Reader)::UInt64
     end
 end
 int!(r::Reader)::Int = (local x = number!(r); (x >> 1) % Int ⊻ -((x & 1) % Int))
-fixed(at::Int)::Int = (local b = IMAGE.bytes; Int(b[at+1]) | Int(b[at+2]) << 8 | Int(b[at+3]) << 16 | Int(b[at+4]) << 24)
 function long!(r::Reader)::UInt128
     local x = UInt128(0)
     for k in 0:15; x |= UInt128(IMAGE.bytes[r.at += 1]) << (8k); end
@@ -40,7 +40,7 @@ end
 word!(r::Reader)::UInt = (local x = UInt(0); for k in 0:7; x |= UInt(IMAGE.bytes[r.at += 1]) << (8k); end; x)
 function symbol(i::Int)::Symbol
     IMAGE.named[i] && return IMAGE.names[i]
-    local r = Reader(fixed(IMAGE.symbols + 4(i - 1)))
+    local r = Reader(Int(IMAGE.symbols[i]))
     local n = Int(number!(r))
     IMAGE.named[i] = true
     return IMAGE.names[i] = Symbol(String(IMAGE.bytes[r.at+1:r.at+n]))
@@ -252,7 +252,13 @@ function fill_binding!(l::ModuleImage, b::PBinding)::Nothing
     return nothing
 end
 "Every name of a module read from the image."
-all_names!(m::PModule)::Nothing = (local l = m.fill; l isa ModuleImage && for n in keys(l.places); binding(m, n); end; nothing)
+function all_names!(m::PModule)::Nothing
+    local l = m.fill
+    l isa ModuleImage && !isempty(l.places) || return nothing
+    for n in keys(l.places); binding(m, n); end
+    empty!(l.places)                                         # (none is left to find)
+    return nothing
+end
 fill_code(l::AtImage, ::PMethod)::PCode = read_code!(Reader(place(l.record)))
 const AHEAD = Ref(false)                                     # whether the image and the functions made ahead of time are of one build
 function fill_code(l::AtImage, s::PSpec)::PCode
@@ -278,18 +284,27 @@ function read_code!(r::Reader)::PCode
     local names = Vector{Symbol}(undef, Int(number!(r)))
     for i in eachindex(names); names[i] = symbol!(r); end
     local ops = Vector{Op}(undef, Int(number!(r)))
-    for i in eachindex(ops); ops[i] = read_op!(r); end
+    for i in eachindex(ops); ops[i] = read_op!(r, i, false); end
     return PCode(ops, length(names), names)
 end
-function read_op!(r::Reader)::Op
-    local code = Int(number!(r))
-    local a, b = int!(r), int!(r)
-    local x = value!(r)
+"""
+An operation of statement `here`. Its shape says its code (6 bits), whether it has an `a`, a `b` and an `x`, and how many operands (7: how many more
+follows). Another statement is named by how far it is: one whose value is used, one jumped to, and where each value that a phi merges comes from.
+"""
+function read_op!(r::Reader, here::Int, in_phi::Bool)::Op
+    local s = IMAGE.shapes[Int(number!(r))+1]
+    local code = s & 63
+    local a = s & 64 == 0 ? 0 : int!(r)
+    s & 64 == 0 || (code == O_SSA ? (a = here - a) : code == O_GOTO || code == O_IFNOT || code == O_ENTER ? (a += here) : nothing)
+    local b = s & 128 == 0 ? 0 : int!(r)
+    in_phi && s & 128 != 0 && (b = here - b)
+    local x = s & 256 == 0 ? nothing : value!(r)
     code == O_CALL && (x = Site())
-    local n = Int(number!(r))
+    local n = s >> 9
+    n == 7 && (n += Int(number!(r)))
     n == 0 && return Op(code, a, b, x, NO_OPS)
     local args = Vector{Op}(undef, n)
-    for i in 1:n; args[i] = read_op!(r); end
+    for i in 1:n; args[i] = read_op!(r, here, code == O_PHI); end
     return Op(code, a, b, x, args)
 end
 
@@ -325,6 +340,7 @@ end
 for (T, x) in ((:Names, :NAMES), (:Kinds, :KINDS), (:Wellknown, :T_), (:Root, :ROOT))
     local fs = [f for f in fieldnames(eval(T)) if !(f in (:any, :Tuple) && T === :Names) && f !== :prims]
     @eval read_roots!(r::Reader, ::Type{$T})::Nothing = ($([:($x.$f = value!(r)::$(fieldtype(eval(T), f))) for f in fs]...); nothing)
+    @eval root_count(::Type{$T})::Int = $(length(fs))
     @eval roots_of(::Type{$T})::Vector{Any} = Any[$([:($x.$f) for f in fs]...)]
 end
 function read_roots!(r::Reader)::Nothing
@@ -345,11 +361,16 @@ function open_image!(bytes::Vector{UInt8})::Nothing
     _ids[] = word!(r)
     local made = word!(r)
     AHEAD[] = made != 0 && made == ahead_build()
-    IMAGE.symbols = fixed(r.at); IMAGE.records = fixed(r.at + 4)
-    local ns, no = fixed(r.at + 8), fixed(r.at + 12); local roots = fixed(r.at + 16)
-    IMAGE.names = fill(:none, ns); IMAGE.named = fill(false, ns)
-    IMAGE.objects = Vector{Any}(undef, no)
-    r = Reader(roots)
+    IMAGE.shapes = Int[Int(number!(r)) for _ in 1:Int(number!(r))]
+    local ns = Int(number!(r))
+    IMAGE.symbols = Vector{Int32}(undef, ns); IMAGE.names = fill(:none, ns); IMAGE.named = fill(false, ns)
+    for i in 1:ns; IMAGE.symbols[i] = r.at % Int32; local n = Int(number!(r)); r.at += n; end
+    local no = Int(number!(r))
+    IMAGE.records = Vector{Int32}(undef, no); IMAGE.objects = Vector{Any}(undef, no)
+    local at = 0
+    for i in 1:no; IMAGE.records[i] = at % Int32; at += Int(number!(r)); end      # (how long each is; the first begins after the last length)
+    for i in 1:no; IMAGE.records[i] += r.at % Int32; end
+    r.at += at
     value!(r); value!(r)                                     # the names of Any and Tuple (read_name!)
     read_roots!(r)
     append!(OPEN_METHODS, values!(r))

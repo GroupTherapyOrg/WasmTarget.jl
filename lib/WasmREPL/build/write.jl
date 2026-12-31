@@ -84,7 +84,7 @@ end
 plain(x::Op)::Op = x.code == O_PHI ? x :                      # (its operands are marked with the statement each comes from)
     x.code == O_CONST && (x.a != 0 || x.b != 0) ? Op(O_CONST, 0, 0, x.b == 1 ? nothing : x.x, NO_OPS) : x.code == O_FOREIGN ? Op(O_FOREIGN, 0, 0, PSvec(Any[(x.x::PSvec).v[1]]), Op[plain(a) for a in x.args]) :
     Op(x.code, x.a, x.b, x.x, Op[plain(a) for a in x.args])
-include("ahead.jl")
+include("ahead.jl"); include("pack.jl")
 function code!(o::Out, c::PCode)
     number!(o, length(c.names)); for n in c.names; symbol!(o, n); end
     c.nslots == length(c.names) || error("slots without names")
@@ -271,7 +271,7 @@ function write_image(path::String, inferred::Vector{Any})
         end
         local k = x isa Blob ? "Blob" : string(nameof(typeof(x))); sizes[k] = get(sizes, k, 0) + length(q)
     end
-    local file = UInt8[]; append!(file, codeunits("JLPG")); number!(file, IMAGE_FORMAT); word!(file, _ids[]); word!(file, AHEAD_BUILD[])
+    local file = UInt8[]; append!(file, codeunits("JLPG")); number!(file, IMAGE_FORMAT - 1); word!(file, _ids[]); word!(file, AHEAD_BUILD[])
     local header = length(file)
     local u32(x) = append!(file, reinterpret(UInt8, [UInt32(x)]))
     for _ in 1:5; u32(0); end
@@ -284,7 +284,7 @@ function write_image(path::String, inferred::Vector{Any})
     put(2, length(file)); foreach(u32, places)
     put(3, length(SYMBOL_LIST)); put(4, RECORDS.n)
     put(5, length(file)); append!(file, o)
-    write(path, file)
+    write(path, Packer.pack(file))
     println(length(file), " bytes, ", RECORDS.n, " records, ", length(SYMBOL_LIST), " symbols; ", join(["$k $(v ÷ 1000)k" for (k, v) in sort!(collect(sizes); by = p -> -last(p))], ", "))
 end
 if abspath(PROGRAM_FILE) == @__FILE__

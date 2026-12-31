@@ -198,6 +198,7 @@ call_type(@nospecialize(x)) = ptype(x) ? exactly(x) : type_of(x)
 
 function is_a(@nospecialize(x), @nospecialize(T))::Bool
     T === NAMES.any && return true
+    T === TYPE[] && return ptype(x)                          # (what printing a type asks of every global)
     if !(x isa PObj) && ptype(x)
         T isa PTypeOf && return T.egal ? same_type(x, T.T) : types_equal(x, T.T)
         T isa PData && return (local k = kind_of(x)::PData; T === k || subtype(k, T))

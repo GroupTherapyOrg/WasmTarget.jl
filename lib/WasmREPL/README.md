@@ -63,6 +63,7 @@ Writing the image needs about 10 GB of memory. [DESIGN.md](DESIGN.md) says where
 | `src/toplevel.jl`, `src/macros.jl` | top-level code, struct definitions, `macroexpand` | `toplevel.c`, `ast.c`, `macroexpand.scm` |
 | `src/image.jl`, `build/write.jl` | the image, read when first asked for, and what writes it | `staticdata.c` in purpose |
 | `src/optimized.jl`, `src/emit.jl` | code Julia's compiler makes in the page, and WebAssembly from it | V8's Liftoff; "Beyond Relooper" |
+| `build/pack.jl` | the writer's last step: the same image in half the bytes | |
 | `src/whole.jl`, `build/whole.jl` | the image's functions written ahead as WebAssembly (`compiler.wasm` beside the page) | |
 | `src/files.jl`, `build/packages.jl` | files in memory, the registry, and Pkg in a page | Emscripten's MEMFS |
 | `build/matrices.jl`, `build/eigenvalues.jl` | matrix routines in Julia | reference LAPACK |
