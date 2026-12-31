@@ -1,10 +1,14 @@
 # the programs of programs.txt, run from the image alone: `julia lib/WasmREPL/test/image.jl <image>`, by any Julia the runtime loads in
 include("../src/kernel.jl")
+# AHEAD=<file>: with the functions build/write.jl wrote beside the image; COMPILE_AFTER=<n>: each method compiled after n calls
+haskey(ENV, "AHEAD") && (println("functions read in ", round(@elapsed(include(abspath(ENV["AHEAD"]))); digits = 1), " s"); flush(stdout))
 # short names in this file's own error reports: a record leads to every other
 for T in (PName, PData, PUnion, PAll, PObj, PMem, PModule, PMethod, PBinding, PTuple, PSvec, PCode, Op, Image)
     @eval Base.show(io::IO, x::$T) = print(io, $(string(nameof(T))), hasproperty(x, :name) ? string("(", x.name isa PName ? x.name.name : x.name, ")") : x isa PObj ? string("(", x.type.name.name, ")") : "")
 end
 t = @elapsed open_image!(read(ARGS[1])); println("opened in ", round(t; digits = 3), " s")
+AHEAD[] == haskey(ENV, "AHEAD") || error("the image and the functions are not of one build")
+COMPILE_AT[] = parse(Int, get(ENV, "COMPILE_AFTER", "0"))
 texts(f) = [String(strip(s)) for s in split(read(joinpath(@__DIR__, f), String), r"^-- .*\n"m; keepempty = true)[2:end]]
 "Each program gets a `Main` of its own."
 function new_main!()

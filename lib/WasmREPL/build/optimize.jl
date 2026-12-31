@@ -2,7 +2,19 @@
 const C = Base.Compiler
 const WATCH = IdDict{PName,Vector{Any}}()                    # the signatures some code was optimized by, under the name of what is called
 const WATCHERS = Dict{Any,PSpec}()
-of_session(@nospecialize(t)) = !occursin("Main.", string(t))
+"Whether nothing in a type, or a module, is of `Main`, where this runtime and the training programs are."
+of_session(m::Module) = m === Main || Base.moduleroot(m) !== Main
+const OF_SESSION = IdDict{Any,Bool}()
+of_session(@nospecialize(t)) = get!(() -> names_no_main(t), OF_SESSION, t)::Bool
+function names_no_main(@nospecialize(t))::Bool
+    t isa DataType && return Base.moduleroot(t.name.module) !== Main && all(of_session, t.parameters)
+    t isa Union && return of_session(t.a) && of_session(t.b)
+    t isa UnionAll && return of_session(t.var) && of_session(t.body)
+    t isa TypeVar && return of_session(t.lb) && of_session(t.ub)
+    t isa Core.TypeofVararg && return (!isdefined(t, :T) || of_session(t.T)) && (!isdefined(t, :N) || of_session(t.N))
+    t isa Type && return !occursin("Main.", string(t))
+    return Base.moduleroot(typeof(t).name.module) !== Main && !(t isa Module && !of_session(t))
+end
 "The method instance Julia would compile for a call of these types."
 function instance_for(@nospecialize(tt))
     local match = Base._which(tt; raise = false)
@@ -102,6 +114,7 @@ function optimize!()
         any(refused, code.ops) && (no += 1; continue)
         local spec = lift_spec(mi)
         spec.code = code; n += 1
+        push!(AHEAD_WORK, (spec, src, mi))
         local m = spec.method
         m.specs === nothing && (m.specs = Any[]); push!(m.specs, spec)
         for (sig, callee) in C.ForwardToBackedgeIterator(src.edges isa Core.SimpleVector ? src.edges : Core.svec())

@@ -66,6 +66,7 @@ end
 plain(x::Op)::Op = x.code == O_PHI ? x :                      # (its operands are marked with the statement each comes from)
     x.code == O_CONST && (x.a != 0 || x.b != 0) ? Op(O_CONST, 0, 0, x.b == 1 ? nothing : x.x, NO_OPS) : x.code == O_FOREIGN ? Op(O_FOREIGN, 0, 0, PSvec(Any[(x.x::PSvec).v[1]]), Op[plain(a) for a in x.args]) :
     Op(x.code, x.a, x.b, x.x, Op[plain(a) for a in x.args])
+include("ahead.jl")
 function code!(o::Out, c::PCode)
     number!(o, length(c.names)); for n in c.names; symbol!(o, n); end
     c.nslots == length(c.names) || error("slots without names")
@@ -123,7 +124,7 @@ function write_record!(o::Out, @nospecialize(x))
         blob_or_none!(o, x.specs)
     elseif x isa PSpec
         number!(o, R_SPEC); value!(o, x.method); value!(o, x.types); values!(o, x.sparams)
-        x.code === nothing ? number!(o, 0) : blob!(o, q -> code!(q, PCode(Op[plain(s) for s in x.code.ops], x.code.nslots, x.code.names))); blob_or_none!(o, x.callers)
+        x.code === nothing ? number!(o, 0) : blob!(o, q -> (code!(q, PCode(Op[plain(s) for s in x.code.ops], x.code.nslots, x.code.names)); number!(q, get(AHEAD_OF, x, 0)))); blob_or_none!(o, x.callers)
         local w = x.answer
         w === nothing ? number!(o, 0) : blob!(o, function (q)
             values!(q, w.said)
@@ -197,7 +198,6 @@ end
 "Take over what the programs asked of this session: answers of inference, and the bodies of generated functions."
 function trained!()
     page_display!()
-    of_session(@nospecialize(t)) = !occursin("Main.", string(t))
     for (n, tt) in Trainer.EXPANDED
         of_session(tt) && haskey(LIFTED_METHODS, n) || continue
         local h = UInt(length(tt.parameters))
@@ -248,7 +248,7 @@ function write_image(path::String, inferred::Vector{Any})
         end
         local k = x isa Blob ? "Blob" : string(nameof(typeof(x))); sizes[k] = get(sizes, k, 0) + length(q)
     end
-    local file = UInt8[]; append!(file, codeunits("JLPG")); number!(file, IMAGE_FORMAT); word!(file, _ids[])
+    local file = UInt8[]; append!(file, codeunits("JLPG")); number!(file, IMAGE_FORMAT); word!(file, _ids[]); word!(file, AHEAD_BUILD[])
     local header = length(file)
     local u32(x) = append!(file, reinterpret(UInt8, [UInt32(x)]))
     for _ in 1:5; u32(0); end
@@ -269,6 +269,7 @@ if abspath(PROGRAM_FILE) == @__FILE__
     println("trained in ", round(@elapsed((Trainer.init_types!(); Trainer.load_methods!(); Trainer.train!(programs))); digits = 1), " s: ", length(Trainer.EXPANDED), " expansions, ", length(Trainer.INFERRED), " answers of inference")
     inferred = trained!()
     println("optimized in ", round(@elapsed(optimize!()); digits = 1), " s"); flush(stdout)
+    length(ARGS) > 1 && (println("written ahead in ", round(@elapsed(write_ahead(ARGS[2])); digits = 1), " s"); flush(stdout))
     t = @elapsed try; write_image(ARGS[1], inferred)
     catch e                                                  # (an error of the page's Julia, whose value leads to all of it)
         e isa PageThrow || rethrow()

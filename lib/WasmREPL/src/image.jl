@@ -3,7 +3,7 @@
 #
 # A reference is a number whose two low bits say what it is: a record, a symbol, a small integer, or one of the few values below.
 
-const IMAGE_FORMAT = 6
+const IMAGE_FORMAT = 7
 const R_STRING, R_PRIM, R_BITS, R_PTR, R_VAR, R_DATA, R_UNION, R_ALL, R_VARARG, R_TYPEOF, R_TUPLE, R_SVEC, R_OBJ, R_MEM, R_REF, R_MODULE, R_BINDING, R_METHOD,
     R_NAME, R_INTRINSIC, R_BUILTIN, R_INSTANCE, R_BYTES, R_NUMBERS, R_SPEC = 1:25
 
@@ -248,7 +248,14 @@ end
 "Every name of a module read from the image."
 all_names!(m::PModule)::Nothing = (local l = m.fill; l isa ModuleImage && for n in keys(l.places); binding(m, n); end; nothing)
 fill_code(l::AtImage, ::PMethod)::PCode = read_code!(Reader(place(l.record)))
-fill_code(l::AtImage, ::PSpec)::PCode = read_code!(Reader(place(l.record)))
+const AHEAD = Ref(false)                                     # whether the image and the functions made ahead of time are of one build
+function fill_code(l::AtImage, ::PSpec)::PCode
+    local r = Reader(place(l.record))
+    local code = read_code!(r)
+    local id = Int(number!(r))
+    AHEAD[] && has_ahead(id) && (code.fast = -id)
+    return code
+end
 function fill_answer(l::AtImage)::Answer
     local r = Reader(place(l.record))
     local said = values!(r)
@@ -305,6 +312,8 @@ function open_image!(bytes::Vector{UInt8})::Nothing
     local r = Reader(4)
     bytes[1:4] == UInt8['J', 'L', 'P', 'G'] && number!(r) == IMAGE_FORMAT || error("this is no image of this runtime")
     _ids[] = word!(r)
+    local made = word!(r)
+    AHEAD[] = made != 0 && made == ahead_build()
     IMAGE.symbols = fixed(r.at); IMAGE.records = fixed(r.at + 4)
     local ns, no = fixed(r.at + 8), fixed(r.at + 12); local roots = fixed(r.at + 16)
     IMAGE.names = fill(:none, ns); IMAGE.named = fill(false, ns)
