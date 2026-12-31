@@ -236,3 +236,20 @@ end
     Base.@assume_effects :total
     return Base.datatype_arrayelem(Memory{T}) != 1
 end
+
+# the size of a type only run time knows, which Julia's runtime reads off the type's layout (julia/src/builtins.c:559 jl_f_sizeof), and its
+# errors: a method for each type has the answer its layout holds, as allocatedinline above. A type known at compile time is Julia's own constant
+@quarantine pin"julia/base/essentials.jl:783 sizeof" "Core.sizeof of a type is the C runtime's, which reads the type's layout, a host address: its steps, of a type each" Base.sizeof @consistent_overlay METHOD_TABLE function Base.sizeof(::Type{T})::Int where {T}
+    T === Union{} && throw(ErrorException("The empty type does not have a definite size since it does not have instances."))
+    # (a Union is stored in place where each member is plain bits, with room for the largest)
+    T isa Union && Base.isbitsunion(T) && return max(Base.sizeof(T.a), Base.sizeof(T.b))
+    local inner = Base.unwrap_unionall(T)
+    inner isa DataType || throw(ErrorException("Argument is an abstract type and does not have a definite size."))
+    if !(T isa DataType) || !isconcretetype(T)
+        isabstracttype(inner) && throw(ErrorException(string("Abstract type ", inner.name.name, " does not have a definite size.")))
+        throw(ErrorException(string("Argument is an incomplete ", inner.name.name, " type and does not have a definite size.")))
+    end
+    Base.datatype_nfields(T) == 0 && Base.datatype_npointers(T) > 0 &&
+        throw(ErrorException(string("Type ", inner.name.name, " does not have a definite size.")))
+    return Int(Base.datatype_layoutsize(T))
+end

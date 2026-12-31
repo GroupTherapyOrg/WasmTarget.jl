@@ -153,9 +153,13 @@ end
         Core.Intrinsics.mul_float => c -> WasmBuilder.f32_mul(c.b[]),
         Core.Intrinsics.div_float => c -> WasmBuilder.f32_div(c.b[]),
         Core.Intrinsics.eq_float => c -> WasmBuilder.f32_eq(c.b[]),
+        Core.Intrinsics.eq_float_fast => c -> WasmBuilder.f32_eq(c.b[]),
         Core.Intrinsics.ne_float => c -> WasmBuilder.f32_ne(c.b[]),
+        Core.Intrinsics.ne_float_fast => c -> WasmBuilder.f32_ne(c.b[]),
         Core.Intrinsics.lt_float => c -> WasmBuilder.f32_lt(c.b[]),
+        Core.Intrinsics.lt_float_fast => c -> WasmBuilder.f32_lt(c.b[]),
         Core.Intrinsics.le_float => c -> WasmBuilder.f32_le(c.b[]),
+        Core.Intrinsics.le_float_fast => c -> WasmBuilder.f32_le(c.b[]),
         Core.Intrinsics.copysign_float => c -> WasmBuilder.f32_copysign(c.b[]),
         Core.Intrinsics.min_float => c -> WasmBuilder.f32_min(c.b[]),
         Core.Intrinsics.max_float => c -> WasmBuilder.f32_max(c.b[]),
@@ -171,9 +175,13 @@ end
         Core.Intrinsics.mul_float => c -> WasmBuilder.f64_mul(c.b[]),
         Core.Intrinsics.div_float => c -> WasmBuilder.f64_div(c.b[]),
         Core.Intrinsics.eq_float => c -> WasmBuilder.f64_eq(c.b[]),
+        Core.Intrinsics.eq_float_fast => c -> WasmBuilder.f64_eq(c.b[]),
         Core.Intrinsics.ne_float => c -> WasmBuilder.f64_ne(c.b[]),
+        Core.Intrinsics.ne_float_fast => c -> WasmBuilder.f64_ne(c.b[]),
         Core.Intrinsics.lt_float => c -> WasmBuilder.f64_lt(c.b[]),
+        Core.Intrinsics.lt_float_fast => c -> WasmBuilder.f64_lt(c.b[]),
         Core.Intrinsics.le_float => c -> WasmBuilder.f64_le(c.b[]),
+        Core.Intrinsics.le_float_fast => c -> WasmBuilder.f64_le(c.b[]),
         Core.Intrinsics.copysign_float => c -> WasmBuilder.f64_copysign(c.b[]),
         Core.Intrinsics.min_float => c -> WasmBuilder.f64_min(c.b[]),
         Core.Intrinsics.max_float => c -> WasmBuilder.f64_max(c.b[]),
@@ -243,6 +251,7 @@ end
         end),
     WasmBuilder.IR.NumType_f32 => Dict{Core.IntrinsicFunction,Function}(
         Core.Intrinsics.neg_float => c -> WasmBuilder.f32_neg(c.b[]),
+        Core.Intrinsics.neg_float_fast => c -> WasmBuilder.f32_neg(c.b[]),
         Core.Intrinsics.abs_float => c -> WasmBuilder.f32_abs(c.b[]),
         Core.Intrinsics.sqrt_llvm => c -> WasmBuilder.f32_sqrt(c.b[]),
         Core.Intrinsics.sqrt_llvm_fast => c -> WasmBuilder.f32_sqrt(c.b[]),
@@ -252,6 +261,7 @@ end
         Core.Intrinsics.rint_llvm => c -> WasmBuilder.f32_nearest(c.b[])),
     WasmBuilder.IR.NumType_f64 => Dict{Core.IntrinsicFunction,Function}(
         Core.Intrinsics.neg_float => c -> WasmBuilder.f64_neg(c.b[]),
+        Core.Intrinsics.neg_float_fast => c -> WasmBuilder.f64_neg(c.b[]),
         Core.Intrinsics.abs_float => c -> WasmBuilder.f64_abs(c.b[]),
         Core.Intrinsics.sqrt_llvm => c -> WasmBuilder.f64_sqrt(c.b[]),
         Core.Intrinsics.sqrt_llvm_fast => c -> WasmBuilder.f64_sqrt(c.b[]),
@@ -326,6 +336,7 @@ f64 only as the operand's, as dart has it.
 @parity "dart2wasm/lib/intrinsics.dart:595 Intrinsifier.isComparison" Intrinsifier_is_comparison(op::Core.IntrinsicFunction)::Bool =
     op === Core.Intrinsics.eq_int || op === Core.Intrinsics.ne_int || op === Core.Intrinsics.slt_int ||
     op === Core.Intrinsics.sle_int || op === Core.Intrinsics.ult_int || op === Core.Intrinsics.ule_int ||
+    op === Core.Intrinsics.eq_float_fast || op === Core.Intrinsics.ne_float_fast || op === Core.Intrinsics.lt_float_fast || op === Core.Intrinsics.le_float_fast ||
     op === Core.Intrinsics.eq_float || op === Core.Intrinsics.ne_float || op === Core.Intrinsics.lt_float ||
     op === Core.Intrinsics.le_float
 
@@ -7726,9 +7737,9 @@ end
         Intrinsifier_is_comparison(f) && return i32
         truncate(f32)
         return i32
-    elseif length(args) == 1 && (f === I.neg_float || f === I.abs_float)
+    elseif length(args) == 1 && (f === I.neg_float || f === I.neg_float_fast || f === I.abs_float)
         bits(args[1])
-        f === I.neg_float ? (WasmBuilder.i32_const(b, 0x8000 % Int); WasmBuilder.i32_xor(b)) : (WasmBuilder.i32_const(b, 0x7fff % Int); WasmBuilder.i32_and(b))
+        f !== I.abs_float ? (WasmBuilder.i32_const(b, 0x8000 % Int); WasmBuilder.i32_xor(b)) : (WasmBuilder.i32_const(b, 0x7fff % Int); WasmBuilder.i32_and(b))
         return i32
     elseif length(args) == 1
         local code = get(Intrinsifier__unary_operator_map[][f32], f, nothing)
