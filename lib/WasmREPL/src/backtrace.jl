@@ -3,6 +3,7 @@
 
 "The instance a frame runs, of the types its arguments have."
 function instance_of_frame(m::PMethod, fr::Frame)::PObj
+    fr.counted isa PSpec && return method_instance(m, (fr.counted::PSpec).types, PSvec(copy((fr.counted::PSpec).sparams)))
     local ts = Any[]
     for i in 1:min(m.nargs, length(fr.slots))
         local x = fr.slots[i]

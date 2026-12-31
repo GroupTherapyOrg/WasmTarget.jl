@@ -255,11 +255,14 @@ end
 all_names!(m::PModule)::Nothing = (local l = m.fill; l isa ModuleImage && for n in keys(l.places); binding(m, n); end; nothing)
 fill_code(l::AtImage, ::PMethod)::PCode = read_code!(Reader(place(l.record)))
 const AHEAD = Ref(false)                                     # whether the image and the functions made ahead of time are of one build
-function fill_code(l::AtImage, ::PSpec)::PCode
+function fill_code(l::AtImage, s::PSpec)::PCode
     local r = Reader(place(l.record))
     local code = read_code!(r)
     local id = Int(number!(r))
     AHEAD[] && has_ahead(id) ? (code.fast = -id) : (code.types_at = r.at)
+    local k = isempty(WHOLE_OF) ? 0 : get(WHOLE_OF, l.record, 0)
+    s.whole = k > 0 ? k : -1
+    k > 0 && (code.fast = -k; code.types_at = 0; WHOLE_SPECS[k] = s)
     return code
 end
 image_types(at::Int)::Vector{Any} = values!(Reader(at))
@@ -305,13 +308,13 @@ end
 function inferred_return_type(ask::Vector{Any})
     COMPILING[] && return NAMES.any
     local depth, caught, count = length(STACK), length(EXCEPTIONS), COUNTS[2]
-    local nested = NESTED[]
+    local nested, deep = NESTED[], depth_now()
     COMPILING[] = true
     try
-        return call(ask)
+        return in_world(true, ask)
     catch e
         e isa PageThrow || rethrow()
-        resize!(STACK, depth); resize!(EXCEPTIONS, caught); NESTED[] = nested
+        resize!(STACK, depth); resize!(EXCEPTIONS, caught); NESTED[] = nested; to_depth!(deep)
         return NAMES.any
     finally
         COMPILING[] = false; COUNTS[2] = count

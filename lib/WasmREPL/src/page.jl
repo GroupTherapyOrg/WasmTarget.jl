@@ -22,7 +22,7 @@ function unshown(@nospecialize(x), places::Vector{Place}, @nospecialize(why))::S
 end
 "Run source text in `Main` as a file of it would run; what it printed, then its value as `repr` writes it or as the prompt shows it, or the error as Julia shows it."
 function evaluate(source::String, prompt::Bool = false)::String
-    empty!(EXCEPTIONS); empty!(STACK); NESTED[] = 0
+    empty!(EXCEPTIONS); empty!(STACK); NESTED[] = 0; to_depth!(Int32(0)); empty!(TRIES)
     local shown = try
         local v = call(Any[base(:include_string), ROOT.Main, source, "page"])
         prompt && v !== nothing && (declare_global!(ROOT.Main, :ans, true, nothing); set_global!(ROOT.Main, :ans, v))

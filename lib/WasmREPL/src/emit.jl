@@ -58,6 +58,7 @@ mutable struct Emitter
     const view_places::Vector{Int} # and the first of its locals: whether the others hold, the numbers, the offset less one, the sizes
     calling::Bool                  # whether it calls another function, or itself, with no frame between them
     const around::Vector{Int}      # what the code is inside of, the innermost last: a block that ends before `b` (b), the loop of `b` (-b), an `if` (0)
+    const whole::Any               # of a function that keeps objects too, what build/whole.jl writes it by; or nothing
 end
 
 # ---- bytes --------------------------------------------------------------------------------------------------------------------------
@@ -388,7 +389,7 @@ function split_kinds(@nospecialize(t_))::Vector{Int}
     end
     return ks
 end
-parts_of(e::Emitter, o::Op)::Vector{Int} = o.code == O_SSA ? e.parts[o.a] : o.code == O_SLOT ? e.slot_parts[o.a] : o.code == O_CONST && o.a == 0 && (o.x isa PObj || o.x isa PTuple) ? split_kinds(type_of(o.x)) : Int[]
+parts_of(e::Emitter, o::Op)::Vector{Int} = o.code == O_SSA ? e.parts[o.a] : o.code == O_SLOT ? e.slot_parts[o.a] : o.code == O_CONST && o.a <= 0 && (o.x isa PObj || o.x isa PTuple) ? split_kinds(type_of(o.x)) : Int[]
 "Whether the statement makes such a value of numbers."
 function makes_parts(e::Emitter, i::Int, ks::Vector{Int})::Bool
     local o = e.ops[i]
@@ -498,8 +499,8 @@ type_at(e::Emitter, o::Op) = o.code == O_SSA ? e.types[o.a] : o.code == O_SLOT ?
 "What the frame holds a value by: its statement's number, or an argument's below 0; 0 for what is no such value."
 held_by(e::Emitter, o::Op)::Int = o.code == O_SSA && e.kinds[o.a] == 0 ? o.a : o.code == O_SLOT && e.slots[o.a] == 0 ? -o.a : 0
 builtin_of(o::Op)::Symbol = o.code == O_CALL ? (local f = callee(o.args[1]); f isa PBuiltin ? f.name : :none) : :none
-is_named(o::Op, n::Symbol)::Bool = o.code == O_CONST && o.a == 0 && o.x === n
-unchecked(o::Op)::Bool = o.code == O_CONST && o.a == 0 && o.x === false
+is_named(o::Op, n::Symbol)::Bool = o.code == O_CONST && o.a <= 0 && o.x === n
+unchecked(o::Op)::Bool = o.code == O_CONST && o.a <= 0 && o.x === false
 "A read of an array's memory or size, by the array; 0 for any other statement."
 array_field(e::Emitter, i::Int, n::Symbol)::Int = (local o = e.ops[i]; local T = length(o.args) > 1 ? type_at(e, o.args[2]) : nothing;
     builtin_of(o) === :getfield && T isa PData && T.name === T_.Array && is_named(o.args[3], n) ? held_by(e, o.args[2]) : 0)
@@ -543,7 +544,7 @@ function read_past!(e::Emitter)::Nothing
             local T = e.types[r.a]
             T isa PData && T.name === T_.MemoryRef || continue
             if k == 0 || k != e.kinds[i]                     # a value the frame holds: read into it, or out of it with nothing left behind
-                e.kinds[i] == 0 && k == 0 && (f === :memoryrefget || uses[i] == 0 && held_by(e, o.args[3]) != 0) || continue
+                e.kinds[i] == 0 && k == 0 && (f === :memoryrefget || uses[i] == 0 && (e.whole !== nothing || held_by(e, o.args[3]) != 0)) || continue
             else
                 T.params[2] === PRIM_OF(k) || continue
             end
@@ -701,6 +702,7 @@ function find_blocks!(e::Emitter)::Nothing
     local starts = fill(false, n + 1); starts[1] = true
     for (i, o) in enumerate(e.ops)
         (o.code == O_GOTO || o.code == O_IFNOT) && (starts[o.a] = true)
+        o.code == O_ENTER && o.a > 0 && (starts[o.a] = true)
         ends_block(o.code) && (starts[i+1] = true)
     end
     for i in 1:n
@@ -879,7 +881,7 @@ function emitted(ops::Vector{Op}, types::Vector{Any}, args::Vector{Any}, me::Uni
     ops[1].code == O_PHI && return none
     local e = Emitter(ops, Int[local_kind(t) for t in types], Int[local_kind(t) for t in args], zeros(Int, n), zeros(Int, length(args)), zeros(Int, n), fill(false, n), UInt8[],
         Int[], Int[], Vector{Int}[], Int[], Int[], Int[], Int[], Bool[], types, args, fill((0, 0), n), me, Vector{UInt8}[], framed,
-        [Int[] for _ in 1:n], zeros(Int, n), [Int[] for _ in args], zeros(Int, length(args)), Int[], Bool[], Bool[], Int[], Int[], false, Int[])
+        [Int[] for _ in 1:n], zeros(Int, n), [Int[] for _ in args], zeros(Int, length(args)), Int[], Bool[], Bool[], Int[], Int[], false, Int[], nothing)
     find_parts!(e)
     local direct = framed ? UInt8[] : own_kinds(e)
     framed || !isempty(direct) || return none

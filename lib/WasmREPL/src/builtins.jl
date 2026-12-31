@@ -109,7 +109,7 @@ function builtin(c::Int, a::Vector{Any})
         popfirst!(a)
         return PSvec(a)
     elseif c == 15
-        throw(PageThrow(x))
+        throw(thrown!(PageThrow(x)))
     elseif c == 16
         is_a(x, a[3]) || type_error(:typeassert, a[3], x)
         return x
@@ -161,7 +161,7 @@ function builtin(c::Int, a::Vector{Any})
     elseif c == 37
         return SCOPE[]
     elseif c == 38 || c == 39
-        return enter(a[3:end])
+        return IN_COMPILER[] ? in_world(false, a[3:end]) : enter(a[3:end])      # (what a program's own functions give, asked by inference)
     elseif c == 40
         local m = x::PMethod
         return PSvec(subtype_env(tuple_type(Any[call_type(y) for y in a[3:end]]), m.sig)[2])

@@ -93,8 +93,10 @@ mutable struct PSpec
     callers::Any
     valid::Bool
     answer::Any                    # what Julia's inference said of the call as the image was made: an `Answer`, what gives one, or nothing
+    whole::Int                     # the number of its whole function (whole.jl), 0 where nobody asked, -1 for none
 end
-PSpec(m, @nospecialize(types), ps::Vector{Any}, @nospecialize(code), @nospecialize(callers), valid::Bool) = PSpec(m, types, ps, code, callers, valid, nothing)
+PSpec(m, @nospecialize(types), ps::Vector{Any}, @nospecialize(code), @nospecialize(callers), valid::Bool) = PSpec(m, types, ps, code, callers, valid, nothing, 0)
+PSpec(m, @nospecialize(types), ps::Vector{Any}, @nospecialize(code), @nospecialize(callers), valid::Bool, @nospecialize(answer)) = PSpec(m, types, ps, code, callers, valid, answer, 0)
 "A `CodeInstance` of the image: its return type, exception type, constant and effects, and the code a caller may inline."
 struct Answer
     said::Vector{Any}              # return type, exception type, whether there is a constant, the constant, effects, whether a call is its constant
@@ -127,7 +129,7 @@ frame_name(p::Place)::String = frame_name(p.frame)
 frame_name(f::Frame)::String = f.method isa PMethod ? String((f.method::PMethod).name) : "top-level scope"
 const KNOWN = Dict{Symbol,Any}()
 known(n::Symbol)::PData = KNOWN[n]
-@each_count 0 6 err(n::Symbol, xs...) = throw(PageThrow(make_error(n, Any[xs...])))
+@each_count 0 6 err(n::Symbol, xs...) = throw(thrown!(PageThrow(make_error(n, Any[xs...]))))
 function make_error(n::Symbol, xs::Vector{Any})
     local T = known(n)
     while length(xs) < length(field_types(T)); push!(xs, UNDEF); end
@@ -135,7 +137,10 @@ function make_error(n::Symbol, xs::Vector{Any})
 end
 "What an interpreted program threw."
 struct PageThrow <: Exception; value::Any; places::Vector{Place}; end
-PageThrow(@nospecialize(x)) = PageThrow(x, trace())
+PageThrow(@nospecialize(x)) = PageThrow(x, unwinding!(trace()))
+"The last error thrown: a whole function that catches one asks for it (whole.jl)."
+const THROWN = Ref{Union{Nothing,PageThrow}}(nothing)
+thrown!(p::PageThrow)::PageThrow = (THROWN[] = p; p)
 
 const Prim = Union{Bool,Int8,UInt8,Int16,UInt16,Int32,UInt32,Int64,UInt64,Int128,UInt128,Float16,Float32,Float64,Char}
 const PRIMS = (Bool, Int8, UInt8, Int16, UInt16, Int32, UInt32, Int64, UInt64, Int128, UInt128, Float16, Float32, Float64, Char)

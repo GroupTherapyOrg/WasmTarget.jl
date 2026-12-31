@@ -24,8 +24,13 @@ end
 const dir = ARGS[1]
 const quick = length(ARGS) > 1 || haskey(ENV, "QUICK")
 const NUMBERS = Dict(Page.I32 => Int32, Page.I64 => Int64, Page.F32 => Float32, Page.F64 => Float64)
+const WHOLE = [Entry(getfield(Page, name), Tuple(params)) for (name, params, _) in Page.WHOLE_HELPERS if name !== :fast_overflows]
 const HELPERS = [Entry(getfield(Page, name), Tuple(NUMBERS[p] for p in params)) for (name, params, _) in Page.HELPERS]
-t = @elapsed bytes = WasmTarget.compile([Entry(Page.reserve, (Int64,)), Entry(Page.put, (Int64, Int64)), Entry(Page.boot, ()), Entry(Page.run_source, ()), Entry(Page.run_prompt, ()), Entry(Page.compile_after, (Int64,)), Entry(Page.fast, ()), Entry(Page.fast_words, (Int32,)), Entry(Page.fast_bytes, (Int32,)), HELPERS...];
+# A host may link modules, and so give one an object whose fields another filled: WasmTarget knows nothing of what those hold. A page has no other
+# module that makes objects of the runtime's types: what comes in (`WHOLE`) is what went out, and every field was filled by code of this one.
+Core.eval(WasmTarget, :(flow_given(entries::Vector{Any})::Base.IdSet{DataType} = Base.IdSet{DataType}()))
+t = @elapsed bytes = WasmTarget.compile([Entry(Page.reserve, (Int64,)), Entry(Page.put, (Int64, Int64)), Entry(Page.boot, ()), Entry(Page.run_source, ()), Entry(Page.run_prompt, ()), Entry(Page.compile_after, (Int64,)), Entry(Page.fast, ()), Entry(Page.fast_words, (Int32,)), Entry(Page.fast_bytes, (Int32,)), HELPERS...,
+    WHOLE..., Entry(Page.whole_base, (Int64,)), Entry(Page.whole_record, (Int64,))];
     config = Config(; optimize = !quick, opt_level = :O3, strip_names = !quick, host_modules = ["julia_fast"], show_errors = false))
 write(joinpath(dir, "page.wasm"), bytes)
 WasmTarget.write_host_files(dir)

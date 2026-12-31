@@ -29,12 +29,12 @@ function find_spec(m::PMethod, ts::Vector{Any})::Union{Nothing,PSpec}
     isempty(specs) && return nothing
     for s in specs
         s = s::PSpec
-        s.valid && s.code !== nothing && s.types isa PData && same_types((s.types::PData).params, ts) && return s
+        holds(s) && s.types isa PData && same_types((s.types::PData).params, ts) && return s
     end
     local tt = tuple_type(copy(ts))
     for s in specs
         s = s::PSpec
-        s.valid && s.code !== nothing && subtype(tt, s.types) && return s
+        holds(s) && subtype(tt, s.types) && return s
     end
     return nothing
 end
@@ -46,7 +46,7 @@ function enter_spec(s::PSpec, a::Vector{Any})
     if any(p -> p isa PVar || p isa PSvec, ps)               # (values that only the arguments tell)
         ps = subtype_env(tuple_type(Any[call_type(x) for x in a]), m.sig)[2]
     end
-    s.valid && s.code !== nothing && return enter_code(m, spec_code(s), a, ps, true)
+    holds(s) && return enter_code(m, spec_code(s), a, ps, true)
     return enter_method(m, a, ps)
 end
 
@@ -123,7 +123,9 @@ end
 function drop!(s::PSpec)::Nothing
     s.valid || return nothing
     s.valid = false
-    s.code = nothing
+    local k = whole_of(s)
+    k > 0 && host_state(k % Int32, Int32(2))
+    of_image(s) || (s.code = nothing)
     s.answer = nothing
     if s.method !== nothing                                  # what was inferred of the instance goes with it
         local mi = find_instance(s.method::PMethod, s.types)
@@ -183,7 +185,7 @@ function spec_of(mi::PObj)::PSpec
     had === nothing || return had
     local m = mi.f[MI_DEF]::PMethod
     local s = PSpec(m, mi.f[MI_TYPES], (mi.f[MI_SPARAMS]::PSvec).v, nothing, nothing, true)
-    m.specs = push!(Any[x for x in specs_of(m) if (x::PSpec).valid], s)
+    m.specs = push!(Any[x for x in specs_of(m) if (x::PSpec).valid || of_image(x::PSpec)], s)
     return s
 end
 "What is written down as code counts on a call: whoever calls `s` is dropped when a new method may take a call of these types."
@@ -244,18 +246,33 @@ end
 "After how much work a method is compiled for some types of its arguments (`run_counted`), 0 for never."
 const COMPILE_AT = Ref(0)
 const COMPILING = Ref(false)
+# Native Julia runs its inference and optimizer in the world they were compiled in (gf.c jl_typeinf_world): no method a program adds changes them. So
+# the image's code that such a method made wrong for a program is still the compiler's.
+const IN_COMPILER = Ref(false)
+function in_world(compiler::Bool, a::Vector{Any})
+    local outer = IN_COMPILER[]
+    IN_COMPILER[] = compiler
+    try
+        return call(a)
+    finally
+        IN_COMPILER[] = outer
+    end
+end
+"Whether the code is the image's own."
+of_image(s::PSpec)::Bool = s.whole != 0 || s.code isa AtImage
+holds(s::PSpec)::Bool = s.code !== nothing && (s.valid || IN_COMPILER[] && of_image(s))
 "Ask Julia's compiler for the code of a call (gf.c jl_compile_method_internal); the method's own code stays where it has none."
 function compile_call!(c::Cached)::Union{Nothing,PSpec}
     COMPILING[] && (c.runs = 0; return nothing)
     local depth, caught, count = length(STACK), length(EXCEPTIONS), COUNTS[2]
-    local nested = NESTED[]
+    local nested, deep = NESTED[], depth_now()
     COMPILING[] = true
     try
         local mi = instance_for_call(tuple_type(copy(c.types)))
-        mi === nothing || call(Any[global_value(global_value(ROOT.Base, :Compiler)::PModule, :typeinf_ext_toplevel), mi, NOW, 0x01])
+        mi === nothing || in_world(true, Any[global_value(global_value(ROOT.Base, :Compiler)::PModule, :typeinf_ext_toplevel), mi, NOW, 0x01])
     catch e
         e isa PageThrow || rethrow()
-        resize!(STACK, depth); resize!(EXCEPTIONS, caught); NESTED[] = nested
+        resize!(STACK, depth); resize!(EXCEPTIONS, caught); NESTED[] = nested; to_depth!(deep)
     finally
         COMPILING[] = false; COUNTS[2] = count
     end

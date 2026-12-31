@@ -114,7 +114,7 @@ function foreign(n::Symbol, a::Vector{Any}, fr::Frame)      # a[1] is the type o
         local args = Any[load(as_ptr(a[2]), NAMES.any, i) for i in 0:count_of(a[3])-1]
         local f = args[1]
         f isa PObj && f.type.name.name === Symbol("#_return_type") && return return_type(RETURN_TYPES[]::ReturnTypes, args[3], args)
-        return call(args)
+        return in_world(true, args)
     elseif n === :jl_get_binding_partition || n === :jl_get_binding_partition_with_hint
         return partition(a[2]::PBinding, a[3]::UInt64)
     elseif n === :jl_bpart_get_restriction_value
@@ -487,6 +487,8 @@ function foreign(n::Symbol, a::Vector{Any}, fr::Frame)      # a[1] is the type o
     elseif n === :page_fetch                                   # (what the build's packages.jl calls for a download)
         local bytes = fetched(text_of(a[2]))
         return bytes === nothing ? nothing : byte_vector(make_type(T_.Array, Any[T_.prims[3], 1]), bytes)
+    elseif n === :page_ahead
+        return fetch_ahead(text_of(a[2]))
     elseif n === :page_index                                   # (and for a registry's index)
         return registry_index(a[2]::String, count_of(a[3]))
     elseif n === :jl_crc32c
@@ -530,7 +532,8 @@ function foreign(n::Symbol, a::Vector{Any}, fr::Frame)      # a[1] is the type o
     elseif n === :jl_rethrow
         throw(last(EXCEPTIONS))
     elseif n === :jl_rethrow_other
-        throw(PageThrow(a[2], isempty(EXCEPTIONS) ? trace() : last(EXCEPTIONS).places))
+        unwinding!(Place[])                                  # (its places are known, those of the functions it leaves again too)
+        throw(thrown!(PageThrow(a[2], isempty(EXCEPTIONS) ? trace() : last(EXCEPTIONS).places)))
     elseif n === :jl_current_exception
         return isempty(EXCEPTIONS) ? nothing : last(EXCEPTIONS).value
     elseif n === :jl_get_current_task

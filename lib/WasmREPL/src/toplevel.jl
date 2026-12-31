@@ -190,7 +190,7 @@ function end_module(m::PModule)::Nothing
             call(Any[binding_value(b)])
         catch e
             e isa PageThrow || rethrow()
-            throw(PageThrow(PObj(known(:InitError), Any[x.name, e.value]), e.places))
+            throw(thrown!(PageThrow(PObj(known(:InitError), Any[x.name, e.value]), e.places)))
         end
     end
     return nothing

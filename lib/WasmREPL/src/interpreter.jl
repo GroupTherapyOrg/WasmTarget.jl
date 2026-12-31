@@ -358,7 +358,7 @@ function run(base::Frame, ip::Int)
             fr.ssa[ip] = length(EXCEPTIONS)
             local scope = SCOPE[]
             isempty(o.args) || (SCOPE[] = value(o.args[1], fr))
-            local caught, depth, nested = false, length(STACK), NESTED[]
+            local caught, depth, nested, deep = false, length(STACK), NESTED[], depth_now()
             local thrown::Union{Nothing,PageThrow} = nothing
             try
                 run(fr, ip + 1)
@@ -368,7 +368,7 @@ function run(base::Frame, ip::Int)
             end
             SCOPE[] = scope
             if caught
-                resize!(STACK, depth); NESTED[] = nested
+                resize!(STACK, depth); NESTED[] = nested; to_depth!(deep)
                 fr.leaving = 0
                 push!(EXCEPTIONS, thrown::PageThrow)
                 o.a == 0 && throw(thrown::PageThrow)
@@ -445,7 +445,13 @@ const MOST_NESTED, MOST_FRAMES = 100, 100_000
 function finish(@nospecialize(x))
     x isa Frame || return x
     NESTED[] += 1
-    local out = run(x, 1)
+    local at = length(STACK)
+    local out = try
+        run(x, 1)
+    catch
+        UNWIND_AT[] = at                                     # (the whole functions that called it come before it: whole.jl)
+        rethrow()
+    end
     NESTED[] -= 1
     return out
 end
@@ -607,7 +613,7 @@ function enter_method(m::PMethod, a::Vector{Any}, sparams::Vector{Any})
 end
 "Run code on a call's arguments. Optimized code has no variables but these (`optimized`)."
 function enter_code(m::PMethod, code::PCode, a::Vector{Any}, sparams::Vector{Any}, optimized::Bool = false)
-    code.fast < 0 && return run_ahead(-code.fast, consts_of(code), sparams, a)
+    code.fast < 0 && (isempty(WHOLE_OF) ? (return run_ahead(-code.fast, consts_of(code), sparams, a)) : NESTED[] < MOST_NESTED && return run_whole(-code.fast, m, a))
     return new_frame(m, code, a, sparams, optimized)
 end
 function new_frame(m::PMethod, code::PCode, a::Vector{Any}, sparams::Vector{Any}, optimized::Bool)
@@ -672,7 +678,7 @@ function generated_as(m::PMethod, h::UInt, ts::Vector{Any}, sparams::Vector{Any}
     local outer = EXPANDING[]
     EXPANDING[] = true
     local out = try
-        call(append!(append!(Any[m.generator, NOW, m], sparams), given))
+        in_world(false, append!(append!(Any[m.generator, NOW, m], sparams), given))
     finally
         EXPANDING[] = outer
     end
