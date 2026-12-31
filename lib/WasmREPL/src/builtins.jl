@@ -184,7 +184,8 @@ function builtin(c::Int, a::Vector{Any})
     elseif c == 72
         return nothing
     elseif c == 75
-        return global_value((x::PObj).f[1]::PModule, x.f[2]::Symbol)
+        local g = x::PObj
+        return global_value(g.f[1]::PModule, g.f[2]::Symbol)
     elseif c == 76
         local b = (x::PObj).f[4]::PBinding
         return global_defined(b.mod, b.name)

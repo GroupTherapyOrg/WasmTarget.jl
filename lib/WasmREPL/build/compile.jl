@@ -14,7 +14,7 @@ function put(at::Int64, x::Int64)::Nothing
 end
 boot()::Nothing = open_image!(INPUT[])
 run_source()::Nothing = (print(evaluate(String(copy(INPUT[])))); nothing)
-compile_after(n::Int64)::Nothing = (COMPILE_AT[] = n; nothing)
+compile_after(n::Int64)::Nothing = (COMPILE_AT[] = n; WARM_AT[] = min(n, 300); nothing)
 fast()::Nothing = (FAST[] = true; nothing)
 run_prompt()::Nothing = (print(evaluate(String(copy(INPUT[])), true)); nothing)
 end

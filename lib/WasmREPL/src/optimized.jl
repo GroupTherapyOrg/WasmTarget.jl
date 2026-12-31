@@ -6,8 +6,18 @@
 fill_code(l::Lazy, ::PSpec) = err(:ErrorException, "code of no image")
 function spec_code(s::PSpec)::PCode
     local c = s.code
-    c isa PCode && return c
+    c isa PCode && (c.types_at > 0 && warm!(s, c); return c)
     return s.code = fill_code(c::Lazy, s)::PCode
+end
+"After how much work the image's own optimized code becomes a function: inference had its say as the image was made, so all it costs is writing it."
+const WARM_AT = Ref(0)
+function warm!(s::PSpec, c::PCode)::Nothing
+    c.runs += 1
+    c.runs >= WARM_AT[] && WARM_AT[] > 0 && s.types isa PData || return nothing
+    local at = c.types_at
+    c.types_at = 0                                           # (asked once)
+    make_fast!(c, image_types(at), arguments(s.method::PMethod, s.types::PData), s)
+    return nothing
 end
 fill_specs(l::Lazy) = Any[]
 specs_of(m::PMethod)::Vector{Any} = (local s = m.specs; s === nothing ? NO_SPECS : s isa Lazy ? (m.specs = fill_specs(s)) : s)::Vector{Any}

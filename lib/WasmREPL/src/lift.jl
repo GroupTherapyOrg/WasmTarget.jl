@@ -267,6 +267,7 @@ function init_values!()
         KNOWN[nameof(E)] = E === Pair ? lift(Pair{Int,Int}) : lift(E)
     end
     OPTIONS[] = lift_object(Base.JLOptions())
+    for n in (:use_compiled_modules, :use_pkgimages); OPTIONS[].f[Base.fieldindex(Base.JLOptions, n)] = Int8(0); end
     page_display!()
     PAGE_OUT[] = lift_object(NATIVE_OUT)
     for n in (:stdout, :stderr); OVERRIDES[(Base, n)] = OVERRIDES[(Core, n)] = PAGE_OUT[]; end

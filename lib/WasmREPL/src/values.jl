@@ -40,7 +40,7 @@ mutable struct PModule
     const id::UInt
     counter::Int                   # numbers for the names made in it
     edition::UInt32                # of Julia's syntax
-    const uuid::UInt128            # its package's, or 0
+    uuid::UInt128                  # its package's, or 0
     const file::Symbol
 end
 const GUARD, GLOBAL, CONST, IMPORT = 0, 1, 2, 3
@@ -60,10 +60,11 @@ end
 PBinding(m::PModule, n::Symbol, kind::Int, @nospecialize(v), @nospecialize(T), target, exported::Bool, public::Bool, how::Int) = PBinding(m, n, kind, v, T, target, exported, public, how, nothing)
 "A statement or an operand of lowered code."
 struct Op; code::Int; a::Int; b::Int; x::Any; args::Vector{Op}; end
-"`fast`: its WebAssembly function made in the page (emit.jl), below 0 the one made ahead of time (ahead.jl), whose constants are `consts`; or 0."
-mutable struct PCode; const ops::Vector{Op}; const nslots::Int; const names::Vector{Symbol}; fast::Int; consts::Union{Nothing,Vector{Any}}; lines::Any; direct::Vector{UInt8}; end
+"`fast`: its WebAssembly function made in the page (emit.jl), below 0 the one made ahead of time (ahead.jl), whose constants are `consts`; or 0.
+`types_at`: where the image says what its statements are, until it is asked; `runs`: how much work it did."
+mutable struct PCode; const ops::Vector{Op}; const nslots::Int; const names::Vector{Symbol}; fast::Int; consts::Union{Nothing,Vector{Any}}; lines::Any; direct::Vector{UInt8}; types_at::Int; runs::Int; end
 const NO_KINDS = UInt8[]
-PCode(ops::Vector{Op}, nslots::Int, names::Vector{Symbol}) = PCode(ops, nslots, names, 0, nothing, nothing, NO_KINDS)
+PCode(ops::Vector{Op}, nslots::Int, names::Vector{Symbol}) = PCode(ops, nslots, names, 0, nothing, nothing, NO_KINDS, 0, 0)
 mutable struct PMethod
     const name::Symbol
     const mod::PModule

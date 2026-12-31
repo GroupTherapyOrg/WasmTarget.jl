@@ -302,7 +302,7 @@ function compiler_call(n::Symbol, a::Vector{Any})
         return a[2] === ROOT.Base || a[2] === ROOT.Core || (a[2]::PModule).name === :Compiler ? 0x01 : 0x00
     elseif n === :jl_code_for_staged
         local mi = a[2]::PObj; local m = mi.f[MI_DEF]::PMethod
-        return staged_info(m, mi.f[MI_TYPES]::PData, (mi.f[MI_SPARAMS]::PSvec).v)
+        return staged_info(m, unwrap_all(mi.f[MI_TYPES])::PData, (mi.f[MI_SPARAMS]::PSvec).v)
     elseif n === :jl_isa_compileable_sig
         return bool32(is_compilable(a[2], (a[3]::PSvec).v, a[4]::PMethod))
     elseif n === :jl_normalize_to_compilable_mi

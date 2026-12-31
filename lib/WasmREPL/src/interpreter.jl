@@ -347,7 +347,7 @@ function run(base::Frame, ip::Int)
             local v = value(o.args[1], fr)
             pop!(STACK)
             local counted = fr.counted
-            counted === nothing || ((counted::Cached).runs += 1 + fr.turns)
+            counted === nothing ? (fr.code.runs += fr.turns) : ((counted::Cached).runs += 1 + fr.turns)
             fr === base && return v
             fr = fr.caller::Frame; ops = fr.code.ops; ip = fr.at
             ops[ip].code == O_ASSIGN && (fr.slots[ops[ip].a] = v)
@@ -652,7 +652,7 @@ end
 "The same for the types of a call."
 function generated_for(m::PMethod, ts::Vector{Any}, sparams::Vector{Any})::PCode
     local h = UInt(length(ts))
-    for t in ts; h = mix(t isa PTypeOf ? arg_id(t.T) : t === KINDS.TypeofBottom ? arg_id(BOTTOM) : (t::PData).id, h); end
+    for t in ts; h = mix(t isa PTypeOf ? arg_id(t.T) : t === KINDS.TypeofBottom ? arg_id(BOTTOM) : t isa PData ? t.id : mix(hash_type(t), UInt(23)), h); end
     return generated_as(m, h, ts, sparams)
 end
 function generated_as(m::PMethod, h::UInt, ts::Vector{Any}, sparams::Vector{Any})::PCode

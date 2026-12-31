@@ -10,6 +10,7 @@ if isempty(ARGS)
 end
 programs = isempty(ARGS) ? texts("programs.txt") : texts("redefine.txt")[parse(Int, ARGS[1]):parse(Int, ARGS[1])]
 answers = isempty(ARGS) ? joinpath(HERE, "answers.txt") : tempname()
+cd(mktempdir())                                             # (some programs write files)
 open(answers, "w") do out
     for (i, src) in enumerate(programs)
         m = Module(:Main); Base.include_string(m, "const eval = Core.EvalInto(@__MODULE__)")

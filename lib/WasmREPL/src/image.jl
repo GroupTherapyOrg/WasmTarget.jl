@@ -3,7 +3,7 @@
 #
 # A reference is a number whose two low bits say what it is: a record, a symbol, a small integer, or one of the few values below.
 
-const IMAGE_FORMAT = 7
+const IMAGE_FORMAT = 9
 const R_STRING, R_PRIM, R_BITS, R_PTR, R_VAR, R_DATA, R_UNION, R_ALL, R_VARARG, R_TYPEOF, R_TUPLE, R_SVEC, R_OBJ, R_MEM, R_REF, R_MODULE, R_BINDING, R_METHOD,
     R_NAME, R_INTRINSIC, R_BUILTIN, R_INSTANCE, R_BYTES, R_NUMBERS, R_SPEC = 1:25
 
@@ -253,9 +253,10 @@ function fill_code(l::AtImage, ::PSpec)::PCode
     local r = Reader(place(l.record))
     local code = read_code!(r)
     local id = Int(number!(r))
-    AHEAD[] && has_ahead(id) && (code.fast = -id)
+    AHEAD[] && has_ahead(id) ? (code.fast = -id) : (code.types_at = r.at)
     return code
 end
+image_types(at::Int)::Vector{Any} = values!(Reader(at))
 function fill_answer(l::AtImage)::Answer
     local r = Reader(place(l.record))
     local said = values!(r)
@@ -322,6 +323,7 @@ function read_roots!(r::Reader)::Nothing
     T_.prims = PData[t::PData for t in values!(r)]
     read_roots!(r, Wellknown); read_roots!(r, Root)
     TYPE[] = value!(r); OPTIONS[] = value!(r); PAGE_OUT[] = value!(r)
+    START_FILES[] = String[x::String for x in values!(r)]
     for _ in 1:Int(number!(r)); local n = symbol!(r); KNOWN[n] = value!(r); end
     return nothing
 end

@@ -172,6 +172,12 @@ function foreign(n::Symbol, a::Vector{Any}, fr::Frame)      # a[1] is the type o
     elseif n === :jl_module_uuid
         local u = (a[2]::PModule).uuid
         return PTuple(Any[(u >> 64) % UInt64, u % UInt64])
+    elseif n === :jl_module_build_id
+        return PTuple(Any[(a[2]::PModule).id % UInt64, UInt64(0)])
+    elseif n === :jl_set_module_uuid
+        local u = (a[3]::PTuple).v
+        (a[2]::PModule).uuid = UInt128(u[1]::UInt64) << 64 | u[2]::UInt64
+        return nothing
     elseif n === :jl_sizeof_stat
         return Int32(8)
     elseif n === :jl_gc_new_weakref_th
@@ -367,6 +373,9 @@ function foreign(n::Symbol, a::Vector{Any}, fr::Frame)      # a[1] is the type o
         local line = a[3]
         line isa PPtr && line.base !== nothing && store!(line, T_.prims[6], Int32(1), 0)
         return (a[2]::PModule).file
+    elseif n === :jl_set_module_edition
+        (a[2]::PModule).edition = a[3]::UInt32
+        return nothing
     elseif n === :jl_get_module_edition
         return (a[2]::PModule).edition
     elseif n === :jl_module_next_counter
@@ -409,6 +418,11 @@ function foreign(n::Symbol, a::Vector{Any}, fr::Frame)      # a[1] is the type o
         err(:ErrorException, "a page has no process to end")
     elseif n === :jl_gc_active_impl
         return PPtr(rt::PData, "the browser's collector", 0)
+    elseif n === :page_fetch                                   # (what the build's packages.jl calls for a download)
+        local bytes = fetched(text_of(a[2]))
+        return bytes === nothing ? nothing : byte_vector(make_type(T_.Array, Any[T_.prims[3], 1]), bytes)
+    elseif n === :jl_crc32c
+        return crc32c(a[2]::UInt32, as_ptr(a[3]), count_of(a[4]))
     elseif n === :JLJITGetJuliaOJIT
         return PPtr(rt::PData, nothing, 0)
     elseif n === :JLJITGetTripleString

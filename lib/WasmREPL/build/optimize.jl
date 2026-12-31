@@ -92,6 +92,13 @@ function answer!(spec::PSpec, mi::Core.MethodInstance)::Bool
     spec.answer = Answer(said, nothing, Any[], Any[], Any[])
     return true
 end
+"What the generator of the page's functions reads of a statement's type: nothing of one that many types could be."
+function kept_type(@nospecialize(t))
+    t isa PObj && t.type.name.name === :Const && (t = type_of(t.f[1]))
+    t = wide(t)
+    return t isa PData && concrete(t) ? t : nothing
+end
+const SPEC_TYPES = IdDict{Any,Vector{Any}}()                 # of the statements of each piece of optimized code
 function optimize!()
     page_display!()
     local work, asked = Core.MethodInstance[], IdDict{Any,Bool}()
@@ -115,6 +122,7 @@ function optimize!()
         any(refused, code.ops) && (no += 1; continue)
         local spec = lift_spec(mi)
         spec.code = code; n += 1
+        src.ssavaluetypes isa Vector{Any} && (SPEC_TYPES[spec] = Any[kept_type(lift_object(t)) for t in src.ssavaluetypes])
         push!(AHEAD_WORK, (spec, src, mi))
         local m = spec.method
         m.specs === nothing && (m.specs = Any[]); push!(m.specs, spec)

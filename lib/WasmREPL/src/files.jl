@@ -15,7 +15,65 @@ const REQUEST = Request(0, "", String[], PageFile(UInt8[], true, nothing, UInt32
 next_number()::Int = (REQUEST.made += 1)
 new_file(dir::Bool, link::Union{Nothing,String} = nothing, mode::Int = dir ? 493 : 420)::PageFile =
     PageFile(UInt8[], dir, link, (mode | (link !== nothing ? 0xa000 : dir ? 0x4000 : 0x8000)) % UInt32, time(), next_number(), 1)
-start_files!()::Nothing = (isempty(FILES) && for p in ("/", "/tmp", "/home", "/home/web_user"); FILES[p] = new_file(true); end; nothing)
+"What a page's files are as it starts, beside its empty folders: a path, then what is in it, and so on. The `Project.toml` of each standard library."
+const START_FILES = Ref(String[])
+function start_files!()::Nothing
+    isempty(FILES) || return nothing
+    for p in ("/", "/tmp", "/home", "/home/web_user", "/home/web_user/.julia", "/home/web_user/.julia/registries", REGISTRY); FILES[p] = new_file(true); end
+    local fs = START_FILES[]
+    for k in 1:2:length(fs)
+        local p = fs[k]
+        local up = folder(p); local missing_ = String[]
+        while !haskey(FILES, up); push!(missing_, up); up = folder(up); end
+        for d in missing_; FILES[d] = new_file(true); end
+        local f = FILES[p] = new_file(false)
+        append!(f.bytes, codeunits(fs[k+1]))
+    end
+    return nothing
+end
+"The folder whose files come over the network as each is first read (Emscripten's lazy files): Julia's registry of packages, which Pkg then reads as its own."
+const REGISTRY = "/home/web_user/.julia/registries/General"
+const REGISTRY_FROM = "https://cdn.jsdelivr.net/gh/JuliaRegistries/General@master"
+const NOT_THERE = Set{String}()
+"The file at a whole path, or nothing."
+function file_at(p::String)::Union{Nothing,PageFile}
+    local f = get(FILES, p, nothing)
+    f === nothing && startswith(p, REGISTRY) && endswith(p, ".toml") && p != "/home/web_user/.julia/registries/General.toml" && !(p in NOT_THERE) || return f
+    local bytes = fetched(string(REGISTRY_FROM, p[ncodeunits(REGISTRY)+1:end]))
+    bytes === nothing && (push!(NOT_THERE, p); return nothing)
+    f = FILES[p] = new_file(false)
+    append!(f.bytes, bytes)
+    return f
+end
+@noinline host_fetch()::Int32 = ccall((:fetch, "julia_fast"), Int32, ())
+@noinline host_word(at::Int32)::Int32 = ccall((:word, "julia_fast"), Int32, (Int32,), at)
+"What a browser is given at an address, or nothing. The program waits for it."
+function fetched(url::String)::Union{Nothing,Vector{UInt8}}
+    FAST[] || return nothing
+    for b in codeunits(url); host_byte(Int32(b)); end
+    local n = Int(host_fetch())
+    n < 0 && return nothing
+    local out = Vector{UInt8}(undef, n)
+    for at in 0:4:n-1
+        local w = host_word(Int32(at)) % UInt32
+        for k in 0:3; at + k < n && (out[at+k+1] = (w >> (8k)) % UInt8); end
+    end
+    return out
+end
+"The checksum CRC-32C (`jl_crc32c`), a byte at a time by a table."
+function crc32c(crc::UInt32, p::PPtr, n::Int)::UInt32
+    if isempty(CRC_TABLE)
+        for i in 0:255
+            local c = UInt32(i)
+            for _ in 1:8; c = c & 1 == 1 ? (c >> 1) ⊻ 0x82f63b78 : c >> 1; end
+            push!(CRC_TABLE, c)
+        end
+    end
+    local c = ~crc
+    for i in 0:n-1; c = CRC_TABLE[((c ⊻ get_byte(p.base, p.at + i)) & 0xff) + 1] ⊻ (c >> 8); end
+    return ~c
+end
+const CRC_TABLE = UInt32[]
 
 "A path from the root, with no `.`, `..` or link left in it; the last name's own link is kept unless `follow`."
 function whole_path(p::String, follow::Bool = true, deep::Int = 0)::String
@@ -36,7 +94,7 @@ function whole_path(p::String, follow::Bool = true, deep::Int = 0)::String
     return string('/', join(out, '/'))
 end
 folder(p::String)::String = (local i = findlast('/', p)::Int; i == 1 ? "/" : p[1:i-1])
-is_folder(p::String)::Bool = (local f = get(FILES, p, nothing); f !== nothing && f.dir)
+is_folder(p::String)::Bool = (local f = file_at(p); f !== nothing && f.dir)
 "The names in a folder."
 function names_in(p::String)::Vector{String}
     local head = p == "/" ? "/" : string(p, '/')
@@ -46,7 +104,7 @@ end
 function open_file(path::String, reads::Bool, writes::Bool, makes::Bool, empties::Bool, appends::Bool = false, only_new::Bool = false, mode::Int = 420)::Int
     isempty(path) && return Base.UV_ENOENT
     local p = whole_path(path)
-    local f = get(FILES, p, nothing)
+    local f = file_at(p)
     if f === nothing
         makes || return Base.UV_ENOENT
         is_folder(folder(p)) || return haskey(FILES, folder(p)) ? Base.UV_ENOTDIR : Base.UV_ENOENT
@@ -211,12 +269,12 @@ function file_call(n::Symbol, a::Vector{Any})
     elseif n === :jl_stat || n === :jl_lstat || n === :jl_fstat
         local o = n === :jl_fstat ? get(OPEN_FILES, count_of(a[2]), nothing) : nothing
         local p = n === :jl_fstat ? "" : c_string(as_ptr(a[2]))
-        local f = o !== nothing ? o.file : isempty(p) ? nothing : get(FILES, whole_path(p, n === :jl_stat), nothing)
+        local f = o !== nothing ? o.file : isempty(p) ? nothing : file_at(whole_path(p, n === :jl_stat))
         f === nothing && return Int32(n === :jl_fstat ? Base.UV_EBADF : Base.UV_ENOENT)
         REQUEST.about = f
         return Int32(0)
     elseif n === :jl_fs_access
-        return Int32(haskey(FILES, whole_path(c_string(as_ptr(a[2])))) ? 0 : Base.UV_ENOENT)
+        return Int32(file_at(whole_path(c_string(as_ptr(a[2])))) !== nothing ? 0 : Base.UV_ENOENT)
     elseif n === :uv_cwd || n === :uv_os_tmpdir || n === :uv_os_homedir
         return put_text(n === :uv_cwd ? REQUEST.cwd : n === :uv_os_tmpdir ? "/tmp" : "/home/web_user", as_ptr(a[2]), as_ptr(a[3]))
     elseif n === :uv_chdir
@@ -285,13 +343,13 @@ function file_call(n::Symbol, a::Vector{Any})
         delete!(LISTS, as_ptr(a[2]).at)
         return Int32(0)
     elseif n === :uv_fs_realpath || n === :uv_fs_readlink
-        local p = whole_path(c_string(as_ptr(a[4])), n === :uv_fs_realpath); local f = get(FILES, p, nothing)
+        local p = whole_path(c_string(as_ptr(a[4])), n === :uv_fs_realpath); local f = file_at(p)
         f === nothing && return Int32(Base.UV_ENOENT)
         n === :uv_fs_readlink && f.link === nothing && return Int32(Base.UV_EINVAL)
         REQUEST.path = n === :uv_fs_realpath ? p : f.link::String
         return Int32(0)
     elseif n === :jl_fs_unlink
-        local p = whole_path(c_string(as_ptr(a[2])), false); local f = get(FILES, p, nothing)
+        local p = whole_path(c_string(as_ptr(a[2])), false); local f = file_at(p)
         f === nothing && return Int32(Base.UV_ENOENT)
         f.dir && return Int32(Base.UV_EPERM)
         f.names -= 1
@@ -300,7 +358,7 @@ function file_call(n::Symbol, a::Vector{Any})
     elseif n === :jl_fs_rename
         return move_file(whole_path(c_string(as_ptr(a[2])), false), whole_path(c_string(as_ptr(a[3])), false))
     elseif n === :jl_fs_copyfile || n === :jl_fs_hardlink
-        local f = get(FILES, whole_path(c_string(as_ptr(a[2]))), nothing); local q = whole_path(c_string(as_ptr(a[3])))
+        local f = file_at(whole_path(c_string(as_ptr(a[2])))); local q = whole_path(c_string(as_ptr(a[3])))
         f === nothing && return Int32(Base.UV_ENOENT)
         is_folder(folder(q)) || return Int32(Base.UV_ENOENT)
         f.dir && return Int32(n === :jl_fs_hardlink ? Base.UV_EPERM : Base.UV_EISDIR)
@@ -318,12 +376,12 @@ function file_call(n::Symbol, a::Vector{Any})
         FILES[q] = new_file(false, c_string(as_ptr(a[2])))
         return Int32(0)
     elseif n === :jl_fs_chmod
-        local f = get(FILES, whole_path(c_string(as_ptr(a[2]))), nothing)
+        local f = file_at(whole_path(c_string(as_ptr(a[2]))))
         f === nothing && return Int32(Base.UV_ENOENT)
         f.mode = (f.mode & ~UInt32(0o7777)) | (count_of(a[3]) & 0o7777) % UInt32
         return Int32(0)
     elseif n === :jl_fs_chown
-        return Int32(haskey(FILES, whole_path(c_string(as_ptr(a[2])))) ? 0 : Base.UV_ENOENT)
+        return Int32(file_at(whole_path(c_string(as_ptr(a[2])))) !== nothing ? 0 : Base.UV_ENOENT)
     end
     # the rest are about a file that is open
     local at = n === :uv_fs_ftruncate || n === :uv_fs_futime ? 4 : 2

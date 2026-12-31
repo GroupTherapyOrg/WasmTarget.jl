@@ -159,11 +159,16 @@ function begin_module(parent::PModule, name::Symbol, std::Bool)::PModule
     else
         push!(m.usings, ROOT.Core)
     end
+    push!(OPEN_MODULES, m)
+    if parent.name === :__toplevel__ && parent.parent === ROOT.Base                    # a package's: `loaded_modules` has it, not a name
+        m.parent = m
+        call(Any[global_value(ROOT.Base, :register_root_module), m])
+        return m
+    end
     local at = binding(parent, name)
     at.kind == GLOBAL && !(at.value isa Undef) && err(:ErrorException, string("cannot declare ", parent.name, ".", name, " constant; it was already declared global"))
     rebound!(at)
     at.kind = CONST; at.value = m; at.target = nothing
-    push!(OPEN_MODULES, m)
     return m
 end
 const OPEN_MODULES = PModule[]

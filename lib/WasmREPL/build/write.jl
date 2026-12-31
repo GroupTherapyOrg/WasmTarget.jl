@@ -5,10 +5,24 @@ include("../src/kernel.jl"); include("../src/lift.jl")
 module Trainer; include("../src/kernel.jl"); include("../src/lift.jl"); end
 # the standard packages a page can load, beside those Julia's own image holds (Random, LinearAlgebra, SHA, ...)
 import Dates, Printf, Statistics, Test, Markdown, InteractiveUtils, Base64, UUIDs, Unicode, Logging, DelimitedFiles, TOML, LinearAlgebra, Random, Serialization, REPL, SparseArrays
-include("pure.jl"); include("optimize.jl")
-# a page has no folders to look for a package in: the packages it has are those of its image
-@eval Base identify_package_env(where::PkgId, name::String) = (for key in keys(loaded_modules); key.name == name && return key, nothing; end; nothing)
-empty!(LOAD_PATH); empty!(DEPOT_PATH)
+include("packages.jl"); include("pure.jl"); include("optimize.jl")
+# a page finds packages as Julia does, in its own files: the standard libraries by their projects, though their code is the image's, and any other
+# from its source, as there is no precompiling. File names are told apart as on Linux, whose way this is in Base.
+@eval Base isfile_casesensitive(path) = isaccessiblefile(path)
+START_FILES[] = Trainer.START_FILES[] = String[x for d in readdir(Sys.STDLIB; join = true) for f in ("Project.toml",) if isfile(joinpath(d, f))
+    for x in (string("/usr/share/julia/stdlib/v", VERSION.major, ".", VERSION.minor, "/", basename(d), "/", f), read(joinpath(d, f), String))]
+for d in readdir(Sys.STDLIB; join = true)                    # (of one that is in the image, a name for the lookup to find)
+    local n = basename(d); local src = joinpath(d, "src")
+    isfile(joinpath(src, "$n.jl")) || continue
+    local held = any(k -> k.name == n, keys(Base.loaded_modules))
+    for (r, _, fs) in walkdir(src), f in fs
+        held && f != "$n.jl" && continue
+        local file = joinpath(r, f)
+        push!(START_FILES[], string("/usr/share/julia/stdlib/v", VERSION.major, ".", VERSION.minor, "/", n, "/src", file[ncodeunits(src)+1:end]), held ? "# in the image\n" : read(file, String))
+    end
+end
+Trainer.START_FILES[] = START_FILES[]
+append!(empty!(LOAD_PATH), Base.DEFAULT_LOAD_PATH); append!(empty!(DEPOT_PATH), ["/home/web_user/.julia"])
 Core.eval(Sys, :(global CPU_NAME = "webassembly"; global CPU_THREADS = 1; global EFFECTIVE_CPU_THREADS = 1))   # (not the builder's)
 filter!(m -> Base.moduleroot(m) !== Main, Base.Docs.modules)           # (the runtime's own help texts)
 init_types!()
@@ -125,7 +139,7 @@ function write_record!(o::Out, @nospecialize(x))
         blob_or_none!(o, x.specs)
     elseif x isa PSpec
         number!(o, R_SPEC); value!(o, x.method); value!(o, x.types); values!(o, x.sparams)
-        x.code === nothing ? number!(o, 0) : blob!(o, q -> (code!(q, PCode(Op[plain(s) for s in x.code.ops], x.code.nslots, x.code.names)); number!(q, get(AHEAD_OF, x, 0)))); blob_or_none!(o, x.callers)
+        x.code === nothing ? number!(o, 0) : blob!(o, q -> (code!(q, PCode(Op[plain(s) for s in x.code.ops], x.code.nslots, x.code.names)); number!(q, get(AHEAD_OF, x, 0)); values!(q, get(SPEC_TYPES, x, Any[])))); blob_or_none!(o, x.callers)
         local w = x.answer
         w === nothing ? number!(o, 0) : blob!(o, function (q)
             values!(q, w.said)
@@ -190,7 +204,7 @@ function train!(programs::Vector{String})
             call(Any[lift_object(Base.page_display), v])
         catch e
             e isa PageThrow || rethrow()
-            try; call(Any[lift_object(sprint), lift_object(showerror), e.value]); catch e; e isa PageThrow || rethrow(); end
+            try; local s = call(Any[lift_object(sprint), lift_object(showerror), e.value]); haskey(ENV, "TRAIN_TRACE") && println(first(src, 60), ": ", first(text_of(s), 400)); catch e; e isa PageThrow || rethrow(); end
         end
         empty!(EXCEPTIONS); empty!(STACK); printed()
     end
@@ -218,6 +232,7 @@ function write_image(path::String, inferred::Vector{Any})
     for x in roots_of(Wellknown); value!(o, x); end
     for x in roots_of(Root); value!(o, x); end
     value!(o, TYPE[]); value!(o, OPTIONS[]); value!(o, PAGE_OUT[])
+    values!(o, Any[START_FILES[]...])
     number!(o, length(KNOWN)); for (n, t) in KNOWN; symbol!(o, n); value!(o, t); end
     values!(o, own_methods(OPEN_METHODS))
     number!(o, length(inferred)); for (h, t) in inferred; word!(o, h); number!(o, new_record(Blob(q -> value!(q, t)))); end
@@ -268,6 +283,11 @@ function write_image(path::String, inferred::Vector{Any})
 end
 if abspath(PROGRAM_FILE) == @__FILE__
     programs = [String(strip(s)) for s in split(read(joinpath(@__DIR__, "..", "test", "programs.txt"), String), r"^-- .*\n"m; keepempty = false)]
+    @eval Trainer function fetched(url::String)::Union{Nothing,Vector{UInt8}}      # (a page asks its browser)
+        local o = IOBuffer()
+        return success(pipeline(`curl -sfL --proto =https -m 60 --url $url`; stdout = o)) ? take!(o) : nothing
+    end
+    append!(programs, ["using Pkg; Pkg.add(\"Example\"); Pkg.status()", "using Example; Example.hello(\"page\")", "Pkg.rm(\"Example\")"])
     println("trained in ", round(@elapsed((Trainer.init_types!(); Trainer.load_methods!(); Trainer.train!(programs))); digits = 1), " s: ", length(Trainer.EXPANDED), " expansions, ", length(Trainer.INFERRED), " answers of inference")
     inferred = trained!()
     println("optimized in ", round(@elapsed(optimize!()); digits = 1), " s"); flush(stdout)
