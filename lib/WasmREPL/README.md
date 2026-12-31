@@ -15,10 +15,42 @@ A small runtime that runs Julia's own lowered code: its types, dispatch, values 
 its parser (JuliaSyntax) and its lowering (JuliaLowering) are not rewritten here. They run in it as they are, which is what lets a
 page run Julia source text it has never seen.
 
-Work in progress. `julia +rc --startup-file=no lib/WasmREPL/build/write.jl julia.image` writes the image from Julia 1.14: Base, its parser, its
-lowering and its compiler. `lib/WasmREPL/build/compile.jl` compiles the runtime to WasmGC with WasmTarget, and `node lib/WasmREPL/build/run.mjs <folder>
-<image> "<source>"` runs source text in it. All 119 programs of `test/programs.txt` answer as native Julia, interpreted or with each function
-compiled to WebAssembly in the page. [DESIGN.md](DESIGN.md) says where this goes: Julia's compiler, itself compiled.
+## What works
+
+| | |
+|---|---|
+| Source text | parsed, lowered, inferred and optimized by Julia 1.14's own code, running in the page |
+| Speed | a function that runs often is compiled to WebAssembly in the page |
+| Prompt | values shown as in Julia's REPL, `ans`, `;` to hide, `pkg>` with `]`, completion with Tab |
+| Errors | Julia's own messages, with stack traces |
+| Standard library | among others LinearAlgebra, Random, Statistics, Dates, Printf, Test and Pkg |
+| Packages | `Pkg.add` of a package written in Julia, from the General registry |
+
+`test/programs.txt` has 205 programs. In the last full run, with each function compiled after its second call, 204 answered exactly as native
+Julia. The other one prints a table of test times, and its column was wider because the test took longer in the page.
+
+## What does not work yet
+
+- Compiling a new function in the page takes a few tenths of a second. This is the main thing being worked on.
+- Packages that need a compiled library (a `_jll`) or run a program while they install.
+- `eigen(A, B)` and `schur(A, B)` of two general matrices, `readline()`, and more than one thread.
+- A stack trace gives the line where a function of Julia's own starts, not the statement, and leaves out inlined functions.
+- Installed packages and files are gone when the page closes.
+- Package files come from jsDelivr by version tag and are not checked against the registry's `git-tree-sha1`.
+
+## Build and run
+
+From the repository's folder, with Julia 1.14 as `julia +rc` and Julia 1.12 as `julia`:
+
+```sh
+julia +rc --startup-file=no lib/WasmREPL/build/write.jl julia.image    # the image: Base, parser, lowering, compiler, standard library
+julia --project=. lib/WasmREPL/build/compile.jl <folder>                   # the runtime, compiled to WasmGC by WasmTarget
+node lib/WasmREPL/build/run.mjs <folder> julia.image "1 + 1"           # run source text in it
+```
+
+Writing the image needs about 10 GB of memory. [DESIGN.md](DESIGN.md) says where this goes: Julia's compiler, itself compiled ahead of time.
+
+## Files
 
 | File | What it is | Ported from |
 |---|---|---|
@@ -29,10 +61,15 @@ compiled to WebAssembly in the page. [DESIGN.md](DESIGN.md) says where this goes
 | `src/toplevel.jl`, `src/macros.jl` | top-level code, struct definitions, `macroexpand` | `toplevel.c`, `ast.c`, `macroexpand.scm` |
 | `src/image.jl`, `build/write.jl` | the image, read when first asked for, and what writes it | `staticdata.c` in purpose |
 | `src/optimized.jl`, `src/emit.jl` | code Julia's compiler makes in the page, and WebAssembly from it | V8's Liftoff; "Beyond Relooper" |
+| `src/whole.jl`, `build/whole.jl` | the image's functions written ahead as WebAssembly (not loaded by the page yet) | |
+| `src/files.jl`, `build/packages.jl` | files in memory, the registry, and Pkg in a page | Emscripten's MEMFS |
+| `build/matrices.jl`, `build/eigenvalues.jl` | matrix routines in Julia | reference LAPACK |
 | `src/page.jl` | what a page calls | |
 | `src/lift.jl` | reads the image from the session that builds it | |
 
-Tests, each against native Julia, run with `julia +rc --startup-file=no lib/WasmREPL/test/<name>.jl`:
+## Tests
+
+Each is checked against native Julia, and runs with `julia +rc --startup-file=no lib/WasmREPL/test/<name>.jl`:
 
 - `image.jl <image>` (any Julia): the programs of `programs.txt` from the image alone, output and error text included;
 - `eval.jl`: the programs of `programs.txt`, given as source text;
