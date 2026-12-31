@@ -39,7 +39,7 @@ const NOT_THERE = Set{String}()
 function file_at(p::String)::Union{Nothing,PageFile}
     local f = get(FILES, p, nothing)
     f === nothing && startswith(p, REGISTRY) && endswith(p, ".toml") && p != "/home/web_user/.julia/registries/General.toml" && !(p in NOT_THERE) || return f
-    occursin("/.", SubString(p, ncodeunits(REGISTRY) + 1)) && return f      # (the registry has none, and jsDelivr takes a minute to say so)
+    occursin("/.", SubString(p, ncodeunits(REGISTRY) + 1)) && return f      # (the registry has none)
     local bytes = fetched(string(REGISTRY_FROM, p[ncodeunits(REGISTRY)+1:end]))
     bytes === nothing && (push!(NOT_THERE, p); return nothing)
     f = FILES[p] = new_file(false)
