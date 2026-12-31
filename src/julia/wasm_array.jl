@@ -671,6 +671,28 @@ their none.
 @quarantine pin"sdk/lib/_internal/wasm/common/typed_data.dart:1243 _I8ByteBuffer.==" "two pointers share their base when their data arrays are one object, compared by identity, as dart's two byte buffers are equal only when their data arrays are identical; Julia differs: natively every Ptr is an integer of one address space, and two base-less pointers share their none" Core.Ptr @noinline wasm_pointer_same_base(x::Ptr, y::Ptr)::Bool = Base.compilerbarrier(:const, true)
 
 """
+    wasm_pointer_direct(p) -> Bool
+
+Whether the pointer `p` is at an element of a memory of its own elements: its base a `Memory{T}` and its offset a multiple of an
+element's size. A program then reads the elements where they are (`wasm_pointer_memory`), and asks no more what a pointer's bytes lie
+in, as dart's typed lists read their own array where a list's data is of its element's array type (sdk/lib/_internal/wasm/common/
+typed_data.dart:92 ByteDataBase). Elements that are a machine's
+numbers are told by the memory's array alone, for its bits are the element's whichever number they are. Julia's differs: natively an
+address says nothing of the object it is in, so never, hidden from inference as wasm_pointer_based's answer is.
+"""
+@quarantine pin"precedent(dart: sdk/lib/_internal/wasm/common/typed_data.dart:92 ByteDataBase)" "whether a pointer is at an element of a memory of its own elements, as dart's typed lists test for their own array before they read it as elements; Julia differs: natively a Ptr is an address, which says nothing of the object it is in" Core.compilerbarrier @noinline wasm_pointer_direct(p::Ptr)::Bool = Core.compilerbarrier(:const, false)
+
+"""
+    wasm_pointer_memory(p) -> Memory{T}
+
+The memory a pointer is at an element of, where `wasm_pointer_direct(p)`; anywhere else the program stops, at the cast wasm makes.
+Natively a memory of no elements at the pointer, which no program is given.
+"""
+@quarantine pin"precedent(dart: sdk/lib/_internal/wasm/common/typed_data.dart:92 ByteDataBase)" "the memory of its own elements a pointer is at one of, which dart's typed list reads as its own data array; Julia differs: natively a memory is wrapped around an address" Base.unsafe_wrap @noinline function wasm_pointer_memory(p::Ptr{T})::Memory{T} where {T}
+    return Base.unsafe_wrap(Memory{T}, p, 0)
+end
+
+"""
     wasm_pointer_offset(p) -> UInt
 
 The pointer `p`'s byte offset from its base's first element, or its integer address where it has no base,

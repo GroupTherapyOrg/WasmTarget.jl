@@ -48,7 +48,7 @@ Ordinary Julia: structs, multiple dispatch, closures, arrays, dictionaries, exce
 
 Not yet: `eval`, files and standard input, sparse solvers, and `combine` and joins in DataFrames.
 
-[What works](https://grouptherapyorg.github.io/WasmTarget.jl/works/) has the full table, each row with the file that checks it. [Examples](https://grouptherapyorg.github.io/WasmTarget.jl/examples/) runs whole programs in the page.
+[What works](https://grouptherapyorg.github.io/WasmTarget.jl/works/) has the full table, each row with the file that checks it. [Examples](https://grouptherapyorg.github.io/WasmTarget.jl/examples/) runs whole programs in the page. The [playground](https://grouptherapyorg.github.io/WasmTarget.jl/playground/) is a preview, still in development, of Julia itself with its compiler running in the browser.
 
 ## How answers are checked
 

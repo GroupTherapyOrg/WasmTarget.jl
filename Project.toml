@@ -1,6 +1,6 @@
 name = "WasmTarget"
 uuid = "9f3a1415-1112-405b-ae89-c61daf9872bd"
-version = "0.9.2"
+version = "0.9.3"
 authors = ["Dale Black"]
 
 [deps]
@@ -37,9 +37,10 @@ StyledStrings = "f489334b-da3d-4c2e-b8f0-e476e12c162b"
 Tables = "bd369af6-aec1-5ad0-b16a-f7cc5008161c"
 TOML = "fa267f1f-6049-4f14-aa54-33bafae1ed76"
 Unicode = "4ec0a83e-493e-50e2-b9ac-8f72acf5a8f5"
+UnsafeArrays = "c4a57d5a-5b31-53a6-b365-19f8c011fbd6"
 
 [extensions]
-WasmTargetBumperExt = "Bumper"
+WasmTargetBumperExt = ["Bumper", "UnsafeArrays"]
 WasmTargetCSVExt = "CSV"
 WasmTargetDataFramesExt = "DataFrames"
 WasmTargetDatesExt = "Dates"
@@ -65,6 +66,7 @@ WasmTargetStyledStringsExt = "StyledStrings"
 WasmTargetTablesExt = "Tables"
 WasmTargetTOMLExt = "TOML"
 WasmTargetUnicodeExt = "Unicode"
+WasmTargetUnsafeArraysExt = "UnsafeArrays"
 
 [compat]
 # Tilde specifiers pin to supported minor lines only: the typed-IR format the
@@ -104,6 +106,7 @@ StyledStrings = "1"
 Tables = "1"
 TOML = "1"
 Unicode = "1"
+UnsafeArrays = "1"
 Test = "1"
 julia = "~1.12, ~1.13"
 

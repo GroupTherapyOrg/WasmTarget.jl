@@ -46,6 +46,8 @@ each row here has a native one, Julia's evaluation of it, so the row names the f
     # a managed pointer's parts, the pointer_query arm
     LoweredPrimitive(wasm_pointer_based, :pointer_query, :based, Core.Bool),
     LoweredPrimitive(wasm_pointer_same_base, :pointer_query, :same_base, Core.Bool),
+    LoweredPrimitive(wasm_pointer_direct, :pointer_query, :direct, Core.Bool),
+    LoweredPrimitive(wasm_pointer_memory, :pointer_query, :memory, Core.GenericMemory),
     LoweredPrimitive(wasm_pointer_offset, :pointer_query, :offset, Core.UInt),
     LoweredPrimitive(wasm_pointer_extent, :pointer_query, :extent, Core.Int),
     LoweredPrimitive(wasm_pointer_copy!, :pointer_query, :copy, Core.Nothing),
