@@ -437,3 +437,7 @@ module M10; const a = 1; end; import .M10: a as aa; r10() = aa + 1; [r10() for _
 struct P7; a::Int; end; mk() = P7(3).a; [mk() for _ in 1:5]; struct P7; a::Float64; end; mk(), Base.infer_return_type(mk)
 -- 210
 Core.declare_const(Main, :late); f7() = late; a = Base.infer_return_type(f7), isdefined(Main, :late), Base.binding_kind(Main, :late) == Base.PARTITION_KIND_UNDEF_CONST; Core.declare_const(Main, :late, 5); a, [f7() for _ in 1:4], Base.infer_return_type(f7)
+-- 211
+module U1; import Base: *; struct Dm{N}; end; @generated function *(a0::Dm, a::Dm...); d = Any[]; for x in (a0, a...); append!(d, x.parameters[1]); end; t = (sort!(d; by = string)...,); :(Dm{$t}()); end; end; g5(c) = mapreduce(first, *, c; init = U1.Dm{()}()); c = Tuple{Any}[(U1.Dm{(2,)}(),), (U1.Dm{(1,)}(),)]; string(g5(c)), Base.infer_return_type(g5, (typeof(c),)), isdefined(which(*, (U1.Dm{()}, U1.Dm{()})), :source)
+-- 212
+fr(n::Int, m) = n == 0 ? 0 : fr(n - 1, (m,)); fq(n::Int, m) = n == 0 ? 0 : fq(n - 1, (m,)); r = which(fr, (Int, Int)); a = isdefined(r, :recursion_relation); r.recursion_relation = (a...) -> false; a, isdefined(r, :recursion_relation), isdefined(which(fq, (Int, Int)), :recursion_relation), fr(3, 1), Base.infer_return_type(fr, (Int, Int))

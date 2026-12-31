@@ -26,7 +26,7 @@ page run Julia source text it has never seen.
 | Standard library | among others LinearAlgebra, Random, Statistics, Dates, Printf, Test and Pkg |
 | Packages | `Pkg.add` of a package written in Julia, from the General registry |
 
-`test/programs.txt` has 210 programs. All of them answer exactly as native Julia, interpreted and with each function compiled after its second
+`test/programs.txt` has 212 programs. All of them answer exactly as native Julia, interpreted and with each function compiled after its second
 call. `test/everyday.txt` has 199 lines the image was not trained on. All but the eight that use random numbers or times were compared with native
 Julia's output: 177 of 191 are the same. Two of the others need the eigenvalue routines of the next image, six list methods in another order, one
 ends in another digit (the page has no LAPACK), two print times or random numbers, and three differ by how the comparison runs native Julia.

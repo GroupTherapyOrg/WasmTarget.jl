@@ -602,3 +602,7 @@ StackOverflowError()
 (3.0, Float64)
 -- 210
 ((Any, false, true), [5, 5, 5, 5], Int64)
+-- 211
+("Main.U1.Dm{(1, 2)}()", Any, false)
+-- 212
+(false, true, false, 0, Int64)

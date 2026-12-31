@@ -79,7 +79,7 @@ mutable struct PMethod
     generator::Any
     const expanded::Dict{UInt,Any}
     specs::Any                     # its PSpecs, or what gives them
-    const facts::PSvec             # what its code says of it (src/compiler.jl)
+    facts::PSvec                   # what its code says of it (src/compiler.jl)
     const instances::Vector{Any}   # its `MethodInstance`s
 end
 PMethod(name::Symbol, m::PModule, @nospecialize(sig), nargs::Int, isva::Bool, nparams::Int, file::Symbol, line::Int, @nospecialize(code), @nospecialize(gen), had::Dict{UInt,Any}, facts::PSvec) =
@@ -707,6 +707,7 @@ function record_field(@nospecialize(x), n::Symbol)
         n === :did_scan_source && return made_here(x) ? 0x02 : 0x03          # (without its first bit, inference asks for jl_scan_method_source_now)
         n === :is_for_opaque_closure && return false
         n === :dispatch_status && return 0x01
+        n === :source && x.generator !== nothing && only_generated(x) && return UNDEF
         n === :source && return x.facts.v[F_SLOTS]::String   # (its slots' flags, which is what is asked of the string itself; its code, by jl_uncompress_ir)
         n === :debuginfo && return lines_of(x)
         n === :recursion_relation && return (local r = x.facts.v[F_RECURSION]; r === nothing ? UNDEF : r)
@@ -772,6 +773,7 @@ function field_defined(@nospecialize(x), @nospecialize(name))::Bool
     return !(record_field(x, name::Symbol) isa Undef)
 end
 function set_field!(@nospecialize(x), @nospecialize(name), @nospecialize(v))
+    x isa PMethod && name === :recursion_relation && return (x.facts = PSvec(copy(x.facts.v)); x.facts.v[F_RECURSION] = v)       # (alike methods share their facts)
     x isa PObj || err(:ErrorException, "setfield!: immutable struct of type $(show_type(type_of(x))) cannot be changed")
     filled(x.type.name).mutable || err(:ErrorException, "setfield!: immutable struct of type $(x.type.name.name) cannot be changed")
     local i = name isa Int ? name : field_at(x.type, name)

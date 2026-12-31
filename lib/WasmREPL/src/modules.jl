@@ -77,6 +77,8 @@ function note_user!(b::PBinding, @nospecialize(u))::Nothing
     end
     return nothing
 end
+"Whether a `@generated` function has no ordinary body (method.c: `:generated_only`), for which Julia keeps no source."
+only_generated(m::PMethod)::Bool = (local ops = code_of_method(m).ops; length(ops) == 1 && ops[1].code == O_REFUSED)
 "The names in a method's text (module.c jl_scan_method_source_now): those of modules made in the page and of Main. No program gives Base's another meaning."
 function note_names!(m::PMethod)::Nothing
     made_here(m) || return nothing
