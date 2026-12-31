@@ -18,6 +18,7 @@
 ### Fixed
 
 * A program could answer wrongly, with no error, where a variable that a closure takes was assigned a second time, or where a struct has a field of any type, and another object of the same kind held a value of another type. ImageMorphology's `erode` and `dilate` were such programs.
+* On Julia 1.13, `hash` of a tuple whose types are known only as the program runs gave another number than Julia's, so such a tuple was not found in a `Dict` by an equal one.
 * `@fastmath` refused whole powers, such as `x^2`, and comparing or negating plain floats, such as `x < y` and `-x`.
 * `sizeof(T)` where `T` is known only as the program runs was refused. It gives the size, and raises Julia's error for a type without one.
 

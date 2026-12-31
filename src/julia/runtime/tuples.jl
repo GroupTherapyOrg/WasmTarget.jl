@@ -23,7 +23,7 @@ end
     return anymissing ? missing : true
 end
 @quarantine pin"julia/base/tuple.jl:581 hash" "Base's loop for a long tuple, for one of a length only run time knows" Base.hash function tuple_hash(t::Tuple, h::UInt)::UInt
-    local out = h + Base.tuplehash_seed
+    local out = hash((), h)     # (Julia 1.12 adds the seed, 1.13 xors it)
     for i in length(t):-1:1
         out = hash(t[i], out)
     end
