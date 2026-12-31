@@ -1,5 +1,26 @@
 # Changelog
 
+## [0.9.4](https://github.com/GroupTherapyOrg/WasmTarget.jl/compare/v0.9.3...v0.9.4) (2026-12-31)
+
+### Images and Fourier transforms are tested again
+
+* Images.jl's packages, FFTL and FFTW were not tested in 0.9.0 to 0.9.3, and some of their programs were refused there. Filters, edges, resizing, colours, thresholds, labels and transforms have tests now, each compared with native Julia.
+* A filter with a large kernel needs no FFTW. Load FFTL as well (`import FFTL`) and it uses a Fourier transform where ImageFiltering would.
+* WasmTarget can be installed beside ImageEdgeDetection, which needs an older Interpolations.
+* `label_components`, `component_boxes` and the shapes `strel_diamond` and `strel_box` were refused.
+* Recursive filters, and `imfilter` of integer pixels with `NA`, took a replacement meant for other arrays.
+
+### New
+
+* LoopVectorization: a `@turbo` loop runs as the loop it was written as.
+* LinearSolve, NonlinearSolve and OrdinaryDiffEq's Vern7 have tests. NonlinearSolve needs the chunk size of its derivatives named, `NewtonRaphson(autodiff = AutoForwardDiff(chunksize = 2))`, or `AutoFiniteDiff()`: a solver that picks the size itself is refused.
+
+### Fixed
+
+* A program could answer wrongly, with no error, where a variable that a closure takes was assigned a second time, or where a struct has a field of any type, and another object of the same kind held a value of another type. ImageMorphology's `erode` and `dilate` were such programs.
+* `@fastmath` refused whole powers, such as `x^2`, and comparing or negating plain floats, such as `x < y` and `-x`.
+* `sizeof(T)` where `T` is known only as the program runs was refused. It gives the size, and raises Julia's error for a type without one.
+
 ## [0.9.3](https://github.com/GroupTherapyOrg/WasmTarget.jl/compare/v0.9.2...v0.9.3) (2026-12-31)
 
 ### New
