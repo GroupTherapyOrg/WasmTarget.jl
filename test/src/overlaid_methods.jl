@@ -19,24 +19,6 @@ const ANSWERED = Dict(
     :write => "a String's and a byte Vector's, which the replacement writes as they do",
 )
 
-# the methods of Julia's that a replacement takes calls of, besides the one it stands for
-function hidden_by(table)
-    local world = Base.get_world_counter()
-    local lookup = W.WasmMethodTable(world, true)
-    local chosen(sig) = (m = first(Core.Compiler._findsup(sig, nothing, world)); m === nothing ? nothing : m.method)
-    local out = Pair{Method,Method}[]
-    for m in Base.MethodList(table)
-        local stands = chosen(m.sig)
-        for x in something(Base._methods_by_ftype(m.sig, nothing, -1, world), ())
-            local both = typeintersect(m.sig, x.method.sig)
-            x.method === stands || both === Union{} || chosen(both) !== x.method && continue
-            x.method === stands && continue
-            local found = Core.Compiler.findall(both, lookup; limit = -1)
-            found !== nothing && any(y -> y.method === m, found.matches) && push!(out, m => x.method)
-        end
-    end
-    return out
-end
 # (Base writes an atomic's operations once for each type: src/patch/runtime_internals.jl has each once for them all)
 of_atomics(m::Method) = m.module === Base.Threads && basename(string(m.file)) == "atomics.jl"
 

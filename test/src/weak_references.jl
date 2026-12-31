@@ -18,6 +18,7 @@ w3(n::Int64)::Int64 = (obj = [n]; o = [n, n]; r = either(n, obj); r.value = o; I
 w4(n::Int64)::Int64 = (obj = [n]; v = Any[WeakRef(obj), Holder(obj), 1 => 2, "a", 5.0, 'c']; r = try; getfield(v[n], :value); catch e; e isa FieldError; end; r === obj ? 1 : r === true ? 2 : 3)
 w5(n::Int64)::Int64 = (obj = [n]; w = WeakRef(obj); r = try; getfield(w, isodd(n) ? :value : :bad); catch e; e isa FieldError; end; r === obj ? 1 : r === true ? 2 : 3)
 w6(n::Int64)::Int64 = (o = [n]; first = HELD.value === OBJ; HELD.value = o; r = first && HELD.value === o; HELD.value = OBJ; Int64(r))
+w20(n::Int64)::Int64 = (a = Any[n]; push!(a, WeakRef(a)); s = WeakRef(); s.value = s; Int64(repr(a) == "Any[$n, WeakRef(Any[#= circular reference @-2 =#])]") + 2 * Int64(repr(s) == "WeakRef(WeakRef(#= circular reference @-1 =#))") + 4 * Int64(sprint(show, WeakRef(Float32(n)); context = :typeinfo => Float32) == "WeakRef($n.0f0)"))
 w7(n::Int64)::Int64 = (w = WeakRef([n]); try; getfield(w, :bad); 1; catch e; e isa FieldError ? 2 : 3; end)
 w8(n::Int64)::Int64 = Int64(HELD == WeakRef(OBJ)) + 2 * Int64(hash(HELD) == hash(OBJ)) + 4 * Int64(repr(HELD) == "WeakRef([10, 20, 30])")
 w9(n::Int64)::Int64 = get(TABLE, OBJ, -1) + n

@@ -12,4 +12,20 @@ issubset(CHOSEN, GROUPS) || error("no such group: $(join(setdiff(CHOSEN, GROUPS)
     @testset "$group" for group in CHOSEN
         texts_match(include(joinpath(@__DIR__, group * ".jl")))
     end
+    # A replacement of a package's method (ext/) answers for each other method of the package's it takes calls of, as test/src/overlaid_methods.jl
+    # has it for Julia's own: why each is right
+    @testset "a replacement answers for every method it takes calls of" begin
+        local answered = Dict(
+            :_erase_callback_types => "a set whose types are erased already, which is itself",
+            :anyeltypedual => "asks the package's own method, as the program is compiled",
+            :isequal_row => "a tuple of one column, the last of the package's calls to itself",
+            :isinplace => "a SciMLFunction's, which the replacement asks for; and a FunctionWrappersWrapper's, which holds host pointers",
+            :numargs => "a composed function's inner one; and a RuntimeGeneratedFunction's, which is made by eval",
+            :promote_f => "every way to wrap a right-hand side in host pointers, which a module has none of",
+        )
+        for (m, hidden) in hidden_by(W.EXT_METHOD_TABLE)
+            haskey(answered, m.name) || @info "a method of a package's is hidden" m hidden
+            @test haskey(answered, m.name)
+        end
+    end
 end

@@ -231,6 +231,12 @@ function text_here(text::String, str::AbstractString, pos::Int, len::Int)::Union
     end
     return true, pos
 end
+# `parse` of a DateTime in the ISO format is a reader of its own, which takes no more digits than the format has: Julia chooses it by the
+# format's type, which one made at run time has not
+@overlay EXT_METHOD_TABLE function Base.parse(::Type{DateTime}, s::AbstractString, df::RunTimeFormat)
+    text_of(df) == "yyyy-mm-dd\\THH:MM:SS.s" && return parse(DateTime, s, ISODateTimeFormat)
+    return invoke(parse, Tuple{Type{DateTime},AbstractString,DateFormat}, DateTime, s, df)
+end
 @overlay EXT_METHOD_TABLE function Dates.tryparsenext_internal(::Type{Date}, str::AbstractString, pos::Int, len::Int, df::RunTimeFormat, raise::Bool)
     got = run_time_values(str, pos, len, df, raise)
     got === nothing && return nothing
