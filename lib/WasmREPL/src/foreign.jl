@@ -375,7 +375,7 @@ function foreign(n::Symbol, a::Vector{Any}, fr::Frame)      # a[1] is the type o
     elseif n === :jl_get_world_counter || n === :jl_get_tls_world_age
         return NOW
     elseif n === :jl_is_in_pure_context || n === :jl_generating_output || n === :jl_is_debugbuild || n === :jl_is_assertsbuild
-        return rt === T_.prims[1] ? false : n === :jl_is_assertsbuild ? Int8(0) : Int32(0)
+        return rt === T_.prims[1] ? false : n === :jl_is_assertsbuild || n === :jl_is_in_pure_context ? Int8(0) : Int32(0)
     elseif n === :jl_threadid
         return Int16(0)
     elseif n === :jl_gc_safepoint || n === :jl_gc_enable || n === :jl_cpu_pause || n === :jl_set_newly_inferred

@@ -65,10 +65,18 @@ identity, so the Dict always asks `==`, the object's address.
 @quarantine pin"julia/src/staticdata.c:2987 jl_as_global_root" "Julia's literal Strings are objects, rooted once by contents in compressed IR, and a const binding's String is its own object; dart keys its constants by value, so a String constant is keyed by the object the IR holds" Core.String mutable struct StringObject
     const s::String
 end
+@static if VERSION < v"1.14-"
 @quarantine pin"julia/src/staticdata.c:2987 jl_as_global_root" "two String constants are one exactly when the IR holds one object, told by its address" Base.pointer_from_objref Base.:(==)(a::StringObject, b::StringObject)::Bool =
     pointer_from_objref(a.s) == pointer_from_objref(b.s)
 @quarantine pin"julia/src/staticdata.c:2987 jl_as_global_root" "a String constant's hash is its object's address, as its equality" Base.pointer_from_objref Base.hash(k::StringObject, h::UInt)::UInt =
     hash(UInt(pointer_from_objref(k.s)), h)
+else
+# Julia 1.14's compiled code holds every String constant by its contents, a const binding's with the literals: `pointer(KS) == pointer("hello")`
+@quarantine pin"julia/src/staticdata.c:2987 jl_as_global_root" "two String constants of the same contents are one object in the code Julia 1.14 compiles" Core.:(===) Base.:(==)(a::StringObject, b::StringObject)::Bool =
+    a.s === b.s
+@quarantine pin"julia/src/staticdata.c:2987 jl_as_global_root" "a String constant's hash is its contents', as its equality" Base.hash Base.hash(k::StringObject, h::UInt)::UInt =
+    hash(k.s, h)
+end
 
 """
     HeldStrings(constant)
@@ -102,7 +110,7 @@ end
 # and each field, an #undef field only against an #undef one
 @quarantine pin"julia/src/builtins.c:243 jl_egal__bitstag" "jl_egal's walk, a String compared by its object where jl_egal compares its contents" Base.ismutable function _same_objects(@nospecialize(a), @nospecialize(b))::Bool
     ccall(:jl_value_ptr, Ptr{Cvoid}, (Any,), a) == ccall(:jl_value_ptr, Ptr{Cvoid}, (Any,), b) && return true
-    a isa String && return b isa String && pointer_from_objref(a) == pointer_from_objref(b)
+    a isa String && return b isa String && (VERSION < v"1.14-" ? pointer_from_objref(a) == pointer_from_objref(b) : a === b)
     b isa String && return false
     if a isa Core.SimpleVector
         b isa Core.SimpleVector && length(a) == length(b) || return false

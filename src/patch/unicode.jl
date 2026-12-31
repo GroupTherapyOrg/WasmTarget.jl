@@ -657,10 +657,10 @@ end
 # Base's own body (julia/base/show.jl:1577), its ccall of jl_is_operator the port above: cconvert to a
 # Cstring is the String or Symbol itself (julia/base/strings/cstring.jl:65, :105), and unsafe_convert of a
 # String (cstring.jl:83) throws Base's ArgumentError where memchr finds a NUL in its bytes (containsnul,
-# cstring.jl:78; Base._search, the memchr port of src/patch/string.jl), a Symbol's name holding none (its
+# cstring.jl:78, its memchr the walk of src/patch/string.jl), a Symbol's name holding none (its
 # unsafe_convert, cstring.jl:106, checks nothing); the name is the String or the Symbol's (wasm_symbol_name)
 @quarantine pin"julia/base/show.jl:1577 _isoperator" "Base's _isoperator is a jl_is_operator foreigncall into libjulia's flisp parser through a Cstring; a wasm module has no libjulia, so the port of jl_is_operator, after the Cstring conversion's NUL check" Base._isoperator @consistent_overlay METHOD_TABLE function Base._isoperator(s::Union{String,Symbol})::Bool
-    s isa String && Base._search(s, 0x00) !== nothing &&
+    s isa String && Base.containsnul(s) &&
         throw(ArgumentError("embedded NULs are not allowed in C strings: $(repr(s))"))
     return jl_is_operator(s isa Symbol ? wasm_symbol_name(s) : s) != 0
 end
@@ -679,8 +679,14 @@ end
 # Base's conversion passes: cconvert to a Cstring is the Symbol itself (julia/base/strings/cstring.jl:105) and its
 # unsafe_convert (:106) the pointer jl_symbol_name returns, with no NUL check (a Symbol's name holds no NUL: jl_symbol_n
 # refuses one); the name is the Symbol's (wasm_symbol_name, dart's Symbol.getName)
+@static if VERSION < v"1.14-"
 @quarantine pin"julia/base/show.jl:1605 is_syntactic_operator" "Base's is_syntactic_operator is a jl_is_syntactic_operator foreigncall into libjulia's flisp parser through a Cstring; a wasm module has no libjulia, so the port over the Symbol's name" Base.is_syntactic_operator @consistent_overlay METHOD_TABLE Base.is_syntactic_operator(s::Symbol)::Bool =
     jl_is_syntactic_operator(wasm_symbol_name(s)) != 0
+else
+# (Julia 1.14 has it in Base.Meta)
+@quarantine pin"julia/base/show.jl:1605 is_syntactic_operator" "Base's is_syntactic_operator is a jl_is_syntactic_operator foreigncall into libjulia's flisp parser through a Cstring; a wasm module has no libjulia, so the port over the Symbol's name" Base.Meta.is_syntactic_operator @consistent_overlay METHOD_TABLE Base.Meta.is_syntactic_operator(s::Symbol)::Bool =
+    jl_is_syntactic_operator(wasm_symbol_name(s)) != 0
+end
 
 # Base's identifier-character predicates by overlay (julia/base/show.jl:1542 is_id_start_char, :1543
 # is_id_char): Base asks libjulia's flisp extensions jl_id_start_char and jl_id_char (julia/src/flisp/

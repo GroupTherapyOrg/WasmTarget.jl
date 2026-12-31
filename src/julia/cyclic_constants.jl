@@ -128,6 +128,8 @@ end
             nothing
         elseif cls === BigFloat && field.index != 0
             bigfloat_constant_limbs(statics, v)
+        elseif cls === Core.TypeName && Symbol(field.name) in TYPENAME_MASKS
+            typename_mask(statics, v, Symbol(field.name))
         elseif (local owner_of = memory_owner(v, field.name)) !== nothing
             owner_of(statics, v, field.name, at)
         elseif field.index != 0 && (cls, Symbol(field.name)) in REMADE_POINTER_FIELDS
@@ -341,6 +343,8 @@ end
                     bigint_constant_field(statics, v, field.index, at)
                 elseif cls === BigFloat && field.index != 0
                     bigfloat_constant_limbs(statics, v)
+                elseif cls === Core.TypeName && Symbol(field.name) in TYPENAME_MASKS
+                    typename_mask(statics, v, Symbol(field.name))
                 elseif (local owner_of = memory_owner(v, field.name)) !== nothing
                     owner_of(statics, v, field.name, at)
                 elseif field.index != 0 && (cls, Symbol(field.name)) in REMADE_POINTER_FIELDS

@@ -38,9 +38,11 @@ end
     for i in 0:n - 1
         unsafe_store!(p, c_load64(a + ((32 + 8 * i) % UInt32)), 5 + i)
     end
-    n > 1 << 16 && c_trim()
     return nothing
 end
+# the memory a large number took is freed once every result of the call is read
+@quarantine pin"julia/base/mpfr.jl:246 rounding_raw" "what a large number left in the C libraries' memory is freed" Base.unsafe_load mpfr_done(x::Ptr{BigFloat})::Nothing =
+    mpfr_limbs(unsafe_load(Ptr{UInt64}(x), 1)) > 1 << 16 ? c_trim() : nothing
 
 @quarantine pin"julia/base/mpfr.jl:246 rounding_raw" "BigFloat's constructor calls libmpfr's mpfr_custom_get_size (MPFR 4.2.2 src/stack_interface.c), the bytes of a significand" Base.Csize_t @noinline mpfr_custom_get_size(prec::Clong)::Csize_t = Csize_t(8 * mpfr_limbs(prec % UInt64))
 @quarantine pin"julia/base/mpfr.jl:246 rounding_raw" "Base's frexp calls libmpfr's mpfr_frexp, MPFR's own, the exponent through a pointer" Base.unsafe_store! @noinline function mpfr_frexp(e::Ptr{Clong}, y::Ptr{BigFloat}, x::Ptr{BigFloat}, rnd::Int32)::Int32
@@ -48,11 +50,13 @@ end
     local r = ccall((:mpfr_frexp, "julia_c"), Int32, (UInt32, UInt32, UInt32, Int32), out, mpfr_operand(UInt32(0), y), mpfr_operand(UInt32(1), x), rnd)
     unsafe_store!(e, c_load64(out) % Clong)
     mpfr_take(y, UInt32(0))
+    mpfr_done(y)
     return r
 end
 @quarantine pin"julia/base/mpfr.jl:246 rounding_raw" "Base's tryparse calls libmpfr's mpfr_set_str, MPFR's own, over a copy of the text" Core.Ptr @noinline function mpfr_set_str(z::Ptr{BigFloat}, s::Cstring, base::Int32, rnd::Int32)::Int32
     local r = ccall((:mpfr_set_str, "julia_c"), Int32, (UInt32, UInt32, Int32, Int32), mpfr_operand(UInt32(0), z), c_string_in(UInt32(1), Ptr{UInt8}(s)), base, rnd)
     mpfr_take(z, UInt32(0))
+    mpfr_done(z)
     return r
 end
 # mpfr_strtofr tells where the number ends in the text, which a package's reader of numbers asks for (Parsers.jl's, of a BigFloat)
@@ -62,6 +66,7 @@ end
     local r = ccall((:mpfr_strtofr, "julia_c"), Int32, (UInt32, UInt32, UInt32, Int32, Int32), mpfr_operand(UInt32(0), z), text, at, base, rnd)
     mpfr_take(z, UInt32(0))
     unsafe_store!(stop, Ptr{UInt8}(s) + (c_load32(at) - text))
+    mpfr_done(z)
     return r
 end
 @quarantine pin"julia/base/mpfr.jl:1216 string_mpfr" "Base's string_mpfr calls libmpfr's mpfr_asprintf, MPFR's own, of one number; its text is copied out and freed" Base.unsafe_store! @noinline function mpfr_asprintf(out::Ptr{Ptr{UInt8}}, format::Ptr{UInt8}, x::Ptr{BigFloat})::Int32

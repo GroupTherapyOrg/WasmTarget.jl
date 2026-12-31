@@ -198,7 +198,7 @@ unused where Julia's effects prove it (hasWasmPureFunctionPragma).
         # entry records the depth, calls the function inside a try_table catching every exception, and on
         # an escape restores the depth and throws the exception on (throw_ref), so a call the host makes,
         # top-level or from inside an import, leaves the stack as it found it. Wasm catches no trap, so a
-        # call after a trap starts where the trap left the stack (dev/formal/TaskExcStack.tla, ESCAPES).
+        # call after a trap starts where the trap left the stack (dev/formal/TaskExcStackEscape.tla, ESCAPES).
         # The module's own calls call the function itself, so a call from inside a catch keeps the
         # caller's stack
         # The task's dynamic scope is saved and restored so too, as JL_TRY's handler does (julia/src/rtutils.c:268)

@@ -951,8 +951,8 @@ dart's walk to a type parameter's bound has nothing to walk.
         local kinds = open_type_value_kinds(cls)
         cls = length(kinds) == 1 ? kinds[1] : supertype(DataType)
     end
-    cls isa DataType && Base.isType(cls) && cls.parameters[1] isa TypeVar && (cls = supertype(DataType))
-    cls isa DataType && Base.isType(cls) && !(cls.parameters[1] isa TypeVar) && (cls = type_value_class(cls.parameters[1]))
+    Base.isType(cls) && cls.parameters[1] isa TypeVar && (cls = supertype(DataType))
+    Base.isType(cls) && !(cls.parameters[1] isa TypeVar) && (cls = type_value_class(cls.parameters[1], self.component))
     cls isa DataType || reject!(Unquarantined("src/translator.jl toMostSpecificInterfaceType: $original_type, no class but a $(typeof(cls))"), at)
     return Nothing <: original_type && cls !== Any ? Union{Nothing,cls} : cls
 end
@@ -1509,11 +1509,11 @@ nullable, its own class's box), so `this` and an argument of the class read one 
     local cls = nir_argument_type(member, NirArgument(1))
     (cls isa Type && nir_carries_data(cls)) ||
         reject!(Internal("$at: $member, a method of a function or a constructor, has no `this`"), at)
-    if cls isa DataType && Base.isType(cls)
+    if Base.isType(cls)
         local x = cls.parameters[1]
-        cls = x isa TypeVar ? Base.unwrap_unionall(Type) : type_value_class(x)
+        cls = x isa TypeVar ? supertype(DataType) : type_value_class(x, self.component)
     elseif cls isa UnionAll
-        cls = cls <: Type ? Base.unwrap_unionall(Type) : unionall_class(cls, at)
+        cls = cls <: Type ? supertype(DataType) : unionall_class(cls, at)
     end
     local builtin = get(self.builtin_types[], cls, nothing)
     # a primitive class with no builtin type is translateStorageType's: its register, or, nullable, its own
@@ -1607,12 +1607,12 @@ Reshaped: `node` — a NIR argument carries no type; the member and the argument
 """
 The wasm type of a field. dart asserts its field is not late; a Julia struct's reference field past
 the fields every constructor assigns may be undefined (`new()` leaves it so, `isdefined` false), so
-past Julia's own count of them (`Core.Compiler.datatype_min_ninitialized`) a reference field is
+past Julia's own count of them a field holding a reference (`field_may_be_null`) is
 nullable, its read checking for Julia's UndefRefError.
 """
 @parity "dart2wasm/lib/translator.dart:2096 Translator.translateTypeOfField" function translate_type_of_field(self::Translator, node::Union{ClassField,GlobalRef})::WasmBuilder.IR.ValueType
     local wasm_type = translate_type(self, type_of_field(self, node))
-    if node isa ClassField && node.index > Core.Compiler.datatype_min_ninitialized(node.cls) && wasm_type isa WasmBuilder.IR.RefType
+    if node isa ClassField && node.index > 0 && field_may_be_null(node.cls, node.index) && wasm_type isa WasmBuilder.IR.RefType
         return WasmBuilder.with_nullability(wasm_type, true)
     end
     return wasm_type

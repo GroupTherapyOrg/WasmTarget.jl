@@ -146,6 +146,8 @@ road past it is `Expr(:new)` through `eval`, Julia's counterpart of rust's `tran
         # Whether each combination of the types a tuple's values may have is a type of its own: where a method turns on it, and the
         # program is refused with the one type for them all (flow_tuples)
         local apart = Ref(false)
+        # what the first try was refused for, where one that takes more apart is refused too
+        local before = Ref{Union{String,Nothing}}(nothing)
         # the methods of too many bodies, whose calls share one (type_flow.jl MAX_INSTANCES_PER_METHOD), told from one attempt to the next
         local general = Base.IdSet{Method}()
         # Whether a call no other way resolves ends the program where it is reached, as the caller asked (Config.trim)
@@ -215,14 +217,14 @@ road past it is `Expr(:new)` through `eval`, Julia's counterpart of rust's `tran
                 reached = reached_runtime_ports(codeinfos, world)
                 isempty(ports) || (union!(flow.entries, ports); step!(ports))
                 # under assumptions the analysis always runs, for they are checked against it (answers_hold)
-                answers === nothing && isempty(open) && !untyped(codeinfos) && !holds_open_throw(codeinfos, table) || resolve_open_calls!(flow, codeinfos, step!) || isempty(open) ||
+                answers === nothing && isempty(open) && !untyped(codeinfos) && !holds_open_throw(codeinfos, table) && !holds_open_new(codeinfos) || resolve_open_calls!(flow, codeinfos, step!) || isempty(open) ||
                     # (past the limit of the whole analysis no try that takes more apart is made: each does as much again)
                     (flow.walks <= MAX_WALKS && more_counted!(flow, codeinfos, () -> (OutsideSubset(open, _bodies_by_instance(codeinfos), parents), something(flow.lost))) && return nothing) ||
-                    (flow.walks <= MAX_WALKS && !stopping[] && !apart[] && (flow.joined || !isempty(general)) && (apart[] = true) && return nothing) ||
+                    (flow.walks <= MAX_WALKS && !stopping[] && !apart[] && (flow.joined || !isempty(general)) && (before[] = String(something(flow.lost)); apart[] = true) && return nothing) ||
                     (trim === :unsafe_warn && !stopping[] && (apart[] = false; stopping[] = true) && return nothing) ||
                     begin
                         local why, lost = something(stopping[] ? nothing : refusal[], (OutsideSubset(open, _bodies_by_instance(codeinfos), parents), something(flow.lost)))
-                        reject!(why, "$at (its run-time calls could not be resolved: $lost)")
+                        reject!(why, "$at (its run-time calls could not be resolved: $lost$(before[] === nothing || before[] == lost ? "" : "; with types of many values joined: $(before[])"))")
                     end
                 length(codeinfos) == held && break
             end
@@ -344,7 +346,10 @@ end
 # the program's closed world (no __init__ is compiled, dev/MODULE_INIT.md). Its one caller is init_world_bindings,
 # reached only from ClosedWorld's constructor (runtime_init_analysis!), the one place a program's inference runs (K1.1)
 @quarantine pin"julia/Compiler/src/typeinfer.jl:1534 typeinf_ext_toplevel" "the runtime initializers' closed worlds are inferred by Julia's trim entry, unverified, as juliac's trim infers the init list's entrypoints (julia/Compiler/src/typeinfer.jl:1534 typeinf_ext_toplevel)" Core.Compiler.typeinf_ext_toplevel function _infer_initializer(mi::Core.MethodInstance, world::UInt)::Vector{Any}
-    @static if VERSION >= v"1.13-"
+    @static if VERSION >= v"1.14-"
+        # (its first answer is 1.13's; the others are the image's caches)
+        return name_globals!(first(Core.Compiler.typeinf_ext_toplevel(Any[mi], [world], false, false))::Vector{Any})
+    elseif VERSION >= v"1.13-"
         return Core.Compiler.typeinf_ext_toplevel(Any[mi], [world], Core.Compiler.TRIM_NO, false)
     else
         return Core.Compiler.typeinf_ext_toplevel(Any[mi], [world], Core.Compiler.TRIM_NO)
@@ -353,8 +358,8 @@ end
 
 # whether code of this owner belongs to a closed world inferred with `trim_patches`: the code every compile shares, or
 # the code inferred under this program's own FlowAnswers (WasmCacheOwner.answers)
-@quarantine pin"julia/Compiler/src/types.jl:419 cache_owner" "whether a CodeInstance's owner is one WasmTarget's interpreter infers under" WasmTarget.WasmCacheOwner _closed_world_owner(@nospecialize(owner), trim_patches::Bool)::Bool =
-    owner isa WasmCacheOwner && owner.trim === trim_patches
+@quarantine pin"julia/Compiler/src/types.jl:419 cache_owner" "whether a CodeInstance's owner is one WasmTarget's interpreter infers under" WasmTarget.WasmCacheOwner _closed_world_owner(@nospecialize(owner), trim_patches::Bool, world::UInt)::Bool =
+    owner isa WasmCacheOwner && owner.trim === trim_patches && owner.program === hidden_key(world, trim_patches)
 
 # Julia's trim verifier over the closed world: TrimVerifier.get_verify_typeinf_trim (Julia's
 # Compiler/src/verifytrim.jl) with two changes. Julia's takes as a resolved callee only a native
@@ -370,7 +375,7 @@ end
         local item = codeinfos[i]
         item isa Core.CodeInstance || continue
         push!(inspected, item)
-        if _closed_world_owner(item.owner, trim_patches) && item.min_world <= this_world <= item.max_world
+        if _closed_world_owner(item.owner, trim_patches, this_world) && item.min_world <= this_world <= item.max_world
             local mi = Core.Compiler.get_ci_mi(item)
             mi === item.def && (caches[mi] = item)
         end
@@ -642,9 +647,9 @@ end
 # (julia/src/ccall.cpp:571 interpret_symbol_arg); libmpfr by the name Base's MPFR loads it by, where Base.MPFR, Random and Printf
 # also write `:libmpfr`, which the dynamic linker finds as the same library
 @quarantine pin"julia/src/ccall.cpp:571 interpret_symbol_arg" "Julia's codegen reads a foreign call's name and library as symbols or strings, and dlopen finds one library by several names; a module's ports are keyed by one" Core.String function library_function(@nospecialize(v))::Union{Tuple{Symbol,String},Nothing}
-    v isa Tuple{Union{Symbol,String},Union{Symbol,String}} || return nothing
-    local lib = String(v[2])
-    return (Symbol(v[1]), lib == "libmpfr" ? Base.MPFR.libmpfr : lib)
+    v isa Tuple{Union{Symbol,String},Union{Symbol,String,Base.Libc.Libdl.LazyLibrary}} || return nothing
+    local lib = library_text(v[2])
+    return (Symbol(v[1]), lib == "libmpfr" ? library_text(Base.MPFR.libmpfr) : lib)
 end
 
 # the type a C function takes or returns for the Julia type a foreign call declares: the Ptr a Ref converts to, an enum's number
@@ -924,6 +929,9 @@ end
     for idx in err_from:length(errors)
         local warn, cause = errors[idx]
         local err = _trim_error(cause, parents, at)
+        # Julia 1.14 opens a library's object at the first call of it: here the call is the module's own port or a host's import, or is refused
+        # where it stands (nir_foreign_import), and no library is opened
+        err.kind === unresolved_dlopen && continue
         # a registered finalizer is kept, whatever function it is, and called where the program finalizes: an open call there
         push!(warn ? notes : open !== nothing && (err.kind === unresolved_call || err.kind === unresolved_finalizer) ? open : fatal, err)
     end
@@ -948,7 +956,7 @@ end
 end
 
 # Each description Julia's trim verifier gives (Compiler/src/verifytrim.jl's CallMissing and
-# CCallableMissing, 1.12 and 1.13), read into its TrimErrorKind
+# CCallableMissing, 1.12 to 1.14), read into its TrimErrorKind
 @quarantine pin"julia/Compiler/src/verifytrim.jl:27 CallMissing" "Julia's verifier states each error's kind as text, read here into the closed set of kinds" Base.Dict const TRIM_ERROR_KINDS = Dict{String,TrimErrorKind}(
     "unresolved invoke" => unresolved_invoke,
     "unresolved call to (unknown) builtin" => unresolved_builtin_call,
@@ -967,6 +975,7 @@ end
     "unresolved cfunction" => unresolved_cfunction,
     "disallowed ccall into a runtime function" => runtime_ccall,
     "disallowed ccall with non-constant name and no library" => nonconstant_ccall,
+    "unresolved dlopen for ccall / cglobal" => unresolved_dlopen,
     "unresolved opaque closure" => unresolved_opaque_closure,
     "unresolved ccallable" => unresolved_ccallable,
     "ccallable declared return type does not match inference" => ccallable_return_mismatch,
@@ -1027,7 +1036,7 @@ end
     local m = match.method
     local nargs = length(rhs.args)
     (m.isva ? nargs >= m.nargs - 1 : nargs == m.nargs) || return nothing
-    (!isdefined(m, :generator) || Base.isdispatchtuple(match.spec_types)) || return nothing
+    (!isdefined(m, :generator) || known_signature(match.spec_types)) || return nothing
     lowered_primitive(m) === nothing || return nothing
     return Core.Compiler.specialize_method(match)
 end
@@ -1039,6 +1048,21 @@ end
         local sp = Core.Compiler.sptypes_from_meth_instance(Core.Compiler.get_ci_mi(ci))
         src.ssavaluetypes isa Vector{Any} || continue
         any(pc -> src.ssavaluetypes[pc] === Union{} && flow_is_open(table, flow_rhs(src.code[pc]), src, sp, pc), eachindex(src.code)) && return true
+    end
+    return false
+end
+
+# whether a body makes an object with no fields whose type a value only run time knows is part of (`Val(x)`): the type flow finds the
+# constants it may be (flow_picked)
+@quarantine pin"julia/src/datatype.c:1627 jl_new_structv" "an object's type is a value, which dart's allocations name" Base.isconcretetype function holds_open_new(codeinfos::Vector{Any})::Bool
+    for (_, ci, src) in flow_bodies(codeinfos)
+        local sp = Core.Compiler.sptypes_from_meth_instance(Core.Compiler.get_ci_mi(ci))
+        for st in src.code
+            local e = flow_rhs(st)
+            Meta.isexpr(e, :new) && length(e.args) == 1 && e.args[1] isa Core.SSAValue || continue
+            local T = flow_type(e.args[1], src, sp)
+            Base.isType(T) && isconcretetype(T.parameters[1]) || return true
+        end
     end
     return false
 end
@@ -1082,7 +1106,7 @@ end
     local caches = IdDict{Core.MethodInstance,Core.CodeInstance}()
     for item in codeinfos
         item isa Core.CodeInstance || continue
-        if _closed_world_owner(item.owner, trim_patches) && item.min_world <= world <= item.max_world
+        if _closed_world_owner(item.owner, trim_patches, world) && item.min_world <= world <= item.max_world
             local mi = Core.Compiler.get_ci_mi(item)
             mi === item.def && (caches[mi] = item)
         end

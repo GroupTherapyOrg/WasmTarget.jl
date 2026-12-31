@@ -263,8 +263,9 @@ end
 
 Julia's kinds, the concrete types of a type as a value: every type Core binds that `Base.iskindtype`
 accepts, in the order `names(Core)` lists them. Julia 1.12 has four (`DataType`, `UnionAll`,
-`Union`, `typeof(Union{})`), and Julia 1.14 seven (base/runtime_internals.jl adds `Core.AnyType`,
-`TypeEq` and `Core.TypeEgal`). The predicate is read, never its list copied (D3, D5). The read looks
+`Union`, `typeof(Union{})`), and Julia 1.14 six (base/runtime_internals.jl adds `TypeEq` and
+`Core.TypeEgal`, the types of one type, which were DataTypes; and `Core.AnyType`, the abstract type
+above them all, whose every value is of one of the others). The predicate is read, never its list copied (D3, D5). The read looks
 bindings up by computed names, which is reflection, so it lives in this file, which the
 closed-world maker check reads as reflection.
 
@@ -278,7 +279,7 @@ kinds are bindings of Core that a predicate names, so the list is read from Core
     for n in names(Core; all = true)
         isdefined(Core, n) || continue
         local b = getglobal(Core, n)
-        b isa DataType && Base.iskindtype(b) && push!(kinds, b)
+        b isa DataType && isconcretetype(b) && Base.iskindtype(b) && push!(kinds, b)
     end
     return Tuple(kinds)
 end

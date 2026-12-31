@@ -74,11 +74,57 @@ m5(n::Int64) = (t = Ref{Any}((VS[n], VS[n + 1])); for k in 1:n; t[] = (t[], (VS[
 m4(n::Int64) = (r = Ref{Any}(isodd(n) ? (VS[n], VS[n + 1]) : (VS[n], n)); w = (r[], n); inner(w[1]))
 end
 
+# a splat of values whose types choose the method, none of which takes every value of the array
+module Chosen
+one(x::Int64) = x + 1
+one(x::Float64) = Int64(x) + 100
+two(x::Int64, y::String) = string(x, y)
+two(x::String, y::Int64) = string(y, x, y)
+two(x::Int64) = string("only ", x)
+m1(n::Int64) = string(one(Real[n]...), " ", one(Any[n + 0.0]...))
+m2(n::Int64) = string(two((isodd(n) ? Any[n, "abc"] : Any["a", n])...), two(Any[n]...))
+m3(n::Int64) = try string(two(Any["a", "b", n][1:n]...)) catch e; e isa MethodError ? string("no method, ", length(e.args)) : "another error" end
+# two methods of any number of arguments, each more specific in one of them: a call of both is ambiguous
+both(x::Int64, ys::Real...) = 1
+both(x::Real, ys::Int64...) = 2
+both(xs...) = 3
+of_any(n::Int64) = (a = Any[n, isodd(n) ? n : 2.5]; try string(both(a...)) catch e; e isa MethodError ? "no one method" : "another error" end)
+m4(n::Int64) = try string(both(fill(n, n + 1)...)) catch e; e isa MethodError ? "no one method" : "another error" end
+end
+# a generated function's code is written for a number of arguments
+module Generated
+@generated total(xs...) = Expr(:call, :+, 0, (:(xs[$i]) for i in 1:length(xs))...)
+g1(n::Int64) = string(total([n, 2n, 3n][1:min(n, 3)]...))
+g2(n::Int64) = string(isassigned(trues(3, 3), [1, 2n]...), isassigned(trues(3), [n]...))
+end
+# a type picked as the program runs, given an array's elements
+module Constructed
+struct P1; a::Int64; b::Int64; end
+struct P2; a::Int64; b::Int64; end
+struct Wide1; a::NTuple{12,Int64}; Wide1(xs::Vararg{Int64,12}) = new(xs); end
+struct Wide2; a::NTuple{12,Int64}; Wide2(xs::Vararg{Int64,12}) = new(reverse(xs)); end
+const TYPES = [P1, P2, P1]
+const WIDE = [Wide1, Wide2, Wide1]
+c1(n::Int64) = string(TYPES[n]([3, n]...))
+c2(n::Int64) = (x = n == 1 ? P1(1, 2) : P2(1, 2); string(typeof(x)([5, 6]...)))
+c3(n::Int64) = string(WIDE[n](collect(n:n+11)...))
+c4(n::Int64) = string(TYPES[n]((3, n)...))
+# atomic memory is read in an order of its own
+c5(n::Int64) = (m = Base.AtomicMemory{Int64}(undef, 2); (@atomic m[1] = n); (@atomic m[2] = n + 1); string((m...,)))
+c6(n::Int64) = (m = Base.AtomicMemory{Int64}(undef, 2); (@atomic m[1] = n); (@atomic m[2] = n + 1); string(max(m...), [m...]))
+end
+
 @testset "splats of values of any type into tuples, as native Julia" begin
+    texts_match(Constructed)
+    texts_match(Chosen)
+    texts_match(Generated)
     texts_match(Splats)
     texts_match(Lengths)
     texts_match(Slices)
     texts_match(Many)
+end
+@testset "a splat of any types to methods none of which is the most specific is refused, where it once took one of them" begin
+    @test_throws WasmTarget.RejectionError WasmTarget.compile(Chosen.of_any, (Int64,))
 end
 @testset "tuples of values of many types, as native Julia" begin
     texts_match(Joined)

@@ -89,7 +89,8 @@ has no method. Nothing where a longer call's method cannot be told from its argu
     for m in open
         bound = max(bound, Int(m.method.nargs) - 3)
     end
-    local cases = Int[n for n in least:bound if Core.Compiler.findsup(signature_of_count(S, n), table)[1] !== nothing]
+    # (a method that takes some of the calls of a number: which one takes this call is found as it is made, by the arguments' own types)
+    local cases = Int[n for n in least:bound if !isempty(Core.Compiler.findall(signature_of_count(S, n), table; limit = typemax(Int32) % Int).matches)]
     local every = Tuple{signature_of_count(S, bound + 1).parameters..., S.parameters[end]}
     local longer = Any[]
     for m in open
@@ -109,7 +110,9 @@ end
     local found = Core.Compiler.findall(S, table; limit = typemax(Int32) % Int)
     found === nothing && return nothing
     local k = findfirst(m -> S <: m.method.sig, found.matches)
-    return k === nothing ? nothing : found.matches[k]
+    # Where another method takes some of these calls and neither is the more specific, Julia throws a MethodError: which calls those are, the
+    # types of the arguments decide. (Julia's lookup leaves such a method out of its answer and says that there is one)
+    return k === nothing || found.ambig ? nothing : found.matches[k]
 end
 
 # whether every argument from the `k`th on is a `T`
@@ -122,13 +125,13 @@ end
 
 # whether a static parameter is open that the method's code reads: `N` of a `Vararg{Any,N}` written to have a method
 # specialized on each length, and seldom read, is the number of arguments, which only run time knows
-@quarantine pin"julia/base/meta.jl:325 partially_inline!" "a static parameter with no value yet, which the lowered code names by its position" Core.TypeVar function reads_open_parameter(m::Core.MethodMatch, world::UInt)::Bool
+@quarantine pin"julia/base/meta.jl:325 partially_inline!" "a static parameter with no value yet, which the lowered code names by its position" Core.MethodMatch function reads_open_parameter(m::Core.MethodMatch, world::UInt)::Bool
     # the number of arguments left open is bound to a bare Vararg, which is no value of the program's either
-    local unbound(@nospecialize(t)) = t isa Union{TypeVar,Core.TypeofVararg}
-    any(unbound, m.sparams) || return false
+    # (a generated method has no code before the number of its arguments is known, but where it gives some for that case)
+    any(open_parameter, m.sparams) || return isdefined(m.method, :generator) && Core.Compiler.retrieve_code_info(Core.Compiler.specialize_method(m), world) === nothing
     local source = Core.Compiler.retrieve_code_info(Core.Compiler.specialize_method(m), world)
     source isa Core.CodeInfo || return true
-    local reads(@nospecialize(x)) = Meta.isexpr(x, :static_parameter) ? unbound(m.sparams[x.args[1]]) : x isa Expr ? any(reads, x.args) :
+    local reads(@nospecialize(x)) = Meta.isexpr(x, :static_parameter) ? open_parameter(m.sparams[x.args[1]]) : x isa Expr ? any(reads, x.args) :
         x isa Core.ReturnNode ? isdefined(x, :val) && reads(x.val) : x isa Core.GotoIfNot ? reads(x.cond) : x isa Core.EnterNode && isdefined(x, :scope) && reads(x.scope)
     return any(reads, source.code)
 end
@@ -181,12 +184,13 @@ end
     # arguments the signature takes none of have no environment
     met === Union{} && return nothing
     local found = env[asked[2].parameters[1]]
-    return found isa TypeVar ? nothing : Some(found)
+    return open_parameter(found) && !Core.Compiler.isvarargtype(found) ? nothing : Some(found)
 end
 # A parameter that is a value, a tuple's length, which the arguments' types give though they are not all known: `NTuple{2,Any}` is of
 # length 2 whatever it holds. Julia's inference takes one for a constant so. Not a type, which a value of a narrower type may change
 @quarantine pin"julia/Compiler/src/inferencestate.jl:689 sptypes_from_meth_instance" "a parameter of a method that the types of its arguments give, some of them not known" Core.SimpleVector function settled_parameter(asked::Core.SimpleVector)::Union{Some,Nothing}
-    length(asked) > 3 && all(T -> Base.isconcretetype(T) || Base.isType(T), (asked[2], asked[3])) && !any(Base.isvarargtype, asked) || return nothing
+    # (a signature known by its kind alone, one of many a call may have, names no parameter)
+    length(asked) > 3 && Base.isconcretetype(asked[2]) && Base.isType(asked[3]) && !(asked[3].parameters[1] isa TypeVar) && !any(Base.isvarargtype, asked) || return nothing
     local found = static_parameter_of(asked)
     return found === nothing || something(found) isa Type ? nothing : found
 end
@@ -195,7 +199,7 @@ end
 @quarantine pin"julia/src/builtins.c:1547 jl_f_apply_type" "a type of a parameter that is true or false" Core.ifelse function flag_type_call(args::Vector{Any}, value::Function)::Union{Expr,Nothing}
     local types = Any[value(a) for a in args]
     local flag = findall(T -> Core.Compiler.widenconst(T) === Bool && !(T isa Core.Const), types)
-    length(flag) == 1 && all(T -> T isa Core.Const || Core.Compiler.isconstType(T), types[setdiff(eachindex(types), flag)]) || return nothing
+    length(flag) == 1 && all(T -> T isa Core.Const || one_type(T), types[setdiff(eachindex(types), flag)]) || return nothing
     local made(given::Bool) = Core.apply_type((k in flag ? given : types[k] isa Core.Const ? types[k].val : types[k].parameters[1] for k in eachindex(types))...)
     return Expr(:call, Core.ifelse, args[only(flag)], QuoteNode(made(true)), QuoteNode(made(false)))
 end
@@ -252,6 +256,9 @@ end
     local f = library !== nothing && occursin("libopenlibm", String(library)) ? Symbol("openlibm_", name) : Symbol(replace(String(name), r"64_$" => ""))
     return haskey(LINKED_FUNCTIONS, f) ? f : nothing
 end
+# the name of a library: Julia 1.14's own libraries are each an object that opens its file when first called, here the file's name
+@quarantine pin"julia/src/ccall.cpp:571 interpret_symbol_arg" "a foreign call's library is a name, or from Julia 1.14 the object that opens it" Base.Libc.Libdl.LazyLibrary library_text(x::Union{Symbol,String,Base.Libc.Libdl.LazyLibrary})::String =
+    x isa Base.Libc.Libdl.LazyLibrary ? basename(string(x.path)) : String(x)
 # the name or the library a foreign call names, a Symbol or a String; nothing where it is neither. Julia computes a library that is no
 # constant once, when the call is first made (`lib_expr`): a binary package's is a global its `__init__` gives a value, read here
 # as every global a module starts with is, and `Base.MPFR.libmpfr` is a call of getproperty
@@ -278,10 +285,21 @@ end
         local m, name = library_operand(x.args[2]), library_operand(x.args[3])
         x = m isa Module && name isa Symbol && isdefinedglobal(m, name) ? getglobal(m, name) : nothing
     end
+    x isa Base.Libc.Libdl.LazyLibrary && return library_text(x)
     return x isa Union{Symbol,String,Module,Function} ? x : nothing
 end
-@quarantine pin"julia/src/method.c:695 jl_code_for_staged" "an expression over linked_call's arguments, as its body" Base.generated_body_to_codeinfo function linked_body(body::Expr)::Core.CodeInfo
-    local source = Base.generated_body_to_codeinfo(Expr(:lambda, Any[:linked_call, :f, :r, :declared, :args], Expr(:var"scope-block", body)), @__MODULE__, true)
+# the lowered code of a body the interpreter gives, a function of the arguments named; Julia 1.14's lowering is told the world it reads macros
+# in and the line the body is written at, and is asked for one that defines nothing
+@quarantine pin"julia/src/method.c:695 jl_code_for_staged" "the code of a body given as an expression" Base.generated_body_to_codeinfo function lowered_body(names::Vector{Any}, body::Expr, isva::Bool)::Core.CodeInfo
+    local written = Expr(:lambda, names, Expr(:var"scope-block", body))
+    @static if VERSION < v"1.14-"
+        return Base.generated_body_to_codeinfo(written, @__MODULE__, isva)
+    else
+        return Base.generated_body_to_codeinfo(Expr(:toplevel_pure, written), @__MODULE__, isva, LineNumberNode(0, :none), Base.get_world_counter())
+    end
+end
+@quarantine pin"julia/src/method.c:695 jl_code_for_staged" "an expression over linked_call's arguments, as its body" Core.CodeInfo function linked_body(body::Expr)::Core.CodeInfo
+    local source = lowered_body(Any[:linked_call, :f, :r, :declared, :args], body, true)
     # the call's types read, as Julia reads them in a body a generated function gives (julia/src/method.c:743)
     ccall(:jl_resolve_definition_effects_in_ir, Cvoid, (Any, Any, Any, Ptr{Cvoid}, Cint), source.code, @__MODULE__, Core.svec(), C_NULL, 1)
     return source
@@ -349,10 +367,10 @@ end
 @quarantine pin"julia/src/datatype.c:1627 jl_new_structv" "an object of a type a Bool of the running program chooses" Core.throw function new_of_flag(flag::Bool, on::Type{A}, off::Type{B}, fields::Vararg{Any,N})::Union{A,B} where {A,B,N}
     throw(MethodError(new_of_flag, (flag, on, off, fields...)))
 end
-@quarantine pin"julia/src/datatype.c:1627 jl_new_structv" "one `new` of each of two types" Base.generated_body_to_codeinfo function new_of_flag_source(A::Type, B::Type, count::Int)::Core.CodeInfo
+@quarantine pin"julia/src/datatype.c:1627 jl_new_structv" "one `new` of each of two types" Core.CodeInfo function new_of_flag_source(A::Type, B::Type, count::Int)::Core.CodeInfo
     local made(T::Type) = Expr(:new, T, (:(fields[$k]) for k in 1:count)...)
     local body = Expr(:block, Expr(:if, :flag, Expr(:return, made(A)), Expr(:return, made(B))))
-    return Base.generated_body_to_codeinfo(Expr(:lambda, Any[:new_of_flag, :flag, :on, :off, :fields], Expr(:var"scope-block", body)), @__MODULE__, true)
+    return lowered_body(Any[:new_of_flag, :flag, :on, :off, :fields], body, true)
 end
 
 # `(; a, b)` and `NamedTuple{names}(values)` of values whose types only run time knows: a call, so that each type has its body
@@ -365,7 +383,7 @@ end
 # A type applied to constants it does not take, `NamedTuple{(:p, :q), Tuple{Int}}`: the error Julia raises at that statement each
 # time it runs, found by applying it here. Nothing where an operand is not constant or the type is made
 @quarantine pin"julia/src/builtins.c:1547 jl_f_apply_type" "the error of a type application that always raises" Core.apply_type function error_of_applied(operands::Vector{Any})::Union{Nothing,Some{Exception}}
-    all(a -> a isa Core.Const || Core.Compiler.isconstType(a), operands) || return nothing
+    all(a -> a isa Core.Const || one_type(a), operands) || return nothing
     try
         Core.apply_type(Any[a isa Core.Const ? a.val : a.parameters[1] for a in operands]...)
         return nothing
@@ -378,7 +396,7 @@ end
     Meta.isexpr(made, :call, 4) && Core.Compiler.singleton_type(value(made.args[1])) === Core.apply_type || return nothing
     local (applied, names, T) = map(value, made.args[2:4])
     applied isa Core.Const && applied.val === NamedTuple && names isa Core.Const && names.val isa Tuple{Vararg{Symbol}} || return nothing
-    return T isa Core.Const || Core.Compiler.isconstType(Core.Compiler.widenconst(T)) ? nothing : names.val
+    return T isa Core.Const || one_type(Core.Compiler.widenconst(T)) ? nothing : names.val
 end
 
 # the read of a static parameter the inliner left to run time, as that call; nothing where the arguments' types are all known,
@@ -389,7 +407,7 @@ end
     local f, method = value(env.args[1]), value(env.args[2])
     f isa Core.Const && f.val === Core._compute_sparams && method isa Core.Const && method.val isa Method || return nothing
     local given = Core.Compiler.argtypes_to_type(Any[value(a) for a in env.args[3:end]])
-    isdispatchtuple(given) && return nothing
+    known_signature(given) && return nothing
     # an argument of a type the signature writes out says nothing of its parameters: without it, the call is not told apart by its types
     local sig = Base.unwrap_unionall(method.val.sig)::DataType
     local given_of = env.args[3:end]
@@ -418,9 +436,9 @@ end
 
 # the body of a function whose answer the interpreter gives: the constant, or for an object of unknown type one inference
 # sees only `T` in
-@quarantine pin"julia/base/runtime_internals.jl:1363 methods" "a constant's body, or one of its type alone" Base.generated_body_to_codeinfo function constant_source(answer::Union{Some,Nothing}, T::Type, args::Vector{Any} = Any[:f], isva::Bool = false)::Core.CodeInfo
+@quarantine pin"julia/base/runtime_internals.jl:1363 methods" "a constant's body, or one of its type alone" Core.CodeInfo function constant_source(answer::Union{Some,Nothing}, T::Type, args::Vector{Any} = Any[:f], isva::Bool = false)::Core.CodeInfo
     local body = answer === nothing ? :($(GlobalRef(Base, :inferencebarrier))($(T === Int ? 0 : T === Bool ? false : nothing))::$T) : QuoteNode(answer.value)
-    local made = Base.generated_body_to_codeinfo(Expr(:lambda, Any[:answer; args], Expr(:var"scope-block", Expr(:block, Expr(:return, body)))), @__MODULE__, isva)
+    local made = lowered_body(Any[:answer; args], Expr(:block, Expr(:return, body)), isva)
     answer === nothing && (made.inlining = 0x02)
     return made
 end
@@ -449,7 +467,7 @@ end
 
 # Any[xs...]: a copy of the gathered arguments past the type, its elements of any types, so no tuple of them is made
 @quarantine pin"julia/base/array.jl:420 getindex" "whether a splat's call is a list of elements of any type" Base.getindex listed_as_any(S::Type)::Bool =
-    S.parameters[1] === typeof(Base.getindex) && length(S.parameters) > 2 && S.parameters[2] === Type{Any}
+    S.parameters[1] === typeof(Base.getindex) && length(S.parameters) > 2 && S.parameters[2] === Core.Typeof(Any)
 @quarantine pin"julia/base/array.jl:420 getindex" "a list of elements of any type, from the arguments gathered for it" Core.Memory function list_arguments(before::Tuple, args::Memory)::Vector{Any}
     local out = Vector{Any}(undef, length(before) + length(args) - 1)
     local elements = Base.tail(before)
@@ -461,7 +479,7 @@ end
 end
 
 # Expr(head, xs...): the same, the list its own
-@quarantine pin"julia/src/builtins.c:1670 jl_f__expr" "whether a splat's call makes an Expr" Core.Symbol listed_in_expr(S::Type, P::Int)::Bool = P > 0 && S.parameters[1] === Type{Expr} && S.parameters[2] === Symbol
+@quarantine pin"julia/src/builtins.c:1670 jl_f__expr" "whether a splat's call makes an Expr" Core.Symbol listed_in_expr(S::Type, P::Int)::Bool = P > 0 && S.parameters[1] === Core.Typeof(Expr) && S.parameters[2] === Symbol
 @quarantine pin"julia/src/builtins.c:1670 jl_f__expr" "an Expr, its arguments gathered for it" Core.Expr function expr_of_arguments(before::Tuple, args::Memory)::Expr
     local made = Expr(before[1]::Symbol)
     made.args = list_arguments(before, args)
@@ -481,7 +499,7 @@ end
 @quarantine pin"julia/src/task.c:727 jl_no_exc_handler" "a splat of more arguments than the module has code for ends the program, seen by no catch: Julia would compile the code then" Base.C_NULL @noinline function past_counted_arguments()::Union{}
     ccall(:jl_no_exc_handler, Union{}, (Any, Ptr{Cvoid}), "WasmTarget: a call of more than 10 values whose types turn on their number, for which the module has no code", C_NULL)
 end
-@quarantine pin"julia/src/gf.c:4207 jl_apply_generic" "the body that calls by how many arguments there are, each number its own call" Base.generated_body_to_codeinfo function counted_args_source(S::Type, table::WasmMethodTable, apart::Bool, P::Int)::Core.CodeInfo
+@quarantine pin"julia/src/gf.c:4207 jl_apply_generic" "the body that calls by how many arguments there are, each number its own call" Core.CodeInfo function counted_args_source(S::Type, table::WasmMethodTable, apart::Bool, P::Int)::Core.CodeInfo
     local least = length(S.parameters) - 2
     local arg(n::Int, i::Int) = :($(GlobalRef(Core, :typeassert))($(argument_at(i, P)), $(signature_of_count(S, n).parameters[i + 1])))
     local body = Expr(:block, :(n = length(args) + $P))
@@ -500,18 +518,18 @@ end
     end
     append!(body.args, none.args)
     push!(body.args, :(return past_counted_arguments()))
-    return Base.generated_body_to_codeinfo(Expr(:lambda, Any[:apply_args, :s, :f, :before, :args], Expr(:var"scope-block", body)), @__MODULE__, false)
+    return lowered_body(Any[:apply_args, :s, :f, :before, :args], body, false)
 end
 
-@quarantine pin"julia/src/gf.c:4207 jl_apply_generic" "the body that calls by how many arguments there are" Base.generated_body_to_codeinfo function apply_args_source(S::Type, table::WasmMethodTable, counted::Union{Nothing,Bool}, P::Int)::Core.CodeInfo
+@quarantine pin"julia/src/gf.c:4207 jl_apply_generic" "the body that calls by how many arguments there are" Core.CodeInfo function apply_args_source(S::Type, table::WasmMethodTable, counted::Union{Nothing,Bool}, P::Int)::Core.CodeInfo
     # Base joins an array of arrays as it joins as many arguments (abstractarray.jl:1772 reduce), and so without a tuple of a length
     # only run time knows
-    joined_as_array(S) && return Base.generated_body_to_codeinfo(Expr(:lambda, Any[:apply_args, :s, :f, :before, :args], Expr(:var"scope-block",
-        Expr(:block, :(return join_arrays(f, args))))), @__MODULE__, false)
-    listed_as_any(S) && return Base.generated_body_to_codeinfo(Expr(:lambda, Any[:apply_args, :s, :f, :before, :args], Expr(:var"scope-block",
-        Expr(:block, :(return list_arguments(before, args))))), @__MODULE__, false)
-    listed_in_expr(S, P) && return Base.generated_body_to_codeinfo(Expr(:lambda, Any[:apply_args, :s, :f, :before, :args], Expr(:var"scope-block",
-        Expr(:block, :(return expr_of_arguments(before, args))))), @__MODULE__, false)
+    joined_as_array(S) && return lowered_body(Any[:apply_args, :s, :f, :before, :args],
+        Expr(:block, :(return join_arrays(f, args))), false)
+    listed_as_any(S) && return lowered_body(Any[:apply_args, :s, :f, :before, :args],
+        Expr(:block, :(return list_arguments(before, args))), false)
+    listed_in_expr(S, P) && return lowered_body(Any[:apply_args, :s, :f, :before, :args],
+        Expr(:block, :(return expr_of_arguments(before, args))), false)
     local found = counted === nothing ? arity_cases(S, table) : nothing
     found === nothing && return counted_args_source(S, table, something(counted, true), P)
     local cases, longer = found
@@ -530,7 +548,7 @@ end
         push!(body.args, :($(foldl((a, b) -> :($a && $b), fits; init = :(n >= $(length(given) - 1)))) && return enter_varargs($(signature_mark(taken)), f, before, args)))
     end
     push!(body.args, no_method_call())
-    return Base.generated_body_to_codeinfo(Expr(:lambda, Any[:apply_args, :s, :f, :before, :args], Expr(:var"scope-block", body)), @__MODULE__, false)
+    return lowered_body(Any[:apply_args, :s, :f, :before, :args], body, false)
 end
 
 # a call given a tuple of a length only run time knows, whose method turns on it: a call for each length, of the tuple that long
@@ -609,7 +627,7 @@ end
     # a static parameter still open is read nowhere (reads_open_parameter), and is given no value
     local known = Vector{Any}(undef, length(match.sparams))
     for i in eachindex(known)
-        match.sparams[i] isa Union{TypeVar,Core.TypeofVararg} || (known[i] = match.sparams[i])
+        open_parameter(match.sparams[i]) || (known[i] = match.sparams[i])
     end
     local inlined(body::Vector{Any}) = Base.Meta.partially_inline!(body, Any[], method.sig, known, own, before, :propagate)
     # the scope a try region enters is a value of the body too: Julia 1.12's partially_inline! moves the region's catch alone, later ones both
@@ -652,8 +670,8 @@ end
     # method_count or function_text of a value of unknown type is one of its answers, and the call one for type flow to resolve (_open_builtins!)
     # A type with more than one representation (AbstractVector) is a Type in the arguments' tuple, as Julia's inference has it; the signature
     # beside it says which
-    local known = isdispatchtuple(mi.specTypes) || (called === apply_args || called === enter_varargs) && Base.isvarargtype(last(mi.specTypes.parameters)) === false &&
-        isdispatchtuple(Tuple{mi.specTypes.parameters[1:3]...,Tuple{(T === Type ? DataType : T for T in fieldtypes(mi.specTypes.parameters[4]))...},mi.specTypes.parameters[5:end]...})
+    local known = known_signature(mi.specTypes) || (called === apply_args || called === enter_varargs) && Base.isvarargtype(last(mi.specTypes.parameters)) === false &&
+        isdispatchtuple(Tuple{mi.specTypes.parameters[1:3]...,Tuple{(T === Type || T === supertype(DataType) ? DataType : T for T in fieldtypes(mi.specTypes.parameters[4]))...},mi.specTypes.parameters[5:end]...})
     # a body for any type, which no program enters: the method's own
     called === field_offsets && !known &&
         return @invoke Core.Compiler.InferenceState(result::Core.Compiler.InferenceResult, cache_mode::UInt8, interp::Core.Compiler.AbstractInterpreter)
@@ -768,7 +786,8 @@ statement an argument is the result of: Julia's inliner gathers the arguments be
         end
         Expr(:call, apply_open, Tuple(kinds), args[2], segments...)
     end
-    isconcretetype(F) || Base.isType(F) || return opened()
+    # (a type picked as the program runs is a DataType or a UnionAll, whose values are each a constructor of its own)
+    isconcretetype(F) && !(F <: Type) || Base.isType(F) || return opened()
     local into_tuple = F === typeof(Core.tuple)
     local ps, open, layout, operands = Any[F], Any[], Bool[], Any[]
     for a in args[3:end]
@@ -795,7 +814,7 @@ statement an argument is the result of: Julia's inliner gathers the arguments be
         return all(a -> listed_in(a) !== nothing || read(Core.Compiler.widenconst(value(a))), args[3:end]) ? nothing : opened()
     end
     # the first arguments of known types stay apart from the array, whose elements' types they would join
-    local P = joined_as_array(S) ? 0 : something(findfirst(k -> layout[k] || !Base.isdispatchelem(ps[k + 1]), eachindex(layout)), length(layout) + 1) - 1
+    local P = joined_as_array(S) ? 0 : something(findfirst(k -> layout[k] || !Base.isdispatchelem(exact_type(ps[k + 1])), eachindex(layout)), length(layout) + 1) - 1
     local E = Union{ps[P+2:end]..., open...}
     local call = Any[apply_segments, signature_mark(S), Val(E), Val((ntuple(_ -> nothing, P)..., layout[P+1:end]...)), args[2], operands...]
     local sig = Tuple{typeof(apply_segments),typeof(call[2]),Val{E},typeof(call[4]),F,type_of.(call[6:end])...}

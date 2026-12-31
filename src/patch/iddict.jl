@@ -10,7 +10,7 @@
 # overlays of Base in its method table).
 # formal(dev/formal/IdTable.tla): LookupAgrees, CountAgrees
 
-@quarantine pin"julia/base/iddict.jl:61 rehash!" "Base's rehash! of an IdDict calls the runtime's jl_idtable_rehash through a ccall; WasmGC calls its port" Base.rehash! @consistent_overlay METHOD_TABLE function Base.rehash!(d::IdDict, newsz = length(d.ht)%UInt)::IdDict
+@quarantine pin"julia/base/iddict.jl:61 rehash!" "Base's rehash! of an IdDict calls the runtime's jl_idtable_rehash through a ccall; WasmGC calls its port" Base.rehash! @consistent_overlay METHOD_TABLE function Base.rehash!(d::IdDict, newsz::(VERSION < v"1.14-" ? Any : Integer) = length(d.ht)%UInt)::IdDict
     d.ht = jl_idtable_rehash(d.ht, Base.cconvert(Csize_t, newsz), keytype(d))
     d
 end
@@ -51,6 +51,13 @@ end
         d.ndel += 1
         return val::V
     end
+end
+
+@quarantine pin"julia/base/iddict.jl:125 empty!" "Base's empty! of an IdDict zeroes a new table's words by memset through its address; WasmGC's new table holds null in each" Base.empty! @consistent_overlay METHOD_TABLE function Base.empty!(d::IdDict{K,V})::IdDict{K,V} where {K, V}
+    d.ht = Memory{Any}(undef, 32)
+    d.ndel = 0
+    d.count = 0
+    return d
 end
 
 @quarantine pin"julia/base/iddict.jl:136 _oidd_nextind" "Base's _oidd_nextind calls the runtime's jl_eqtable_nextind through a ccall; WasmGC calls its port" Base._oidd_nextind @consistent_overlay METHOD_TABLE Base._oidd_nextind(a, i)::Int = reinterpret(Int, jl_eqtable_nextind(a, Base.cconvert(Csize_t, i)))
@@ -147,7 +154,7 @@ end
     n = s.max
     for i in 1:n
         if isassigned(list, i) && list[i] === x
-            Base._unsetindex!(list, i)
+            unset_element!(list, i)
             s.count -= 1
             m = n
             while m > 0 && !isassigned(list, m)
@@ -163,7 +170,7 @@ end
 @quarantine pin"julia/base/idset.jl:107 empty!" "Base.empty! on IdSet calls _zero!(s.idxs) via memset/unsafe_convert; WasmGC unsets s.list[1:s.max] directly" Base.empty! @consistent_overlay METHOD_TABLE function Base.empty!(s::Base.IdSet{K})::Base.IdSet{K} where {K}
     list = s.list
     for i in 1:s.max
-        Base._unsetindex!(list, i)
+        unset_element!(list, i)
     end
     s.count = 0
     s.max = 0

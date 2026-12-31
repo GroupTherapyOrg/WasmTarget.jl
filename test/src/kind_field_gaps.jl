@@ -30,11 +30,33 @@ const GC = GapCases
                                ("layout_of(1)", GC.layout_of, 1, "a host address"),
                                ("types_of(3)", GC.types_of, 3, "julia/src/julia.h:605 jl_datatype_t.types of a type whose value there no constant of the closed world holds"),
                                ("types_of(4)", GC.types_of, 4, "julia/src/julia.h:605 jl_datatype_t.types of a type whose value there no constant of the closed world holds"))
+        # (a Type{X} is a value's typeof on Julia 1.14, so a constant can hold it)
+        if label == "types_of(3)" && VERSION >= v"1.14-"
+            local answered = only(WTChild.run_cases([WTChild.compiled_case("kind_field_gaps/$label", W.compile, f, (Int64(n),))]))
+            @test answered.ok || (@info label answered.why; false)
+            continue
+        end
         local fatal = only(WTChild.run_cases([WTChild.compiled_case("kind_field_gaps/$label", W.compile, f, (Int64(n),))]))
         @test fatal.outcome === :unported || (@info label fatal.outcome fatal.why; false)
         # both modules report it, at the statement: its method, file and line
         @test count(gap, fatal.why) == 2 || (@info label fatal.why; false)
         @test occursin("(at run time, ", fatal.why) && occursin("kind_field_gaps.jl:", fatal.why) && occursin(", statement %", fatal.why)
+    end
+end
+
+# A type's masks of const and atomic fields are pointers Base reads: a constant's are copies of their words
+module MaskCases
+mutable struct Marked; const a::Int64; b::Int64; @atomic c::Int64; const d::Int64; end
+const NAMES = Any[Marked.name, 1]
+field(k::Int64)::Ptr{Nothing} = (tn = NAMES[1]::Core.TypeName; k == 1 ? tn.constfields : tn.atomicfields)
+word(k::Int64)::Int64 = Int64(unsafe_load(Ptr{UInt32}(field(k)), 1))
+end
+
+@testset "a TypeName's masks of const and atomic fields" begin
+    @test MaskCases.word(1) == 9 && MaskCases.word(2) == 4
+    for n in 1:2
+        local r = only(WTChild.run_cases([WTChild.compiled_case("kind_field_gaps/word($n)", W.compile, MaskCases.word, (Int64(n),))]))
+        @test r.ok || (@info n r.why; false)
     end
 end
 

@@ -199,7 +199,7 @@ end
     return Y
 end
 
-@quarantine pin"julia/base/experimental.jl:421 consistent_overlay" "pure-Julia triangular solve helper for BLAS trsv!/trsm! and LAPACK trtrs!" Base.size function _la_trsolve_vec!(uplo::AbstractChar, trans::AbstractChar, diag::AbstractChar, A::AbstractMatrix{T}, B::AbstractVecOrMat{T}, col::Int, check_singular::Bool)::Nothing where {T<:Union{Float32, Float64, ComplexF32, ComplexF64}}
+@quarantine pin"julia/base/experimental.jl:421 consistent_overlay" "pure-Julia triangular solve helper for BLAS trsv!/trsm! and LAPACK trtrs!" Base.size function _la_trsolve_vec!(uplo::AbstractChar, trans::AbstractChar, diag::AbstractChar, A::AbstractMatrix{T}, B::AbstractVecOrMat{T}, col::Int)::Nothing where {T<:Union{Float32, Float64, ComplexF32, ComplexF64}}
     trans = _la_check_trans(trans)
     diag = _la_check_diag(diag)
     local n = size(A, 1)
@@ -216,7 +216,6 @@ end
                 end
                 if !unit
                     local d = @inbounds A[i, i]
-                    check_singular && d == zero(T) && throw(LinearAlgebra.SingularException(i))
                     s /= d
                 end
                 @inbounds B[i, col] = s
@@ -229,7 +228,6 @@ end
                 end
                 if !unit
                     local d = @inbounds A[i, i]
-                    check_singular && d == zero(T) && throw(LinearAlgebra.SingularException(i))
                     s /= d
                 end
                 @inbounds B[i, col] = s
@@ -246,7 +244,6 @@ end
                 if !unit
                     local d = @inbounds A[i, i]
                     local dv = is_conj ? conj(d) : d
-                    check_singular && dv == zero(T) && throw(LinearAlgebra.SingularException(i))
                     s /= dv
                 end
                 @inbounds B[i, col] = s
@@ -261,7 +258,6 @@ end
                 if !unit
                     local d = @inbounds A[i, i]
                     local dv = is_conj ? conj(d) : d
-                    check_singular && dv == zero(T) && throw(LinearAlgebra.SingularException(i))
                     s /= dv
                 end
                 @inbounds B[i, col] = s
@@ -295,7 +291,7 @@ end
     end
     if side == 'L'
         for col in 1:n
-            _la_trsolve_vec!(uplo, transa, diag, A, B, col, false)
+            _la_trsolve_vec!(uplo, transa, diag, A, B, col)
         end
     else
         local unit = diag == 'U'
@@ -408,9 +404,16 @@ end
                     @inbounds A[kp, j] = tmp
                 end
             end
-            local inv_piv = inv(@inbounds A[k, k])
-            for i in (k + 1):m
-                @inbounds A[i, k] *= inv_piv
+            # (dgetf2.f: a pivot whose inverse overflows divides)
+            if abs(piv) >= floatmin(real(T))
+                local inv_piv = inv(piv)
+                for i in (k + 1):m
+                    @inbounds A[i, k] *= inv_piv
+                end
+            else
+                for i in (k + 1):m
+                    @inbounds A[i, k] /= piv
+                end
             end
             for j in (k + 1):n
                 local akj = @inbounds A[k, j]
@@ -446,13 +449,13 @@ end
             end
         end
         for j in 1:nrhs
-            _la_trsolve_vec!('L', 'N', 'U', A, B, j, false)
-            _la_trsolve_vec!('U', 'N', 'N', A, B, j, false)
+            _la_trsolve_vec!('L', 'N', 'U', A, B, j)
+            _la_trsolve_vec!('U', 'N', 'N', A, B, j)
         end
     else
         for j in 1:nrhs
-            _la_trsolve_vec!('U', trans, 'N', A, B, j, false)
-            _la_trsolve_vec!('L', trans, 'U', A, B, j, false)
+            _la_trsolve_vec!('U', trans, 'N', A, B, j)
+            _la_trsolve_vec!('L', trans, 'U', A, B, j)
         end
         for k in n:-1:1
             local kp = Int(@inbounds ipiv[k])
@@ -529,13 +532,13 @@ end
     local nrhs = ndims(B) == 2 ? size(B, 2) : 1
     if uplo == 'U'
         for j in 1:nrhs
-            _la_trsolve_vec!('U', 'C', 'N', A, B, j, false)
-            _la_trsolve_vec!('U', 'N', 'N', A, B, j, false)
+            _la_trsolve_vec!('U', 'C', 'N', A, B, j)
+            _la_trsolve_vec!('U', 'N', 'N', A, B, j)
         end
     else
         for j in 1:nrhs
-            _la_trsolve_vec!('L', 'N', 'N', A, B, j, false)
-            _la_trsolve_vec!('L', 'C', 'N', A, B, j, false)
+            _la_trsolve_vec!('L', 'N', 'N', A, B, j)
+            _la_trsolve_vec!('L', 'C', 'N', A, B, j)
         end
     end
     return B
@@ -550,8 +553,12 @@ end
     LinearAlgebra.BLAS.chkuplo(uplo)
     n != size(B, 1) && throw(DimensionMismatch(lazy"B has first dimension $(size(B, 1)) but needs $n"))
     local nrhs = ndims(B) == 2 ? size(B, 2) : 1
+    # LAPACK looks for a zero on the diagonal, the first of them, before it solves (dtrtrs.f, "Check for singularity")
+    if diag == 'N'
+        for i in 1:n; (@inbounds A[i, i]) == zero(T) && throw(LinearAlgebra.SingularException(i)); end
+    end
     for j in 1:nrhs
-        _la_trsolve_vec!(uplo, trans, diag, A, B, j, true)
+        _la_trsolve_vec!(uplo, trans, diag, A, B, j)
     end
     return B
 end
@@ -578,10 +585,25 @@ end
     if xnorm == zero(R) && imag(alpha) == zero(R)
         return zero(T)
     end
+    # (dlarfg.f: a column so small that its inverse overflows is made larger first)
+    local safmin = floatmin(R) / (eps(R) / 2)
     local r = hypot(abs(alpha), xnorm)
+    local grown = 0
+    while r < safmin && grown < 20
+        grown += 1
+        for i in (j + 1):m
+            @inbounds A[i, j] *= inv(safmin)
+        end
+        alpha *= inv(safmin)
+        xnorm *= inv(safmin)
+        r = hypot(abs(alpha), xnorm)
+    end
     local beta = real(alpha) >= zero(R) ? -r : r
     local tau = (T(beta) - alpha) / T(beta)
     local scale = inv(alpha - T(beta))
+    for _ in 1:grown
+        beta *= safmin
+    end
     @inbounds A[j, j] = T(beta)
     for i in (j + 1):m
         @inbounds A[i, j] *= scale
@@ -668,6 +690,8 @@ end
     local m, n = size(A)
     local nb, k = size(Tm, 1), min(m, n, size(Tm, 2))
     nb > min(m, n) && throw(ArgumentError(lazy"block size $nb > $(min(m, n)) too large"))
+    # LAPACK's own check of its third argument (dgeqrt.f: NB.LT.1)
+    nb < 1 && min(m, n) > 0 && throw(ArgumentError("invalid argument #3 to LAPACK call"))
     local z = Vector{T}(undef, nb)
     local j0 = 1
     while j0 <= k
@@ -1174,12 +1198,14 @@ end
     LinearAlgebra.BLAS.chkuplo(uplo)
     LinearAlgebra.LAPACK.chkdiag(diag)
     local unit = diag == 'U'
+    # LAPACK looks for a zero on the diagonal, the first of them, before it changes anything (dtrtri.f, "Check for singularity"),
+    # and Julia's trtri! and getri! throw its number as LAPACK's (lapack.jl:34 chklapackerror)
+    unit || for i in 1:n; iszero(@inbounds A[i, i]) && throw(LinearAlgebra.LAPACKException(i)); end
     if uplo == 'U'
         @inbounds for j in 1:n
             local ajj::T
             if !unit
                 local d = A[j, j]
-                iszero(d) && throw(LinearAlgebra.SingularException(j))
                 local invd = inv(d)
                 A[j, j] = invd
                 ajj = -invd
@@ -1199,7 +1225,6 @@ end
             local ajj::T
             if !unit
                 local d = A[j, j]
-                iszero(d) && throw(LinearAlgebra.SingularException(j))
                 local invd = inv(d)
                 A[j, j] = invd
                 ajj = -invd
@@ -1277,7 +1302,7 @@ end
     local n = LinearAlgebra.checksquare(A)
     n != length(x) && throw(DimensionMismatch(lazy"size of A is $n != length(x) = $(length(x))"))
     LinearAlgebra.chkstride1(A)
-    _la_trsolve_vec!(uplo, trans, diag, A, x, 1, false)
+    _la_trsolve_vec!(uplo, trans, diag, A, x, 1)
     return x
 end
 
@@ -1382,13 +1407,15 @@ end
     return _la_gttrs!('N', dl_, d_, du_, du2, ipiv, B)
 end
 
-@quarantine pin"julia/base/experimental.jl:421 consistent_overlay" "pure-Julia LAPACK gesv! in-place kernel replacing libblastrampoline dgesv/sgesv/zgesv/cgesv foreign calls" LinearAlgebra.SingularException function _la_gesv_inplace!(A::AbstractMatrix{T}, ipiv::AbstractVector{Int64}, B::AbstractVecOrMat{T})::Nothing where {T<:Union{Float32, Float64, ComplexF32, ComplexF64}}
+# (`ipiv` is of any type, as LAPACK's pointer to it is: Julia 1.14 would narrow what the caller knows of it by the type written here)
+@quarantine pin"julia/base/experimental.jl:421 consistent_overlay" "pure-Julia LAPACK gesv! in-place kernel replacing libblastrampoline dgesv/sgesv/zgesv/cgesv foreign calls" LinearAlgebra.LAPACKException function _la_gesv_inplace!(A::AbstractMatrix{T}, ipiv::Any, B::AbstractVecOrMat{T})::Nothing where {T<:Union{Float32, Float64, ComplexF32, ComplexF64}}
     LinearAlgebra.require_one_based_indexing(A, B)
     LinearAlgebra.chkstride1(A, B)
     local n = LinearAlgebra.checksquare(A)
     size(B, 1) != n && throw(DimensionMismatch(lazy"B has leading dimension $(size(B, 1)), but needs $n"))
-    local _, _, info = _la_getrf!(A, ipiv, true)
-    info > 0 && throw(LinearAlgebra.SingularException(info))
+    # (dgesv's info is thrown as it is, and A is not looked through for a NaN, as LAPACK.gesv! has them)
+    local _, _, info = _la_getrf!(A, ipiv, false)
+    info > 0 && throw(LinearAlgebra.LAPACKException(info))
     _la_getrs!('N', A, ipiv, B)
     return nothing
 end

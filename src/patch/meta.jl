@@ -414,6 +414,49 @@ end
     return Expr(headsym, args...)
 end
 
+elseif VERSION >= v"1.14-"
+
+# Julia 1.14's parser makes a syntax tree (Base.Syntax), which Meta.parse turns into an Expr (JuliaSyntax's hooks.jl new_core_parser_hook)
+@quarantine pin"julia/base/meta.jl:195 _parse_string" "Julia's parser reached through Core._parse, a global the runtime sets; a module calls it by its name" Base.JuliaSyntax.parse! function _parse_text(code::String, filename::String, lineno::Int, offset::Int, options::Symbol, edition::Tuple{Int,Int})::Tuple{Union{Nothing,Base.Syntax},Int}
+    local stream = Base.JuliaSyntax.ParseStream(code, offset + 1; version = VersionNumber(edition))
+    if options === :statement || options === :atom
+        Base.JuliaSyntax.bump_trivia(stream)
+        Base.JuliaSyntax.peek(stream) == Base.JuliaSyntax.K"EndMarker" && return (nothing, Int(Base.JuliaSyntax.last_byte(stream)))
+    end
+    Base.JuliaSyntax.parse!(stream; rule = options)
+    if options === :statement
+        Base.JuliaSyntax.bump_trivia(stream; skip_newlines = false)
+        Base.JuliaSyntax.peek(stream) == Base.JuliaSyntax.K"NewlineWs" && Base.JuliaSyntax.bump(stream)
+    end
+    local tree = Base.JuliaSyntax.build_tree(Base.Syntax, stream; filename = filename, first_line = lineno)::Base.Syntax
+    Base.JuliaSyntax.any_error(stream) && (tree = _parse_failure(stream, tree, filename, lineno, options))
+    return (tree, Int(Base.JuliaSyntax.last_byte(stream)))
+end
+# the tree for a text that is no program: an error, or that it is unfinished, its message drawn under the text
+@quarantine pin"julia/base/meta.jl:195 _parse_string" "what Julia's parser returns for a text with a mistake in it" Base.JuliaSyntax.ParseError function _parse_failure(stream::Base.JuliaSyntax.ParseStream, tree::Base.Syntax, filename::String, lineno::Int, options::Symbol)::Base.Syntax
+    local pos = Base.JuliaSyntax.last_non_whitespace_byte(stream)
+    local tag = Base.JuliaSyntax._incomplete_tag(Base.JuliaSyntax.first_tree_error(stream), pos)
+    local exc = Base.JuliaSyntax.ParseError(stream; filename = filename, first_line = lineno, incomplete_tag = tag)
+    local failure = Base.Meta.ParseError(sprint(showerror, exc), exc)
+    options === :all || return Base.JuliaSyntax._make_error_ex(tree, tag, failure)
+    # what stands before the first statement with an error, then the error
+    local before = Base.Syntax[]
+    for c in Base.children(tree)
+        local err = Base.JuliaSyntax._nested_error(c)
+        err === nothing || (push!(before, Base.JuliaSyntax._make_error_ex(err, tag, failure)); break)
+        push!(before, c)
+    end
+    return Base.Syntax(tree.head, before, tree.value, tree, tree.context, tree.jl_source, tree.meta, tree.mod, tree.syntax_flags)
+end
+@quarantine pin"julia/base/meta.jl:195 _parse_string" "Base calls the parser through Core._parse, a global the runtime sets; a module calls it by its name" Base.Meta._parse_string @overlay METHOD_TABLE function Base.Meta._parse_string(text::AbstractString, filename::AbstractString, lineno::Integer, index::Integer, options, type, _parse::Base.VersionedParse)::Tuple{Any,Int}
+    1 <= index <= ncodeunits(text) + 1 || throw(BoundsError(text, index))
+    local (tree, offset) = _parse_text(String(text), String(filename), Int(lineno), Int(index) - 1, options, _parse.edition)
+    return (type == Expr && tree !== nothing ? Base.syntax_to_expr(tree) : tree, offset + 1)
+end
+
+end
+
+@static if VERSION < v"1.13-" || VERSION >= v"1.14-"
 # JuliaSyntax has a copy of Base's own normalizing of names, with a function of C's for utf8proc to call: the same two steps here as in
 # Base's (src/patch/unicode.jl utf8proc_decompose)
 @quarantine pin"julia/base/strings/unicode.jl:160 utf8proc_decompose" "JuliaSyntax hands utf8proc a C function pointer that maps each code point; a wasm module's library takes none, so the text is mapped and then decomposed" Base.JuliaSyntax.utf8proc_decompose @consistent_overlay METHOD_TABLE function Base.JuliaSyntax.utf8proc_decompose(str, options, buffer, nwords)::Int

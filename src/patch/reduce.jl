@@ -11,6 +11,7 @@
     return Base.reduce_empty_iter(Base.MappingRF(f, op), itr, ItrEltype)
 end
 
+@static if VERSION < v"1.14-"    # 1.14 fills by hvncat_fill!
 @quarantine pin"julia/base/abstractarray.jl:2219 hvcat_fill!" "julia/base/abstractarray.jl:2219 hvcat_fill! is not inlined when typed_hvcat passes a vararg-widened Tuple{T, Vararg{T}}, causing trim verification to flag an unresolved call; inlining specializes the fill loop in the caller" Base.hvcat_fill! @consistent_overlay METHOD_TABLE @inline function Base.hvcat_fill!(a::Array, xs::Tuple)::Array
     local nr = size(a, 1)
     local nc = size(a, 2)
@@ -27,6 +28,7 @@ end
     end
     return a
 end
+end
 
 @quarantine pin"julia/base/reduce.jl:362 mapreduce_empty" "julia/base/reduce.jl:362 mapreduce_empty leaves op and T untyped, widening op to ::Function under trim verification; specializing op::OP and ::Type{T} keeps reduce_empty(op, T) concrete" Base.mapreduce_empty @consistent_overlay METHOD_TABLE @inline function Base.mapreduce_empty(f::typeof(identity), op::OP, ::Type{T})::Any where {OP, T}
     return Base.reduce_empty(op, T)
@@ -38,6 +40,15 @@ end
 
 @quarantine pin"julia/base/reduce.jl:364 mapreduce_empty" "julia/base/reduce.jl:364 mapreduce_empty leaves op and T untyped, widening op to ::Function under trim verification; specializing op::OP and ::Type{T} keeps reduce_empty(op, T) concrete" Base.mapreduce_empty @consistent_overlay METHOD_TABLE @inline function Base.mapreduce_empty(f::typeof(abs2), op::OP, ::Type{T})::Any where {OP, T}
     return abs2(Base.reduce_empty(op, T))
+end
+
+# the two of a maximum, which Base answers with zero (the replacements above would stand before them)
+@quarantine pin"julia/base/reduce.jl:366 mapreduce_empty" "julia/base/reduce.jl:366 mapreduce_empty leaves T untyped under trim verification; ::Type{T} keeps zero(T) concrete" Base.mapreduce_empty @consistent_overlay METHOD_TABLE @inline function Base.mapreduce_empty(f::typeof(abs), op::typeof(max), ::Type{T})::Any where {T}
+    return abs(zero(T))
+end
+
+@quarantine pin"julia/base/reduce.jl:367 mapreduce_empty" "julia/base/reduce.jl:367 mapreduce_empty leaves T untyped under trim verification; ::Type{T} keeps zero(T) concrete" Base.mapreduce_empty @consistent_overlay METHOD_TABLE @inline function Base.mapreduce_empty(f::typeof(abs2), op::typeof(max), ::Type{T})::Any where {T}
+    return abs2(zero(T))
 end
 
 # a fold over a tuple. Base wraps the tuple in a Generator and at once unwraps it into the reducing function
@@ -66,4 +77,12 @@ end
         y = iterate(itr, y[2])
     end
     return v
+end
+
+@static if VERSION >= v"1.14-"
+# Julia 1.14 reads a tuple's element type as a static parameter, which the empty tuple leaves with no value and a module would ask of
+# Julia's type system as it runs; the tuple's `eltype`, which Julia 1.13 reads here, is known as the program is compiled
+@quarantine pin"julia/base/reduce.jl:374 reduce_empty_iter" "the element type of a tuple is read from its type, known as the program is compiled" Base.reduce_empty_iter @overlay METHOD_TABLE @inline function Base.reduce_empty_iter(op, itr::Tuple{Vararg{T}}, ::Base.HasEltype)::Any where {T}
+    return Base.reduce_empty(op, eltype(itr))
+end
 end

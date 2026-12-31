@@ -38,6 +38,11 @@ formal(dev/formal/HasBoundTypevars.tla) Correct: the walk answers whether v occu
             var === v && !shadowed && (shadowed = true)
             t = ua.body
         end
+        @static if VERSION >= v"1.14-"
+            # (Julia 1.14's types of one type value, a kind of their own each)
+            jl_typetagis(t, Core.TypeEq) && (t = Runtime.unsafe_cast(Core.TypeEq, t).T; continue)
+            jl_typetagis(t, Core.TypeEgal) && (t = Runtime.unsafe_cast(Core.TypeEgal, t).T; continue)
+        end
         if jl_typetagis(t, DataType)
             local ps = Runtime.unsafe_cast(DataType, t).parameters
             for i in 1:length(ps)
@@ -79,6 +84,11 @@ end
             var.ub !== Any && has_free_typevars(var.ub, env) && return true
             env = Core.svec(var, env)
             v = ua.body
+        end
+        @static if VERSION >= v"1.14-"
+            # (Julia 1.14's types of one type value, a kind of their own each)
+            jl_typetagis(v, Core.TypeEq) && (v = Runtime.unsafe_cast(Core.TypeEq, v).T; continue)
+            jl_typetagis(v, Core.TypeEgal) && (v = Runtime.unsafe_cast(Core.TypeEgal, v).T; continue)
         end
         if jl_typetagis(v, DataType)
             local ps = Runtime.unsafe_cast(DataType, v).parameters
@@ -220,6 +230,10 @@ formal(dev/formal/DataTypeEgal.tla): Agrees, Ends: with the DataType arm (the Ty
         local xb = Runtime.unsafe_cast(Union, b)
         return jl_egal_types(xa.a, xb.a, env, tvar_names) && jl_egal_types(xa.b, xb.b, env, tvar_names)
     end
+    @static if VERSION >= v"1.14-"
+        ta === Core.TypeEq && return jl_egal_types(Runtime.unsafe_cast(Core.TypeEq, a).T, Runtime.unsafe_cast(Core.TypeEq, b).T, env, tvar_names)
+        ta === Core.TypeEgal && return jl_egal_types(Runtime.unsafe_cast(Core.TypeEgal, a).T, Runtime.unsafe_cast(Core.TypeEgal, b).T, env, tvar_names)
+    end
     # jl_egal__bitstag: any other value, by Julia's egal of its class. egal_types' Vararg arm (builtins.c:212) has no
     # counterpart: a Vararg is a value of no class of a closed world (src/julia/classes.jl type_value_unmade refuses
     # a type holding one, Core.TypeofVararg), so none reaches run time
@@ -293,7 +307,7 @@ end
 
 # the names of a type's fields, a named tuple's its first parameter and any other's its TypeName's: a table as those above are
 @quarantine pin"julia/src/julia.h:1504 jl_field_names" "a type's field names, of a type only run time knows" Core.TypeName @noinline jl_field_names(t::DataType)::Core.SimpleVector =
-    t.name === NamedTuple.body.body.name && t.parameters[1] isa Tuple ? Core.svec(t.parameters[1]...) : getfield(getfield(t, :name)::Core.TypeName, :names)
+    t.name === NamedTuple.body.body.name && (names = t.parameters[1]) isa Tuple ? Core.svec(names...) : getfield(getfield(t, :name)::Core.TypeName, :names)
 # the position of a field from 0, -1 where a type has none of the name; a named tuple's names are among jl_field_names'
 @quarantine pin"julia/src/datatype.c:1781 jl_field_index" "a field's position by its name, of a type and a name only run time knows" Core.FieldError @noinline function jl_field_index(@nospecialize(t::Any), @nospecialize(fld::Any), err::Int32)::Int32
     local st, name = t::DataType, fld::Symbol
@@ -417,8 +431,11 @@ code generator lowers to a call of this port (src/intrinsics.jl, the type_hash a
     tu === DataType && return UInt(jl_datatype_hash_of(Runtime.unsafe_cast(DataType, uw)))
     tu === TypeVar && return jl_type_hash(Runtime.unsafe_cast(TypeVar, uw).ub)
     tu === Union && return UInt(0)
-    # Union{}, jl_type_hash's last arm, its jl_object_id
-    return jl_object_id_of_type(v)
+    @static if VERSION >= v"1.14-"
+        tu === Core.TypeEq || tu === Core.TypeEgal ? jl_error("WasmTarget: the hash of a type of one type value, made as the program ran") : nothing
+    end
+    # Union{}, type_hash's last arm: its jl_object_id, of which the C function's `unsigned` keeps the low half
+    return UInt(jl_object_id_of_type(v) % UInt32)
 end
 
 """
@@ -459,6 +476,11 @@ the inside (type_object_id_), as `===` compares two; a TypeVar's its identity's;
             h = bitmix(h, isassigned(s, i) ? jl_object_id(s[i]) : UInt(0))
         end
         return h
+    end
+    @static if VERSION >= v"1.14-"
+        # Julia 1.14's types of one type value, immutable structs of one field
+        kind === Core.TypeEq && return bitmix(datatype_hash(Core.TypeEq), jl_object_id_of_type(Runtime.unsafe_cast(Core.TypeEq, v).T))
+        kind === Core.TypeEgal && return bitmix(datatype_hash(Core.TypeEgal), jl_object_id_of_type(Runtime.unsafe_cast(Core.TypeEgal, v).T))
     end
     kind === Core.TypeofBottom || jl_error("the object id of a value of the runtime's own")
     return ~datatype_hash(Core.TypeofBottom)

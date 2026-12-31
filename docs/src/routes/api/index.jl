@@ -92,7 +92,7 @@ WasmTarget.compile(
             points(
                 (code("bake"), " lists the arguments to keep in the file, here the trained parameters. The others become the inputs of ", code("run"), "."),
                 (code("backend = :webgpu"), " runs on the GPU. Import ", code("instantiateReactantWebGPU"), ", and ", code("await"), " the result of ", code("run"), "."),
-                ("The GPU takes ", code("Float32"), ", ", code("Bool"), " and integers of up to 32 bits. It cannot sort, and it cannot loop or branch on a computed value. Leave ", code("backend"), " out for those."),
+                ("The GPU takes ", code("Float32"), ", ", code("Bool"), " and integers of up to 32 bits. It cannot sort, loop or branch on a computed value, draw random numbers, or take the gradient of a max pooling or of an embedding. It promises nothing about NaN and infinity. Leave ", code("backend"), " out for those."),
                 ("Sizes are fixed when you compile. An operation that is not supported is refused by name."),
             ),
         ),

@@ -91,6 +91,20 @@ module Given
 struct Row; cells::Vector{Any}; end
 text(v::Vector{Any}) = ncodeunits(string(v[1]))
 row(r::Row) = ncodeunits(string(r.cells[1]))
+# the same, though the program makes and reads others of the type
+struct Held; x::Any; end
+beside(v::Vector{Any}) = (tmp = Any[1]; ncodeunits(string(v[1])) + (tmp[1]::Int64))
+held(b::Held) = (tmp = Held(1); ncodeunits(string(b.x)) + (tmp.x::Int64))
+# and though only the program's own test says which type a host's object is of
+mutable struct Kept; x::Any; end
+@noinline kept(n::Int64) = Kept(n)
+narrowed(v::Vector{Any}) = (tmp = kept(1); h = v[1]; h isa Kept ? ncodeunits(string(h.x)) + (tmp.x::Int64) : 0)
+asserted(v::Vector{Any}) = (tmp = kept(1); h = v[1]::Kept; ncodeunits(string(h.x)) + (tmp.x::Int64))
+either(v::Vector{Any}) = (tmp = kept(1); h = v[1]::Union{Kept,Nothing}; h === nothing ? 0 : ncodeunits(string(h.x)) + (tmp.x::Int64))
+struct Open; t::Tuple{Kept,Any}; end
+of_tuple(h::Open) = (tmp = kept(1); ncodeunits(string(h.t[1].x)) + (tmp.x::Int64))
+struct Paired; p::Pair{Kept}; end
+of_pair(h::Paired) = (tmp = kept(1); ncodeunits(string(h.p.first.x)) + (tmp.x::Int64))
 end
 @testset "a field's type made of the types of values, as native Julia" begin
     texts_match(Applied)
@@ -98,9 +112,11 @@ end
     @test_throws WasmTarget.RejectionError WasmTarget.compile(Applied.of_alias, (Int64,); optimize = false)
 end
 @testset "an array only a host makes is refused where its elements' types matter" begin
-    for (f, T) in ((Given.text, Vector{Any}), (Given.row, Given.Row))
+    for (f, T) in ((Given.text, Vector{Any}), (Given.row, Given.Row), (Given.beside, Vector{Any}), (Given.held, Given.Held),
+                   (Given.narrowed, Vector{Any}), (Given.asserted, Vector{Any}),
+                   (Given.either, Vector{Any}), (Given.of_tuple, Given.Open), (Given.of_pair, Given.Paired))
         why = try; WasmTarget.compile(f, (T,); optimize = false); ""; catch e; sprint(showerror, e); end
-        @test occursin("an entry point is given, which no visible code fills", why)
+        @test occursin(f === Given.held ? "Given.Held, which no visible code fills" : "an entry point is given, which no visible code fills", why)
     end
 end
 @testset "two spellings of one type, as native Julia" begin

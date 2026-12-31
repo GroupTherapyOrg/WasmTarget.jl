@@ -3,7 +3,7 @@
 # jl_excstack_state at an enter, :370 jl_restore_excstack at its pop_exception), ported in
 # src/julia/runtime/rtutils.jl and read by src/code_generator.jl: a rethrow in a function its caller calls from
 # inside a catch rethrows the caller's exception, one at depth 0 raises Julia's ErrorException, and a host call after one that escaped starts
-# from the empty stack (src/functions.jl's export entry). dev/formal/TaskExcStack.tla models the design. Each
+# from the empty stack (src/functions.jl's export entry). dev/formal/TaskExcStack.tla and TaskExcStackEscape.tla model the design. Each
 # case's answer is native Julia's, compared in both modules.
 module TaskExceptionStackTest
 using Test, WasmTarget
@@ -24,6 +24,8 @@ after_handled(x::Int64)::Int64 = try; handled(x); catch e; kind(e); end
 @noinline callee_other(x::Int64)::Int64 = (x > 0 && rethrow(DomainError(x)); 0)
 caller(x::Int64)::Int64 = try; throw(ArgumentError("a")); catch; try; x == 1 ? callee(x) : callee_other(x); catch e; kind(e); end; end
 # one call escapes, the next rethrows with nothing caught: its stack is empty again
+# (the same, the stack read by current_exceptions alone)
+escaped_count(x::Int64)::Int64 = x > 0 ? throw(DomainError(x)) : length(current_exceptions())
 escaped(x::Int64)::Int64 = x > 0 ? throw(DomainError(x)) : (try; rethrow(); catch e; kind(e); end)
 end
 
@@ -83,6 +85,28 @@ end
     for bytes in (p, o)
         isempty(bytes) && continue
         @test two_calls(bytes, Int64(1), Int64(0)) == "threw 4"
+    end
+    for bytes in Main.WTVerdict._modules(WasmTarget.compile, XC.escaped_count, (Int64(1),))
+        isempty(bytes) && continue
+        @test two_calls(bytes, Int64(1), Int64(0)) == "threw 0"
+    end
+end
+
+@testset "an exception that passes through the host" begin
+    local T = ThroughHost
+    local fs = (T.caught, T.handled, T.inside, T.again, T.stopped)
+    local entries = WasmTarget.Entry[WasmTarget.Entry(f, (Int64,)) for f in (T.thrower, fs...)]
+    local script = "const m = new WebAssembly.Module(require('fs').readFileSync(process.argv[1])); let x; " *
+        "const dart = {stackTraceGetCurrent: () => new Error().stack, print: (s) => {}}; " *
+        "const host = {pass: (n) => x.thrower(n), stop: (n) => { try { return x.thrower(n); } catch (e) { return 0n; } }}; " *
+        "x = new WebAssembly.Instance(m, {dart, host}).exports; " *
+        "console.log(['$(join(nameof.(fs), "','"))'].map(f => [1n, 2n, 4n, 5n].map(n => x[f](n)).join(' ')).join('\\n'));"
+    for optimize in (false, true)
+        local path = tempname() * ".wasm"
+        write(path, WasmTarget.compile(entries; config = WasmTarget.Config(; optimize, host_modules = ["host"])))
+        # native Julia's answers where `pass` and `stop` are Julia functions that call `thrower`
+        @test readchomp(`$(something(Main.WTChild.node_binary(), "node")) -e $script $path`) == "2 1 2 5\n4 4 4 4\n21 11 21 51\n2 1 2 5\n1 1 1 1"
+        rm(path)
     end
 end
 

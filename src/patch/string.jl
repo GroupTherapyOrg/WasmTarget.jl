@@ -143,6 +143,7 @@ end
 # (q - p + fst). A String, a SubString of one or their CodeUnits (which _searchindex of two Strings searches,
 # julia/base/strings/search.jl:294) is walked; any other byte array (a Vector{UInt8}) stays Base's, a located
 # rejection where it is reached.
+@static if VERSION < v"1.14-"
 @quarantine pin"julia/base/strings/search.jl:81 _search" "julia/base/strings/search.jl:81 _search of a byte in a String, a SubString{String} or their CodeUnits is a memchr foreigncall through pointer(a); WasmGC walks the data array's bytes from the place of a (wasm_string_place), as dart's one-byte indexOf walks its code units (sdk/lib/_internal/vm/lib/string_patch.dart:1087 _OneByteString.indexOf; dart2wasm's sdk/lib/_internal/wasm/standalone/embedder_string.dart:414 EmbedderStringImpl.indexOf delegates to its embedder)" Base._search @consistent_overlay METHOD_TABLE function Base._search(a::Union{String,SubString{String},Base.CodeUnits{UInt8,<:Union{String,SubString{String}}}}, b::Union{Int8,UInt8}, i::Integer = firstindex(a))::Union{Nothing,Int}
     local fst = firstindex(a)
     local lst = Base.last_byteindex(a)
@@ -158,6 +159,15 @@ end
         wasm_string_codeunit(s, o + j - fst) == c && return j
     end
     return nothing
+end
+else    # (in Julia 1.14 a function of its own, its place checked by its callers)
+@quarantine pin"julia/base/strings/search.jl:81 _search" "julia/base/strings/search.jl:81 _search of a byte in a String, a SubString{String} or their CodeUnits is a memchr foreigncall through pointer(a); WasmGC walks the data array's bytes from the place of a (wasm_string_place), as dart's one-byte indexOf walks its code units (sdk/lib/_internal/vm/lib/string_patch.dart:1087 _OneByteString.indexOf; dart2wasm's sdk/lib/_internal/wasm/standalone/embedder_string.dart:414 EmbedderStringImpl.indexOf delegates to its embedder)" Base.memchr @consistent_overlay METHOD_TABLE function Base.memchr(a::Base.CodeUnits{UInt8,<:Union{String,SubString{String}}}, b::UInt8, i::Int)::Union{Nothing,Int}
+    local s, o = wasm_string_place(a)
+    for j in i:ncodeunits(a.s)
+        wasm_string_codeunit(s, o + j - 1) == b && return j
+    end
+    return nothing
+end
 end
 
 # Base's body (julia/base/strings/substring.jl:273), its memset through unsafe_convert(Ptr{UInt8}, out) the

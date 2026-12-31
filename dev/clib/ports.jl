@@ -68,7 +68,7 @@ writes(f, rt, args) = get(WRITES, f) do
         startswith(s, "__gmpq") ? Int(rt === Nothing) :
         Int(f === :mpfr_get_z || rt === Int32 && !endswith(s, "_p") && !startswith(s, "mpfr_cmp") && !startswith(s, "mpfr_set_em"))
 end
-# functions C declares void where Base's call reads an Int32 it never uses (julia/base/mpfr.jl nextfloat!, prevfloat!)
+# functions C declares void where Base's call reads an Int32 it never uses before Julia 1.14 (julia/base/mpfr.jl nextfloat!, prevfloat!)
 const VOID = Set([:mpfr_nextabove, :mpfr_nextbelow])
 # where GMP raises a division by zero (gmp-6.3.0/errno.c __gmp_divide_by_zero, and __gmp_sqrt_of_negative, both the one signal),
 # which Julia's signal handler makes a DivideError: the operands it raises for, tested before the call
@@ -105,6 +105,7 @@ function port(io, f, rt, args)
         push!(types, T <: Ptr ? "UInt32" : string(T))
     end
     Z in args[1:min(out, end)] && push!(taken, "mpz_done(a1)")
+    F in args[1:min(out, end)] && push!(taken, "mpfr_done(a1)")
     rt in (Nothing, Int32, Int64, UInt64, Float64) || error("$f returns a $rt: write its port by hand")
     tuple = length(types) == 1 ? "($(types[1]),)" : "($(join(types, ", ")))"
     call = "ccall((:$f, \"julia_c\"), $(rt === Nothing || f in VOID ? "Cvoid" : rt), $(join([tuple; passed], ", ")))"
@@ -116,9 +117,9 @@ function port(io, f, rt, args)
     if isempty(taken)
         println(io, "$f($params)::$(long(rt)) =\n    $call")
     else
-        println(io, "function $f($params)::$(long(rt))\n    ", haskey(RAISES, f) ? "$(contains(RAISES[f], "||") ? "($(RAISES[f]))" : RAISES[f]) && throw_divide_error()\n    " : "", rt === Nothing || f in VOID ? "" : "local r = ", call)
+        println(io, "function $f($params)::$(f in VOID ? "(VERSION < v\"1.14-\" ? Int32 : Nothing)" : long(rt))\n    ", haskey(RAISES, f) ? "$(contains(RAISES[f], "||") ? "($(RAISES[f]))" : RAISES[f]) && throw_divide_error()\n    " : "", rt === Nothing || f in VOID ? "" : "local r = ", call)
         foreach(t -> println(io, "    ", t), taken)
-        println(io, "    return ", rt === Nothing ? "nothing" : f in VOID ? "Int32(0)" : "r", "\nend")
+        println(io, "    return ", rt === Nothing ? "nothing" : f in VOID ? "VERSION < v\"1.14-\" ? Int32(0) : nothing" : "r", "\nend")
     end
 end
 
@@ -138,10 +139,10 @@ open(isempty(ARGS) ? joinpath(RUNTIME, "libgmp_libmpfr.jl") : ARGS[1], "w") do i
     println(io, "@quarantine pin\"julia/src/ccall.cpp:571 interpret_symbol_arg\" \"Julia's codegen finds a library's function by its name; a module's are the ports of the functions Base calls\" Core.Symbol const C_LIBRARY_PORTS = Dict{Tuple{Symbol,String},Function}(")
     for f in sort!(union(names_, [:__gmpz_clear, :__gmpq_canonicalize, :mpfr_custom_get_size, :__gmpn_set_str, :mpfr_strtofr]))
         lib = startswith(string(f), "__gmpz") || startswith(string(f), "__gmpq") || startswith(string(f), "__gmpn") ? "Base.GMP.libgmp" : "Base.MPFR.libmpfr"
-        println(io, "    (:$f, $lib) => $f,")
+        println(io, "    (:$f, library_text($lib)) => $f,")
     end
     for m in eachmatch(r"@noinline (?:function )?(pcre2_\w+_8)\(", read(joinpath(RUNTIME, "pcre2.jl"), String))
-        println(io, "    (:$(m[1]), Base.PCRE.PCRE_LIB) => $(m[1]),")
+        println(io, "    (:$(m[1]), library_text(Base.PCRE.PCRE_LIB)) => $(m[1]),")
     end
     println(io, ")")
 end

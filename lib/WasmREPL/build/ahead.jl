@@ -3,7 +3,7 @@
 # a number of the function's own, a field of a known type is read at its place, and a settled call is a call.
 @isdefined(AHEAD_WORK) || (global const AHEAD_WORK = Tuple{PSpec,Core.CodeInfo,Core.MethodInstance}[])     # (this file may be read again)
 const AHEAD_OF = IdDict{PSpec,Int}()
-const AHEAD_BUILD = Ref(UInt(0))
+@isdefined(AHEAD_BUILD) || (global const AHEAD_BUILD = Ref(UInt(0)))
 const AHEAD_WHY = Dict{String,Int}()
 
 const NUMBERS_OF = Union{Bool,Int8,UInt8,Int16,UInt16,Int32,UInt32,Int64,UInt64,Int128,UInt128,Float32,Float64,Char}
@@ -150,7 +150,7 @@ function invoke_text(w::Writer, n::Node)::String
     c.open && return string("run_spec(k[", n.at, "]::PSpec, ", list(w, n.args), ")")
     local whole = list(w, n.args)
     # (between marks: the callee's number, the call where it has no function, and where it has)
-    return string("\x01", c.id, "\x02run_spec(k[", n.at, "]::PSpec, ", whole, ")\x02(s = k[", n.at, "]::PSpec; q = ahead_of(s); q === nothing ? run_spec(s, ", whole, ") : a", c.id, "(q, s.sparams", isempty(given) ? "" : ", ", join(given, ", "), "))\x03")
+    return string("\x01", c.id, "\x02run_spec(k[", n.at, "]::PSpec, ", whole, ")\x02(s = k[", n.at, "]::PSpec; q = ahead_of(s); q === nothing ? run_spec(s, ", whole, ") : fn", c.id, "(q, s.sparams", isempty(given) ? "" : ", ", join(given, ", "), "))\x03")
 end
 const OWN_FIELDS = Dict{Any,Dict{Symbol,String}}(PData => Dict(:name => "name"), PName => Dict(:wrapper => "wrapper", :module => "mod", :name => "name"), PVar => Dict(:name => "name", :lb => "lb", :ub => "ub"),
     PAll => Dict(:var => "var", :body => "body"), PUnion => Dict(:a => "a", :b => "b"), PMem => Dict(:length => "n"), PRef => Dict(:mem => "mem"), PMethod => Dict(:name => "name", :module => "mod", :sig => "sig", :isva => "isva"),
@@ -177,7 +177,7 @@ function isa_text(w::Writer, a::Node, t::Node)::String
         local c = code_of(T)
         c > 0 && return string("(", x, " isa ", PRIMS[c], ")")
         for (U, H) in ((T_.String, "String"), (T_.Symbol, "Symbol"), (T_.Nothing, "Nothing"), (T_.Module, "PModule"), (T_.svec, "PSvec"), (KINDS.DataType, "PData"), (KINDS.Union, "PUnion"), (KINDS.UnionAll, "PAll"),
-                (T_.Method, "PMethod"), (T_.TypeName, "PName"), (KINDS.TypeVar, "PVar"), (T_.Binding, "PBinding"))
+                (T_.Method, "PMethod"), (T_.TypeName, "PName"), (KINDS.TypeVar, "PVar"), (T_.Binding, "PBinding"), (KINDS.Vararg, "PVararg"))
             T === U && return string("(", x, " isa ", H, ")")
         end
         if concrete(T) && T.name !== NAMES.Tuple && !is_kind(T) && T !== T_.Intrinsic && !(T.instance isa PBuiltin)
@@ -363,17 +363,18 @@ function write_statement(w::Writer, i::Int)::Bool             # whether what fol
     end
     return true
 end
-function write_edge(w::Writer, b::Int, e::Int, to::Int)::Nothing # the merges at `to`, from the block of the statements b to e
+function write_edge(w::Writer, b::Int, e::Int, to::Int, starts::Vector{Bool})::Nothing # the merges at `to`, from the block of the statements b to e
     local moves = Tuple{Int,String}[]
     for i in to:length(w.nodes)
+        i > to && starts[i] && break                         # (the next block's merges are not this one's)
         local o = w.nodes[i].op
         o.code == O_PHI || (o.code == O_CONST || o.code == O_GLOBAL ? continue : break)
         w.uses[i] == 0 && continue
         local H = host(w.types[i])
         local j = findfirst(v -> b <= v.op.b <= e, w.nodes[i].args)
-        local none = H <: NUMBERS_OF && isconcretetype(H) ? (H === Bool ? "false" : string("zero_number(", H, ")")) : H === Nothing ? "nothing" : "UNDEF"
+        local none = H <: NUMBERS_OF && isconcretetype(H) ? (H === Bool ? "false" : string("zero_number(", H, ")")) : H === Nothing ? "nothing" : i in w.loose ? "UNDEF" : ""
         if j === nothing || w.nodes[i].args[j].op.code == O_REFUSED
-            push!(moves, (i, none))
+            none == "" || push!(moves, (i, none))            # (a value of a known type that nothing reads on this path)
         else
             local v = w.nodes[i].args[j]
             push!(moves, (i, i in w.loose || host_at(w, v) <: H ? text(w, v, i in w.loose) : as(w, v, H)))
@@ -406,40 +407,48 @@ function write_body(io::IOBuffer, c::Callee, spec::PSpec, src::Core.CodeInfo, op
     local by = zeros(Int, n)                                 # who uses each value last
     for (i, o) in enumerate(ops); each_op(x -> x.code == O_SSA && (by[x.a] = i), o); end
     for i in 1:n; only_found(w, i, by) && push!(w.found, i); end
-    while true                                               # a merge that may have no value gives none to another
-        local had = length(w.loose)
-        for (i, m) in enumerate(nodes)
-            m.op.code == O_PHI && !(i in w.loose) || continue
-            local H = host(w.types[i])
-            H <: NUMBERS_OF && isconcretetype(H) || H === Nothing || any(v -> v.op.code == O_REFUSED || v.op.code == O_SSA && v.op.a in w.loose, m.args) && push!(w.loose, i)
-        end
-        length(w.loose) == had && break
-    end
     local starts = fill(false, n + 1); starts[1] = true
     local named = fill(false, n + 1)
     for (i, o) in enumerate(ops)
         (o.code == O_GOTO || o.code == O_IFNOT) && (starts[o.a] = named[o.a] = true)
         ends_block(o.code) && (starts[i+1] = true)
     end
+    local into = zeros(Int, n + 1)                           # how many ways lead to each block
+    for (i, o) in enumerate(ops)
+        (o.code == O_GOTO || o.code == O_IFNOT) && (into[o.a] += 1)
+        starts[i+1] && !(o.code in (O_GOTO, O_RETURN, O_REFUSED)) && w.types[i] !== Union{} && (into[i+1] += 1)
+    end
+    local ways(i::Int) = (while !starts[i]; i -= 1; end; into[i])
+    while true                                               # a merge that may have no value gives none to another
+        local had = length(w.loose)
+        for (i, m) in enumerate(nodes)
+            m.op.code == O_PHI && !(i in w.loose) || continue
+            local H = host(w.types[i])
+local plain_value = H <: NUMBERS_OF && isconcretetype(H) || H === Nothing
+            # (nor is a value of the merge's type where Julia knows, by what is asked after it, that it is not read)
+            (!plain_value && length(m.args) < ways(i) || any(v -> v.op.code == O_REFUSED ? !plain_value : v.op.code == O_SSA && v.op.a in w.loose || !(host_at(w, v) <: H), m.args)) && push!(w.loose, i)
+        end
+        length(w.loose) == had && break
+    end
     # (a merge at a block entered by falling through, from a statement that is no jump, has that edge too)
     println(io, "#= ", c.id, " ", replace(string(spec.method.mod.name, ".", spec.method.name, " ", spec.method.file, ":", spec.method.line), "=#" => ""), " =#")
-    println(io, "@noinline function a", c.id, "(k::Vector{Any}, sp::Vector{Any}", join(string(", @nospecialize(a", i, host(c.types[i]) === Any ? "" : string("::", host(c.types[i])), ")") for i in c.used), ")")
+    println(io, "@noinline function fn", c.id, "(k::Vector{Any}, sp::Vector{Any}", join(string(", @nospecialize(a", i, host(c.types[i]) === Any ? "" : string("::", host(c.types[i])), ")") for i in c.used), ")")
     for (i, o) in enumerate(ops)
         o.code == O_PHI && w.uses[i] > 0 && (local H = i in w.loose ? Any : host(w.types[i]); H === Any || H === Union{} || println(io, "local v", i, "::", H))
     end
     local from, live = 1, true
     for i in 1:n
         if starts[i]
-            i > 1 && live && write_edge(w, from, i - 1, i)
+            i > 1 && live && write_edge(w, from, i - 1, i, starts)
             from = i; live = true
             named[i] && println(io, "@label L", i)
         end
         live || continue
         local o = ops[i]
         if o.code == O_GOTO
-            write_edge(w, from, i, o.a); println(io, "@goto L", o.a); live = false
+            write_edge(w, from, i, o.a, starts); println(io, "@goto L", o.a); live = false
         elseif o.code == O_IFNOT
-            println(io, "if ", as(w, nodes[i].args[1], Bool)); println(io, "else"); write_edge(w, from, i, o.a); println(io, "@goto L", o.a, "\nend")
+            println(io, "if ", as(w, nodes[i].args[1], Bool)); println(io, "else"); write_edge(w, from, i, o.a, starts); println(io, "@goto L", o.a, "\nend")
         elseif o.code == O_RETURN
             println(io, "return ", as(w, nodes[i].args[1], host(widen(src.rettype)) === Union{} ? Any : host(widen(src.rettype)))); live = false
         elseif o.code != O_PHI
@@ -449,7 +458,8 @@ function write_body(io::IOBuffer, c::Callee, spec::PSpec, src::Core.CodeInfo, op
     println(io, "end")
     return nothing
 end
-function write_ahead(path::String)::Nothing
+"The functions written to `path`: all, or for a try of the generator those of `only`, numbered the same."
+function write_ahead(path::String, only::Union{Nothing,Set{Int}} = nothing)::Nothing
     local kept = Tuple{Callee,PSpec,Core.CodeInfo,Vector{Op}}[]
     empty!(CALLEES); empty!(AHEAD_OF); empty!(AHEAD_WHY)
     for (spec, src, mi) in AHEAD_WORK
@@ -467,15 +477,15 @@ function write_ahead(path::String)::Nothing
     local io = IOBuffer()
     println(io, "# Written by build/ahead.jl: the optimized code of Julia's compiler, and of what the image was trained on, as functions of the page's objects.")
     println(io, "const NO_FRAME = Frame(PCode(Op[], 0, Symbol[]), Any[], Any[], Any[], nothing, 0, 0)\nzero_number(::Type{T}) where {T} = zero(T)\nzero_number(::Type{Char}) = reinterpret(Char, UInt32(0))")
-    for (c, spec, src, ops) in kept; write_body(io, c, spec, src, ops); end
+    for (c, spec, src, ops) in kept; only === nothing || c.id in only || continue; write_body(io, c, spec, src, ops); end
     local n = length(kept)
     println(io, "#= calls =#")                               # how the interpreter calls each, a line for each
     for (c, _, _, _) in kept
-        println(io, "return a", c.id, "(k, sp", join(string(", ", c.isva && j == c.nargs ? string("PTuple(a[", j, ":end])") : host(c.types[j]) === Any ? string("a[", j, "]") : string("a[", j, "]::", host(c.types[j]))) for j in c.used), ")")
+        println(io, "return fn", c.id, "(k, sp", join(string(", ", c.isva && j == c.nargs ? string("PTuple(a[", j, ":end])") : host(c.types[j]) === Any ? string("a[", j, "]") : string("a[", j, "]::", host(c.types[j]))) for j in c.used), ")")
     end
     local body = String(take!(io))
     AHEAD_BUILD[] == 0 && (AHEAD_BUILD[] = hash(body) | 1)
     write(path, body, "#= build ", string(AHEAD_BUILD[]; base = 10), " =#\n")
-    println(n, " functions, ", length(body), " bytes of text; without: ", join(["$v ($k)" for (k, v) in sort!(collect(AHEAD_WHY); by = p -> -last(p))], ", "))
+    println(only === nothing ? n : length(only), " functions, ", length(body), " bytes of text; without: ", join(["$v ($k)" for (k, v) in sort!(collect(AHEAD_WHY); by = p -> -last(p))], ", "))
     return nothing
 end

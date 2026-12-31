@@ -626,8 +626,9 @@ end
 end
 
 # the DataType one type implies, or nothing (the foreign call jl_argument_datatype, which fieldnames and fieldcount of a
-# type only run time knows make): itself, a variable's bound's, a UnionAll's body's, or a Union's where its members' have
-# one name
+# type only run time knows make): itself, a variable's bound's, a UnionAll's body's, or before
+# Julia 1.14 a Union's where its members' have one name
+@static if VERSION < v"1.14-"
 @quarantine pin"julia/src/rtutils.c:678 jl_argument_datatype" "Julia's runtime finds the DataType a type implies" Core.DataType function jl_argument_datatype(@nospecialize(t::Any))::Union{Nothing,DataType}
     if t isa DataType
         return t
@@ -642,6 +643,25 @@ end
         return b === nothing || !jl_datatype_same_name(a, b) ? nothing : a
     end
     return nothing
+end
+else
+# (Julia 1.14's answers for `Type{T}` what T implies, and nothing for a Union)
+@quarantine pin"julia/src/rtutils.c:678 jl_argument_datatype" "Julia's runtime finds the DataType a type implies" Core.DataType function jl_argument_datatype(@nospecialize(t::Any))::Union{Nothing,DataType}
+    if t isa DataType
+        return t
+    elseif t isa Core.TypeEq
+        local T = t.T
+        T === Union{} && return Core.TypeofBottom
+        T isa TypeVar && return jl_argument_datatype(T.ub)
+        T isa UnionAll && return jl_argument_datatype(T.body)
+        return T isa DataType ? T : nothing
+    elseif t isa TypeVar
+        return jl_argument_datatype(t.ub)
+    elseif t isa UnionAll
+        return jl_argument_datatype(t.body)
+    end
+    return nothing
+end
 end
 
 # Julia's test of whether a DataType is a tuple type (julia.h:1837 jl_is_tuple_type, its name the tuple's
@@ -658,34 +678,47 @@ end
     _wasm_only(Bool)
 
 """
-    open_type(T) -> Bool
+    open_type(T, world) -> Bool
 
 Whether neither the class table nor a tuple's fields decide a test against the type `T`: a UnionAll or a type of a free
 type variable, which Julia decides by its environment (julia/src/subtype.c:1419 subtype), a tuple type with a Vararg
 field (:1348 subtype_tuple), and the `Type{X}` of one or of a type that equals another (only_equal_to_itself). A Union is decided by its members, a tuple type by its fields.
 """
-@quarantine pin"julia/src/subtype.c:1419 subtype" "Julia decides a UnionAll by its environment and a Vararg by its length, where dart's class table and record rule decide every type" Base.has_free_typevars function open_type(@nospecialize(T))::Bool
+@quarantine pin"julia/src/subtype.c:1419 subtype" "Julia decides a UnionAll by its environment and a Vararg by its length, where dart's class table and record rule decide every type" Base.has_free_typevars function open_type(@nospecialize(T), world::NirWorld)::Bool
     (T isa UnionAll || T isa TypeVar) && return true
-    T isa DataType || return false
+    # (Julia 1.14's types of one type value, no DataTypes, are decided by its own answers alone)
+    T isa DataType || return Base.isType(T)
     Base.has_free_typevars(T) && return true
-    Base.isType(T) && return open_type(T.parameters[1]) || !only_equal_to_itself(T.parameters[1])
+    Base.isType(T) && return open_type(T.parameters[1], world) || !only_equal_to_itself(T.parameters[1], world)
     return T <: Tuple && any(p -> p isa Core.TypeofVararg, T.parameters)
 end
 
-# whether no other type equals `X`: Tuple{Union{A,B}} and Union{Tuple{A},Tuple{B}} are two equal types, Union{}'s own and Type{Union{}}
-# (subtype.c:438 obviously_unequal) two more, and so are two of a name with such parameters
-@quarantine pin"julia/src/subtype.c:2511 jl_isa" "Julia's Type{X} holds every type equal to X (jl_types_equal), of which a tuple with a Union has several" Core.Union function only_equal_to_itself(@nospecialize(X))::Bool
-    X isa Union && return !(X.a isa Type && X.a <: Tuple || X.b isa Type && X.b <: Tuple) && only_equal_to_itself(X.a) && only_equal_to_itself(X.b)
+# whether no other type equals `X`: a tuple type with fields equals the UnionAll Tuple{<:A} (a tuple's fields are covariant, subtype.c:1348
+# subtype_tuple), and Tuple{Union{A,B}} the Union of Tuple{A} and Tuple{B}; Union{}'s own and Type{Union{}} (subtype.c:438 obviously_unequal)
+# are two equal types, and so are two of a name with such parameters
+@quarantine pin"julia/src/subtype.c:2511 jl_isa" "Julia's Type{X} holds every type equal to X (jl_types_equal), of which a tuple with fields has several" Core.Union function only_equal_to_itself(@nospecialize(X), world::NirWorld)::Bool
+    X isa Union && return only_equal_to_itself(X.a, world) && only_equal_to_itself(X.b, world)
     X isa UnionAll && return false
     X isa DataType || return true
     (X === Core.TypeofBottom || X === Core.TypeofBottom.super) && return false
-    return all(p -> !(X <: Tuple && p isa Union) && only_equal_to_itself(p), X.parameters)
+    X <: Tuple && return isempty(X.parameters)
+    return !(X in world.respelled) && all(P -> only_equal_to_itself(P, world), X.parameters)
 end
 
-# the class of the values of `Type{X}`: X's kind, or the open Type where a type equal to X is of another kind, as Union{Tuple{A},Tuple{B}}
-# is a Union and Tuple{Union{A,B}} a DataType
-@quarantine pin"julia/src/subtype.c:2511 jl_isa" "Julia's Type{X} holds every type equal to X, of whatever kind; a WasmGC reference is of one class" Core.DataType function type_value_class(@nospecialize(X))::DataType
-    local one_kind = only_equal_to_itself(X) || X === Core.TypeofBottom || X === Core.TypeofBottom.super
+# `X` with each of its variables that allows one type replaced by that type, which Julia calls equal to it: `Vector{T} where Int<:T<:Int`
+# is `Vector{Int}`, and `Vector{T} where T<:Union{}` is `Vector{Union{}}`
+@quarantine pin"julia/src/subtype.c:2511 jl_isa" "Julia's Type{X} holds every type equal to X (jl_types_equal), a UnionAll of one instance among them" Core.UnionAll function one_type_spelling(@nospecialize(X::Type))::Type
+    X isa UnionAll || return X
+    local v = X.var
+    (v.ub === Union{} || v.lb === v.ub) && !Base.has_free_typevars(v.ub) && return one_type_spelling(X{v.ub})
+    local body = X.body isa UnionAll ? one_type_spelling(X.body) : X.body
+    return UnionAll(v, body)
+end
+
+# the class of the values of `Type{X}`: X's kind, or the open Type where a type equal to X is of another kind, as Tuple{<:A}
+# is a UnionAll and Tuple{A} a DataType
+@quarantine pin"julia/src/subtype.c:2511 jl_isa" "Julia's Type{X} holds every type equal to X, of whatever kind; a WasmGC reference is of one class" Core.DataType function type_value_class(@nospecialize(X), world::NirWorld)::DataType
+    local one_kind = only_equal_to_itself(X, world) || X === Core.TypeofBottom || X === Core.TypeofBottom.super
     if X isa UnionAll
         local body = X
         one_kind = true
@@ -760,10 +793,12 @@ end
     local words = cld(length(types), 32)
     local bits = UInt32[]
     local stored = Dict{Vector{UInt32},Int32}()
-    local row(answer::Function)::Int32 = begin
+    # `S` is an argument, never captured: a closure's type names the type it captures, and Julia 1.12 compiles `T isa S` for such an `S`
+    # to a test for the one object (julia/src/cgutils.cpp:1933 emit_isa), false where its jl_isa is true: Tuple{<:Int} isa Type{Tuple{Int}}
+    local row(answer::Function, @nospecialize(S))::Int32 = begin
         local line = zeros(UInt32, words)
         for (k, T) in enumerate(types)
-            T isa Type && answer(T) && (line[(k - 1) >> 5 + 1] |= UInt32(1) << ((k - 1) & 31))
+            T isa Type && answer(T, S) && (line[(k - 1) >> 5 + 1] |= UInt32(1) << ((k - 1) & 31))
         end
         get!(stored, line) do
             append!(bits, line)
@@ -773,10 +808,10 @@ end
     local rows = fill(Int32(-1), length(types))
     local open = 0
     for (k, S) in enumerate(types)
-        S isa Type && open_type(S) || continue
+        S isa Type && open_type(S, translator.component) || continue
         rows[k] = open
         open += 1
-        push!(rows, row(T -> T <: S), row(T -> T isa S), row(T -> S <: T), open_type_tuples(S))
+        push!(rows, row(<:, S), row(isa, S), row(>:, S), open_type_tuples(S))
     end
     return OpenTypeTables(Core.svec(held...), rows, bits)
 end
@@ -1062,7 +1097,8 @@ the code generator finds; natively it raises, a compiled module's alone.
 
 Where statement `k` of `body` was written: the innermost of the frames Julia builds for it from its
 debug info (src/julia/nir.jl nir_statement_frames, the one reader of where a statement was written),
-the inlined callee's where Julia inlined it, else the body's own method's: its method and line.
+the inlined callee's where Julia inlined it, else the body's own method's: its method and line, that in the macro
+whose expansion wrote it where one did.
 """
 @quarantine pin"julia/Compiler/src/verifytrim.jl:125 verify_create_stackframes" "Julia records where each statement was written, its frames innermost first (julia/Compiler/src/verifytrim.jl:125 verify_create_stackframes)" Core.Method function nir_statement_frame(body::NirBody, k::Int)::Tuple{Method,Int}
     local frames = nir_statement_frames(body.ci, k, Core.Compiler.TrimVerifier.ParentMap())
@@ -1070,10 +1106,13 @@ the inlined callee's where Julia inlined it, else the body's own method's: its m
     # Julia's frames for a statement are never empty: verify_create_stackframes pushes a frame for every scope
     # append_scopes! reads, at least the body's own (julia/Compiler/src/ssair/show.jl:382 append_scopes!)
     isempty(frames) && reject!(Internal("src/julia/runtime/rtutils.jl nir_statement_frame: Julia built no frame for statement %$k of $(own.name)"), "nir_statement_frame")
-    local f = first(frames)
-    local linfo = f.linfo isa Core.CodeInstance ? f.linfo.def : f.linfo
-    local m = linfo isa Core.MethodInstance ? linfo.def : linfo
-    return m isa Method ? (m, Int(f.line)) : (own, Int(f.line))
+    # (a frame of a macro's expansion names no method: the one it is in is the next frame's that does)
+    for f in frames
+        local linfo = f.linfo isa Core.CodeInstance ? f.linfo.def : f.linfo
+        local m = linfo isa Core.MethodInstance ? linfo.def : linfo
+        m isa Method && return (m, Int(first(frames).line))
+    end
+    return (own, Int(first(frames).line))
 end
 
 """

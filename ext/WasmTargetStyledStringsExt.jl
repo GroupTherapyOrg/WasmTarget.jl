@@ -9,11 +9,21 @@ using StyledStrings.StyledMarkup: State, styerr!, isnextchar, skipwhitespace!, r
 
 # StyledStrings reads the user's own faces from a file of the depot before the first styled text. A module has no
 # files, so its faces are those the package and the program define, and the colors the program's ENV names.
+@static if VERSION < v"1.14-"
 @overlay WasmTarget.EXT_METHOD_TABLE function StyledStrings.load_customisations!(; force::Bool = false)
     !force && StyledStrings.HAVE_LOADED_CUSTOMISATIONS[] && return nothing
     StyledStrings.Legacy.load_env_colors!()
     StyledStrings.HAVE_LOADED_CUSTOMISATIONS[] = true
     return nothing
+end
+else
+# (whether they were read is a global of its own there)
+@overlay WasmTarget.EXT_METHOD_TABLE function StyledStrings.load_customisations!(; force::Bool = false)
+    !force && StyledStrings.HAVE_LOADED_CUSTOMISATIONS && return nothing
+    StyledStrings.Legacy.load_env_colors!()
+    setglobal!(StyledStrings, :HAVE_LOADED_CUSTOMISATIONS, true)
+    return nothing
+end
 end
 
 # A reader at the start of a text (styledmarkup.jl:100), the type of its errors named here, where StyledStrings writes it in the

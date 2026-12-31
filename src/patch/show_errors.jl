@@ -148,8 +148,14 @@ end
     end
 end
 
+@static if VERSION < v"1.14-"
 @quarantine pin"julia/base/show.jl:1282 nonnothing_nonmissing_typeinfo" "julia/base/show.jl:1282 nonnothing_nonmissing_typeinfo calls typesplit, which calls Core.apply_type(Union, Any, Any); peel Nothing/Missing directly without apply_type" Base.nonnothing_nonmissing_typeinfo @overlay METHOD_TABLE function Base.nonnothing_nonmissing_typeinfo(io::IO)::Any
     return _peel_nothing_missing(get(io, :typeinfo, Any))
+end
+else
+@quarantine pin"julia/base/show.jl:1282 nonnothing_nonmissing_typeinfo" "julia/base/show.jl:1282 nonnothing_nonmissing_typeinfo calls typesplit, which calls Core.apply_type(Union, Any, Any); peel Nothing/Missing directly without apply_type" Base.nonnothing_nonmissing_typeinfo @overlay METHOD_TABLE function Base.nonnothing_nonmissing_typeinfo(io::IO)::Type
+    return _peel_nothing_missing(get(io, :typeinfo, Any))::Type
+end
 end
 
 # Base's default show of a value, which writes it by its type's name and its fields. Base keeps it to one body for every
@@ -230,6 +236,7 @@ end
 end
 
 # a Symbol as an expression shows it, Base's first branch as a method of its own: the other prints any expression
+@static if VERSION < v"1.14-"
 @quarantine pin"julia/base/show.jl:1875 show_unquoted_quote_expr" "Base tests a value of any type for a Symbol, so inference meets the printer of every expression" Base.show_unquoted_quote_expr @overlay METHOD_TABLE function Base.show_unquoted_quote_expr(io::IO, sym::Symbol, indent::Int, prec::Int, quote_level::Int)::Nothing
     if sym in Base.quoted_syms
         print(io, ":(", sym, ")")
@@ -239,6 +246,18 @@ end
         print(io, "Symbol(", repr(String(sym)), ")")
     end
     return nothing
+end
+else
+@quarantine pin"julia/base/show.jl:1875 show_unquoted_quote_expr" "Base tests a value of any type for a Symbol, so inference meets the printer of every expression" Base.show_unquoted_quote_expr @overlay METHOD_TABLE function Base.show_unquoted_quote_expr(io::IO, sym::Symbol, indent::Int, quote_level::Int)::Nothing
+    if sym in Base.quoted_syms
+        print(io, ":(", sym, ")")
+    elseif Base.isidentifier(sym) || (Base._isoperator(sym) && sym !== Symbol("'"))
+        print(io, ":", sym)
+    else
+        print(io, "Symbol(", repr(String(sym)), ")")
+    end
+    return nothing
+end
 end
 
 @quarantine pin"julia/base/errorshow.jl:192 showerror" "Base slices the arguments, a tuple whose length only run time knows, to walk them; the same walk by position" Base.showerror @overlay METHOD_TABLE function Base.showerror(io::IO, ex::InexactError)::Nothing

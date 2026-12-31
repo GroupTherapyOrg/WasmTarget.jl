@@ -426,7 +426,8 @@ type of, its own kind's instance: the one the walk of the program's classes met 
 @parity "dart2wasm/lib/constants.dart:365 Constants._lowerTypeConstantImpl" function _lower_type_constant_impl(self::Constants, type_::Type)::NirConst
     type_ isa DataType && return _make_interface_type_constant(self, type_)
     type_ === Union{} && return _make_bottom_type_constant(self, type_)
-    if type_ isa Union{Union,UnionAll}
+    # (Julia 1.14's types of one type value are of kinds of their own too)
+    if type_ isa Union{Union,UnionAll} || Base.isType(type_)
         # read by getindex: get gives its default for a value equal to it, the one asked with
         local met = self.translator.component.met_types
         return NirConst(Core.Const(haskey(met, type_) ? met[type_] : type_))
@@ -686,7 +687,7 @@ rule keeps) is rejected, located.
     local num_type = translate_type(translator, cls)
     local width = 8 * WasmBuilder.byte_size(num_type)
     # the constant's bits, Julia's APInt of its 8 * jl_datatype_size bits
-    local nbits = 8 * sizeof(v)
+    local nbits = type_bits(typeof(v))
     local raw = nbits == 64 ? Core.Intrinsics.bitcast(UInt64, v)::UInt64 : Core.Intrinsics.zext_int(UInt64, v)::UInt64
     # the register's literal: the bits themselves where they fill it (as Int32 in an i32), else promoted
     local value = nbits == width ? (width == 64 ? reinterpret(Int64, raw) : Int64(reinterpret(Int32, raw % UInt32))) :
@@ -924,7 +925,7 @@ A field Julia holds no value in (`#undef`) holds the null, its set flag false wh
     if v isa ConstDataPointer
         # a pointer into a constant's data (src/julia/classes.jl ConstDataPointer, Julia's ConstDataRef relocation): its
         # class Ptr{T}'s struct, a box's class id then its base, the Memory holding the data, and its offset 0
-        local P = Ptr{eltype(v.data)}
+        local P = v.class
         local pinfo = get(translator.class_info, P, nothing)
         pinfo === nothing && reject!(Internal("$at: the pointer class $P of a constant's relocated field has no class info"), at)
         record_class_allocation(translator.functions[], pinfo._class_id)
@@ -1087,6 +1088,8 @@ A field Julia holds no value in (`#undef`) holds the null, its set flag false wh
             bigint_constant_field(self.constants._constant_accessor[].statics, v, field.index, at)
         elseif cls === BigFloat && field.index != 0
             bigfloat_constant_limbs(self.constants._constant_accessor[].statics, v)
+        elseif cls === Core.TypeName && Symbol(field.name) in TYPENAME_MASKS
+            typename_mask(self.constants._constant_accessor[].statics, v, Symbol(field.name))
         elseif (owner_of = memory_owner(v, field.name)) !== nothing
             # a memory's owner's field (src/julia/classes.jl MEMORY_OWNERS, the one table): an Array's size's elements
             # from its ref's offset, a Dict's filled slots; the rest of its memory (a capacity tail after sizehint!, a
@@ -1608,7 +1611,7 @@ end
         return WasmBuilder.IR.RefType_def(array_type; nullable = false)
     end
     # a pointer into a constant's data is its Ptr class's object (src/julia/classes.jl ConstDataPointer)
-    v isa ConstDataPointer && return _type_of_class(self, Ptr{eltype(v.data)})
+    v isa ConstDataPointer && return _type_of_class(self, v.class)
     return _type_of_class(self, typeof(v))
 end
 
