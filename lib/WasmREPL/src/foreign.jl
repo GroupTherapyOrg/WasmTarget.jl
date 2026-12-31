@@ -80,6 +80,9 @@ function foreign(n::Symbol, a::Vector{Any}, fr::Frame)      # a[1] is the type o
         return compress_codelocs(count_of(a[2]), Int[count_of(x) for x in array_elems(a[3]::PObj)])
     elseif n === :jl_type_intersection_with_env
         return met_with_env(a[2], a[3])
+    elseif n === :jl_compile_hint                            # (`precompile`: a page compiles what runs often; whether there is such a method)
+        local ts = unwrap_all(a[2])
+        return Int32(ts isa PData && find_method(ts.params) !== nothing)
     elseif n === :jl_gf_invoke_lookup
         local ts = unwrap_all(a[2])
         ts isa PData || return nothing

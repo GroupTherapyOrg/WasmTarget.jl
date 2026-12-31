@@ -11,6 +11,9 @@ function binding(m::PModule, n::Symbol)::PBinding
     m.fill === nothing || fill_binding!(m.fill::Lazy, b)
     return b
 end
+const EXPLICIT, IMPORTED = 5, 6                               # `using A: x`, `import A: x`
+"Whether a name only stands for what a module it uses exports: a definition of the module's own takes its place."
+implicit(b::PBinding)::Bool = b.kind == IMPORT && b.how >= 0 && (local how = b.how & 31; how == 3 || how == 4)
 "The binding a name stands for: itself, what it imports, or what a module it uses exports."
 function resolve(b::PBinding)::PBinding
     b.kind == IMPORT && return resolve(b.target::PBinding)
@@ -20,7 +23,7 @@ function resolve(b::PBinding)::PBinding
         t.exported || continue
         t = t === b ? b : resolve(t)
         t.kind == GUARD && continue
-        b.kind = IMPORT; b.target = t; b.how = t.kind == CONST ? 4 : 3   # (an implicit import: a definition of the module's own takes its place)
+        b.kind = IMPORT; b.target = t; b.how = t.kind == CONST ? 4 : 3   # (an implicit import)
         return t
     end
     return b
@@ -31,7 +34,8 @@ undef_var(b::PBinding) = err(:UndefVarError, b.name, NOW, b.mod)
 global_defined(m::PModule, n::Symbol)::Bool = !(binding_value(binding(m, n)) isa Undef)
 function set_global!(m::PModule, n::Symbol, @nospecialize(v))
     local b = binding(m, n)
-    b.kind == CONST && err(:ErrorException, string("invalid redefinition of constant ", m.name, ".", n))
+    b.kind == CONST && err(:ErrorException, string("invalid assignment to constant ", m.name, ".", n, ". This redefinition may be permitted using the `const` keyword."))
+    b.kind == IMPORT && err(:ErrorException, string("cannot assign a value to imported variable ", resolve(b).mod.name, ".", n, " from module ", m.name))
     b.kind == GLOBAL || err(:ErrorException, string("Global ", m.name, ".", n, " does not exist and cannot be assigned.\nNote: Julia 1.9 and 1.10 inadvertently omitted this error check (#56933).\nHint: Declare it using `global ", n, "` inside `", m.name, "` before attempting assignment."))
     is_a(v, b.type) || type_error(:setglobal!, b.type, v)
     b.value = v
@@ -43,16 +47,18 @@ function declare_global!(m::PModule, n::Symbol, strong::Bool, @nospecialize(T)):
         T === nothing || err(:ErrorException, string("cannot set type for global ", m.name, ".", n, ". It already has a value or is already set to a different type."))
         return nothing
     end
+    b.kind == IMPORT && !implicit(b) && return nothing       # (assigning to it is the error)
     b.kind == GLOBAL && (T === nothing || T === b.type) || rebound!(b)
-    b.kind == GLOBAL || (b.kind = GLOBAL; b.target = nothing; b.type = NAMES.any)
+    b.kind == GLOBAL || (b.kind = GLOBAL; b.target = nothing; b.type = NAMES.any; b.how = -1)
     T === nothing || (b.type = T)
     return nothing
 end
 function declare_const!(m::PModule, n::Symbol, @nospecialize(v))::Nothing
     local b = binding(m, n)
     b.kind == GLOBAL && !(b.value isa Undef) && err(:ErrorException, string("cannot declare ", m.name, ".", n, " constant; it was already declared global"))
+    b.kind == IMPORT && !implicit(b) && err(:ErrorException, string("cannot declare ", m.name, ".", n, " constant; it was already declared as an import"))
     rebound!(b)
-    b.kind = CONST; b.target = nothing; b.type = NAMES.any
+    b.kind = CONST; b.target = nothing; b.type = NAMES.any; b.how = -1
     b.value = v
     return nothing
 end
@@ -65,12 +71,13 @@ function rebound!(b::PBinding)::Nothing
     forget_calls!()
     return nothing
 end
-"`import from.name as as`"
-function import_name!(to::PModule, from::PModule, as::Symbol, name::Symbol)::Nothing
+"`import from.name as as`, or `using from: name as as`"
+function import_name!(to::PModule, from::PModule, as::Symbol, name::Symbol, imported::Bool)::Nothing
     local b, t = binding(to, as), resolve(binding(from, name))
     b === t && return nothing
     b.kind == GLOBAL && !(b.value isa Undef) && err(:ErrorException, string("importing ", name, " into ", to.name, " conflicts with an existing global"))
     rebound!(b)
+    b.how = imported || b.kind == IMPORT && b.target === t && b.how == IMPORTED ? IMPORTED : EXPLICIT
     b.kind = IMPORT
     b.target = t
     return nothing

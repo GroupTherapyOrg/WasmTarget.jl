@@ -380,8 +380,8 @@ function defining(c::Int, a::Vector{Any})
     elseif c == 50
         return same_definition(x, a[3])
     elseif c == 51
-        length(a) == 4 ? import_name!(x::PModule, a[3]::PModule, a[4]::Symbol, a[4]::Symbol) : import_name!(x::PModule, a[3]::PModule, a[4]::Symbol, a[5]::Symbol)
-        length(a) == 4 && (local b = binding(x, a[4]::Symbol); rebound!(b); b.kind = CONST; b.value = a[3]; b.target = nothing)
+        length(a) == 4 ? import_name!(x::PModule, a[3]::PModule, a[4]::Symbol, a[4]::Symbol, true) : import_name!(x::PModule, a[3]::PModule, a[4]::Symbol, a[5]::Symbol, length(a) > 5 && flag(a[6]))
+        length(a) == 4 && (local b = binding(x, a[4]::Symbol); rebound!(b); b.kind = CONST; b.value = a[3]; b.target = nothing; b.how = -1)
         return nothing
     end
     add_using!(x::PModule, a[3]::PModule)
@@ -403,13 +403,37 @@ function same_definition(@nospecialize(a), @nospecialize(b))::Bool
     return same_type(subst_all(m.super, m.vars, to), n.super)
 end
 
+const ADMONISHED = Set{Tuple{UInt,Symbol}}()
+"The function a definition in a module adds a method to, or none where it makes one of the module's own (`jl_get_existing_strong_gf`)."
+function existing_function(m::PModule, b::PBinding)
+    b.kind == CONST && return b.value
+    if b.kind == GLOBAL
+        b.value isa Undef || err(:ErrorException, string("cannot define function ", b.name, "; it already has a value"))
+        return UNDEF
+    end
+    local t = resolve(b)
+    b.kind == IMPORT || return UNDEF
+    local v = t.kind == CONST ? t.value : UNDEF
+    if !ptype(v)
+        implicit(b) && return UNDEF
+        v isa Undef && err(:ErrorException, string("invalid method definition in ", m.name, ": exported function ", t.mod.name, ".", b.name, " does not exist"))
+        b.how == EXPLICIT && err(:ErrorException, string("invalid method definition in ", m.name, ": function ", t.mod.name, ".", b.name, " must be explicitly imported to be extended"))
+    elseif (implicit(b) || b.how == EXPLICIT) && !((m.id, b.name) in ADMONISHED)
+        push!(ADMONISHED, (m.id, b.name))
+        local n, from = b.name, t.mod.name
+        call(Any[base(:write), PAGE_OUT[], string("WARNING: Constructor for type \"", n, "\" was extended in `", m.name, "` without explicit qualification or import.\n",
+            "  NOTE: Assumed \"", n, "\" refers to `", from, ".", n, "`. This behavior is deprecated and may differ in future versions.\n",
+            "  NOTE: This behavior may have differed in Julia versions prior to 1.12.\n",
+            "  Hint: If you intended to create a new generic function of the same name, use `function ", n, " end`.\n",
+            "  Hint: To silence the warning, qualify `", n, "` as `", from, ".", n, "` in the method signature or explicitly `import ", from, ": ", n, "`.\n")])
+    end
+    return v
+end
 "`function f end` (`jl_declare_const_gf`)."
 function declare_function!(m::PModule, name::Symbol)
-    local b = binding(m, name)
-    local v = b.kind == CONST ? b.value : resolve(b).value
-    if b.kind == CONST && !(v isa Undef)
-        return v
-    elseif b.kind == IMPORT && !(v isa Undef)
+    local v = existing_function(m, binding(m, name))
+    if !(v isa Undef)
+        ptype(v) || v isa PBuiltin || v isa PObj && v.type.instance === v || err(:ErrorException, string("cannot define function ", name, "; it already has a value"))
         return v
     end
     local n = PName(Symbol('#', name), m)

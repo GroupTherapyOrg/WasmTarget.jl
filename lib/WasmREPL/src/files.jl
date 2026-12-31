@@ -35,13 +35,20 @@ end
 "The folder whose files come over the network as each is first read (Emscripten's lazy files): Julia's registry of packages, which Pkg then reads as its own."
 const REGISTRY = "/home/web_user/.julia/registries/General"
 const REGISTRY_FROM = "https://cdn.jsdelivr.net/gh/JuliaRegistries/General@master"
+# (jsDelivr gives each file the registry has, but refuses one it has not, for the repository's size, instead of saying so: then GitHub is asked)
+const REGISTRY_TOO = "https://raw.githubusercontent.com/JuliaRegistries/General/master"
+const PACKAGE_FILES = ["Package", "Versions", "Deps", "WeakDeps", "Compat", "WeakCompat"]
 const NOT_THERE = Set{String}()
 "The file at a whole path, or nothing."
 function file_at(p::String)::Union{Nothing,PageFile}
     local f = get(FILES, p, nothing)
     f === nothing && startswith(p, REGISTRY) && endswith(p, ".toml") && p != "/home/web_user/.julia/registries/General.toml" && !(p in NOT_THERE) || return f
     occursin("/.", SubString(p, ncodeunits(REGISTRY) + 1)) && return f      # (the registry has none)
-    local bytes = fetched(string(REGISTRY_FROM, p[ncodeunits(REGISTRY)+1:end]))
+    local name = p[ncodeunits(REGISTRY)+1:end]
+    if endswith(name, "/Package.toml")                       # (Pkg reads the other five next)
+        fetch_ahead(join([string(REGISTRY_FROM, name[1:end-12], f, ".toml ", REGISTRY_TOO, name[1:end-12], f, ".toml") for f in PACKAGE_FILES], '\n'))
+    end
+    local bytes = fetched(string(REGISTRY_FROM, name), string(REGISTRY_TOO, name))
     bytes === nothing && (push!(NOT_THERE, p); return nothing)
     f = FILES[p] = new_file(false)
     append!(f.bytes, bytes)
@@ -49,19 +56,20 @@ function file_at(p::String)::Union{Nothing,PageFile}
 end
 @noinline host_fetch()::Int32 = ccall((:fetch, "julia_fast"), Int32, ())
 @noinline host_word(at::Int32)::Int32 = ccall((:word, "julia_fast"), Int32, (Int32,), at)
-"What a browser is given at an address, or nothing. The program waits for it."
 @noinline host_ahead()::Nothing = ccall((:ahead, "julia_fast"), Cvoid, ())
-"Tell the browser of files that will be asked for one after the other, for it to get side by side."
+"Tell the browser of files that will be asked for one after the other, for it to get side by side: each on a line, with where else it may be."
 function fetch_ahead(urls::String)::Nothing
     FAST[] || return nothing
     for b in codeunits(urls); host_byte(Int32(b)); end
     return host_ahead()
 end
-function fetched(url::String)::Union{Nothing,Vector{UInt8}}
+"What a browser is given at an address, or nothing where there is no such file; a download that fails is an error. `other`: who is asked then."
+function fetched(url::String, other::String = "")::Union{Nothing,Vector{UInt8}}
     FAST[] || return nothing
     for b in codeunits(url); host_byte(Int32(b)); end
     local n = Int(host_fetch())
-    n < 0 && return nothing
+    n == -1 && return nothing                                # (the server has no such file)
+    n < 0 && (isempty(other) ? err(:ErrorException, string("could not download ", url)) : return fetched(other))
     local out = Vector{UInt8}(undef, n)
     for at in 0:4:n-1
         local w = host_word(Int32(at)) % UInt32

@@ -3,184 +3,40 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Julia in the page</title>
+<title>Julia in your browser</title>
 <link rel="icon" href="data:,">
+<link rel="stylesheet" href="./repl.css">
 <style>
-  :root { color-scheme: light dark; --paper: light-dark(#fbfaf8, #141318); --ink: light-dark(#1d1b20, #ece9ef); --soft: light-dark(#6b6673, #9d97a8);
-          --line: light-dark(#e2dee6, #2c2932); --julia: light-dark(#2f7d23, #6cc65a); --help: light-dark(#9a6a00, #e3b341); --link: light-dark(#7a3fa0, #c79be6);
-          --bad: light-dark(#b3261e, #ff8f85); }
+  /* the names and values of WasmTarget's documentation (docs/input.css), which is a Therapy page */
+  :root { color-scheme: light dark; --font-sans: "Inter", -apple-system, BlinkMacSystemFont, "SF Pro Text", "Segoe UI", Roboto, sans-serif;
+    --bg: light-dark(#f7f8fb, #0b0f17); --surface: light-dark(#fff, #131926); --text: light-dark(#111622, #f1f5f9); --text-2: light-dark(#364152, #cbd5e1); --text-3: light-dark(#526074, #94a3b8);
+    --hairline: light-dark(rgba(17, 22, 34, .11), rgba(241, 245, 249, .12)); --stage-border: light-dark(rgba(17, 22, 34, .13), rgba(241, 245, 249, .16));
+    --accent: light-dark(#6b3fa0, #c09ce0); --accent-soft: light-dark(#f2ecf8, rgba(192, 156, 224, .14));
+    --pill-bg: light-dark(#fff, #182032); --pill-edge: light-dark(rgba(17, 22, 34, .2), rgba(241, 245, 249, .22)); --pill-hover: light-dark(#edf0f7, #222c42); }
   * { box-sizing: border-box; }
-  html, body { height: 100%; }
-  body { margin: 0; background: var(--paper); color: var(--ink); font: 15px/1.5 system-ui, sans-serif; display: grid; grid-template-rows: auto 1fr; }
-  header { display: flex; flex-wrap: wrap; align-items: baseline; gap: .25rem 1.25rem; padding: .8rem 1.25rem; border-bottom: 1px solid var(--line); }
-  h1 { font-size: 1rem; margin: 0; }
-  nav { display: flex; flex-wrap: wrap; gap: .1rem 1rem; }
-  header button { all: unset; cursor: pointer; color: var(--link); }
-  header button:hover { text-decoration: underline; }
-  header button:disabled { opacity: .45; cursor: default; text-decoration: none; }
-  #state { margin-left: auto; color: var(--soft); font-variant-numeric: tabular-nums; }
-  main { overflow-y: auto; padding: 1rem 1.25rem 3rem; font: 14px/1.55 "JuliaMono", ui-monospace, Menlo, Consolas, monospace; cursor: text; }
-  pre { margin: 0; font: inherit; white-space: pre-wrap; overflow-wrap: anywhere; }
-  .in, #line { display: grid; grid-template-columns: 7ch 1fr; }
-  .mark { color: var(--julia); font-weight: 700; white-space: pre; }
-  .help .mark { color: var(--help); }
-  .out { min-height: 1.55em; }
-  .out:empty { min-height: 0; margin-bottom: .4em; }
-  .out .bad { color: var(--bad); font-weight: 700; }
-  .out .trace { color: var(--soft); }
-  textarea { font: inherit; color: inherit; background: none; border: 0; padding: 0; margin: 0; resize: none; outline: none; width: 100%; field-sizing: content; tab-size: 4; caret-color: var(--julia); }
-  #line.busy { visibility: hidden; }
-  #choices { color: var(--soft); }
-  :focus-visible { outline: 2px solid var(--link); outline-offset: 2px; }
-  textarea:focus-visible { outline: none; }
-  .hello { color: var(--soft); margin-bottom: 1em; }
+  body { margin: 0; background: var(--bg); color: var(--text); font: 1rem/1.6 var(--font-sans); }
+  header { border-bottom: 1px solid var(--hairline); }
+  header div { max-width: 72rem; margin: auto; height: 4rem; padding: 0 2rem; display: flex; align-items: center; justify-content: space-between; font-weight: 600; letter-spacing: -.02em; }
+  header a { color: var(--text-2); font-size: .875rem; font-weight: 500; letter-spacing: 0; text-decoration: none; }
+  header a:hover { color: var(--text); }
+  main { max-width: 72rem; margin: auto; padding: 3rem 2rem 5rem; }
+  h1 { margin: 0; font-size: clamp(2rem, 4.5vw, 3rem); line-height: 1.08; letter-spacing: -.035em; font-weight: 600; text-align: center; text-wrap: balance; }
+  .lead { margin: 1.1rem auto 2.2rem; max-width: 38rem; color: var(--text-2); text-align: center; text-wrap: balance; }
+  .foot { margin: 1rem auto 0; color: var(--text-3); font-size: .875rem; text-align: center; }
+  @media (max-width: 40rem) { header div { padding: 0 1rem; } main { padding: 2rem 1rem 3rem; } }
 </style>
 </head>
 <body>
-<header>
-  <h1>Julia in the page</h1>
-  <nav id="examples" aria-label="Examples"></nav>
-  <span id="state" role="status">Loading Julia</span>
-  <button id="stop" disabled title="Ends the running program and starts a new session">Stop</button>
-</header>
-<main id="screen">
-  <pre class="hello" id="hello">Julia 1.14's own Base, parser, inference and optimizer, compiled to WebAssembly or run by a runtime that is. No server runs your code.
-Enter runs, Shift+Enter adds a line, Tab completes, ? asks for help, up and down go through what you ran.</pre>
-  <div id="log" aria-live="polite"></div>
-  <div id="line" class="busy"><span class="mark" id="mark">julia&gt; </span><textarea id="source" rows="1" spellcheck="false" autocapitalize="off" autocomplete="off" aria-label="Julia input"></textarea></div>
-  <pre id="choices"></pre>
+<header><div><span>WasmREPL</span><a href="https://github.com/GroupTherapyOrg/WasmTarget.jl">GitHub</a></div></header>
+<main>
+  <h1>Julia in your browser</h1>
+  <p class="lead">Julia 1.14’s own parser, type inference and optimizer, running in this page as WebAssembly.</p>
+  <div id="repl"></div>
+  <p class="foot">An early version. Packages that need compiled C libraries do not work yet.</p>
 </main>
 <script type="module">
-const examples = {
-  'Types and methods': `abstract type Shape end
-struct Circle <: Shape; r::Float64; end
-struct Box <: Shape; w::Float64; h::Float64; end
-area(c::Circle) = π * c.r^2
-area(b::Box) = b.w * b.h
-sum(area, Shape[Circle(1), Box(2, 3), Circle(0.5)])`,
-  'What the compiler sees': `f(x) = 2x + 1
-@code_typed f(1.0)`,
-  'A macro': `macro twice(ex)
-    :($(esc(ex)); $(esc(ex)))
-end
-n = 1
-@twice n *= 3
-@macroexpand @twice f(x)`,
-  'Matrices': `using LinearAlgebra
-A = [4.0 1 0; 1 3 1; 0 1 2]
-A \\ [1.0, 2, 3]`,
-  'Tasks': `ch = Channel{Int}(2) do c
-    foreach(i -> put!(c, i^2), 1:5)
-end
-collect(ch)`,
-  'Tests': `using Test
-@testset "arithmetic" begin
-    @test 1 + 1 == 2
-    @test sqrt(2)^2 ≈ 2
-    @test_throws DomainError sqrt(-1)
-end`,
-  'A package': `using Pkg
-Pkg.add("Primes")
-using Primes
-factor(2026)`,
-  'An error': `g(x) = x > 2 ? error("too large: ", x) : g(x + 1)
-g(1)`,
-};
-const $ = (id) => document.getElementById(id);
-const [screen, log, line, mark, source, stop, state, choices] = ['screen', 'log', 'line', 'mark', 'source', 'stop', 'state', 'choices'].map($);
-const seconds = (ms) => ms < 1000 ? `${Math.round(ms)} ms` : `${(ms / 1000).toFixed(1)} s`;
-const quoted = (s) => '"' + s.replace(/[\\"$]/g, '\\$&').replace(/\n/g, '\\n') + '"';
-let worker, out = null, now = 'julia', asked = new Map(), count = 0, busy = true;
-const past = JSON.parse(sessionStorage.getItem('past') ?? '[]');
-let at = past.length, draft = '';
-
-function set(b) {
-  busy = b; line.classList.toggle('busy', b); stop.disabled = !b || !worker;
-  for (const x of $('examples').children) x.disabled = b;
-  if (!b) source.focus({ preventScroll: true });
-  screen.scrollTop = screen.scrollHeight;
-}
-function start() {
-  set(true);
-  worker = new Worker('./worker.js', { type: 'module' });
-  worker.onmessage = ({ data: { kind, value, id } }) => {
-    if (kind === 'loading') state.textContent = `Loading Julia, ${Math.round(100 * value)}%`;
-    else if (kind === 'output') show(value);
-    else if (kind === 'ahead') { for (const url of value) fetch(url).then((r) => r.arrayBuffer()).catch(() => {}); }      // (into the browser's cache, where the worker finds them)
-    else if (kind === 'broken') { state.textContent = 'This browser could not start it: ' + value; }
-    else if (kind === 'answer') { asked.get(id)?.(value); asked.delete(id); }
-    else { state.textContent = kind === 'ready' ? `Ready in ${seconds(value)}` : `Ran in ${seconds(value)}`; set(false); }
-  };
-  worker.onerror = (e) => { state.textContent = e.message || 'The worker did not load'; };
-}
-const ask = (text) => new Promise((done) => { asked.set(++count, done); worker.postMessage({ kind: 'ask', source: text, id: count }); });
-// what a program printed; Julia's error line and stack trace in their own colors
-function show(value) {
-  if (!out) return;
-  out.dataset.text = (out.dataset.text ?? '') + value;
-  const text = out.dataset.text, error = text.search(/^ERROR: /m);
-  out.replaceChildren();
-  if (error < 0) { out.append(text); } else {
-    const rest = text.slice(error), trace = rest.search(/^Stacktrace:/m), bad = document.createElement('span'), soft = document.createElement('span');
-    bad.className = 'bad'; bad.textContent = 'ERROR:'; soft.className = 'trace'; soft.textContent = trace < 0 ? '' : rest.slice(trace);
-    out.append(text.slice(0, error), bad, rest.slice(6, trace < 0 ? undefined : trace), soft);
-  }
-  screen.scrollTop = screen.scrollHeight;
-}
-const prompts = {
-  julia: (text) => text,
-  help: (text) => `import REPL; Core.eval(Main, REPL.helpmode(${quoted(text)}))`,
-  pkg: (text) => `import Pkg; Pkg.REPLMode.pkgstr(${quoted(text)})`,
-};
-const marks = { julia: 'julia> ', help: 'help?> ', pkg: 'pkg> ' };
-function run(text, as = 'julia') {
-  const row = document.createElement('div'), m = document.createElement('span'), code = document.createElement('pre');
-  row.className = `in ${as}`; m.className = 'mark'; m.textContent = marks[as]; code.textContent = text;
-  row.append(m, code); out = document.createElement('pre'); out.className = 'out'; log.append(row, out);
-  past.push(text); at = past.length; draft = ''; sessionStorage.setItem('past', JSON.stringify(past.slice(-200)));
-  source.value = ''; choices.textContent = ''; mode(as === 'pkg' ? 'pkg' : 'julia');
-  if (!text.trim()) return;
-  state.textContent = 'Running'; set(true);
-  worker.postMessage({ kind: 'run', source: prompts[as](text) });
-}
-function mode(m) { now = m; for (const k in marks) line.classList.toggle(k, k === m); mark.textContent = marks[m]; }
-async function enter() {
-  const text = source.value;
-  if (now !== 'julia' || !text.trim()) return run(text, now);
-  // Julia's own parser says whether more is to come
-  if (await ask(`Base.incomplete_tag(Meta.parseall(${quoted(text)}).args[end]) !== :none`) === 'true') return type('\n' + ' '.repeat(depth(text)));
-  if (source.value === text) run(text);
-}
-const depth = (text) => { const l = text.split('\n').at(-1); return /^\s*/.exec(l)[0].length + (/^\s*(function|for|while|if|let|begin|struct|mutable|module|macro|try|quote|do)\b|\bdo\b|\bbegin\s*$/.test(l) ? 4 : 0); };
-function type(s) { source.setRangeText(s, source.selectionStart, source.selectionEnd, 'end'); screen.scrollTop = screen.scrollHeight; }
-async function complete() {
-  const text = source.value.slice(0, source.selectionStart);
-  if (/(^|\n)\s*$/.test(text)) return type('    ');
-  const said = await ask(`import REPL; let (c, r, ok) = REPL.completions(${quoted(text)}, ${new TextEncoder().encode(text).length}); println(first(r), " ", last(r)); foreach(println, unique!(map(REPL.completion_text, c))); end`);
-  const [place, ...names] = said.split('\n').filter((s) => s);
-  if (!names.length || !/^\d+ \d+$/.test(place ?? '')) return;
-  const from = new TextDecoder().decode(new TextEncoder().encode(text).slice(0, Number(place.split(' ')[0]) - 1)).length;
-  let same = names[0]; for (const n of names) while (!n.startsWith(same)) same = same.slice(0, -1);
-  if (same.length > text.length - from) source.setRangeText(same, from, text.length, 'end');
-  choices.textContent = names.length > 1 ? names.slice(0, 80).join('  ') + (names.length > 80 ? `  and ${names.length - 80} more` : '') : '';
-  screen.scrollTop = screen.scrollHeight;
-}
-source.onkeydown = (e) => {
-  if (e.key !== 'Tab') choices.textContent = '';
-  if (e.key === 'Enter' && !e.shiftKey && !e.isComposing) { e.preventDefault(); if (!busy) enter(); }
-  else if (e.key === 'Tab' && !e.shiftKey && source.value) { e.preventDefault(); complete(); }
-  else if ((e.key === '?' || e.key === ']') && !source.value && now === 'julia') { e.preventDefault(); mode(e.key === '?' ? 'help' : 'pkg'); }
-  else if (e.key === 'Backspace' && !source.value && now !== 'julia') mode('julia');
-  else if (e.key === 'ArrowUp' && !source.value.slice(0, source.selectionStart).includes('\n') && at > 0) { e.preventDefault(); if (at === past.length) draft = source.value; source.value = past[--at]; }
-  else if (e.key === 'ArrowDown' && !source.value.slice(source.selectionStart).includes('\n') && at < past.length) { e.preventDefault(); source.value = ++at === past.length ? draft : past[at]; }
-  else if (e.key === 'l' && e.ctrlKey) { e.preventDefault(); log.replaceChildren(); $('hello').hidden = true; }
-};
-screen.onclick = () => { if (!getSelection().toString()) source.focus({ preventScroll: true }); };
-stop.onclick = () => { worker.terminate(); asked.clear(); show('\nStopped. This is a new session.'); state.textContent = 'Starting a new session'; start(); };
-for (const [name, text] of Object.entries(examples)) {
-  const b = document.createElement('button'); b.textContent = name; b.disabled = true; b.onclick = () => { mode('julia'); run(text); }; $('examples').append(b);
-}
-start();
+  import { mountRepl } from './repl.mjs';
+  mountRepl(document.getElementById('repl'));
 </script>
 </body>
 </html>

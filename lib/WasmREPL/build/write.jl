@@ -289,9 +289,16 @@ function write_image(path::String, inferred::Vector{Any})
 end
 if abspath(PROGRAM_FILE) == @__FILE__
     programs = [String(strip(s)) for s in split(read(joinpath(@__DIR__, "..", "test", "programs.txt"), String), r"^-- .*\n"m; keepempty = false)]
-    @eval Trainer function fetched(url::String)::Union{Nothing,Vector{UInt8}}      # (a page asks its browser)
-        local o = IOBuffer()
-        return success(pipeline(`curl -sfL --proto =https -m 60 --url $url`; stdout = o)) ? take!(o) : nothing
+    @eval Trainer function fetched(url::String, other::String = "")::Union{Nothing,Vector{UInt8}}      # (a page asks its browser)
+        for _ in 1:3
+            local o, e = IOBuffer(), IOBuffer()
+            success(pipeline(`curl -sL --proto =https -m 60 -w '%{stderr}%{http_code}' --url $url`; stdout = o, stderr = e)) || continue
+            local code = String(take!(e))
+            code == "200" && return take!(o)
+            code == "404" && return nothing
+            code == "403" && other != "" && return fetched(other)
+        end
+        error("could not download ", url)
     end
     append!(programs, readlines(joinpath(@__DIR__, "training.txt")))      # what people type at a prompt, so that its first use is quick
     append!(programs, ["using Pkg; Pkg.add(\"Example\"); Pkg.status()", "using Example; Example.hello(\"page\")", "Pkg.add([\"Primes\", \"OrderedCollections\"])",

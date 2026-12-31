@@ -1,0 +1,30 @@
+module B1; sin(x) = 1; end; B1.sin === sin, sin(0.0), B1.sin(0.0)
+module B2; f() = cos(1); const a = f(); cos(x) = 2; end; B2.cos === cos, B2.a == cos(1), B2.f()
+module B3; import Base: tan; tan(x::String) = 1; end; tan("a"), B3.tan === tan
+module B4; using Base: tan; tan(x::Symbol) = 1; end; tan(:a)
+module B5; using LinearAlgebra; norm(x) = 3; end; B5.norm(1), B5.norm === B5.LinearAlgebra.norm
+module B6; using Base: tan; tan = 1; end; B6.tan
+module B7; import Base: tan; tan = 1; end; B7.tan
+module B8; tan = 1; end; B8.tan, tan(0.0)
+module B9; const tan = 1; end; B9.tan
+module B10; using Base: tan; const tan = 1; end; B10.tan
+module B11; import Base: tan; struct tan end; end; B11.tan
+module B12; struct Dict end; end; B12.Dict === Dict
+module B13; using Base: tan; function tan end; end; B13.tan
+module B14; import Base; Base.tan(x::Char) = 'c'; end; tan('a')
+module B15; f() = cos(1); f(); cos = 3; end; B15.cos
+module B16; import Base.tan as t; t(x::Vector) = 9; end; tan([1]), names(B16; all = true, imported = true)
+module B17; using Base: tan as t; t(x::Tuple) = 9; end; 1
+module B18; abstract type Number end; f(x::Number) = 1; f(x) = 2; end; B18.f(1)
+module B19; macro show(x); 7; end; y = @show 1; end; B19.y
+module B20; show(io::IO, x::Int) = 5; end; string(3), repr(3)
+module B21; struct T1 end; Dict(x::T1) = 5; end; B21.Dict === Dict, Dict(B21.T1())
+module B22; using Base: Dict; struct T1 end; Dict(x::T1) = 5; end; B22.Dict === Dict, Dict(B22.T1())
+module B23; function Dict end; end; B23.Dict === Dict
+module B24; y = 1; y(x) = 2; end; 1
+module B25; global z; z(x) = 2; end; B25.z(1)
+module B26; pi(x) = 2; end; B26.pi(1), pi
+module B27; using Base: tan; import Base: tan; tan(x::Rational) = 1; end; tan(1//2)
+module B28; import Base: tan; using Base: tan; tan(x::Rational) = 1; end; tan(1//2)
+module B29; const c = 3; c(x) = 2; end; 1
+module B30; f(x) = 1; f(x, y) = 2; end; B30.f(1), B30.f(1, 2), length(methods(B30.f))

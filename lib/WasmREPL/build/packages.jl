@@ -51,7 +51,7 @@ import Pkg, Downloads, FileWatching
             readonly::Bool, pidfile_stale_age::Int, done_verb::Symbol)
         local new = Set{UUID}()
         for (pkg, urls, path) in pkgs_to_install
-            page_install(ctx, pkg, urls, path) || pkgerror("a page found no source of ", pkg.name, " ", pkg.version, " on jsDelivr")
+            page_install(ctx, pkg, urls, path) || pkgerror("a page found no source of ", pkg.name, " ", string(pkg.version), " on jsDelivr")
             push!(new, pkg.uuid)
             printpkgstyle(ctx.io, done_verb, string(pkg.name, " v", pkg.version))
         end

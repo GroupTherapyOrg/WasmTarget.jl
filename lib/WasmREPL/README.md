@@ -33,7 +33,7 @@ ends in another digit (the page has no LAPACK), two print times or random number
 
 ## What does not work yet
 
-- A first visit downloads about 37 MB, compressed. This is the main thing to improve, with the time a new function takes to compile.
+- A first visit downloads about 23 MB, compressed. This is the main thing to improve, with the time a new function takes to compile.
 - Packages that need a compiled library (a `_jll`) or run a program while they install.
 - `eigen(A, B)` and `schur(A, B)` of two general matrices, `readline()`, and more than one thread.
 - A stack trace gives the line where a function of Julia's own starts, not the statement, and leaves out inlined functions.
@@ -63,6 +63,8 @@ Writing the image needs about 10 GB of memory. [DESIGN.md](DESIGN.md) says where
 | `src/toplevel.jl`, `src/macros.jl` | top-level code, struct definitions, `macroexpand` | `toplevel.c`, `ast.c`, `macroexpand.scm` |
 | `src/image.jl`, `build/write.jl` | the image, read when first asked for, and what writes it | `staticdata.c` in purpose |
 | `src/optimized.jl`, `src/emit.jl` | code Julia's compiler makes in the page, and WebAssembly from it | V8's Liftoff; "Beyond Relooper" |
+| `web/repl.mjs`, `web/repl.css` | the prompt as a card for any page: `mountRepl(element, { base })` | |
+| `web/index.html`, `web/worker.js` | a page with one, and the worker that Julia runs in | |
 | `build/pack.jl` | the writer's last step: the same image in half the bytes | |
 | `src/whole.jl`, `build/whole.jl` | the image's functions written ahead as WebAssembly (`compiler.wasm` beside the page) | |
 | `src/files.jl`, `build/packages.jl` | files in memory, the registry, and Pkg in a page | Emscripten's MEMFS |
