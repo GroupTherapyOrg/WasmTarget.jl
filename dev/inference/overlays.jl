@@ -93,6 +93,20 @@ for (file, changes) in CHANGES
     end
     for (a, _) in changes; a in used || error("$file no longer holds $a"); end
 end
+# which builtin a call is of, told by the function and not by its type's one value
+let text = read(joinpath(Sys.BINDIR, "..", "share", "julia", "Compiler", "src", "ssair", "EscapeAnalysis.jl"), String)
+    from = first(findfirst("function escape_call!(astate::AnalysisState, pc::Int, args::Vector{Any})", text)); own = text[from:last(findnext("\nend\n", text, from))]
+    count("escape_builtin!(f, astate, pc, args)", own) == 1 || error("EscapeAnalysis.jl calls escape_builtin! elsewhere")
+    Core.eval(CC.EscapeAnalysis, quote
+        const page_quiet = Any[isa, typeof, Core.sizeof, ===, Core.donotdelete, isdefined, throw, Core.throw_methoderror]
+        page_builtin!(@nospecialize(f), astate::AnalysisState, pc::Int, args::Vector{Any}) = any(g -> g === f, page_quiet) ? false : f === ifelse ? escape_builtin!(ifelse, astate, pc, args) :
+            f === typeassert ? escape_builtin!(typeassert, astate, pc, args) : f === tuple ? escape_builtin!(tuple, astate, pc, args) : f === getfield ? escape_builtin!(getfield, astate, pc, args) :
+            f === setfield! ? escape_builtin!(setfield!, astate, pc, args) : f === Core.finalizer ? escape_builtin!(Core.finalizer, astate, pc, args) : missing
+    end)
+    length(methods(CC.EscapeAnalysis.escape_builtin!)) == 15 || error("EscapeAnalysis.jl has other builtins now: $(length(methods(CC.EscapeAnalysis.escape_builtin!)))")
+    Core.eval(CC.EscapeAnalysis, Expr(:macrocall, GlobalRef(Base.Experimental, Symbol("@overlay")), LineNumberNode(1, Symbol("EscapeAnalysis.jl")), W.EXT_METHOD_TABLE,
+        Meta.parse(replace(own, "escape_builtin!(f, astate, pc, args)" => "page_builtin!(f, astate, pc, args)"))))
+end
 # the text of code and of types in the messages of the compiler's own bugs: their kind alone
 Base.Experimental.@overlay W.EXT_METHOD_TABLE Base.show(io::IO, x::Expr) = print(io, "Expr(", x.head, ")")
 Base.Experimental.@overlay W.EXT_METHOD_TABLE Base.show_unquoted(io::IO, @nospecialize(x), indent::Int, prec::Int) = print(io, "...")
