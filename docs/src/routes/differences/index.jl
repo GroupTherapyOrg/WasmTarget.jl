@@ -38,6 +38,7 @@
                 ("An empty broadcast over a tuple whose element types are known only when the program runs has element type ", code("Any"), ". Native Julia picks a narrower type.", see("test/src/open_broadcasts.jl")),
                 ("Matrix results can differ in the last digits, because OpenBLAS has different code for each processor. The tests compare nine digits.", see("test/src/linked_library.jl")),
                 ("ForwardDiff carries 1, 2, 3, 4, 8 or 12 derivatives at once, where native Julia can carry any number up to 12. The derivatives are the same, and some inputs take one more pass.", see("ext/WasmTargetForwardDiffExt.jl")),
+                ("An array that Bumper allocates is an ordinary ", code("Array"), ", which the browser frees. So an ", code("AllocBuffer"), " never runs out of room.", see("ext/WasmTargetBumperExt.jl")),
             ),
         ),
         section(
