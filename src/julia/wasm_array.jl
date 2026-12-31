@@ -676,8 +676,7 @@ their none.
 Whether the pointer `p` is at an element of a memory of its own elements: its base a `Memory{T}` and its offset a multiple of an
 element's size. A program then reads the elements where they are (`wasm_pointer_memory`), and asks no more what a pointer's bytes lie
 in, as dart's typed lists read their own array where a list's data is of its element's array type (sdk/lib/_internal/wasm/common/
-typed_data.dart:92 ByteDataBase). Elements that are a machine's
-numbers are told by the memory's array alone, for its bits are the element's whichever number they are. Julia's differs: natively an
+typed_data.dart:92 ByteDataBase). Julia's differs: natively an
 address says nothing of the object it is in, so never, hidden from inference as wasm_pointer_based's answer is.
 """
 @quarantine pin"precedent(dart: sdk/lib/_internal/wasm/common/typed_data.dart:92 ByteDataBase)" "whether a pointer is at an element of a memory of its own elements, as dart's typed lists test for their own array before they read it as elements; Julia differs: natively a Ptr is an address, which says nothing of the object it is in" Core.compilerbarrier @noinline wasm_pointer_direct(p::Ptr)::Bool = Core.compilerbarrier(:const, false)

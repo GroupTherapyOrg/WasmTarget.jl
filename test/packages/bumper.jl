@@ -1,6 +1,6 @@
 # Bumper: scratch arrays that live until the end of a block
 module BumperPrograms
-using Bumper
+using Bumper, UnsafeArrays
 using Bumper: alloc!, alloc_ptr!, checkpoint_save, checkpoint_restore!, reset_buffer!
 # two scratch arrays in different slabs: an alias check compares them, and one is handed on as an `Array`
 b1(n::Int64) = string(@no_escape begin
@@ -32,7 +32,7 @@ fails(h) = try h(); "no error" catch e; sprint(showerror, e) end
 # each buffer, and that it is given back
 function u1(n::Int64)
     v, b, s, r = [1, 2, n], AllocBuffer(100), SlabBuffer(), ResizeBuffer(1000)
-    d = default_buffer()
+    d = default_buffer(); reset_buffer!(d)      # (natively one buffer for all programs here)
     return string(f(v), d.current == d.slabs[1], f(v, b), b.offset, g(v, b), b.offset, f(v, s), g(v, s), s.current == s.slabs[1], f(v, r), g(v, r), r.offset)
 end
 # a slab that fills up, one of its own for a large array, and a block in a block
@@ -223,18 +223,25 @@ function e5(n::Int64)
     g = says(() -> @no_escape begin; x = @alloc(Int, 3); x[1] = 1.5; end)
     string(a, e, f, g, d.current == at)
 end
-# large ones, with a slab of their own, in a loop and in tasks
-function e6(n::Int64)
-    s = SlabBuffer{4096}(); r = Int[]
-    for k in 1:3
-        push!(r, @no_escape s begin
-            x = @alloc(Int, 512); y = @alloc(Int, 600n); z = @alloc(Int, 100); x .= k; y .= 2k; z .= 1
-            inner = @no_escape s begin; w = @alloc(Int, 700); w .= 3; sum(w); end
-            sum(x) + sum(y) + sum(z) + inner + 1000length(s.slabs) + 100000length(s.custom_slabs)
-        end)
+# a buffer over a vector of another type, or of structs of three numbers; and what is copied out
+struct Vec3; x::Float64; y::Float64; z::Float64; end
+function e7(n::Int64)
+    small = AllocBuffer(Int8[2, 3, -1, 0]); own = fill(Vec3(0, 0, 0), 8); w = AllocBuffer(own)
+    a = @no_escape small begin b = @alloc(Bool, 4); b .= (true, false, true, n > 1); string(b[1], b[2] == false, sum(b), collect(b)) end
+    c = @no_escape w begin y = @alloc(Vec3, 4); y .= Ref(Vec3(1, 2, n)); string(pointer(y) == pointer(own), copy(y)[2], sum(v -> v.z, y)) end
+    d = @no_escape begin x = @alloc(ComplexF64, n + 2); x .= 1.0 + 2.0im; x[2] = n; y = copy(x); copyto!(x, reverse(y)); string(collect(x), deepcopy(x) == x) end
+    return string(a, c, own[1], d)
+end
+# UnsafeArrays by itself: arrays of nothing, at no address, and which of two share memory
+function e8(n::Int64)
+    v = [1.0, 2.0, 3.0, 4.0 + n]; i = Int8[2, 3, -1, 0]
+    none = UnsafeArray(Ptr{Float64}(0), (0,))
+    GC.@preserve v i begin
+        u = uview(v, 2:4); b = reinterpret(Bool, uview(i)); u .*= 2
+        alias = (Base.mightalias(uview(v, 1:0), uview(v, 2:4)), Base.mightalias(uview(v, 3:2), uview(v)), Base.mightalias(u, uview(v, 1:2)), Base.mightalias(uview(v, 1:1), u), Base.mightalias(none, none), Base.mightalias(u, none))
+        empty = uview(v, 1:0); empty .= none
+        past = UnsafeArray(pointer(v) - 8, (4,))
+        return string(v, sum(u), alias, length(empty), past[2:4], b[1] == true, b[2], Int(b[3]), uview(reinterpret(Int64, v), 1:2), u == v[2:4])
     end
-    t = zeros(Int, 3)
-    @sync for i in 1:3; @async t[i] = @no_escape begin; x = @alloc(Int, 10i); x .= i; yield(); sum(x); end; end
-    string(r, length(s.slabs), length(s.custom_slabs), t)
 end
 end

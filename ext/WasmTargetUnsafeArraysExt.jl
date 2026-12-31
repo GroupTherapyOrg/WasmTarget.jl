@@ -9,13 +9,12 @@ using WasmTarget: EXT_METHOD_TABLE, wasm_pointer_based, wasm_pointer_direct, was
 # An UnsafeArray is an address and a size. An address here is an object and an offset into it, so where the object is a Memory of the
 # array's own elements they are read as elements, and anywhere else as the bytes they are made of, as Julia's unsafe_load reads them
 "Which element a pointer into a memory of its own elements is at, from 0."
-@inline first_at(p::Ptr{T}) where {T} = (wasm_pointer_offset(p) >> trailing_zeros(sizeof(T))) % Int
+@inline first_at(p::Ptr{T}) where {T} = ispow2(sizeof(T)) ? (wasm_pointer_offset(p) % Int) >> trailing_zeros(sizeof(T)) : div(wasm_pointer_offset(p) % Int, sizeof(T))
 "The `i`-th element's place, with no check but the one a wasm array makes."
 @inline element(m::Memory, i::Int) = memoryrefnew(memoryrefnew(m), i, false)
 @noinline far_load(p::Ptr{T}, i::Int) where {T} = unsafe_load(p, i)::T
 @noinline far_store!(p::Ptr{T}, v::T, i::Int) where {T} = (unsafe_store!(p, v, i); nothing)
 
-# (natively an address is read: here it is, too, but where the memory is one of the array's own elements, the element in it)
 @consistent_overlay EXT_METHOD_TABLE @inline function Base.getindex(A::UnsafeArray{T}, i::Integer) where {T}
     @boundscheck checkbounds(A, i)
     local p = A.pointer
@@ -33,13 +32,19 @@ end
     end
     return p
 end
-# whether two arrays may share memory: natively the order of their addresses, which two objects do not have here
+# Whether two arrays may share memory: natively a question of their addresses, which two objects do not have here. In one object the offsets
+# are compared, as numbers with a sign, for the last element of an empty array is before its first. An address of no object, which is what an
+# empty array may be made of, is before every other; its last element is natively at the end of all memory, and so around every array
 @consistent_overlay EXT_METHOD_TABLE function Base.mightalias(A::UnsafeArray, B::UnsafeArray)
-    local a, b = pointer(A, firstindex(A)), pointer(B, firstindex(B))
-    wasm_pointer_based(a) && wasm_pointer_based(b) && !wasm_pointer_same_base(a, b) && return false
-    local az, bz = pointer(A, lastindex(A)), pointer(B, lastindex(B))
-    return (a <= b <= az) || (a <= bz <= az) || (b <= a <= bz)
+    local in_a, in_b = wasm_pointer_based(A.pointer), wasm_pointer_based(B.pointer)
+    in_a && in_b && (wasm_pointer_same_base(A.pointer, B.pointer) || return false)
+    in_a == in_b || return in_a ? around_all(B) : around_all(A)
+    in_a && return overlap(span(A, Int)..., span(B, Int)...)
+    return overlap(span(A, UInt)..., span(B, UInt)...)
 end
+@inline span(A::UnsafeArray{T}, ::Type{I}) where {T,I} = (a = wasm_pointer_offset(A.pointer) % I; (a, a + ((length(A) - 1) * sizeof(T)) % I))
+@inline overlap(a, az, b, bz) = (a <= b <= az) || (a <= bz <= az) || (b <= a <= bz)
+@inline around_all(A::UnsafeArray{T}) where {T} = isempty(A) && wasm_pointer_offset(A.pointer) < sizeof(T)
 
 # An operation on whole arrays asks once what memory they are in, and then runs on Julia's own Array of it (as dart's typed lists do)
 @inline whole(A::UnsafeArray) = isempty(A) || wasm_pointer_direct(A.pointer)
@@ -61,6 +66,9 @@ end
 end
 @consistent_overlay EXT_METHOD_TABLE @inline function Base.copyto!(dest::UnsafeArray, bc::Broadcasted{Nothing})
     axes(dest) == axes(bc) || throwdm(axes(dest), axes(bc))
+    if bc.f === identity && bc.args isa Tuple{AbstractArray} && axes(dest) == axes(bc.args[1])
+        return copyto!(dest, bc.args[1])
+    end
     local b = preprocess(dest, bc)
     whole(dest) && whole(b) ? each!(array(dest), arrays(b)) : each!(dest, b)
     return dest

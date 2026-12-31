@@ -4977,9 +4977,8 @@ end
         WasmBuilder.ref_eq(b)
         return WasmBuilder.IR.NumType_i32
     elseif op === :direct || op === :memory
-        # whether the pointer is at an element of a memory of its own elements, and that memory: its base of the wasm type of the
-        # one Memory class of them, told by its array where they are numbers, and by its class too where they are objects, whose
-        # array's type other classes' may be; its offset at an element's start
+        # whether the pointer is at an element of a memory of its own elements, and that memory: its base of the class of them, which its
+        # wasm type alone does not tell (a memory of Bools has the type of one of Int8s), and its offset at an element's start
         local P = dart_type_of(self, args[1])
         P isa DataType && P <: Core.Ptr && isconcretetype(P) || reject!(Unquarantined("src/intrinsics.jl generateStaticIntrinsic: the memory of a pointer that may be a $P, no one class"), at)
         local T = P.parameters[1]
@@ -4992,18 +4991,17 @@ end
             return minfo.non_nullable_type
         end
         local (base, offset) = generate_static_intrinsic(self, Val(:pointer_parts), args[1], at)
-        if minfo === nothing || !isbitstype(T) || !ispow2(sizeof(T))
+        if minfo === nothing || !isbitstype(T) || sizeof(T) == 0
             WasmBuilder.i32_const(b, 0)
             return WasmBuilder.IR.NumType_i32
         end
         WasmBuilder.local_get(b, base)
         WasmBuilder.ref_test(b, minfo.non_nullable_type)
         WasmBuilder.local_get(b, offset)
-        WasmBuilder.i64_const(b, Int64(sizeof(T) - 1))
-        WasmBuilder.i64_and(b)
+        WasmBuilder.i64_const(b, Int64(ispow2(sizeof(T)) ? sizeof(T) - 1 : sizeof(T)))
+        ispow2(sizeof(T)) ? WasmBuilder.i64_and(b) : WasmBuilder.i64_rem_s(b)
         WasmBuilder.i64_eqz(b)
         WasmBuilder.i32_and(b)
-        isprimitivetype(T) && !type_expand_integer(T) && !managed_pointer(T) && return WasmBuilder.IR.NumType_i32
         local id = class_id(minfo)
         WasmBuilder.if_(b, WasmBuilder.IR.ValueType[], WasmBuilder.IR.ValueType[WasmBuilder.IR.NumType_i32])
         WasmBuilder.local_get(b, base)
