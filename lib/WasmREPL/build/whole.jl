@@ -331,8 +331,8 @@ function call!(e::Emitter, i::Int, o::Op, k::Int)::Int
         return k > 0 && HELD[k] == F32 ? 0 : k
     elseif name === Symbol("memoryrefset!") && n == 4 && is_named(a[4], :not_atomic)
         local T = plain_type(e, a[2])
-        T isa PData && T.name === T_.MemoryRef && !(T.params[2] isa PVar) && fits(e, a[3], T.params[2]) || return any_call!(e, o)
-        place!(e, i, a); object!(e, a[3]); ask_page!(e, :whole_store)
+        local sure = T isa PData && T.name === T_.MemoryRef && !(T.params[2] isa PVar) && fits(e, a[3], T.params[2])
+        place!(e, i, a); object!(e, a[3]); ask_page!(e, sure ? :whole_store : :whole_put)
         give!(e, a[3], k)
         return k
     end
@@ -682,6 +682,11 @@ function write_module(path::String, jobs::Vector{Job})::Nothing
     section!(out, 0x01, listed); section!(out, 0x02, imports); section!(out, 0x03, functions); section!(out, 0x09, doors); section!(out, 0x0a, code)
     local about = UInt8[]; text!(about, "whole"); append!(about, reinterpret(UInt8, Int32[n; base; [j.record for j in good]]))
     section!(out, 0x00, about)
+    local names, listed_ = UInt8[], UInt8[]                    # (what a stack of the browser's shows; Binaryen drops it unless asked)
+    unsigned!(listed_, n)
+    for (k, j) in enumerate(good); unsigned!(listed_, N_HELP + k); text!(listed_, string(j.spec.method === nothing ? "?" : (j.spec.method::PMethod).name, "#", k)); end
+    text!(names, "name"); push!(names, 0x01); unsigned!(names, length(listed_)); append!(names, listed_)
+    section!(out, 0x00, names)
     write(path, out)
     println(n, " functions, ", length(out), " bytes, ", base, " objects needed; not written: ", join(["$c × $w" for (w, c) in sort!(collect(why); by = p -> -last(p))], ", "))
     return nothing

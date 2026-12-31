@@ -108,10 +108,13 @@ whole_arg(@nospecialize(x::Value))::Nothing = (push!(GIVING[], x); nothing)
 whole_taken()::Vector{Any} = (local a = GIVING[]; GIVING[] = Any[]; a)
 whole_given(i::Int32) = @inbounds GIVEN[][i]
 whole_result(@nospecialize(x::Value))::Nothing = (RESULT[] = x; nothing)
+# (a function that always gives one kind of number would answer it bare: these are asked for an object)
+const BOXED = Ref{Any}(nothing)
+boxed(@nospecialize(x::Value)) = (BOXED[] = x; BOXED[])
 whole_box_i32(k::Int32, x::Int32) = small(k, x)
 whole_box_i64(k::Int32, x::Int64) = k == 8 ? x : x % UInt64
-whole_box_f32(x::Float32) = x
-whole_box_f64(x::Float64) = x
+whole_box_f32(x::Float32) = boxed(x)
+whole_box_f64(x::Float64) = boxed(x)
 whole_i32(@nospecialize(x::Value))::Int32 = i32_of(x)
 whole_i64(@nospecialize(x::Value))::Int64 = i64_of(x)
 whole_f32(@nospecialize(x::Value))::Float32 = x::Float32
@@ -161,6 +164,12 @@ whole_load_i32(@nospecialize(x::Value), i::Int64)::Int32 = i32_of(read_at(ref_in
 whole_load_i64(@nospecialize(x::Value), i::Int64)::Int64 = i64_of(read_at(ref_in(x), i))
 whole_load_f64(@nospecialize(x::Value), i::Int64)::Float64 = read_at(ref_in(x), i)::Float64
 whole_store(@nospecialize(x::Value), i::Int64, @nospecialize(v::Value))::Nothing = write_at(ref_in(x), i, v)
+"A store of a value that inference did not prove to be of the memory's type."
+function whole_put(@nospecialize(x::Value), i::Int64, @nospecialize(v::Value))::Nothing
+    local r = ref_in(x); local T = elem_type(r.mem)
+    is_a(v, T) || type_error(Symbol("memoryrefset!"), T, v)
+    return write_at(r, i, v)
+end
 
 "A call that leaves by an error of the page's Julia, if by one: an error of the runtime's own becomes one."
 function whole_at(s::Site, a::Vector{Any})
@@ -177,7 +186,11 @@ function whole_run(s::PSpec, a::Vector{Any})
         whole_error(e)
     end
 end
-@noinline whole_error(@nospecialize(e))::Union{} = (e isa PageThrow || e isa InterruptException) ? rethrow() : throw(thrown!(PageThrow(host_error(e))))
+@noinline function whole_error(@nospecialize(e))::Union{}
+    e isa PageThrow && (THROWN[] = e; rethrow())             # (another may have been thrown and caught since)
+    e isa InterruptException && rethrow()
+    throw(thrown!(PageThrow(host_error(e))))
+end
 whole_call1(s::Site, @nospecialize(f::Value)) = whole_at(s, Any[f])
 whole_call2(s::Site, @nospecialize(f::Value), @nospecialize(a::Value)) = whole_at(s, Any[f, a])
 whole_call3(s::Site, @nospecialize(f::Value), @nospecialize(a::Value), @nospecialize(b::Value)) = whole_at(s, Any[f, a, b])
@@ -207,7 +220,7 @@ const TRIES = Try[]
 function whole_enter(scoped::Int32, @nospecialize(scope::Value))
     push!(TRIES, Try(length(STACK), NESTED[], SCOPE[], depth_now()))
     scoped == 1 && (SCOPE[] = scope)
-    return length(EXCEPTIONS)
+    return boxed(length(EXCEPTIONS))
 end
 whole_offset(x::PRef)::Int64 = x.at + 1
 whole_throw(@nospecialize(x::Value))::Nothing = throw(thrown!(PageThrow(x)))
@@ -242,4 +255,4 @@ const WHOLE_HELPERS = Tuple{Symbol,Vector{Type},Union{Nothing,Type}}[
     (:whole_invoke1, [PSpec, Value], Any), (:whole_invoke2, [PSpec, Value, Value], Any), (:whole_invoke3, [PSpec, Value, Value, Value], Any), (:whole_invoke4, [PSpec, Value, Value, Value, Value], Any),
     (:whole_invoke, [PSpec], Any), (:whole_foreign, [PSvec], Any), (:whole_foreign_global, [PSvec], Any),
     (:whole_enter, [Int32, Value], Any), (:whole_leave, [Int32], nothing), (:whole_caught, [], nothing), (:whole_exception, [], Any), (:whole_forget, [Value], nothing),
-    (:whole_offset, [PRef], Int64), (:whole_throw, [Value], nothing)]
+    (:whole_offset, [PRef], Int64), (:whole_throw, [Value], nothing), (:whole_put, [Value, Int64, Value], nothing)]
