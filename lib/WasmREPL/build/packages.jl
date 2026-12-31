@@ -92,6 +92,8 @@ end
 end
 # the resolver Pkg had until 1.14, in Julia, which it still comes with: the new one asks a C library
 @eval Pkg.Operations resolver_backend() = :maxsum
+# (a page has no files of precompiled code to look for, and `Pkg.status` would mark every package for it)
+@eval Base isprecompiled(pkgs::AbstractVector{PkgId}; ignore_loaded::Bool = false) = fill(true, length(pkgs))
 @eval FileWatching.Pidfile mkpidlock(f::Function, at::String, pid::Cint; kwopts...) = f()      # (a page's files are its own)
 @eval Downloads function download(url::AbstractString, output::Union{ArgWrite, Nothing} = nothing; method = nothing, headers = Pair{String,String}[], timeout::Real = Inf,
         progress = nothing, verbose::Bool = false, debug = nothing, downloader = nothing)

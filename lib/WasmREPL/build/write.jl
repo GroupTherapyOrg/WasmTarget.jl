@@ -293,7 +293,9 @@ if abspath(PROGRAM_FILE) == @__FILE__
         local o = IOBuffer()
         return success(pipeline(`curl -sfL --proto =https -m 60 --url $url`; stdout = o)) ? take!(o) : nothing
     end
-    append!(programs, ["using Pkg; Pkg.add(\"Example\"); Pkg.status()", "using Example; Example.hello(\"page\")", "Pkg.rm(\"Example\")"])
+    append!(programs, readlines(joinpath(@__DIR__, "training.txt")))      # what people type at a prompt, so that its first use is quick
+    append!(programs, ["using Pkg; Pkg.add(\"Example\"); Pkg.status()", "using Example; Example.hello(\"page\")", "Pkg.add([\"Primes\", \"OrderedCollections\"])",
+        "using Primes, OrderedCollections; factor(2026), OrderedDict(:b => 1)", "import Pkg; Pkg.REPLMode.pkgstr(\"rm Example Primes OrderedCollections\"); Pkg.REPLMode.pkgstr(\"st\"); Pkg.add(\"NoSuchPackageAtAll\")"])
     println("trained in ", round(@elapsed((Trainer.init_types!(); Trainer.load_methods!(); Trainer.train!(programs))); digits = 1), " s: ", length(Trainer.EXPANDED), " expansions, ", length(Trainer.INFERRED), " answers of inference")
     inferred = trained!()
     println("optimized in ", round(@elapsed(optimize!()); digits = 1), " s"); flush(stdout)

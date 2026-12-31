@@ -38,6 +38,12 @@ function partition(b::PBinding, world::UInt64)::PObj
     local how = b.how >= 0 ? b.how & 31 : b.kind == CONST ? 0 : b.kind == GLOBAL ? (b.value isa Undef ? 8 : 2) : b.kind == IMPORT ? 5 : 9
     return PObj(T_.BindingPartition, Any[b.kind == IMPORT ? (b.how == 4 ? resolve(b).value : b.target) : b.kind == CONST ? b.value : b.type, UInt64(0), typemax(UInt64), b, UInt64(how)])
 end
+const CATEGORIES = String["Cn", "Lu", "Ll", "Lt", "Lm", "Lo", "Mn", "Mc", "Me", "Nd", "Nl", "No", "Pc", "Pd", "Ps", "Pe", "Pi", "Pf", "Po", "Sm", "Sc", "Sk", "So", "Zs", "Zl", "Zp", "Cc", "Cf", "Cs", "Co"]
+const NOT_IN_A_PAGE = Dict{Symbol,String}(
+    :jl_spawn => "a page cannot start other programs", :uv_spawn => "a page cannot start other programs",
+    :jl_get_llvmf_defn => "a page has no LLVM: its functions become WebAssembly directly", :jl_dump_method_asm => "a page has no machine code to show: its functions are WebAssembly",
+    :jl_dlopen => "a page cannot load C libraries", :jl_load_dynamic_library => "a page cannot load C libraries",
+    :uv_tcp_init => "a page has no sockets", :uv_getaddrinfo => "a page has no sockets", :uv_pipe_open => "a page cannot open a pipe", :jl_uv_unix_fd_is_watched => "a page cannot watch files")
 "What a C function gave, as the number its caller says it is: compiled code counts on that."
 function answer_of(@nospecialize(v), @nospecialize(rt), n::Symbol)
     rt isa PData && rt.name.primitive > 0 && rt.name !== T_.Ptr || return v
@@ -205,6 +211,30 @@ function foreign(n::Symbol, a::Vector{Any}, fr::Frame)      # a[1] is the type o
         return Int32(0)
     elseif n === :jl_cache_flags
         return 0x00
+    elseif n === :gethostname
+        local p = as_ptr(a[2]); local name = "webassembly"
+        for i in 0:min(ncodeunits(name), count_of(a[3]) - 1); set_byte!(p.base, p.at + i, i < ncodeunits(name) ? codeunit(name, i + 1) : 0x00); end
+        return Int32(0)
+    elseif n === :jl_getuid || n === :jl_geteuid || n === :jl_getgid || n === :jl_getegid
+        return of_bits(rt::PData, UInt128(1000))
+    elseif n === :jl_getpagesize || n === :getpagesize || n === :jl_getallocationgranularity
+        return of_bits(rt::PData, UInt128(65536))
+    elseif n === :jl_cpu_threads || n === :jl_effective_threads
+        return Int32(1)
+    elseif n === :jl_maxrss || n === :jl_jit_total_bytes || n === :jl_set_fenv_rounding || n === :jl_set_zero_subnormals || n === :usleep || n === :sched_yield
+        return zero_of(rt::PData)
+    elseif n === :jl_op_suffix_char
+        return Int32(Base.is_op_suffix_char(char_of(a[2])))
+    elseif n === :utf8proc_category_string
+        return PPtr(rt::PData, CATEGORIES[Base.Unicode.category_code(count_of(a[2]) % UInt32) + 1], 0)
+    elseif n === :jl_drop_all_caches || n === :jl_deprecate_binding || n === :jl_set_io_loop_tid || n === :jl_exit_on_sigint
+        return nothing
+    elseif n === :jl_module_set_visibility
+        local b = binding(a[2]::PModule, a[3]::Symbol); local to = count_of(a[4])
+        b.exported = to == 2; b.public = to >= 1
+        return nothing
+    elseif haskey(NOT_IN_A_PAGE, n)
+        err(:ErrorException, NOT_IN_A_PAGE[n])
     elseif n === :uv_os_getpid
         return Int32(1)
     elseif n === :jl_wakeup_thread || n === :jl_in_threaded_region || n === :jl_get_zero_subnormals || n === :jl_get_fenv_rounding || n === :jl_is_gc_logging_enabled || n === :jl_gc_is_in_finalizer

@@ -79,6 +79,10 @@ collect(ch)`,
     @test sqrt(2)^2 ≈ 2
     @test_throws DomainError sqrt(-1)
 end`,
+  'A package': `using Pkg
+Pkg.add("Primes")
+using Primes
+factor(2026)`,
   'An error': `g(x) = x > 2 ? error("too large: ", x) : g(x + 1)
 g(1)`,
 };
@@ -86,7 +90,7 @@ const $ = (id) => document.getElementById(id);
 const [screen, log, line, mark, source, stop, state, choices] = ['screen', 'log', 'line', 'mark', 'source', 'stop', 'state', 'choices'].map($);
 const seconds = (ms) => ms < 1000 ? `${Math.round(ms)} ms` : `${(ms / 1000).toFixed(1)} s`;
 const quoted = (s) => '"' + s.replace(/[\\"$]/g, '\\$&').replace(/\n/g, '\\n') + '"';
-let worker, out = null, help = false, asked = new Map(), count = 0, busy = true;
+let worker, out = null, now = 'julia', asked = new Map(), count = 0, busy = true;
 const past = JSON.parse(sessionStorage.getItem('past') ?? '[]');
 let at = past.length, draft = '';
 
@@ -122,20 +126,26 @@ function show(value) {
   }
   screen.scrollTop = screen.scrollHeight;
 }
-function run(text, asks = false) {
+const prompts = {
+  julia: (text) => text,
+  help: (text) => `import REPL; Core.eval(Main, REPL.helpmode(${quoted(text)}))`,
+  pkg: (text) => `import Pkg; Pkg.REPLMode.pkgstr(${quoted(text)})`,
+};
+const marks = { julia: 'julia> ', help: 'help?> ', pkg: 'pkg> ' };
+function run(text, as = 'julia') {
   const row = document.createElement('div'), m = document.createElement('span'), code = document.createElement('pre');
-  row.className = asks ? 'in help' : 'in'; m.className = 'mark'; m.textContent = asks ? 'help?> ' : 'julia> '; code.textContent = text;
+  row.className = `in ${as}`; m.className = 'mark'; m.textContent = marks[as]; code.textContent = text;
   row.append(m, code); out = document.createElement('pre'); out.className = 'out'; log.append(row, out);
   past.push(text); at = past.length; draft = ''; sessionStorage.setItem('past', JSON.stringify(past.slice(-200)));
-  source.value = ''; choices.textContent = ''; mode(false);
+  source.value = ''; choices.textContent = ''; mode(as === 'pkg' ? 'pkg' : 'julia');
   if (!text.trim()) return;
   state.textContent = 'Running'; set(true);
-  worker.postMessage({ kind: 'run', source: asks ? `import REPL; Core.eval(Main, REPL.helpmode(${quoted(text)}))` : text });
+  worker.postMessage({ kind: 'run', source: prompts[as](text) });
 }
-function mode(h) { help = h; line.classList.toggle('help', h); mark.textContent = h ? 'help?> ' : 'julia> '; }
+function mode(m) { now = m; for (const k in marks) line.classList.toggle(k, k === m); mark.textContent = marks[m]; }
 async function enter() {
   const text = source.value;
-  if (help || !text.trim()) return run(text, help);
+  if (now !== 'julia' || !text.trim()) return run(text, now);
   // Julia's own parser says whether more is to come
   if (await ask(`Base.incomplete_tag(Meta.parseall(${quoted(text)}).args[end]) !== :none`) === 'true') return type('\n' + ' '.repeat(depth(text)));
   if (source.value === text) run(text);
@@ -158,8 +168,8 @@ source.onkeydown = (e) => {
   if (e.key !== 'Tab') choices.textContent = '';
   if (e.key === 'Enter' && !e.shiftKey && !e.isComposing) { e.preventDefault(); if (!busy) enter(); }
   else if (e.key === 'Tab' && !e.shiftKey && source.value) { e.preventDefault(); complete(); }
-  else if (e.key === '?' && !source.value && !help) { e.preventDefault(); mode(true); }
-  else if (e.key === 'Backspace' && !source.value && help) mode(false);
+  else if ((e.key === '?' || e.key === ']') && !source.value && now === 'julia') { e.preventDefault(); mode(e.key === '?' ? 'help' : 'pkg'); }
+  else if (e.key === 'Backspace' && !source.value && now !== 'julia') mode('julia');
   else if (e.key === 'ArrowUp' && !source.value.slice(0, source.selectionStart).includes('\n') && at > 0) { e.preventDefault(); if (at === past.length) draft = source.value; source.value = past[--at]; }
   else if (e.key === 'ArrowDown' && !source.value.slice(source.selectionStart).includes('\n') && at < past.length) { e.preventDefault(); source.value = ++at === past.length ? draft : past[at]; }
   else if (e.key === 'l' && e.ctrlKey) { e.preventDefault(); log.replaceChildren(); $('hello').hidden = true; }
@@ -167,7 +177,7 @@ source.onkeydown = (e) => {
 screen.onclick = () => { if (!getSelection().toString()) source.focus({ preventScroll: true }); };
 stop.onclick = () => { worker.terminate(); asked.clear(); show('\nStopped. This is a new session.'); state.textContent = 'Starting a new session'; start(); };
 for (const [name, text] of Object.entries(examples)) {
-  const b = document.createElement('button'); b.textContent = name; b.disabled = true; b.onclick = () => run(text); $('examples').append(b);
+  const b = document.createElement('button'); b.textContent = name; b.disabled = true; b.onclick = () => { mode('julia'); run(text); }; $('examples').append(b);
 }
 start();
 </script>

@@ -1,0 +1,108 @@
+v = rand(1000); Any[sort(v), sort(v; rev = true), sort(v; by = abs), sortperm(v), issorted(sort(v)), sort!(copy(v)), partialsort(v, 3), searchsortedfirst(sort(v), 0.5)]
+v = rand(1:100, 1000); Any[sort(v), sort(v; rev = true), sort(v; by = abs), sortperm(v), unique(v), sort!(copy(v)), extrema(v), findmax(v), argmin(v), searchsorted(sort(v), 5)]
+v = ["pear", "fig", "apple"]; Any[sort(v), sort(v; by = length), sort(v; rev = true), sortperm(v), join(sort(v), ", "), uppercase.(v), length.(v), filter(s -> length(s) > 3, v)]
+sort([(2, "b"), (1, "a")]), sort([:b, :a]), sort([2//3, 1//2]), sort([3, 1.5]), sort(collect(Dict("b" => 1, "a" => 2))), sort(collect(Dict(:b => 1, :a => 2)); by = last, rev = true)
+A = rand(30, 30); B = rand(30, 30); Any[A * B, A + B, A - B, A', A .* B, 2A, A / 2, A * rand(30), A' * A, A * B', A ^ 2, sum(A), sum(A; dims = 1), maximum(A; dims = 2)]
+using LinearAlgebra; A = rand(8, 8); b = rand(8); Any[A \ b, inv(A), det(A), tr(A), norm(b), norm(A), dot(b, b), b' * b, lu(A), qr(A), rank(A), I + A, Diagonal(b) * A, cross([1, 2, 3], [4, 5, 6]), kron(A, A), triu(A), tril(A), transpose(A)]
+using LinearAlgebra; A = rand(6, 6); S = Symmetric(A + A'); Any[eigen(S), eigvals(S), eigen(A), svd(A), svdvals(A), cholesky(S * S + I), pinv(A), exp(A), opnorm(A), cond(A), nullspace(A)]
+using LinearAlgebra; A = [1 2; 3 4]; Any[A * A, A \ [1, 2], inv(A), det(A), A', A * [1, 2], A ^ 3, A .+ 1, A == A', [A; A], [A A], vcat(A, A), hcat(A, A), size(A), A[1, :], A[:, 1], A[end, end], A[A .> 1]]
+using Statistics; v = rand(100); Any[mean(v), median(v), std(v), var(v), quantile(v, 0.9), quantile(v, [0.1, 0.9]), cor(v, v), cov(v, v), mean(rand(5, 5); dims = 1), mean([1, 2, 3]), median([1, 2, 3]), std([1, 2, 3]), middle(1, 2), mean(abs, v)]
+using Random; rng = Xoshiro(1); Any[rand(rng), rand(rng, 3), rand(rng, 1:6, 3), randn(rng), randn(rng, 3), randn(3, 3), rand(3, 3), rand(Bool), rand(Int), rand('a':'z'), rand([1, 2, 3]), shuffle(rng, [1, 2, 3]), randperm(rng, 5), randstring(rng, 8), rand(Float32, 3), randexp(3), sum(rand(100)), Random.seed!(1)]
+x = range(0, 2pi; length = 50); Any[sin.(x), cos.(x), collect(x), sum(sin.(x) .^ 2), exp.(-x), sqrt.(x), x .^ 2 .+ 3x .- 1, abs.(x), round.(x; digits = 2), maximum(x), x[2:3], step(x), LinRange(0, 1, 5), 1:2:9, reverse(1:3), cumsum(x), diff(x), tan.(x), atan.(x), log.(x .+ 1), log10.(x .+ 1), clamp.(x, 0, 1), max.(x, 1), floor.(x), ceil.(x)]
+v = [1, 2, 3, 4, 5]; Any[sum(v), prod(v), maximum(v), minimum(v), reverse(v), v .* 2, v .+ 1, v .^ 2, cumsum(v), cumprod(v), sum(x -> x^2, v), map(x -> 2x, v), filter(isodd, v), reduce(+, v), foldl(-, v), any(isodd, v), all(isodd, v), count(isodd, v), findall(isodd, v), findfirst(isodd, v), v[v .> 2], in(3, v), 3 in v, last(v, 2), first(v, 2), zip(v, v), enumerate(v), collect(enumerate(v)), collect(zip(v, v))]
+v = [1.5, 2.5, 3.5]; Any[sum(v), prod(v), maximum(v), v .* 2, v ./ 3, v .+ v, 2v, v / 2, -v, v .^ 2, sqrt.(v), round.(v), round.(Int, v), map(sqrt, v), reduce(max, v), mapreduce(abs2, +, v), v == v, isapprox(v, v), v ≈ v, extrema(v), accumulate(+, v), circshift(v, 1), similar(v), copy(v), fill(0.0, 3), zeros(3), ones(3), zeros(Int, 2, 2), ones(2, 2), trues(3), falses(2)]
+v = Int[]; push!(v, 1); append!(v, [2, 3]); pushfirst!(v, 0); pop!(v); popfirst!(v); insert!(v, 1, 9); deleteat!(v, 1); push!(v, 4, 5); splice!(v, 1); empty!(v); resize!(v, 2); Any[v, isempty(v), length(v), eltype(v)]
+v = Float64[]; for i in 1:10; push!(v, i / 2); end; w = String[]; push!(w, "a"); u = []; push!(u, 1); push!(u, "a"); t = Any[1, "a", :b, 2.5, nothing]; Any[v, w, u, t, typeof(u), length(u)]
+d = Dict("a" => 1, "b" => 2); d["c"] = 3; delete!(d, "a"); Any[d, d["b"], get(d, "z", 0), haskey(d, "b"), keys(d), values(d), length(d), collect(keys(d)), sum(values(d)), sort(collect(keys(d))), [k => v for (k, v) in d], merge(d, Dict("e" => 5)), pop!(d, "b"), get!(d, "q", 7), filter(p -> last(p) > 1, d), Dict(k => 2v for (k, v) in d)]
+d = Dict(:a => 1.5, :b => 2.5); Any[d, d[:a], sum(values(d)), Dict(i => i^2 for i in 1:5), Dict{String,Any}("a" => 1, "b" => "x"), Dict{Int,Vector{Int}}(1 => [1, 2]), Dict(1 => "a", 2 => "b")]
+counts = Dict{String,Int}(); for w in split("the cat and the dog and the bird"); counts[w] = get(counts, w, 0) + 1; end; sort(collect(counts); by = p -> (-p[2], p[1]))
+counts = Dict{Char,Int}(); for c in "mississippi"; counts[c] = get(counts, c, 0) + 1; end; counts
+s = Set([1, 2, 3]); push!(s, 4); Any[s, 2 in s, union(s, [7]), intersect(s, [1, 9]), setdiff(s, [1]), symdiff([1, 2], [2, 3]), issubset([1], s), length(s), Set(["a", "b"]), unique(["a", "a"]), allunique([1, 2]), collect(s)]
+s = "Hello, World!"; Any[length(s), uppercase(s), lowercase(s), reverse(s), s[1], s[1:5], s[end], split(s, ", "), replace(s, "World" => "Julia"), occursin("World", s), startswith(s, "He"), endswith(s, "!"), findfirst("o", s), findfirst('o', s), collect(s), strip("  a "), lstrip(" a"), rstrip("a "), repeat("ab", 3), "a" * "b", "a"^3, string(1, "b", 2.5), join(["a", "b"], ", "), join(1:3, "-"), titlecase("ab cd"), first(s, 3), last(s, 3), isempty(s), s == "a", s < "a", cmp(s, "b"), chomp("a\n"), lpad(5, 3, '0'), rpad("a", 4), count("l", s), filter(isletter, s), map(uppercase, s), codeunits(s), ascii(s), eachindex(s), split("a b  c"), split("a,b", ','), strip("xax", 'x')]
+x = 3; y = 2.5; n = "Ann"; Any["$x + $y = $(x + y)", "Hello $n", "$(n)s", "$([1, 2])", "$(1 => 2)", "$(:a) $(nothing) $(true)", "$(1//2) $(1 + 2im)", repr("a\"b"), string(2.0), string([1.5, 2.5]), string((1, "a"))]
+Any[parse(Int, "42"), parse(Float64, "2.5"), tryparse(Int, "x"), parse(Int, "ff"; base = 16), string(255; base = 16), string(5; base = 2), string(5; base = 2, pad = 8), digits(123), hex2bytes("ff"), bitstring(5), Int('a'), Char(97), 'a' + 1, 'a':'e', isdigit('1'), isletter('a'), isuppercase('A'), isspace(' '), codepoint('a')]
+Any[match(r"(\d+)-(\d+)", "10-20"), match(r"x", "abc"), [m.match for m in eachmatch(r"\w+", "a bc")], replace("a1b2", r"\d" => "#"), replace("ab", r"(a)(b)" => s"\2\1"), occursin(r"^a", "abc"), split("a1b", r"\d"), match(r"(?<y>\d{4})", "in 2026")[:y], parse.(Int, split("1 2 3"))]
+Any[1 + 2, 7 / 2, 7 ÷ 2, 7 % 2, 2^10, 2.0^0.5, -7 ÷ 2, mod(-7, 3), rem(-7, 3), divrem(7, 2), fldmod(7, 2), gcd(12, 18), lcm(4, 6), factorial(10), binomial(5, 2), abs(-3), sign(-2), 10 == 10.0, 1 < 2 < 3, !true, true && false, 5 & 3, 5 | 3, xor(5, 3), 1 << 4, ~5, big(2)^100, typemax(Int), typemin(Int8), 0x1f, 1e10, 1_000_000, round(2.567; digits = 2), floor(Int, 2.7), ceil(Int, 2.1), trunc(Int, 2.9), round(Int, 2.5), Int(3.0), Float64(3), float(3), 3.0 == 3, isnan(NaN), Inf, -Inf, eps(), pi, ℯ, sqrt(2), exp(1), log(2), log(2, 8), log2(8), log10(100), sin(1), cos(1), tan(1), asin(1), atan(1, 2), sinh(1), hypot(3, 4), cbrt(27), clamp(5, 1, 3), max(1, 2), min(1.5, 2), minmax(2, 1), iseven(2), isodd(2), rationalize(0.5), numerator(2//4), 1//3 + 1//6, nextpow(2, 5), isqrt(17), cis(1.0), deg2rad(180), rad2deg(pi), sum(1:100), evalpoly(2, (1, 2, 3))]
+z = 3 + 4im; Any[z, abs(z), conj(z), real(z), imag(z), angle(z), z * z, z / 2, z^2, sqrt(z), exp(z), sqrt(Complex(-1)), [1 + 2im, 3 - im], abs.([1 + 2im, 3 - im]), 1.5 + 2im, z == z, abs2(z)]
+Any[big(2)^200, factorial(big(30)), BigInt(10)^30, big"123456789012345678901234567890" + 1, BigFloat(2)^0.5, sqrt(big(2)), big(pi), Int128(2)^100, UInt8(200) + UInt8(100), Float32(1.5) * 2, Float16(1.5), widen(1)]
+Any[(1, "a", 2.5), (1, 2)[1], (a = 1, b = "x"), (a = 1, b = "x").a, (; x = 1), length((1, 2)), (1, 2) == (1, 2), (1, 2) .+ 1, first((1, 2)), 1 => "a", (1 => "a").first, keys((a = 1,)), merge((a = 1,), (b = 2,)), Tuple([1, 2]), sum((1, 2, 3)), map(x -> x + 1, (1, 2)), maximum((1, 2)), reverse((1, 2)), isempty(()), :sym, nothing, missing, true, 'c', "text", 2.0, 1:3]
+struct Point; x::Float64; y::Float64; end; p = Point(1, 2); q = [Point(1, 2), Point(3, 4)]; Any[p, p.x, q, typeof(p), fieldnames(Point), Point(1, 2) == p, [a.x for a in q], sum(a -> a.y, q)]
+mutable struct Counter; n::Int; end; c = Counter(0); c.n += 1; (c, c.n); abstract type Shape end; struct Circle <: Shape; r::Float64; end; struct Square <: Shape; s::Float64; end; area(c::Circle) = pi * c.r^2; area(s::Square) = s.s^2; shapes = [Circle(1), Square(2)]; Any[area.(shapes), sum(area, shapes), shapes, [area(s) for s in shapes]]
+struct Vec{T<:Real}; x::T; y::T; end; Base.:+(a::Vec, b::Vec) = Vec(a.x + b.x, a.y + b.y); Base.show(io::IO, v::Vec) = print(io, "Vec(", v.x, ", ", v.y, ")"); Any[Vec(1, 2) + Vec(3, 4), [Vec(1, 2), Vec(1, 2)], Vec(1.5, 2.5)]
+Base.@kwdef struct Options; a::Int = 1; b::String = "x"; end; Any[Options(), Options(a = 2), Options(; b = "y")]
+struct Squares; n::Int; end; Base.iterate(s::Squares, i = 1) = i > s.n ? nothing : (i^2, i + 1); Base.length(s::Squares) = s.n; Base.eltype(::Type{Squares}) = Int; Any[collect(Squares(5)), sum(Squares(5)), [x for x in Squares(3)], maximum(Squares(3))]
+f(x) = x^2; f(x, y) = x + y; g(x; a = 1, b = 2) = x + a + b; h(xs...) = sum(xs); Any[f(2), f(1, 2), g(1), g(1; a = 5), h(1, 2, 3), f.([1, 2, 3]), map(f, 1:3), (x -> x + 1)(2), f ∘ sqrt, (f ∘ sqrt)(4), 4 |> sqrt, methods(f), f]
+fib(n) = n < 2 ? n : fib(n - 1) + fib(n - 2); fact(n) = n == 0 ? 1 : n * fact(n - 1); isprime(n) = n > 1 && all(n % i != 0 for i in 2:isqrt(n)); Any[fib(15), fact(10), filter(isprime, 1:50), [fib(i) for i in 1:10], fib.(1:10), sum(isprime, 1:100)]
+function collatz(n); k = 0; while n != 1; n = iseven(n) ? n ÷ 2 : 3n + 1; k += 1; end; k; end; Any[collatz(27), maximum(collatz, 1:100), argmax(collatz, 1:100), findmax(collatz, 1:100)]
+s = 0; for i in 1:10; global s += i; end; println(s); for i in 1:3, j in 1:2; print(i, j, " "); end; println(); for (i, x) in enumerate(["a", "b"]); println(i, ": ", x); end; for (k, v) in Dict(:a => 1); println(k, " => ", v); end; i = 0; while i < 3; global i += 1; i == 2 && continue; println(i); end
+Any[[i^2 for i in 1:5], [i * j for i in 1:3, j in 1:3], [i for i in 1:10 if isodd(i)], sum(i^2 for i in 1:10), [(i, j) for i in 1:2 for j in 1:2], collect(i / 2 for i in 1:3), Dict(i => i^2 for i in 1:3), [x^2 for x in [1.5, 2.5]], ["$i" for i in 1:3], [i % 2 == 0 ? "e" : "o" for i in 1:3], Set(i % 3 for i in 1:9)]
+A = reshape(1:12, 3, 4); Any[A, A[2, 3], A[:, 1], A[1:2, 2:3], size(A), size(A, 1), sum(A; dims = 2), permutedims(A), vec(A), collect(A), eachrow(A), [sum(r) for r in eachrow(A)], [sum(c) for c in eachcol(A)], reshape(A, 4, 3), A .+ 1, mapslices(sum, A; dims = 1), length(A), ndims(A), CartesianIndices(A), findall(>(5), A), cat(A, A; dims = 3), repeat([1 2], 2, 2), rand(2, 2, 2), zeros(2, 3), stack([[1, 2], [3, 4]]), hcat([1, 2], [3, 4]), vcat([1], [2]), reduce(vcat, [[1], [2, 3]]), reduce(hcat, [[1, 2], [3, 4]]), rotl90([1 2; 3 4]), view(A, 1:2, 1), @view A[1, :]]
+Any[println("a"), print("b\n"), println(1, " ", 2.5), println([1, 2, 3]), println((1, 2)), println("x = ", 5), println(), show([1, 2]), display([1, 2]), display("a"), display(2.5), println(Dict(1 => 2)), println(:a), println(nothing), println(1:3), println([1.5 2.5; 3.5 4.5]), println(1//2), println(true)]
+using Printf; Any[@printf("%d %s %.2f\n", 1, "a", 2.5), @sprintf("%05d", 42), @sprintf("%.3e", 12345.678), @sprintf("%8.3f|", 2.5), @sprintf("%x", 255), @sprintf("%s", [1, 2]), @sprintf("%-5s|", "a"), @sprintf("%g", 0.1), @sprintf("%i%%", 5), @sprintf("%c", 'a')]
+using Dates; d = Date(2026, 1, 15); Any[d, year(d), month(d), dayofweek(d), dayname(d), monthname(d), d + Day(3), d + Month(1), Date(2026, 3, 1) - d, DateTime(2026, 1, 1, 12, 30), now() isa DateTime, today() isa Date, Dates.format(d, "yyyy-mm-dd"), Dates.format(DateTime(2026, 1, 1), "dd u yyyy HH:MM"), Date("2026-01-02"), Date("01/02/2026", "mm/dd/yyyy"), DateTime("2026-01-02T03:04:05"), d < Date(2027), collect(d:Day(1):d + Day(3)), Hour(1) + Minute(30), Millisecond(1500), daysinmonth(d), isleapyear(2024), firstdayofmonth(d), lastdayofmonth(d), Dates.value(Day(3))]
+try; error("bad"); catch e; println(e.msg); end; try; [1, 2][5]; catch e; showerror(stdout, e); end; try; Dict(1 => 2)[3]; catch e; showerror(stdout, e); end; try; sqrt(-1); catch e; e isa DomainError; finally; println("done"); end; try; parse(Int, "x"); catch e; showerror(stdout, e); end; try; throw(ArgumentError("a")); catch e; showerror(stdout, e); end
+undefined_name + 1
+[1, 2, 3][10]
+[1.5, 2.5][0]
+(1, 2)[3]
+Dict("a" => 1)["b"]
+Dict(:a => 1)[:b]
+error("something went wrong")
+throw(ArgumentError("not this"))
+1 + "a"
+"a" + "b"
+[1, 2] + [1, 2, 3]
+[1, 2] * [3, 4]
+rand(2, 3) * rand(2, 3)
+sqrt("a")
+length(5, 6)
+parse(Int, "abc")
+Int(2.5)
+1 ÷ 0
+@assert 1 == 2
+@assert 1 == 2 "they differ"
+x::Int = 5; x = "a"
+f(x::Int) = x; f("a")
+f(x) = g(x); g(x) = x.nofield; f(1)
+struct P2; a::Int; end; P2("x")
+struct P3; a::Int; end; P3(1).b
+convert(Int, "a")
+[1 2; 3 4] \ [1, 2, 3]
+f(x) = f(x + 1); f(1)
+include("nofile.jl")
+using NoSuchPackage
+x = [1, 2, 3
+for i in 1:3 println(i)
+function f(x) x + end
+a b
+"unfinished
+Any[typeof(1), typeof([1, 2]), typeof("a"), typeof(sin), typeof(:a), typeof((1, "a")), typeof(Dict(1 => "a")), supertype(Int), Int <: Number, isa(1, Int), eltype([1]), Vector{Int}, Union{Int,Nothing}, Array{Float64,2}, isabstracttype(Number), sizeof(Int), convert(Float64, 1), promote(1, 2.5), promote_type(Int, Float64), zero(1.5), one(Int), typemax(Int32), fieldnames(Complex{Int}), hasmethod(sin, (Int,)), applicable(sin, 1), which(sin, (Float64,)), methods(sqrt)]
+using InteractiveUtils; Any[subtypes(Number), supertypes(Int), methodswith(Regex), versioninfo()]
+@time sum(rand(1000)); @elapsed sum(1:10); @show 1 + 1; x = 5; @show x; @show x, 2x; @timed sum([1, 2]); @allocated [1]; @macroexpand @show x
+macro twice(e); :($(esc(e)); $(esc(e))); end; @twice println("a"); ex = :(1 + 2 * x); Any[ex, ex.head, ex.args, dump(ex), eval(:(1 + 2)), Meta.parse("a + b"), quote; x + 1; end, :(f(x) = x), @eval 1 + 1]
+using InteractiveUtils; @code_lowered sum([1, 2])
+using InteractiveUtils; @code_typed 1 + 2
+using InteractiveUtils; f(x) = x + 1; (@code_typed f(1)), (@code_lowered f(1)), Base.return_types(f, (Int,))
+using InteractiveUtils; f(x) = x > 0 ? 1 : "a"; @code_warntype f(1)
+using Test; @test 1 + 1 == 2; @testset "sums" begin; @test 1 == 1; @test 1.0 ≈ 1.0 + 1e-10; @test_throws DomainError sqrt(-1); end
+using Test; @test 1 == 2
+using SparseArrays; S = sparse([1, 2, 3], [1, 2, 3], [1.5, 2.5, 3.5]); Any[S, S * S, S * [1.0, 2, 3], S', nnz(S), Matrix(S), S + S, 2S, S[1, 1], findnz(S), spzeros(3, 3), sprand(5, 5, 0.5), sparse([1 0; 0 2]), S .* 2, sum(S), droptol!(copy(S), 2.0)]
+using DelimitedFiles; writedlm("t.csv", [1 2; 3 4], ','); Any[readdlm("t.csv", ','), readdlm("t.csv", ',', Int), read("t.csv", String), readlines("t.csv"), isfile("t.csv"), rm("t.csv")]
+write("a.txt", "one\ntwo\n"); Any[read("a.txt", String), readlines("a.txt"), open(f -> read(f, String), "a.txt"), open("a.txt", "a") do io; println(io, "three"); end, countlines("a.txt"), [l for l in eachline("a.txt")], isfile("a.txt"), filesize("a.txt"), readdir(), pwd(), joinpath("a", "b"), basename("a/b.txt"), dirname("a/b.txt"), splitext("a.txt"), abspath("a"), mkpath("d/e"), isdir("d"), rm("d"; recursive = true), rm("a.txt"), homedir()]
+io = IOBuffer(); print(io, "a", 1); write(io, "b"); Any[String(take!(io)), sprint(print, [1, 2]), sprint(show, "a"), IOBuffer("a b") |> read |> String, readline(IOBuffer("x\ny")), read(IOBuffer("abc"), Char), eof(IOBuffer(""))]
+using Markdown; md"# Title\n\nSome *text* with `code` and\n\n- a list\n- of two"
+using Base64, SHA, UUIDs; Any[base64encode("hello"), String(base64decode("aGVsbG8=")), bytes2hex(sha256("a")), uuid4() isa UUID, UUID("7876af07-990d-54b4-ab0e-23690620f79a"), hash("a") isa UInt]
+using TOML; (TOML.parse("a = 1\n[b]\nc = \"x\"\nd = [1, 2]"), sprint(TOML.print, Dict("a" => 1, "b" => Dict("c" => "x"))))
+using Logging; @info "hello" x = 1; @warn "careful"; @error "bad" exception = ErrorException("x"); @debug "no"
+Any[collect(Iterators.take(1:10, 3)), collect(Iterators.drop(1:5, 2)), collect(Iterators.flatten([[1], [2, 3]])), collect(Iterators.partition(1:5, 2)), collect(Iterators.product(1:2, 1:2)), collect(Iterators.filter(isodd, 1:5)), first(Iterators.cycle([1, 2]), 5), collect(Iterators.reverse(1:3)), collect(Iterators.accumulate(+, 1:3)), zip(1:2, "ab") |> collect, collect(pairs([1, 2])), only([5]), foreach(println, 1:2), collect(Iterators.map(x -> 2x, 1:3)), Iterators.peel(1:3) |> first]
+Any[[1, missing, 3], sum(skipmissing([1, missing, 3])), coalesce(missing, 1), ismissing(missing), isnothing(nothing), something(nothing, 1), missing + 1, [1, nothing], map(x -> ismissing(x) ? 0 : x, [1, missing]), replace([1, 2, 1], 1 => 9), replace([1, missing], missing => 0)]
+t = @async 1 + 1; (fetch(t), wait(t), istaskdone(t)); c = Channel{Int}(2); put!(c, 1); (take!(c), isopen(c)); ch = Channel() do c; for i in 1:3; put!(c, i); end; end; (collect(ch), sleep(0.001)); @sync for i in 1:3; @async println(i); end; l = ReentrantLock(); lock(l) do; 1; end; r = Threads.Atomic{Int}(0); Threads.atomic_add!(r, 1); Threads.@threads for i in 1:3; Threads.atomic_add!(r, i); end; r[]
+module Shop; export price; price(x) = 2x; const TAX = 0.1; end; using .Shop; (price(3), Shop.TAX, Shop, names(Shop)); let a = 1, b = 2; a + b; end; begin; 1; 2; end; const K = 5; K
+x = 1.0; for _ in 1:20; global x -= (x^2 - 2) / 2x; end; newton(f, df, x) = (for _ in 1:50; x -= f(x) / df(x); end; x); Any[x, newton(x -> x^2 - 2, x -> 2x, 1.0), sum(1 / k^2 for k in 1:1000), foldr(=>, 1:3), reduce(*, ["a", "b"])]
+euler(f, y, t, h, n) = (ys = [y]; for _ in 1:n; y += h * f(t, y); t += h; push!(ys, y); end; ys); (euler((t, y) -> -y, 1.0, 0.0, 0.1, 10), [round(y; digits = 3) for y in euler((t, y) -> -y, 1.0, 0.0, 0.1, 5)])
+trapz(f, a, b, n) = (h = (b - a) / n; h * (sum(f, range(a + h, b - h; length = n - 1)) + (f(a) + f(b)) / 2)); Any[trapz(sin, 0, pi, 100), trapz(x -> x^2, 0.0, 1.0, 100), 4 * count(_ -> rand()^2 + rand()^2 < 1, 1:1000) / 1000]
+mandel(z) = (c = z; for n in 1:20; abs(z) > 2 && return n - 1; z = z^2 + c; end; 20); for y in 1:-0.5:-1; for x in -2:0.25:0.5; print(mandel(complex(x, y)) == 20 ? '*' : ' '); end; println(); end
+life = rand(Bool, 8, 8); step(a) = (n = sum(circshift(a, (i, j)) for i in -1:1, j in -1:1 if (i, j) != (0, 0)); (n .== 3) .| (a .& (n .== 2))); Any[step(life) isa BitMatrix, step(step(life)), sum(life)]
+people = [(name = "Ann", age = 30), (name = "Bob", age = 25)]; Any[people, sort(people; by = p -> p.age), [p.name for p in people], filter(p -> p.age > 26, people), sum(p.age for p in people), maximum(p -> p.age, people), people[1].name, Dict(p.name => p.age for p in people)]
+v = [3, 1, 2]; for i in 1:length(v), j in 1:length(v)-1; if v[j] > v[j+1]; v[j], v[j+1] = v[j+1], v[j]; end; end; a, b = 1, 2; a, b = b, a; (x, y...) = [1, 2, 3]; (; q) = (q = 5,); a += 1; a *= 2; Any[v, a, b, x, y, q, ifelse(true, 1, 2), a > b || b > a, 1 ≤ 2, 1 ≠ 2, 3 ∈ v, isequal(1, 1), 1 === 1]
+print(rand(3)); display(rand(3, 3)); display(rand(100)); display(rand(30, 30)); display(Dict("a" => [1, 2])); display(1:10); display(["a", "b"]); display([1, 2.5]); display(Any[1, "a"]); display(sin); display(Int); display((1, "a")); display(1 // 2); display(1 + 2im); display([1 2; 3 4]); display(trues(2, 2)); display([[1, 2], [3]]); display(Set([1])); display(Float32[1, 2]); display(big(1.5)); display('a'); display(:a); display(r"a"); display([:a, :b]); display([1//2]); display([1 + im]); display([nothing, 1]); display([(1, 2)]); display([true, false])
