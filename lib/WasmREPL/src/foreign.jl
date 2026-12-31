@@ -88,9 +88,6 @@ function foreign(n::Symbol, a::Vector{Any}, fr::Frame)      # a[1] is the type o
         return Int32(!(held_values!(Any[], a[2])[count_of(a[3])+1] isa Undef))
     elseif n === :jl_get_nth_pointer
         return held_values!(Any[], a[2])[count_of(a[3])+1]
-    elseif n === :ios_file                                   # a page has no files
-        ERRNO[] = Int32(Base.Libc.ENOENT)
-        return PPtr(rt::PData, nothing, 0)
     elseif n === :jl_methtable_lookup                        # the method of exactly these types
         local ts = unwrap_all(a[2])
         ts isa PData || return nothing
@@ -103,7 +100,7 @@ function foreign(n::Symbol, a::Vector{Any}, fr::Frame)      # a[1] is the type o
     elseif n === :jl_call_in_typeinf_world
         local args = Any[load(as_ptr(a[2]), NAMES.any, i) for i in 0:count_of(a[3])-1]
         local f = args[1]
-        f isa PObj && f.type.name.name === Symbol("#_return_type") && return return_type(RETURN_TYPES[]::ReturnTypes, args[3])
+        f isa PObj && f.type.name.name === Symbol("#_return_type") && return return_type(RETURN_TYPES[]::ReturnTypes, args[3], args)
         return call(args)
     elseif n === :jl_get_binding_partition || n === :jl_get_binding_partition_with_hint
         return partition(a[2]::PBinding, a[3]::UInt64)
@@ -161,24 +158,23 @@ function foreign(n::Symbol, a::Vector{Any}, fr::Frame)      # a[1] is the type o
         return PPtr(T_.PtrNothing, nothing, 0)
     elseif n === :getenv                                     # a page has no environment
         return PPtr(rt::PData, nothing, 0)
-    elseif n === :uv_os_homedir                              # nor a home: the one Emscripten gives a page
-        local home, out, size = "/home/web_user", as_ptr(a[2]), as_ptr(a[3])
-        local room = count_of(load(size, T_.prims[9]::PData, 0))
-        store!(size, T_.prims[9]::PData, UInt64(ncodeunits(home) + (room <= ncodeunits(home))), 0)
-        room <= ncodeunits(home) && return Int32(Base.UV_ENOBUFS)
-        for i in 1:ncodeunits(home); set_byte!(out.base, out.at + i - 1, codeunit(home, i)); end
-        return Int32(0)
     elseif n === :jl_module_uuid
         local u = (a[2]::PModule).uuid
         return PTuple(Any[(u >> 64) % UInt64, u % UInt64])
-    elseif n === :jl_sizeof_stat                             # nor files
+    elseif n === :jl_sizeof_stat
         return Int32(8)
-    elseif n === :jl_stat || n === :jl_lstat || n === :jl_fstat
-        return Int32(Base.UV_ENOENT)
+    elseif n === :jl_gc_new_weakref_th
+        return PObj(rt::PData, Any[a[3]])
+    elseif n === :getuid
+        return UInt32(1000)
+    elseif n === :uv_get_constrained_memory
+        return UInt64(0)
+    elseif n === :uv_get_total_memory || n === :uv_get_available_memory || n === :uv_get_free_memory      # what one WebAssembly memory may hold
+        return UInt64(1) << 32
     elseif n === :strerror
         return PPtr(rt::PData, Libc.strerror(count_of(a[2])), 0)
     elseif n === :uv_strerror || n === :uv_err_name
-        return PPtr(rt::PData, uv_text(count_of(a[2]), n === :uv_strerror), 0)
+        return PPtr(rt::PData, uv_text(Int(a[2]::Int32), n === :uv_strerror), 0)
     elseif n === :strcmp || n === :strncmp
         local p, q = as_ptr(a[2]), as_ptr(a[3])
         for i in 0:(n === :strcmp ? typemax(Int) - 1 : count_of(a[4]) - 1)
@@ -367,7 +363,7 @@ function foreign(n::Symbol, a::Vector{Any}, fr::Frame)      # a[1] is the type o
     elseif n === :jl_object_in_image || n === :jl_ir_flag_has_image_globalref
         return zero_of(rt::PData)
     elseif n === :jl_check_top_level_effect || n === :jl_uv_flush || n === :jl_gc_disable_finalizers_internal || n === :jl_gc_enable_finalizers_internal ||
-           n === :jl_gc_run_pending_finalizers || n === :jl_set_peek_cond || n === :jl_wakeup_thread || n === :jl_cpu_wake || n === :jl_cpu_suspend ||
+           n === :jl_gc_run_pending_finalizers || n === :jl_set_peek_cond || n === :jl_enter_threaded_region || n === :jl_exit_threaded_region || n === :jl_wakeup_thread || n === :jl_cpu_wake || n === :jl_cpu_suspend ||
            n === :jl_sigatomic_begin || n === :jl_sigatomic_end || n === :jl_iolock_begin || n === :jl_iolock_end || n === :uv_update_time || n === :free
         return nothing
     elseif n === :jl_binding_resolved_p || n === :jl_boundp
@@ -420,8 +416,8 @@ function foreign(n::Symbol, a::Vector{Any}, fr::Frame)      # a[1] is the type o
         return Int32(a[2] === TASK[] || haskey(PARKED, a[2]) || (a[2]::PObj).f[TASK_STATE] !== 0x00)
     elseif n === :jl_get_task_tid                            # one thread, the first
         return Int16(0)
-    elseif n === :jl_get_task_threadpoolid || n === :jl_threadpoolid
-        return Int8(0)
+    elseif n === :jl_get_task_threadpoolid || n === :jl_threadpoolid      # (0 is the interactive pool, which has none)
+        return Int8(1)
     elseif n === :jl_set_task_tid || n === :jl_set_task_threadpoolid
         return Int32(1)
     elseif n === :jl_process_events
@@ -484,7 +480,10 @@ function foreign(n::Symbol, a::Vector{Any}, fr::Frame)      # a[1] is the type o
     end
     local s = String(n)
     startswith(s, "__gmp") && return gmp(n, a)
+    startswith(s, "mpfr_") && return mpfr(n, a)
     startswith(s, "pcre2_") && return pcre(n, a)
+    (startswith(s, "ios_") || n in STREAM_CALLS) && return stream_call(n, a)
+    (startswith(s, "uv_fs_") || startswith(s, "jl_fs_") || startswith(s, "jl_uv_fs_") || startswith(s, "jl_stat_") || n in FILE_CALLS) && return file_call(n, a)
     local out = compiler_call(n, a)
     out === NOT_OURS && err(:ErrorException, string("the page has no C function `", n, "`"))
     return out
@@ -585,7 +584,7 @@ end
 "A variable of the C runtime, by its address (`cglobal`)."
 function foreign_global(n::Symbol)::PPtr
     local m = get!(C_GLOBALS, n) do
-        local x = n === :jl_n_threads || n === :jl_n_threadpools ? Any[Int32(1)] : n === :pools ? Any[Int32(1), Int32(0)] :
+        local x = n === :jl_n_threads ? Any[Int32(1)] : n === :jl_n_threadpools ? Any[Int32(2)] : n === :pools ? Any[Int32(0), Int32(1)] :
             n === :jl_n_threads_per_pool ? Any[PPtr(make_type(T_.Ptr, Any[T_.prims[6]]), foreign_global(:pools).base, 0)] : n === :jl_options ? Any[OPTIONS[]] : Any[UInt64(0)]
         local T = type_of(x[1])
         local mem = new_mem(make_type(T_.Memory, Any[:not_atomic, T, T_.CPU]), length(x))
@@ -610,7 +609,7 @@ end
 "Who says what a call returns: the image, or the session that builds one."
 abstract type ReturnTypes end
 struct Recorded <: ReturnTypes end
-return_type(::Recorded, @nospecialize(sig)) = recorded_return_type(sig)
+return_type(::Recorded, @nospecialize(sig), ask::Vector{Any}) = recorded_return_type(sig, ask)
 const RETURN_TYPES = Ref{ReturnTypes}(Recorded())
 const OPTIONS = Ref{Any}(nothing)                            # Base.JLOptions, a value of the image
 const PAGE_OUT = Ref{Any}(nothing)                           # what the page's `stdout` is
@@ -641,7 +640,9 @@ uv_text(code::Int, text::Bool)::String =
     code == Base.UV_ENOENT ? (text ? "no such file or directory" : "ENOENT") : code == Base.UV_EACCES ? (text ? "permission denied" : "EACCES") :
     code == Base.UV_ENOSYS ? (text ? "function not implemented" : "ENOSYS") : code == Base.UV_EINVAL ? (text ? "invalid argument" : "EINVAL") :
     code == Base.UV_EBADF ? (text ? "bad file descriptor" : "EBADF") : code == Base.UV_EEXIST ? (text ? "file already exists" : "EEXIST") :
-    code == Base.UV_EIO ? (text ? "i/o error" : "EIO") : code == Base.UV_EOF ? (text ? "end of file" : "EOF") : string("Unknown system error ", code)
+    code == Base.UV_EIO ? (text ? "i/o error" : "EIO") : code == Base.UV_EOF ? (text ? "end of file" : "EOF") :
+    code == Base.UV_ENOTDIR ? (text ? "not a directory" : "ENOTDIR") : code == Base.UV_EISDIR ? (text ? "illegal operation on a directory" : "EISDIR") :
+    code == Base.UV_ENOTEMPTY ? (text ? "directory not empty" : "ENOTEMPTY") : code == Base.UV_EPERM ? (text ? "operation not permitted" : "EPERM") : string("Unknown system error ", code)
 "The values a value refers to, those of the values held inside it among them (datatype.c get_nth_pointer)."
 function held_values!(out::Vector{Any}, @nospecialize(x))::Vector{Any}
     if x isa PObj
@@ -695,6 +696,18 @@ function matching_methods(@nospecialize(tt), limit::Int, ambiguous::Bool, told::
 end
 
 "The lines of a body's statements, packed (ircode.c jl_compress_codelocs): a header of three Int32, then each in as few bytes as hold them all."
+function code_place(@nospecialize(info), pc::Int)::PTuple       # and one statement's, read back: the first line for 0
+    local none = PTuple(Any[Int32(0), Int32(0), Int32(0)])
+    local s = info isa PObj ? last(info.f) : info
+    s isa String && ncodeunits(s) >= 12 || return none
+    local get = (at, w) -> (local u = 0; for k in 0:w-1; u |= Int(codeunit(s, at + k)) << 8k; end; u)
+    local base, span, far = get(1, 4), get(5, 4), get(9, 4)
+    local lb, tb = span < 255 ? 1 : span < 65535 ? 2 : 4, far == 0 ? 0 : far < 255 ? 1 : far < 65535 ? 2 : 4
+    local at = pc == 0 ? 13 : 13 + lb + (pc - 1) * (lb + 2tb)
+    at + lb + (pc == 0 ? 0 : 2tb) - 1 <= ncodeunits(s) || return none
+    local l = get(at, lb)
+    return PTuple(Any[Int32(l == 0 ? 0 : base + l - 1), Int32(pc == 0 ? 0 : get(at + lb, tb)), Int32(pc == 0 ? 0 : get(at + lb + tb, tb))])
+end
 function compress_codelocs(first::Int, locs::Vector{Int})::String
     all(iszero, locs) && return ""
     local n = length(locs) ÷ 3

@@ -249,12 +249,35 @@ function make_union(ts::Vector{Any})
     end
     local out = flat[keep]
     isempty(out) && return BOTTOM
-    out = out[sortperm(Tuple{Int,String}[part_order(t) for t in out])]
+    for i in 2:length(out)                                   # (an insertion sort, as Julia's: equal ones stay as they came)
+        local x, j = out[i], i
+        while j > 1 && part_order(out[j-1], x) > 0; out[j] = out[j-1]; j -= 1; end
+        out[j] = x
+    end
     local all = out[end]
     for i in length(out)-1:-1:1; all = PUnion(out[i], all); end
     return all
 end
-part_order(@nospecialize(t))::Tuple{Int,String} = (local b = unwrap_all(t); b isa PData ? (b.name.ninit == 0 && isempty(filled(b.name).types) && !b.name.abstract ? 0 : 1, String(b.name.name)) : (2, ""))
+"Julia's order of a union's members (`union_sort_cmp`): types of one value, other types, `where` types; then by name, module and parameters."
+function part_order(@nospecialize(a), @nospecialize(b))::Int
+    local p, q = part_class(a), part_class(b)
+    return p == q ? name_order(unwrap_all(a), unwrap_all(b)) : p - q
+end
+part_class(@nospecialize(t))::Int = t isa PTypeOf ? 1 : t isa PData ? (local n = filled(t.name); t.name !== NAMES.Tuple && isempty(n.types) && !n.abstract && !n.mutable && n.primitive == 0 ? 0 : 1) : 2
+function name_order(@nospecialize(a), @nospecialize(b))::Int
+    a isa PTypeOf && b isa PTypeOf && return a.T isa PData && b.T isa PData ? name_order(a.T, b.T) : 0
+    local p, q = a isa PTypeOf ? "Type" : a isa PData ? String(a.name.name) : "", b isa PTypeOf ? "Type" : b isa PData ? String(b.name.name) : ""
+    p == q || return cmp(p, q)
+    a isa PData && b isa PData || return 0
+    a.name.mod isa PModule && b.name.mod isa PModule && (local c = cmp(String(a.name.mod.name), String(b.name.mod.name)); c == 0 || return c)
+    for i in 1:min(length(a.params), length(b.params))
+        local x, y = a.params[i], b.params[i]
+        (x === y || !(x isa Union{PData,PTypeOf} && y isa Union{PData,PTypeOf} || x isa PAll && y isa PAll)) && continue
+        local c = name_order(unwrap_all(x), unwrap_all(y))
+        c == 0 || return c
+    end
+    return 0
+end
 unwrap_all(@nospecialize(t)) = (while t isa PAll; t = t.body; end; t)
 "A type of the given variables, the first the outermost."
 wrap_all(vars::Vector{PVar}, @nospecialize(t)) = (for i in length(vars):-1:1; t = PAll(vars[i], t); end; t)

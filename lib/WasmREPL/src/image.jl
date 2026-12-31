@@ -284,11 +284,30 @@ function read_op!(r::Reader)::Op
 end
 
 const ANSWERS = Dict{UInt,Any}()                             # what inference said of the calls the image was built with
-"What `Base._return_type` says of a call: what the building session's inference said, or `Any`, which it may always say."
-function recorded_return_type(@nospecialize(sig))
-    local had = get(ANSWERS, hash_type(sig), nothing)
-    had === nothing && return NAMES.any
-    return value!(Reader(place(had::Int)))
+const ASKED = Dict{UInt,Any}()                               # and of those Julia's inference was asked about in the page, in the world of `ASKED_AT`
+const ASKED_AT = Ref(0)
+"What `Base._return_type` says of a call: what the building session's inference said, or Julia's inference says in the page."
+function recorded_return_type(@nospecialize(sig), ask::Vector{Any})
+    local h = hash_type(sig)
+    local had = get(ANSWERS, h, nothing)
+    had === nothing || return value!(Reader(place(had::Int)))
+    ASKED_AT[] == WORLD[] || (empty!(ASKED); ASKED_AT[] = WORLD[])
+    return get!(() -> inferred_return_type(ask), ASKED, h)
+end
+"`ask`: Julia's `_return_type`, its interpreter and the call's types."
+function inferred_return_type(ask::Vector{Any})
+    COMPILING[] && return NAMES.any
+    local depth, caught = length(STACK), length(EXCEPTIONS)
+    COMPILING[] = true
+    try
+        return call(ask)
+    catch e
+        e isa PageThrow || rethrow()
+        resize!(STACK, depth); resize!(EXCEPTIONS, caught)
+        return NAMES.any
+    finally
+        COMPILING[] = false
+    end
 end
 
 # the runtime's own names for types, in the order both sides go through them

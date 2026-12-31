@@ -338,6 +338,8 @@ function compiler_call(n::Symbol, a::Vector{Any})
             UInt64(1), typemax(UInt64), nothing, UInt64(0), false, false, false, false, false, 0x00, 0x00, UInt16(0), 0xffff])
     elseif n === :jl_uncompress_codelocs
         return array_of(T_.prims[6], Any[Int32(0) for _ in 1:3count_of(a[3])])
+    elseif n === :jl_uncompress1_codeloc
+        return code_place(a[2], count_of(a[3]))
     elseif n === :jl_cdi_firstline_all || n === :jl_cdi_firstline
         return Int32(-1)
     elseif n === :jl_ir_flag_inlining

@@ -170,9 +170,23 @@ function lift_object(@nospecialize(x))
         end
         call(Any[lift_object(Base.rehash!), o, length(x.slots)])
     end
+    nameof(T) === :SertagTable && nameof(parentmodule(T)) === :Serialization && place_tags!(f[1]::PMem, f[2]::PMem)
     return o
 end
 
+"The standard library Serialization finds a type's tag in a table of its own by object ids, which are others in a page."
+function place_tags!(keys::PMem, vals::PMem)::Nothing
+    local had = [(mem_get(keys, i), mem_get(vals, i)) for i in 0:keys.n-1]
+    local free = first(k for (k, _) in had if k isa PObj && k.type.name.name === :SertagEmpty)
+    for i in 0:keys.n-1; mem_set!(keys, i, free); end
+    for (k, v) in had
+        k === free && continue
+        local at = mod1(value_hash(k), keys.n)
+        while mem_get(keys, at - 1) !== free; at = mod1(at + 1, keys.n); end
+        mem_set!(keys, at - 1, k); mem_set!(vals, at - 1, v)
+    end
+    return nothing
+end
 "A field's value; a task of the building session is none of a page's, as in a queue of those waiting."
 lift_field(@nospecialize(v), @nospecialize(F)) = v isa Task && Nothing <: F ? nothing : lift_object(v)
 const MODULES = IdDict{Module,PModule}()
@@ -300,7 +314,7 @@ function native_return_type(@nospecialize(sig))
 end
 const INFERRED = Dict{Any,Any}()                             # what was asked, in the session's own types
 struct Inferred <: ReturnTypes end
-return_type(::Inferred, @nospecialize(sig)) = native_return_type(sig)
+return_type(::Inferred, @nospecialize(sig), ::Vector{Any}) = native_return_type(sig)
 RETURN_TYPES[] = Inferred()
 const NATIVE_METHODS = IdDict{PMethod,Method}()
 const EXPANDED = Any[]                                       # the expansions the image has to hold
