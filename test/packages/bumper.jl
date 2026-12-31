@@ -166,4 +166,75 @@ v4(n::Int64) = string(@no_escape begin
     c = @alloc(Int32, n); c .= 7
     (sum(a), sum(b), sum(c), b[n], c[n])
 end)
+
+# What else an array over memory of its own must do as Julia's
+struct P3; a::UInt8; b::UInt8; c::UInt8; end
+struct PF; x::Float64; y::Int32; end
+says(h) = try string(h()) catch e; first(sprint(showerror, e), 160) end
+# element types: a struct of three bytes, a mixed one, Bool, Char, nothing, Int128, a tuple
+function e1(n::Int64)
+    @no_escape begin
+        a = @alloc(P3, 5); b = @alloc(PF, 4); c = @alloc(Bool, 6); d = @alloc(Char, 4); q = @alloc(Nothing, 3); w = @alloc(Int128, 3); t = @alloc(Tuple{Int32,Float32}, 3)
+        for i in 1:5; a[i] = P3(i, n, 2i); end
+        for i in 1:4; b[i] = PF(i / 2, n); end
+        c .= isodd.(1:6); d .= 'a' .+ (0:3); fill!(q, nothing); w .= Int128(2)^70 .+ n; for i in 1:3; t[i] = (Int32(i), Float32(n)); end
+        back = PF[PF(9.5, i) for i in 1:4]; copyto!(b, 2, back, 1, 2)
+        string(collect(b), a[4], collect(a), b[3], sum(x -> x.x, b), collect(c), count(c), String(collect(d)), length(q), q[2] === nothing, sum(w), t[2], collect(t))
+    end
+end
+# read as another type, in another shape, and through views
+function e2(n::Int64)
+    @no_escape begin
+        x = @alloc(Float64, 4, 3); x .= reshape(1:12, 4, 3) .+ n
+        u = reinterpret(UInt64, x); y = reshape(x, 6, 2); v = view(x, 2:3, :); r = reinterpret(UInt8, view(x, :, 1))
+        y[1, 2] = -1.5; v .+= 10
+        string(u[1], " ", sum(u), " ", collect(y), collect(v), sum(x; dims = 1), Int(r[8]), " ", length(r), maximum(x), extrema(y), " ", sum(abs2, y))
+    end
+end
+# overlapping views of one array, and broadcasts that grow a dimension
+function e3(n::Int64)
+    @no_escape begin
+        x = @alloc(Int, 6); x .= 1:6
+        z = @alloc(Int, 3, 4); row = @alloc(Int, 1, 4); col = @alloc(Int, 3)
+        row .= reshape(1:4, 1, 4); col .= n .* (1:3); z .= col .* row .+ 1
+        o = says(() -> (view(x, 2:6) .= view(x, 1:5) .* 2; sum(x)))
+        copyto!(view(x, 1:3), view(x, 2:4))
+        string(o, collect(x), collect(z), sum(z), mapreduce(abs, max, z), any(>(5), z), says(() -> (col .= row; 1)))
+    end
+end
+# a user's own vectors as the memory
+function e4(n::Int64)
+    v = zeros(Float64, 8); w = zeros(UInt8, 64); b = AllocBuffer(v); c = AllocBuffer(w); m = AllocBuffer(Vector{Int32}(undef, 8))
+    s = @no_escape b begin
+        x = @alloc(Float64, 3); y = @alloc(Float64, 3); x .= n; y .= x .+ 1; i = @alloc(Int64, 2); i .= 7; sum(x) + sum(y) + sum(i)
+    end
+    t = @no_escape c begin
+        x = @alloc(UInt8, 5); x .= 1:5; z = @alloc(Int32, 3); z .= n; sum(x) + sum(z)
+    end
+    k = @no_escape m begin; x = @alloc(Int32, 8); x .= 1:8; sum(x); end
+    string(s, v[1:6], t, w[1:5], k, m.buf, says(() -> @no_escape(m, begin; x = @alloc(Int64, 5); x .= 1; sum(x); end)))
+end
+# nothing in them, a wrong index, an exception on the way out, and the buffer after it
+function e5(n::Int64)
+    d = default_buffer(); at = d.current
+    a = @no_escape begin; x = @alloc(Float64, 0); y = @alloc(Int, 0, 3); x .= 1; string(sum(x), size(y), isempty(y), collect(x), sum(y)); end
+    e = says(() -> @no_escape begin; x = @alloc(Int, 3); x .= 1; x[n + 3]; end)
+    f = says(() -> @no_escape begin; x = @alloc(Int, 3); x[0] = 1; end)
+    g = says(() -> @no_escape begin; x = @alloc(Int, 3); x[1] = 1.5; end)
+    string(a, e, f, g, d.current == at)
+end
+# large ones, with a slab of their own, in a loop and in tasks
+function e6(n::Int64)
+    s = SlabBuffer{4096}(); r = Int[]
+    for k in 1:3
+        push!(r, @no_escape s begin
+            x = @alloc(Int, 512); y = @alloc(Int, 600n); z = @alloc(Int, 100); x .= k; y .= 2k; z .= 1
+            inner = @no_escape s begin; w = @alloc(Int, 700); w .= 3; sum(w); end
+            sum(x) + sum(y) + sum(z) + inner + 1000length(s.slabs) + 100000length(s.custom_slabs)
+        end)
+    end
+    t = zeros(Int, 3)
+    @sync for i in 1:3; @async t[i] = @no_escape begin; x = @alloc(Int, 10i); x .= i; yield(); sum(x); end; end
+    string(r, length(s.slabs), length(s.custom_slabs), t)
+end
 end

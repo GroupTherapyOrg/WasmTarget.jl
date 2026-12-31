@@ -69,5 +69,14 @@ end
     whole(A) && return Base.mapreduce_impl(f, op, array(A), ifirst, ilast, blksize)
     return invoke(Base.mapreduce_impl, Tuple{Any,Any,Base.AbstractArrayOrBroadcasted,Integer,Integer,Int}, f, op, A, ifirst, ilast, blksize)
 end
+# a copy to or from an Array: of the elements, which an object's bytes are not where they are objects
+@consistent_overlay EXT_METHOD_TABLE function Base.unsafe_copyto!(dest::Array{T}, doffs::Integer, src::UnsafeArray{T}, soffs::Integer, n::Integer) where {T}
+    whole(src) ? unsafe_copyto!(dest, doffs, array(src), soffs, n) : unsafe_copyto!(pointer(dest, doffs), pointer(src, soffs), n)
+    return dest
+end
+@consistent_overlay EXT_METHOD_TABLE function Base.unsafe_copyto!(dest::UnsafeArray{T}, doffs::Integer, src::Array{T}, soffs::Integer, n::Integer) where {T}
+    whole(dest) ? unsafe_copyto!(array(dest), doffs, src, soffs, n) : unsafe_copyto!(pointer(dest, doffs), pointer(src, soffs), n)
+    return dest
+end
 
 end # module WasmTargetUnsafeArraysExt
