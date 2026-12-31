@@ -68,10 +68,10 @@ slot_types(m::PMethod, mi::Core.MethodInstance) = (local ps = Any[Base.unwrap_un
 "Why a body has no function, or nothing."
 function no_function(ops::Vector{Op})::Union{Nothing,String}
     for o in ops
-        o.code in (O_ENTER, O_LEAVE, O_POPEXC, O_PHIC, O_UPSILON, O_ASSIGN, O_NEWVAR, O_EXC, O_CFUNCTION, O_LATEST, O_DEFINED, O_FOREIGNGLOBAL) && return string("operation ", o.code)
+        o.code in (O_ENTER, O_LEAVE, O_POPEXC, O_PHIC, O_UPSILON, O_ASSIGN, O_NEWVAR, O_EXC, O_CFUNCTION, O_LATEST, O_DEFINED) && return string("operation ", o.code)
     end
     ops[1].code == O_PHI && return "a merge first"
-    length(ops) > 6000 && return "long"
+    length(ops) > 20_000 && return "long"
     return nothing
 end
 symbol_text(s::Symbol) = (local t = String(s); occursin(r"[\"\\\n]", t) || !isvalid(t) || isempty(t) ? string("Symbol(", repr(t), ")") : string(":var\"", t, "\""))
@@ -131,12 +131,16 @@ function text(w::Writer, n::Node, raw::Bool = false)::String
         return string("copy_ast(", text(w, n.args[1]), ")")
     elseif c == O_FOREIGN
         return string("foreign(", symbol_text((o.x::PSvec).v[1]), ", ", list(w, n.args), ", NO_FRAME)")
+    elseif c == O_FOREIGNGLOBAL
+        return string("foreign_global(", symbol_text((o.x::PSvec).v[1]), ")")
     elseif c == O_UNDEFCHECK
         return string("(", as(w, n.args[1], Bool), " ? nothing : ", o.x === Symbol("##getfield##") ? "err(:UndefRefError)" : string("err(:UndefVarError, ", symbol_text(o.x), ", NOW, :local)"), ")")
     end
     return string("err(:ErrorException, ", repr(o.x isa String ? o.x : "a page cannot run this statement"), ")")
 end
-list(w::Writer, ns) = string("Any[", join((text(w, n) for n in ns), ", "), "]")
+"The arguments of a call after one of its own."
+packed(first::String, w::Writer, ns) = length(ns) < 16 ? string("pack", length(ns) + 1, "(", join(vcat(first, String[text(w, n) for n in ns]), ", "), ")") : string("Any[", first, ", ", join((text(w, n) for n in ns), ", "), "]")
+list(w::Writer, ns) = length(ns) <= 16 ? string("pack", length(ns), "(", join((text(w, n) for n in ns), ", "), ")") : string("Any[", join((text(w, n) for n in ns), ", "), "]")
 "An operand as a value of a type of this runtime."
 as(w::Writer, n::Node, @nospecialize(H)) = host_at(w, n) <: H ? text(w, n) : string("(", text(w, n), "::", H, ")")
 function invoke_text(w::Writer, n::Node)::String
@@ -270,9 +274,9 @@ function call_text(w::Writer, n::Node)::String
     elseif c == 31 && H === PSvec
         return string("svec_at(", text(w, a[1]), ", ", as(w, a[2], Int64), ")")
     elseif c == 32 && H === Symbol
-        return string("PObj(T_.Expr, Any[", text(w, a[1]), ", new_vector(T_.ArrayAny, ", list(w, a[2:end]), ")])")
+        return string("PObj(T_.Expr, pack2(", text(w, a[1]), ", new_vector(T_.ArrayAny, ", list(w, a[2:end]), ")))")
     end
-    return string("builtin(", c, ", Any[nothing", m > 0 ? ", " : "", join((text(w, x) for x in a), ", "), "])")
+    return string("builtin(", c, ", ", packed("nothing", w, a), ")")
 end
 "A reference and how far from it, of the call that makes a new one."
 place_text(w::Writer, a::Vector{Node}) = string(host_at(w, a[1]) === PMem ? "ref_to(" : "(", text(w, a[1]), "), ", as(w, a[2], Int64))
@@ -321,7 +325,7 @@ function intrinsic_text(w::Writer, f::PIntrinsic, a::Vector{Node})::String
         (c == 9 || c == 70) && X <: AbstractFloat && return plain_(f.name)
     end
     (25 <= c <= 30 || 1 <= c <= 8 || 40 <= c <= 50 || c == 72 || 60 <= c <= 69) && 1 <= m <= 2 && return string("integer(", c, ", ", text(w, a[1]), ", ", text(w, a[min(m, 2)]), ")")
-    return string("intrinsic(", c, ", Any[nothing, ", join((text(w, x) for x in a), ", "), "])")
+    return string("intrinsic(", c, ", ", packed("nothing", w, a), ")")
 end
 is_checked(o::Op) = o.code == O_CALL && (local f = callee(o.args[1]); f isa PIntrinsic && 60 <= f.code <= 65)
 

@@ -135,3 +135,22 @@ function checked_isa(@nospecialize(x), @nospecialize(T))
     is_a(x, T) || type_error(:typeassert, T, x)
     return x
 end
+# The arguments of a call as the interpreter takes them, made in one place for each count: a function of its own arrays has code for each, and the
+# whole-program analysis follows each by itself.
+@noinline pack0()::Vector{Any} = Any[]
+@noinline pack1(@nospecialize(x1))::Vector{Any} = Any[x1]
+@noinline pack2(@nospecialize(x1), @nospecialize(x2))::Vector{Any} = Any[x1, x2]
+@noinline pack3(@nospecialize(x1), @nospecialize(x2), @nospecialize(x3))::Vector{Any} = Any[x1, x2, x3]
+@noinline pack4(@nospecialize(x1), @nospecialize(x2), @nospecialize(x3), @nospecialize(x4))::Vector{Any} = Any[x1, x2, x3, x4]
+@noinline pack5(@nospecialize(x1), @nospecialize(x2), @nospecialize(x3), @nospecialize(x4), @nospecialize(x5))::Vector{Any} = Any[x1, x2, x3, x4, x5]
+@noinline pack6(@nospecialize(x1), @nospecialize(x2), @nospecialize(x3), @nospecialize(x4), @nospecialize(x5), @nospecialize(x6))::Vector{Any} = Any[x1, x2, x3, x4, x5, x6]
+@noinline pack7(@nospecialize(x1), @nospecialize(x2), @nospecialize(x3), @nospecialize(x4), @nospecialize(x5), @nospecialize(x6), @nospecialize(x7))::Vector{Any} = Any[x1, x2, x3, x4, x5, x6, x7]
+@noinline pack8(@nospecialize(x1), @nospecialize(x2), @nospecialize(x3), @nospecialize(x4), @nospecialize(x5), @nospecialize(x6), @nospecialize(x7), @nospecialize(x8))::Vector{Any} = Any[x1, x2, x3, x4, x5, x6, x7, x8]
+@noinline pack9(@nospecialize(x1), @nospecialize(x2), @nospecialize(x3), @nospecialize(x4), @nospecialize(x5), @nospecialize(x6), @nospecialize(x7), @nospecialize(x8), @nospecialize(x9))::Vector{Any} = Any[x1, x2, x3, x4, x5, x6, x7, x8, x9]
+@noinline pack10(@nospecialize(x1), @nospecialize(x2), @nospecialize(x3), @nospecialize(x4), @nospecialize(x5), @nospecialize(x6), @nospecialize(x7), @nospecialize(x8), @nospecialize(x9), @nospecialize(x10))::Vector{Any} = Any[x1, x2, x3, x4, x5, x6, x7, x8, x9, x10]
+@noinline pack11(@nospecialize(x1), @nospecialize(x2), @nospecialize(x3), @nospecialize(x4), @nospecialize(x5), @nospecialize(x6), @nospecialize(x7), @nospecialize(x8), @nospecialize(x9), @nospecialize(x10), @nospecialize(x11))::Vector{Any} = Any[x1, x2, x3, x4, x5, x6, x7, x8, x9, x10, x11]
+@noinline pack12(@nospecialize(x1), @nospecialize(x2), @nospecialize(x3), @nospecialize(x4), @nospecialize(x5), @nospecialize(x6), @nospecialize(x7), @nospecialize(x8), @nospecialize(x9), @nospecialize(x10), @nospecialize(x11), @nospecialize(x12))::Vector{Any} = Any[x1, x2, x3, x4, x5, x6, x7, x8, x9, x10, x11, x12]
+@noinline pack13(@nospecialize(x1), @nospecialize(x2), @nospecialize(x3), @nospecialize(x4), @nospecialize(x5), @nospecialize(x6), @nospecialize(x7), @nospecialize(x8), @nospecialize(x9), @nospecialize(x10), @nospecialize(x11), @nospecialize(x12), @nospecialize(x13))::Vector{Any} = Any[x1, x2, x3, x4, x5, x6, x7, x8, x9, x10, x11, x12, x13]
+@noinline pack14(@nospecialize(x1), @nospecialize(x2), @nospecialize(x3), @nospecialize(x4), @nospecialize(x5), @nospecialize(x6), @nospecialize(x7), @nospecialize(x8), @nospecialize(x9), @nospecialize(x10), @nospecialize(x11), @nospecialize(x12), @nospecialize(x13), @nospecialize(x14))::Vector{Any} = Any[x1, x2, x3, x4, x5, x6, x7, x8, x9, x10, x11, x12, x13, x14]
+@noinline pack15(@nospecialize(x1), @nospecialize(x2), @nospecialize(x3), @nospecialize(x4), @nospecialize(x5), @nospecialize(x6), @nospecialize(x7), @nospecialize(x8), @nospecialize(x9), @nospecialize(x10), @nospecialize(x11), @nospecialize(x12), @nospecialize(x13), @nospecialize(x14), @nospecialize(x15))::Vector{Any} = Any[x1, x2, x3, x4, x5, x6, x7, x8, x9, x10, x11, x12, x13, x14, x15]
+@noinline pack16(@nospecialize(x1), @nospecialize(x2), @nospecialize(x3), @nospecialize(x4), @nospecialize(x5), @nospecialize(x6), @nospecialize(x7), @nospecialize(x8), @nospecialize(x9), @nospecialize(x10), @nospecialize(x11), @nospecialize(x12), @nospecialize(x13), @nospecialize(x14), @nospecialize(x15), @nospecialize(x16))::Vector{Any} = Any[x1, x2, x3, x4, x5, x6, x7, x8, x9, x10, x11, x12, x13, x14, x15, x16]
