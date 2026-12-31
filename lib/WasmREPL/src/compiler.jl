@@ -96,6 +96,7 @@ global_ref(b::PBinding)::PObj = PObj(T_.GlobalRef, Any[b.mod, b.name, b])
 array_of(T::PData, xs::Vector{Any})::PObj = new_vector(make_type(T_.Array, Any[T, 1]), xs)
 "Where the lines of a method's code would be: a page keeps none but the method's own."
 no_lines(m::PMethod)::PObj = PObj(global_value(ROOT.Core, :DebugInfo)::PData, Any[m, nothing, PSvec(Any[]), ""])
+lines_of(m::PMethod)::PObj = (local c = m.code; local l = c isa PCode ? c.lines : c isa Body ? c.lines : nothing; l isa PObj ? l : no_lines(m))
 function code_info(m::PMethod, code::PCode)::PObj
     local n = length(code.ops)
     local flags = Any[UInt32(0) for _ in 1:n]
@@ -105,7 +106,7 @@ function code_info(m::PMethod, code::PCode)::PObj
     local slots = Any[x for x in codeunits(fs[F_SLOTS]::String)]
     while length(slots) < code.nslots; push!(slots, 0x08); end
     length(slots) > code.nslots && resize!(slots, code.nslots)   # (code a generator made has slots of its own)
-    return PObj(T_.CodeInfo, Any[array_of(NAMES.any, sources_of(code.ops)), no_lines(m), n, array_of(T_.prims[7], flags), array_of(T_.Symbol, Any[x for x in code.names]),
+    return PObj(T_.CodeInfo, Any[array_of(NAMES.any, sources_of(code.ops)), code.lines isa PObj ? code.lines : no_lines(m), n, array_of(T_.prims[7], flags), array_of(T_.Symbol, Any[x for x in code.names]),
         array_of(T_.prims[3], slots), nothing, NAMES.any, nothing, nothing, UInt64(1), typemax(UInt64), nothing, UInt64(m.nargs), fs[F_INBOUNDS], fs[F_FCALL], false,
         fs[F_NOSPECIALIZEINFER], m.isva, UInt8(fact(m, F_INLINING)), UInt8(fact(m, F_CONSTPROP)), UInt16(fact(m, F_PURITY)), 0xffff])
 end
@@ -311,7 +312,7 @@ function compiler_call(n::Symbol, a::Vector{Any})
     elseif n === :jl_widen_diagonal
         return widen_diagonal(a[2], a[3])
     elseif n === :jl_cdi_firstxy
-        return PTuple(Any[Int32(0), Int32(0)])
+        return first_place(a[2]::PObj, count_of(a[3]))
     elseif n === :jl_argument_datatypename
         return type_name_of(a[2])
     elseif n === :jl_new_structt
@@ -337,11 +338,17 @@ function compiler_call(n::Symbol, a::Vector{Any})
         return PObj(T_.CodeInfo, Any[array_of(NAMES.any, Any[]), UNDEF, 0, array_of(T_.prims[7], Any[]), array_of(T_.Symbol, Any[]), array_of(T_.prims[3], Any[]), nothing, NAMES.any, nothing, nothing,
             UInt64(1), typemax(UInt64), nothing, UInt64(0), false, false, false, false, false, 0x00, 0x00, UInt16(0), 0xffff])
     elseif n === :jl_uncompress_codelocs
-        return array_of(T_.prims[6], Any[Int32(0) for _ in 1:3count_of(a[3])])
+        local out = Any[]
+        for i in 1:count_of(a[3]); append!(out, code_place(a[2], i).v); end
+        return array_of(T_.prims[6], out)
     elseif n === :jl_uncompress1_codeloc
         return code_place(a[2], count_of(a[3]))
-    elseif n === :jl_cdi_firstline_all || n === :jl_cdi_firstline
-        return Int32(-1)
+    elseif n === :jl_cdi_bytespan
+        return byte_span(a[2]::PObj, count_of(a[3]))
+    elseif n === :jl_cdi_byte_to_xy
+        return byte_place(a[2]::PObj, count_of(a[3]))
+    elseif n === :jl_cdi_firstline_all
+        return first_line(a[2]::PObj)
     elseif n === :jl_ir_flag_inlining
         return a[2] isa PObj ? (a[2]::PObj).f[20] : 0x00
     elseif n === :jl_ir_flag_has_fcall

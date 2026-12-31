@@ -394,14 +394,16 @@ function foreign(n::Symbol, a::Vector{Any}, fr::Frame)      # a[1] is the type o
         return time_ns()
     elseif n === :jl_clock_now
         return time()
-    elseif n === :jl_get_backtrace || n === :jl_backtrace_from_here
-        return PSvec(Any[new_vector(T_.ArrayPtr, Any[]), new_vector(T_.ArrayAny, Any[])])
+    elseif n === :jl_get_backtrace
+        return PSvec(entries(isempty(EXCEPTIONS) ? Place[] : last(EXCEPTIONS).places, 0))
+    elseif n === :jl_backtrace_from_here
+        return PSvec(entries(trace(), count_of(a[3])))
     elseif n === :jl_rethrow
-        throw(PageThrow(last(EXCEPTIONS)))
+        throw(last(EXCEPTIONS))
     elseif n === :jl_rethrow_other
-        throw(PageThrow(a[2]))
+        throw(PageThrow(a[2], isempty(EXCEPTIONS) ? trace() : last(EXCEPTIONS).places))
     elseif n === :jl_current_exception
-        return isempty(EXCEPTIONS) ? nothing : last(EXCEPTIONS)
+        return isempty(EXCEPTIONS) ? nothing : last(EXCEPTIONS).value
     elseif n === :jl_get_current_task
         return current_page_task()
     elseif n === :jl_set_next_task
@@ -697,7 +699,7 @@ end
 
 "The lines of a body's statements, packed (ircode.c jl_compress_codelocs): a header of three Int32, then each in as few bytes as hold them all."
 function code_place(@nospecialize(info), pc::Int)::PTuple       # and one statement's, read back: the first line for 0
-    local none = PTuple(Any[Int32(0), Int32(0), Int32(0)])
+    local none = PTuple(Any[Int32(pc == 0 ? 0 : -1), Int32(0), Int32(0)])
     local s = info isa PObj ? last(info.f) : info
     s isa String && ncodeunits(s) >= 12 || return none
     local get = (at, w) -> (local u = 0; for k in 0:w-1; u |= Int(codeunit(s, at + k)) << 8k; end; u)

@@ -43,7 +43,7 @@ function check(src, want)
     COUNTS[4] = COUNTS[2] + 60_000_000
     local out
     local t = @elapsed out = try; evaluate(src); catch e
-        string("KERNEL ", e isa PageThrow && e.value isa PObj ? e.value.f : "", " in ", join([string(m.name, ":", m.line) for m in WHERE[][max(1, end - 11):end]], " > "), "\n", first(sprint(showerror, e, catch_backtrace()), 700))
+        string("KERNEL ", e isa PageThrow && e.value isa PObj ? e.value.f : "", " in ", join(map(frame_name, (e isa PageThrow ? e.places : trace())[max(1, end - 11):end]), " > "), "\n", first(sprint(showerror, e, catch_backtrace()), 700))
     end
     local ok = want === nothing || counted(strip(out)) == counted(want)
     println(ok ? "✓ " : "✗ ", first(replace(src, "\n" => " ; "), 60), "   ", round(t; digits = 2), " s, ", (COUNTS[2] - n) ÷ 1000, "k calls")

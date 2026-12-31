@@ -185,7 +185,7 @@ function end_module(m::PModule)::Nothing
             call(Any[binding_value(b)])
         catch e
             e isa PageThrow || rethrow()
-            throw(PageThrow(PObj(known(:InitError), Any[x.name, e.value])))
+            throw(PageThrow(PObj(known(:InitError), Any[x.name, e.value]), e.places))
         end
     end
     return nothing
@@ -195,8 +195,13 @@ const TOPLEVEL = Ref{Any}(nothing)
 "Lowered top-level code run in a module (`jl_eval_thunk`)."
 function eval_thunk(m::PModule, info::PObj)
     local code = compile_code(resolve_calls!(array_elems(info.f[1]::PObj), nothing), symbols(array_elems(info.f[5]::PObj)))
+    with_lines(code, info.f[2])
     local slots = Vector{Any}(undef, code.nslots); fill!(slots, UNDEF)
-    return run(Frame(code, slots, Vector{Any}(undef, length(code.ops)), Any[], m, 0, 0), 1)
+    push!(STACK, Frame(code, slots, Vector{Any}(undef, length(code.ops)), Any[], nothing, m, 0, 0, 0))
+    local depth = length(STACK)
+    local out = run(STACK[depth], 1)
+    resize!(STACK, depth - 1)
+    return out
 end
 "What C itself runs of an expression (`jl_toplevel_eval_flex`): the rest it asks Julia to lower."
 function toplevel_eval(m::PModule, @nospecialize(e))

@@ -107,7 +107,6 @@ function builtin(c::Int, a::Vector{Any})
         popfirst!(a)
         return PSvec(a)
     elseif c == 15
-        WHERE[] = copy(STACK)
         throw(PageThrow(x))
     elseif c == 16
         is_a(x, a[3]) || type_error(:typeassert, a[3], x)
@@ -436,5 +435,5 @@ function define_method!(m::PModule, data::PSvec, code::PObj)::PMethod
         length(xs) == 1 && xs[1] === :generated_only && (code_ = Any[PObj(T_.ReturnNode, Any[UNDEF])])
     end
     return add_method!(PMethod(name, m, sig, length(types), last(types) isa PVararg, length(sparams), file isa Symbol ? file : :none, loc.f[1]::Int,
-        Body(resolve_calls!(code_, sig), names), generator, Dict{UInt,Any}(), facts_of(code, length(types))))
+        Body(resolve_calls!(code_, sig), names, code.f[2]), generator, Dict{UInt,Any}(), facts_of(code, length(types))))
 end

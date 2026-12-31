@@ -218,17 +218,18 @@ function take_code!(ci::PObj, src::PObj)::Nothing
     mi.f[MI_DEF] isa PMethod || return nothing
     local code = compile_code(array_elems(src.f[1]::PObj), symbols(array_elems(src.f[5]::PObj)))
     any(refused, code.ops) && return nothing
+    with_lines(code, src.f[2])
     spec_of(mi).code = code
     src.f[3] isa PObj && mi.f[MI_TYPES] isa PData && make_fast!(code, array_elems(src.f[3]::PObj), arguments(mi.f[MI_DEF]::PMethod, mi.f[MI_TYPES]::PData))
     return nothing
 end
-"After how many calls with arguments of the same types a method is compiled, 0 for never."
+"After how much work a method is compiled for some types of its arguments (`run_counted`), 0 for never; at 1 before its first call."
 const COMPILE_AT = Ref(0)
 const COMPILING = Ref(false)
 "Ask Julia's compiler for the code of a call (gf.c jl_compile_method_internal); the method's own code stays where it has none."
 function compile_call!(c::Cached)::Union{Nothing,PSpec}
     COMPILING[] && (c.runs = 0; return nothing)
-    local depth, caught = length(STACK), length(EXCEPTIONS)
+    local depth, caught, count = length(STACK), length(EXCEPTIONS), COUNTS[2]
     COMPILING[] = true
     try
         local mi = instance_for_call(tuple_type(copy(c.types)))
@@ -237,7 +238,7 @@ function compile_call!(c::Cached)::Union{Nothing,PSpec}
         e isa PageThrow || rethrow()
         resize!(STACK, depth); resize!(EXCEPTIONS, caught)
     finally
-        COMPILING[] = false
+        COMPILING[] = false; COUNTS[2] = count
     end
     return c.spec = find_spec(c.method, c.types)
 end

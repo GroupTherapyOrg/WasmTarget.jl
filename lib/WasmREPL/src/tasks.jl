@@ -4,8 +4,8 @@
 "What a page task leaves behind while another runs."
 mutable struct Parked
     native::Union{Nothing,Task}
-    stack::Vector{PMethod}
-    exceptions::Vector{Any}
+    stack::Vector{Frame}
+    exceptions::Vector{PageThrow}
     scope::Any
 end
 const PARKED = IdDict{Any,Parked}()
@@ -48,7 +48,7 @@ function current_page_task()::PObj
     TASK[] = FIRST_TASK[] = t
     return t
 end
-parked(t::PObj)::Parked = get!(() -> Parked(nothing, PMethod[], Any[], nothing), PARKED, t)::Parked
+parked(t::PObj)::Parked = get!(() -> Parked(nothing, Frame[], PageThrow[], nothing), PARKED, t)::Parked
 
 "Run the task `jl_set_next_task` named (`jl_switch`); back when another names this one."
 function switch_task!()::Nothing
@@ -82,9 +82,9 @@ function run_task(t::PObj)::Nothing
             t.f[TASK_STATE] = 0x01
         catch e
             e isa PageThrow || rethrow()
-            push!(EXCEPTIONS, e.value)
+            push!(EXCEPTIONS, e)
             t.f[TASK_RESULT] = e.value; t.f[TASK_THROWN] = true; t.f[TASK_STATE] = 0x02
-            mine.exceptions = copy(EXCEPTIONS)
+            FAILED[t] = copy(EXCEPTIONS)
         end
     end
     delete!(PARKED, t)
@@ -100,13 +100,15 @@ function run_task(t::PObj)::Nothing
     NEXT_TASK[] = first_
     return switch_task!()
 end
-"The exceptions a task is handling, the newest first (`jl_get_excstack`); a place in the code has no address here."
+"What the tasks that failed were handling as they did."
+const FAILED = IdDict{Any,Vector{PageThrow}}()
+"The exceptions a task is handling, the newest first (`jl_get_excstack`)."
 function exception_stack(t::PObj, places::Bool)::PObj
-    local held = t === current_page_task() ? EXCEPTIONS : haskey(PARKED, t) ? parked(t).exceptions : t.f[TASK_THROWN] === true ? Any[t.f[TASK_RESULT]] : Any[]
+    local held = t === current_page_task() ? EXCEPTIONS : haskey(PARKED, t) ? parked(t).exceptions : haskey(FAILED, t) ? FAILED[t]::Vector{PageThrow} : t.f[TASK_THROWN] === true ? PageThrow[PageThrow(t.f[TASK_RESULT], Place[])] : PageThrow[]
     local out = Any[]
     for i in length(held):-1:1
-        push!(out, held[i])
-        places && (push!(out, new_vector(T_.ArrayPtr, Any[])); push!(out, new_vector(T_.ArrayAny, Any[])))
+        push!(out, held[i].value)
+        places && append!(out, entries(held[i].places, 0))
     end
     return new_vector(T_.ArrayAny, out)
 end

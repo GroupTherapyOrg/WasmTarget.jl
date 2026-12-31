@@ -265,3 +265,125 @@ macro q(); quote; local ll = 2; for k in 1:3; ll = k; end; let y = 1; end; end; 
 macro q(); quote; let a = 1, b = a, (c, d) = b; for i in 1:2, j in 1:i; let q = i; q; end; end; [m * n for m in 1:2, n in 1:3 if m > n]; end; end; end; Base.remove_linenums!(@macroexpand @q)
 -- 124
 macro q(); quote; function f(x; w = 1) where T; let x = x, h(t) = t + x; local v = h(x); v; end; end; try; g(); catch e; e; end; end; end; Base.remove_linenums!(@macroexpand @q)
+-- 125
+3//4 + 1//6, (1 + 2im) * (3 - im), abs(3 + 4im), exp(im * pi), big(2)^200, factorial(big(30))
+-- 126
+setprecision(BigFloat, 100) do; string(sqrt(big(2.0))); end, big"0.1" + 1, precision(big(1.0))
+-- 127
+f(x) = x > 0 ? x : "neg"; Base.return_types(f, (Int,)), code_lowered(f, (Int,))[1] isa Core.CodeInfo
+-- 128
+using Test; g(x) = x + 1; @inferred(g(1)), Core.Compiler.return_type(g, Tuple{Float64})
+-- 129
+using Logging; with_logger(SimpleLogger(stdout)) do; @info "hi" a = 2; end
+-- 130
+using Base.Iterators; collect(partition(1:7, 3)), collect(take(cycle([1, 2]), 5)), collect(flatten([[1], [2, 3]])), collect(product(1:2, 3:4))
+-- 131
+collect(skipmissing([1, missing, 3])), sum(skipmissing([1, missing])), coalesce(missing, 5), ismissing(missing + 1)
+-- 132
+accumulate(+, 1:5), cumsum([1, 2, 3]), diff([1, 4, 9]), mapreduce(abs2, +, 1:3), foldl(-, 1:4), foldr(-, 1:4)
+-- 133
+A = reshape(1:24, 2, 3, 4); size(A), sum(A; dims = 3), permutedims(A, (3, 1, 2))[2, 1, 3], [sum(s) for s in eachslice(A; dims = 1)]
+-- 134
+B = trues(3, 3); B[2, 2] = false; count(B), findall(!, B), any(B), all(B), B .& .!B
+-- 135
+using Base64; base64encode("hello world"), String(base64decode("aGk="))
+-- 136
+using SHA; bytes2hex(sha256("abc"))
+-- 137
+using UUIDs; u = uuid5(UUID("6ba7b810-9dad-11d1-80b4-00c04fd430c8"), "x"); string(u)
+-- 138
+using Unicode; Unicode.normalize("é", :NFD) |> length, titlecase("hello world"), isuppercase('A'), lowercase("ÀB")
+-- 139
+abstract type T1 end; struct S1 <: T1 end; struct S2 <: T1 end; using InteractiveUtils; subtypes(T1), supertypes(Int), supertype(Float64)
+-- 140
+f(n) = begin; @label top; n += 1; n < 5 && @goto top; n; end; f(0)
+-- 141
+using Base.Cartesian; s = 0; A = ones(2, 2); @nloops 2 i A begin; global s += @nref 2 A i; end; s
+-- 142
+function sumsq(v); s = 0.0; @inbounds @simd for i in eachindex(v); s += v[i]^2; end; s; end; sumsq([1.0, 2.0, 3.0])
+-- 143
+@ccall strlen("hello"::Cstring)::Csize_t
+-- 144
+v = [1, 2, 3]; GC.@preserve v unsafe_load(pointer(v), 2)
+-- 145
+a = Threads.Atomic{Int}(0); Threads.@threads for i in 1:10; Threads.atomic_add!(a, i); end; a[]
+-- 146
+mutable struct Cnt; @atomic n::Int; end; c = Cnt(1); @atomic c.n += 4; (@atomic c.n), @atomicswap(c.n = 9), c.n
+-- 147
+using Base.ScopedValues; const sv = ScopedValue(1); with(sv => 5) do; sv[]; end, sv[]
+-- 148
+x = WeakRef([1]); GC.gc(); finalizer(identity, Ref(1)); 1
+-- 149
+let; local r = String[]; for w in eachmatch(r"\w+", "the quick brown fox the end"); push!(r, w.match); end; d = Dict{String,Int}(); for w in r; d[w] = get(d, w, 0) + 1; end; sort(collect(d); by = last, rev = true)[1]; end
+-- 150
+write("t.txt", "line1\nline2\n"); readlines("t.txt"), isfile("t.txt"), filesize("t.txt"), rm("t.txt"), isfile("t.txt")
+-- 151
+open("u.txt", "w") do io; println(io, "abc"); end; open("u.txt") do io; read(io, String); end
+-- 152
+mktempdir() do d; p = joinpath(d, "a"); write(p, "x"); basename(p), read(p, String); end
+-- 153
+using LinearAlgebra; F = lu([4.0 3; 6 3]); F.L * F.U ≈ [6.0 3; 4 3], F.p
+-- 154
+using LinearAlgebra; Q, R = qr([1.0 2; 3 4]); Matrix(Q) * R ≈ [1.0 2; 3 4], cholesky([4.0 2; 2 3]).U
+-- 155
+using LinearAlgebra; eigen([2.0 0; 0 3]).values, rank([1 2; 2 4]), pinv([1.0 0; 0 2]), kron([1 2], [1, 1]), norm([1 2; 3 4]), cross([1, 0, 0], [0, 1, 0])
+-- 156
+using LinearAlgebra; Diagonal([1, 2]) * [1 2; 3 4], UpperTriangular([1 2; 3 4]), Tridiagonal([1, 1], [2, 2, 2], [3, 3]) * [1, 1, 1]
+-- 157
+using Serialization; io = IOBuffer(); serialize(io, (1, "a", [2.0])); seekstart(io); deserialize(io)
+-- 158
+function lorenz(u, p, t); (10(u[2] - u[1]), u[1] * (28 - u[3]) - u[2], u[1] * u[2] - 8 / 3 * u[3]); end; function rk4(f, u, h, n); for _ in 1:n; k1 = f(u, 0, 0); k2 = f(u .+ h / 2 .* k1, 0, 0); k3 = f(u .+ h / 2 .* k2, 0, 0); k4 = f(u .+ h .* k3, 0, 0); u = u .+ h / 6 .* (k1 .+ 2 .* k2 .+ 2 .* k3 .+ k4); end; u; end; rk4(lorenz, (1.0, 0.0, 0.0), 0.01, 100)
+-- 159
+struct Poly{T}; c::Vector{T}; end; (p::Poly)(x) = evalpoly(x, p.c); Base.:*(a::Poly, b::Poly) = (r = zeros(promote_type(eltype(a.c), eltype(b.c)), length(a.c) + length(b.c) - 1); for i in eachindex(a.c), j in eachindex(b.c); r[i+j-1] += a.c[i] * b.c[j]; end; Poly(r)); q = Poly([1, 2]) * Poly([1, 2]); q(3), q.c
+-- 160
+struct Dual <: Number; v::Float64; d::Float64; end; Base.:+(a::Dual, b::Dual) = Dual(a.v + b.v, a.d + b.d); Base.:*(a::Dual, b::Dual) = Dual(a.v * b.v, a.v * b.d + a.d * b.v); Base.convert(::Type{Dual}, x::Real) = Dual(x, 0); Base.promote_rule(::Type{Dual}, ::Type{<:Real}) = Dual; h(x) = 3x * x + 2x + 1; h(Dual(2.0, 1.0))
+-- 161
+quicksort(v) = length(v) <= 1 ? v : (p = v[1]; vcat(quicksort([x for x in v[2:end] if x < p]), [p], quicksort([x for x in v[2:end] if x >= p]))); quicksort([3, 6, 1, 8, 2, 9, 2])
+-- 162
+memo = Dict{Int,BigInt}(); fibm(n) = get!(() -> n < 3 ? big(1) : fibm(n - 1) + fibm(n - 2), memo, n); fibm(100)
+-- 163
+struct Stack{T}; items::Vector{T}; end; Stack{T}() where {T} = Stack(T[]); Base.push!(s::Stack, x) = (push!(s.items, x); s); Base.pop!(s::Stack) = pop!(s.items); Base.isempty(s::Stack) = isempty(s.items); s = Stack{Int}(); push!(push!(s, 1), 2); pop!(s), isempty(s), s
+-- 164
+macro unless(c, b); :(if !$(esc(c)); $(esc(b)); end); end; @unless false 42
+-- 165
+@macroexpand @inbounds x[1]
+-- 166
+f = x -> x^2; g = f ∘ sqrt; g(16.0), (f ∘ f)(3), Base.Fix2(-, 1)(5), map(+, (1, 2), (3, 4)), ntuple(i -> i^2, 4)
+-- 167
+[1, 2, 3]' * [4, 5, 6], [1 2 3] .+ [10, 20], ones(2, 3) * ones(3, 2), fill("a", 2), zeros(Int, 2, 2), range(0, 1; length = 5)
+-- 168
+string(1.0e10), string(1.0f-5), repr(0.1 + 0.2), string(1e100), string(NaN), string(-0.0), 1 / 0, 123456789.0, 1.0e-7
+-- 169
+lpad("7", 3, '0'), rpad("ab", 5, '.'), strip("  a "), chomp("a\n"), occursin("ell", "hello"), startswith("abc", "ab"), findfirst("l", "hello"), "ab"^3, collect("añ"), codeunits("é")
+-- 170
+hash(1) == hash(1.0), isequal(NaN, NaN), NaN == NaN, 0.1 + 0.2 ≈ 0.3, 1 === 1.0, typemax(Int) + 1, 7 % 3, -7 ÷ 2, fld(-7, 2), cld(7, 2), 2^10, 2.0^0.5
+-- 171
+t = @timed sum(1:10); t.value, @elapsed(1 + 1) >= 0, @allocated(1) >= 0
+-- 172
+x = 5; x isa Integer && println("int"); println(typeof(x)); typeof((1, "a", 2.0)), typeof([1, 2.0, nothing]), typeof(Dict("a" => 1)), Union{Int,String} >: Int
+-- 173
+varinfo(); names(Base)[1:2], isdefined(Base, :sum), fieldnames(Complex{Int}), fieldtypes(Rational{Int}), sizeof(ComplexF64), isbitstype(Int), nameof(sum), parentmodule(sum)
+-- 174
+isless(1, 2), cmp("a", "b"), sort(["b", "A", "c"]; by = lowercase), sortperm([3, 1, 2]), issorted([1, 2]), unique([1, 1, 2]), union([1], [2]), intersect(1:5, 3:9), setdiff([1, 2, 3], [2]), searchsortedfirst([1, 3, 5], 4)
+-- 175
+r = 1:3; (; a, b) = (a = 1, b = 2); first, rest... = r; (a, b, first, rest); [1; 2;; 3; 4], [[1, 2] [3, 4]], Int8[1, 2], [i + j for i in 1:2, j in 1:2]
+-- 176
+Base.@assume_effects :foldable pw(x) = x^2; Val(3), f(::Val{N}) where N = N; f(Val(7)), pw(3)
+-- 177
+const PI2 = 2pi; let x = 1.0; for _ in 1:20; x = x - (x^2 - 2) / 2x; end; x; end, PI2, MathConstants.golden, ℯ
+-- 178
+using Dates; dayofweek(Date(2026, 12, 31)), Date("2026-12-31") - Date("2026-01-01"), DateTime(2026, 1, 1) + Hour(5), Dates.value(Day(3)), Dates.format(Date(2026, 3, 1), "d u yyyy"), Time(12, 30)
+-- 179
+using InteractiveUtils; f(x) = 2x + 1; ci = @code_typed f(3); ci[2], length(ci[1].code) > 0; ci
+-- 180
+mkpath("a/b/c"); touch("a/b/x"); cp("a/b/x", "a/y"); mv("a/y", "a/z"); r = (readdir("a"), readdir("a/b"), isdir("a/b"), collect(walkdir("a"))[1][2]); rm("a"; recursive = true); r, ispath("a")
+-- 181
+open("v.txt", "w+") do io; write(io, "one\ntwo\r\nthree"); seekstart(io); a = readline(io); p = position(io); b = readline(io); c = eof(io); d = read(io, Char); seekend(io); print(io, "!"); seek(io, 0); (a, p, b, c, d, read(io, String), eof(io)); end
+-- 182
+open("a.txt", "a") do io; print(io, "x"); end; open("a.txt", "a") do io; print(io, "y"); end; s = read("a.txt", String); b = read("a.txt"); rm("a.txt"); s, b, countlines(IOBuffer("a\nb")), eachline(IOBuffer("p\nq")) |> collect
+-- 183
+try; open("none.txt"); catch e; sprint(showerror, e); end, try; readdir("nowhere"); catch e; sprint(showerror, e); end, try; rm("nothere"); catch e; sprint(showerror, e); end
+-- 184
+[1, 2.0, nothing], [nothing, 1], [missing, 1.5], Union{Nothing,Float64}, Union{Float64,Nothing}, typeof([1, "a", nothing])
+-- 185
+map(x -> x > 1 ? x : nothing, [1, 2, 3]), [string(i) for i in 1:2], map(x -> (x, x^2), 1:3), broadcast((x, y) -> x + y, [1, 2], [0.5 1.5]), Dict(i => i^2 for i in 1:3), Set(x % 2 for x in 1:4)

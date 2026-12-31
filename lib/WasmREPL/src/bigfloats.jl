@@ -84,7 +84,7 @@ function mpfr(n::Symbol, a::Vector{Any})
         return Int32(isinteger(read_float(a[2])))
     elseif f === :nextabove || f === :nextbelow
         local x = read_float(a[2])
-        f === :nextabove ? ccall(("mpfr_nextabove", LIBMPFR), Cvoid, (BF,), x) : ccall(("mpfr_nextbelow", LIBMPFR), Cvoid, (BF,), x)
+        f === :nextabove ? ccall(("mpfr_nextabove", LIBMPFR), Int32, (BF,), x) : ccall(("mpfr_nextbelow", LIBMPFR), Int32, (BF,), x)
         write_float!(a[2], x)
         return nothing
     elseif f === :get_z

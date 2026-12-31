@@ -181,7 +181,7 @@ function place_tags!(keys::PMem, vals::PMem)::Nothing
     for i in 0:keys.n-1; mem_set!(keys, i, free); end
     for (k, v) in had
         k === free && continue
-        local at = mod1(value_hash(k), keys.n)
+        local at = Int(mod1(value_hash(k), keys.n))
         while mem_get(keys, at - 1) !== free; at = mod1(at + 1, keys.n); end
         mem_set!(keys, at - 1, k); mem_set!(vals, at - 1, v)
     end

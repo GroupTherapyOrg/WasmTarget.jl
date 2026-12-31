@@ -274,7 +274,7 @@ if abspath(PROGRAM_FILE) == @__FILE__
     t = @elapsed try; write_image(ARGS[1], inferred)
     catch e                                                  # (an error of the page's Julia, whose value leads to all of it)
         e isa PageThrow || rethrow()
-        println("the page's Julia threw a ", e.value.type.name.name, ": ", [y isa PTuple ? [type_name(type_of(z)) for z in y.v] : type_name(type_of(y)) for y in e.value.f], " in ", [m.name for m in WHERE[]])
+        println("the page's Julia threw a ", e.value.type.name.name, ": ", [y isa PTuple ? [type_name(type_of(z)) for z in y.v] : type_name(type_of(y)) for y in e.value.f], " in ", map(frame_name, e.places))
         exit(1)
     end; println(round(t; digits = 1), " s")
 end

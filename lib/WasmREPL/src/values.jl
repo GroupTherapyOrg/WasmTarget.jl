@@ -61,8 +61,8 @@ PBinding(m::PModule, n::Symbol, kind::Int, @nospecialize(v), @nospecialize(T), t
 "A statement or an operand of lowered code."
 struct Op; code::Int; a::Int; b::Int; x::Any; args::Vector{Op}; end
 "`fast`: its WebAssembly function made in the page (emit.jl), below 0 the one made ahead of time (ahead.jl), whose constants are `consts`; or 0."
-mutable struct PCode; const ops::Vector{Op}; const nslots::Int; const names::Vector{Symbol}; fast::Int; consts::Union{Nothing,Vector{Any}}; end
-PCode(ops::Vector{Op}, nslots::Int, names::Vector{Symbol}) = PCode(ops, nslots, names, 0, nothing)
+mutable struct PCode; const ops::Vector{Op}; const nslots::Int; const names::Vector{Symbol}; fast::Int; consts::Union{Nothing,Vector{Any}}; lines::Any; end
+PCode(ops::Vector{Op}, nslots::Int, names::Vector{Symbol}) = PCode(ops, nslots, names, 0, nothing, nothing)
 mutable struct PMethod
     const name::Symbol
     const mod::PModule
@@ -101,18 +101,35 @@ struct Answer
     facts::Vector{Any}             # slotflags, nargs, propagate_inbounds, has_fcall, nospecializeinfer, isva, inlining, constprop, purity, inlining_cost
 end
 const NOW = UInt64(2)                                       # the page's world: 1 is the one Julia starts in, which its compiler asks about
-const STACK = PMethod[]                                    # the methods running, for an error's message
-const WHERE = Ref{Vector{PMethod}}(PMethod[])
+mutable struct Frame
+    const code::PCode
+    const slots::Vector{Any}
+    const ssa::Vector{Any}
+    const sparams::Vector{Any}
+    const method::Any              # or nothing, for top-level code
+    const home::Any                # whose module this is
+    leaving::Int
+    next::Int
+    at::Int                        # the statement that runs
+end
+Frame(code::PCode, slots::Vector{Any}, ssa::Vector{Any}, sparams::Vector{Any}, @nospecialize(m), leaving::Int, next::Int) = Frame(code, slots, ssa, sparams, m, nothing, leaving, next, 0)
+"A frame of the stack, and the statement it was at."
+struct Place; frame::Frame; at::Int; end
+const STACK = Frame[]                                      # what runs, the innermost last
+trace()::Vector{Place} = Place[Place(f, f.at) for f in STACK]
+frame_name(p::Place)::String = frame_name(p.frame)
+frame_name(f::Frame)::String = f.method isa PMethod ? String((f.method::PMethod).name) : "top-level scope"
 const KNOWN = Dict{Symbol,Any}()
 known(n::Symbol)::PData = KNOWN[n]
-@each_count 0 6 err(n::Symbol, xs...) = (WHERE[] = copy(STACK); throw(PageThrow(make_error(n, Any[xs...]))))
+@each_count 0 6 err(n::Symbol, xs...) = throw(PageThrow(make_error(n, Any[xs...])))
 function make_error(n::Symbol, xs::Vector{Any})
     local T = known(n)
     while length(xs) < length(field_types(T)); push!(xs, UNDEF); end
     return PObj(T, xs)
 end
 "What an interpreted program threw."
-struct PageThrow <: Exception; value::Any; end
+struct PageThrow <: Exception; value::Any; places::Vector{Place}; end
+PageThrow(@nospecialize(x)) = PageThrow(x, trace())
 
 const Prim = Union{Bool,Int8,UInt8,Int16,UInt16,Int32,UInt32,Int64,UInt64,Int128,UInt128,Float16,Float32,Float64,Char}
 const PRIMS = (Bool, Int8, UInt8, Int16, UInt16, Int32, UInt32, Int64, UInt64, Int128, UInt128, Float16, Float32, Float64, Char)
@@ -641,7 +658,7 @@ function record_field(@nospecialize(x), n::Symbol)
         n === :is_for_opaque_closure && return false
         n === :dispatch_status && return 0x01
         n === :source && return x.facts.v[F_SLOTS]::String   # (its slots' flags, which is what is asked of the string itself; its code, by jl_uncompress_ir)
-        n === :debuginfo && return no_lines(x)
+        n === :debuginfo && return lines_of(x)
         n === :recursion_relation && return (local r = x.facts.v[F_RECURSION]; r === nothing ? UNDEF : r)
         n === :generator && return x.generator === nothing ? UNDEF : x.generator
         n === :interferences && return new_mem(T_.MemoryAny, 0)

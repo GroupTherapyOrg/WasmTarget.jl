@@ -39,7 +39,7 @@ run_ahead(id::Int, k::Vector{Any}, sp::Vector{Any}, a::Vector{Any}) = err(:Error
 # ---- what the functions call ----------------------------------------------------------------------------------------------------------
 
 @noinline unreachable_code()::Union{} = err(:ErrorException, "unreachable code was reached")
-@noinline page_throw(@nospecialize(x))::Union{} = (WHERE[] = copy(STACK); throw(PageThrow(x)))
+@noinline page_throw(@nospecialize(x))::Union{} = throw(PageThrow(x))
 function global_of(b0::PBinding)
     local b = b0.kind == IMPORT ? b0.target::PBinding : b0
     local v = b.kind == CONST ? b.value : binding_value(b)

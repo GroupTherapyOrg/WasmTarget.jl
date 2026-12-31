@@ -41,8 +41,9 @@ function resolve_calls!(code::Vector{Any}, @nospecialize(sig))::Vector{Any}
     return code
 end
 "Lowered code not yet turned into records."
-struct Body <: Lazy; code::Vector{Any}; names::Vector{Symbol}; end
-fill_code(b::Body, ::PMethod)::PCode = compile_code(b.code, b.names)
+struct Body <: Lazy; code::Vector{Any}; names::Vector{Symbol}; lines::Any; end
+fill_code(b::Body, ::PMethod)::PCode = with_lines(compile_code(b.code, b.names), b.lines)
+with_lines(c::PCode, @nospecialize(lines))::PCode = (c.lines = lines isa PObj ? lines : nothing; c)
 function compile_code(code::Vector{Any}, names::Vector{Symbol})::PCode
     local ops = Op[statement(s) for s in code]
     for (i, s) in pairs(code)                                # each store for a handler names the place it stores to
@@ -144,17 +145,8 @@ mutable struct Cached; const types::Vector{Any}; const method::PMethod; const sp
 "A place that calls: what it last meant, and in which world; how it is run without a list of arguments (`quick_of`); the type whose field it last read, and which."
 mutable struct Site; last::Union{Nothing,Cached}; world::Int; quick::Int; type::Union{Nothing,PData}; at::Int; end
 Site() = Site(nothing, 0, 0, nothing, 0)
-mutable struct Frame
-    const code::PCode
-    const slots::Vector{Any}
-    const ssa::Vector{Any}
-    const sparams::Vector{Any}
-    const method::Any
-    leaving::Int
-    next::Int
-end
 "The exceptions being handled (`jl_excstack_t`)."
-const EXCEPTIONS = Any[]
+const EXCEPTIONS = PageThrow[]
 const SCOPE = Ref{Any}(nothing)
 const TASK = Ref{Any}(nothing)                              # the task that runs, once a program asks
 const COUNTS = zeros(Int, 4)
@@ -193,7 +185,7 @@ function value(o::Op, fr::Frame)
     elseif c == O_SPDEFINED
         return !(fr.sparams[o.a] isa PVar)
     elseif c == O_EXC
-        return last(EXCEPTIONS)
+        return last(EXCEPTIONS).value
     elseif c == O_COPYAST
         return copy_ast(value(o.args[1], fr))
     elseif c == O_FOREIGN
@@ -319,6 +311,7 @@ function run(fr::Frame, ip::Int)
     while true
         local o = @inbounds ops[ip]
         local c = o.code
+        fr.at = ip
         if c < O_ASSIGN
             @inbounds fr.ssa[ip] = value(o, fr)
             ip += 1
@@ -328,6 +321,7 @@ function run(fr::Frame, ip::Int)
             fr.ssa[ip] = v
             ip += 1
         elseif c == O_GOTO
+            o.a <= ip && (COUNTS[2] += 1)
             ip = ops[o.a].code == O_PHI ? take_phis!(fr, ip, o.a) : o.a
         elseif c == O_IFNOT
             local v = value(o.args[1], fr)
@@ -340,20 +334,19 @@ function run(fr::Frame, ip::Int)
             local scope = SCOPE[]
             isempty(o.args) || (SCOPE[] = value(o.args[1], fr))
             local caught, depth = false, length(STACK)
-            local thrown = nothing
+            local thrown::Union{Nothing,PageThrow} = nothing
             try
                 run(fr, ip + 1)
             catch e
                 caught = true
-                DEBUG[] && (e isa PageThrow && !isempty(EXCEPTIONS) && last(EXCEPTIONS) === e.value || push!(PLACES, copy(WHERE[])))
-                thrown = e isa PageThrow ? e.value : host_error(e)
+                thrown = e isa PageThrow ? e : PageThrow(host_error(e))
             end
             SCOPE[] = scope
             if caught
                 resize!(STACK, depth)
                 fr.leaving = 0
-                push!(EXCEPTIONS, thrown)
-                o.a == 0 && throw(PageThrow(thrown))
+                push!(EXCEPTIONS, thrown::PageThrow)
+                o.a == 0 && throw(thrown::PageThrow)
                 ip = o.a
             else
                 fr.leaving -= 1
@@ -397,7 +390,6 @@ function host_error(@nospecialize(e))
     return make_error(:ErrorException, Any["the page's interpreter failed"])
 end
 const DEBUG = Ref(true)
-const PLACES = Vector{PMethod}[]                            # where each caught exception was thrown, while testing
 
 copy_ast(@nospecialize(x)) = !(x isa PObj) ? x : x.type === T_.Expr ? PObj(x.type, Any[x.f[1], new_vector((x.f[2]::PObj).type, Any[copy_ast(y) for y in array_elems(x.f[2])])]) :
     x
@@ -436,11 +428,28 @@ function call(a::Vector{Any})
     f isa PIntrinsic && return intrinsic(f.code, a)
     return run_cached(dispatch(a), a)
 end
+"""Run a call and add to its count what it did: the calls made in it and the turns of its loops. What has done enough is compiled, as a browser
+does with JavaScript (V8's interrupt budget); most of what a program at a prompt calls never does, and compiling costs more than running it."""
+function run_counted(c::Cached, a::Vector{Any})
+    local before = COUNTS[2]
+    local out = run_method(c.method, a, c.sparams)
+    c.runs += 1 + COUNTS[2] - before
+    return out
+end
+"Whether a method of the program itself has a loop: it is compiled before it runs, for it may never return to be compiled later."
+function has_own_loop(m::PMethod)::Bool
+    local at = m.mod
+    while at !== ROOT.Main; at.parent isa PModule && at.parent !== at || return false; at = at.parent::PModule; end
+    m.generator === nothing || return false
+    for (i, o) in enumerate(code_of_method(m).ops); (o.code == O_GOTO || o.code == O_IFNOT) && o.a <= i && return true; end
+    return false
+end
 function run_cached(c::Cached, a::Vector{Any})
     local s = c.spec
-    if s === nothing && COMPILE_AT[] > 0
-        c.runs += 1
-        c.runs == COMPILE_AT[] && (s = compile_call!(c))
+    if s === nothing && COMPILE_AT[] > 0 && !COMPILING[]
+        c.runs >= COMPILE_AT[] || c.runs == 0 && COMPILE_AT[] > 1 && has_own_loop(c.method) || return run_counted(c, a)
+        s = compile_call!(c)
+        c.runs = typemin(Int) >> 1                           # (asked once)
     end
     s === nothing || return run_code(c.method, spec_code(s), a, c.sparams, true)
     return run_method(c.method, a, c.sparams)
@@ -571,9 +580,9 @@ function interpret(m::PMethod, code::PCode, a::Vector{Any}, sparams::Vector{Any}
     end
     COUNTS[2] += 1
     COUNTS[4] > 0 && COUNTS[2] > COUNTS[4] && throw(InterruptException())
-    push!(STACK, m)
-    local depth = length(STACK)
     local fr = Frame(code, slots, Vector{Any}(undef, length(code.ops)), sparams, m, 0, 0)
+    push!(STACK, fr)
+    local depth = length(STACK)
     local out = code.fast > 0 ? run_fast(fr) : run(fr, 1)
     resize!(STACK, depth - 1)
     return out

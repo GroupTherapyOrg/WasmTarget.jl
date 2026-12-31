@@ -542,7 +542,7 @@ const FRAME = Ref{Union{Nothing,Frame}}(nothing)             # of the function t
 const RESULT = Ref{Any}(nothing)
 const MERGING = Any[]
 const FAST = Ref(false)                                      # whether a page's JavaScript is there to make functions of bytes
-fast_step(i::Int32)::Nothing = (local fr = FRAME[]::Frame; fr.ssa[i] = value(fr.code.ops[i], fr); FRAME[] = fr; nothing)
+fast_step(i::Int32)::Nothing = (local fr = FRAME[]::Frame; fr.at = i; fr.ssa[i] = value(fr.code.ops[i], fr); FRAME[] = fr; nothing)
 held_at(i::Int32) = (local fr = FRAME[]::Frame; i > 0 ? fr.ssa[i] : fr.slots[-i])
 fast_i32(i::Int32)::Int32 = (local x = held_at(i); x isa Bool ? Int32(x) : x isa Int32 ? x : (local k = prim_code(x); signed(k) ? sign(prim_bits(x), WIDTHS[k]) % Int32 : prim_bits(x) % Int32))
 fast_i64(i::Int32)::Int64 = (local x = held_at(i); x isa Int64 ? x : (x::UInt64) % Int64)
@@ -555,6 +555,7 @@ fast_put_f64(i::Int32, x::Float64)::Nothing = ((FRAME[]::Frame).ssa[i] = x; noth
 small(k::Int32, x::Int32) = k == 1 ? x != 0 : k == 6 ? x : of_code(Int(k), (x % UInt32) % UInt128)
 function fast_test(i::Int32)::Int32
     local fr = FRAME[]::Frame
+    fr.at = i
     local v = value(fr.code.ops[i].args[1], fr)
     v isa Bool || type_error(:if, T_.prims[1], v)
     return Int32(v)
@@ -566,7 +567,7 @@ function fast_phi(i::Int32, j::Int32)::Nothing
     return nothing
 end
 fast_merge(i::Int32)::Nothing = (local v = pop!(MERGING); v isa Undef || ((FRAME[]::Frame).ssa[i] = v); nothing)
-fast_return(i::Int32)::Nothing = (local fr = FRAME[]::Frame; RESULT[] = value(fr.code.ops[i].args[1], fr); nothing)
+fast_return(i::Int32)::Nothing = (local fr = FRAME[]::Frame; fr.at = i; RESULT[] = value(fr.code.ops[i].args[1], fr); nothing)
 fast_return_i32(k::Int32, x::Int32)::Nothing = (RESULT[] = small(k, x); nothing)
 fast_return_i64(k::Int32, x::Int64)::Nothing = (RESULT[] = k == 8 ? x : x % UInt64; nothing)
 fast_return_f32(x::Float32)::Nothing = (RESULT[] = x; nothing)

@@ -297,7 +297,7 @@ end
 "`ask`: Julia's `_return_type`, its interpreter and the call's types."
 function inferred_return_type(ask::Vector{Any})
     COMPILING[] && return NAMES.any
-    local depth, caught = length(STACK), length(EXCEPTIONS)
+    local depth, caught, count = length(STACK), length(EXCEPTIONS), COUNTS[2]
     COMPILING[] = true
     try
         return call(ask)
@@ -306,7 +306,7 @@ function inferred_return_type(ask::Vector{Any})
         resize!(STACK, depth); resize!(EXCEPTIONS, caught)
         return NAMES.any
     finally
-        COMPILING[] = false
+        COMPILING[] = false; COUNTS[2] = count
     end
 end
 

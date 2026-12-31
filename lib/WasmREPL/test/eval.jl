@@ -13,15 +13,15 @@ function run_program(i)
     want = replace(read(path, String) * want, "Main.Main" => "Main")
     M = new_module(:Main, nothing, true); M.edition = ROOT.Main.edition
     for (n, T) in ((:include, global_value(ROOT.Base, :IncludeInto)), (:eval, global_value(ROOT.Core, :EvalInto))); declare_const!(M, n, PObj(T, Any[M])); end
-    empty!(EXCEPTIONS); empty!(STACK); empty!(PLACES); n0, c0 = COUNTS[2], COUNTS[1]; COUNTS[4] = COUNTS[2] + 60_000_000
+    empty!(EXCEPTIONS); empty!(STACK); n0, c0 = COUNTS[2], COUNTS[1]; COUNTS[4] = COUNTS[2] + 60_000_000
     t = @elapsed got = try
         v = call(Any[lift_object(Base.include_string), M, String(src), "p"])
         r = call(Any[lift_object(repr), v])
         printed() * r
     catch e
-        inner = isempty(EXCEPTIONS) ? "" : "\n     while handling " * join([string(first(shown(x), 300), i <= length(PLACES) ? " at " * join([string(m.name, ":", m.line) for m in PLACES[i][max(1, end - 11):end]], " > ") : "") for (i, x) in enumerate(first(EXCEPTIONS, 2))], "\n       and ")
+        inner = isempty(EXCEPTIONS) ? "" : "\n     while handling " * join([string(first(shown(x.value), 300), " at ", join(map(frame_name, x.places[max(1, end - 11):end]), " > ")) for x in first(EXCEPTIONS, 2)], "\n       and ")
         out = try; printed(); catch; "?"; end
-        at = join([string(m.name, ":", m.line) for m in (e isa PageThrow ? WHERE[] : STACK)[max(1, end - 14):end]], " > ")
+        at = join(map(frame_name, (e isa PageThrow ? e.places : trace())[max(1, end - 14):end]), " > ")
         if e isa PageThrow
             v = e.value; while v isa PObj && v.type.name.name === :LoadError; v = v.f[3]; end
             string(out, "throws ", thrown_name(v), want == string(out, "throws ", thrown_name(v)) ? "" : string("   ", first(shown(v), 400), "\n     at ", at, inner))
