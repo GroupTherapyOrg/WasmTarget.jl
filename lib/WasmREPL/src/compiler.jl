@@ -237,14 +237,17 @@ function compiler_call(n::Symbol, a::Vector{Any})
         return a[2] isa String ? codeunit(a[2], i) : array_elems((a[2]::PObj).f[6]::PObj)[i]
     elseif n === :jl_compress_ir
         return a[3]
-    elseif n === :jl_scan_method_source_now || n === :jl_push_newly_inferred || n === :jl_typeinf_timing_end ||
+    elseif n === :jl_scan_method_source_now
+        a[2] isa PMethod && note_names!(a[2])
+        return nothing
+    elseif n === :jl_push_newly_inferred || n === :jl_typeinf_timing_end ||
            n === :jl_engine_fulfill || n === :jl_promote_mi_to_current || n === :jl_recache_method_by_type
         return nothing
     elseif n === :jl_typeinf_timing_begin
         return UInt64(0)
     elseif n === :jl_maybe_add_binding_backedge
         local b = a[2]::PBinding
-        a[3] isa PObj && (b.users === nothing ? (b.users = Any[a[3]]) : push!(b.users::Vector{Any}, a[3]))
+        note_user!(b, a[3])
         return Int32(1)
     elseif n === :jl_method_instance_add_backedge
         a[3] === nothing || add_signature!(a[3], a[4]::PObj)

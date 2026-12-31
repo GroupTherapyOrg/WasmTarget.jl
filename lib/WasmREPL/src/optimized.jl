@@ -143,6 +143,15 @@ function drop!(ci::PObj)::Nothing
     s === nothing || drop!(s)
     return nothing
 end
+"The same for all that was made of a method."
+function drop!(m::PMethod)::Nothing
+    for s in specs_of(m); drop!(s::PSpec); end
+    for mi in m.instances
+        local c = (mi::PObj).f[MI_CACHE]
+        while c isa PObj; drop!(c); c = c.f[CI_NEXT]; end
+    end
+    return nothing
+end
 "Drop the code that counted on calls which a new method of this signature may take."
 function drop_specs!(@nospecialize(f), @nospecialize(sig))::Nothing
     isempty(WATCHED) && return nothing

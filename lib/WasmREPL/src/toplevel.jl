@@ -151,6 +151,7 @@ function base_relative_to(m::PModule)::PModule
 end
 function begin_module(parent::PModule, name::Symbol, std::Bool)::PModule
     local m = PModule(name, parent, Dict{Symbol,Any}(), PModule[], nothing, fresh_id(), 0, parent.edition, parent.uuid, :none)
+    MADE_HERE[m.id] = true
     local b = binding(m, name); b.kind = CONST; b.value = m; b.exported = true
     if std
         push!(m.usings, ROOT.Base)

@@ -704,7 +704,7 @@ function record_field(@nospecialize(x), n::Symbol)
         n === :purity && return UInt16(fact(x, F_PURITY))
         n === :max_varargs && return UInt8(fact(x, F_VARARGS))
         n === :called && return Int32(fact(x, F_CALLED))
-        n === :did_scan_source && return 0x03
+        n === :did_scan_source && return made_here(x) ? 0x02 : 0x03          # (without its first bit, inference asks for jl_scan_method_source_now)
         n === :is_for_opaque_closure && return false
         n === :dispatch_status && return 0x01
         n === :source && return x.facts.v[F_SLOTS]::String   # (its slots' flags, which is what is asked of the string itself; its code, by jl_uncompress_ir)

@@ -427,3 +427,13 @@ v = Union{Int,Nothing}[1, nothing, 3]; count(isnothing, v), sum(something.(v, 0)
 bub(v) = (for i in 1:length(v), j in 1:length(v)-1; v[j] > v[j+1] && ((v[j], v[j+1]) = (v[j+1], v[j])); end; v); bub([5, 3, 9, 1, 2, 2])
 -- 205
 m = Memory{Int}(undef, 5); for i in 1:5; m[i] = i^2; end; sum(m), m[3], unsafe_wrap(Vector{Int}, pointer(m, 2), 3)
+-- 206
+const c9 = 1.5; q9(n) = (s = 0.0; for i in 1:n; s += c9; end; s); [q9(10) for _ in 1:5]; const c9 = 2; q9(10), Base.infer_return_type(() -> c9)
+-- 207
+module M9; export w9; const w9 = 3; end; using .M9; r9() = w9 + 1; [r9() for _ in 1:5]; Core.eval(M9, :(const w9 = 10.5)); r9(), [r9() for _ in 1:4][end], Base.infer_return_type(r9)
+-- 208
+module M10; const a = 1; end; import .M10: a as aa; r10() = aa + 1; [r10() for _ in 1:5]; Core.eval(M10, :(const a = 2.5)); r10(), Base.infer_return_type(r10)
+-- 209
+struct P7; a::Int; end; mk() = P7(3).a; [mk() for _ in 1:5]; struct P7; a::Float64; end; mk(), Base.infer_return_type(mk)
+-- 210
+Core.declare_const(Main, :late); f7() = late; a = Base.infer_return_type(f7), isdefined(Main, :late), Base.binding_kind(Main, :late) == Base.PARTITION_KIND_UNDEF_CONST; Core.declare_const(Main, :late, 5); a, [f7() for _ in 1:4], Base.infer_return_type(f7)

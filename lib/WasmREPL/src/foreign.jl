@@ -35,6 +35,10 @@ end
 function partition(b::PBinding, world::UInt64)::PObj
     b.kind == GUARD && resolve(b)                             # (a name that a `using` brings in: jl_resolve_implicit_import)
     world == UInt64(1) && b.how & FROM_THE_START == 0 && return PObj(T_.BindingPartition, Any[nothing, UInt64(0), UInt64(1), b, UInt64(9)])
+    # (a constant that has no value yet is of a kind of its own, and one that a `using` brings in is reached through its binding: inference makes a
+    # constant of what it finds here)
+    b.kind == CONST && b.value isa Undef && return PObj(T_.BindingPartition, Any[UNDEF, UInt64(0), typemax(UInt64), b, UInt64(10)])
+    b.kind == IMPORT && b.how == 4 && resolve(b).value isa Undef && return PObj(T_.BindingPartition, Any[b.target, UInt64(0), typemax(UInt64), b, UInt64(3)])
     local how = b.how >= 0 ? b.how & 31 : b.kind == CONST ? 0 : b.kind == GLOBAL ? (b.value isa Undef ? 8 : 2) : b.kind == IMPORT ? 5 : 9
     return PObj(T_.BindingPartition, Any[b.kind == IMPORT ? (b.how == 4 ? resolve(b).value : b.target) : b.kind == CONST ? b.value : b.type, UInt64(0), typemax(UInt64), b, UInt64(how)])
 end
