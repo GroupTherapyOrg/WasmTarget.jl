@@ -447,6 +447,14 @@ function block!(e::Emitter, b::Int)::Nothing
     isempty(e.next[b]) ? byte!(e, 0x00) : branch!(e, b, e.next[b][1])
     return nothing
 end
+"""A merge's number, of a value held as an object. A variable that a path left unset comes as `nothing`, with a flag beside it that keeps it from
+being read (`%2::Int64 = φ(%1::Nothing)`): then any number will do."""
+function if_set!(write::Function, e::Emitter, v::Op, k::Int)::Nothing
+    (k == 0 || kind_of(e, v) > 0 || !(v.code == O_SSA || v.code == O_SLOT) || v.code == O_SSA && !isempty(e.parts[v.a])) && return write()
+    object!(e, v); byte!(e, 0xd1); byte!(e, 0x04); byte!(e, HELD[k])
+    constant!(e, k, UInt128(0)); byte!(e, 0x05); write(); byte!(e, 0x0b)
+    return nothing
+end
 function branch!(e::Emitter, b::Int, to::Int)::Nothing
     local ps = Int[]
     for i in e.first[to]:e.last[to]
@@ -458,11 +466,11 @@ function branch!(e::Emitter, b::Int, to::Int)::Nothing
         local o = e.ops[i]; local j = taken(e, o, b); local k = e.kinds[i]
         local v = j == 0 ? nowhere : o.args[j]
         if !isempty(e.parts[i])
-            for (h, p) in enumerate(e.parts[i]); v.code == O_REFUSED ? constant!(e, p, UInt128(0)) : part!(e, v, h, p); end
+            for (h, p) in enumerate(e.parts[i]); v.code == O_REFUSED ? constant!(e, p, UInt128(0)) : if_set!(() -> part!(e, v, h, p), e, v, p); end
         elseif v.code == O_REFUSED && k > 0
             constant!(e, k, UInt128(0))
         else
-            give!(e, v, k)
+            if_set!(() -> give!(e, v, k), e, v, k)
         end
     end
     for i in Iterators.reverse(ps)
@@ -642,7 +650,7 @@ function write_taking()::Vector{UInt8}
 end
 held_type(k::Int)::UInt8 = k > 0 ? HELD[k] : OBJ
 "The module: the page's helpers, the functions, a door to each, and the records of the image their code is in."
-function write_module(path::String, jobs::Vector{Job})::Nothing
+function write_module(path::String, jobs::Vector{Job}, image::Int)::Nothing
     local called = Dict{PSpec,Tuple{Int,Vector{Int}}}()
     local why = Dict{String,Int}(); local base = 0
     local good = Job[]
@@ -682,6 +690,7 @@ function write_module(path::String, jobs::Vector{Job})::Nothing
     section!(out, 0x01, listed); section!(out, 0x02, imports); section!(out, 0x03, functions); section!(out, 0x09, doors); section!(out, 0x0a, code)
     local about = UInt8[]; text!(about, "whole"); append!(about, reinterpret(UInt8, Int32[n; base; [j.record for j in good]]))
     section!(out, 0x00, about)
+    local of_ = UInt8[]; text!(of_, "image"); append!(of_, reinterpret(UInt8, Int32[image])); section!(out, 0x00, of_)      # (the image's size: its records are found by their place)
     local names, listed_ = UInt8[], UInt8[]                    # (what a stack of the browser's shows; Binaryen drops it unless asked)
     unsigned!(listed_, n)
     for (k, j) in enumerate(good); unsigned!(listed_, N_HELP + k); text!(listed_, string(j.spec.method === nothing ? "?" : (j.spec.method::PMethod).name, "#", k)); end
@@ -723,5 +732,5 @@ if abspath(PROGRAM_FILE) == @__FILE__
         try; push!(jobs, job(s, r)); catch x; x isa Refuse || rethrow(); why[x.why] = get(why, x.why, 0) + 1; end
     end
     println("no function: ", join(["$c × $w" for (w, c) in sort!(collect(why); by = p -> -last(p))], ", ")); flush(stdout)
-    write_module(ARGS[2], jobs)
+    write_module(ARGS[2], jobs, filesize(ARGS[1]))
 end
