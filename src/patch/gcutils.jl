@@ -13,7 +13,7 @@ end
 
 @quarantine pin"julia/base/show.jl:489 _show_default" "a WeakRef shows the object it refers to, in place of the host's reference" Base.show @overlay METHOD_TABLE function Base.show(io::IO, w::WeakRef)::Nothing
     print(io, "WeakRef(")
-    show(io, w.value)
+    Base.show_circular(io, w) || show(IOContext(io, Pair{Symbol,Any}(:SHOWN_SET, w), Pair{Symbol,Any}(:typeinfo, Any)), w.value)
     print(io, ")")
     return nothing
 end

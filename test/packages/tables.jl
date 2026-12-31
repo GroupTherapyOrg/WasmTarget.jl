@@ -16,5 +16,6 @@ sales(n) = DataFrame(city = ["b", "a", "b", "c", "a"], year = [2, 1, n, 1, 2], x
 totals(g) = join((string(first(k.city), first(k.year), "=", sum(k.x)) for k in g), " ")
 f10(n::Int64) = string(totals(groupby(sales(n), :city)), "; ", totals(groupby(sales(n), :year)))
 f11(n::Int64) = string(totals(groupby(sales(n), [:city, :year])), "; ", totals(groupby(sales(n), :city; sort = true)))
+f13(n::Int64) = (s = CSV.Tables.schema((a = [n], b = ["x"])); t = CSV.Tables.Schema((:a, :b), Tuple{Int64,Float64}); string(join(s.names, ","), s.types[1], s.types[2], join(t.names, ","), t.types[1], t.types[2], n))
 f12(n::Int64) = (s = CSV.Tables.Schema([:a, :b], nothing); string(join(s.names, ","), s.types, join(CSV.Tables.Schema((:a, :b), (Int, String)).types, ","), n))
 end

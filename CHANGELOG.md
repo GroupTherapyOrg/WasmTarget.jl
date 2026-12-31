@@ -12,6 +12,9 @@ Fixes from a review of 0.9.0. No program that compiled correctly needs a change.
 * `invoke` with a `Type{T}` in its signature raised a `TypeError` for an argument that fits.
 * `getfield(x, name, order)` ignored the order where its type was known only as the program runs. It is checked, and raises as in Julia.
 * A `WeakRef` read with a bounds check known only as the program runs gave the wrong object.
+* `Tables.schema` of a table made of columns, and `Tables.Schema(names, Tuple{...})`, raised a `MethodError`.
+* A `DateTime` read with the ISO format, where the format's text is chosen as the program runs, took more digits than Julia does.
+* A `WeakRef` that refers to itself could not be printed: the program ran out of stack.
 * `Threads.nthreadpools()` is 2, and `Threads.threadpoolsize` of a pool that does not exist raises, as in Julia.
 
 ### Programs that stopped the compiler

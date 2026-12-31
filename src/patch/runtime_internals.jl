@@ -43,6 +43,8 @@ end
 
 @quarantine pin"julia/base/threadingconstructs.jl:62 _nthreads_in_pool" "a module has one thread, of the default pool, whose id is 1; Base reads the runtime's jl_n_threads_per_pool" Base.Threads._nthreads_in_pool @overlay METHOD_TABLE @inline Base.Threads._nthreads_in_pool(tpid::Int8)::Int = tpid == 1 ? 1 : 0
 
+@quarantine pin"julia/base/atomics.jl:465 atomic_fence" "Base's fence orders one thread's writes for another's reads; a module has one thread" Base.Threads.atomic_fence @overlay METHOD_TABLE @inline Base.Threads.atomic_fence()::Nothing = nothing
+
 # Threads.Atomic, whose every access Base writes in LLVM's IR (llvmcall): on a module's one thread each is the plain read
 # and write of its field, as LLVM's own WebAssembly backend makes them for a target without threads (atomic_access_plain,
 # src/julia/nir.jl). A read is consistent: natively Base's own answers it. Base's atomic_add!, atomic_sub!, atomic_max! and
@@ -107,7 +109,6 @@ end
     setfield!(x, :value, min(old, v))
     return old
 end
-@quarantine pin"julia/base/atomics.jl:465 atomic_fence" "Base's fence orders one thread's writes for another's reads; a module has one thread" Base.Threads.atomic_fence @overlay METHOD_TABLE @inline Base.Threads.atomic_fence()::Nothing = nothing
 end
 
 # No finalizer runs in a module but where the program asks (finalize, src/julia/runtime/gc.jl
