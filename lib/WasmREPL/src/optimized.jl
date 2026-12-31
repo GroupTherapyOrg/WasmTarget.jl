@@ -48,6 +48,17 @@ function take_phis!(fr::Frame, from::Int, to::Int)::Int
         c == O_PHI ? (final = ip) : c == O_CONST || c == O_GLOBAL || break
         ip += 1
     end
+    if final == to                                           # one, as most are
+        local o = ops[to]; local edge = 0
+        for j in eachindex(o.args); o.args[j].b == from && (edge = j; break); end
+        if edge > 0
+            local v = o.args[edge]
+            v.code == O_REFUSED || v.code == O_SSA && !isassigned(fr.ssa, v.a) && return to + 1
+            local x = value(v, fr)
+            x isa Undef || (fr.ssa[to] = x)
+            return to + 1
+        end
+    end
     local n = final - to + 1
     local start = to - 1                                     # the statement before the first of them
     local vals = Vector{Any}(undef, n)

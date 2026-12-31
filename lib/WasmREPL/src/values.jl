@@ -170,7 +170,7 @@ call_type(@nospecialize(x)) = ptype(x) ? exactly(x) : type_of(x)
 
 function is_a(@nospecialize(x), @nospecialize(T))::Bool
     T === NAMES.any && return true
-    if ptype(x)
+    if !(x isa PObj) && ptype(x)
         T isa PTypeOf && return T.egal ? same_type(x, T.T) : types_equal(x, T.T)
         T isa PData && return (local k = kind_of(x)::PData; T === k || subtype(k, T))
         T isa PUnion && return is_a(x, T.a) || is_a(x, T.b)
@@ -249,6 +249,32 @@ function prim_bits(@nospecialize(x))::UInt128
     x isa PPtr && return address(x) % UInt64 % UInt128
     throw(ArgumentError("no bits of a number"))
 end
+"The same of a number no wider than 64 bits (`is_small` of its place in `PRIMS`), in one word."
+is_small(c::Int)::Bool = 1 <= c <= 9 || c == 15
+function small_bits(@nospecialize(x))::UInt64
+    x isa Int64 && return x % UInt64
+    x isa UInt64 && return x
+    x isa Bool && return x % UInt64
+    x isa UInt8 && return x % UInt64
+    x isa Int32 && return (x % UInt32) % UInt64
+    x isa UInt32 && return x % UInt64
+    x isa Char && return reinterpret(UInt32, x) % UInt64
+    x isa Int8 && return (x % UInt8) % UInt64
+    x isa Int16 && return (x % UInt16) % UInt64
+    return (x::UInt16) % UInt64
+end
+function of_small(c::Int, u::UInt64)
+    c == 8 && return u % Int64
+    c == 1 && return u & 1 == 1
+    c == 3 && return u % UInt8
+    c == 9 && return u
+    c == 15 && return reinterpret(Char, u % UInt32)
+    c == 6 && return (u % UInt32) % Int32
+    c == 7 && return u % UInt32
+    c == 2 && return (u % UInt8) % Int8
+    c == 4 && return (u % UInt16) % Int16
+    return u % UInt16
+end
 const WIDTHS = Int[8, 8, 8, 16, 16, 32, 32, 64, 64, 128, 128, 16, 32, 64, 32]
 function of_code(c::Int, u::UInt128)
     c == 8 && return (u % UInt64) % Int64
@@ -267,7 +293,8 @@ function of_code(c::Int, u::UInt128)
     c == 12 && return reinterpret(Float16, u % UInt16)
     return reinterpret(Float32, u % UInt32)
 end
-code_of(T::PData)::Int = (for i in 1:15; T_.prims[i] === T && return i; end; 0)
+code_of(T::PData)::Int = (local n = T.name; n.prim < 0 ? (n.prim = find_code(T)) : n.prim)
+find_code(T::PData)::Int = (for i in 1:15; T_.prims[i] === T && return i; end; 0)
 bit_width(T::PData)::Int = (local c = code_of(T); c > 0 ? WIDTHS[c] : filled(T.name).primitive)
 function of_bits(T::PData, u::UInt128)
     local c = code_of(T)

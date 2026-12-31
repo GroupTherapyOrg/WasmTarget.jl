@@ -43,8 +43,9 @@ mutable struct PName
     const consts::Vector{Int}      # a mutable type's fields declared `const`,
     const atomics::Vector{Int}     # and those `@atomic`
     marks::Int                     # what inference is told of the function: max_methods, constprop_heuristic and concrete_only, a byte each
+    prim::Int                      # its type's place in `PRIMS`, or 0; -1 until asked
 end
-PName(name::Symbol, mod, id::UInt = fresh_id()) = PName(name, mod, PVar[], nothing, Any[], Symbol[], false, false, 0, 0, nothing, Dict{UInt,Vector{Any}}(), nothing, nothing, id, nothing, nothing, Int[], Int[], 0)
+PName(name::Symbol, mod, id::UInt = fresh_id()) = PName(name, mod, PVar[], nothing, Any[], Symbol[], false, false, 0, 0, nothing, Dict{UInt,Vector{Any}}(), nothing, nothing, id, nothing, nothing, Int[], Int[], 0, -1)
 "A type of a name: `Int64`, `Array{Float64,1}`, `Tuple{Int64,Vararg{Any}}`, `Integer`."
 mutable struct PData
     const name::PName

@@ -162,9 +162,9 @@ const COUNTS = zeros(Int, 4)
 function value(o::Op, fr::Frame)
     local c = o.code
     if c == O_SSA
-        return fr.ssa[o.a]
+        return @inbounds fr.ssa[o.a]
     elseif c == O_SLOT
-        local v = fr.slots[o.a]
+        local v = @inbounds fr.slots[o.a]
         v isa Undef && err(:UndefVarError, fr.code.names[o.a], NOW, :local)
         return v
     elseif c == O_CONST
@@ -214,8 +214,8 @@ end
 function values_of(args::Vector{Op}, fr::Frame, from::Int = 1)::Vector{Any}
     local out = Vector{Any}(undef, length(args) - from + 1)
     for i in from:length(args)
-        local o = args[i]
-        out[i-from+1] = o.code == O_SSA ? fr.ssa[o.a] : o.code == O_CONST ? o.x : value(o, fr)
+        local o = @inbounds args[i]
+        @inbounds out[i-from+1] = o.code == O_SSA ? fr.ssa[o.a] : o.code == O_CONST ? o.x : value(o, fr)
     end
     return out
 end
@@ -317,10 +317,10 @@ end
 function run(fr::Frame, ip::Int)
     local ops = fr.code.ops
     while true
-        local o = ops[ip]
+        local o = @inbounds ops[ip]
         local c = o.code
         if c < O_ASSIGN
-            fr.ssa[ip] = value(o, fr)
+            @inbounds fr.ssa[ip] = value(o, fr)
             ip += 1
         elseif c == O_ASSIGN
             local v = value(o.args[1], fr)

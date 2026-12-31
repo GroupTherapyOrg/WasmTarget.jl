@@ -15,6 +15,8 @@ low(u::UInt128, w::Int)::UInt128 = w >= 128 ? u : u & ((UInt128(1) << w) - UInt1
 sign(u::UInt128, w::Int)::Int128 = w >= 128 ? u % Int128 : ((u << (128 - w)) % Int128) >> (128 - w)
 "The bits `u` as a number of the type of `x`."
 like(@nospecialize(x), u::UInt128) = (local c = prim_code(x); c > 0 ? of_code(c, u) : of_bits(type_of(x)::PData, low(u, width(x))))
+small_low(u::UInt64, w::Int)::UInt64 = w >= 64 ? u : u & ((UInt64(1) << w) - UInt64(1))
+small_sign(u::UInt64, w::Int)::Int64 = ((u << (64 - w)) % Int64) >> (64 - w)
 wants(f::Symbol) = err(:ErrorException, string(f, ": value is not a primitive type"))
 is_prim(@nospecialize(x))::Bool = x isa Prim || x isa PBits || x isa PPtr || x isa PIntrinsic
 
@@ -25,6 +27,8 @@ function intrinsic(c::Int, a::Vector{Any})       # a[1] is the intrinsic itself;
         x isa PData || type_error(:bitcast, KINDS.DataType, x)
         local y = a[3]
         y isa PPtr && x.name === T_.Ptr && return PPtr(x, y.base, y.at)
+        local k, p = code_of(x), prim_code(y)
+        is_small(k) && is_small(p) && WIDTHS[k] == WIDTHS[p] && return of_small(k, small_bits(y))
         is_prim(y) || err(:ErrorException, "bitcast: value not a primitive type")
         bit_width(x) == width(y) || err(:ErrorException, "bitcast: argument size does not match size of target type")
         return of_bits(x, prim_bits(y))
@@ -86,6 +90,7 @@ function integer(c::Int, @nospecialize(x), @nospecialize(y))
         c == 26 && return x != y
         c == 1 && return -x
         c == 40 && return x & y
+        c == 28 && return x % UInt64 < y % UInt64
         c == 60 && return PTuple(Any[x + y, Base.add_with_overflow(x, y)[2]])
         c == 62 && return PTuple(Any[x - y, Base.sub_with_overflow(x, y)[2]])
         c == 64 && return PTuple(Any[x * y, Base.mul_with_overflow(x, y)[2]])
@@ -99,6 +104,46 @@ function integer(c::Int, @nospecialize(x), @nospecialize(y))
         c == 28 && return x < y
         c == 30 && return x <= y
     end
+    local p, q = prim_code(x), prim_code(y)
+    is_small(p) && is_small(q) && !(60 <= c <= 65) && (44 <= c <= 46 || WIDTHS[p] == WIDTHS[q]) && return small_integer(c, p, small_bits(x), small_bits(y), WIDTHS[p])
+    return wide_integer(c, x, y)
+end
+"An operation on numbers of `w` bits, 64 at most: `a` one of the type at `k` in `PRIMS`."
+function small_integer(c::Int, k::Int, a::UInt64, b::UInt64, w::Int)
+    c == 2 && return of_small(k, a + b)
+    c == 3 && return of_small(k, a - b)
+    c == 25 && return a == b
+    c == 26 && return a != b
+    c == 28 && return a < b
+    c == 30 && return a <= b
+    c == 27 && return small_sign(a, w) < small_sign(b, w)
+    c == 29 && return small_sign(a, w) <= small_sign(b, w)
+    c == 40 && return of_small(k, a & b)
+    c == 41 && return of_small(k, a | b)
+    c == 42 && return of_small(k, a ⊻ b)
+    c == 43 && return of_small(k, ~a)
+    c == 44 && return of_small(k, b >= w ? UInt64(0) : a << (b % Int))
+    c == 45 && return of_small(k, b >= w ? UInt64(0) : a >> (b % Int))
+    c == 46 && return of_small(k, (small_sign(a, w) >> (min(b, UInt64(w - 1)) % Int)) % UInt64)
+    c == 4 && return of_small(k, a * b)
+    c == 1 && return of_small(k, -a)
+    c == 47 && return of_small(k, bswap(a) >> (64 - w))
+    c == 48 && return of_small(k, count_ones(a) % UInt64)
+    c == 49 && return of_small(k, (leading_zeros(a) - (64 - w)) % UInt64)
+    c == 50 && return of_small(k, (a == 0 ? w : trailing_zeros(a)) % UInt64)
+    c == 72 && return of_small(k, small_sign(b, w) < 0 ? -a : a)
+    b == 0 && err(:DivideError)
+    (c == 6 || c == 67) && return of_small(k, div(a, b))
+    (c == 8 || c == 69) && return of_small(k, rem(a, b))
+    local n, d = small_sign(a, w), small_sign(b, w)
+    if d == -1                                               # (the least number has no opposite)
+        (c == 7 || c == 68) && return of_small(k, UInt64(0))
+        a == UInt64(1) << (w - 1) && err(:DivideError)
+        return of_small(k, -a)
+    end
+    return of_small(k, (c == 5 || c == 66 ? div(n, d) : rem(n, d)) % UInt64)
+end
+function wide_integer(c::Int, @nospecialize(x), @nospecialize(y))
     is_prim(x) && is_prim(y) || wants(INTRINSICS[c + 1])
     local w = width(x)
     44 <= c <= 46 || width(y) == w || err(:ErrorException, string(INTRINSICS[c + 1], ": types of a and b must match"))
@@ -169,6 +214,16 @@ function float_op(c::Int, x::F, y::F, z::F) where {F<:Union{Float16,Float32,Floa
 end
 
 function converted(c::Int, T::PData, @nospecialize(x))
+    if c <= 53                                               # a number of another width
+        local k, p = code_of(T), prim_code(x)
+        if is_small(k) && is_small(p) && (c == 53 ? WIDTHS[k] < WIDTHS[p] : WIDTHS[k] > WIDTHS[p])
+            local u = small_bits(x)
+            return of_small(k, c == 51 ? small_sign(u, WIDTHS[p]) % UInt64 : u)
+        end
+    end
+    return convert_wide(c, T, x)
+end
+function convert_wide(c::Int, T::PData, @nospecialize(x))
     is_prim(x) || wants(INTRINSICS[c + 1])
     local w, v = bit_width(T), width(x)
     if c == 51
