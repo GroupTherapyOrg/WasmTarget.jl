@@ -87,6 +87,22 @@ end
     programs_match(Finalizers; inputs = 1:3)
 end
 
+# a task's result, of a type known only as it runs, printed in a program that has a finalizer
+module Printed
+mutable struct Held; x::Int64; Held(x) = finalizer(h -> (h.x = 0; nothing), new(x)); end
+function a1(n::Int64)::Int64
+    local h = Held(n)
+    local t = @async h.x > 1 ? h : 2.5
+    local said = codeunits(string(fetch(t))::String)
+    finalize(h)
+    return 10 * foldl((a, b) -> (31a + b) % 1000003, said; init = 0) + h.x
+end
+end
+
+@testset "a task's result is printed in a program that has a finalizer" begin
+    programs_match(Printed; inputs = 1:3)
+end
+
 @testset "weak references answer as native Julia's" begin
     programs_match(Weak; inputs = 1:3)
 end
