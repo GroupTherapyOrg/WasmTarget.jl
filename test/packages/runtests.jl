@@ -1,16 +1,19 @@
 # Programs that use the most used packages, in Wasm against native Julia. Each group is a file beside this one, a module of programs
-# `f(n)::String`; `julia --project=test/packages test/packages/runtests.jl json tables` runs the groups named, or every one.
+# `f(n)::String`; `julia --project=test/packages test/packages/runtests.jl json tables` runs the groups named, or every one;
+# with --project=test/images, the groups of that folder.
 using Test
 using WasmTarget
 const W = WasmTarget
 include(joinpath(@__DIR__, "..", "programs.jl"))
 
-const GROUPS = sort!([first(splitext(f)) for f in readdir(@__DIR__) if endswith(f, ".jl") && f != basename(@__FILE__)])
+# the folder of the environment asked for: this one, or test/images, whose packages need an older Interpolations
+const FOLDER = dirname(Base.active_project())
+const GROUPS = sort!([first(splitext(f)) for f in readdir(FOLDER) if endswith(f, ".jl") && f != basename(@__FILE__)])
 const CHOSEN = isempty(ARGS) ? GROUPS : ARGS
 issubset(CHOSEN, GROUPS) || error("no such group: $(join(setdiff(CHOSEN, GROUPS), ", ")); the groups are $(join(GROUPS, ", "))")
 @testset "packages" begin
     @testset "$group" for group in CHOSEN
-        texts_match(include(joinpath(@__DIR__, group * ".jl")))
+        texts_match(include(joinpath(FOLDER, group * ".jl")))
     end
     # A replacement of a package's method (ext/) answers for each other method of the package's it takes calls of, as test/src/overlaid_methods.jl
     # has it for Julia's own: why each is right
@@ -20,6 +23,8 @@ issubset(CHOSEN, GROUPS) || error("no such group: $(join(setdiff(CHOSEN, GROUPS)
             :Schema => "names without types, which the replacement holds as it holds the rest",
             :_blocked_lu_fma => "a multiply-add of each lane, for every width there is an instruction for",
             :anyeltypedual => "asks the package's own method, as the program is compiled",
+            :check_args => "whether an array can be read at its address, which no array of a module has",
+            :filter_algorithm => "a recursive kernel's, which the replacement asks for first",
             :isequal_row => "a tuple of one column, the last of the package's calls to itself",
             :isinplace => "a SciMLFunction's, which the replacement asks for; and a FunctionWrappersWrapper's, which holds host pointers",
             :numargs => "a composed function's inner one; and a RuntimeGeneratedFunction's, which is made by eval",
