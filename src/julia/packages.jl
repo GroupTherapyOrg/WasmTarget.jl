@@ -193,7 +193,7 @@ import ..@closed, ..@exhaustive, ..@late_str, ..@parity, ..@quarantine, ..Abstra
        ..nir_runtime_member, ..nir_runtime_port_key, ..nir_setglobal_ref, ..nir_statement_frames,
        ..nir_tuple_type, ..nir_used_statements, ..nir_value_type, ..nir_vararg_call_tuple,
        ..nir_vararg_packing, ..no_counterpart_rejection, ..object_pointer_base, ..open_tuple_holds,
-       ..open_type_tables, ..open_type_value_kinds, ..primitive_register, ..record_arities,
+       ..open_type_tables, ..open_type_value_kinds, ..own_tuple_class, ..primitive_register, ..record_arities,
        ..record_member_tests, ..record_typeof, ..record_typeof_message, ..record_typeof_unmade,
        ..register_constant_class, ..reject!, ..run_time_type_value!, ..sd_get, ..setfield_order,
        ..setfield_raise, ..spec_name_valid, ..stored_inline, ..tested_type, ..throw_atomic_error,
