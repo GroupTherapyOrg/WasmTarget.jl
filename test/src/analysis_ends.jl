@@ -82,7 +82,9 @@ const SCOPED = Base.ScopedValues.ScopedValue[Base.ScopedValues.ScopedValue(k) fo
 g12(n::Int64) = Base.ScopedValues.with((SCOPED[k] => k * n for k in 1:10n)...) do
     local count, total = 0, 0
     for (key, value) in Core.current_scope().values
-        count += key in SCOPED
+        # (Julia 1.14 runs a test set in a scope of its own, which the native answer finds here too)
+        key in SCOPED || continue
+        count += 1
         total += value::Int64
     end
     return string(count, " ", total)
