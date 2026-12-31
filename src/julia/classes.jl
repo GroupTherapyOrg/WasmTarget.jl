@@ -116,7 +116,7 @@ fact: visitInstanceConstant rejects with it, and type_value_unmade reads it.
 
 @quarantine pin"julia/src/staticdata.c:1105 jl_queue_for_serialization_" "one source of the host compiler and scheduler types that cannot be serialized as WasmGC constants: read by both _meet_constant! (before walking fields) and constant_unmade" Core.DataType function host_runtime_constant_unmade(cls::DataType)::Union{Rejection,Nothing}
     cls in HOST_RUNTIME_CONSTANT_TYPES || return nothing
-    return Unquarantined("src/julia/classes.jl host_runtime_constant_unmade: a constant of host runtime type $cls cannot be serialized into a WasmGC module")
+    return Unquarantined("src/julia/classes.jl host_runtime_constant_unmade: a constant of host runtime type $(julia_text(cls)) cannot be serialized into a WasmGC module")
 end
 
 @quarantine pin"dart2wasm/lib/constants.dart:908 ConstantCreator.visitInstanceConstant" "dart2wasm/lib/constants.dart:908 ConstantCreator.visitInstanceConstant makes an instance constant of its class's info; a Julia primitive type with no builtin type and no integer register has none but a 128-bit integer's" Base.isprimitivetype function constant_unmade(translator, cls::DataType)::Union{Rejection,Nothing}
@@ -124,9 +124,9 @@ end
     host_unmade === nothing || return host_unmade
     haskey(translator.builtin_types[], cls) && return nothing
     isprimitivetype(cls) && !type_expand_integer(cls) && !managed_pointer(cls) && !register_constant_class(translator, cls) &&
-        return Unquarantined("src/constants.jl visitInstanceConstant: a constant of the primitive type $cls, with no wasm representation")
+        return Unquarantined("src/constants.jl visitInstanceConstant: a constant of the primitive type $(julia_text(cls)), with no wasm representation")
     haskey(translator.class_info, cls) ||
-        return Internal("dart2wasm/lib/constants.dart:908 ConstantCreator.visitInstanceConstant: the class $cls of the constant has no class info")
+        return Internal("dart2wasm/lib/constants.dart:908 ConstantCreator.visitInstanceConstant: the class $(julia_text(cls)) of the constant has no class info")
     return nothing
 end
 
@@ -2226,6 +2226,14 @@ end
     return out
 end
 
+# the tuple class among a receiver's classes that is held as its own struct, never as a record: the only class such a receiver holds
+# beside Nothing (field_receiver_classes), so the one left once a read's site has raised for that
+@quarantine pin"pkg/dart2wasm/lib/translator.dart:1597 Translator.convertType" "a value type in a slot of its own type is not boxed, and is read there without a dispatch" Core.Tuple function own_tuple_class(classes::Vector{DataType})::Union{Nothing,DataType}
+    length(classes) == 1 || return nothing
+    local c = only(classes)
+    return c <: Tuple && boxed_record_class(c) !== nothing ? c : nothing
+end
+
 # the name of the field Julia's getfield reads at position `f` of a value of the class `c`, or nothing past
 # its fields: get_checked_fieldindex (julia/src/builtins.c:994) checks the index against jl_datatype_nfields
 # of the value's own type and raises BoundsError of the value and the index past it (:1006 jl_bounds_error).
@@ -2381,6 +2389,8 @@ reads it where dart reads TFA's selector ids. A receiver of a concrete type is a
         # no class left whose field it reads: every value the program makes raises at the site, or none is of the receiver's type,
         # and the site ends there (visitInstanceGet, visitInstanceSet); a selector would have no member
         isempty(admitted) && continue
+        # the one tuple class of a receiver held as its own struct is read there (visitInstanceGet)
+        own_tuple_class(admitted) === nothing || continue
         local name = field_selector_name(name_op.c.val, admitted)
         # a getter selector reads its field in every class it admits (ImplicitFieldAccessorCodeGenerator):
         # a field WasmTarget holds in another form than Julia's rejects at this site, as _directGet's read
@@ -2557,9 +2567,9 @@ variable, or of a target whose return Julia must convert to `rt`, rejects at the
     for b in t.component
         b.ci.def === mi && (body = b; break)
     end
-    body === nothing && reject!(Internal("$here: $mi, which Julia's verifier requires compiled (julia/Compiler/src/verifytrim.jl:258), no body of the closed world"), at)
+    body === nothing && reject!(Internal("$here: $(julia_text(mi)), which Julia's verifier requires compiled (julia/Compiler/src/verifytrim.jl:258), no body of the closed world"), at)
     body.ci.rettype <: rt ||
-        reject!(Unquarantined("$here: $mi returns $(body.ci.rettype), which emit_cfunction converts to $rt (julia/src/codegen.cpp:7605)"), at)
+        reject!(Unquarantined("$here: $(julia_text(mi)) returns $(body.ci.rettype), which emit_cfunction converts to $rt (julia/src/codegen.cpp:7605)"), at)
     local statics = t.constants[]._constant_accessor[].statics
     local key = (mi, rt, argt)
     local slot = get(statics.cfunction_slots, key, 0)
@@ -2588,7 +2598,7 @@ end
     local b = WasmBuilder.body(fn)
     local sig = Dart2Wasm.signature_for_direct_call(t, mi)
     length(sig.inputs) == length(cin) ||
-        reject!(Unquarantined("$here: $mi takes $(length(sig.inputs)) wasm parameters, the C signature $(length(cin)) (a callee carrying data)"), at)
+        reject!(Unquarantined("$here: $(julia_text(mi)) takes $(length(sig.inputs)) wasm parameters, the C signature $(length(cin)) (a callee carrying data)"), at)
     for (l, w) in zip(WasmBuilder.locals(fn), sig.inputs)
         WasmBuilder.local_get(b, l)
         Dart2Wasm.convert_type(t, b, l.type, w)

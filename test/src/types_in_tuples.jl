@@ -67,11 +67,32 @@ u1(n::Int64) = n > 5 ? string(nobody_defines_this) : string(n)
 u2(n::Int64) = try string(nobody_defines_this) catch e; string(e isa UndefVarError, " ", (e::UndefVarError).var) end
 end
 
+# a field of a tuple or nothing, by `getfield`, which leaves the receiver both to the read
+module OrNothing
+const MANY = Any[1, 2.5, "a", true]
+@noinline typed(n) = n > 0 ? (typeof(MANY[n]), n) : nothing
+@noinline any_and_int(n) = n > 0 ? (MANY[n], n) : nothing
+@noinline ints(n) = n > 0 ? (n, n + 1) : nothing
+@noinline named(n) = n > 0 ? (a = n, b = typeof(MANY[n])) : nothing
+@noinline deep(n) = n > 0 ? ((n, "x"), n) : nothing
+o1(n::Int64) = (t = typed(n); string(getfield(t, 1), getfield(t, 2)))
+o2(n::Int64) = (t = any_and_int(n); string(getfield(t, 1), getfield(t, 2)))
+o3(n::Int64) = (t = ints(n); string(getfield(t, 1) + getfield(t, 2)))
+o4(n::Int64) = (t = named(n); string(getfield(t, :b), getfield(t, 1)))
+o5(n::Int64) = (t = deep(n); string(getfield(getfield(t, 1), 2), getfield(t, 1)))
+o6(n::Int64) = (t = typed(n - 2); try string(getfield(t, 2)) catch e; string(typeof(e)) end)
+o7(n::Int64) = (t = ints(n - 2); try string(getfield(t, 3)) catch e; string(typeof(e)) end)
+o8(n::Int64) = (t = named(n - 1); try string(getfield(t, :c)) catch e; string(typeof(e)) end)
+end
+
 @testset "type values held in tuples, as native Julia" begin
     texts_match(Held)
 end
 @testset "types through a tuple the optimizer removes, as native Julia" begin
     texts_match(Unseen)
+end
+@testset "a field of a tuple or nothing, as native Julia" begin
+    texts_match(OrNothing)
 end
 @testset "a global no code defines, as native Julia" begin
     texts_match(Undefined)

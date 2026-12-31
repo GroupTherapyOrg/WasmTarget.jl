@@ -285,7 +285,7 @@ located.
             for cls in get(classes, t, Set{Type}())
                 local info = cls isa DataType && isprimitivetype(cls) ? get(translator_.class_info, cls, nothing) : nothing
                 info === nothing &&
-                    reject!(Internal("$at: the primitive $t of $cls, no primitive class with class info to box it in"), at)
+                    reject!(Internal("$at: the primitive $t of $(julia_text(cls)), no primitive class with class info to box it in"), at)
                 push!(boxes, info.struct_)
             end
             isempty(boxes) && reject!(Internal("$at: the primitive $t, which no target's type stands for"), at)
@@ -492,7 +492,7 @@ formal(dev/formal/MCFieldSelectorTableSiteCheck.tla) SiteCheckTraps, RowsHoldGet
         for (_, selector) in self._selector_info
             haskey(selectors_in_class[cls], selector) && continue
             cls in calls[selector.id + 1].classes &&
-                reject!(Unquarantined("src/dispatch_table.jl build: $cls, which a call of $(selector.name)$(selector.is_setter ? "'s setter" : "") reaches, holds Julia's field and its class layout no accessor of it, a target not yet written"), at)
+                reject!(Unquarantined("src/dispatch_table.jl build: $(julia_text(cls)), which a call of $(selector.name)$(selector.is_setter ? "'s setter" : "") reaches, holds Julia's field and its class layout no accessor of it, a target not yet written"), at)
         end
     end
     for (_, selector) in self._selector_info

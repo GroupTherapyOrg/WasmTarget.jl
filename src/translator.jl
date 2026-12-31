@@ -953,7 +953,7 @@ dart's walk to a type parameter's bound has nothing to walk.
     end
     cls isa DataType && Base.isType(cls) && cls.parameters[1] isa TypeVar && (cls = supertype(DataType))
     cls isa DataType && Base.isType(cls) && !(cls.parameters[1] isa TypeVar) && (cls = type_value_class(cls.parameters[1], self.component))
-    cls isa DataType || reject!(Unquarantined("src/translator.jl toMostSpecificInterfaceType: $original_type, no class but a $(typeof(cls))"), at)
+    cls isa DataType || reject!(Unquarantined("src/translator.jl toMostSpecificInterfaceType: $(julia_text(original_type)), no class but a $(typeof(cls))"), at)
     return Nothing <: original_type && cls !== Any ? Union{Nothing,cls} : cls
 end
 
@@ -990,14 +990,14 @@ read as the zero-extended i32 (dart's WasmI8 and WasmI16; Julia's 8- and 16-bit 
     wasm_type isa WasmBuilder.IR.ValueType && return wasm_type
     # We represent the packed i8/i16 types as zero-extended i32 type.
     wasm_type isa WasmBuilder.IR.PackedType && return WasmBuilder.IR.NumType_i32
-    reject!(Internal("dart2wasm/lib/translator.dart:1044 Translator.translateType: Cannot translate $type_ to wasm type."), "Translator.translateType")
+    reject!(Internal("dart2wasm/lib/translator.dart:1044 Translator.translateType: Cannot translate $(julia_text(type_)) to wasm type."), "Translator.translateType")
 end
 
 # a class's superclasses are Julia's supertype chain, Any its root, read from the closed world's one type chain,
 # computed once with the class ids (ClassIdNumbering.superclasses, K1.7), never walked again here
 @parity "dart2wasm/lib/translator.dart:1056 Translator._hasSuperclass" function _has_superclass(self::Translator, cls::DataType, superclass::DataType)::Bool
     local chain = get(self.class_id_numbering[].superclasses, cls, nothing)
-    chain === nothing && reject!(Internal("dart2wasm/lib/translator.dart:1056 Translator._hasSuperclass: $cls is no class of the closed world"), "Translator._hasSuperclass")
+    chain === nothing && reject!(Internal("dart2wasm/lib/translator.dart:1056 Translator._hasSuperclass: $(julia_text(cls)) is no class of the closed world"), "Translator._hasSuperclass")
     return any(c -> c === superclass, chain)
 end
 
@@ -1069,17 +1069,17 @@ the representation here is a reference to the join's struct, each value boxed in
         if builtin !== nothing
             nullable || return builtin
             local box = get(self.class_info, cls, nothing)
-            box === nothing && reject!(Internal("$at: the primitive class $cls has no class info, its box"), at)
+            box === nothing && reject!(Internal("$at: the primitive class $(julia_text(cls)) has no class info, its box"), at)
             return type_with_nullability(box, nullable)
         end
         # a 128-bit primitive class (Julia's i128) is its class's struct of two i64 halves (src/julia/classes.jl), a regular
         # class, and so is a Ptr, a managed pointer's base and offset (src/julia/classes.jl managed_pointer)
         unbox && !type_expand_integer(cls) && !managed_pointer(cls) &&
-            reject!(Unquarantined("src/translator.jl translateStorageType: the primitive class $cls, with no wasm representation"), at)
+            reject!(Unquarantined("src/translator.jl translateStorageType: the primitive class $(julia_text(cls)), with no wasm representation"), at)
     end
     # Regular class.
     local info = get(self.class_info, cls, nothing)
-    info === nothing && reject!(Internal("$at: the class $cls has no class info"), at)
+    info === nothing && reject!(Internal("$at: the class $(julia_text(cls)) has no class info"), at)
     return WasmBuilder.with_nullability(repr(info), nullable)
 end
 
@@ -1092,7 +1092,7 @@ variable rejects, located.
 """
 @parity "dart2wasm/lib/translator.dart:1205 Translator.arrayTypeForDartType" function array_type_for_dart_type(self::Translator, type_::Type; mutable_::Bool)::WasmBuilder.IR.ArrayType
     Base.has_free_typevars(type_) &&
-        reject!(Unquarantined("src/translator.jl arrayTypeForDartType: the element type $type_, whose free type variables an unspecialized method leaves open"), "Translator.arrayTypeForDartType")
+        reject!(Unquarantined("src/translator.jl arrayTypeForDartType: the element type $(julia_text(type_)), whose free type variables an unspecialized method leaves open"), "Translator.arrayTypeForDartType")
     return wasm_array_type(self, translate_storage_type(self, type_; unbox = false), julia_text(type_); mutable_ = mutable_)
 end
 
@@ -1151,7 +1151,7 @@ type, so every type takes translateExternalType's, which must be a reference her
         end
     end
     local external = translate_external_type(self, type_)
-    external isa WasmBuilder.IR.RefType || reject!(Internal("$at: $type_ crosses the boundary as $external, no reference"), at)
+    external isa WasmBuilder.IR.RefType || reject!(Internal("$at: $(julia_text(type_)) crosses the boundary as $external, no reference"), at)
     return external
 end
 
@@ -1235,7 +1235,7 @@ Reshaped: `boxed_class` — dart's boxedClasses keys a box by the wasm type, whi
         local cls = something(from_tuple)
         local rinfo = get(self.class_info, something(boxed_record_class(cls)), nothing)
         local info = self.class_info[cls]
-        rinfo === nothing && reject!(Internal("$at: no record class for the tuple $cls"), at)
+        rinfo === nothing && reject!(Internal("$at: no record class for the tuple $(julia_text(cls))"), at)
         local fields = class_instance_fields(cls, at)
         local rfields = class_instance_fields(rinfo.cls, at)
         local temp = WasmBuilder.add_local(b, info.non_nullable_type)
@@ -1279,7 +1279,7 @@ Reshaped: `boxed_class` — dart's boxedClasses keys a box by the wasm type, whi
         local cls = something(to_tuple)
         local rinfo = get(self.class_info, something(boxed_record_class(cls)), nothing)
         local info = self.class_info[cls]
-        rinfo === nothing && reject!(Internal("$at: no record class for the tuple $cls"), at)
+        rinfo === nothing && reject!(Internal("$at: no record class for the tuple $(julia_text(cls))"), at)
         local fields = class_instance_fields(cls, at)
         local rfields = class_instance_fields(rinfo.cls, at)
         local rec = WasmBuilder.add_local(b, rinfo.non_nullable_type)
@@ -1332,9 +1332,9 @@ Reshaped: `boxed_class` — dart's boxedClasses keys a box by the wasm type, whi
             local cls = something(boxed_class)
             local info = get(self.class_info, cls, nothing)
             (info !== nothing && isprimitivetype(cls)) ||
-                reject!(Internal("$at: boxing a $from as $cls, no primitive class with class info"), at)
+                reject!(Internal("$at: boxing a $from as $(julia_text(cls)), no primitive class with class info"), at)
             WasmBuilder.is_subtype_of(WasmBuilder.IR.RefType_def(info.struct_; nullable = false), to) ||
-                reject!(Internal("$at: the box of $cls is not a subtype of $to"), at)
+                reject!(Internal("$at: the box of $(julia_text(cls)) is not a subtype of $to"), at)
             local temp = WasmBuilder.add_local(b, from)
             WasmBuilder.local_set(b, temp)
             WasmBuilder.i32_const(b, class_id(info))
@@ -1347,7 +1347,7 @@ Reshaped: `boxed_class` — dart's boxedClasses keys a box by the wasm type, whi
             local cls = something(boxed_class)
             local info = get(self.class_info, cls, nothing)
             (info !== nothing && isprimitivetype(cls)) ||
-                reject!(Internal("$at: unboxing to a $to as $cls, no primitive class with class info"), at)
+                reject!(Internal("$at: unboxing to a $to as $(julia_text(cls)), no primitive class with class info"), at)
             if !WasmBuilder.is_subtype_of(from.heap_type, info.struct_)
                 # Cast to box type
                 WasmBuilder.ref_cast(b, info.non_nullable_type)
@@ -1527,7 +1527,7 @@ nullable, its own class's box), so `this` and an argument of the class read one 
         cls = box_class
     end
     local info = get(self.class_info, cls, nothing)
-    info === nothing && reject!(Internal("$at: the class $cls of $member's `this` has no class info"), at)
+    info === nothing && reject!(Internal("$at: the class $(julia_text(cls)) of $member's `this` has no class info"), at)
     return WasmBuilder.with_nullability(repr(info), nullable)
 end
 
@@ -1800,7 +1800,7 @@ end
 # the closed world like any other
 @parity "dart2wasm/lib/translator.dart:2484 Translator.getRecordClassInfo" function get_record_class_info(self::Translator, record_type::Type)::ClassInfo
     local info = record_type isa DataType ? get(self.class_info, record_type, nothing) : nothing
-    info === nothing && reject!(Internal("dart2wasm/lib/translator.dart:2484 Translator.getRecordClassInfo: the record type $record_type has no class info"), "Translator.getRecordClassInfo")
+    info === nothing && reject!(Internal("dart2wasm/lib/translator.dart:2484 Translator.getRecordClassInfo: the record type $(julia_text(record_type)) has no class info"), "Translator.getRecordClassInfo")
     return info
 end
 
@@ -1878,7 +1878,7 @@ Reshaped: `topLevelExternalMemoryGetter` — an ExternalMemoryGetter, which has 
         WasmBuilder.ref_func(b, get_dummy_function(get_dummy_values_collector_for_module(self, b.module_builder), type_))
         return nothing
     end
-    reject!(Internal("dart2wasm/lib/translator.dart:2625 Translator.instantiateDummyValueHeapType: no dummy value of $type_"), "Translator.instantiateDummyValueHeapType")
+    reject!(Internal("dart2wasm/lib/translator.dart:2625 Translator.instantiateDummyValueHeapType: no dummy value of $(julia_text(type_))"), "Translator.instantiateDummyValueHeapType")
 end
 
 @parity "dart2wasm/lib/translator.dart:2665 CompilationQueue" CompilationQueue(translator::KernelNodes)::CompilationQueue = CompilationQueue(Val(:_), translator)
@@ -2191,7 +2191,7 @@ heap type's dummy for a non-nullable one; any other type rejects, located, where
             instantiate_heap_type(b, heap_type)
         end
     else
-        reject!(Internal("dart2wasm/lib/translator.dart:3886 instantiateDummyValue: Unsupported global type $type_"), "instantiateDummyValue")
+        reject!(Internal("dart2wasm/lib/translator.dart:3886 instantiateDummyValue: Unsupported global type $(julia_text(type_))"), "instantiateDummyValue")
     end
     return nothing
 end

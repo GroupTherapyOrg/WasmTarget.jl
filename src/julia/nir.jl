@@ -1379,7 +1379,7 @@ counterpart of rust's `transmute`.
         end
         for (emi, _) in world.entries
             any(b -> b.ci.def === emi, bodies) ||
-                reject!(Internal("src/julia/nir.jl: the closed world's entry $emi has no body"), at)
+                reject!(Internal("src/julia/nir.jl: the closed world's entry $(julia_text(emi)) has no body"), at)
         end
         # Compile-time exception_mode gating (formal(dev/formal/ExceptionMode.tla) ControlNoPayload, NoneNoCatch):
         # verify with exact call-chain provenance before codegen runs.
@@ -1718,7 +1718,7 @@ for (`Argument(1)` the callee itself), a varargs method's last argument the pack
     va === nothing || a.n != va.first || return va.packed
     local ps = Base.unwrap_unionall(mi.specTypes).parameters
     1 <= a.n <= (va === nothing ? length(ps) : va.first - 1) && ps[a.n] isa Type && !(ps[a.n] isa Core.TypeofVararg) ||
-        reject!(Unquarantined("src/julia/nir.jl: argument $(a.n) of $(rejection_text(mi)), outside its signature $(mi.specTypes)"), rejection_text(mi))
+        reject!(Unquarantined("src/julia/nir.jl: argument $(a.n) of $(rejection_text(mi)), outside its signature $(julia_text(mi.specTypes))"), rejection_text(mi))
     return ps[a.n]
 end
 

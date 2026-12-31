@@ -708,7 +708,7 @@ end
 `x`'s text as Julia prints it (`string(x)`) for a MethodInstance (base/show.jl:1380 show_mi: "MethodInstance for "
 and its call), a type, a type variable, a Vararg or a module, built with no read of a program binding (this file's
 header): the one text a rejection's site, a function's name, a class's struct name and a run-time type's name carry.
-Any other value is Base's `string`, which reads no binding.
+Any other value is Base's `string`, in the newest world, which has the bindings a method's text may read.
 """
 @quarantine pin"precedent(julia: base/show.jl:1380 show_mi)" "a MethodInstance's text is \"MethodInstance for \" and its signature's call; a type's its show" Core.MethodInstance function julia_text(@nospecialize(x))::String
     if x isa Core.MethodInstance
@@ -733,5 +733,5 @@ Any other value is Base's `string`, which reads no binding.
         return last(text)
     end
     x isa Union{TypeVar,Core.TypeofVararg,Module} && return sprint(_jt_show, x)
-    return string(x)
+    return Base.invokelatest(string, x)::String
 end

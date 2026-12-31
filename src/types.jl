@@ -67,7 +67,7 @@ parameters, a `UnionAll`, and its `TypeVar`. The translator is held as `KernelNo
         local self
         local info(cls::DataType, anchor::String)::ClassInfo = begin
             local i = get(self.translator.class_info, cls, nothing)
-            i === nothing && reject!(Internal("$anchor: the class $cls is not a class of the closed world"), anchor)
+            i === nothing && reject!(Internal("$anchor: the class $(julia_text(cls)) is not a class of the closed world"), anchor)
             i
         end
         local none(anchor::String, why::String) = () -> reject!(Internal("$anchor: $why"), anchor)
@@ -336,7 +336,7 @@ end
 # a field index is wasm's, from 0; Julia's vectors count from 1
 @parity "dart2wasm/lib/types.dart:107 Types.classAndFieldToType" function class_and_field_to_type(self::Types, cls::DataType, field_index::Int64)::WasmBuilder.IR.ValueType
     local info = get(self.translator.class_info, cls, nothing)
-    info === nothing && reject!(Internal("dart2wasm/lib/types.dart:107 Types.classAndFieldToType: the class $cls is not a class of the closed world"), "Types.classAndFieldToType")
+    info === nothing && reject!(Internal("dart2wasm/lib/types.dart:107 Types.classAndFieldToType: the class $(julia_text(cls)) is not a class of the closed world"), "Types.classAndFieldToType")
     return WasmBuilder.unpacked(info.struct_.fields[field_index + 1].type)
 end
 
@@ -409,10 +409,10 @@ class of the closed world has no id, and it rejects, located.
 @parity "dart2wasm/lib/types.dart:207 Types._makeInterfaceType" function _make_interface_type(self::Types, code_gen::AstCodeGenerator, type_::DataType)::Nothing
     # dart's InterfaceType is the type of a class, a DataType in Julia (the Kernel row's Type narrowed);
     # any other type reaching here is WasmTarget's own defect
-    type_ isa DataType || reject!(Internal("dart2wasm/lib/types.dart:207 Types._makeInterfaceType: $type_, no class's type"), "Types._makeInterfaceType")
+    type_ isa DataType || reject!(Internal("dart2wasm/lib/types.dart:207 Types._makeInterfaceType: $(julia_text(type_)), no class's type"), "Types._makeInterfaceType")
     local b = code_gen.b[]
     local info = get(self.translator.class_info, type_, nothing)
-    info === nothing && reject!(Unquarantined("src/types.jl _makeInterfaceType: the type value $type_ denotes no class of the closed world"), "Types._makeInterfaceType")
+    info === nothing && reject!(Unquarantined("src/types.jl _makeInterfaceType: the type value $(julia_text(type_)) denotes no class of the closed world"), "Types._makeInterfaceType")
     WasmBuilder.i32_const(b, encoded_nullability(type_))
     WasmBuilder.i32_const(b, class_id(info))
     if Base.has_free_typevars(type_)
@@ -442,7 +442,7 @@ class of the closed world has no id, and it rejects, located.
         end
         local unmade = type_value_unmade(self.translator, type_)
         unmade === nothing ||
-            reject!(Unquarantined("src/types.jl _makeInterfaceType: the parameters of $type_, whose parameter value has no constant ($(something(unmade)))"), "Types._makeInterfaceType")
+            reject!(Unquarantined("src/types.jl _makeInterfaceType: the parameters of $(julia_text(type_)), whose parameter value has no constant ($(something(unmade)))"), "Types._makeInterfaceType")
     end
     instantiate_constant(self.translator.constants[], b, NirConst(Core.Const(type_.parameters)), translate_type(self.translator, Core.SimpleVector))
     return nothing
@@ -496,7 +496,7 @@ rejection.
     # a literal holding a TypeVar value, never a scope's parameter (above): the object itself, where it has a constant
     local unmade = type_value_unmade(self.translator, type_)
     unmade === nothing ||
-        reject!(Unquarantined("src/types.jl makeType: the type $type_, a literal holding a TypeVar value, whose type value has no constant ($(something(unmade)))"), "Types.makeType")
+        reject!(Unquarantined("src/types.jl makeType: the type $(julia_text(type_)), a literal holding a TypeVar value, whose type value has no constant ($(something(unmade)))"), "Types.makeType")
     instantiate_constant(self.translator.constants[], b, NirConst(Core.Const(type_)), non_nullable_type_type(self))
     return non_nullable_type_type(self)
 end
@@ -510,7 +510,7 @@ nested in it (see `_FunctionTypeParameterOffsetCollector`).
 @parity "dart2wasm/lib/types.dart:413 Types.computeFunctionTypeParameterOffset" function compute_function_type_parameter_offset(self::Types, type_::Type)::Int
     # dart's generic function type is a binder of its type parameters, a UnionAll in Julia (the Kernel
     # row's Type narrowed), which binds one parameter, never none; any other type is WasmTarget's defect
-    type_ isa UnionAll || reject!(Internal("dart2wasm/lib/types.dart:413 Types.computeFunctionTypeParameterOffset: $type_, no binder"), "Types.computeFunctionTypeParameterOffset")
+    type_ isa UnionAll || reject!(Internal("dart2wasm/lib/types.dart:413 Types.computeFunctionTypeParameterOffset: $(julia_text(type_)), no binder"), "Types.computeFunctionTypeParameterOffset")
     local offset = get(self.function_type_parameter_offset, type_, nothing)
     offset === nothing || return offset
     visit_function_type(_FunctionTypeParameterOffsetCollector(self), type_)
