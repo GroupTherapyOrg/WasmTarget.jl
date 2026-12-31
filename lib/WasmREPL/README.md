@@ -20,18 +20,20 @@ page run Julia source text it has never seen.
 | | |
 |---|---|
 | Source text | parsed, lowered, inferred and optimized by Julia 1.14's own code, running in the page |
-| Speed | a function that runs often is compiled to WebAssembly in the page |
+| Speed | a function that runs often is compiled to WebAssembly in the page, by Julia's own compiler, itself written ahead as WebAssembly |
 | Prompt | values shown as in Julia's REPL, `ans`, `;` to hide, `pkg>` with `]`, completion with Tab |
 | Errors | Julia's own messages, with stack traces |
 | Standard library | among others LinearAlgebra, Random, Statistics, Dates, Printf, Test and Pkg |
 | Packages | `Pkg.add` of a package written in Julia, from the General registry |
 
-`test/programs.txt` has 205 programs. In the last full run, with each function compiled after its second call, 204 answered exactly as native
-Julia. The other one prints a table of test times, and its column was wider because the test took longer in the page.
+`test/programs.txt` has 205 programs. All of them answer exactly as native Julia, interpreted and with each function compiled after its second
+call. `test/everyday.txt` has 100 lines the image was not trained on: of the 97 whose output does not depend on random numbers, 90 print exactly
+what native Julia's prompt prints. Two of the others need the eigenvalue routines of the next image, four list a `MethodError`'s closest
+candidates in another order, and one prints a time.
 
 ## What does not work yet
 
-- Compiling a new function in the page takes a few tenths of a second. This is the main thing being worked on.
+- A first visit downloads about 37 MB, compressed. This is the main thing to improve, with the time a new function takes to compile.
 - Packages that need a compiled library (a `_jll`) or run a program while they install.
 - `eigen(A, B)` and `schur(A, B)` of two general matrices, `readline()`, and more than one thread.
 - A stack trace gives the line where a function of Julia's own starts, not the statement, and leaves out inlined functions.
@@ -61,7 +63,7 @@ Writing the image needs about 10 GB of memory. [DESIGN.md](DESIGN.md) says where
 | `src/toplevel.jl`, `src/macros.jl` | top-level code, struct definitions, `macroexpand` | `toplevel.c`, `ast.c`, `macroexpand.scm` |
 | `src/image.jl`, `build/write.jl` | the image, read when first asked for, and what writes it | `staticdata.c` in purpose |
 | `src/optimized.jl`, `src/emit.jl` | code Julia's compiler makes in the page, and WebAssembly from it | V8's Liftoff; "Beyond Relooper" |
-| `src/whole.jl`, `build/whole.jl` | the image's functions written ahead as WebAssembly (not loaded by the page yet) | |
+| `src/whole.jl`, `build/whole.jl` | the image's functions written ahead as WebAssembly (`compiler.wasm` beside the page) | |
 | `src/files.jl`, `build/packages.jl` | files in memory, the registry, and Pkg in a page | Emscripten's MEMFS |
 | `build/matrices.jl`, `build/eigenvalues.jl` | matrix routines in Julia | reference LAPACK |
 | `src/page.jl` | what a page calls | |

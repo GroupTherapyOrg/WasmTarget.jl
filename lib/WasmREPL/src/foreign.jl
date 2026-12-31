@@ -79,8 +79,7 @@ function foreign(n::Symbol, a::Vector{Any}, fr::Frame)      # a[1] is the type o
     elseif n === :jl_compress_codelocs
         return compress_codelocs(count_of(a[2]), Int[count_of(x) for x in array_elems(a[3]::PObj)])
     elseif n === :jl_type_intersection_with_env
-        local both = subtype(a[2], a[3]) ? a[2] : meet(a[2], a[3])
-        return PSvec(Any[both, PSvec(both === BOTTOM ? Any[] : compiler_env(both, a[3]))])
+        return met_with_env(a[2], a[3])
     elseif n === :jl_gf_invoke_lookup
         local ts = unwrap_all(a[2])
         ts isa PData || return nothing
@@ -812,6 +811,24 @@ function held_values!(out::Vector{Any}, @nospecialize(x), T::PData = type_of(x))
         held_inline(t) ? held_values!(out, v, t::PData) : push!(out, v)
     end
     return out
+end
+
+# What was asked of two types and answered: how types relate never changes. Julia's printing of a type asks this of every alias it knows, and does
+# so again for each method an error lists.
+const MET = Dict{UInt,Vector{Tuple{Any,Any,PSvec}}}()
+const MET_COUNT = Ref(0)
+"The types both of two hold, and what the variables of the second are then."
+function met_with_env(@nospecialize(x), @nospecialize(y))::PSvec
+    local h = mix(hash_type(x), hash_type(y))
+    local had = get(MET, h, nothing)
+    if had !== nothing
+        for (p, q, answer) in had; q === y && same_type(p, x) && return answer; end      # (the second's own variables are in the answer)
+    end
+    local both = subtype(x, y) ? x : meet(x, y)
+    local answer = PSvec(Any[both, PSvec(both === BOTTOM ? Any[] : compiler_env(both, y))])
+    (MET_COUNT[] += 1) > 20_000 && (empty!(MET); MET_COUNT[] = 1)
+    push!(get!(() -> Tuple{Any,Any,PSvec}[], MET, h), (x, y, answer))
+    return answer
 end
 
 "The methods a call of these types may reach, the most specific first (gf.c ml_matches)."

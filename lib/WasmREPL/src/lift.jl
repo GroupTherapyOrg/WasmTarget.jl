@@ -276,7 +276,8 @@ function init_values!()
 end
 function load_methods!()
     local ms = Method[]; Base.visit(m -> push!(ms, m), Core.methodtable)
-    for m in ms; Base.moduleroot(m.module) === Main || m.dispatch_status == 0 || add_method!(lift_method(m)); end      # (0: another took its place)
+    # (a list is asked from its end, the last one defined first: so what errors and `methods` list comes in the order of Julia's own table)
+    for m in Iterators.reverse(ms); Base.moduleroot(m.module) === Main || m.dispatch_status == 0 || add_method!(lift_method(m)); end      # (0: another took its place)
     return length(ms)
 end
 

@@ -1,0 +1,100 @@
+collect(1:0.5:3)
+[i * j for i in 1:3, j in 1:4]
+x = 3; "x squared is $(x^2)"
+round(2.71828; digits = 3), floor(Int, 2.7), ceil(2.1), trunc(Int, -2.7)
+d = Dict("b" => 2, "a" => 1); sort(collect(d))
+split("a,b;c", [',', ';'])
+replace("hello world", "o" => "0", "l" => "L")
+occursin(r"\d+", "abc123"), match(r"(\w+)@(\w+)", "me@home").captures
+reshape(1:6, 2, 3)
+hcat([1, 2], [3, 4]), vcat([1 2], [3 4])
+A = [4.0 -2; 1 1]; using LinearAlgebra; eigen(A)
+exp([0.0 1; -1 0])
+schur([1.0 2; 3 4]).values
+using LinearAlgebra; svd([3.0 0; 0 4]).S, det([1 2; 3 4]), tr([1 2; 3 4]), rank([1 2; 2 4])
+[1 2; 3 4] \ [5, 6]
+inv([1//2 1//3; 1//4 1//5])
+1//3 + 1//6, big(2)^100, 0x1f, 0b101, 1e-3
+factorial(20), binomial(10, 3), gcd(12, 18), lcm(4, 6)
+isprime(n) = n > 1 && all(n % d != 0 for d in 2:isqrt(n)); filter(isprime, 1:30)
+mutable struct Counter; n::Int; end; c = Counter(0); for _ in 1:5; c.n += 1; end; c
+abstract type Shape end; struct Circle <: Shape; r::Float64; end; struct Sq <: Shape; s::Float64; end; area(c::Circle) = π * c.r^2; area(s::Sq) = s.s^2; sum(area, Shape[Circle(1), Sq(2)])
+function fib(n); a, b = 0, 1; for _ in 1:n; a, b = b, a + b; end; a; end; [fib(i) for i in 0:10]
+let s = 0; for i in 1:1000; s += i^2; end; s; end
+map((x, y) -> x + y, [1, 2, 3], [10, 20, 30])
+zip(1:3, "abc") |> collect
+enumerate(["x", "y"]) |> collect
+foldl(-, 1:5), foldr(-, 1:5), accumulate(+, 1:5), cumsum([1, 2, 3])
+any(>(3), [1, 2, 3]), all(iseven, [2, 4]), count(isodd, 1:9)
+minimum([3, 1, 2]), maximum([3, 1, 2]), extrema([3, 1, 2]), argmax([3, 9, 2])
+unique([1, 2, 2, 3]), union([1, 2], [2, 3]), intersect([1, 2], [2, 3]), setdiff([1, 2], [2])
+push!([1, 2], 3), pop!([1, 2]), insert!([1, 3], 2, 2), deleteat!([1, 2, 3], 2)
+Set([1, 2, 3]) == Set([3, 2, 1]), 2 in Set([1, 2])
+(a = 1, b = "two"), (a = 1, b = 2).b
+f(x; k = 2, rest...) = (x * k, rest); f(3; k = 4, z = 1)
+g(xs...) = length(xs); g(1, 2, 3), g()
+try; [1, 2, 3][5]; catch e; sprint(showerror, e); end
+try; error("bad thing"); catch e; e.msg; finally; println("done"); end
+parse(Int, "42") + parse(Float64, "1.5")
+tryparse(Int, "nope") === nothing
+string(255; base = 16), string(5; base = 2, pad = 8)
+lpad("7", 3, '0'), rpad("ab", 5, '.'), "ab"^3
+uppercase("abc"), titlecase("hello world"), strip("  hi  "), chomp("line\n")
+join(["a", "b", "c"], ", ", " and ")
+reverse("hello"), length("héllo"), "héllo"[1:2], collect("hé")
+Int8(127) + Int8(1), typemax(Int), 7 ÷ 2, -7 % 3, mod(-7, 3), 7 / 2
+1 / 0, 0 / 0, isnan(NaN), -1 / 0
+sqrt(2), cbrt(27), hypot(3, 4), log(10), log2(8), log10(1000), exp(1)
+sin(π / 6), cosd(60), atan(1, 1), sinpi(1), tan(1.0)
+z = 3 + 4im; abs(z), conj(z), angle(z), z^2
+using Statistics; mean([1, 2, 3, 4]), median([1, 3, 2]), std([1.0, 2.0, 3.0]), var([1, 2, 3])
+using Statistics; cor([1, 2, 3], [2, 4, 7]), quantile([1, 2, 3, 4, 5], 0.25)
+using Dates; Date(2024, 2, 29) + Year(1), Dates.value(Date(2024, 3, 1) - Date(2024, 2, 1))
+using Dates; Dates.format(DateTime(2025, 7, 4, 13, 5), "yyyy-mm-dd HH:MM"), dayname(Date(2025, 7, 4))
+using Printf; @sprintf("%08.3f|%-6s|%+d|%e", 3.14159, "ab", 5, 12345.678)
+v = collect(1:10); v[2:3:end], v[end-1], v[v .> 7]
+B = zeros(2, 2); B[1, :] .= 5; B
+sort([3, 1, 2]; by = x -> -x), sortperm([3, 1, 2]), issorted([1, 2, 3])
+sort(["banana", "apple", "cherry"]; by = length), partialsort([5, 3, 1, 4], 2)
+[x for x in 1:20 if x % 3 == 0]
+Dict(k => k^2 for k in 1:3)
+sum(x^2 for x in 1:10 if isodd(x))
+typeof([1, 2.0]), typeof((1, "a")), eltype([1 2]), supertype(Int)
+Int <: Number, Vector{Int} <: AbstractVector, 1 isa Integer
+methods(area) |> length
+function collatz(n); steps = 0; while n != 1; n = iseven(n) ? n ÷ 2 : 3n + 1; steps += 1; end; steps; end; collatz(27)
+macro twice(ex); quote; $(esc(ex)); $(esc(ex)); end; end; n = 0; @twice n += 1; n
+ex = :(a + b * c); ex.head, ex.args, eval(:(1 + 2 * 3))
+@show 1 + 1
+println("a", 1, :b); print("no newline"); printstyled("red\n"; color = :red)
+do_twice(f, x) = f(f(x)); do_twice(x -> x + 3, 7)
+compose = sin ∘ cos; compose(1.0), (x -> x + 1)(2), [1, 2, 3] .|> string
+A = [1 2 3; 4 5 6]; size(A), A', sum(A; dims = 1), A[:, 2]
+A = rand(3, 3); size(A * A), A[1, 1] < 1
+ones(Int, 2), fill("x", 2), trues(2), falses(1), similar([1, 2]) isa Vector{Int}
+bitstring(5)[end-3:end], 5 & 3, 5 | 3, 5 ⊻ 3, 1 << 4, ~0
+isempty([]), first([1, 2]), last([1, 2]), first("abc", 2)
+s = "The quick brown fox"; [length(w) for w in split(s)]
+counts = Dict{Char,Int}(); for ch in "mississippi"; counts[ch] = get(counts, ch, 0) + 1; end; sort(collect(counts); by = last)
+io = IOBuffer(); write(io, "abc"); print(io, 12); String(take!(io))
+open("t.txt", "w") do f; println(f, "one"); println(f, "two"); end; readlines("t.txt"), filesize("t.txt")
+missing + 1, ismissing(missing), skipmissing([1, missing, 3]) |> sum, coalesce(missing, 5)
+something(nothing, 3), isnothing(nothing), Some(1)
+@assert 1 + 1 == 2; "fine"
+using Random; shuffle(MersenneTwister(1), 1:5) |> length, randstring(5) |> length
+using LinearAlgebra; norm([3, 4]), cross([1, 0, 0], [0, 1, 0]), [1, 2] ⋅ [3, 4], I(2)
+using LinearAlgebra; F = qr([1.0 2; 3 4]); round.(abs.(F.R); digits = 4)
+lin(x, w, b) = w .* x .+ b; loss(w, b) = sum(abs2, lin([1.0, 2, 3], w, b) .- [2.0, 4, 6]); loss(2.0, 0.0), loss(1.0, 1.0)
+function newton(f, df, x; tol = 1e-10); while abs(f(x)) > tol; x -= f(x) / df(x); end; x; end; newton(x -> x^2 - 2, x -> 2x, 1.0)
+function trapz(f, a, b, n); h = (b - a) / n; h * (f(a) / 2 + sum(f(a + i * h) for i in 1:n-1) + f(b) / 2); end; trapz(sin, 0, π, 1000)
+struct V2; x::Float64; y::Float64; end; Base.:+(a::V2, b::V2) = V2(a.x + b.x, a.y + b.y); Base.show(io::IO, v::V2) = print(io, "<", v.x, ", ", v.y, ">"); [V2(1, 2) + V2(3, 4)]
+struct Fibs; n::Int; end; Base.iterate(f::Fibs, s = (0, 1, 1)) = s[3] > f.n ? nothing : (s[1], (s[2], s[1] + s[2], s[3] + 1)); Base.length(f::Fibs) = f.n; collect(Fibs(8))
+undefined_function(1)
+"a" + 1
+sqrt("x")
+[1, 2] + [1, 2, 3]
+Int("5")
+if true 1 end end
+struct T1; a::Int; end; T1("x")
+@time sum(1:10); nothing
+versioninfo() === nothing
