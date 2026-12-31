@@ -55,7 +55,7 @@ page.on("pageerror", (error) => errors.push(String(error)));
 page.on("console", (message) => { if (message.type() === "error" && !message.text().includes("fonts.g")) errors.push(message.text()); });
 const at = (route) => page.goto(`${ORIGIN}${BASE}${route}`, { waitUntil: "load" });
 
-for (const route of ["/", "/getting-started/", "/works/", "/examples/", "/differences/", "/api/"]) {
+for (const route of ["/", "/getting-started/", "/playground/", "/works/", "/examples/", "/differences/", "/api/"]) {
   await at(route);
   // a link inside the site must open a page, and one to a heading must find it
   const links = await page.$$eval("#page-content a[href], header a[href]", (all) => all.map((a) => a.href));
@@ -80,6 +80,36 @@ for (const route of ["/", "/getting-started/", "/works/", "/examples/", "/differ
   await page.waitForFunction(() => document.querySelector("[data-step]").textContent === "320", null, { timeout: 60000 }).catch(() => {});
   const after = await error();
   check("the network learns the force and the plot follows", before > 0.3 && after < 0.001 && (await drawn()) !== plot, `error ${before} to ${after}`);
+}
+
+// the playground: nothing of it is downloaded before a reader opens it, and its session goes on while they read another page
+{
+  const asked = [];
+  page.on("request", (request) => { if (request.url().includes("/repl/")) asked.push(path.basename(request.url())); });
+  const answered = (text) => page.waitForFunction((t) => [...document.querySelectorAll(".jr-out")].at(-1)?.textContent.trim() === t, text, { timeout: 60000 }).then(() => true, () => false);
+  const enter = async (text) => { await page.locator(".jr textarea").fill(text); await page.locator(".jr textarea").press("Enter"); };
+  const go = (name) => page.locator("header nav a:visible", { hasText: name }).first().click();
+  await at("/");
+  const before = asked.length;
+  await go("Playground");
+  await page.locator(".jr textarea").waitFor();
+  await enter("x = 41");
+  check("the playground downloads when it is opened, and answers", (await answered("41")) && before === 0, `${before} files before`);
+  await enter("foreach(println, 1:60)");
+  await page.waitForFunction(() => document.querySelector(".jr").dataset.state === "ready" && document.querySelector(".jr-screen").textContent.includes("60"));
+  await page.locator(".jr-screen").evaluate((e) => { e.scrollTop = 200; });
+  const had = asked.length;
+  await go("What Works");
+  await page.locator("h1", { hasText: "works" }).waitFor();
+  await page.goBack();
+  await page.locator(".jr textarea").waitFor();
+  const place = await page.locator(".jr-screen").evaluate((e) => e.scrollTop);
+  await enter("x + 1");
+  check("its session goes on after another page, where it was", (await answered("42")) && place === 200 && asked.length === had, `at ${place}, ${asked.slice(had)}`);
+  await enter("while true end");
+  await go("Getting Started");
+  await page.locator("h1", { hasText: "Getting started" }).waitFor();
+  check("another page opens while it runs", true);
 }
 
 for (const route of ["/", "/examples/"]) {

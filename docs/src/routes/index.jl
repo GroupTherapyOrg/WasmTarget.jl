@@ -17,6 +17,7 @@
             Div(
                 :class => "flex flex-wrap items-center justify-center gap-2.5",
                 A(:href => docs_href("/getting-started/"), :class => "wt-btn wt-btn-accent", "Get started"),
+                A(:href => docs_href("/playground/"), :class => "wt-btn", "Try Julia here"),
                 A(:href => docs_href("/examples/"), :class => "wt-btn", "More examples"),
             ),
         ),
@@ -34,6 +35,7 @@
         H2(:class => "wt-h2", "Where to go next"),
         points(
             (page("/getting-started/", "Getting started"), ": compile a function and put it in a page."),
+            (page("/playground/", "Playground"), ": Julia's own prompt in the page, a preview in development."),
             (page("/works/", "What works"), ": the parts of Julia you can use, each with the test that checks it."),
             (page("/examples/", "Examples"), ": tasks, dates, big numbers, matrices and Julia's own parser."),
             (page("/differences/", "Differences"), ": what is not the same as in native Julia."),

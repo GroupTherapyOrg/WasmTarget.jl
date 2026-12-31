@@ -16,6 +16,7 @@ using Therapy
 using WasmMakie # draws the plot of an example, in a canvas Therapy gives it
 
 include("compile_programs.jl")
+include("playground.jl")
 
 # Preserve relative THERAPY_CACHE_DIR (e.g. ".therapy-cache" from CI actions)
 # before switching cwd into docs/, so actions/cache restores and saves the exact dir.
@@ -55,6 +56,8 @@ app = App(
     head_extra = DOCS_HEAD_EXTRA,
     prism_languages = ["julia", "bash", "javascript"],
 )
+
+staticfiles(app, Playground.files(joinpath(isempty(CACHE) ? joinpath(@__DIR__, ".cache") : CACHE, "playground")), Playground.MOUNT)
 
 Therapy.run(app)
 
