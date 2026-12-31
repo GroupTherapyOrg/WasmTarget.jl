@@ -53,6 +53,8 @@ nothing: a splat it names is called for each number of its arguments up to a bou
     # what the second inference saw stored in a field past its answer (note_store!)
     const missed::Dict{Tuple{Core.DataType,Int},Type}
     const bodies::Base.IdSet{Core.MethodInstance}
+    # the shared code whose stores were read (note_shared_stores!)
+    const read::Base.IdSet{Core.CodeInstance}
     # what each call of a body was answered, by its statement, the calls found outside of it, and those given no answer (note_answer!)
     const answered::Dict{Tuple{Core.MethodInstance,Int},Type}
     const outside::Set{Tuple{Core.MethodInstance,Int}}
@@ -60,7 +62,7 @@ nothing: a splat it names is called for each number of its arguments up to a bou
     # the signatures of the splats called for each number of arguments, and whether the answer's type turns on it (counted_splats)
     const counted::IdDict{Type,Bool}
     FlowAnswers(counted::IdDict{Type,Bool}) = new(Pair{Type,Type}[], IdDict{Type,Type}(), Dict{Tuple{Core.DataType,Int},Type}(), Dict{Tuple{Core.DataType,Int},Type}(), Base.IdSet{Core.MethodInstance}(),
-        Dict{Tuple{Core.MethodInstance,Int},Type}(), Set{Tuple{Core.MethodInstance,Int}}(), Set{Tuple{Core.MethodInstance,Int}}(), counted)
+        Base.IdSet{Core.CodeInstance}(), Dict{Tuple{Core.MethodInstance,Int},Type}(), Set{Tuple{Core.MethodInstance,Int}}(), Set{Tuple{Core.MethodInstance,Int}}(), counted)
 end
 
 """
@@ -87,6 +89,7 @@ end
 @quarantine pin"julia/Compiler/src/cicache.jl:10 InternalCodeCache" "an inference under one program's assumptions keeps its code apart from the shared cache and reads the shared code they cannot change" Core.Compiler.InternalCodeCache struct LayeredCodeCache
     shared::Core.Compiler.InternalCodeCache
     own::IdDict{Core.MethodInstance,Core.CodeInstance}
+    answers::FlowAnswers
 end
 
 # whether a shared body may differ under an answer: one whose effects are all unknown may hold a run-time call (the
@@ -99,11 +102,38 @@ end
     return unknown || !(rt === Union{} || Base.isdispatchelem(rt) || rt isa Union && all(Base.isdispatchelem, Base.uniontypes(rt)))
 end
 
+# The stores of a shared body are met by no second inference, and one to an object its caller then holds is lost where both are one body
+# without the object: `Core.Box(x)`, by its constructor, for a variable a closure takes. Such an object leaves the shared body, so its
+# optimizer kept the store. A body with no code to inline leaves the object to the flow, which saw it
+@quarantine pin"julia/Compiler/src/cicache.jl:70 get" "the stores of code inferred before the assumptions are checked against them as those of code inferred under them" Core.Compiler._uncompressed_ir function note_shared_stores!(answers::FlowAnswers, ci::Core.CodeInstance)::Nothing
+    (isempty(answers.fields) || ci in answers.read) && return nothing
+    push!(answers.read, ci)
+    local kept = @atomic :monotonic ci.inferred
+    local src = kept isa String ? Core.Compiler._uncompressed_ir(ci, kept) : kept
+    src isa Core.CodeInfo && src.ssavaluetypes isa Vector{Any} || return nothing
+    local sp = Core.Compiler.sptypes_from_meth_instance(Core.Compiler.get_ci_mi(ci))
+    local typed(@nospecialize(a)) = Core.Compiler.widenconst(Core.Compiler.argextype(a, src, sp))
+    for pc in eachindex(src.code)
+        local e = Meta.isexpr(src.code[pc], :(=)) ? src.code[pc].args[2] : src.code[pc]
+        if Meta.isexpr(e, :new)
+            foreach(i -> note_store!(answers, typed(Core.SSAValue(pc)), i - 1, typed(e.args[i])), 2:length(e.args))
+        elseif Meta.isexpr(e, :splatnew)
+            note_store!(answers, typed(Core.SSAValue(pc)), nothing, Any)
+        elseif Meta.isexpr(e, :call) && length(e.args) >= 4 && Core.Compiler.singleton_type(Core.Compiler.argextype(e.args[1], src, sp)) === Core.setfield!
+            local name = Core.Compiler.argextype(e.args[3], src, sp)
+            note_store!(answers, typed(e.args[2]), name isa Core.Const ? name.val : nothing, typed(e.args[4]))
+        end
+    end
+    return nothing
+end
+
 @quarantine pin"julia/Compiler/src/cicache.jl:70 get" "a layered cache answers its own code, then the shared code no answer could change" Core.Compiler.get function Core.Compiler.get(view::Core.Compiler.WorldView{LayeredCodeCache}, mi::Core.MethodInstance, default::Nothing)::Union{Nothing,Core.CodeInstance}
     local own = get(view.cache.own, mi, nothing)
     own === nothing || return own
     local ci = Core.Compiler.get(Core.Compiler.WorldView(view.cache.shared, view.worlds), mi, nothing)
-    return ci === nothing || answers_may_change(ci) ? nothing : ci
+    (ci === nothing || answers_may_change(ci)) && return nothing
+    note_shared_stores!(view.cache.answers, ci)
+    return ci
 end
 @quarantine pin"julia/Compiler/src/cicache.jl:66 haskey" "a layered cache holds what its get answers" Core.Compiler.haskey Core.Compiler.haskey(view::Core.Compiler.WorldView{LayeredCodeCache}, mi::Core.MethodInstance)::Bool =
     Core.Compiler.get(view, mi, nothing) !== nothing
@@ -325,7 +355,7 @@ end
 @quarantine pin"julia/Compiler/src/types.jl:419 cache_owner" "the overlaid code is cached under its own owner, GPUInterpreter's cache_owner, isolated by trim_patches" Core.Compiler.cache_owner Core.Compiler.cache_owner(interp::WasmInterpreter)::WasmCacheOwner = WasmCacheOwner(interp.trim_patches, interp.answers, hidden_key(interp.world, interp.trim_patches))
 @quarantine pin"julia/Compiler/src/types.jl:495 code_cache" "an AbstractInterpreter answers the cache its code is read from: the owner's, or under FlowAnswers the layered one" Core.Compiler.code_cache function Core.Compiler.code_cache(interp::WasmInterpreter)::Union{Core.Compiler.WorldView{Core.Compiler.InternalCodeCache},Core.Compiler.WorldView{LayeredCodeCache}}
     local shared = Core.Compiler.InternalCodeCache(WasmCacheOwner(interp.trim_patches, nothing, hidden_key(interp.world, interp.trim_patches)))
-    return Core.Compiler.WorldView(interp.answers === nothing ? shared : LayeredCodeCache(shared, interp.own), Core.Compiler.WorldRange(interp.world))
+    return Core.Compiler.WorldView(interp.answers === nothing ? shared : LayeredCodeCache(shared, interp.own, interp.answers::FlowAnswers), Core.Compiler.WorldRange(interp.world))
 end
 @quarantine pin"julia/Compiler/src/types.jl:489 infer_compilation_signature" "NativeInterpreter infers each call's compilation signature too, as the closed world needs" Core.Compiler.infer_compilation_signature Core.Compiler.infer_compilation_signature(::WasmInterpreter)::Bool = true
 
