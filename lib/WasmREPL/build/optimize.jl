@@ -46,7 +46,8 @@ function by_name(@nospecialize(s))
     f isa Core.Builtin && endswith(string(nameof(f)), "_partition") || return s
     p isa QuoteNode && (p = p.value)
     while p isa Core.BindingPartition; p = p.next; end
-    local r = p isa Core.Binding ? p.globalref : p::GlobalRef
+    p isa Core.Binding || p isa GlobalRef || return Expr(:partition_of_run_time, s.args...)      # (refused: the method's own code answers)
+    local r = p isa Core.Binding ? p.globalref : p
     local n = nameof(f)
     n === :isdefinedglobal_partition && return Expr(:call, Core.isdefinedglobal, r.mod, QuoteNode(r.name), true, s.args[3:end]...)
     n === :getglobal_partition && return Expr(:call, Core.getglobal, r.mod, QuoteNode(r.name), s.args[3:end]...)

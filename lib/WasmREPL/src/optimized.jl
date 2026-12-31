@@ -29,14 +29,15 @@ function find_spec(m::PMethod, ts::Vector{Any})::Union{Nothing,PSpec}
     return nothing
 end
 "A call whose method Julia's optimizer settled."
-function run_spec(s::PSpec, a::Vector{Any})
+run_spec(s::PSpec, a::Vector{Any}) = finish(enter_spec(s, a))
+function enter_spec(s::PSpec, a::Vector{Any})
     local m = s.method::PMethod
     local ps = s.sparams
     if any(p -> p isa PVar || p isa PSvec, ps)               # (values that only the arguments tell)
         ps = subtype_env(tuple_type(Any[call_type(x) for x in a]), m.sig)[2]
     end
-    s.valid && s.code !== nothing && return run_code(m, spec_code(s), a, ps, true)
-    return run_method(m, a, ps)
+    s.valid && s.code !== nothing && return enter_code(m, spec_code(s), a, ps, true)
+    return enter_method(m, a, ps)
 end
 
 "The values the `phi`s at `to` take, coming from the statement `from` (`eval_phi`); where the code goes on."
@@ -220,23 +221,31 @@ function take_code!(ci::PObj, src::PObj)::Nothing
     any(refused, code.ops) && return nothing
     with_lines(code, src.f[2])
     spec_of(mi).code = code
-    src.f[3] isa PObj && mi.f[MI_TYPES] isa PData && make_fast!(code, array_elems(src.f[3]::PObj), arguments(mi.f[MI_DEF]::PMethod, mi.f[MI_TYPES]::PData))
     return nothing
 end
-"After how much work a method is compiled for some types of its arguments (`run_counted`), 0 for never; at 1 before its first call."
+function make_code_fast!(ci::PObj, src::PObj)::Nothing
+    local mi = instance_in(ci)
+    local s = mi.f[MI_DEF] isa PMethod ? known_spec(mi) : nothing
+    s !== nothing && s.code isa PCode && src.f[3] isa PObj && mi.f[MI_TYPES] isa PData || return nothing
+    local code = s.code::PCode
+    code.fast == 0 && make_fast!(code, array_elems(src.f[3]::PObj), arguments(mi.f[MI_DEF]::PMethod, mi.f[MI_TYPES]::PData), s)
+    return nothing
+end
+"After how much work a method is compiled for some types of its arguments (`run_counted`), 0 for never."
 const COMPILE_AT = Ref(0)
 const COMPILING = Ref(false)
 "Ask Julia's compiler for the code of a call (gf.c jl_compile_method_internal); the method's own code stays where it has none."
 function compile_call!(c::Cached)::Union{Nothing,PSpec}
     COMPILING[] && (c.runs = 0; return nothing)
     local depth, caught, count = length(STACK), length(EXCEPTIONS), COUNTS[2]
+    local nested = NESTED[]
     COMPILING[] = true
     try
         local mi = instance_for_call(tuple_type(copy(c.types)))
         mi === nothing || call(Any[global_value(global_value(ROOT.Base, :Compiler)::PModule, :typeinf_ext_toplevel), mi, NOW, 0x01])
     catch e
         e isa PageThrow || rethrow()
-        resize!(STACK, depth); resize!(EXCEPTIONS, caught)
+        resize!(STACK, depth); resize!(EXCEPTIONS, caught); NESTED[] = nested
     finally
         COMPILING[] = false; COUNTS[2] = count
     end

@@ -394,6 +394,10 @@ function foreign(n::Symbol, a::Vector{Any}, fr::Frame)      # a[1] is the type o
         return time_ns()
     elseif n === :jl_clock_now
         return time()
+    elseif n === :jl_exit
+        err(:ErrorException, "a page has no process to end")
+    elseif n === :jl_gc_active_impl
+        return PPtr(rt::PData, "the browser's collector", 0)
     elseif n === :jl_get_backtrace
         return PSvec(entries(isempty(EXCEPTIONS) ? Place[] : last(EXCEPTIONS).places, 0))
     elseif n === :jl_backtrace_from_here

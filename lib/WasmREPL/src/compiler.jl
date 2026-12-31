@@ -252,6 +252,7 @@ function compiler_call(n::Symbol, a::Vector{Any})
     elseif n === :jl_add_codeinsts_to_jit
         local cis, srcs = array_elems(a[2]::PObj), array_elems(a[3]::PObj)
         for i in eachindex(cis); take_code!(cis[i]::PObj, srcs[i]::PObj); end
+        for i in reverse(eachindex(cis)); make_code_fast!(cis[i]::PObj, srcs[i]::PObj); end          # (those called come after their callers)
         return nothing
     elseif n === :jl_engine_reserve
         return new_cached(a[2]::PObj, a[3])

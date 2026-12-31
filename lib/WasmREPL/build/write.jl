@@ -4,7 +4,7 @@ include("../src/kernel.jl"); include("../src/lift.jl")
 "A second runtime, which runs the programs: what they leave behind (tasks, buffers, new types) is not the image's."
 module Trainer; include("../src/kernel.jl"); include("../src/lift.jl"); end
 # the standard packages a page can load, beside those Julia's own image holds (Random, LinearAlgebra, SHA, ...)
-import Dates, Printf, Statistics, Test, Markdown, InteractiveUtils, Base64, UUIDs, Unicode, Logging, DelimitedFiles, TOML, LinearAlgebra, Random
+import Dates, Printf, Statistics, Test, Markdown, InteractiveUtils, Base64, UUIDs, Unicode, Logging, DelimitedFiles, TOML, LinearAlgebra, Random, Serialization, REPL, SparseArrays
 include("pure.jl"); include("optimize.jl")
 # a page has no folders to look for a package in: the packages it has are those of its image
 @eval Base identify_package_env(where::PkgId, name::String) = (for key in keys(loaded_modules); key.name == name && return key, nothing; end; nothing)

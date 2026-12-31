@@ -102,7 +102,7 @@ function builtin(c::Int, a::Vector{Any})
     elseif c == 13
         local out = Any[a[3]]
         for i in 4:length(a); spread!(out, x, a[i]); end
-        return call(out)
+        return enter(out)
     elseif c == 14
         popfirst!(a)
         return PSvec(a)
@@ -123,7 +123,7 @@ function builtin(c::Int, a::Vector{Any})
     elseif c == 21
         return invoke_as(a)
     elseif c == 22
-        return call(a[2:end])
+        return enter(a[2:end])
     elseif c == 23
         return new_mem(x::PData, a[3]::Int)
     elseif c == 24
@@ -159,7 +159,7 @@ function builtin(c::Int, a::Vector{Any})
     elseif c == 37
         return SCOPE[]
     elseif c == 38 || c == 39
-        return call(a[3:end])
+        return enter(a[3:end])
     elseif c == 40
         local m = x::PMethod
         return PSvec(subtype_env(tuple_type(Any[call_type(y) for y in a[3:end]]), m.sig)[2])
@@ -221,7 +221,7 @@ function invoke_as(a::Vector{Any})
     if how isa PMethod
         local ok, env = subtype_env(tuple_type(Any[call_type(y) for y in args]), how.sig)
         ok || type_error(:invoke, how.sig, PTuple(args))
-        return run_method(how, args, env)
+        return enter_method(how, args, env)
     end
     if how isa PObj && how.type.name.name === :CodeInstance   # (gf.c jl_f_invoke: the code compiled for some types; here its method runs)
         local mi = get_field(how, :def)
@@ -230,7 +230,7 @@ function invoke_as(a::Vector{Any})
         local given = tuple_type(Any[call_type(y) for y in args])
         local types = get_field(mi, :specTypes)
         subtype(given, types) || type_error(:invoke, types, PTuple(args))
-        return run_method(m, args, subtype_env(given, m.sig)[2])
+        return enter_method(m, args, subtype_env(given, m.sig)[2])
     end
     ptype(how) || type_error(:invoke, KINDS.DataType, how)
     local ft = call_type(f)
@@ -239,7 +239,7 @@ function invoke_as(a::Vector{Any})
     found === nothing && err(:MethodError, f, how, NOW)
     local ok, env = subtype_env(tuple_type(Any[call_type(y) for y in args]), found.method.sig)
     ok || type_error(:invoke, how, PTuple(args[2:end]))
-    return run_method(found.method, args, env)
+    return enter_method(found.method, args, env)
 end
 
 function memory_op(c::Int, a::Vector{Any})

@@ -10,8 +10,11 @@ signed(k::Int)::Bool = k == 2 || k == 4 || k == 6 || k == 8
 const HELPERS = Tuple{Symbol,Vector{UInt8},Vector{UInt8}}[(:fast_step, [I32], []), (:fast_i32, [I32], [I32]), (:fast_i64, [I32], [I64]), (:fast_f32, [I32], [F32]), (:fast_f64, [I32], [F64]),
     (:fast_put_i32, [I32, I32, I32], []), (:fast_put_i64, [I32, I32, I64], []), (:fast_put_f32, [I32, F32], []), (:fast_put_f64, [I32, F64], []), (:fast_test, [I32], [I32]),
     (:fast_phi, [I32, I32], []), (:fast_merge, [I32], []), (:fast_return, [I32], []), (:fast_return_i32, [I32, I32], []), (:fast_return_i64, [I32, I64], []), (:fast_return_f32, [F32], []),
-    (:fast_return_f64, [F64], [])]
-const H_STEP, H_I32, H_I64, H_F32, H_F64, H_PUT_I32, H_PUT_I64, H_PUT_F32, H_PUT_F64, H_TEST, H_PHI, H_MERGE, H_RETURN, H_RETURN_I32, H_RETURN_I64, H_RETURN_F32, H_RETURN_F64 = 0:16
+    (:fast_return_f64, [F64], []), (:fast_field_i32, [I32, I32], [I32]), (:fast_field_i64, [I32, I32], [I64]), (:fast_field_f64, [I32, I32], [F64]), (:fast_size, [I32, I32], [I64]),
+    (:fast_get_i32, [I32, I64], [I32]), (:fast_get_i64, [I32, I64], [I64]), (:fast_get_f64, [I32, I64], [F64]),
+    (:fast_set_i32, [I32, I64, I32, I32], []), (:fast_set_i64, [I32, I64, I32, I64], []), (:fast_set_f64, [I32, I64, F64], [])]
+const H_STEP, H_I32, H_I64, H_F32, H_F64, H_PUT_I32, H_PUT_I64, H_PUT_F32, H_PUT_F64, H_TEST, H_PHI, H_MERGE, H_RETURN, H_RETURN_I32, H_RETURN_I64, H_RETURN_F32, H_RETURN_F64,
+    H_FIELD_I32, H_FIELD_I64, H_FIELD_F64, H_SIZE, H_GET_I32, H_GET_I64, H_GET_F64, H_SET_I32, H_SET_I64, H_SET_F64 = 0:26
 
 mutable struct Emitter
     const ops::Vector{Op}
@@ -19,7 +22,7 @@ mutable struct Emitter
     const slots::Vector{Int}       # of each argument
     const places::Vector{Int}      # the locals of the statements
     const slot_places::Vector{Int}
-    const how::Vector{Int}         # 0: the interpreter's, 1: code of its own, 2: either, as the numbers are
+    const how::Vector{Int}         # 0: the interpreter's, 1: code of its own, 2: either, as the numbers are, 3: none, for its users read past it
     const asked::Vector{Bool}      # whether the frame must hold a statement's number too
     const out::Vector{UInt8}
     const first::Vector{Int}       # the blocks
@@ -30,6 +33,12 @@ mutable struct Emitter
     const above::Vector{Int}       # its immediate dominator
     const entered::Vector{Int}     # how many blocks before it lead to it
     const loops::Vector{Bool}
+    const types::Vector{Any}       # what inference says of each statement,
+    const args::Vector{Any}        # and of each argument
+    const past::Vector{Tuple{Int,Int}}      # for a read or write of an array: what the frame holds the array or its memory by, and the statement whose second operand is the place
+    const me::Union{Nothing,PSpec} # what the code is of
+    const calls::Vector{Vector{UInt8}}      # the types of the functions called directly: the kinds of the arguments and of the result
+    framed::Bool                   # whether the code reads the frame
     const around::Vector{Int}      # what the code is inside of, the innermost last: a block that ends before `b` (b), the loop of `b` (-b), an `if` (0)
 end
 
@@ -277,6 +286,7 @@ function own_code!(e::Emitter, i::Int)::Int
         number!(e, o)
         return 1
     end
+    o.code == O_INVOKE && return called!(e, i, e.framed ? UInt8[] : own_kinds(e))
     o.code == O_CALL || return 0
     local f = callee(o.args[1])
     f isa PIntrinsic && return intrinsic!(e, i, f.code, o.args, k)
@@ -292,7 +302,22 @@ function own_code!(e::Emitter, i::Int)::Int
         number!(e, o.args[3]); number!(e, o.args[4]); number!(e, o.args[2]); byte!(e, 0x1b)
         return 1
     end
-    return 0
+    return f.name in (:getfield, :memoryrefget, :memoryrefset!) ? reached!(e, i, f.name) : 0
+end
+"The kinds of the numbers the function takes and gives, where all are numbers."
+function own_kinds(e::Emitter)::Vector{UInt8}
+    local none = UInt8[]
+    (e.me === nothing || e.slots[1] != 0) && return none
+    local ks = UInt8[]
+    for k in e.slots[2:end]; push!(ks, k % UInt8); end
+    local r = 0
+    for o in e.ops
+        o.code == O_RETURN || continue
+        local k = kind_of(e, o.args[1])
+        k == 0 || r != 0 && r != k ? (return none) : (r = k)
+    end
+    push!(ks, r % UInt8)
+    return 0x00 in ks ? none : ks
 end
 "The interpreter reads these from the frame."
 function ask!(e::Emitter, o::Op)::Nothing
@@ -302,6 +327,7 @@ function ask!(e::Emitter, o::Op)::Nothing
 end
 function statement!(e::Emitter, i::Int)::Nothing
     local k = e.kinds[i]
+    e.how[i] == 3 && return nothing
     if e.how[i] == 0
         i32!(e, i); help!(e, H_STEP)
         k > 0 && (fetch!(e, i, k); index!(e, 0x21, e.places[i]))
@@ -311,6 +337,129 @@ function statement!(e::Emitter, i::Int)::Nothing
     index!(e, 0x21, e.places[i])
     e.asked[i] && keep!(e, i)
     return nothing
+end
+
+# ---- arrays, fields and calls ------------------------------------------------------------------------------------------------------------
+
+type_at(e::Emitter, o::Op) = o.code == O_SSA ? e.types[o.a] : o.code == O_SLOT ? e.args[o.a] : nothing
+"What the frame holds a value by: its statement's number, or an argument's below 0; 0 for what is no such value."
+held_by(e::Emitter, o::Op)::Int = o.code == O_SSA && e.kinds[o.a] == 0 ? o.a : o.code == O_SLOT && e.slots[o.a] == 0 ? -o.a : 0
+builtin_of(o::Op)::Symbol = o.code == O_CALL ? (local f = callee(o.args[1]); f isa PBuiltin ? f.name : :none) : :none
+is_named(o::Op, n::Symbol)::Bool = o.code == O_CONST && o.a == 0 && o.x === n
+unchecked(o::Op)::Bool = o.code == O_CONST && o.a == 0 && o.x === false
+"A read of an array's memory or size, by the array; 0 for any other statement."
+array_field(e::Emitter, i::Int, n::Symbol)::Int = (local o = e.ops[i]; local T = length(o.args) > 1 ? type_at(e, o.args[2]) : nothing;
+    builtin_of(o) === :getfield && T isa PData && T.name === T_.Array && is_named(o.args[3], n) ? held_by(e, o.args[2]) : 0)
+"Whether a statement leaves every array's memory and size as they are."
+function harmless(o::Op)::Bool
+    o.code == O_CONST || o.code == O_SSA || o.code == O_SLOT || o.code == O_PHI || o.code == O_GLOBAL && return true
+    o.code == O_CALL || return false
+    local f = callee(o.args[1])
+    return f isa PIntrinsic || f isa PBuiltin && f.name in (:getfield, :memoryrefnew, :memoryrefget, :memoryrefset!, :(===), :isa, :tuple, :ifelse)
+end
+"Whether what statement `j` read of an array still holds at `i`: both are of one block, and nothing between them changes an array."
+function still(e::Emitter, j::Int, i::Int)::Bool
+    e.block_of[j] == e.block_of[i] || return false
+    for k in j+1:i-1; harmless(e.ops[k]) || return false; end
+    return true
+end
+function count_uses!(uses::Vector{Int}, o::Op)::Nothing
+    o.code == O_SSA && (uses[o.a] += 1)
+    for a in o.args; count_uses!(uses, a); end
+    return nothing
+end
+"Find the reads and writes that need no `MemoryRef` made, and the statements nothing else reads."
+function read_past!(e::Emitter)::Nothing
+    local n = length(e.ops)
+    local uses = zeros(Int, n)
+    for o in e.ops; count_uses!(uses, o); end
+    local spared = zeros(Int, n)
+    for i in 1:n
+        local o = e.ops[i]; local f = builtin_of(o)
+        if f === :getfield
+            local t = o.args[2]
+            t.code == O_SSA && o.args[3].code == O_CONST && o.args[3].x isa Int || continue
+            local by = array_field(e, t.a, :size)
+            by != 0 && e.kinds[i] == 8 && still(e, t.a, i) || continue
+            e.past[i] = (by, 0); spared[t.a] += 1
+        elseif f === :memoryrefget || f === :memoryrefset!
+            local at = f === :memoryrefget ? 3 : 4
+            local r = o.args[2]
+            length(o.args) == at + 1 && r.code == O_SSA && is_named(o.args[at], :not_atomic) && unchecked(o.args[at+1]) || continue
+            local k = f === :memoryrefget ? e.kinds[i] : kind_of(e, o.args[3])
+            local T = e.types[r.a]
+            k > 0 && k == e.kinds[i] && k != 13 && T isa PData && T.name === T_.MemoryRef && T.params[2] === PRIM_OF(k) || continue
+            local m = e.ops[r.a]
+            builtin_of(m) === :memoryrefnew && length(m.args) == 4 && unchecked(m.args[4]) && kind_of(e, m.args[3]) == 8 || continue
+            local base = m.args[2]
+            local by = base.code == O_SSA && still(e, base.a, i) ? array_field(e, base.a, :ref) : 0
+            if by == 0
+                by = held_by(e, base)
+                by == 0 && continue
+            end
+            e.past[i] = (by, r.a); spared[r.a] += 1
+        end
+    end
+    for i in 1:n; e.kinds[i] == 0 && uses[i] == 0 && e.ops[i].code == O_CONST && (e.how[i] = 3); end
+    for i in n:-1:1
+        e.kinds[i] == 0 && spared[i] > 0 && spared[i] == uses[i] || continue
+        e.how[i] = 3
+        builtin_of(e.ops[i]) === :memoryrefnew || continue
+        local base = e.ops[i].args[2]                        # its users read past the array's memory too, where each could
+        base.code == O_SSA || continue
+        local all_past = true
+        for j in 1:n; e.past[j][2] == i && e.past[j][1] == base.a && (all_past = false); end
+        all_past && (spared[base.a] += 1)
+    end
+    return nothing
+end
+PRIM_OF(k::Int) = T_.prims[k]
+"The code of a read or write of an array, or of a number in a record, its result left on the stack; 0 where there is none."
+function reached!(e::Emitter, i::Int, f::Symbol)::Int
+    local o = e.ops[i]; local k = e.kinds[i]; local w = HELD[k]
+    w == F32 && return 0
+    if f === :getfield
+        e.past[i][1] != 0 && (e.framed = true; i32!(e, e.past[i][1]); i32!(e, o.args[3].x::Int); help!(e, H_SIZE); return 1)
+        local T = type_at(e, o.args[2]); local by = held_by(e, o.args[2])
+        by != 0 && T isa PData && o.args[3].code == O_CONST && concrete(T) || return 0
+        local name = o.args[3].x
+        local at = name isa Int ? name : name isa Symbol && T.name !== NAMES.Tuple && T.name !== T_.MemoryRef && T.name !== T_.Memory && T.name !== T_.Ptr ? field_at(T, name) : 0
+        1 <= at <= length(field_types(T)) && field_types(T)[at] === PRIM_OF(k) || return 0
+        name isa Symbol && T.name === NAMES.NamedTuple && return 0
+        e.framed = true
+        i32!(e, by); i32!(e, at); help!(e, w == I32 ? H_FIELD_I32 : w == I64 ? H_FIELD_I64 : H_FIELD_F64)
+        return 1
+    end
+    local by, m = e.past[i]
+    by == 0 && return 0
+    e.framed = true
+    i32!(e, by); number!(e, e.ops[m].args[3])
+    if f === :memoryrefget
+        help!(e, w == I32 ? H_GET_I32 : w == I64 ? H_GET_I64 : H_GET_F64)
+    else
+        w == F64 || i32!(e, k)
+        number!(e, o.args[3]); help!(e, w == I32 ? H_SET_I32 : w == I64 ? H_SET_I64 : H_SET_F64)
+        number!(e, o.args[3])
+    end
+    return 1
+end
+"""A call of a function on numbers from its like, with no frame between them: `PCode.direct` tells the kinds of the callee's arguments and result,
+and its place in the table is the one after that of the function that runs on a frame."""
+function called!(e::Emitter, i::Int, mine::Vector{UInt8})::Int
+    local o = e.ops[i]; local s = o.x::PSpec
+    local own = s === e.me
+    local want = own ? mine : s.code isa PCode ? (s.code::PCode).direct : UInt8[]
+    isempty(want) && return 0
+    local ks = UInt8[]
+    for j in 2:length(o.args); push!(ks, kind_of(e, o.args[j]) % UInt8); end
+    push!(ks, e.kinds[i] % UInt8)
+    ks == want && !(0x00 in ks) || return 0
+    for j in 2:length(o.args); number!(e, o.args[j]); end
+    own && return (index!(e, 0x10, length(HELPERS)); 1)
+    local t = findfirst(==(want), e.calls)
+    t === nothing && (push!(e.calls, want); t = length(e.calls))
+    i32!(e, (s.code::PCode).fast + 1); index!(e, 0x11, length(HELPERS) + 1 + t); byte!(e, 0x00)
+    return 1
 end
 
 # ---- control ----------------------------------------------------------------------------------------------------------------------------
@@ -418,7 +567,9 @@ function block!(e::Emitter, b::Int)::Nothing
             return nothing
         elseif o.code == O_RETURN
             local k = kind_of(e, o.args[1])
-            if k == 0
+            if !e.framed
+                number!(e, o.args[1])
+            elseif k == 0
                 i32!(e, i); help!(e, H_RETURN)
             else
                 is_integer(k) && i32!(e, k)
@@ -466,9 +617,18 @@ end
 
 # ---- a function ---------------------------------------------------------------------------------------------------------------------------
 
-"The bytes of a module with one function `f` that runs this code on the frame, or none where the code is the interpreter's."
-function emit(ops::Vector{Op}, types::Vector{Any}, args::Vector{Any})::Vector{UInt8}
-    local none = UInt8[]
+"""The bytes of a module with a function `f` that runs this code on the frame, or none where the code is the interpreter's; and the kinds of the
+numbers where a function `g` that takes them and gives the result does all of it."""
+emit(ops::Vector{Op}, types::Vector{Any}, args::Vector{Any})::Vector{UInt8} = emit(ops, types, args, nothing)[1]
+function emit(ops::Vector{Op}, types::Vector{Any}, args::Vector{Any}, me::Union{Nothing,PSpec})::Tuple{Vector{UInt8},Vector{UInt8}}
+    if me !== nothing                                        # first as a function on numbers alone, then on the frame
+        local bytes, direct = emitted(ops, types, args, me, false)
+        isempty(bytes) || return bytes, direct
+    end
+    return emitted(ops, types, args, me, true)
+end
+function emitted(ops::Vector{Op}, types::Vector{Any}, args::Vector{Any}, me::Union{Nothing,PSpec}, framed::Bool)::Tuple{Vector{UInt8},Vector{UInt8}}
+    local none = (UInt8[], UInt8[])
     local n = length(ops)
     n == length(types) && 0 < n < 5000 || return none
     for o in ops
@@ -476,7 +636,9 @@ function emit(ops::Vector{Op}, types::Vector{Any}, args::Vector{Any})::Vector{UI
     end
     ops[1].code == O_PHI && return none
     local e = Emitter(ops, Int[local_kind(t) for t in types], Int[local_kind(t) for t in args], zeros(Int, n), zeros(Int, length(args)), zeros(Int, n), fill(false, n), UInt8[],
-        Int[], Int[], Vector{Int}[], Int[], Int[], Int[], Int[], Bool[], Int[])
+        Int[], Int[], Vector{Int}[], Int[], Int[], Int[], Int[], Bool[], types, args, fill((0, 0), n), me, Vector{UInt8}[], framed, Int[])
+    local direct = framed ? UInt8[] : own_kinds(e)
+    framed || !isempty(direct) || return none
     find_blocks!(e)
     find_order!(e) || return none
     local held = UInt8[]
@@ -485,9 +647,11 @@ function emit(ops::Vector{Op}, types::Vector{Any}, args::Vector{Any})::Vector{UI
         ends_block(ops[i].code) && (e.kinds[i] = 0; continue)
         k > 0 && (e.places[i] = length(held); push!(held, HELD[k]))
     end
+    read_past!(e)
     local own = 0
     for (i, o) in enumerate(ops)
         ends_block(o.code) && continue
+        e.how[i] == 3 && continue
         if o.code == O_PHI
             for v in o.args
                 e.kinds[i] == 0 || v.code == O_REFUSED || kind_of(e, v) == e.kinds[i] || return none
@@ -499,12 +663,20 @@ function emit(ops::Vector{Op}, types::Vector{Any}, args::Vector{Any})::Vector{UI
         empty!(e.out)
     end
     own == 0 && return none                                  # nothing gained
-    for (i, o) in enumerate(ops)
-        (o.code == O_PHI ? e.kinds[i] == 0 : o.code == O_IFNOT || o.code == O_RETURN ? kind_of(e, o.args[1]) == 0 : e.how[i] != 1) && ask!(e, o)
+    if !framed
+        e.framed && return none
+        for (i, o) in enumerate(ops)
+            (o.code == O_PHI ? e.kinds[i] > 0 : o.code == O_IFNOT ? kind_of(e, o.args[1]) == 1 : o.code == O_GOTO || o.code == O_RETURN || e.how[i] == 1 || e.how[i] == 3) || return none
+        end
     end
-    for (i, k) in enumerate(e.slots); k > 0 && (fetch!(e, -i, k); index!(e, 0x21, e.slot_places[i])); end
+    empty!(e.calls)
+    for (i, o) in enumerate(ops)
+        (o.code == O_PHI ? e.kinds[i] == 0 : o.code == O_IFNOT || o.code == O_RETURN ? kind_of(e, o.args[1]) == 0 : e.how[i] != 1 && e.how[i] != 3) && ask!(e, o)
+    end
+    framed && for (i, k) in enumerate(e.slots); k > 0 && (fetch!(e, -i, k); index!(e, 0x21, e.slot_places[i])); end
     tree!(e, 1)
-    return module_of(held, e.out)
+    framed || byte!(e, 0x00)                                 # (its end is never reached: each path returns)
+    return module_of(e, held, direct), direct
 end
 function section!(out::Vector{UInt8}, id::UInt8, body::Vector{UInt8})::Nothing
     push!(out, id); unsigned!(out, length(body)); append!(out, body)
@@ -514,25 +686,53 @@ function text!(out::Vector{UInt8}, s::String)::Nothing
     unsigned!(out, ncodeunits(s)); append!(out, codeunits(s))
     return nothing
 end
-function module_of(held::Vector{UInt8}, code::Vector{UInt8})::Vector{UInt8}
-    local out = UInt8[0x00, 0x61, 0x73, 0x6d, 0x01, 0x00, 0x00, 0x00]
+function type!(b::Vector{UInt8}, kinds::Vector{UInt8})::Nothing
+    push!(b, 0x60); unsigned!(b, length(kinds) - 1)
+    for k in kinds[1:end-1]; push!(b, HELD[k]); end
+    push!(b, 0x01); push!(b, HELD[kinds[end]])
+    return nothing
+end
+function body!(out::Vector{UInt8}, held::Vector{UInt8}, code::Vector{UInt8})::Nothing
     local b = UInt8[]
-    unsigned!(b, length(HELPERS) + 1)
-    append!(b, UInt8[0x60, 0x00, 0x00])                      # type 0, the function's own
-    for (_, ps, rs) in HELPERS; push!(b, 0x60); unsigned!(b, length(ps)); append!(b, ps); unsigned!(b, length(rs)); append!(b, rs); end
-    section!(out, 0x01, b)
-    b = UInt8[]
-    unsigned!(b, length(HELPERS))
-    for (k, h) in enumerate(HELPERS); text!(b, "p"); text!(b, String(h[1])); push!(b, 0x00); unsigned!(b, k); end
-    section!(out, 0x02, b)
-    section!(out, 0x03, UInt8[0x01, 0x00])
-    b = UInt8[0x01]; text!(b, "f"); push!(b, 0x00); unsigned!(b, length(HELPERS))
-    section!(out, 0x07, b)
-    b = UInt8[]
     unsigned!(b, length(held)); for w in held; push!(b, 0x01); push!(b, w); end
     append!(b, code); push!(b, 0x0b)
-    local whole = UInt8[0x01]; unsigned!(whole, length(b)); append!(whole, b)
-    section!(out, 0x0a, whole)
+    unsigned!(out, length(b)); append!(out, b)
+    return nothing
+end
+function module_of(e::Emitter, held::Vector{UInt8}, direct::Vector{UInt8})::Vector{UInt8}
+    local code = e.out; local n = length(HELPERS)
+    # the function's own type is that of the numbers or none; it is the function after the helpers, and `f`, where it is another, the next
+    local two = !isempty(direct)
+    local out = UInt8[0x00, 0x61, 0x73, 0x6d, 0x01, 0x00, 0x00, 0x00]
+    local b = UInt8[]
+    unsigned!(b, n + 2 + length(e.calls))
+    append!(b, UInt8[0x60, 0x00, 0x00])                      # type 0, the function's own
+    for (_, ps, rs) in HELPERS; push!(b, 0x60); unsigned!(b, length(ps)); append!(b, ps); unsigned!(b, length(rs)); append!(b, rs); end
+    two ? type!(b, direct) : append!(b, UInt8[0x60, 0x00, 0x00])
+    for ks in e.calls; type!(b, ks); end
+    section!(out, 0x01, b)
+    b = UInt8[]
+    unsigned!(b, n + 1)
+    for (k, h) in enumerate(HELPERS); text!(b, "p"); text!(b, String(h[1])); push!(b, 0x00); unsigned!(b, k); end
+    text!(b, "t"); text!(b, "t"); append!(b, UInt8[0x01, 0x70, 0x00, 0x00])
+    section!(out, 0x02, b)
+    b = UInt8[two ? 0x02 : 0x01]; unsigned!(b, two ? n + 1 : 0); two && push!(b, 0x00)
+    section!(out, 0x03, b)
+    b = UInt8[two ? 0x02 : 0x01]; text!(b, "f"); push!(b, 0x00); unsigned!(b, two ? n + 1 : n)
+    two && (text!(b, "g"); push!(b, 0x00); unsigned!(b, n))
+    section!(out, 0x07, b)
+    b = UInt8[two ? 0x02 : 0x01]
+    body!(b, two ? held[length(direct):end] : held, code)    # (its arguments are its first locals)
+    if two
+        local r = Int(direct[end])
+        empty!(e.out)
+        is_integer(r) && i32!(e, r)
+        for (i, k) in enumerate(e.slots); i > 1 && fetch!(e, -i, k); end
+        index!(e, 0x10, n)
+        help!(e, HELD[r] == I32 ? H_RETURN_I32 : HELD[r] == I64 ? H_RETURN_I64 : HELD[r] == F32 ? H_RETURN_F32 : H_RETURN_F64)
+        body!(b, UInt8[], e.out)
+    end
+    section!(out, 0x0a, b)
     return out
 end
 
@@ -544,8 +744,10 @@ const MERGING = Any[]
 const FAST = Ref(false)                                      # whether a page's JavaScript is there to make functions of bytes
 fast_step(i::Int32)::Nothing = (local fr = FRAME[]::Frame; fr.at = i; fr.ssa[i] = value(fr.code.ops[i], fr); FRAME[] = fr; nothing)
 held_at(i::Int32) = (local fr = FRAME[]::Frame; i > 0 ? fr.ssa[i] : fr.slots[-i])
-fast_i32(i::Int32)::Int32 = (local x = held_at(i); x isa Bool ? Int32(x) : x isa Int32 ? x : (local k = prim_code(x); signed(k) ? sign(prim_bits(x), WIDTHS[k]) % Int32 : prim_bits(x) % Int32))
-fast_i64(i::Int32)::Int64 = (local x = held_at(i); x isa Int64 ? x : (x::UInt64) % Int64)
+fast_i32(i::Int32)::Int32 = i32_of(held_at(i))
+fast_i64(i::Int32)::Int64 = i64_of(held_at(i))
+i32_of(@nospecialize(x))::Int32 = (x isa Bool ? Int32(x) : x isa Int32 ? x : (local k = prim_code(x); signed(k) ? sign(prim_bits(x), WIDTHS[k]) % Int32 : prim_bits(x) % Int32))
+i64_of(@nospecialize(x))::Int64 = x isa Int64 ? x : (x::UInt64) % Int64
 fast_f32(i::Int32)::Float32 = held_at(i)::Float32
 fast_f64(i::Int32)::Float64 = held_at(i)::Float64
 fast_put_i32(i::Int32, k::Int32, x::Int32)::Nothing = ((FRAME[]::Frame).ssa[i] = small(k, x); nothing)
@@ -553,6 +755,18 @@ fast_put_i64(i::Int32, k::Int32, x::Int64)::Nothing = ((FRAME[]::Frame).ssa[i] =
 fast_put_f32(i::Int32, x::Float32)::Nothing = ((FRAME[]::Frame).ssa[i] = x; nothing)
 fast_put_f64(i::Int32, x::Float64)::Nothing = ((FRAME[]::Frame).ssa[i] = x; nothing)
 small(k::Int32, x::Int32) = k == 1 ? x != 0 : k == 6 ? x : of_code(Int(k), (x % UInt32) % UInt128)
+record_at(i::Int32, n::Int32) = (local x = held_at(i); x isa PObj ? x.f[n] : x isa PTuple ? x.v[n] : get_field(x, Int(n)))
+fast_field_i32(i::Int32, n::Int32)::Int32 = i32_of(record_at(i, n))
+fast_field_i64(i::Int32, n::Int32)::Int64 = i64_of(record_at(i, n))
+fast_field_f64(i::Int32, n::Int32)::Float64 = record_at(i, n)::Float64
+fast_size(i::Int32, n::Int32)::Int64 = (((held_at(i)::PObj).f[2]::PTuple).v[n])::Int64
+memory_at(i::Int32)::PRef = (local x = held_at(i); x isa PRef ? x : (x::PObj).f[1]::PRef)
+fast_get_i32(i::Int32, at::Int64)::Int32 = (local r = memory_at(i); i32_of(mem_get(r.mem, r.at + at - 1)))
+fast_get_i64(i::Int32, at::Int64)::Int64 = (local r = memory_at(i); i64_of(mem_get(r.mem, r.at + at - 1)))
+fast_get_f64(i::Int32, at::Int64)::Float64 = (local r = memory_at(i); mem_get(r.mem, r.at + at - 1)::Float64)
+fast_set_i32(i::Int32, at::Int64, k::Int32, x::Int32)::Nothing = (local r = memory_at(i); mem_set!(r.mem, r.at + at - 1, small(k, x)); nothing)
+fast_set_i64(i::Int32, at::Int64, k::Int32, x::Int64)::Nothing = (local r = memory_at(i); mem_set!(r.mem, r.at + at - 1, k == 8 ? x : x % UInt64); nothing)
+fast_set_f64(i::Int32, at::Int64, x::Float64)::Nothing = (local r = memory_at(i); mem_set!(r.mem, r.at + at - 1, x); nothing)
 function fast_test(i::Int32)::Int32
     local fr = FRAME[]::Frame
     fr.at = i
@@ -577,12 +791,12 @@ fast_return_f64(x::Float64)::Nothing = (RESULT[] = x; nothing)
 @noinline host_make()::Int32 = ccall((:make, "julia_fast"), Int32, ())
 @noinline host_run(k::Int32)::Nothing = ccall((:run, "julia_fast"), Cvoid, (Int32,), k)
 "Make the function of this code, where it has one."
-function make_fast!(code::PCode, types::Vector{Any}, args::Vector{Any})::Nothing
+function make_fast!(code::PCode, types::Vector{Any}, args::Vector{Any}, me::Union{Nothing,PSpec} = nothing)::Nothing
     FAST[] || return nothing
-    local bytes = emit(code.ops, types, args)
+    local bytes, direct = emit(code.ops, types, args, me)
     isempty(bytes) && return nothing
     for b in bytes; host_byte(Int32(b)); end
-    code.fast = Int(host_make())
+    code.fast = Int(host_make()); code.direct = direct
     return nothing
 end
 "Run a frame by its function."

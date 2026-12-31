@@ -17,7 +17,7 @@ if haskey(ENV, "COUNT")                                      # COUNT=<file>: how
         function run_ahead(id::Int, k::Vector{Any}, sp::Vector{Any}, a::Vector{Any})
             RUNS[id] = get(RUNS, id, 0) + 1
             local (m, code) = BODIES[id]
-            return interpret(m, code, a, sp, true)
+            return finish(new_frame(m, code, a, sp, true))
         end
     end
     atexit() do; open(io -> foreach(p -> println(io, first(p), " ", last(p)), sort!(collect(RUNS); by = p -> -last(p))), ENV["COUNT"], "w"); end

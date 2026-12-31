@@ -306,34 +306,58 @@ function quick(s::Site, args::Vector{Op}, fr::Frame)
     return v[i]
 end
 
-function run(fr::Frame, ip::Int)
+"""Run a frame from a statement on. A call of interpreted code goes on in the same loop, in a frame of its own whose `caller` this is, so that a
+program's calls take no place on the browser's stack, which holds few (as Lua's `luaV_execute` runs Lua to Lua calls)."""
+function run(base::Frame, ip::Int)
+    local fr = base
     local ops = fr.code.ops
     while true
         local o = @inbounds ops[ip]
         local c = o.code
         fr.at = ip
-        if c < O_ASSIGN
+        if c == O_CALL || c == O_INVOKE
+            local v = entered(o, fr)
+            if v isa Frame
+                v.caller = fr; fr = v; ops = fr.code.ops; ip = 1
+                continue
+            end
+            @inbounds fr.ssa[ip] = v
+            ip += 1
+        elseif c < O_ASSIGN
             @inbounds fr.ssa[ip] = value(o, fr)
             ip += 1
         elseif c == O_ASSIGN
-            local v = value(o.args[1], fr)
+            local from = o.args[1]
+            local v = from.code == O_CALL || from.code == O_INVOKE ? entered(from, fr) : value(from, fr)
+            if v isa Frame
+                v.caller = fr; fr = v; ops = fr.code.ops; ip = 1
+                continue
+            end
             fr.slots[o.a] = v
             fr.ssa[ip] = v
             ip += 1
         elseif c == O_GOTO
-            o.a <= ip && (COUNTS[2] += 1)
+            o.a <= ip && (fr.turns += 1)
             ip = ops[o.a].code == O_PHI ? take_phis!(fr, ip, o.a) : o.a
         elseif c == O_IFNOT
             local v = value(o.args[1], fr)
             v isa Bool || type_error(:if, T_.prims[1], v)
             ip = v ? ip + 1 : ops[o.a].code == O_PHI ? take_phis!(fr, ip, o.a) : o.a
         elseif c == O_RETURN
-            return value(o.args[1], fr)
+            local v = value(o.args[1], fr)
+            pop!(STACK)
+            local counted = fr.counted
+            counted === nothing || ((counted::Cached).runs += 1 + fr.turns)
+            fr === base && return v
+            fr = fr.caller::Frame; ops = fr.code.ops; ip = fr.at
+            ops[ip].code == O_ASSIGN && (fr.slots[ops[ip].a] = v)
+            fr.ssa[ip] = v
+            ip += 1
         elseif c == O_ENTER
             fr.ssa[ip] = length(EXCEPTIONS)
             local scope = SCOPE[]
             isempty(o.args) || (SCOPE[] = value(o.args[1], fr))
-            local caught, depth = false, length(STACK)
+            local caught, depth, nested = false, length(STACK), NESTED[]
             local thrown::Union{Nothing,PageThrow} = nothing
             try
                 run(fr, ip + 1)
@@ -343,7 +367,7 @@ function run(fr::Frame, ip::Int)
             end
             SCOPE[] = scope
             if caught
-                resize!(STACK, depth)
+                resize!(STACK, depth); NESTED[] = nested
                 fr.leaving = 0
                 push!(EXCEPTIONS, thrown::PageThrow)
                 o.a == 0 && throw(thrown::PageThrow)
@@ -407,34 +431,52 @@ function same_call(ts::Vector{Any}, a::Vector{Any})::Bool
     end
     return true
 end
-function call_at(s::Site, a::Vector{Any})
+"What a call gives: its value, or the frame that has to run for it."
+function entered(o::Op, fr::Frame)
+    o.code == O_INVOKE && return enter_spec(o.x::PSpec, values_of(o.args, fr))
+    local s = o.x::Site
+    s.quick == 0 && (s.quick = quick_of(o.args))
+    return s.quick > 0 ? quick(s, o.args, fr) : enter_at(s, values_of(o.args, fr))
+end
+"How many loops of the interpreter run inside each other, each on the browser's stack."
+const NESTED = Ref(0)
+const MOST_NESTED, MOST_FRAMES = 100, 100_000
+function finish(@nospecialize(x))
+    x isa Frame || return x
+    NESTED[] += 1
+    local out = run(x, 1)
+    NESTED[] -= 1
+    return out
+end
+call_at(s::Site, a::Vector{Any}) = finish(enter_at(s, a))
+function enter_at(s::Site, a::Vector{Any})
     local f = a[1]
     f isa PBuiltin && return builtin(f.code, a)
     f isa PIntrinsic && return intrinsic(f.code, a)
     local c = s.last
-    c !== nothing && s.world == WORLD[] && same_call(c.types, a) && return run_cached(c, a)
+    c !== nothing && s.world == WORLD[] && same_call(c.types, a) && return enter_cached(c, a)
     c = dispatch(a)
     s.last = c; s.world = WORLD[]
-    return run_cached(c, a)
+    return enter_cached(c, a)
 end
 "The methods of a call of anything (`(f::F)(x) where F`), which no one type's name leads to."
 const OPEN_METHODS = Any[]
 methods_of(n::PName)::Union{Nothing,Vector{Any}} = (local ms = n.methods; ms isa Lazy ? (n.methods = fill_methods(ms, n)) : ms)
 constructors_of(n::PName)::Union{Nothing,Vector{Any}} = (local ms = n.constructors; ms isa Lazy ? (n.constructors = fill_methods(ms, n)) : ms)
 
-function call(a::Vector{Any})
+call(a::Vector{Any}) = finish(enter(a))
+function enter(a::Vector{Any})
     local f = a[1]
     f isa PBuiltin && return builtin(f.code, a)
     f isa PIntrinsic && return intrinsic(f.code, a)
-    return run_cached(dispatch(a), a)
+    return enter_cached(dispatch(a), a)
 end
-"""Run a call and add to its count what it did: the calls made in it and the turns of its loops. What has done enough is compiled, as a browser
-does with JavaScript (V8's interrupt budget); most of what a program at a prompt calls never does, and compiling costs more than running it."""
-function run_counted(c::Cached, a::Vector{Any})
-    local before = COUNTS[2]
-    local out = run_method(c.method, a, c.sparams)
-    c.runs += 1 + COUNTS[2] - before
-    return out
+"""Run a call and add to its count what it did itself: one, and the turns of its loops. What has done enough is compiled, as a browser does with
+JavaScript (V8's interrupt budget); most of what a program at a prompt calls never does, and compiling costs more than running it."""
+function enter_counted(c::Cached, a::Vector{Any})
+    local x = enter_method(c.method, a, c.sparams)
+    x isa Frame ? (x.counted = c) : (c.runs += 1)
+    return x
 end
 "Whether a method of the program itself has a loop: it is compiled before it runs, for it may never return to be compiled later."
 function has_own_loop(m::PMethod)::Bool
@@ -444,15 +486,15 @@ function has_own_loop(m::PMethod)::Bool
     for (i, o) in enumerate(code_of_method(m).ops); (o.code == O_GOTO || o.code == O_IFNOT) && o.a <= i && return true; end
     return false
 end
-function run_cached(c::Cached, a::Vector{Any})
+function enter_cached(c::Cached, a::Vector{Any})
     local s = c.spec
     if s === nothing && COMPILE_AT[] > 0 && !COMPILING[]
-        c.runs >= COMPILE_AT[] || c.runs == 0 && COMPILE_AT[] > 1 && has_own_loop(c.method) || return run_counted(c, a)
+        c.runs >= COMPILE_AT[] || c.runs == 0 && has_own_loop(c.method) || return enter_counted(c, a)
         s = compile_call!(c)
         c.runs = typemin(Int) >> 1                           # (asked once)
     end
-    s === nothing || return run_code(c.method, spec_code(s), a, c.sparams, true)
-    return run_method(c.method, a, c.sparams)
+    s === nothing || return enter_code(c.method, spec_code(s), a, c.sparams, true)
+    return enter_method(c.method, a, c.sparams)
 end
 @each_count 0 6 call(@nospecialize(f), xs...) = call(Any[f, xs...])
 
@@ -559,15 +601,15 @@ function find_method(ts::Vector{Any})::Union{Nothing,Found}
     return best
 end
 
-function run_method(m::PMethod, a::Vector{Any}, sparams::Vector{Any})
-    return run_code(m, m.generator === nothing ? code_of_method(m) : generated_code(m, a, sparams), a, sparams)
+function enter_method(m::PMethod, a::Vector{Any}, sparams::Vector{Any})
+    return enter_code(m, m.generator === nothing ? code_of_method(m) : generated_code(m, a, sparams), a, sparams)
 end
 "Run code on a call's arguments. Optimized code has no variables but these (`optimized`)."
-function run_code(m::PMethod, code::PCode, a::Vector{Any}, sparams::Vector{Any}, optimized::Bool = false)
+function enter_code(m::PMethod, code::PCode, a::Vector{Any}, sparams::Vector{Any}, optimized::Bool = false)
     code.fast < 0 && return run_ahead(-code.fast, consts_of(code), sparams, a)
-    return interpret(m, code, a, sparams, optimized)
+    return new_frame(m, code, a, sparams, optimized)
 end
-function interpret(m::PMethod, code::PCode, a::Vector{Any}, sparams::Vector{Any}, optimized::Bool)
+function new_frame(m::PMethod, code::PCode, a::Vector{Any}, sparams::Vector{Any}, optimized::Bool)
     local as_given = !m.isva && (optimized || code.nslots == length(a))
     local slots = as_given ? a : Vector{Any}(undef, optimized ? m.nargs : code.nslots)
     as_given || optimized || fill!(slots, UNDEF)
@@ -581,10 +623,13 @@ function interpret(m::PMethod, code::PCode, a::Vector{Any}, sparams::Vector{Any}
     COUNTS[2] += 1
     COUNTS[4] > 0 && COUNTS[2] > COUNTS[4] && throw(InterruptException())
     local fr = Frame(code, slots, Vector{Any}(undef, length(code.ops)), sparams, m, 0, 0)
+    length(STACK) < MOST_FRAMES || err(:StackOverflowError)
     push!(STACK, fr)
-    local depth = length(STACK)
-    local out = code.fast > 0 ? run_fast(fr) : run(fr, 1)
-    resize!(STACK, depth - 1)
+    code.fast > 0 && NESTED[] < MOST_NESTED || return fr
+    NESTED[] += 1
+    local out = run_fast(fr)
+    NESTED[] -= 1
+    pop!(STACK)
     return out
 end
 function code_of_method(m::PMethod)::PCode

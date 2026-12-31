@@ -61,8 +61,9 @@ PBinding(m::PModule, n::Symbol, kind::Int, @nospecialize(v), @nospecialize(T), t
 "A statement or an operand of lowered code."
 struct Op; code::Int; a::Int; b::Int; x::Any; args::Vector{Op}; end
 "`fast`: its WebAssembly function made in the page (emit.jl), below 0 the one made ahead of time (ahead.jl), whose constants are `consts`; or 0."
-mutable struct PCode; const ops::Vector{Op}; const nslots::Int; const names::Vector{Symbol}; fast::Int; consts::Union{Nothing,Vector{Any}}; lines::Any; end
-PCode(ops::Vector{Op}, nslots::Int, names::Vector{Symbol}) = PCode(ops, nslots, names, 0, nothing, nothing)
+mutable struct PCode; const ops::Vector{Op}; const nslots::Int; const names::Vector{Symbol}; fast::Int; consts::Union{Nothing,Vector{Any}}; lines::Any; direct::Vector{UInt8}; end
+const NO_KINDS = UInt8[]
+PCode(ops::Vector{Op}, nslots::Int, names::Vector{Symbol}) = PCode(ops, nslots, names, 0, nothing, nothing, NO_KINDS)
 mutable struct PMethod
     const name::Symbol
     const mod::PModule
@@ -111,8 +112,11 @@ mutable struct Frame
     leaving::Int
     next::Int
     at::Int                        # the statement that runs
+    turns::Int                     # how often it went back to one
+    caller::Union{Nothing,Frame}   # who goes on when it returns, where one loop runs both
+    counted::Any                   # the `Cached` its turns are counted for, if any
 end
-Frame(code::PCode, slots::Vector{Any}, ssa::Vector{Any}, sparams::Vector{Any}, @nospecialize(m), leaving::Int, next::Int) = Frame(code, slots, ssa, sparams, m, nothing, leaving, next, 0)
+Frame(code::PCode, slots::Vector{Any}, ssa::Vector{Any}, sparams::Vector{Any}, @nospecialize(m), leaving::Int, next::Int) = Frame(code, slots, ssa, sparams, m, nothing, leaving, next, 0, 0, nothing, nothing)
 "A frame of the stack, and the statement it was at."
 struct Place; frame::Frame; at::Int; end
 const STACK = Frame[]                                      # what runs, the innermost last

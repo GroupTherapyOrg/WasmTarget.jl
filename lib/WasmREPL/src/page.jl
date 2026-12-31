@@ -16,9 +16,10 @@ end
 of_program(places::Vector{Place})::Vector{Place} = (local k = findfirst(p -> !(p.frame.method isa PMethod), places); k === nothing ? places : places[k:end])
 "Run source text in `Main` as a file of it would run; what it printed, then its value as `repr` writes it or as the prompt shows it, or the error as Julia shows it."
 function evaluate(source::String, prompt::Bool = false)::String
-    empty!(EXCEPTIONS); empty!(STACK)
+    empty!(EXCEPTIONS); empty!(STACK); NESTED[] = 0
     local shown = try
         local v = call(Any[base(:include_string), ROOT.Main, source, "page"])
+        prompt && v !== nothing && (declare_global!(ROOT.Main, :ans, true, nothing); set_global!(ROOT.Main, :ans, v))
         v === nothing || prompt && endswith(rstrip(source), ';') ? "" : call(Any[base(prompt ? :page_display : :repr), v])::String
     catch e
         e isa PageThrow || return string(printed(), stopped(e))

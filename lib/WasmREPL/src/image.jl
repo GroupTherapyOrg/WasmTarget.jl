@@ -298,12 +298,13 @@ end
 function inferred_return_type(ask::Vector{Any})
     COMPILING[] && return NAMES.any
     local depth, caught, count = length(STACK), length(EXCEPTIONS), COUNTS[2]
+    local nested = NESTED[]
     COMPILING[] = true
     try
         return call(ask)
     catch e
         e isa PageThrow || rethrow()
-        resize!(STACK, depth); resize!(EXCEPTIONS, caught)
+        resize!(STACK, depth); resize!(EXCEPTIONS, caught); NESTED[] = nested
         return NAMES.any
     finally
         COMPILING[] = false; COUNTS[2] = count

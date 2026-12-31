@@ -197,11 +197,8 @@ function eval_thunk(m::PModule, info::PObj)
     local code = compile_code(resolve_calls!(array_elems(info.f[1]::PObj), nothing), symbols(array_elems(info.f[5]::PObj)))
     with_lines(code, info.f[2])
     local slots = Vector{Any}(undef, code.nslots); fill!(slots, UNDEF)
-    push!(STACK, Frame(code, slots, Vector{Any}(undef, length(code.ops)), Any[], nothing, m, 0, 0, 0))
-    local depth = length(STACK)
-    local out = run(STACK[depth], 1)
-    resize!(STACK, depth - 1)
-    return out
+    push!(STACK, Frame(code, slots, Vector{Any}(undef, length(code.ops)), Any[], nothing, m, 0, 0, 0, 0, nothing, nothing))
+    return finish(last(STACK))
 end
 "What C itself runs of an expression (`jl_toplevel_eval_flex`): the rest it asks Julia to lower."
 function toplevel_eval(m::PModule, @nospecialize(e))

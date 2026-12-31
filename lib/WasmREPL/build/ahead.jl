@@ -276,7 +276,7 @@ function call_text(w::Writer, n::Node)::String
     elseif c == 32 && H === Symbol
         return string("PObj(T_.Expr, pack2(", text(w, a[1]), ", new_vector(T_.ArrayAny, ", list(w, a[2:end]), ")))")
     end
-    return string("builtin(", c, ", ", packed("nothing", w, a), ")")
+    return string("finish(builtin(", c, ", ", packed("nothing", w, a), "))")
 end
 "A reference and how far from it, of the call that makes a new one."
 place_text(w::Writer, a::Vector{Node}) = string(host_at(w, a[1]) === PMem ? "ref_to(" : "(", text(w, a[1]), "), ", as(w, a[2], Int64))
