@@ -16,6 +16,7 @@ end
 boot()::Nothing = open_image!(INPUT[])
 run_source()::Nothing = (print(evaluate(String(copy(INPUT[])))); nothing)
 nest_most(n::Int64)::Nothing = (MOST_NESTED[] = n; nothing)
+host_most(weight::Int64, n::Int64)::Nothing = (HOST_WEIGHT[] = weight % Int32; MOST_DEEP[] = n % Int32; nothing)
 compile_after(n::Int64)::Nothing = (COMPILE_AT[] = n; WARM_AT[] = min(n, 300); nothing)
 fast()::Nothing = (FAST[] = true; nothing)
 fast_words(i::Int32) = WasmTarget.wasm_memory_data(words_at(i))
@@ -37,7 +38,15 @@ const HELPERS = [Entry(getfield(Page, name), Tuple(NUMBERS[p] for p in params)) 
 # A host may link modules, and so give one an object whose fields another filled: WasmTarget knows nothing of what those hold. A page has no other
 # module that makes objects of the runtime's types: what comes in (`WHOLE`) is what went out, and every field was filled by code of this one.
 Core.eval(WasmTarget, :(flow_given(entries::Vector{Any})::Base.IdSet{DataType} = Base.IdSet{DataType}()))
-t = @elapsed bytes = WasmTarget.compile([Entry(Page.reserve, (Int64,)), Entry(Page.put, (Int64, Int64)), Entry(Page.boot, ()), Entry(Page.run_source, ()), Entry(Page.nest_most, (Int64,)), Entry(Page.run_prompt, ()), Entry(Page.compile_after, (Int64,)), Entry(Page.fast, ()), Entry(Page.keep_files, ()), Entry(Page.put_file, ()), Entry(Page.fast_words, (Int32,)), Entry(Page.fast_bytes, (Int32,)), HELPERS...,
+# An exported function keeps the exception stack and the scope for JavaScript, which has neither. What the written functions call (`whole_…`, `fast_…`)
+# is called by Julia code, which keeps them where it catches, and some of it a hundred million times.
+let file = joinpath(pkgdir(WasmTarget), "src", "functions.jl"), text = read(file, String), condition = "if export_name !== nothing && "
+    local at = first(findfirst("function get_function(self::FunctionCollector, target::Reference)", text))
+    local own = text[at:last(findnext("\nend\n", text, at))]
+    count(condition, own) == 1 || error("WasmTarget's get_function has changed")
+    Core.eval(WasmTarget.Dart2Wasm, Meta.parse(replace(own, condition => "if export_name !== nothing && (startswith(export_name, \"whole_\") || startswith(export_name, \"fast_\")) ||\n        export_name !== nothing && ")))
+end
+t = @elapsed bytes = WasmTarget.compile([Entry(Page.reserve, (Int64,)), Entry(Page.put, (Int64, Int64)), Entry(Page.boot, ()), Entry(Page.run_source, ()), Entry(Page.nest_most, (Int64,)), Entry(Page.host_most, (Int64, Int64)), Entry(Page.run_prompt, ()), Entry(Page.compile_after, (Int64,)), Entry(Page.fast, ()), Entry(Page.keep_files, ()), Entry(Page.put_file, ()), Entry(Page.fast_words, (Int32,)), Entry(Page.fast_bytes, (Int32,)), HELPERS...,
     WHOLE..., Entry(Page.whole_base, (Int64,)), Entry(Page.whole_record, (Int64,))];
     config = Config(; optimize = !quick, opt_level = :O3, strip_names = !quick, host_modules = ["julia_fast"], show_errors = false))
 write(joinpath(dir, "page.wasm"), bytes)

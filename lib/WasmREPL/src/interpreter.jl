@@ -442,18 +442,61 @@ end
 "How many loops of the interpreter run inside each other, each on the browser's stack."
 const NESTED = Ref(0)
 const MOST_NESTED, MOST_FRAMES = Ref(100), 100_000           # (the browser's stack decides the first: `nest_most`)
+# Each call of `run` is on the browser's stack, as whole functions are, and counted with them (build/weigh.jl): what one takes of it, and how much all
+# may (`host_most`). Where that is reached the program goes on in a new stack, as rustc does (its crate `stacker`): that of a task of the Julia
+# this runtime is written in.
+const HOST_WEIGHT, MOST_DEEP = Ref(Int32(20)), Ref(Int32(3000))
 function finish(@nospecialize(x))
     x isa Frame || return x
+    return depth_now() < MOST_DEEP[] ? finish_here(x) : finish_onward(x)
+end
+function finish_here(x::Frame)
+    local deep = depth_now()
+    to_depth!(deep + HOST_WEIGHT[])
     NESTED[] += 1
     local at = length(STACK)
     local out = try
         run(x, 1)
     catch
         UNWIND_AT[] = at                                     # (the whole functions that called it come before it: whole.jl)
+        to_depth!(deep)
         rethrow()
     end
+    to_depth!(deep)
     NESTED[] -= 1
     return out
+end
+"A stack more, the frame it is to finish, and who waits for that."
+mutable struct Onward; native::Union{Nothing,Task}; back::Union{Nothing,Task}; frame::Union{Nothing,Frame}; value::Any; thrown::Union{Nothing,PageThrow}; end
+"Those of no use now, each at the end of its loop; how many the running task has in use, and what all it may have would weigh."
+const IDLE, ONWARD, MOST_ONWARD = Onward[], Ref(0), 120_000
+function finish_onward(x::Frame)
+    ONWARD[] * max(MOST_DEEP[], 600) < MOST_ONWARD || (pop!(STACK); err(:StackOverflowError))
+    local deep, nested, onward = depth_now(), NESTED[], ONWARD[]
+    local o = isempty(IDLE) ? Onward(nothing, nothing, nothing, nothing, nothing) : pop!(IDLE)
+    local native = o.native
+    native === nothing && (native = o.native = Task(() -> carry_on(o)))
+    o.back = current_task(); o.frame = x
+    ONWARD[] = onward + 1
+    yieldto(native)
+    ONWARD[] = onward; NESTED[] = nested; to_depth!(deep)
+    local value, thrown = o.value, o.thrown
+    o.value = o.thrown = o.frame = o.back = nothing
+    push!(IDLE, o)
+    thrown === nothing || throw(thrown)
+    return value
+end
+function carry_on(o::Onward)::Nothing
+    while true
+        NESTED[] = 0; to_depth!(Int32(0))
+        try
+            o.value = finish_here(o.frame::Frame)
+        catch e
+            e isa PageThrow || rethrow()
+            o.thrown = e
+        end
+        yieldto(o.back::Task)
+    end
 end
 call_at(s::Site, a::Vector{Any}) = finish(enter_at(s, a))
 function enter_at(s::Site, a::Vector{Any})

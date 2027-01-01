@@ -8,6 +8,7 @@ mutable struct Parked
     exceptions::Vector{PageThrow}
     scope::Any
     nested::Int
+    onward::Int
     deep::Int32                    # how much of the browser's stack whole functions have of it
     tries::Vector{Try}
 end
@@ -51,15 +52,15 @@ function current_page_task()::PObj
     TASK[] = FIRST_TASK[] = t
     return t
 end
-parked(t::PObj)::Parked = get!(() -> Parked(nothing, Frame[], PageThrow[], nothing, 0, Int32(0), Try[]), PARKED, t)::Parked
+parked(t::PObj)::Parked = get!(() -> Parked(nothing, Frame[], PageThrow[], nothing, 0, 0, Int32(0), Try[]), PARKED, t)::Parked
 
 "Run the task `jl_set_next_task` named (`jl_switch`); back when another names this one."
 function switch_task!()::Nothing
     local from, to = current_page_task(), NEXT_TASK[]::PObj
     from === to && return nothing
     local mine = parked(from)
-    mine.native === nothing && (mine.native = current_task())
-    mine.stack = copy(STACK); mine.exceptions = copy(EXCEPTIONS); mine.scope = SCOPE[]; mine.nested = NESTED[]; mine.deep = depth_now(); mine.tries = copy(TRIES)
+    mine.native = current_task()                              # (another than the last time, where it went on in a new stack: finish_onward)
+    mine.stack = copy(STACK); mine.exceptions = copy(EXCEPTIONS); mine.scope = SCOPE[]; mine.nested = NESTED[]; mine.onward = ONWARD[]; mine.deep = depth_now(); mine.tries = copy(TRIES)
     local theirs = parked(to)
     local native = theirs.native
     if native === nothing
@@ -70,13 +71,13 @@ function switch_task!()::Nothing
     yieldto(native)
     empty!(STACK); append!(STACK, mine.stack)
     empty!(EXCEPTIONS); append!(EXCEPTIONS, mine.exceptions)
-    SCOPE[] = mine.scope; NESTED[] = mine.nested; to_depth!(mine.deep); empty!(TRIES); append!(TRIES, mine.tries)
+    SCOPE[] = mine.scope; NESTED[] = mine.nested; ONWARD[] = mine.onward; to_depth!(mine.deep); empty!(TRIES); append!(TRIES, mine.tries)
     return nothing
 end
 "A task from its first switch to its last (task.c start_task, jl_finish_task)."
 function run_task(t::PObj)::Nothing
     local mine = parked(t)
-    empty!(STACK); append!(STACK, mine.stack); empty!(EXCEPTIONS); SCOPE[] = mine.scope; NESTED[] = 0; to_depth!(Int32(0)); empty!(TRIES)
+    empty!(STACK); append!(STACK, mine.stack); empty!(EXCEPTIONS); SCOPE[] = mine.scope; NESTED[] = ONWARD[] = 0; to_depth!(Int32(0)); empty!(TRIES)
     if t.f[TASK_THROWN] === true
         t.f[TASK_STATE] = 0x02
     else
