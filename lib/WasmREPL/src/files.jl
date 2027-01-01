@@ -99,8 +99,19 @@ function keep_files!()::Nothing
         for b in f.bytes; host_byte(Int32(b)); end
         host_keep(Int32(1))
     end
+    # a folder with nothing in it, by its path and a slash
+    local empty_ = Set{String}()
+    for (p, f) in FILES; f.dir && stays(p) && push!(empty_, p); end
+    for p in keys(FILES); delete!(empty_, folder(p)); end
+    for p in empty_
+        local named = string(p, '/')
+        haskey(KEPT, named) && continue
+        KEPT[named] = (0, 0.0)
+        for b in codeunits(named); host_byte(Int32(b)); end
+        host_keep(Int32(0)); host_keep(Int32(1))
+    end
     for p in collect(keys(KEPT))
-        haskey(FILES, p) && continue
+        (endswith(p, '/') ? p[1:end-1] in empty_ : haskey(FILES, p)) && continue
         delete!(KEPT, p)
         for b in codeunits(p); host_byte(Int32(b)); end
         host_keep(Int32(0)); host_keep(Int32(2))
@@ -114,6 +125,7 @@ function restore_file!(p::String, bytes::Vector{UInt8})::Nothing
     local up = folder(p); local missing_ = String[]
     while !haskey(FILES, up); push!(missing_, up); up = folder(up); end
     for d in missing_; FILES[d] = new_file(true); end
+    endswith(p, '/') && (KEPT[p] = (0, 0.0); return nothing)      # (a folder with nothing in it)
     local f = FILES[p] = new_file(false)
     append!(f.bytes, bytes)
     KEPT[p] = (f.id, f.changed)

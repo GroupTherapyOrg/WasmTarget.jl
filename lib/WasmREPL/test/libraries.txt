@@ -39,3 +39,29 @@ ccall((:sqlite3_open, "libsqlite3"), Cint, (Cstring, Ptr{Ptr{Cvoid}}), ":memory:
 GC.@preserve s ccall((:sqlite3_exec, "libsqlite3"), Cint, (Ptr{Cvoid}, Cstring, Ptr{Cvoid}, Ptr{Cvoid}, Ptr{Cvoid}), db[], "values (3), (4), (5)", each, pointer_from_objref(s), C_NULL)
 ccall((:sqlite3_close, "libsqlite3"), Cint, (Ptr{Cvoid},), db[])
 s.seen
+-- 17
+using Base64; lib = joinpath(mktempdir(), "libtiny.wasm"); write(lib, base64decode("AGFzbQEAAAABGgVgAX4BfmABfgBgAX4BfGACfnwBfGABfAF8AwUEAAECAwQEAXAAAQUDAQABB0kGBm1lbW9yeQIABm1hbGxvYwAABGZyZWUAAQZzdW1fb2YAAgdhcHBsaWVkAAMZX19pbmRpcmVjdF9mdW5jdGlvbl90YWJsZQEACooCBCQBAX5BgMAAIABBgMAAKQMAIgF8Qg98QvAfgzcDACABQoAgfAsCAAvKAQIEfgF8IACnKQMIIgFCAFcEQEQAAAAAAAAAAA8LIAFCA4MhAiAApykDACEDAkAgAUIEVARAQgAhAQwBCyABQvz//////////wCDIQRCACEBIAMhAANAIAUgAKcrAwCgIABCCHynKwMAoCAAQhB8pysDAKAgAEIYfKcrAwCgIQUgAEIgfCEAIAQgAUIEfCIBUg0ACwsgAkIAUgRAIAMgAUIDhnwhAANAIAUgAKcrAwCgIQUgAEIIfCEAIAJCAX0iAkIAUg0ACwsgBQsUACABIACnEQQARAAAAAAAAPA/oAs="))
+struct List; xs::Ptr{Float64}; n::Clong; end
+xs = [1.0, 2.5, 4.0]; l = Ref(List(pointer(xs), 3))
+a = GC.@preserve xs ccall((:sum_of, lib), Float64, (Ref{List},), l)
+half(x) = x / 2; b = ccall((:applied, lib), Float64, (Ptr{Cvoid}, Float64), @cfunction(half, Float64, (Float64,)), 3.0)
+c = try; ccall((:absent, lib), Cvoid, ()); catch e; first(split(sprint(showerror, e), "\n")); end
+(a, b, c)
+-- 18
+mutable struct Z; in::Ptr{UInt8}; nin::Cuint; tin::Culong; out::Ptr{UInt8}; nout::Cuint; tout::Culong; msg::Ptr{UInt8}; state::Ptr{Cvoid}; alloc::Ptr{Cvoid}; free::Ptr{Cvoid}; own::Ptr{Cvoid}; kind::Cint; adler::Culong; kept::Culong; end
+stream() = Z(C_NULL, 0, 0, C_NULL, 0, 0, C_NULL, C_NULL, C_NULL, C_NULL, C_NULL, 0, 0, 0); version() = unsafe_string(ccall((:zlibVersion, "libz"), Ptr{UInt8}, ()))
+function through(z, parts, step, n)                          # one call of the library for each part, as a stream is written
+    out = UInt8[]; room = zeros(UInt8, n); r = Cint(0)
+    for (k, p) in enumerate(parts); GC.@preserve p room begin
+        z.in = pointer(p); z.nin = length(p); z.out = pointer(room); z.nout = n
+        r = step(z, k == length(parts) ? 4 : 0); append!(out, room[1:n-z.nout])
+    end; end
+    (out, r)
+end
+text = codeunits(join(("line $(i % 7) of a text" for i in 1:300), '\n')); z = stream()
+a = ccall((:deflateInit2_, "libz"), Cint, (Ref{Z}, Cint, Cint, Cint, Cint, Cint, Cstring, Cint), z, 6, 8, 31, 8, 0, version(), sizeof(Z))
+packed, b = through(z, [text[1:2000], text[2001:end]], (z, how) -> ccall((:deflate, "libz"), Cint, (Ref{Z}, Cint), z, how), 4000)
+c = ccall((:deflateEnd, "libz"), Cint, (Ref{Z},), z); y = stream()
+d = ccall((:inflateInit2_, "libz"), Cint, (Ref{Z}, Cint, Cstring, Cint), y, 47, version(), sizeof(Z))
+back, e = through(y, [packed[1:20], packed[21:end]], (z, how) -> ccall((:inflate, "libz"), Cint, (Ref{Z}, Cint), z, how), 20000)
+(a, b, c, d, e, packed[1:3], length(packed) < 200, back == text, Int(ccall((:crc32, "libz"), Culong, (Culong, Ptr{UInt8}, Cuint), 0, text, length(text))))

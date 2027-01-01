@@ -21,6 +21,9 @@
 @noinline host_callback(lib::Int32, k::Int32)::Int32 = ccall((:library_callback, "julia_fast"), Int32, (Int32, Int32), lib, k)      # (the bytes: its types)
 @noinline host_place(f::Int32)::Int32 = ccall((:library_place, "julia_fast"), Int32, (Int32,), f)                # (where its own functions' table has one)
 
+@noinline host_library_file()::Int32 = ccall((:library_file, "julia_fast"), Int32, ())                           # (the bytes before are its own)
+
+const LIBRARIES_OF_FILES = Tuple{Tuple{Int,Float64},Library}[]
 const LIBRARIES = Dict{String,Union{Nothing,Library}}()      # by the name a program gives; nothing where the site has none
 const FILES_OPEN = Library[]                                 # (several libraries may be one file: SuiteSparse's)
 "What a library is called on every system: of `@rpath/libz.1.dylib`, `libz.so.1` and `libz-1.dll`, `libz`."
@@ -30,8 +33,23 @@ function short_name(name::String)::String
     while k <= ncodeunits(file) && codeunit(file, k) != UInt8('.') && !(codeunit(file, k) == UInt8('-') && k < ncodeunits(file) && codeunit(file, k + 1) in UInt8('0'):UInt8('9')); k += 1; end
     return file[1:k-1]
 end
-"The library of a name, which may be a file's (`libcholmod.5.dylib`, `@rpath/libz.1.dylib`): got now if it was not yet."
+"Whether the page's own files have a library here: one that a package carries or a program downloaded."
+function library_file(name::String)::Union{Nothing,PageFile}
+    isempty(FILES) && return nothing
+    local f = get(FILES, whole_path(name), nothing)
+    return f !== nothing && !f.dir && length(f.bytes) > 8 && f.bytes[1] == 0x00 && f.bytes[2] == UInt8('a') && f.bytes[3] == UInt8('s') && f.bytes[4] == UInt8('m') ? f : nothing
+end
+"The library of a name, which may be a file's (`libcholmod.5.dylib`, `@rpath/libz.1.dylib`): a file of the page's, or else one of its site."
 function library(name::String)::Union{Nothing,Library}
+    local file = library_file(name)
+    if file !== nothing                                       # (by which file it is: one written anew is another library)
+        for (id, l) in LIBRARIES_OF_FILES; id == (file.id, file.changed) && return l; end
+        FAST[] || return nothing
+        for b in file.bytes; host_byte(Int32(b)); end
+        push!(FILES_OPEN, Library(short_name(name), host_library_file(), Dict{Symbol,Int32}(), Any[], false))
+        push!(LIBRARIES_OF_FILES, ((file.id, file.changed), last(FILES_OPEN)))
+        return last(FILES_OPEN)
+    end
     get!(LIBRARIES, name) do
         FAST[] || return nothing
         local short = short_name(name)
@@ -46,7 +64,7 @@ end
 "A library is downloaded as a program first asks for something of it: most that a package names are never called."
 function ready(l::Library)
     l.ready && return
-    host_ready(l.id) == 0 || err(:ErrorException, string("could not load library \"", l.name, "\"\nit could not be downloaded"))
+    host_ready(l.id) == 0 || err(:ErrorException, string("could not load library \"", l.name, "\"\nit could not be downloaded, or is no library a page can use"))
     l.ready = true
     return
 end
@@ -72,17 +90,18 @@ function library_operand(@nospecialize(target))
     x isa PObj && x.type === T_.QuoteNode && (x = x.f[1])
     x isa PTuple && length(x.v) == 2 && (x = x.v[2])
     x isa PBinding && (x = binding_value(x))
+    x isa PObj && x.type === T_.BindingPartition && (x = binding_value(binding_of(x)))      # (how optimized code names a global)
     x isa PObj && x.type === T_.GlobalRef && (x = global_value(x.f[1]::PModule, x.f[2]::Symbol))
     return x
 end
 "Julia's own libraries, which a page has as part of it."
-const OF_THE_PAGE = ("libjulia", "libjulia-internal", "libjulia-codegen", "libblastrampoline", "libopenblas", "libopenblas64_", "libgmp", "libmpfr", "libpcre2-8", "libopenlibm", "libopenspecfun", "libutf8proc", "libuv", "libgcc_s", "libgfortran", "libquadmath", "libstdc++", "libssp", "libwinpthread", "libgomp", "libatomic", "libz", "libc", "libm")
+const OF_THE_PAGE = ("libjulia", "libjulia-internal", "libjulia-codegen", "libblastrampoline", "libopenblas", "libopenblas64_", "libgmp", "libmpfr", "libpcre2-8", "libopenlibm", "libopenspecfun", "libutf8proc", "libuv", "libgcc_s", "libgfortran", "libquadmath", "libstdc++", "libssp", "libwinpthread", "libgomp", "libatomic", "libc", "libm")
 "Whether the first operand of a `ccall` names a library that is no part of the page."
 function outside(@nospecialize(target))::Bool
     local x = library_operand(target)
     x === nothing && return false
     local name = library_path(x)
-    return name === nothing || !(short_name(name) in OF_THE_PAGE)
+    return name === nothing || !(short_name(name) in OF_THE_PAGE) || library_file(name) !== nothing
 end
 "The library that is meant: an object, a `LazyLibrary` or one of a package's own kind, is opened by Julia's `dlopen`, which runs what it has to run first (runtime_ccall.cpp ijl_lazy_load_and_lookup)."
 function library_of(@nospecialize(x))::Library

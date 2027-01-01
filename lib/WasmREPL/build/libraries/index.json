@@ -2,5 +2,6 @@
   "libamd": "suitesparse.wasm", "libbtf": "suitesparse.wasm", "libcamd": "suitesparse.wasm", "libccolamd": "suitesparse.wasm",
   "libcholmod": "suitesparse.wasm", "libcolamd": "suitesparse.wasm", "libfftw3": "fftw.wasm", "libfftw3f": "fftw.wasm",
   "libklu": "suitesparse.wasm", "libldl": "suitesparse.wasm", "librbio": "suitesparse.wasm", "libRmath-julia": "rmath.wasm",
-  "libspqr": "suitesparse.wasm", "libsqlite3": "sqlite.wasm", "libsuitesparseconfig": "suitesparse.wasm", "libumfpack": "suitesparse.wasm"
+  "libspqr": "suitesparse.wasm", "libsqlite3": "sqlite.wasm", "libsuitesparseconfig": "suitesparse.wasm", "libumfpack": "suitesparse.wasm",
+  "libz": "zlib.wasm"
 }

@@ -84,6 +84,8 @@ them, and a `ccall` copies what its pointers lead to into that memory and back (
   visit that calls none downloads none.
 - **Packages.** A `_jll` package has a wrapper for each platform. Where the site has its libraries, the page installs the one for Linux as the
   wrapper for any platform, which JLLWrappers already knows. No format is added: BinaryBuilder is to have one for WebAssembly.
+- **A library of your own.** A library is a file. One that a package carries, or that a program wrote to the page's disk, is called by its path, and
+  the site needs to know nothing of it. `build/libraries/library.sh` makes one from files of C. It is built for 64-bit addresses, as the site's are.
 - **Calls back.** `@cfunction` gives a place in the library's table of functions. An error thrown there goes through the library to the `ccall`.
 - **User data.** An object that holds Julia objects is no C data. The library is given an address for it that lies past its memory, keeps it, and hands
   it to the callback, which gets the same object back. A library that read there would stop with an error.
