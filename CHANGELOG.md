@@ -4,7 +4,7 @@
 
 ### New
 
-* Link a C library of your own: `compile(f, types; libraries = ["libz" => "libz.a"])`. Any archive built for wasm32 will do, and it needs no list beside it: its functions and their types are read from the archive. Structs passed by pointer, and libraries that need an operating system, are refused by name.
+* Link a C library of your own: `compile(f, types; libraries = ["libz" => "libz.a"])`. Any archive built for wasm32 will do, and it needs no list beside it: its functions and their types are read from the archive. Structs passed by pointer, functions of Julia's for the library to call, and libraries that need an operating system, are refused by name.
 * Sparse LU works with SuiteSparse given: `lu(A) \ b`, `lu!`, `det` and the factors, real and complex, by SparseArrays' own code. `dev/clib/suitesparse.sh` builds the library; WasmTarget does not ship it, as UMFPACK is under the GPL.
 * NonlinearSolve picks the chunk size of its derivatives itself: `NewtonRaphson()` and `TrustRegion()` need no option. So does any code that asks ForwardDiff for a chunk size as the program runs. `solve(problem)` with no solver named is still refused.
 * Primes and Combinatorics work, big integers included: testing, listing and factoring primes, factorials, Fibonacci numbers, roots and Jacobi symbols. They use libgmp's own code, 13 functions of it that were not reachable.

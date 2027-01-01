@@ -1351,6 +1351,8 @@ end
                 local given = given_function(called, written, libraries)
                 local library = written === nothing ? nothing : PACKAGE.library_file(Symbol(called), String(written))
                 local ported = given === nothing && PACKAGE.libjulia_func(library === nothing ? Symbol(called) : (Symbol(called), String(library))) !== nothing
+                given !== nothing && any(a -> is_cfunction(a, src), e.args[6:5+length(e.args[3])]) &&
+                    error("WasmTarget: $called is given a function of Julia's (`@cfunction`), which a library cannot call back yet")
                 local routine = given !== nothing ? given : ported ? nothing : linked_function(called, library)
                 # a library named by an expression, `Base.MPFR.libmpfr`, by its name
                 routine === nothing && (library === nothing || !(target.args[3] isa Expr) && library == String(written)) && continue

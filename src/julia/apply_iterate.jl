@@ -298,6 +298,24 @@ end
     end
     return x isa Union{Symbol,String,Module,Function} ? x : nothing
 end
+# whether an operand of a foreign call is a `@cfunction`, through what Julia writes around it
+@quarantine pin"julia/src/ccall.cpp:1419 emit_ccall" "a function of Julia's that a foreign call is given, found where the code shows it" Base.unsafe_convert function is_cfunction(@nospecialize(x), src::Core.CodeInfo)::Bool
+    for _ in 1:20
+        if x isa Core.SlotNumber                              # (a variable, by the one place that sets it)
+            local at = findall(s -> Meta.isexpr(s, :(=)) && s.args[1] == x, src.code)
+            length(at) == 1 || return false
+            x = src.code[only(at)].args[2]
+        elseif x isa Core.SSAValue
+            x = src.code[x.id]
+            Meta.isexpr(x, :(=)) && (x = x.args[2])
+        elseif Meta.isexpr(x, :call, 3) && library_operand(x.args[1]) in (Base.cconvert, Base.unsafe_convert)
+            x = x.args[3]
+        else
+            return Meta.isexpr(x, :cfunction)
+        end
+    end
+    return false
+end
 @quarantine pin"julia/src/method.c:695 jl_code_for_staged" "an expression over linked_call's arguments, as its body" Base.generated_body_to_codeinfo function linked_body(body::Expr)::Core.CodeInfo
     local source = Base.generated_body_to_codeinfo(Expr(:lambda, Any[:linked_call, :f, :r, :declared, :args], Expr(:var"scope-block", body)), @__MODULE__, true)
     # the call's types read, as Julia reads them in a body a generated function gives (julia/src/method.c:743)
@@ -353,6 +371,10 @@ end
             end
         else
             local a = Symbol(:a, k)
+            # a library's own data never lies so low, where the numbers of a program's `@cfunction`s are
+            given && T <: Ptr{Nothing} && push!(body.args, :($(GlobalRef(runtime, :wasm_pointer_based))(args[$k]) ||
+                $(GlobalRef(Base, :(-)))($(GlobalRef(runtime, :wasm_pointer_offset))(args[$k]), 1) % UInt < 0x3ff &&
+                $(GlobalRef(Core, :throw))($(ArgumentError("$name was given a function of Julia's (`@cfunction`), which a library cannot call back yet")))))
             push!(body.args, :($a = $(GlobalRef(runtime, :c_operand))(operands, $k, args[$k])))
             push!(after.args, :($(GlobalRef(runtime, :c_result))(operands, $k, args[$k])))
             push!(values, a)

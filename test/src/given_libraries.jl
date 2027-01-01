@@ -52,6 +52,17 @@ struct Point; x::Cint; y::Cdouble; end
 struct_of(n::Int) = (p = Ref(Point(n, 1.0)); Int(ccall((:counter_opened, libcounter), Cint, (Ref{Point},), p)))
 wrongly(n::Int) = ccall((:counter_scale, libcounter), Cfloat, (Cdouble, Clonglong), 1.5, n) > 0
 waits(n::Int) = Int(ccall((:counter_wait, libcounter), Cint, ()))
+half(x::Float64)::Float64 = x / 2
+calls_back(n::Int) = Int(ccall((:counter_apply, libcounter), Cdouble, (Ptr{Cvoid}, Cdouble), @cfunction(half, Float64, (Float64,)), n))
+calls_back_later(n::Int) = (f = @cfunction(half, Float64, (Float64,)); k = Float64(n); Int(ccall((:counter_apply, libcounter), Cdouble, (Ptr{Cvoid}, Cdouble), f, k)))
+@noinline applied(f::Ptr{Cvoid}, n::Int) = ccall((:counter_apply, libcounter), Cdouble, (Ptr{Cvoid}, Cdouble), f, n)
+function calls_back_far(n::Int)
+    try
+        return Int(applied(@cfunction(half, Float64, (Float64,)), n))
+    catch e
+        return e isa ArgumentError && occursin("cannot call back", e.msg) ? 1 : 2
+    end
+end
 absent(n::Int) = Int(ccall((:counter_absent, libcounter), Cint, ()))
 checksum(n::Int) = (v = UInt8[i % UInt8 for i in 1:n]; Int(ccall((:crc32, "libmine"), Culong, (Culong, Ptr{UInt8}, Cuint), 0, v, n)))
 end
@@ -80,6 +91,12 @@ end
     @test occursin("counter_opened takes a Ref", shown(() -> compile(Cases.struct_of, (Int64,))))
     @test occursin("where the library's own takes and gives fl>f", shown(() -> compile(Cases.wrongly, (Int64,))))
     @test occursin("wasi_snapshot_preview1.sched_yield", shown(() -> compile(Cases.waits, (Int64,))))
+    @test occursin("cannot call back", shown(() -> compile(Cases.calls_back, (Int64,))))
+    @test occursin("cannot call back", shown(() -> compile(Cases.calls_back_later, (Int64,))))
+    # where the program hides it, as it runs
+    local (plain, optimized) = Main.WTVerdict._modules((g, types; rest...) -> W.compile(g, types; libraries = COUNTER, rest...), Cases.calls_back_far, (Int64(1),))
+    local far = only(Main.WTChild.run_cases([Main.WTChild.RunCase("a callback a program hides", plain, (Int64(4),), Main.WTChild.native_answer(n -> 1, (Int64(4),)); optimized)]))
+    @test far.ok || (@info far.why; false)
     @test occursin("counter_absent", shown(() -> compile(Cases.absent, (Int64,))))
     # without the library the same program is refused, before and after one compiled with it
     for _ in 1:2
