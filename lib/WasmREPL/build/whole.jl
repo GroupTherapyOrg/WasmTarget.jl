@@ -1,4 +1,5 @@
-# Writes the whole functions of an image (src/whole.jl): `julia +rc build/whole.jl <image> <out.wasm>`. It runs the image's training programs by the
+# Writes the whole functions of an image (src/whole.jl): `julia +rc build/whole.jl <image> <out.wasm> [folder of sources]`. It runs the image's training
+# programs, and reads the files of a few packages from the folder that build/sources.jl writes, by the
 # interpreter, and makes a function of the optimized code of every method that ran: one pass over the statements, by emit.jl's treatment of numbers
 # and of control, each other value in a local of type `anyref`. wasm-opt does the rest (build/whole.sh).
 include("../src/kernel.jl")
@@ -14,6 +15,7 @@ mutable struct Whole
     const spec::PSpec
 end
 const N_HELP = length(WHOLE_HELPERS)
+const WEIGHT_ONE = 48                                        # and of one: Binaryen leaves the largest 756 locals, however long its code
 const WEIGHT_MOST = 3000                                     # of the functions inside each other on the browser's stack, each by its locals
 
 struct Refuse <: Exception; why::String; end
@@ -572,7 +574,7 @@ function job(s::PSpec, record::Int)::Job
     s.types isa PData || refuse("no types")
     local r = Reader(place(record)); local code = read_code!(r); number!(r); local types = values!(r)
     length(types) == length(code.ops) || refuse("no types of statements")
-    0 < length(code.ops) < 6000 || refuse("long")
+    0 < length(code.ops) < 20_000 || refuse("long")
     for o in code.ops
         o.code in (O_ASSIGN, O_NEWVAR, O_CFUNCTION, O_LATEST, O_DEFINED) && refuse("a statement ", o.code)
     end
@@ -606,7 +608,7 @@ function write_whole(j::Job, k::Int, base::Int, called::Dict{PSpec,Tuple{Int,Vec
         if isempty(e.parts[i]); e.places[i] = na + length(held); push!(held, e.kinds[i] > 0 ? HELD[e.kinds[i]] : OBJ)
         else; e.part_places[i] = na + length(held); for p in e.parts[i]; push!(held, HELD[p]); end; end
     end
-    local w = 1 + (na + length(held)) >> 4; WEIGHT[] = w; local r = j.sig[end]
+    local w = min(1 + (na + length(held)) >> 4, WEIGHT_ONE); WEIGHT[] = w; local r = j.sig[end]
     local mine() = (for i in 1:na; object!(e, Op(O_SLOT, i, 0, nothing, NO_OPS)); ask_page!(e, :whole_arg); end)
     local instead(h::Symbol) = (mine(); i32!(e, k); ask_page!(e, h); r > 0 && unbox!(e, r); byte!(e, 0x0f))
     # whether it has what it needs, and still holds
@@ -718,9 +720,34 @@ function fill_code(l::AtImage, s::PSpec)::PCode              # (the same, and it
     RAN[l.record] = s
     return code
 end
+"""
+Programs that read packages' files, for what Julia's parser and lowering run on code as packages have it. Each file is read by itself, in a module
+without what the package imports: one stops at the first statement that needs it.
+"""
+function package_lines(folder::String)::Vector{String}
+    local out = ["module TrainPackage; using Base: @propagate_inbounds; import Base: length, push!, getindex; end; nothing"]
+    for (package, most) in ("DataStructures" => 200_000, "OrderedCollections" => 100_000, "StaticArrays" => 130_000, "JSON" => 90_000)
+        local file = last(filter(f -> startswith(f, string(package, "-")), readdir(folder)))
+        local texts = Base.invokelatest(held_files, joinpath(folder, file)); local n = 0
+        for m in eachmatch(r"include\(\"([^\"]+)\"\)", texts[string("/src/", package, ".jl")])
+            local text = get(texts, string("/src/", m[1]), nothing)
+            (text === nothing || n + length(text) >= most) && continue
+            n += length(text)
+            push!(out, string("try; include_string(TrainPackage, ", repr(text), "); catch; end; nothing"))
+        end
+    end
+    return out
+end
+"The files that build/sources.jl wrote as one: a JSON object of strings, whose escapes are Julia's too."
+held_files(path::String) = Dict{String,String}(Meta.parse(k.match) => Meta.parse(replace(v.match, "\$" => "\\\$")) for (k, v) in pairs_of(read(path, String)))
+function pairs_of(text::String)
+    local strings = collect(eachmatch(r"\"(?:[^\"\\]|\\.)*+\"", text))
+    return zip(strings[1:2:end], strings[2:2:end])
+end
 if abspath(PROGRAM_FILE) == @__FILE__
     open_image!(read(ARGS[1]))
-    local lines = length(ARGS) > 2 ? readlines(ARGS[3]) : readlines(joinpath(@__DIR__, "training.txt"))
+    local lines = readlines(joinpath(@__DIR__, "training.txt"))
+    length(ARGS) > 2 && append!(lines, package_lines(ARGS[3]))
     t = @elapsed for (i, s) in enumerate(lines)
         isempty(strip(s)) && continue
         COUNTS[4] = COUNTS[2] + 60_000_000
