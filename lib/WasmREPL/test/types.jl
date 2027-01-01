@@ -24,3 +24,16 @@ function run(byf)
     println("subtype: ", n, " asked, ", bad, " wrong; specificity: ", n2, " asked, ", bad2, " wrong; errors ", errs, "; slowest ", round(slow; digits = 3), " s")
 end
 run(byf)
+# types of types, each pair of them: `Type`, `Core.AnyType` above the kinds, the kinds, and `Type{…}` of one, of some and of any
+let all = Any[Any, Type, Type{T} where T<:Int, Type{<:Integer}, Type{Int}, Type{Vector}, Type{Vector{T}} where T, Type{Union{}}, Type{Union{Int,String}}, Type{Tuple}, DataType, UnionAll, Union, typeof(Union{}),
+        Union{DataType,UnionAll}, Union{Int,Type}, Int, Function, typeof(sin)], bad = 0, n = 0
+    isdefined(Core, :AnyType) && push!(all, Core.AnyType, Union{Int,Core.AnyType}, Union{Nothing,Core.AnyType})
+    for a in all, b in all, wrap in (identity, x -> Tuple{typeof(show),IO,x}, x -> Tuple{Vararg{x}})
+        local x, y = wrap(a), wrap(b)
+        n += 1
+        subtype(lift(x), lift(y)) === (x <: y) || (bad += 1; println("SUB ", x <: y, "  ", x, "  ", y))
+        types_equal(meet(lift(x), lift(y)), lift(typeintersect(x, y))) || (bad += 1; println("MEET ", typeintersect(x, y), "  ", x, "  ", y))
+        x === y || more_specific(lift(x), lift(y)) === (ccall(:jl_type_morespecific, Cint, (Any, Any), x, y) != 0) || (bad += 1; println("SPEC ", ccall(:jl_type_morespecific, Cint, (Any, Any), x, y) != 0, "  ", x, "  ", y))
+    end
+    println("types of types: ", n, " pairs, ", bad, " wrong")
+end

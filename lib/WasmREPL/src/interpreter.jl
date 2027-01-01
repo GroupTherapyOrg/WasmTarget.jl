@@ -606,7 +606,7 @@ function candidates(@nospecialize(ft))::Vector{Vector{Any}}
         b isa PVar && (b = unwrap_all(b.ub))
         b isa PData && add_list!(out, constructors_of(b.name))
         local k = kind_of(ft.T)
-        k isa PData && add_list!(out, methods_of(k.name))
+        while k isa PData && k !== NAMES.any; add_list!(out, methods_of(k.name)); k = super_of(k); end
     else
         local d = ft
         while d isa PData && d !== NAMES.any
@@ -625,7 +625,7 @@ function may_match(@nospecialize(t), @nospecialize(p))::Bool
     p isa PVar && return p.ub === NAMES.any || may_match(t, p.ub)
     p isa PUnion && return may_match(t, p.a) || may_match(t, p.b)
     t isa PData || return true
-    p isa PData || return p isa PTypeOf ? is_kind(t) : true
+    p isa PData || return p isa PTypeOf ? is_kind(t) || is_any_type(t) : true
     local up = t
     while up !== NAMES.any
         up.name === p.name && return true

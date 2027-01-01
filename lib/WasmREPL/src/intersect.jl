@@ -546,7 +546,7 @@ function inter_exact(x::PTypeOf, @nospecialize(y), e::IEnv, R::Bool, pos::Int)
     return pos != INV && !has_free(y) && subtype(kind_of(x.T), y) ? x : BOTTOM
 end
 function inter_type_kind(x::PTypeOf, @nospecialize(y), e::IEnv)
-    (y === TYPE[] || y === NAMES.any) && return x
+    (is_any_type(y) || y === NAMES.any) && return x
     y isa PData || return BOTTOM
     local T = x.T
     if !(T isa PVar)

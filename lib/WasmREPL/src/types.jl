@@ -510,14 +510,15 @@ function sub(@nospecialize(x), @nospecialize(y), e::SEnv, inv::Bool)::Bool
             return equal(x.T, y.T, e)
         end
         (x.egal || dangling(x.T, e.vars)) && return sub(kind_of(x.T), y, e, inv)
-        (y === TYPE[] || x.T isa PVar) && return y === TYPE[]
+        is_any_type(y) && return true
+        x.T isa PVar && return false
         for k in kinds_held(x.T); sub(k, y, e, inv) || return false; end
         return true
     elseif y isa PTypeOf
         # a kind holds each type of its kind, so only `Type` itself holds it
         y.egal && return false
         x === KINDS.TypeofBottom && return equal(BOTTOM, y.T, e)
-        return x isa PData && is_kind(x) && y.T isa PVar && sub_all(y.T, e, inv)
+        return x isa PData && (is_kind(x) || is_any_type(x)) && y.T isa PVar && sub_all(y.T, e, inv)
     end
     local a, b = x::PData, y::PData
     while a.name !== b.name
@@ -600,7 +601,7 @@ function hold_kinds!(out::Vector{PData}, @nospecialize(t))::Nothing
     end
     return nothing
 end
-may_be_union(@nospecialize(p))::Bool = p isa PUnion || p isa PVararg && may_be_union(p.T) || p isa PVar && !is_concrete(p.ub) && !(p.ub isa PBottomType) || p isa PAll && may_be_union(p.body) ||
+may_be_union(@nospecialize(p))::Bool = p isa PUnion || p isa PVararg || p isa PVar && !is_concrete(p.ub) && !(p.ub isa PBottomType) || p isa PAll && may_be_union(p.body) ||
     p isa PData && p.name === NAMES.Tuple && any(may_be_union, p.params)
 may_be_empty(@nospecialize(p))::Bool = p isa PBottomType || p isa PVar && (p.lb isa PBottomType || p.lb isa PVar) || p isa PUnion && may_be_empty(p.a) && may_be_empty(p.b) ||
     p isa PAll && may_be_empty(p.body) || p isa PData && p.name === NAMES.Tuple && any(q -> !(q isa PVararg) && may_be_empty(q), p.params)
@@ -719,6 +720,8 @@ mutable struct Kinds
 end
 const KINDS = Kinds()
 is_kind(x::PData)::Bool = x === KINDS.DataType || x === KINDS.Union || x === KINDS.UnionAll || x === KINDS.TypeofBottom || x === KINDS.TypeEq || x === KINDS.TypeEgal
+"`Core.AnyType`, which every type is of and every kind is below: the same set as `Type`, and another object."
+is_any_type(@nospecialize(x))::Bool = x isa PData && isempty(x.params) && x.name.name === :AnyType && x === super_of(KINDS.DataType)
 function kind_of(@nospecialize(t))
     t isa PData && return KINDS.DataType
     t isa PUnion && return KINDS.Union

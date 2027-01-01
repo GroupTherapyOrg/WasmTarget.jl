@@ -504,3 +504,5 @@ const QUOTES = """
 inside(m) = Base.llvmcall((QUOTES, "entry"), UInt64, Tuple{UInt64}, m)
 ys = Int32[10, 20, 30]
 (inside(0x8000000000801024), marks("a,b,c\n" * "x"^57 * ",y"), plus(v4(1, 2, 3, 4), v4(5, 6, 7, 8)), most(v4(1, 9, NaN, 4), v4(5, 6, 7, -8)), ints(Int32(-7), Int32(2)), half_(UInt16(7)), GC.@preserve(ys, third(pointer(ys), 2)), ys, [half_(UInt16(i)) for i in 1:4], Base.infer_return_type(plus, (V4, V4)))
+-- 225
+k(io::IO, x) = "any"; k(io::IO, x::Type) = "type"; k2(x::Core.AnyType) = 1; k2(x) = 2; via(f, xs...) = f(xs...); (sprint(show, Char), sprint(print, Int), [via(k, stdout, T) for T in Any[Int, Vector, Union{Int,String}, Union{}, Type{Int}, 3]], map(k2, (Int, Vector, 1, Union{})), Type <: Core.AnyType, Core.AnyType <: Type, typeintersect(Type, Core.AnyType) == Type, Base.infer_return_type(via, (typeof(k2), Type)), [which(k, (IO, T)).sig.parameters[3] for T in (Type, DataType, Any)] == [Type, Type, Any])
