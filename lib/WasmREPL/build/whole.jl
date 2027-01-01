@@ -743,13 +743,24 @@ function pairs_of(text::String)
     local strings = collect(eachmatch(r"\"(?:[^\"\\]|\\.)*+\"", text))
     return zip(strings[1:2:end], strings[2:2:end])
 end
+"Adding packages that need many others, for what Pkg runs to choose their versions. The registry is the real one, and no source is found after that."
+const ADDED_IN_TRAINING = ["using Pkg; Pkg.add(\"DataFrames\")", "Pkg.add(\"Distributions\")", "Pkg.add(\"UnicodePlots\")", "Pkg.add([\"Optim\", \"CSV\"])"]
+include("registry.jl")
+const GENERAL_REGISTRY = Ref("")
+function fetched(url::String, other::String = "")::Union{Nothing,Vector{UInt8}}                 # (a page asks its browser)
+    startswith(url, REGISTRY_FROM) || return nothing
+    local file = string(GENERAL_REGISTRY[], url[length(REGISTRY_FROM)+1:end])
+    return isfile(file) ? read(file) : nothing
+end
 if abspath(PROGRAM_FILE) == @__FILE__
-    open_image!(read(ARGS[1]))
+    open_image!(read(ARGS[1])); start_files!()
+    GENERAL_REGISTRY[] = RegistryFile.general()
     local lines = readlines(joinpath(@__DIR__, "training.txt"))
     length(ARGS) > 2 && append!(lines, package_lines(ARGS[3]))
+    append!(lines, ADDED_IN_TRAINING)
     t = @elapsed for (i, s) in enumerate(lines)
         isempty(strip(s)) && continue
-        COUNTS[4] = COUNTS[2] + 60_000_000
+        COUNTS[4] = COUNTS[2] + (s in ADDED_IN_TRAINING ? 3_000_000_000 : 60_000_000)
         try; Base.invokelatest(evaluate, s, true); catch x; x isa InterruptException || println("line ", i, ": ", first(sprint(showerror, x), 200)); end
     end
     println(length(RAN), " bodies ran, ", round(t; digits = 1), " s"); flush(stdout)
