@@ -1,5 +1,16 @@
 # Changelog
 
+## Unreleased
+
+### New
+
+* NonlinearSolve picks the chunk size of its derivatives itself: `NewtonRaphson()` and `TrustRegion()` need no option. So does any code that asks ForwardDiff for a chunk size as the program runs. `solve(problem)` with no solver named is still refused.
+* A type made of a number or a symbol only run time knows, as `Dual{T,N}` is of an array's length, works where the program's constants say what it may be.
+
+### Fixed
+
+* `similar(array, T)` was refused where `T` is one of more than four types.
+
 ## [0.9.4](https://github.com/GroupTherapyOrg/WasmTarget.jl/compare/v0.9.3...v0.9.4) (2026-12-31)
 
 ### Images and Fourier transforms are tested again

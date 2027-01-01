@@ -2487,7 +2487,7 @@ end
         (any(flow_kind, s) || count(Base.isType, s) > MAX_TYPES_PER_CASE) && foreach(T -> Base.isType(T) && flow_type_values!(flow, T.parameters[1]), collect(s))
     end
     # many type values one method takes are one case, of their kind, but where the method's answer is each type's own
-    local one_case(types) = (found = @something(flow_match(Tuple{types...}, table), flow_family(flow, Tuple{types...}, table), Some(nothing)); found !== nothing && !any(p -> stands_in(last(p).method, last(p).spec_types), found))
+    local one_case(types) = (found = @something(flow_match(Tuple{types...}, table), flow_family(flow, Tuple{types...}, table), Some(nothing)); found !== nothing && !any(p -> stands_in(last(p).method, last(p).spec_types) || called_by_types(last(p).method, last(p).spec_types), found))
     if any(o -> count(Base.isType, o) > MAX_TYPES_PER_CASE, operands)
         local kinds = Vector{Any}[flow_distinct(Any[Base.isType(T) ? typeof(T.parameters[1]) : T for T in o]) for o in operands]
         flow_count(kinds) <= MAX_CASES_PER_CALL && all(one_case, Iterators.product(kinds...)) && (operands = kinds)
