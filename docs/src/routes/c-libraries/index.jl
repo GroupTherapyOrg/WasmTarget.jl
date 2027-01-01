@@ -43,7 +43,8 @@
                 (no, " Start threads or programs, open network connections, or use a graphics driver. A page gives C no way to."),
             ),
             prose(code("compile"), " refuses what it can see will not work, and names the function."),
-            prose("One mistake it cannot see: an array of C's ", code("long"), " or ", code("size_t"), ". Those are 4 bytes in this C and 8 in Julia, so the library reads wrong numbers and nothing reports it. Use ", code("int64_t"), " in the C code, or pass an ", code("Int32"), " array declared as ", code("Ptr{Int32}"), ". A single ", code("long"), " is converted for you."),
+            prose("Two mistakes it cannot see. The first is an array of C's ", code("long"), " or ", code("size_t"), ". Those are 4 bytes in this C and 8 in Julia, so the library reads wrong numbers and nothing reports it. Use ", code("int64_t"), " in the C code, or pass an ", code("Int32"), " array declared as ", code("Ptr{Int32}"), ". A single ", code("long"), " is converted for you."),
+            prose("The second is a library that keeps a pointer to your array and reads it in a later call. The library has a copy of the array, which is gone when the call ends."),
             prose("A library keeps its own licence, and a program that contains it has to follow that."),
         ),
         section(
