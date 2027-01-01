@@ -42,7 +42,9 @@
                 (later, " Take a pointer to a struct, or call a Julia function back. The playground does both."),
                 (no, " Start threads or programs, open network connections, or use a graphics driver. A page gives C no way to."),
             ),
-            prose(code("compile"), " refuses what does not work and names the function, so you find out before the program runs. A library keeps its own licence, and a program that contains it has to follow that."),
+            prose(code("compile"), " refuses what it can see will not work, and names the function."),
+            prose("One mistake it cannot see: an array of C's ", code("long"), " or ", code("size_t"), ". Those are 4 bytes in this C and 8 in Julia, so the library reads wrong numbers and nothing reports it. Use ", code("int64_t"), " in the C code, or pass an ", code("Int32"), " array declared as ", code("Ptr{Int32}"), ". A single ", code("long"), " is converted for you."),
+            prose("A library keeps its own licence, and a program that contains it has to follow that."),
         ),
         section(
             "playground", "In the playground",
