@@ -6,7 +6,7 @@
 # A file holds the package's own modules, types, functions and methods, and the methods it adds to others' functions. Its records are those of the
 # page's image (image.jl) and go on from that image's in number. One kind more names a record of another package's file.
 
-const PACKAGE_FORMAT = 1
+const PACKAGE_FORMAT = 2
 "A package's file, open: what it is called (its folder among the packages), which writing of it this is, and what it was made with."
 mutable struct PackageImage
     const key::String
@@ -14,7 +14,9 @@ mutable struct PackageImage
     const uuid::UInt128
     const build::UInt
     const image::Image
-    const uses::Vector{Tuple{String,String,UInt128,UInt}}       # the key, the name, the UUID and the writing of each
+    const uses::Vector{Tuple{String,String,UInt128,UInt,UInt}}  # the key, the name, the UUID and the writing of each, and that of its compiled code
+    const code::UInt               # which writing of compiled code it has, 0 for none (compiled.jl)
+    const code_from::Int
     from::Int                      # where its roots are; 0 once they are read
     ready::Vector{PModule}         # whose `__init__` is still to run
 end
@@ -80,7 +82,7 @@ const Kept_ = Union{PObj,PTuple,PMem,PVar,PData,PUnion,PAll,PTypeOf,PModule,PMet
 
 "A part of an object that its record names by another's number, as it is read later: the methods of a name, its fields, a binding, a method's code."
 struct Part; kind::Int; of::Any; end
-const PART_LIST, PART_REST, PART_BINDING, PART_CODE = 1:4
+const PART_LIST, PART_REST, PART_BINDING, PART_CODE, PART_SPEC, PART_ANSWER = 1:6
 mutable struct Writer
     const image::Image
     const queue::Vector{Any}                                 # an object for each record, or a part of one
@@ -92,6 +94,7 @@ mutable struct Writer
     const needs::Vector{PackageImage}                        # the packages it has to do with, and theirs
     const uses::Vector{PackageImage}                         # those of them whose records it names
     const out::Vector{UInt8}
+    code::Any                                                # what compiled code goes with it (a `KeptCode`), once all else is written
 end
 const Out_ = Vector{UInt8}
 function put_number!(o::Out_, x::Int)::Nothing
@@ -190,6 +193,8 @@ function put_record!(w::Writer, @nospecialize(x))::Nothing
         local y = x.of
         if x.kind == PART_LIST; put_values!(w, y::Vector{Any})
         elseif x.kind == PART_CODE; put_code!(w, y::PCode)
+        elseif x.kind == PART_SPEC; put_spec_code!(w, y::PSpec)
+        elseif x.kind == PART_ANSWER; put_answer!(w, y::PObj)
         elseif x.kind == PART_REST
             local n = y::PName
             put_values!(w, Any[v for v in n.vars]); put_value!(w, n.super); put_values!(w, Any[s for s in n.names]); put_values!(w, n.types)
@@ -236,6 +241,7 @@ function put_record!(w::Writer, @nospecialize(x))::Nothing
     elseif x isa PBuiltin; put_number!(o, R_BUILTIN); put_value!(w, x.type)
     elseif x isa PMethod; put_method!(w, x)
     elseif x isa PName; put_name!(w, x)
+    elseif x isa PSpec; put_spec!(w, x)
     else throw(NotWritten(string("a value of the runtime's own kind ", nameof(typeof(x))))) end
     return nothing
 end
@@ -323,11 +329,21 @@ function needs_of(modules::Vector{PModule})::Vector{PackageImage}
     end
     return out
 end
+"Write what is waiting, and what that leads to."
+function put_records!(w::Writer, sizes::Vector{Int})::Nothing
+    while length(sizes) < length(w.queue)
+        local from = length(w.out)
+        put_record!(w, w.queue[length(sizes)+1])
+        push!(sizes, length(w.out) - from)
+    end
+    return nothing
+end
+writing_mark(bytes::Out_, from::Int)::UInt = (local h = UInt(length(bytes)); for i in from:length(bytes); h = (h ⊻ bytes[i]) * 0x100000001b3; end; h)
 function write_package(x::Recording)::Vector{UInt8}
     note_places!(IMAGE)
     for p in values(PACKAGES); note_places!(p.image); end
     local im = Image(); im.before = length(IMAGE.records)
-    local w = Writer(im, Any[], IdDict{Any,Int}(), Dict{String,Int}(), Dict{Symbol,Int}(), Symbol[], x.modules, needs_of(x.modules), PackageImage[], UInt8[])
+    local w = Writer(im, Any[], IdDict{Any,Int}(), Dict{String,Int}(), Dict{Symbol,Int}(), Symbol[], x.modules, needs_of(x.modules), PackageImage[], UInt8[], nothing)
     # what the file begins with: the modules, those with an `__init__`, and the methods of others' functions
     put_values!(w, Any[m for m in x.modules]); put_values!(w, Any[m for m in x.ready])
     local others = Any[]
@@ -338,22 +354,34 @@ function write_package(x::Recording)::Vector{UInt8}
     end
     put_values!(w, others)
     local roots = copy(w.out); empty!(w.out)
-    local sizes, at = Int[], 1
-    while at <= length(w.queue)
-        local from = length(w.out)
-        put_record!(w, w.queue[at]); at += 1
-        push!(sizes, length(w.out) - from)
+    local sizes = Int[]
+    put_records!(w, sizes)
+    local build = writing_mark(w.out, 1)
+    local code_roots, code = UInt8[], UInt(0)
+    if GENERATING[]
+        local records, bytes = length(w.queue), length(w.out)
+        try
+            local kept = w.code = kept_code(w)
+            put_kept!(w, kept)
+            code_roots = w.out[bytes+1:end]; resize!(w.out, bytes)
+            put_records!(w, sizes)
+            code = writing_mark(w.out, bytes + 1)
+        catch e                                              # (then it goes without)
+            e isa NotWritten || rethrow()
+            NOT_WRITTEN[x.key] = string("its compiled code: ", e.why)
+            resize!(w.queue, records); resize!(sizes, records); resize!(w.out, bytes); empty!(code_roots)
+            filter!(q -> last(q) <= im.before + records, w.index)
+        end
     end
-    local build = UInt(length(w.out))
-    for b in w.out; build = (build ⊻ b) * 0x100000001b3; end
     local o = UInt8['J', 'L', 'P', 'K']
-    put_number!(o, PACKAGE_FORMAT); put_word!(o, image_mark()); put_text!(o, x.key); put_text!(o, x.name); put_word!(o, (x.uuid >> 64) % UInt64); put_word!(o, x.uuid % UInt64); put_word!(o, build)
+    put_number!(o, PACKAGE_FORMAT); put_word!(o, image_mark()); put_text!(o, x.key); put_text!(o, x.name); put_word!(o, (x.uuid >> 64) % UInt64); put_word!(o, x.uuid % UInt64); put_word!(o, build); put_word!(o, code)
     for p in w.needs; any(u -> u === p, w.uses) || push!(w.uses, p); end        # (the first are those whose records it names)
     put_number!(o, length(w.uses))
-    for p in w.uses; put_text!(o, p.key); put_text!(o, p.name); put_word!(o, (p.uuid >> 64) % UInt64); put_word!(o, p.uuid % UInt64); put_word!(o, p.build); end
+    for p in w.uses; put_text!(o, p.key); put_text!(o, p.name); put_word!(o, (p.uuid >> 64) % UInt64); put_word!(o, p.uuid % UInt64); put_word!(o, p.build); put_word!(o, p.code); end
     put_number!(o, length(w.list)); for s in w.list; put_text!(o, String(s)); end
     put_number!(o, length(sizes)); for n in sizes; put_number!(o, n); end
-    append!(o, w.out); append!(o, roots)
+    put_number!(o, length(roots))
+    append!(o, w.out); append!(o, roots); append!(o, code_roots)
     # the page goes on with what it made, as if it had read it from there
     local p = open_package(o)::PackageImage
     for (y, k) in w.index; local i = k - im.before; w.queue[i] === y && (p.image.objects[i] = y); end
@@ -373,9 +401,9 @@ function open_package(bytes::Vector{UInt8})::Union{Nothing,PackageImage}
     length(bytes) > 20 && bytes[1:4] == UInt8['J', 'L', 'P', 'K'] && number!(r) == PACKAGE_FORMAT && word!(r) == image_mark() || return nothing
     local key, name = text!(r), text!(r)
     local uuid = UInt128(word!(r)) << 64 | word!(r)
-    local build = word!(r)
-    local uses = Tuple{String,String,UInt128,UInt}[]
-    for _ in 1:Int(number!(r)); local k, n = text!(r), text!(r); local u = UInt128(word!(r)) << 64 | word!(r); push!(uses, (k, n, u, word!(r))); end
+    local build, code = word!(r), word!(r)
+    local uses = Tuple{String,String,UInt128,UInt,UInt}[]
+    for _ in 1:Int(number!(r)); local k, n = text!(r), text!(r); local u = UInt128(word!(r)) << 64 | word!(r); local b = word!(r); push!(uses, (k, n, u, b, word!(r))); end
     local ns = Int(number!(r))
     im.symbols = Vector{Int32}(undef, ns); im.names = fill(:none, ns); im.named = fill(false, ns)
     for i in 1:ns; im.symbols[i] = r.at % Int32; local n = Int(number!(r)); r.at += n; end
@@ -383,22 +411,26 @@ function open_package(bytes::Vector{UInt8})::Union{Nothing,PackageImage}
     im.records = Vector{Int32}(undef, no); im.objects = Vector{Any}(undef, no)
     local at = 0
     for i in 1:no; im.records[i] = at % Int32; at += Int(number!(r)); end
+    local roots = Int(number!(r))
     for i in 1:no; im.records[i] += r.at % Int32; end
-    return PackageImage(key, name, uuid, build, im, uses, r.at + at, PModule[])
+    return PackageImage(key, name, uuid, build, im, uses, code, r.at + at + roots, r.at + at, PModule[])
 end
 "Load a package from its file, once those it was made with are loaded: its modules, or nothing where one of those is another than it was."
 function restore_package!(p::PackageImage)::Union{Nothing,Vector{Any}}
     p.from > 0 || return nothing
-    for (key, _, _, build) in p.uses
+    local same = p.code != 0
+    for (key, _, _, build, code) in p.uses
         local u = get(PACKAGES, key, nothing)
         u isa PackageImage && u.from == 0 && u.build == build || return (empty!(p.image.uses); nothing)
         push!(p.image.uses, u.image)
+        same = same && u.code == code
     end
     local r = Reader(p.from, p.image)
     p.from = 0
     local modules, ready, methods = values!(r), values!(r), values!(r)
     PACKAGES[p.key] = p
     for m in methods; add_method!(m::PMethod); end
+    same && restore_code!(p, Reader(p.code_from, p.image))
     forget_calls!()
     p.ready = PModule[m::PModule for m in ready]
     return modules
@@ -444,5 +476,5 @@ function finish_recording(loaded::Bool)::Union{Nothing,String}
     for d in missing_; FILES[d] = new_file(true); end
     local f = FILES[path] = new_file(false)
     append!(f.bytes, bytes)
-    return nothing
+    return get(NOT_WRITTEN, key, nothing)                    # (where it lacks its compiled code)
 end

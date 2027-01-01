@@ -86,7 +86,12 @@ function foreign(n::Symbol, a::Vector{Any}, fr::Frame)      # a[1] is the type o
         return met_with_env(a[2], a[3])
     elseif n === :jl_compile_hint                            # (`precompile`: a page compiles what runs often; whether there is such a method)
         local ts = unwrap_all(a[2])
+        ts isa PData && generating() && ts === a[2] && compile_ahead!(copy(ts.params))
         return Int32(ts isa PData && find_method(ts.params) !== nothing)
+    elseif n === :jl_tag_newly_inferred_enable
+        TAGGED[] += 1; return nothing
+    elseif n === :jl_tag_newly_inferred_disable
+        TAGGED[] -= 1; return nothing
     elseif n === :jl_gf_invoke_lookup
         local ts = unwrap_all(a[2])
         ts isa PData || return nothing
@@ -458,6 +463,7 @@ function foreign(n::Symbol, a::Vector{Any}, fr::Frame)      # a[1] is the type o
     elseif n === :jl_get_world_counter || n === :jl_get_tls_world_age
         return NOW
     elseif n === :jl_is_in_pure_context || n === :jl_generating_output || n === :jl_is_debugbuild || n === :jl_is_assertsbuild
+        n === :jl_generating_output && generating() && return Int32(1)
         return rt === T_.prims[1] ? false : n === :jl_is_assertsbuild || n === :jl_is_in_pure_context ? Int8(0) : Int32(0)
     elseif n === :jl_threadid
         return Int16(0)

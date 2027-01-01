@@ -10,3 +10,7 @@ mutable struct Recording
     const ready::Vector{PModule}   # those whose `__init__` waits
 end
 const RECORDINGS = Recording[]
+"Whether the page makes files for others: then a package's own workload runs as its file is made (PrecompileTools.jl), and all it calls is compiled."
+const GENERATING = Ref(false)
+"How many workloads are running."
+const TAGGED = Ref(0)

@@ -18,8 +18,9 @@ mutable struct Image
     # a package's (src/package.jl): its records come after as many of the page's image, and `uses` are the packages' images it names records of
     before::Int
     uses::Vector{Image}
+    specs::Dict{Int,Int}           # where the compiled code of its methods is, by the method's record (src/compiled.jl)
 end
-Image() = Image(UInt8[], Int32[], Int32[], Int[], Any[], Symbol[], Bool[], 0, Image[])
+Image() = Image(UInt8[], Int32[], Int32[], Int[], Any[], Symbol[], Bool[], 0, Image[], Dict{Int,Int}())
 "The page's own."
 const IMAGE = Image()
 "The record that holds the rest of another."
@@ -77,6 +78,7 @@ function record(p::Image, i::Int)
     # what it holds may have led back to it: then it has been read already, and is that one
     isassigned(p.objects, i) && return p.objects[i]
     p.objects[i] = x
+    x isa PMethod && !isempty(p.specs) && (local k = get(p.specs, i, 0); k > 0 && (x.specs = AtImage(p, k)))
     return x
 end
 function own_id!(r::Reader, @nospecialize(x))::Nothing
@@ -278,14 +280,17 @@ function fill_code(l::AtImage, s::PSpec)::PCode
     local r = Reader(l)
     local code = read_code!(r)
     local id = Int(number!(r))
-    l.from === IMAGE || return code
+    if l.from !== IMAGE
+        id == 0 || (code.types_at = r.at; code.types_in = l.from)
+        return code
+    end
     AHEAD[] && has_ahead(id) ? (code.fast = -id) : (code.types_at = r.at)
     local k = isempty(WHOLE_OF) ? 0 : get(WHOLE_OF, l.record, 0)
     s.whole = k > 0 ? k : -1
     k > 0 && (code.fast = -k; code.types_at = 0; WHOLE_SPECS[k] = s)
     return code
 end
-image_types(at::Int)::Vector{Any} = values!(Reader(at, IMAGE))
+image_types(at::Int, @nospecialize(from))::Vector{Any} = values!(Reader(at, from isa Image ? from : IMAGE))
 function fill_answer(l::AtImage)::Answer
     local r = Reader(l)
     local said = values!(r)

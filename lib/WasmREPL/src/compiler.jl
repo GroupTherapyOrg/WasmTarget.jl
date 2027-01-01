@@ -286,6 +286,7 @@ function compiler_call(n::Symbol, a::Vector{Any})
         local mi, ci = a[2]::PObj, a[3]::PObj
         ci.f[CI_NEXT] = mi.f[MI_CACHE]
         mi.f[MI_CACHE] = ci
+        GENERATING[] && push!(MADE_CODE, (ci, TAGGED[] > 0))
         return nothing
     elseif n === :jl_mi_cache_has_ci
         return bool32(has_cached(a[2]::PObj, a[3]::PObj))

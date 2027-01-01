@@ -16,7 +16,7 @@ function warm!(s::PSpec, c::PCode)::Nothing
     c.runs >= WARM_AT[] && WARM_AT[] > 0 && s.types isa PData || return nothing
     local at = c.types_at
     c.types_at = 0                                           # (asked once)
-    make_fast!(c, image_types(at), arguments(s.method::PMethod, s.types::PData), s)
+    make_fast!(c, image_types(at, c.types_in), arguments(s.method::PMethod, s.types::PData), s)
     return nothing
 end
 fill_specs(l::Lazy) = Any[]
@@ -241,10 +241,13 @@ function take_code!(ci::PObj, src::PObj)::Nothing
     local code = compile_code(array_elems(src.f[1]::PObj), symbols(array_elems(src.f[5]::PObj)))
     any(refused, code.ops) && return nothing
     with_lines(code, src.f[2])
-    spec_of(mi).code = code
+    local s = spec_of(mi)
+    s.code = code
+    GENERATING[] && src.f[3] isa PObj && (CODE_TYPES[s] = Any[kept_type(t) for t in array_elems(src.f[3]::PObj)])
     return nothing
 end
 function make_code_fast!(ci::PObj, src::PObj)::Nothing
+    TAGGED[] > 0 && return nothing                           # (a workload runs for its code to be written down)
     local mi = instance_in(ci)
     local s = mi.f[MI_DEF] isa PMethod ? known_spec(mi) : nothing
     s !== nothing && s.code isa PCode && src.f[3] isa PObj && mi.f[MI_TYPES] isa PData || return nothing
@@ -255,6 +258,8 @@ end
 "After how much work a method is compiled for some types of its arguments (`run_counted`), 0 for never."
 const COMPILE_AT = Ref(0)
 const COMPILING = Ref(false)
+"Whether a package's file is being made for others, which is no matter of the compiler's own."
+generating()::Bool = GENERATING[] && !isempty(RECORDINGS) && !COMPILING[]
 # Native Julia runs its inference and optimizer in the world they were compiled in (gf.c jl_typeinf_world): no method a program adds changes them. So
 # the image's code that such a method made wrong for a program is still the compiler's.
 const IN_COMPILER = Ref(false)
@@ -268,7 +273,7 @@ function in_world(compiler::Bool, a::Vector{Any})
     end
 end
 "Whether the code is the image's own."
-of_image(s::PSpec)::Bool = s.whole != 0 || s.code isa AtImage
+of_image(s::PSpec)::Bool = (local c = s.code; s.whole != 0 || c isa AtImage && c.from === IMAGE)
 holds(s::PSpec)::Bool = s.code !== nothing && (s.valid || IN_COMPILER[] && of_image(s))
 "Ask Julia's compiler for the code of a call (gf.c jl_compile_method_internal); the method's own code stays where it has none."
 function compile_call!(c::Cached)::Union{Nothing,PSpec}

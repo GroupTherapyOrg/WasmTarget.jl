@@ -93,6 +93,7 @@ function note_names!(m::PMethod, o::Op)::Nothing
 end
 "Drop the code that counted on what a name was (module.c jl_invalidate_binding_refs)."
 function rebound!(b::PBinding)::Nothing
+    rebound_outside!(b)
     local users = b.users
     users === nothing && return nothing
     b.users = nothing

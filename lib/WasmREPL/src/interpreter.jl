@@ -546,7 +546,7 @@ end
 function enter_cached(c::Cached, a::Vector{Any})
     local s = c.spec
     if s === nothing && COMPILE_AT[] > 0 && !COMPILING[]
-        c.runs >= COMPILE_AT[] || c.runs == 0 && has_own_loop(c.method) || return enter_counted(c, a)
+        c.runs >= COMPILE_AT[] || TAGGED[] > 0 && c.runs >= 0 || c.runs == 0 && has_own_loop(c.method) || return enter_counted(c, a)
         s = compile_call!(c)
         c.runs = typemin(Int) >> 1                           # (asked once)
     end
@@ -742,6 +742,7 @@ lower_generated(m::PMethod, e::PObj) = err(:ErrorException, string("the generato
 
 function add_method!(m::PMethod)::PMethod
     isempty(RECORDINGS) || push!(last(RECORDINGS).methods, m)
+    push!(ADDED, m)
     local f = (unwrap_all(m.sig)::PData).params[1]
     f = unwrap_all(f)
     drop_specs!(f, m.sig)
