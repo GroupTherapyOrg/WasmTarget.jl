@@ -29,7 +29,7 @@ function whole_of(s::PSpec)::Int
     s.whole == 0 || return max(s.whole, 0)
     isempty(WHOLE_OF) && return 0
     local c = s.code
-    c isa AtImage || return 0
+    c isa AtImage && c.from === IMAGE || return 0
     local k = get(WHOLE_OF, c.record, 0)
     s.whole = k == 0 ? -1 : k
     k > 0 && (WHOLE_SPECS[k] = s)
@@ -57,7 +57,7 @@ function whole_link(k::Int32)::Int32
     s.valid || IN_COMPILER[] || return Int32(-1)
     local all = Any[]
     if !WHOLE_READY[k]
-        for o in read_code!(Reader(place(WHOLE_RECORDS[k]))).ops; give_constants!(all, o, s); end
+        for o in read_code!(Reader(place(IMAGE, WHOLE_RECORDS[k]), IMAGE)).ops; give_constants!(all, o, s); end
         WHOLE_READY[k] = true
         WHOLE_NEEDS[] = all
     end

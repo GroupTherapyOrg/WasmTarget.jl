@@ -66,6 +66,7 @@ Writing the image needs about 10 GB of memory. [DESIGN.md](DESIGN.md) says where
 | `web/repl.mjs`, `web/repl.css` | the prompt as a card for any page: `mountRepl(element, { base })` | |
 | `web/index.html`, `web/worker.js` | a page with one, and the worker that Julia runs in | |
 | `build/bundle.jl` | the files a site serves, in one archive; the documentation's playground takes them from a release | |
+| `src/package.jl`, `src/recording.jl`, `build/loading.jl` | a file for each package, written when it is first loaded from its source and read instead of it from then on | `.ji` files: `staticdata.c`, `loading.jl` |
 | `build/pack.jl` | the writer's last step: the same image in half the bytes | |
 | `src/whole.jl`, `build/whole.jl`, `build/weigh.jl` | the image's functions written ahead as WebAssembly (`compiler.wasm` beside the page), and what each takes of the browser's stack | |
 | `build/registry.jl`, `build/sources.jl`, `web/registry.mjs` | the package registry and the sources of popular packages, which the site holds beside the page | |

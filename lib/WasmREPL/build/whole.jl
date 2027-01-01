@@ -571,7 +571,7 @@ end
 struct Job; spec::PSpec; record::Int; ops::Vector{Op}; needed::Int; types::Vector{Any}; args::Vector{Any}; sig::Vector{Int}; end
 function job(s::PSpec, record::Int)::Job
     s.types isa PData || refuse("no types")
-    local r = Reader(place(record)); local code = read_code!(r); number!(r); local types = values!(r)
+    local r = Reader(place(IMAGE, record), IMAGE); local code = read_code!(r); number!(r); local types = values!(r)
     length(types) == length(code.ops) || refuse("no types of statements")
     0 < length(code.ops) < 20_000 || refuse("long")
     for o in code.ops
@@ -715,7 +715,7 @@ end
 
 const RAN = Dict{Int,PSpec}()                                # by the record its code is in
 function fill_code(l::AtImage, s::PSpec)::PCode              # (the same, and it says who ran)
-    local r = Reader(place(l.record)); local code = read_code!(r)
+    local r = Reader(l); local code = read_code!(r)
     RAN[l.record] = s
     return code
 end

@@ -5,7 +5,7 @@
 
 const IMAGE_FORMAT = 10
 const R_STRING, R_PRIM, R_BITS, R_PTR, R_VAR, R_DATA, R_UNION, R_ALL, R_VARARG, R_TYPEOF, R_TUPLE, R_SVEC, R_OBJ, R_MEM, R_REF, R_MODULE, R_BINDING, R_METHOD,
-    R_NAME, R_INTRINSIC, R_BUILTIN, R_INSTANCE, R_BYTES, R_NUMBERS, R_SPEC = 1:25
+    R_NAME, R_INTRINSIC, R_BUILTIN, R_INSTANCE, R_BYTES, R_NUMBERS, R_SPEC, R_THERE = 1:26
 
 mutable struct Image
     bytes::Vector{UInt8}
@@ -15,15 +15,21 @@ mutable struct Image
     objects::Vector{Any}           # those read
     names::Vector{Symbol}
     named::Vector{Bool}
+    # a package's (src/package.jl): its records come after as many of the page's image, and `uses` are the packages' images it names records of
+    before::Int
+    uses::Vector{Image}
 end
-const IMAGE = Image(UInt8[], Int32[], Int32[], Int[], Any[], Symbol[], Bool[])
+Image() = Image(UInt8[], Int32[], Int32[], Int[], Any[], Symbol[], Bool[], 0, Image[])
+"The page's own."
+const IMAGE = Image()
 "The record that holds the rest of another."
-struct AtImage <: Lazy; record::Int; end
-place(i::Int)::Int = Int(IMAGE.records[i])
+struct AtImage <: Lazy; from::Image; record::Int; end
+place(p::Image, i::Int)::Int = Int(p.records[i-p.before])
 
-mutable struct Reader; at::Int; end
+mutable struct Reader; at::Int; const from::Image; end
+Reader(l::AtImage) = Reader(place(l.from, l.record), l.from)
 function number!(r::Reader)::UInt64
-    local x, shift, b = UInt64(0), 0, IMAGE.bytes
+    local x, shift, b = UInt64(0), 0, r.from.bytes
     while true
         local u = b[r.at += 1]
         x |= UInt64(u & 0x7f) << shift
@@ -34,23 +40,23 @@ end
 int!(r::Reader)::Int = (local x = number!(r); (x >> 1) % Int ⊻ -((x & 1) % Int))
 function long!(r::Reader)::UInt128
     local x = UInt128(0)
-    for k in 0:15; x |= UInt128(IMAGE.bytes[r.at += 1]) << (8k); end
+    for k in 0:15; x |= UInt128(r.from.bytes[r.at += 1]) << (8k); end
     return x
 end
-word!(r::Reader)::UInt = (local x = UInt(0); for k in 0:7; x |= UInt(IMAGE.bytes[r.at += 1]) << (8k); end; x)
-function symbol(i::Int)::Symbol
-    IMAGE.named[i] && return IMAGE.names[i]
-    local r = Reader(Int(IMAGE.symbols[i]))
+word!(r::Reader)::UInt = (local x = UInt(0); for k in 0:7; x |= UInt(r.from.bytes[r.at += 1]) << (8k); end; x)
+function symbol(p::Image, i::Int)::Symbol
+    p.named[i] && return p.names[i]
+    local r = Reader(Int(p.symbols[i]), p)
     local n = Int(number!(r))
-    IMAGE.named[i] = true
-    return IMAGE.names[i] = Symbol(String(IMAGE.bytes[r.at+1:r.at+n]))
+    p.named[i] = true
+    return p.names[i] = Symbol(String(p.bytes[r.at+1:r.at+n]))
 end
-symbol!(r::Reader)::Symbol = symbol(Int(number!(r)))
+symbol!(r::Reader)::Symbol = symbol(r.from, Int(number!(r)))
 function value!(r::Reader)
     local x = number!(r)
     local tag, i = x & 3, (x >> 2) % Int
-    tag == 0 && return record(i)
-    tag == 1 && return symbol(i)
+    tag == 0 && return record(r.from, i)
+    tag == 1 && return symbol(r.from, i)
     tag == 2 && return (i >> 1) ⊻ -(i & 1)
     return i == 0 ? nothing : i == 1 ? true : i == 2 ? false : i == 3 ? UNDEF : i == 4 ? BOTTOM : i == 5 ? NOLENGTH : i == 6 ? GONE : err(:ErrorException, string("a damaged image: a value ", i))
 end
@@ -60,26 +66,28 @@ function values!(r::Reader)::Vector{Any}
     return out
 end
 
-function record(i::Int)
-    isassigned(IMAGE.objects, i) && return IMAGE.objects[i]
-    local r = Reader(place(i))
+function record(p::Image, i::Int)
+    i <= p.before && return record(IMAGE, i)
+    i -= p.before
+    isassigned(p.objects, i) && return p.objects[i]
+    local r = Reader(Int(p.records[i]), p)
     local kind = Int(number!(r))
     local x = kind == R_OBJ ? read_object!(r, i) : kind == R_MEM || kind == R_BYTES || kind == R_NUMBERS ? read_memory!(r, i, kind) : kind == R_NAME ? read_name!(r, i) :
         kind == R_MODULE ? read_module!(r, i) : kind == R_TUPLE ? read_tuple!(r, i) : kind == R_SVEC ? read_svec!(r, i) : read_plain!(r, kind)
     # what it holds may have led back to it: then it has been read already, and is that one
-    isassigned(IMAGE.objects, i) && return IMAGE.objects[i]
-    IMAGE.objects[i] = x
+    isassigned(p.objects, i) && return p.objects[i]
+    p.objects[i] = x
     return x
 end
 function own_id!(r::Reader, @nospecialize(x))::Nothing
-    IMAGE.bytes[r.at += 1] == 0x00 || (_object_ids[x] = word!(r))
+    r.from.bytes[r.at += 1] == 0x00 || (_object_ids[x] = word!(r))
     return nothing
 end
 function read_object!(r::Reader, i::Int)::PObj
     local t = value!(r)::PData
     local n = Int(number!(r))
     local x = PObj(t, Vector{Any}(undef, n))
-    IMAGE.objects[i] = x
+    r.from.objects[i] = x
     own_id!(r, x)
     for k in 1:n; x.f[k] = value!(r); end
     return x
@@ -88,21 +96,21 @@ function read_memory!(r::Reader, i::Int, kind::Int)::PMem
     local t = value!(r)::PData
     local n = Int(number!(r))
     local m = new_mem(t, n)
-    IMAGE.objects[i] = m
+    r.from.objects[i] = m
     own_id!(r, m)
     if kind == R_BYTES
-        copyto!(m.b, 1, IMAGE.bytes, r.at + 1, n)
+        copyto!(m.b, 1, r.from.bytes, r.at + 1, n)
     elseif kind == R_NUMBERS
         local T = t.params[2]::PData; local c = code_of(T); local w = elem_width(T)
         for k in 1:n
             if m.kind > 3
                 local u = UInt64(0)
-                for j in 0:w-1; u |= UInt64(IMAGE.bytes[r.at += 1]) << (8j); end
+                for j in 0:w-1; u |= UInt64(r.from.bytes[r.at += 1]) << (8j); end
                 m.w[k] = u
                 continue
             end
             local x = UInt128(0)
-            for j in 0:w-1; x |= UInt128(IMAGE.bytes[r.at += 1]) << (8j); end
+            for j in 0:w-1; x |= UInt128(r.from.bytes[r.at += 1]) << (8j); end
             mem_set!(m, k - 1, of_code(c, x))
         end
     else
@@ -117,20 +125,20 @@ end
 function read_tuple!(r::Reader, i::Int)::PTuple
     local n = Int(number!(r))
     local x = PTuple(Vector{Any}(undef, n), nothing)
-    IMAGE.objects[i] = x
+    r.from.objects[i] = x
     for k in 1:n; x.v[k] = value!(r); end
     return x
 end
 function read_svec!(r::Reader, i::Int)::PSvec
     local x = PSvec(Vector{Any}(undef, Int(number!(r))))
-    IMAGE.objects[i] = x
+    r.from.objects[i] = x
     for k in eachindex(x.v); x.v[k] = value!(r); end
     return x
 end
 function read_plain!(r::Reader, kind::Int)
     if kind == R_STRING
         local n = Int(number!(r))
-        return String(IMAGE.bytes[r.at+1:r.at+n])
+        return String(r.from.bytes[r.at+1:r.at+n])
     elseif kind == R_PRIM
         local c = Int(number!(r))
         return of_code(c, long!(r))
@@ -174,29 +182,33 @@ function read_plain!(r::Reader, kind::Int)
         return (value!(r)::PData).instance
     elseif kind == R_INSTANCE
         return instance_of(value!(r)::PData)
+    elseif kind == R_THERE                                   # (one of another package's)
+        local there = r.from.uses[Int(number!(r))]
+        return record(there, there.before + Int(number!(r)))
     elseif kind == R_METHOD
         local name = symbol!(r); local m = value!(r)::PModule; local sig = value!(r)
         local nargs, isva, nparams = Int(number!(r)), number!(r) == 1, Int(number!(r))
         local file = symbol!(r); local line = Int(number!(r)); local code = Int(number!(r)); local gen = value!(r)
-        local x = PMethod(name, m, sig, nargs, isva, nparams, file, line, AtImage(code), gen, Dict{UInt,Any}(), value!(r)::PSvec)
-        for _ in 1:Int(number!(r)); local h = word!(r); x.expanded[h] = AtImage(Int(number!(r))); end
-        local specs = Int(number!(r)); specs == 0 || (x.specs = AtImage(specs))
+        local x = PMethod(name, m, sig, nargs, isva, nparams, file, line, AtImage(r.from, code), gen, Dict{UInt,Any}(), value!(r)::PSvec)
+        for _ in 1:Int(number!(r)); local h = word!(r); x.expanded[h] = AtImage(r.from, Int(number!(r))); end
+        local specs = Int(number!(r)); specs == 0 || (x.specs = AtImage(r.from, specs))
         return x
     elseif kind == R_SPEC
         local m = value!(r)::Union{Nothing,PMethod}; local types = value!(r); local ps = values!(r); local code, callers, answer = Int(number!(r)), Int(number!(r)), Int(number!(r))
-        return PSpec(m, types, ps, code == 0 ? nothing : AtImage(code), callers == 0 ? nothing : AtImage(callers), true, answer == 0 ? nothing : AtImage(answer))
+        return PSpec(m, types, ps, code == 0 ? nothing : AtImage(r.from, code), callers == 0 ? nothing : AtImage(r.from, callers), true, answer == 0 ? nothing : AtImage(r.from, answer))
     end
     err(:ErrorException, string("a damaged image: a record of kind ", kind))
 end
 function read_name!(r::Reader, i::Int)::PName
     local name = symbol!(r); local id = word!(r)
     local n = PName(name, nothing, id)
-    IMAGE.objects[i] = n
+    r.from.objects[i] = n
     # every other type is made of these two, which the writer puts first
-    if i == 1
+    if r.from !== IMAGE
+    elseif i == 1
         NAMES.any = PData(n, Any[], false, nothing, nothing, Int8(0), nothing, nothing, mix(n.id, UInt(1)))
         push!(get!(() -> Any[], n.made, UInt(1)), NAMES.any)
-        record(2)
+        record(IMAGE, 2)
     elseif i == 2
         NAMES.Tuple = n
     end
@@ -204,14 +216,14 @@ function read_name!(r::Reader, i::Int)::PName
     local flags = Int(number!(r))
     n.abstract = flags & 1 != 0; n.mutable = flags & 2 != 0
     local ms, cs = Int(number!(r)), Int(number!(r))
-    ms == 0 || (n.methods = AtImage(ms)); cs == 0 || (n.constructors = AtImage(cs))
+    ms == 0 || (n.methods = AtImage(r.from, ms)); cs == 0 || (n.constructors = AtImage(r.from, cs))
     n.singleton = value!(r)
-    n.fill = AtImage(Int(number!(r)))
+    n.fill = AtImage(r.from, Int(number!(r)))
     n.wrapper = value!(r)
     return n
 end
 function fill_name!(l::AtImage, n::PName)::Nothing
-    local r = Reader(place(l.record))
+    local r = Reader(l)
     n.vars = PVar[v::PVar for v in values!(r)]
     n.super = value!(r)
     n.names = symbols(values!(r))
@@ -221,24 +233,25 @@ function fill_name!(l::AtImage, n::PName)::Nothing
     return nothing
 end
 function fill_methods(l::AtImage, ::PName)::Vector{Any}
-    return values!(Reader(place(l.record)))
+    return values!(Reader(l))
 end
 function read_module!(r::Reader, i::Int)::PModule
     local name = symbol!(r); local id = word!(r); local edition = number!(r) % UInt32; local counter = Int(number!(r))
     local places = Dict{Symbol,Int}()
-    local m = PModule(name, nothing, Dict{Symbol,Any}(), PModule[], ModuleImage(places), id, counter, edition, UInt128(word!(r)) << 64 | word!(r), symbol!(r))
-    IMAGE.objects[i] = m
+    local m = PModule(name, nothing, Dict{Symbol,Any}(), PModule[], ModuleImage(r.from, places), id, counter, edition, UInt128(word!(r)) << 64 | word!(r), symbol!(r))
+    r.from.objects[i] = m
+    r.from === IMAGE || (MADE_HERE[id] = true)
     m.parent = value!(r)
     for u in values!(r); push!(m.usings, u::PModule); end
     for _ in 1:Int(number!(r)); local s = symbol!(r); places[s] = Int(number!(r)); end
     return m
 end
 "Where each of a module's names is."
-struct ModuleImage <: Lazy; places::Dict{Symbol,Int}; end
+struct ModuleImage <: Lazy; from::Image; places::Dict{Symbol,Int}; end
 function fill_binding!(l::ModuleImage, b::PBinding)::Nothing
     local at = get(l.places, b.name, 0)
     at == 0 && return nothing
-    local r = Reader(place(at))
+    local r = Reader(place(l.from, at), l.from)
     local flags = Int(number!(r))
     b.kind = flags & 7; b.exported = flags & 8 != 0; b.public = flags & 16 != 0
     b.how = int!(r)
@@ -259,27 +272,28 @@ function all_names!(m::PModule)::Nothing
     empty!(l.places)                                         # (none is left to find)
     return nothing
 end
-fill_code(l::AtImage, ::PMethod)::PCode = read_code!(Reader(place(l.record)))
+fill_code(l::AtImage, ::PMethod)::PCode = read_code!(Reader(l))
 const AHEAD = Ref(false)                                     # whether the image and the functions made ahead of time are of one build
 function fill_code(l::AtImage, s::PSpec)::PCode
-    local r = Reader(place(l.record))
+    local r = Reader(l)
     local code = read_code!(r)
     local id = Int(number!(r))
+    l.from === IMAGE || return code
     AHEAD[] && has_ahead(id) ? (code.fast = -id) : (code.types_at = r.at)
     local k = isempty(WHOLE_OF) ? 0 : get(WHOLE_OF, l.record, 0)
     s.whole = k > 0 ? k : -1
     k > 0 && (code.fast = -k; code.types_at = 0; WHOLE_SPECS[k] = s)
     return code
 end
-image_types(at::Int)::Vector{Any} = values!(Reader(at))
+image_types(at::Int)::Vector{Any} = values!(Reader(at, IMAGE))
 function fill_answer(l::AtImage)::Answer
-    local r = Reader(place(l.record))
+    local r = Reader(l)
     local said = values!(r)
     number!(r) == 0 && return Answer(said, nothing, Any[], Any[], Any[])
     local code = read_code!(r); local types = values!(r); local flags = values!(r)
     return Answer(said, code, types, flags, values!(r))
 end
-fill_specs(l::AtImage)::Vector{Any} = values!(Reader(place(l.record)))
+fill_specs(l::AtImage)::Vector{Any} = values!(Reader(l))
 function read_code!(r::Reader)::PCode
     local names = Vector{Symbol}(undef, Int(number!(r)))
     for i in eachindex(names); names[i] = symbol!(r); end
@@ -292,7 +306,7 @@ An operation of statement `here`. Its shape says its code (6 bits), whether it h
 follows). Another statement is named by how far it is: one whose value is used, one jumped to, and where each value that a phi merges comes from.
 """
 function read_op!(r::Reader, here::Int, in_phi::Bool)::Op
-    local s = IMAGE.shapes[Int(number!(r))+1]
+    local s = Int(number!(r)); s = isempty(r.from.shapes) ? s : r.from.shapes[s+1]      # (a package's image says the shape itself)
     local code = s & 63
     local a = s & 64 == 0 ? 0 : int!(r)
     s & 64 == 0 || (code == O_SSA ? (a = here - a) : code == O_GOTO || code == O_IFNOT || code == O_ENTER ? (a += here) : nothing)
@@ -315,7 +329,7 @@ const ASKED_AT = Ref(0)
 function recorded_return_type(@nospecialize(sig), ask::Vector{Any})
     local h = hash_type(sig)
     local had = get(ANSWERS, h, nothing)
-    had === nothing || return value!(Reader(place(had::Int)))
+    had === nothing || return value!(Reader(place(IMAGE, had::Int), IMAGE))
     ASKED_AT[] == WORLD[] || (empty!(ASKED); ASKED_AT[] = WORLD[])
     return get!(() -> inferred_return_type(ask), ASKED, h)
 end
@@ -356,7 +370,7 @@ end
 "Open an image: the types the runtime itself names, and where everything else is."
 function open_image!(bytes::Vector{UInt8})::Nothing
     IMAGE.bytes = bytes
-    local r = Reader(4)
+    local r = Reader(4, IMAGE)
     bytes[1:4] == UInt8['J', 'L', 'P', 'G'] && number!(r) == IMAGE_FORMAT || error("this is no image of this runtime")
     _ids[] = word!(r)
     local made = word!(r)
@@ -375,6 +389,6 @@ function open_image!(bytes::Vector{UInt8})::Nothing
     read_roots!(r)
     append!(OPEN_METHODS, values!(r))
     for _ in 1:Int(number!(r)); local h = word!(r); ANSWERS[h] = Int(number!(r)); end
-    for _ in 1:Int(number!(r)); local h = word!(r); WATCHED[h] = AtImage(Int(number!(r))); end
+    for _ in 1:Int(number!(r)); local h = word!(r); WATCHED[h] = AtImage(r.from, Int(number!(r))); end
     return nothing
 end

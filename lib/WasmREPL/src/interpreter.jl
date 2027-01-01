@@ -734,6 +734,7 @@ end
 lower_generated(m::PMethod, e::PObj) = err(:ErrorException, string("the generator of ", m.name, " gave an expression that is not lowered"))
 
 function add_method!(m::PMethod)::PMethod
+    isempty(RECORDINGS) || push!(last(RECORDINGS).methods, m)
     local f = (unwrap_all(m.sig)::PData).params[1]
     f = unwrap_all(f)
     drop_specs!(f, m.sig)

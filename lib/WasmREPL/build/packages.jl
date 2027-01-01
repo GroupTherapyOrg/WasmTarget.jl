@@ -3,6 +3,7 @@
 # from jsDelivr, which serves what GitHub holds at each version's tag. Its files are not checked against the registry's `git-tree-sha1`: that is
 # of a whole tree, and a page takes only what runs.
 import Pkg, Downloads, FileWatching
+include("loading.jl")
 
 @eval Pkg.Operations begin
     page_file(url::String) = ccall(:page_fetch, Any, (Any,), url)

@@ -497,6 +497,16 @@ function foreign(n::Symbol, a::Vector{Any}, fr::Frame)      # a[1] is the type o
         return fetch_ahead(text_of(a[2]))
     elseif n === :page_index                                   # (and for a registry's index)
         return registry_index(a[2]::String, count_of(a[3]))
+    elseif n === :page_package                                 # (and for a package's file: src/package.jl)
+        return package_uses(a[2]::String)
+    elseif n === :page_restore
+        return restore_package(a[2]::String)
+    elseif n === :page_start
+        return start_package(a[2]::String)
+    elseif n === :page_record
+        return begin_recording!(a[2]::String, a[3]::String, a[4]::UInt128)
+    elseif n === :page_recorded
+        return finish_recording(flag(a[2]))
     elseif n === :jl_crc32c
         return crc32c(a[2]::UInt32, as_ptr(a[3]), count_of(a[4]))
     elseif n === :JLJITGetJuliaOJIT

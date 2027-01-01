@@ -152,6 +152,7 @@ end
 function begin_module(parent::PModule, name::Symbol, std::Bool)::PModule
     local m = PModule(name, parent, Dict{Symbol,Any}(), PModule[], nothing, fresh_id(), 0, parent.edition, parent.uuid, :none)
     MADE_HERE[m.id] = true
+    isempty(RECORDINGS) || push!(last(RECORDINGS).modules, m)
     local b = binding(m, name); b.kind = CONST; b.value = m; b.exported = true
     if std
         push!(m.usings, ROOT.Base)
@@ -183,9 +184,13 @@ function end_module(m::PModule)::Nothing
     local ready, others = PModule[], PModule[]
     for x in FINISHED_MODULES; push!(inside_module(x, m) ? ready : others, x); end
     empty!(FINISHED_MODULES); append!(FINISHED_MODULES, others)
+    isempty(RECORDINGS) || return (append!(last(RECORDINGS).ready, ready); nothing)          # (they wait for the package's file: package.jl)
+    run_inits(ready)
+    return nothing
+end
+function run_inits(ready::Vector{PModule})::Nothing
     for x in ready
-        local b = get(x.bindings, :__init__, nothing)
-        b isa PBinding || continue
+        local b = binding(x, :__init__)
         binding_value(b) isa Undef && continue
         try
             call(Any[binding_value(b)])
