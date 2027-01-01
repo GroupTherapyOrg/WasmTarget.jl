@@ -24,9 +24,9 @@ page run Julia source text it has never seen.
 | Prompt | values shown as in Julia's REPL, `ans`, `;` to hide, `pkg>` with `]`, completion with Tab |
 | Errors | Julia's own messages, with stack traces |
 | Standard library | among others LinearAlgebra, Random, Statistics, Dates, Printf, Test and Pkg |
-| Packages | `Pkg.add` of a package written in Julia, from the General registry |
+| Packages | `Pkg.add` of a package written in Julia, from the General registry. 40 popular ones come with their compiled code, so DataFrames loads in 1.4 s in Chromium |
 
-`test/programs.txt` has 217 programs. All of them answer exactly as native Julia, interpreted and with each function compiled after its second
+`test/programs.txt` has 226 programs. All of them answer exactly as native Julia, interpreted and with each function compiled after its second
 call. `test/everyday.txt` has 199 lines the image was not trained on. All but the eight that use random numbers or times were compared with native
 Julia's output: 177 of 191 are the same. Two of the others need the eigenvalue routines of the next image, six list methods in another order, one
 ends in another digit (the page has no LAPACK), two print times or random numbers, and three differ by how the comparison runs native Julia.
@@ -37,7 +37,7 @@ ends in another digit (the page has no LAPACK), two print times or random number
 - Packages that need a compiled library (a `_jll`) or run a program while they install.
 - `eigen(A, B)` and `schur(A, B)` of two general matrices, `readline()`, and more than one thread.
 - A stack trace gives the line where a function of Julia's own starts, not the statement, and leaves out inlined functions.
-- Installed packages and files are gone when the page closes.
+- CSV comes without its compiled code: that asks for a part of zlib the page does not have.
 - Package files come from jsDelivr by version tag and are not checked against the registry's `git-tree-sha1`.
 
 ## Build and run
@@ -69,6 +69,7 @@ Writing the image needs about 10 GB of memory. [DESIGN.md](DESIGN.md) says where
 | `src/package.jl`, `src/recording.jl`, `build/loading.jl` | a file for each package, written when it is first loaded from its source and read instead of it from then on | `.ji` files: `staticdata.c`, `loading.jl` |
 | `build/pack.jl` | the writer's last step: the same image in half the bytes | |
 | `src/whole.jl`, `build/whole.jl`, `build/weigh.jl` | the image's functions written ahead as WebAssembly (`compiler.wasm` beside the page), and what each takes of the browser's stack | |
+| `src/compiled.jl`, `build/packages.mjs` | the compiled code in such a file, and what makes the files of the popular packages for a site | the native part of `.ji` files: `staticdata.c`, PrecompileTools |
 | `build/registry.jl`, `build/sources.jl`, `web/registry.mjs` | the package registry and the sources of popular packages, which the site holds beside the page | |
 | `src/files.jl`, `build/packages.jl` | files in memory, the registry, and Pkg in a page | Emscripten's MEMFS |
 | `build/matrices.jl`, `build/eigenvalues.jl` | matrix routines in Julia | reference LAPACK |
@@ -82,4 +83,5 @@ Each is checked against native Julia, and runs with `julia +rc --startup-file=no
 - `image.jl <image>` (any Julia): the programs of `programs.txt` from the image alone, output and error text included;
 - `eval.jl`: the programs of `programs.txt`, given as source text;
 - `calls.jl`: calls of Base's functions;
+- `packages.jl <image>`: packages' files with their compiled code, made in one session and used in another;
 - `types.jl`, `dispatch.jl`, `meet.jl`: subtyping, method choice and intersection over the signatures of Base's methods.
