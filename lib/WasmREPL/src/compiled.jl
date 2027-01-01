@@ -99,15 +99,8 @@ function kept_code(w::Writer)::KeptCode
         good[s] = (ci, es)
         (asked || mine == 1) && push!(seeds, s)
     end
-    # without what calls code that a file cannot have
-    local again = true
-    while again
-        again = false
-        for s in met
-            haskey(good, s) || continue
-            all(mi -> has_place(w, good, mi), good[s][2].calls) || (delete!(good, s); again = true)
-        end
-    end
+    # without what calls a method that a file cannot name
+    filter!(p -> all(mi -> has_place(w, mi), last(p.second).calls), good)
     # what the package's own code comes down to
     local at = 0
     while at < length(seeds)
@@ -116,16 +109,17 @@ function kept_code(w::Writer)::KeptCode
         local ci, es = good[s]
         k.made[s] = ci
         push!(get!(() -> Any[], k.of, s.method::PMethod), s)
-        for mi in es.calls; push!(seeds, known_spec(mi)::PSpec); end
+        for mi in es.calls
+            local t = spec_of(mi)
+            push!(seeds, t)
+            # (one with no code here, as of an error nobody met, has the place where its code will be: as in the session this was made in)
+            haskey(good, t) || haskey(PLACED, t) || haskey(k.callers, t) || (k.callers[t] = Any[]; push!(get!(() -> Any[], k.of, t.method::PMethod), t); push!(get!(() -> Any[], k.watch, watch_id(t.types)), t))
+        end
     end
     for s in met; haskey(k.made, s) && note_edges!(k, s, good[s][2]); end
     return k
 end
-function has_place(w::Writer, good::IdDict{PSpec,Tuple{PObj,Edges}}, mi::PObj)::Bool
-    local s = known_spec(mi)
-    s === nothing && return false
-    return haskey(good, s) || haskey(PLACED, s) && whose(w, (s.method::PMethod).mod) != 2 && whose(w, s.types) != 2
-end
+has_place(w::Writer, mi::PObj)::Bool = mi.f[MI_DEF] isa PMethod && whose(w, (mi.f[MI_DEF]::PMethod).mod) != 2 && whose(w, mi.f[MI_TYPES]) != 2
 "By what a new method of a function may concern the code that calls it: the function's name, by its number (`drop_specs!`)."
 watch_id(@nospecialize(sig))::UInt = function_name(sig).id
 name_key(b::PBinding)::UInt = mix(b.mod.id, text_hash(String(b.name)))
