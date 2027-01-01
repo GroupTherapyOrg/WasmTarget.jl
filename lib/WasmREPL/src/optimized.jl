@@ -197,14 +197,18 @@ function spec_of(mi::PObj)::PSpec
     m.specs = push!(Any[x for x in specs_of(m) if (x::PSpec).valid || of_image(x::PSpec)], s)
     return s
 end
+"The name of the function whose calls a signature is of, `Any` for that of several functions at once: what a new method is looked up by."
+function function_name(@nospecialize(sig))::PName
+    sig = unwrap_all(sig)
+    local f = sig isa PData && !isempty(sig.params) ? unwrap_all(sig.params[1]) : nothing
+    return f isa PData ? f.name : f isa PTypeOf && unwrap_all(f.T) isa PData ? (unwrap_all(f.T)::PData).name : NAMES.any.name
+end
 "What is written down as code counts on a call: whoever calls `s` is dropped when a new method may take a call of these types."
 function add_caller!(s::PSpec, ci::PObj)::Nothing
     local cs = callers_of(s)
     if cs === NO_SPECS
         s.callers = cs = Any[]
-        local sig = unwrap_all(s.types)                      # (of several signatures at once, any function's)
-        local f = sig isa PData && !isempty(sig.params) ? unwrap_all(sig.params[1]) : nothing
-        local n = f isa PData ? f.name : f isa PTypeOf && unwrap_all(f.T) isa PData ? (unwrap_all(f.T)::PData).name : NAMES.any.name
+        local n = function_name(s.types)
         local w = watched(n)
         w === NO_SPECS ? (WATCHED[n.id] = Any[s]) : push!(w, s)
     end

@@ -155,12 +155,14 @@ end
 hash_type(@nospecialize(x))::UInt = hash_type(x, UInt(17))
 hash_types(ts::Vector{Any}, h::UInt)::UInt = (for t in ts; h = hash_type(t, h); end; h)
 function hash_type(@nospecialize(x), h::UInt)::UInt
+    x isa PData && x.name.name === :AnyType && return mix(UInt(3), mix(UInt(11), mix(UInt(7), h)))      # (as of `Type`, which it equals)
+    x isa PData && x.name.name === :TypeofBottom && return mix(UInt(23), h)                                            # (as of `Type{Union{}}`)
     x isa PData && return !x.free && x.name !== NAMES.Tuple ? mix(x.id, h) : hash_types(x.params, mix(x.name.id, h))
     x isa PVar && return mix(UInt(3), h)
     x isa PUnion && return (local u = UInt(0); for p in union_parts(x); u ⊻= hash_type(p, UInt(5)); end; mix(u, h))
     x isa PAll && return hash_type(x.body, mix(UInt(7), h))
     x isa PVararg && return hash_type(x.T, hash_type(x.N, h))
-    x isa PTypeOf && return hash_type(x.T, mix(x.egal ? UInt(19) : UInt(11), h))
+    x isa PTypeOf && return x.T isa PBottomType && !x.egal ? mix(UInt(23), h) : hash_type(x.T, mix(x.egal ? UInt(19) : UInt(11), h))
     x isa PBottomType && return mix(UInt(13), h)
     return mix(value_hash(x), h)
 end
@@ -184,10 +186,19 @@ function make_type_(n::PName, params::Vector{Any})::PData
     for d in bucket
         local p = (d::PData).params
         same_types(p, params) && return d
+        n !== NAMES.Tuple && equal_params(p, params) && return d
     end
     local d = PData(n, params, false, nothing, nothing, Int8(-1), nothing, nothing, mix(n.id, h))
     push!(bucket, d)
     return d
+end
+"Whether two lists of parameters are `==` one by one: outside a `Tuple` those make one type, the first that was made (jltypes.c typekey_eq)."
+function equal_params(a::Vector{Any}, b::Vector{Any})::Bool
+    length(a) == length(b) || return false
+    for i in eachindex(a)
+        same_type(a[i], b[i]) || ptype(a[i]) && ptype(b[i]) && types_equal(a[i], b[i]) || return false
+    end
+    return true
 end
 # Vararg{T,2} is T, T
 function tuple_params(params::Vector{Any})::Vector{Any}

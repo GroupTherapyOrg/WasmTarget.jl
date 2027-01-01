@@ -127,10 +127,7 @@ function has_place(w::Writer, good::IdDict{PSpec,Tuple{PObj,Edges}}, mi::PObj)::
     return haskey(good, s) || haskey(PLACED, s) && whose(w, (s.method::PMethod).mod) != 2 && whose(w, s.types) != 2
 end
 "By what a new method of a function may concern the code that calls it: the function's name, by its number (`drop_specs!`)."
-function watch_id(@nospecialize(sig))::UInt
-    local f = unwrap_all((unwrap_all(sig)::PData).params[1])
-    return (f isa PData ? f.name : f isa PTypeOf && unwrap_all(f.T) isa PData ? (unwrap_all(f.T)::PData).name : NAMES.any.name).id
-end
+watch_id(@nospecialize(sig))::UInt = function_name(sig).id
 name_key(b::PBinding)::UInt = mix(b.mod.id, text_hash(String(b.name)))
 "Add to a list what may be its last already: a piece of code comes with all it counts on at a time."
 once!(xs::Vector{Any}, @nospecialize(x))::Nothing = (isempty(xs) || last(xs) !== x ? push!(xs, x) : nothing; nothing)
@@ -145,6 +142,7 @@ function note_edges!(k::KeptCode, s::PSpec, es::Edges)::Nothing
         once!(k.callers[t], s)
     end
     for sig in es.sigs
+        sig isa PBottomType && continue                      # (no method takes arguments there are none of)
         local list = get!(() -> Any[], k.watch, watch_id(sig))
         local i = findfirst(t -> (t::PSpec).method === nothing && same_type((t::PSpec).types, sig), list)
         local t = i === nothing ? PSpec(nothing, sig, Any[], nothing, nothing, true) : list[i]::PSpec

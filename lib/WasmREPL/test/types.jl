@@ -37,3 +37,15 @@ let all = Any[Any, Type, Type{T} where T<:Int, Type{<:Integer}, Type{Int}, Type{
     end
     println("types of types: ", n, " pairs, ", bad, " wrong")
 end
+# one object for the types of one name with `==` parameters, outside a `Tuple`
+let all = Any[Type, Type{T} where T<:Int, Type{Int}, Vector, Vector{T} where T, Vector{S} where S, Vector{S} where S<:Real, Vector{T} where T<:Real, Union{Nothing,Type}, Union{Int,Nothing}, Union{Nothing,Int}, Any, Int, 1, 1.0,
+        Pair{A,B} where {A,B}, Pair{B,A} where {B,A}, Pair{A,B} where {B,A}, Tuple{Type}, Tuple{Vector{T} where T}, Tuple{Vector{S} where S}, Union{}, typeof(Union{}), Type{Union{}}, Tuple, Tuple{Vararg{Any}}], n = 0, bad = 0
+    isdefined(Core, :AnyType) && push!(all, Core.AnyType, Union{Nothing,Core.AnyType}, Tuple{Core.AnyType})
+    for a in all, b in all, T in (Val, Tuple)
+        T === Tuple && !(a isa Type && b isa Type && a !== Union{} && b !== Union{}) && continue
+        local one(x) = make_type(lift(T === Tuple ? Tuple{} : Val{1}).name, Any[lift(x)])
+        n += 1
+        (one(a) === one(b) || same_type(one(a), one(b))) === (T{a} === T{b}) || (bad += 1; println("ONE ", T{a} === T{b}, "  ", T{a}, "  ", T{b}))
+    end
+    println("one object each: ", n, " pairs, ", bad, " wrong")
+end
