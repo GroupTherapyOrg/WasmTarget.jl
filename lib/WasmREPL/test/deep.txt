@@ -1,0 +1,6 @@
+f(n) = n == 0 ? 0 : 1 + f(n - 1); println(f(5000)); go() = begin; s = "1" ; for i in 1:150; s = "(1+" * s * ")"; end; println(eval(Meta.parse(s))); t = "x"; for i in 1:60; t = "let y$i = $t; y$i; end"; end; Core.eval(Main, :(x = 3)); println(eval(Meta.parse(t))); u = "0"; for i in 1:40; u = "if true; $u; else; 1; end"; end; println(eval(Meta.parse(u))); q = "1"; for i in 1:30; q = "(() -> $q)()"; end; println(eval(Meta.parse(q))); v = "1"; for i in 1:60; v = "[$v]"; end; println(length(eval(Meta.parse(v)))); w = "1"; for i in 1:25; w = "begin; function g$i(); $w; end; g$i(); end"; end; println(eval(Meta.parse(w))); end; go()
+h(n) = n == 0 ? 0 : 1 + Base.invokelatest(h, n - 1); println(h(900))
+k(n) = n == 0 ? 0 : 1 + sum(map(x -> k(x), [n - 1])); println(k(300))
+r(n) = n == 0 ? 0 : 1 + eval(:(r($(n - 1)))); println(r(60))
+so(n) = so(n + 1) + 1; try; so(1); catch e; println(e isa StackOverflowError); end
+d = Any[1]; for i in 1:200; global d = Any[d]; end; println(length(string(d))); println(hash(d) isa UInt); println(d == deepcopy(d))

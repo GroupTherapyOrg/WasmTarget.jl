@@ -1,7 +1,7 @@
 # Writes the whole functions of an image (src/whole.jl): `julia +rc build/whole.jl <image> <out.wasm> [folder of sources]`. It runs the image's training
 # programs, and reads the files of a few packages from the folder that build/sources.jl writes, by the
 # interpreter, and makes a function of the optimized code of every method that ran: one pass over the statements, by emit.jl's treatment of numbers
-# and of control, each other value in a local of type `anyref`. wasm-opt does the rest (build/whole.sh).
+# and of control, each other value in a local of type `anyref`. wasm-opt does the rest, and build/weigh.jl after it.
 include("../src/kernel.jl")
 const OBJ = 0x6e                                             # anyref
 const WNAMES = Dict{Symbol,Int}(h[1] => i - 1 for (i, h) in enumerate(WHOLE_HELPERS))
@@ -15,8 +15,7 @@ mutable struct Whole
     const spec::PSpec
 end
 const N_HELP = length(WHOLE_HELPERS)
-const WEIGHT_ONE = 48                                        # and of one: Binaryen leaves the largest 756 locals, however long its code
-const WEIGHT_MOST = 3000                                     # of the functions inside each other on the browser's stack, each by its locals
+const WEIGHT_MARK = 0x35000000                               # a function's weight, of those on the browser's stack (`MOST` of src/fast.mjs), is this and its number until build/weigh.jl knows it
 
 struct Refuse <: Exception; why::String; end
 refuse(why...) = throw(Refuse(string(why...)))
@@ -608,7 +607,7 @@ function write_whole(j::Job, k::Int, base::Int, called::Dict{PSpec,Tuple{Int,Vec
         if isempty(e.parts[i]); e.places[i] = na + length(held); push!(held, e.kinds[i] > 0 ? HELD[e.kinds[i]] : OBJ)
         else; e.part_places[i] = na + length(held); for p in e.parts[i]; push!(held, HELD[p]); end; end
     end
-    local w = min(1 + (na + length(held)) >> 4, WEIGHT_ONE); WEIGHT[] = w; local r = j.sig[end]
+    local w = WEIGHT_MARK + k; WEIGHT[] = w; local r = j.sig[end]
     local mine() = (for i in 1:na; object!(e, Op(O_SLOT, i, 0, nothing, NO_OPS)); ask_page!(e, :whole_arg); end)
     local instead(h::Symbol) = (mine(); i32!(e, k); ask_page!(e, h); r > 0 && unbox!(e, r); byte!(e, 0x0f))
     # whether it has what it needs, and still holds
@@ -617,7 +616,7 @@ function write_whole(j::Job, k::Int, base::Int, called::Dict{PSpec,Tuple{Int,Vec
     byte!(e, 0x04); byte!(e, I32); i32!(e, 0); byte!(e, 0x05); i32!(e, k); i32!(e, base); index!(e, 0x10, N_HELP); byte!(e, 0x0b)
     byte!(e, 0x45); byte!(e, 0x04); byte!(e, 0x40); instead(:whole_slow); byte!(e, 0x0b); byte!(e, 0x0b)
     deeper!(e, w)
-    index!(e, 0x23, 0); i32!(e, WEIGHT_MOST); byte!(e, 0x4a); byte!(e, 0x04); byte!(e, 0x40); deeper!(e, -w); instead(:whole_deep); byte!(e, 0x0b)
+    index!(e, 0x23, 0); index!(e, 0x23, 2); byte!(e, 0x4a); byte!(e, 0x04); byte!(e, 0x40); deeper!(e, -w); instead(:whole_deep); byte!(e, 0x0b)
     tries && append!(e.out, UInt8[0x03, 0x40])               # (from the top again, once caught)
     append!(e.out, UInt8[0x02, 0x69, 0x1f, 0x40, 0x01, 0x03, 0x00])      # block (result exnref) try_table (catch_all_ref 0)
     by_number ? switch!(e, blocks) : tree!(e, 1)
@@ -666,11 +665,11 @@ function write_module(path::String, jobs::Vector{Job}, image::Int)::Nothing
     local types = Vector{UInt8}[]; local number = Dict{Vector{UInt8},Int}()
     local type(ps::Vector{UInt8}, rs::Vector{UInt8}) = (local b = UInt8[0x60]; unsigned!(b, length(ps)); append!(b, ps); unsigned!(b, length(rs)); append!(b, rs); get!(() -> (push!(types, b); length(types) - 1), number, b))
     local out = UInt8[0x00, 0x61, 0x73, 0x6d, 0x01, 0x00, 0x00, 0x00]
-    local imports = UInt8[]; unsigned!(imports, N_HELP + 5)
+    local imports = UInt8[]; unsigned!(imports, N_HELP + 6)
     for (n, ps, r) in WHOLE_HELPERS
         text!(imports, "p"); text!(imports, String(n)); push!(imports, 0x00); unsigned!(imports, type(UInt8[valtype(p) for p in ps], r === nothing ? UInt8[] : UInt8[valtype(r)]))
     end
-    for (n, what) in (("c", UInt8[0x01, 0x6e, 0x00, 0x00]), ("t", UInt8[0x01, 0x70, 0x00, 0x00]), ("m", UInt8[0x02, 0x00, 0x01]), ("d", UInt8[0x03, I32, 0x01]), ("b", UInt8[0x03, I32, 0x00]))
+    for (n, what) in (("c", UInt8[0x01, 0x6e, 0x00, 0x00]), ("t", UInt8[0x01, 0x70, 0x00, 0x00]), ("m", UInt8[0x02, 0x00, 0x01]), ("d", UInt8[0x03, I32, 0x01]), ("b", UInt8[0x03, I32, 0x00]), ("w", UInt8[0x03, I32, 0x00]))
         text!(imports, "t"); text!(imports, n); append!(imports, what)
     end
     local n = length(good); local functions, code = UInt8[], UInt8[]
