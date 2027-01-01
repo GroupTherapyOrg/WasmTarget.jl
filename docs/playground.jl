@@ -5,8 +5,8 @@
 module Playground
 using SHA, Downloads
 
-const RELEASE = "https://github.com/GroupTherapyOrg/WasmTarget.jl/releases/download/wasmrepl-0.1.0-dev.3/wasmrepl-page.tar.gz"
-const HASH = "564781babbd5e2e4151ce1d9107e21558579b8e9127f67b78a559c0ce71e1773"
+const RELEASE = "https://github.com/GroupTherapyOrg/WasmTarget.jl/releases/download/wasmrepl-0.1.0-dev.5/wasmrepl-page.tar.gz"
+const HASH = "485be5012baaca61eb79ed634f0629b48adeb73cfe292b23fd7ad1c6fbeaa7fe"
 
 "The folder of the playground's files, downloaded into `cache` the first time."
 function files(cache::AbstractString)
@@ -23,11 +23,12 @@ function files(cache::AbstractString)
 end
 
 """
-The folder, with two things of Julia's packages as they are today: the registry in one file, which the page asks once where Pkg would ask for
-thousands of small ones, and the sources of packages that people often add.
-Without them the page asks other sites for those, so a server that does not answer stops no build.
+The folder, with two things of Julia's packages: the registry in one file, which the page asks once where Pkg would ask for thousands of small ones, and the
+sources of packages that people often add. A release has both, and with them the packages already loaded, which are good for those very versions.
+One without them gets today's here. Without any the page asks other sites, so a server that does not answer stops no build.
 """
 function with_packages(folder::AbstractString)
+    isfile(joinpath(folder, "packages", "index.json")) && return folder
     written(folder, "registry.jl", "registry.gz")
     written(folder, "sources.jl", "sources")
     return folder
