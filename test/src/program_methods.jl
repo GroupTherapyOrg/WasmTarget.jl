@@ -66,6 +66,12 @@ Base.show(io::IO, ::MIME"image/png", b::Box) = print(io, b.n)
 asked(n::Int64) = Int64(showable(MIME("image/png"), Box(n)))
 end
 
+# a replacement added after a first compile, whose code holds the body it replaces
+module Late
+@inline place(n::Int64) = n
+asked(n::Int64) = place(n) + 10
+end
+
 # a replacement the program chooses (@wasm_overlay) stands before its own method and before WasmTarget's, for the calls it takes
 module Chosen
 using WasmTarget
@@ -85,6 +91,15 @@ end
             local r = only(Main.WTChild.run_cases([Main.WTChild.RunCase("$f($n)", plain, (Int64(n),), Int64(answer); optimized)]))
             @test r.ok || (@info r.label r.why; false)
         end
+    end
+end
+
+@testset "a replacement added after a compile reaches the code compiled before it" begin
+    for (add, answer) in ((false, 11), (true, 111))
+        add && Core.eval(Late, :($W.@wasm_overlay place(n::Int64) = n + 100))
+        local (plain, optimized) = Main.WTVerdict._modules(W.compile, Late.asked, (Int64(1),))
+        local r = only(Main.WTChild.run_cases([Main.WTChild.RunCase("Late/$add", plain, (Int64(1),), Int64(answer); optimized)]))
+        @test r.ok || (@info r.label r.why; false)
     end
 end
 

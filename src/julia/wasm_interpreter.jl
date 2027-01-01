@@ -80,7 +80,7 @@ precedent(julia: GPUCompiler.jl's GPUCompilerCacheToken, the cache_owner of its 
     trim::Bool
     # the assumptions code was inferred under, each its own owner, or nothing for the code every compile shares
     answers::Union{Nothing,FlowAnswers}
-    # which methods of the program stand before an overlay (hidden_methods), 0 where none does, as in nearly every program
+    # which methods of the program stand before an overlay and which overlays it adds (hidden_key), 0 where none does, as in nearly every program
     program::UInt
     WasmCacheOwner(trim::Bool = true, answers::Union{Nothing,FlowAnswers} = nothing, program::UInt = UInt(0)) = new(trim, answers, program)
 end
@@ -211,8 +211,12 @@ end
     HIDDEN_METHODS()[] = (world, trim_patches, out)
     return out
 end
-@quarantine pin"julia/Compiler/src/methodtable.jl:73 findall" "the code of a program whose own methods stand before an overlay is cached apart" Base.objectid hidden_key(world::UInt, trim_patches::Bool)::UInt =
-    foldl((h, p) -> hash(objectid(p.second), h), hidden_methods(world, trim_patches); init = UInt(0))
+# Adding a method to an overlay table discards no code inferred before it, where Julia's own table discards the callers
+@quarantine pin"julia/Compiler/src/methodtable.jl:73 findall" "the code of a program whose own methods stand before an overlay, or that adds overlays, is cached apart" Base.objectid function hidden_key(world::UInt, trim_patches::Bool)::UInt
+    local chosen = Method[p.second for p in hidden_methods(world, trim_patches)]
+    Base.visit(m -> m isa Method && m.primary_world <= world && !of_wasmtarget(m) && push!(chosen, m), EXT_METHOD_TABLE)
+    return foldl((h, m) -> hash(objectid(m), h), chosen; init = UInt(0))
+end
 # and that of one given C libraries, whose foreign calls are calls of their functions
 @quarantine pin"julia/Compiler/src/types.jl:419 cache_owner" "the code of a program that links libraries of its own is cached apart" Base.hash program_key(world::UInt, trim_patches::Bool, libraries::Vector{CLibrary})::UInt =
     foldl((h, l) -> hash(l.name, hash(l.functions, h)), libraries; init = hidden_key(world, trim_patches))
