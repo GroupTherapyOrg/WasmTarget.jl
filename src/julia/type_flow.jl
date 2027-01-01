@@ -1066,6 +1066,19 @@ end
 @quarantine pin"julia/src/builtins.c:1258 jl_f_fieldtype" "how many positions a field's type may be asked at" Base.datatype_fieldcount flow_field_count(@nospecialize(T))::Union{Int,Nothing} =
     T isa Union{UnionAll,Union} ? nothing : !(T isa DataType) || isabstracttype(T) && !(T <: Union{Tuple,NamedTuple}) ? 0 : Base.datatype_fieldcount(T)
 
+# what an operand of a type application may be: the types that reach it, or, of a number or a symbol, its constants. Nothing where one is unknown
+@quarantine pin"julia/src/builtins.c:1547 jl_f_apply_type" "the types and values that reach a type application, which dart's analysis, whose types are no values, has none of" Core.Compiler.has_free_typevars function flow_operand(flow::TypeFlow, ci::Core.CodeInstance, src::Core.CodeInfo, sp::Vector{Core.Compiler.VarState}, @nospecialize(a), seen::BitSet)::Union{Vector{Any},Nothing}
+    local s = FlowSet()
+    flow_of!(s, flow, ci, src, sp, a, seen)
+    all(T -> Base.isType(T) && !Core.Compiler.has_free_typevars(T.parameters[1]), s) && return Any[T.parameters[1] for T in s]
+    all(T -> !(T <: UnknownFlow) && (T === Symbol || isbitstype(T)), s) || return nothing
+    local held = FlowSet()
+    flow_values!(held, flow, ci, src, sp, a)
+    any(V -> V <: UnknownFlow, held) && return nothing
+    length(held) > MAX_GATHERED_TYPES && return nothing
+    return Any[V.parameters[1] for V in flow_sorted(flow, held)]
+end
+
 # the types a parameterized type may be, one for each combination of the values that reach its parameters; nothing where one
 # is unknown, or past the limit
 @quarantine pin"julia/src/builtins.c:1547 jl_f_apply_type" "the types made of the type values that reach a call, which dart's analysis, whose types are no values, has none of" Core.fieldtype function flow_applied(flow::TypeFlow, ci::Core.CodeInstance, src::Core.CodeInfo, sp::Vector{Core.Compiler.VarState}, e::Expr, seen::BitSet)::Union{FlowSet,Nothing}
@@ -1081,10 +1094,9 @@ end
                 push!(parts, collect(Any, 1:maximum(counts; init = 0)))
                 continue
             end
-        local s = FlowSet()
-        flow_of!(s, flow, ci, src, sp, a, copy(seen))
-        all(T -> Base.isType(T) && !Core.Compiler.has_free_typevars(T.parameters[1]), s) || return nothing
-        push!(parts, Any[T.parameters[1] for T in s])
+        local held = flow_operand(flow, ci, src, sp, a, copy(seen))
+        held === nothing && return nothing
+        push!(parts, held)
     end
     flow_count(parts) > MAX_CASES_PER_CALL && return nothing
     local out = FlowSet()
@@ -3429,6 +3441,54 @@ end
     return isempty(out) ? nothing : out
 end
 
+# The same where an operand is a number or a symbol, which no union split tells apart: the operands only run time knows, and for each combination
+# of what they may be the type it makes. Nothing where every one is a type (applied_cases), one is unknown, or a combination raises
+@quarantine pin"julia/src/builtins.c:1547 jl_f_apply_type" "the types made of the values that reach a call, which dart's analysis, whose types are no values, has none of" Core.apply_type function chosen_types(flow::TypeFlow, ci::Core.CodeInstance, src::Core.CodeInfo, sp::Vector{Core.Compiler.VarState}, @nospecialize(e), pc::Int)::Union{Tuple{Vector{Any},Vector{Pair{Any,Any}}},Nothing}
+    flow.rested && Meta.isexpr(e, :call) && flow_const(e.args[1], src, sp) === Some{Any}(Core.apply_type) || return nothing
+    local open = findall(a -> flow_const(a, src, sp) === nothing, e.args[2:end])
+    isempty(open) && return nothing
+    local out = Pair{Any,Any}[]
+    for c in flow_contexts(flow, Core.Compiler.get_ci_mi(ci))
+        haskey(flow.alive, (ci, c)) && !(pc in flow.alive[(ci, c)]) && continue
+        flow_within_context!(flow, c)
+        local parts = Vector{Any}[]
+        for k in open
+            local held = flow_operand(flow, ci, src, sp, e.args[1+k], BitSet())
+            held === nothing && return nothing
+            push!(parts, held)
+        end
+        any(held -> any(v -> !(v isa Type), held), parts) || return nothing
+        flow_count(parts) > MAX_CASES_PER_CALL && return nothing
+        for given in Iterators.product(parts...)
+            any(p -> first(p) === given, out) && continue
+            local operands = Any[k in open ? given[findfirst(==(k), open)] : something(flow_const(e.args[1+k], src, sp)) for k in 1:length(e.args)-1]
+            local made = try
+                Core.apply_type(operands...)
+            catch
+                return nothing
+            end
+            push!(out, given => made)
+        end
+    end
+    return isempty(out) ? nothing : (Any[e.args[1+k] for k in open], out)
+end
+# such a type as the program runs: the one of the constants the operands are, as put_picked! picks an object
+@quarantine pin"julia/Compiler/src/ssair/ir.jl:673 insert_node!" "the type is one of those the program's constants make, picked by comparing the operands with each; past them all it is none, and the assertion raises" Core.Compiler.insert_node! function put_chosen!(ir::Core.Compiler.IRCode, pc::Int, operands::Vector{Any}, cases::Vector{Pair{Any,Any}})::Nothing
+    local put!(@nospecialize(st), @nospecialize(t)) = Core.Compiler.insert_node!(ir, pc, Core.Compiler.NewInstruction(st, t))
+    local chosen::Any = nothing
+    for (given, made) in cases
+        local same::Any = true
+        for (operand, constant) in zip(operands, given)
+            local one = put!(Expr(:call, GlobalRef(Core, :(===)), operand, Core.Compiler.quoted(constant)), Bool)
+            same = same === true ? one : put!(Expr(:call, GlobalRef(Core, :ifelse), same, one, false), Bool)
+        end
+        chosen = put!(Expr(:call, GlobalRef(Core, :ifelse), same, Core.Compiler.quoted(made), chosen), Any)
+    end
+    Core.Compiler.setindex!(ir.stmts[pc], Expr(:call, GlobalRef(Core, :typeassert), chosen, Type), :stmt)
+    Core.Compiler.setindex!(ir.stmts[pc], Core.Compiler.IR_FLAG_NULL, :flag)
+    return nothing
+end
+
 """
     rewrite_open_calls!(flow, codeinfos, assert_types) -> Vector{String}
 
@@ -3488,6 +3548,11 @@ Julia's own batch_inline! over a copy of the body. Answers why each call that en
             end
             found === nothing || push!(picks, pc => found)
         end
+        flow.rested && for pc in eachindex(src.code)
+            flow_runs(flow, ci, pc) || continue
+            local types = chosen_types(flow, ci, src, sp, flow_rhs(src.code[pc]), pc)
+            types === nothing || any(((_, picked),) -> length(picked) == 3 && picked[1] === Core.SSAValue(pc), picks) || push!(picks, pc => types)
+        end
         # an object of a type the analysis does not know is not made
         local unknown = flow.stopping ? Int[pc for pc in eachindex(src.code) if Meta.isexpr(flow_rhs(src.code[pc]), :new) && flow_runs(flow, ci, pc) && any(c -> (flow_within_context!(flow, c); flow_new_types(flow, ci, src, sp, flow_rhs(src.code[pc]), BitSet()) === nothing), flow_contexts(flow, mi))] : Int[]
         local skipped = flow.rested ? !all(pc -> flow_runs(flow, ci, pc), eachindex(src.code)) : false
@@ -3500,7 +3565,7 @@ Julia's own batch_inline! over a copy of the body. Answers why each call that en
             Core.Compiler.setindex!(ir.stmts[pc], Union{}, :type)
             Core.Compiler.setindex!(ir.stmts[pc], Core.Compiler.IR_FLAG_NULL, :flag)
         end
-        foreach(((pc, picked),) -> put_picked!(ir, pc, flow_type(Core.SSAValue(pc), src, sp), picked), picks)
+        foreach(((pc, picked),) -> length(picked) == 2 ? put_chosen!(ir, pc, picked...) : put_picked!(ir, pc, flow_type(Core.SSAValue(pc), src, sp), picked), picks)
         # (a body Julia folded to a constant has no statement types)
         if (assert_types || skipped || !isempty(picks)) && src.ssavaluetypes isa Vector{Any}
             # the checks move the statements after them, and the inliner reads a body whole: each open call is marked, and found again
@@ -3533,6 +3598,8 @@ Julia's own batch_inline! over a copy of the body. Answers why each call that en
         Core.Compiler.replace_code_newstyle!(body, end_blocks!(ir, ends))
         # an inserted invoke carries the open call's type; its own is its method's. One made through sized_call takes that first
         for pc in eachindex(body.code)
+            # (a comparison put in of two constants is typed by its answer as the rewrite is compacted)
+            body.ssavaluetypes isa Vector{Any} && !(body.ssavaluetypes[pc] isa Type) && (body.ssavaluetypes[pc] = Core.Compiler.widenconst(body.ssavaluetypes[pc]))
             local e = body.code[pc]
             if Meta.isexpr(e, :invoke) && !isempty(flow_before(flow_target(e.args[1]))) && flow_const(e.args[2], body, sp) != Some{Any}(first(flow_before(flow_target(e.args[1]))))
                 body.code[pc] = e = Expr(:invoke, e.args[1], flow_before(flow_target(e.args[1]))..., e.args[2:end]...)
