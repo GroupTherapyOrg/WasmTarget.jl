@@ -178,7 +178,7 @@ function value(o::Op, fr::Frame)
         return new_object(popfirst!(a), a)
     elseif c == O_SPARAM
         local v = fr.sparams[o.a]
-        v isa PVar && err(:UndefVarError, v.name, NOW, :static_parameter)
+        v isa PVar && fr.method !== nothing && err(:UndefVarError, v.name, NOW, :static_parameter)      # (a method being defined has its variables)
         return v
     elseif c == O_DEFINED
         return !(fr.slots[o.a] isa Undef)

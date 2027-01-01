@@ -620,3 +620,5 @@ StackOverflowError()
 ([(1, 1, 1), (2, 2, 2), (4, 4, 4), (16, 16, 16), (16, 16, 16), (32, 32, 16), (32, 32, 16), (256, 256, 16)], -1, 511, "invalid number of bits in primitive type Bits0", "bitcast: argument bitsize does not match bitsize of target type", Main.Bits200(0x00000000000000000000000000000000000000000000001234), Main.Bits9(0x07f), 100, 9, 64)
 -- 217
 (0x3c, true, false, true, 1, true, 192, UInt8[0x01, 0x40, 0xfe, 0xbf], 0xbfc0c1c2c3c4c5c6, true)
+-- 218
+(0x0000000000000002, 3, Main.In218(0x00000001, 0x00000002), 2.5, :MethodError)
