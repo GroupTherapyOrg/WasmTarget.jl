@@ -110,7 +110,7 @@ for (const route of ["/", "/getting-started/", "/playground/", "/works/", "/exam
   await enter("x = 41");
   check("the playground downloads when it is opened, and answers", (await answered("41")) && before === 0, `${before} files before`);
   await enter("foreach(println, 1:60)");
-  await page.waitForFunction(() => document.querySelector(".jr").dataset.state === "ready" && document.querySelector(".jr-screen").textContent.includes("60"));
+  await page.waitForFunction(() => document.querySelector(".jr").dataset.state === "ready" && /\n60\s*$/.test([...document.querySelectorAll(".jr-out")].at(-1)?.textContent));   // (the output itself: it says ready for a run's first moments)
   await page.locator(".jr-screen").evaluate((e) => { e.scrollTop = 200; });
   const had = asked.length;
   await go("What Works");
