@@ -547,7 +547,7 @@ function foreign(n::Symbol, a::Vector{Any}, fr::Frame)      # a[1] is the type o
     elseif n === :jl_ptr_to_array_1d
         return array_at(a[2]::PData, as_ptr(a[3]), count_of(a[4]))
     elseif n === :jl_resolve_definition_effects_in_ir
-        resolve_calls!(array_elems(a[2]::PObj), nothing)
+        resolve_calls!(array_elems(a[2]::PObj), a[3] isa PModule ? a[3]::PModule : (ROOT.Main::PModule), nothing)
         return nothing
     elseif n === :jl_get_backtrace
         return PSvec(entries(isempty(EXCEPTIONS) ? Place[] : last(EXCEPTIONS).places, 0))

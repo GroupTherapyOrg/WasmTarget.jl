@@ -27,16 +27,29 @@ function new_vector(T::PData, xs::Vector{Any})::PObj       # T an Array type
 end
 ref_to(m::PMem)::PRef = (local r = m.ref; r === nothing ? (m.ref = PRef(make_type(T_.MemoryRef, m.type.params), m, 0)) : r)::PRef
 
-"The types of the C calls in new code, worked out as the method is defined (method.c resolve_definition_effects)."
-function resolve_calls!(code::Vector{Any}, @nospecialize(sig))::Vector{Any}
+"What a C call names, as the compiler expects it: `(:name,)` or `(:name, library)`, or else a pointer (method.c normalize_foreignsymbol)."
+function foreign_name(m::PModule, @nospecialize(x))
+    local y = x isa PObj && x.type === T_.QuoteNode ? x.f[1] : x
+    y isa PTuple && return make_expr(:tuple, Any[v isa String ? v : quoted(v) for v in y.v])
+    y isa String && return make_expr(:tuple, Any[y])
+    y isa Symbol && return y === x ? x : make_expr(:tuple, Any[x])
+    is_expr(x, :tuple) || return x
+    return make_expr(:tuple, Any[is_expr(v, :.) ? (local d = array_elems((v::PObj).f[2]::PObj);
+        global_ref(binding(toplevel_eval(m, d[1])::PModule, (d[2]::PObj).f[1]::Symbol))) : v for v in array_elems((x::PObj).f[2]::PObj)])
+end
+"The names and the types of the C calls in new code, worked out as the method is defined (method.c resolve_definition_effects)."
+function resolve_calls!(code::Vector{Any}, m::PModule, @nospecialize(sig))::Vector{Any}
     local vars = Any[]
     while sig isa PAll; push!(vars, sig.var); sig = sig.body; end
     local fr = nothing
     for s in code
         s isa PObj && s.type === T_.Expr && s.f[1] === :(=) && (s = array_elems(s.f[2]::PObj)[2])
         s isa PObj || continue
-        s.type === T_.Expr && s.f[1] === :foreigncall || continue
+        s.type === T_.Expr && (s.f[1] === :foreigncall || s.f[1] === :foreignglobal) || continue
         local xs = s.f[2]::PObj
+        local first = xs.f[1]::PRef
+        mem_set!(first.mem, first.at, foreign_name(m, array_elems(xs)[1]))
+        s.f[1] === :foreigncall || continue
         for i in 2:3
             local x = array_elems(xs)[i]
             (ptype(x) || x isa PSvec) && continue
@@ -734,7 +747,7 @@ function generated_as(m::PMethod, h::UInt, ts::Vector{Any}, sparams::Vector{Any}
     end
     out isa PObj && out.type === T_.Expr && (out = lower_generated(m, out))
     local info = out::PObj
-    local code = compile_code(resolve_calls!(array_elems(info.f[1]::PObj), m.sig), symbols(array_elems(info.f[5]::PObj)))
+    local code = compile_code(resolve_calls!(array_elems(info.f[1]::PObj), m.mod, m.sig), symbols(array_elems(info.f[5]::PObj)))
     m.expanded[h] = code
     return code
 end
