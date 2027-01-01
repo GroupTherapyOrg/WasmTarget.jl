@@ -50,7 +50,7 @@ const OUT_FOLDER = Ref(isempty(ARGS) ? homedir() : dirname(abspath(ARGS[1])))   
 "A file's name without the machine it was built on."
 function placeless(s::String)::String
     occursin("/Users/", s) || occursin(homedir(), s) || occursin(HERE, s) || occursin(OUT_FOLDER[], s) || return s
-    return replace(replace(s, OUT_FOLDER[] => "/home/web_user", HERE => "/usr/share/julia/", r"/Users/[^\n\"]*?/share/julia/" => "/usr/share/julia/"), dirname(Sys.BINDIR) => "/usr", homedir() => "/home/web_user")
+    return replace(replace(s, HERE => "/usr/share/julia/", OUT_FOLDER[] => "/home/web_user", r"/Users/[^\n\"]*?/share/julia/" => "/usr/share/julia/"), dirname(Sys.BINDIR) => "/usr", homedir() => "/home/web_user")
 end
 function number!(o::Out, x::Integer)
     local u = x % UInt64

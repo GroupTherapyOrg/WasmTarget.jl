@@ -89,7 +89,8 @@ mutable struct Writer
     const symbols::Dict{Symbol,Int}
     const list::Vector{Symbol}
     const modules::Vector{PModule}                           # the package's
-    const uses::Vector{PackageImage}
+    const needs::Vector{PackageImage}                        # the packages it has to do with, and theirs
+    const uses::Vector{PackageImage}                         # those of them whose records it names
     const out::Vector{UInt8}
 end
 const Out_ = Vector{UInt8}
@@ -112,6 +113,7 @@ put_symbol!(w::Writer, s::Symbol)::Nothing = put_number!(w.out, symbol_number(w,
 new_record!(w::Writer, @nospecialize(x))::Int = (push!(w.queue, x); w.image.before + length(w.queue))
 put_part!(w::Writer, kind::Int, @nospecialize(x))::Nothing = put_number!(w.out, new_record!(w, Part(kind, x)))
 
+package_of(p::Placed)::String = (for q in values(PACKAGES); q.image === p.from && return q.name; end; "of another image")
 "The number of an object's record: one of the page's image, one of this file, or one that names another package's."
 function object_number(w::Writer, @nospecialize(x))::Int
     local had = get(w.index, x, 0)
@@ -119,7 +121,11 @@ function object_number(w::Writer, @nospecialize(x))::Int
     local p = get(PLACED, x, nothing)
     if p isa Placed
         p.from === IMAGE && return p.at
-        return w.index[x] = new_record!(w, p)
+        # (a type of Base's that another package happened to be the first to name is no reason to need that package)
+        any(u -> u.image === p.from, w.needs) && return w.index[x] = new_record!(w, p)
+        # (but what can change is one object, which a copy would not be)
+        x isa PObj && x.type.name.mutable && x.type.instance !== x || x isa PMem && x.n > 0 || x isa PSpec || x isa PMethod || x isa PName || x isa PModule || (p = nothing)
+        p === nothing || throw(NotWritten(string("it holds a value of the package ", package_of(get(PLACED, x, nothing)::Placed), ", which it does not name")))
     end
     local k = new_record!(w, x)
     w.index[x] = k
@@ -176,7 +182,7 @@ function put_record!(w::Writer, @nospecialize(x))::Nothing
     if x isa Placed
         local k = findfirst(u -> u.image === x.from, w.uses)
         if k === nothing
-            for p in values(PACKAGES); p.image === x.from && push!(w.uses, p); end
+            for p in w.needs; p.image === x.from && push!(w.uses, p); end
             k = length(w.uses)
         end
         put_number!(o, R_THERE); put_number!(o, k::Int); put_number!(o, x.at)
@@ -292,11 +298,36 @@ function method_home(m::PMethod)::Union{Nothing,PName}
     local t = unwrap_all(f.T)
     return t isa PData ? t.name : nothing
 end
+root_of(m::PModule)::PModule = m.parent isa PModule && m.parent !== m ? root_of(m.parent::PModule) : m
+"The packages that a package's modules name, and all that those were made with."
+function needs_of(modules::Vector{PModule})::Vector{PackageImage}
+    local out = PackageImage[]
+    local function add!(p::PackageImage)
+        any(q -> q === p, out) && return nothing
+        push!(out, p)
+        for (key, _, _, _) in p.uses; haskey(PACKAGES, key) && add!(PACKAGES[key]); end
+        return nothing
+    end
+    local function met!(@nospecialize(m))
+        m isa PModule || return nothing
+        local r = root_of(m)
+        for p in values(PACKAGES); p.uuid == r.uuid && p.name == String(r.name) && add!(p); end
+        return nothing
+    end
+    for m in modules
+        for u in m.usings; met!(u); end
+        for (_, b) in m.bindings
+            b = b::PBinding
+            b.kind == IMPORT ? met!((b.target::PBinding).mod) : met!(b.value)
+        end
+    end
+    return out
+end
 function write_package(x::Recording)::Vector{UInt8}
     note_places!(IMAGE)
     for p in values(PACKAGES); note_places!(p.image); end
     local im = Image(); im.before = length(IMAGE.records)
-    local w = Writer(im, Any[], IdDict{Any,Int}(), Dict{String,Int}(), Dict{Symbol,Int}(), Symbol[], x.modules, PackageImage[], UInt8[])
+    local w = Writer(im, Any[], IdDict{Any,Int}(), Dict{String,Int}(), Dict{Symbol,Int}(), Symbol[], x.modules, needs_of(x.modules), PackageImage[], UInt8[])
     # what the file begins with: the modules, those with an `__init__`, and the methods of others' functions
     put_values!(w, Any[m for m in x.modules]); put_values!(w, Any[m for m in x.ready])
     local others = Any[]
@@ -317,6 +348,7 @@ function write_package(x::Recording)::Vector{UInt8}
     for b in w.out; build = (build ⊻ b) * 0x100000001b3; end
     local o = UInt8['J', 'L', 'P', 'K']
     put_number!(o, PACKAGE_FORMAT); put_word!(o, image_mark()); put_text!(o, x.key); put_text!(o, x.name); put_word!(o, (x.uuid >> 64) % UInt64); put_word!(o, x.uuid % UInt64); put_word!(o, build)
+    for p in w.needs; any(u -> u === p, w.uses) || push!(w.uses, p); end        # (the first are those whose records it names)
     put_number!(o, length(w.uses))
     for p in w.uses; put_text!(o, p.key); put_text!(o, p.name); put_word!(o, (p.uuid >> 64) % UInt64); put_word!(o, p.uuid % UInt64); put_word!(o, p.build); end
     put_number!(o, length(w.list)); for s in w.list; put_text!(o, String(s)); end
@@ -401,10 +433,11 @@ function restore_package(key::String)::Union{Nothing,PObj}
     return modules === nothing ? nothing : new_vector(T_.ArrayAny, modules)
 end
 start_package(key::String)::Nothing = (local p = PACKAGES[key]; local ready = p.ready; p.ready = PModule[]; run_inits(ready))
-function finish_recording(loaded::Bool)::Nothing
+"Keep the file of the package that was loaded, or say why it has none."
+function finish_recording(loaded::Bool)::Union{Nothing,String}
     local key = last(RECORDINGS).key
     local bytes = end_recording!(loaded)
-    bytes === nothing && return nothing
+    bytes === nothing && return loaded && key != "" ? NOT_WRITTEN[key] : nothing
     local path = package_path(key)
     local up = folder(path); local missing_ = String[]
     while !haskey(FILES, up); push!(missing_, up); up = folder(up); end

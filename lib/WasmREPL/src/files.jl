@@ -69,6 +69,7 @@ function fetched(url::String, other::String = "")::Union{Nothing,Vector{UInt8}}
     for b in codeunits(url); host_byte(Int32(b)); end
     local n = Int(host_fetch())
     n == -1 && return nothing                                # (the server has no such file)
+    n < 0 && startswith(url, "package:") && return nothing   # (then there is its source)
     n < 0 && (isempty(other) ? err(:ErrorException, string("could not download ", url)) : return fetched(other))
     local out = Vector{UInt8}(undef, n)
     for at in 0:4:n-1

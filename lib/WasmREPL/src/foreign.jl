@@ -225,6 +225,8 @@ function foreign(n::Symbol, a::Vector{Any}, fr::Frame)      # a[1] is the type o
         return of_bits(rt::PData, UInt128(1000))
     elseif n === :jl_getpagesize || n === :getpagesize || n === :jl_getallocationgranularity
         return of_bits(rt::PData, UInt128(65536))
+    elseif n === :jl_get_buff_tag                             # (the tag of what has no type, which no object of a page has)
+        return of_bits(rt::PData, UInt128(0x4eade800))
     elseif n === :jl_cpu_threads || n === :jl_effective_threads
         return Int32(1)
     elseif n === :jl_maxrss || n === :jl_jit_total_bytes || n === :jl_set_fenv_rounding || n === :jl_set_zero_subnormals || n === :usleep || n === :sched_yield

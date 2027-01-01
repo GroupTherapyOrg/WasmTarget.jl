@@ -25,8 +25,10 @@ const BF, BI = Ref{BigFloat}, Ref{BigInt}
 # each kind of call: the C type of its operands and how one is read out of the page; every one writes a number and rounds
 for (kind, types, reads, names) in (
     (:of_float, (BF,), (:read_float,), (:set, :neg, :sqrt, :log, :log2, :log10, :log1p, :exp, :exp2, :exp10, :expm1, :cosh, :sinh, :tanh, :sech, :csch, :coth, :cbrt, :sin, :cos, :tan, :sec, :csc, :acos, :asin,
-        :atan, :acosh, :asinh, :atanh, :sinpi, :cospi, :tanpi)),
-    (:of_floats, (BF, BF), (:read_float, :read_float), (:add, :sub, :mul, :div, :pow, :hypot, :fmod, :remainder, :atan2, :copysign)),
+        :atan, :acosh, :asinh, :atanh, :sinpi, :cospi, :tanpi,
+        :erf, :erfc, :gamma, :lngamma, :digamma, :eint, :zeta, :j0, :j1, :y0, :y1, :ai)),       # (SpecialFunctions.jl's)
+    (:of_floats, (BF, BF), (:read_float, :read_float), (:add, :sub, :mul, :div, :pow, :hypot, :fmod, :remainder, :atan2, :copysign, :beta, :gamma_inc)),
+    (:of_long_and_float, (Clong, BF), (:slong, :read_float), (:jn, :yn)),
     (:of_float_ulong, (BF, Culong), (:read_float, :ulong), (:add_ui, :sub_ui, :mul_ui, :div_ui, :pow_ui, :mul_2ui, :sinu, :cosu, :tanu, :asinu, :acosu, :atanu)),
     (:of_float_long, (BF, Clong), (:read_float, :slong), (:add_si, :sub_si, :mul_si, :div_si, :pow_si, :mul_2si)),
     (:of_float_double, (BF, Cdouble), (:read_float, :real_of), (:add_d, :sub_d, :mul_d, :div_d)),
@@ -59,7 +61,7 @@ for (kind, names) in ((:to_whole, (:roundeven, :ceil, :floor, :trunc, :round)),)
 end
 function mpfr(n::Symbol, a::Vector{Any})
     local f = Symbol(String(n)[6:end])
-    for t in (of_float(f, a), of_floats(f, a), of_float_ulong(f, a), of_float_long(f, a), of_float_double(f, a), of_float_big(f, a), of_ulong_float(f, a), of_long_float(f, a), of_double_float(f, a),
+    for t in (of_float(f, a), of_floats(f, a), of_long_and_float(f, a), of_float_ulong(f, a), of_float_long(f, a), of_float_double(f, a), of_float_big(f, a), of_ulong_float(f, a), of_long_float(f, a), of_double_float(f, a),
         of_number(f, a), of_long(f, a), of_double(f, a), of_big(f, a), to_whole(f, a)); t === nothing || return t; end
     if f === :custom_get_size
         return UInt64(8 * ((count_of(a[2]) + 63) >> 6))
@@ -114,6 +116,12 @@ function mpfr(n::Symbol, a::Vector{Any})
         local e = Ref{Clong}(0)
         local t = ccall(("mpfr_frexp", LIBMPFR), Int32, (Ptr{Clong}, BF, BF, Rounding), e, z, x, rounding_of(a[5]))
         store!(as_ptr(a[2]), T_.prims[8]::PData, Int(e[]), 0); write_float!(a[3], z)
+        return t
+    elseif f === :lgamma
+        local x = read_float(a[4]); local z = room_for(a[2])
+        local e = Ref{Cint}(0)
+        local t = ccall(("mpfr_lgamma", LIBMPFR), Int32, (BF, Ptr{Cint}, BF, Rounding), z, e, x, rounding_of(a[5]))
+        write_float!(a[2], z); store!(as_ptr(a[3]), T_.prims[6]::PData, e[], 0)
         return t
     elseif f === :set_str
         local v = tryparse(BigFloat, c_string(as_ptr(a[3])); base = count_of(a[4]), precision = precision(room_for(a[2])), rounding = rounding_of(a[5]))

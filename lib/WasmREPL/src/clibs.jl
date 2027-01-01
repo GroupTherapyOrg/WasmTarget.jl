@@ -16,11 +16,13 @@ function read_big(@nospecialize(x))::BigInt
     out.size = size
     return out
 end
-function write_big!(@nospecialize(x), v::BigInt)::Nothing
+"Write a number back, with room for `bits` of it at least."
+function write_big!(@nospecialize(x), v::BigInt, bits::Int = 1)::Nothing
     local o = big_object(x); local n = abs(Int(v.size))
-    local m = new_mem(make_type(T_.Memory, Any[:not_atomic, T_.prims[9], T_.CPU]), max(n, 1))
+    local room = max(n, (bits + 63) >> 6, 1)
+    local m = new_mem(make_type(T_.Memory, Any[:not_atomic, T_.prims[9], T_.CPU]), room)
     GC.@preserve v for i in 1:n; m.w[i] = unsafe_load(v.d, i); end
-    o.f[1] = Int32(max(n, 1)); o.f[2] = Int32(v.size)
+    o.f[1] = Int32(room); o.f[2] = Int32(v.size)
     o.f[3] = PPtr(field_types(o.type)[3]::PData, m, 0)
     return nothing
 end
@@ -29,7 +31,7 @@ slong(@nospecialize(x))::Clong = (prim_bits(x) % Int64) % Clong
 
 "What `f` makes of its operands, for the functions that write one number."
 function big_answer(f::Symbol, a::Vector{Any})::Union{Nothing,BigInt}
-    f === :init || f === :init2 ? BigInt(0) :
+    f === :init ? BigInt(0) :
     f === :set_ui ? BigInt(ulong(a[3])) :
     f === :set_si ? BigInt(slong(a[3])) :
     f === :set_d ? BigInt(trunc(a[3]::Float64)) :
@@ -71,8 +73,10 @@ function gmp(n::Symbol, a::Vector{Any})
         local x = big_answer(f, a)
         x === nothing || (write_big!(a[2], x); return nothing)
         f === :clear && return nothing
-        if f === :realloc2
-            write_big!(a[2], read_big(a[2])); return nothing
+        if f === :init2
+            write_big!(a[2], BigInt(0), count_of(a[3])); return nothing
+        elseif f === :realloc2
+            write_big!(a[2], read_big(a[2]), count_of(a[3])); return nothing
         elseif f === :cmp
             return Int32(cmp(read_big(a[2]), read_big(a[3])))
         elseif f === :cmp_ui

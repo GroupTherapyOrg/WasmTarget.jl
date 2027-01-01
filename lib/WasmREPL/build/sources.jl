@@ -1,7 +1,7 @@
 # sources.jl <folder>: the sources of packages that people often add, and of all they need, for a site to serve beside the page. What is not among
 # them the page asks jsDelivr for. They come from Julia's package server, and Pkg checks each against the registry's `git-tree-sha1`.
 #
-# One file a package, `{"/src/X.jl": "its text", …}`, and `index.json`, which says of each tag of a repository which file has what it holds. A
+# One file a package, `{"/src/X.jl": "its text", …}`, and `index.json`, which says of each tag of a repository which file has what it holds (`packages.json`: the packages asked for). A
 # package's licence is among its files.
 module Sources
 using Pkg
@@ -12,8 +12,8 @@ const PACKAGES = ["Accessors", "BenchmarkTools", "Bumper", "Chain", "Colors", "C
     "Reexport", "Roots", "SpecialFunctions", "StaticArrays", "StatsBase", "StructArrays", "Tables", "UnicodePlots", "Unitful"]
 # what a page does not take (build/packages.jl has the same)
 const NOT_FROM = ("/test/", "/docs/", "/doc/", "/benchmark/", "/bench/", "/examples/", "/perf/", "/.")
-const NOT_ENDING = (".png", ".gif", ".svg", ".jpg", ".md", ".ipynb", ".yml", ".yaml")
-wanted(name::String, size::Int) = occursin(r"^/LICEN[CS]E"i, name) || !any(d -> startswith(name, d), NOT_FROM) && !any(x -> endswith(name, x), NOT_ENDING) && size < 4_000_000
+const NOT_ENDING = (".png", ".gif", ".svg", ".jpg", ".ipynb", ".yml", ".yaml")
+wanted(name::String, size::Int) = occursin(r"^/LICEN[CS]E"i, name) || !any(d -> startswith(name, d), NOT_FROM) && !any(x -> endswith(name, x), NOT_ENDING) && (!endswith(name, ".md") || endswith(name, "/README.md")) && size < 4_000_000
 
 function text_of(io::IO, s::AbstractString)
     print(io, '"')
@@ -51,7 +51,7 @@ function home(uuid::Base.UUID)::Union{Nothing,Tuple{String,String}}
 end
 function write_sources(out::String, packages::Vector{String})
     Core.eval(Pkg.Operations, :(download_artifacts(args...; kwargs...) = nothing))       # (a page has no use for a machine's libraries)
-    local index = Dict{String,Vector{Tuple{String,String}}}()
+    local index, added = Dict{String,Vector{Tuple{String,String}}}(), String[]
     for p in packages
         Pkg.activate(; temp = true, io = devnull)
         try
@@ -59,6 +59,7 @@ function write_sources(out::String, packages::Vector{String})
         catch e
             println(stderr, p, " left out: ", first(sprint(showerror, e), 200)); continue
         end
+        push!(added, p)
         for (uuid, d) in Pkg.dependencies()
             local where_ = d.version === nothing || d.source === nothing || startswith(d.source, Sys.STDLIB) ? nothing : home(uuid)
             where_ === nothing && continue
@@ -81,6 +82,7 @@ function write_sources(out::String, packages::Vector{String})
             local file, folder = only(index[key]); text_of(io, key); print(io, ":["); text_of(io, file); print(io, ","); text_of(io, folder); print(io, "]")
         end; print(io, "}\n")
     end
+    write(joinpath(out, "packages.json"), string("[", join(repr.(added), ","), "]\n"))       # (those build/packages.mjs loads)
     return length(index), sum(filesize, readdir(out; join = true))
 end
 end # module

@@ -56,7 +56,9 @@
             unreference_module(pkg)
             rethrow()
         finally
-            try; ccall(:page_recorded, Cvoid, (Any,), loaded isa Module)
+            try
+                local why = ccall(:page_recorded, Any, (Any,), loaded isa Module)
+                why === nothing || @debug string("No file for ", pkg.name, ": ", why)
             finally
                 Core.set_edition(__toplevel__, edition)
                 lock(require_lock)

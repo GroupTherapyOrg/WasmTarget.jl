@@ -13,6 +13,13 @@ function array_elems(x::PObj)::Vector{Any}
     local n = (x.f[2]::PTuple).v[1]::Int
     return Any[mem_get(r.mem, r.at + i) for i in 0:n-1]
 end
+"Those of an array of any number of dimensions, in the order Julia goes through them."
+function all_elems(x::PObj)::Vector{Any}
+    local r = x.f[1]::PRef
+    local n = 1
+    for d in (x.f[2]::PTuple).v; n *= d::Int; end
+    return Any[mem_get(r.mem, r.at + i) for i in 0:n-1]
+end
 function new_vector(T::PData, xs::Vector{Any})::PObj       # T an Array type
     local m = new_mem(make_type(T_.Memory, Any[:not_atomic, T.params[1], T_.CPU]), length(xs))
     for i in eachindex(xs); mem_set!(m, i - 1, xs[i]); end
@@ -468,7 +475,7 @@ function finish_here(x::Frame)
 end
 "A stack more, the frame it is to finish, and who waits for that."
 mutable struct Onward; native::Union{Nothing,Task}; back::Union{Nothing,Task}; frame::Union{Nothing,Frame}; value::Any; thrown::Union{Nothing,PageThrow}; end
-"Those of no use now, each at the end of its loop; how many the running task has in use, and what all it may have would weigh."
+# those of no use now, each at the end of its loop; how many the running task has in use, and what all it may have would weigh
 const IDLE, ONWARD, MOST_ONWARD = Onward[], Ref(0), 120_000
 function finish_onward(x::Frame)
     ONWARD[] * max(MOST_DEEP[], 600) < MOST_ONWARD || (pop!(STACK); err(:StackOverflowError))

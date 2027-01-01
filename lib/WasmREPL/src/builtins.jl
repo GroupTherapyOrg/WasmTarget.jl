@@ -63,7 +63,7 @@ function spread!(out::Vector{Any}, @nospecialize(iterate), @nospecialize(x))::No
     elseif x isa PSvec
         append!(out, x.v)
     elseif x isa PObj && x.type.name === T_.Array
-        for e in array_elems(x); e isa Undef && err(:UndefRefError); push!(out, e); end
+        for e in all_elems(x); e isa Undef && err(:UndefRefError); push!(out, e); end
     elseif x isa PObj && x.type.name === NAMES.NamedTuple
         append!(out, x.f)
     else

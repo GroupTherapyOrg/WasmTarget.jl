@@ -10,7 +10,8 @@ include("loading.jl")
     "Whether a page has a use for a file of a package: not its tests, its documents or its pictures."
     function page_wants(name::String, size::Int)
         any(d -> startswith(name, d), ("/test/", "/docs/", "/doc/", "/benchmark/", "/bench/", "/examples/", "/perf/", "/.")) && return false
-        any(x -> endswith(name, x), (".png", ".gif", ".svg", ".jpg", ".md", ".ipynb", ".yml", ".yaml")) && return false
+        any(x -> endswith(name, x), (".png", ".gif", ".svg", ".jpg", ".ipynb", ".yml", ".yaml")) && return false
+        endswith(name, ".md") && !endswith(name, "/README.md") && return false         # (which many a package has as its docstring)
         return size < 4_000_000
     end
     "The commit whose files are this tree, for a version that was registered and never tagged: GitHub says it of a repository's last hundred."
