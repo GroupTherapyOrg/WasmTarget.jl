@@ -1,4 +1,6 @@
 [deps]
+ImageBinarization = "cbc4b850-ae4b-5111-9e64-df94c024a13d"
+ImageFiltering = "6a3955dd-da59-5b1f-98d4-e7296123deb5"
 StaticArrays = "90137ffa-7385-5640-81b9-e52037218182"
 WasmMakie = "782397d3-b2e0-4093-86f4-3070b4a5c6bd"
 CSV = "336ed68f-0bac-5ca0-87d4-7b16caf5d00b"

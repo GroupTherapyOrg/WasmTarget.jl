@@ -73,13 +73,27 @@ for (const route of ["/", "/getting-started/", "/playground/", "/works/", "/exam
 {
   await at("/examples/");
   const error = async () => Number(await page.locator("[data-error]").innerText());
-  const drawn = () => page.locator(".wt-plot canvas").evaluate((c) => c.toDataURL());
+  const drawn = () => page.locator(".wt-plot canvas:not([data-pictures])").evaluate((c) => c.toDataURL());
   await page.waitForFunction(() => document.querySelector("[data-error]")?.textContent !== "0.0", null, { timeout: 30000 });
   const [before, plot] = [await error(), await drawn()];
   await page.locator("[data-train]").click();
   await page.waitForFunction(() => document.querySelector("[data-step]").textContent === "320", null, { timeout: 60000 }).catch(() => {});
   const after = await error();
   check("the network learns the force and the plot follows", before > 0.3 && after < 0.001 && (await drawn()) !== plot, `error ${before} to ${after}`);
+}
+
+// the pictures: each button and the slider draw another one
+{
+  await at("/examples/");
+  const drawn = () => page.locator("canvas[data-pictures]").evaluate((c) => c.toDataURL());
+  const blank = await page.evaluate(() => Object.assign(document.createElement("canvas"), { width: 640, height: 340 }).toDataURL());
+  await page.waitForTimeout(1500);
+  const seen = [blank, await drawn()];
+  for (const name of ["blur", "tones"]) { await page.locator(`[data-picture=${name}]`).click(); await page.waitForTimeout(500); seen.push(await drawn()); }
+  await page.locator('input[aria-label="Width of the blur"]').fill("8");
+  await page.waitForTimeout(500);
+  seen.push(await drawn());
+  check("each filter draws a picture of its own", new Set(seen).size === seen.length, `${new Set(seen).size} of ${seen.length} differ`);
 }
 
 // the playground: nothing of it is downloaded before a reader opens it, and its session goes on while they read another page
