@@ -47,7 +47,7 @@ using ..WTOracleRead: WTOracleRead, Shape, ShapeGroup, read_answers, resolve_typ
 
 # a call's budget (D17): intent, a call answers in milliseconds; band, past RUN_BUDGET seconds it fails, naming its
 # seconds (the runner's node watchdog kills a hang past RUN_BUDGET a call plus its own start)
-const RUN_BUDGET = 5.0
+const RUN_BUDGET = haskey(ENV, "CI") ? 30.0 : 5.0         # (CI's machines are slow by turns: a program of a second here took 8 there)
 
 # ---- the leaf kinds, closed: a Julia type's value crosses as the bits Julia stores, in the wasm type WT lowers it to
 # (Bool, UInt8, Int32, UInt32 and Char, base/boot.jl's primitive types of 8 and 32 bits, an i32 zero-extended from their

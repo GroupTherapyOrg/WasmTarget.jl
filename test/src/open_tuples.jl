@@ -136,6 +136,57 @@ m1(n::Int64) = string(own([1, 2]), own("a"), own(Any[n]))
 m2(n::Int64) = string(which(sin, Tuple{Float64}) === which(sin, (Float64,)), hasmethod(levels, Tuple{Int}), hasmethod(sin, Tuple{String}))
 end
 
+module Stored
+# a variable that a closure takes and that is assigned again is kept in a box, and what one box holds is no answer for another: that of `r` is
+# gone once its method is optimized, that of `s` is not (ImageMorphology's SEBox{N}(ax; r))
+const VALUES = Any[1, 2.5, "a", :b]
+struct Shape{N}
+    r::NTuple{N,Int}
+end
+@noinline shape(r) = (r = r isa Integer ? ntuple(_ -> r, 2) : r; Shape{2}(r))
+@noinline call(f) = f()
+function said(n)
+    local s = "s"
+    local f = () -> s
+    s = string(VALUES[n], s)
+    return call(f)
+end
+b1(n::Int64) = string(said(n), shape((n, 2n)).r)
+b2(n::Int64) = string(said(n), shape(n).r)
+# the same of a field any value may be in, by its constructor and by a store
+struct Held
+    x::Any
+end
+mutable struct Kept
+    x::Any
+end
+const HELD, KEPT = Any[Held("h"), Held("i"), Held("j")], Any[Kept("k"), Kept("l"), Kept("m")]
+put!(k::Kept, x) = (k.x = x; k)
+@noinline held(n) = (h = Held((n, 2n)); h.x isa Tuple{Int,Int} ? h.x[2] : -1)
+@noinline kept(n) = (k = put!(Kept("k"), (n, 3n)); k.x isa Tuple{Int,Int} ? k.x[2] : -1)
+b3(n::Int64) = string(VALUES[n], HELD[n].x, held(n))
+# and of an object no statement makes: a constant, by its name or as what a call answers
+const ONE = Held(1)
+@noinline one() = Held(1)
+@noinline one(b) = b ? Held(1) : Held("z")
+@noinline function constant(n)
+    local h = n > 0 ? ONE : Held(n == 0 ? "a" : "b")
+    return h.x isa Int ? 1 : 0
+end
+@noinline function answered(n)
+    local h = n > 0 ? one() : Held(n == 0 ? "a" : "b")
+    return h.x isa Int ? 1 : 0
+end
+@noinline function answered_of(n)
+    local h = n > 0 ? one(true) : Held(n == 0 ? "a" : "b")
+    return h.x isa Int ? 1 : 0
+end
+b5(n::Int64) = string(VALUES[n], HELD[n].x, constant(n))
+b6(n::Int64) = string(VALUES[n], HELD[n].x, answered(n))
+b7(n::Int64) = string(VALUES[n], HELD[n].x, answered_of(n))
+b4(n::Int64) = string(VALUES[n], KEPT[n].x, kept(n))
+end
+
 @testset "tuples of open type are compared and hashed as native Julia's" begin
     texts_match(Compared; inputs = 1:4)
     texts_match(Added; inputs = 1:3)
@@ -159,6 +210,10 @@ end
 
 @testset "a method that takes a value apart, and one that passes it over" begin
     texts_match(Apart; inputs = 1:3)
+end
+
+@testset "a variable in a box, and a field of any type, beside others of their type" begin
+    texts_match(Stored)
 end
 
 end # module

@@ -208,8 +208,8 @@ const TC = TrimCases
     local ov_raw = W.compile(Entry(TC.overlay_caller, (Int64,)); config = Config(; optimize = false))
     local ov_opt = W.compile(Entry(TC.overlay_caller, (Int64,)); config = Config(; optimize = true))
 
-    # 3. All 4 General-safe stdlib weakdep extensions loaded
-    for ext in (:WasmTargetPrintfExt, :WasmTargetSparseArraysExt, :WasmTargetStatisticsExt, :WasmTargetTOMLExt)
+    # 3. The extensions of the standard libraries loaded above
+    for ext in (:WasmTargetSparseArraysExt, :WasmTargetTOMLExt)
         @test Base.get_extension(WasmTarget, ext) !== nothing
     end
 

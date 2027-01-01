@@ -18,6 +18,7 @@ const ANSWERED = Dict(
         :rehash! => "Julia 1.13's, of any integer: the replacement converts it as the call to C does",
         :throw_eachindex_mismatch_indices => "Julia 1.13's one method, which Base calls with a text and never with an index style",
     ))...,
+    :pow_fast => "a Float32's and a Float64's, each llvm.powi of its type, which the replacement's one loop is for both",
     :utf8proc_decompose => "of no function to map the text by, which the replacement tells apart",
     :with_output_color => "the one method Base has, less the abstract types",
     :write => "a String's and a byte Vector's, which the replacement writes as they do",
