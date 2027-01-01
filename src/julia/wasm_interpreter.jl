@@ -65,6 +65,8 @@ nothing: a splat it names is called for each number of its arguments up to a bou
         Base.IdSet{Core.CodeInstance}(), Dict{Tuple{Core.MethodInstance,Int},Type}(), Set{Tuple{Core.MethodInstance,Int}}(), Set{Tuple{Core.MethodInstance,Int}}(), counted)
 end
 
+include("given_libraries.jl")
+
 """
     WasmCacheOwner(trim::Bool = true)
 
@@ -211,6 +213,9 @@ end
 end
 @quarantine pin"julia/Compiler/src/methodtable.jl:73 findall" "the code of a program whose own methods stand before an overlay is cached apart" Base.objectid hidden_key(world::UInt, trim_patches::Bool)::UInt =
     foldl((h, p) -> hash(objectid(p.second), h), hidden_methods(world, trim_patches); init = UInt(0))
+# and that of one given C libraries, whose foreign calls are calls of their functions
+@quarantine pin"julia/Compiler/src/types.jl:419 cache_owner" "the code of a program that links libraries of its own is cached apart" Base.hash program_key(world::UInt, trim_patches::Bool, libraries::Vector{CLibrary})::UInt =
+    foldl((h, l) -> hash(l.name, hash(l.functions, h)), libraries; init = hidden_key(world, trim_patches))
 
 @quarantine pin"julia/Compiler/src/methodtable.jl:73 findall" "whether a method is an overlay a program or a package adds" Core.isdefined of_others(m::Method)::Bool = isdefined(m, :external_mt) && !of_wasmtarget(m)
 # The program's own methods that take some of a call's values. Loops over typed arrays, and no variable both captured and assigned: what
@@ -341,12 +346,14 @@ precedent(julia: GPUCompiler.jl's GPUInterpreter, Core.Compiler.NativeInterprete
     # what an earlier type flow of this program found (FlowAnswers), and the code inferred under it
     answers::Union{Nothing,FlowAnswers}
     own::IdDict{Core.MethodInstance,Core.CodeInstance}
+    # the C libraries the program was given (Config.libraries)
+    libraries::Vector{CLibrary}
     # (`leaves` has no default: every interpreter writes the cache they share, and one without them infers a primitive over the overlays that
     # call it, a method that only calls itself, whose answer is that it never returns)
-    WasmInterpreter(world::UInt; inf_params::Core.Compiler.InferenceParams, leaves::Vector{Method}, trim_patches::Bool = true, answers::Union{Nothing,FlowAnswers} = nothing) =
+    WasmInterpreter(world::UInt; inf_params::Core.Compiler.InferenceParams, leaves::Vector{Method}, trim_patches::Bool = true, answers::Union{Nothing,FlowAnswers} = nothing, libraries::Vector{CLibrary} = CLibrary[]) =
         new(world, Core.Compiler.CachedMethodTable(WasmMethodTable(world, trim_patches)),
             Core.Compiler.InferenceResult[], IdDict{Core.CodeInstance,Core.CodeInfo}(), inf_params,
-            Core.Compiler.OptimizationParams(), leaves, trim_patches, answers, IdDict{Core.MethodInstance,Core.CodeInstance}())
+            Core.Compiler.OptimizationParams(), leaves, trim_patches, answers, IdDict{Core.MethodInstance,Core.CodeInstance}(), libraries)
 end
 
 # the AbstractInterpreter interface, each answer NativeInterpreter's but the method table and the owner
@@ -356,9 +363,9 @@ end
 @quarantine pin"julia/Compiler/src/types.jl:418 get_inference_cache" "an AbstractInterpreter keeps its local inference cache" Core.Compiler.get_inference_cache Core.Compiler.get_inference_cache(interp::WasmInterpreter)::Vector{Core.Compiler.InferenceResult} = interp.inf_cache
 @quarantine pin"julia/Compiler/src/types.jl:464 codegen_cache" "an AbstractInterpreter keeps the sources it infers for codegen; Compiler.compile! reads them" Core.Compiler.codegen_cache Core.Compiler.codegen_cache(interp::WasmInterpreter)::IdDict{Core.CodeInstance,Core.CodeInfo} = interp.codegen
 @quarantine pin"julia/Compiler/src/types.jl:451 method_table" "the overlay is applied by the interpreter's method table, GPUInterpreter's method_table" Core.Compiler.method_table Core.Compiler.method_table(interp::WasmInterpreter)::Core.Compiler.CachedMethodTable{WasmMethodTable} = interp.method_table
-@quarantine pin"julia/Compiler/src/types.jl:419 cache_owner" "the overlaid code is cached under its own owner, GPUInterpreter's cache_owner, isolated by trim_patches" Core.Compiler.cache_owner Core.Compiler.cache_owner(interp::WasmInterpreter)::WasmCacheOwner = WasmCacheOwner(interp.trim_patches, interp.answers, hidden_key(interp.world, interp.trim_patches))
+@quarantine pin"julia/Compiler/src/types.jl:419 cache_owner" "the overlaid code is cached under its own owner, GPUInterpreter's cache_owner, isolated by trim_patches" Core.Compiler.cache_owner Core.Compiler.cache_owner(interp::WasmInterpreter)::WasmCacheOwner = WasmCacheOwner(interp.trim_patches, interp.answers, program_key(interp.world, interp.trim_patches, interp.libraries))
 @quarantine pin"julia/Compiler/src/types.jl:495 code_cache" "an AbstractInterpreter answers the cache its code is read from: the owner's, or under FlowAnswers the layered one" Core.Compiler.code_cache function Core.Compiler.code_cache(interp::WasmInterpreter)::Union{Core.Compiler.WorldView{Core.Compiler.InternalCodeCache},Core.Compiler.WorldView{LayeredCodeCache}}
-    local shared = Core.Compiler.InternalCodeCache(WasmCacheOwner(interp.trim_patches, nothing, hidden_key(interp.world, interp.trim_patches)))
+    local shared = Core.Compiler.InternalCodeCache(WasmCacheOwner(interp.trim_patches, nothing, program_key(interp.world, interp.trim_patches, interp.libraries)))
     return Core.Compiler.WorldView(interp.answers === nothing ? shared : LayeredCodeCache(shared, interp.own, interp.answers::FlowAnswers), Core.Compiler.WorldRange(interp.world))
 end
 @quarantine pin"julia/Compiler/src/types.jl:489 infer_compilation_signature" "NativeInterpreter infers each call's compilation signature too, as the closed world needs" Core.Compiler.infer_compilation_signature Core.Compiler.infer_compilation_signature(::WasmInterpreter)::Bool = true
@@ -577,7 +584,7 @@ end
         types = Tuple{f isa Core.Const ? Core.Typeof(f.val) : Core.Compiler.widenconst(f),types.parameters...}
     end
     Base.has_free_typevars(types) && return own
-    local plain = WasmInterpreter(interp.world; inf_params = interp.inf_params, leaves = interp.leaves, trim_patches = interp.trim_patches)
+    local plain = WasmInterpreter(interp.world; inf_params = interp.inf_params, leaves = interp.leaves, trim_patches = interp.trim_patches, libraries = interp.libraries)
     local mi = Core.Compiler.specialize_method(only(methods(asked_return_type)), Tuple{typeof(asked_return_type),Type{types}}, Core.svec(types))
     local ci = Core.Compiler.typeinf_ext(plain, mi, Core.Compiler.SOURCE_MODE_NOT_REQUIRED)
     ci isa Core.CodeInstance || return own
@@ -832,15 +839,15 @@ end
 # already compiled into a package image (WasmTarget compiles every body to wasm). A call the optimizer
 # left to a bare MethodInstance (`_resolve_invokes!`) is inferred and walked too, until none is left;
 # a call of a leaf (`leaves`, WasmInterpreter's) is resolved and never walked.
-@quarantine pin"julia/Compiler/src/typeinfer.jl:1534 typeinf_ext_toplevel" "the closed world is inferred by Julia's trim entry over WasmTarget's interpreter; the entry builds a NativeInterpreter" Core.Compiler.compile! function infer_closed_world(queue::Vector{Any}, world::UInt; leaves::Vector{Method} = Method[], trim_patches::Bool = true, codeinfos::Vector{Any} = Any[], queues::Union{Nothing,Base.RefValue{Union{Nothing,Tuple{Core.Compiler.CompilationQueue,Core.Compiler.CompilationQueue}}}} = nothing, answers::Union{Nothing,FlowAnswers} = nothing)::Vector{Any}
+@quarantine pin"julia/Compiler/src/typeinfer.jl:1534 typeinf_ext_toplevel" "the closed world is inferred by Julia's trim entry over WasmTarget's interpreter; the entry builds a NativeInterpreter" Core.Compiler.compile! function infer_closed_world(queue::Vector{Any}, world::UInt; leaves::Vector{Method} = Method[], trim_patches::Bool = true, codeinfos::Vector{Any} = Any[], queues::Union{Nothing,Base.RefValue{Union{Nothing,Tuple{Core.Compiler.CompilationQueue,Core.Compiler.CompilationQueue}}}} = nothing, answers::Union{Nothing,FlowAnswers} = nothing, libraries::Vector{CLibrary} = CLibrary[])::Vector{Any}
     local workqueue::Core.Compiler.CompilationQueue
     local invokelatest_queue::Core.Compiler.CompilationQueue
     if queues !== nothing && queues[] !== nothing
         workqueue, invokelatest_queue = something(queues[])
     else
         local inf_params = Core.Compiler.InferenceParams(; force_enable_inference = true)
-        invokelatest_queue = Core.Compiler.CompilationQueue(; interp = WasmInterpreter(Base.get_world_counter(); inf_params, leaves, trim_patches, answers))
-        workqueue = Core.Compiler.CompilationQueue(; interp = WasmInterpreter(world; inf_params, leaves, trim_patches, answers))
+        invokelatest_queue = Core.Compiler.CompilationQueue(; interp = WasmInterpreter(Base.get_world_counter(); inf_params, leaves, trim_patches, answers, libraries))
+        workqueue = Core.Compiler.CompilationQueue(; interp = WasmInterpreter(world; inf_params, leaves, trim_patches, answers, libraries))
         queues !== nothing && (queues[] = (workqueue, invokelatest_queue))
     end
     local walked = length(codeinfos)
@@ -856,7 +863,7 @@ end
         local from = walked + 1
         walked = length(codeinfos)
         _type_arguments!(codeinfos, from)
-        _open_builtins!(codeinfos, from, workqueue.interp.world, workqueue.interp.trim_patches, workqueue.interp.answers)
+        _open_builtins!(codeinfos, from, workqueue.interp.world, workqueue.interp.trim_patches, workqueue.interp.answers, libraries)
         # every call of such a body is now one to resolve by the types that reach it, so none enters it
         for i in length(codeinfos)-1:-1:from
             codeinfos[i] isa Core.CodeInstance && codeinfos[i + 1] isa Core.CodeInfo && called_by_types(Core.Compiler.get_ci_mi(codeinfos[i])) && deleteat!(codeinfos, i:i+1)
@@ -1289,7 +1296,7 @@ end
 # DIRECT_INVOKELATEST), and so is `invoke_in_world(world, f, args...)`. `getfield(x, 1)` of an x inference left open reads the first field of whatever type x has, a
 # different one for each: field_at's body for that type. An exchange of a field or an element is its port's call, and so is
 # a splat whose length only run time knows
-@quarantine pin"julia/base/reflection.jl:1289 invokelatest_gr" "a closed program's latest world is its own, so a call at the latest world is a call" Core.invokelatest function _open_builtins!(codeinfos::Vector{Any}, from::Int, world::UInt, trim::Bool, answers::Union{Nothing,FlowAnswers})::Nothing
+@quarantine pin"julia/base/reflection.jl:1289 invokelatest_gr" "a closed program's latest world is its own, so a call at the latest world is a call" Core.invokelatest function _open_builtins!(codeinfos::Vector{Any}, from::Int, world::UInt, trim::Bool, answers::Union{Nothing,FlowAnswers}, libraries::Vector{CLibrary})::Nothing
     for i in from:length(codeinfos)-1
         codeinfos[i] isa Core.CodeInstance && codeinfos[i + 1] isa Core.CodeInfo || continue
         local src = codeinfos[i + 1]::Core.CodeInfo
@@ -1341,9 +1348,10 @@ end
                 local names = target isa QuoteNode ? Any[target.value, nothing] : Any[named_library(a) for a in target.args[2:3]]
                 names[1] isa Union{Symbol,String} && (names[2] !== nothing || target isa QuoteNode) || continue
                 local called, written = names
+                local given = given_function(called, written, libraries)
                 local library = written === nothing ? nothing : PACKAGE.library_file(Symbol(called), String(written))
-                local ported = PACKAGE.libjulia_func(library === nothing ? Symbol(called) : (Symbol(called), String(library))) !== nothing
-                local routine = ported ? nothing : linked_function(called, library)
+                local ported = given === nothing && PACKAGE.libjulia_func(library === nothing ? Symbol(called) : (Symbol(called), String(library))) !== nothing
+                local routine = given !== nothing ? given : ported ? nothing : linked_function(called, library)
                 # a library named by an expression, `Base.MPFR.libmpfr`, by its name
                 routine === nothing && (library === nothing || !(target.args[3] isa Expr) && library == String(written)) && continue
                 body === src && (body = copy(src))

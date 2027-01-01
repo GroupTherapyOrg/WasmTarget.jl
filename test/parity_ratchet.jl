@@ -2433,7 +2433,7 @@ function module_bytes_negatives_missed(wt::Module)::Vector{String}
             bytes::Vector{UInt8}
             Bytes(m::WT.AbstractModule) = new(UInt8[])
             Bytes(b::Bytes, flags::Vector{String}, at::String) = new(b.bytes)
-            Bytes(b::Bytes, functions::Vector{String}, exports::Vector{String}, features::Vector{String}, strip_names::Bool, at::String) = new(b.bytes)
+            Bytes(b::Bytes, functions::Vector{String}, exports::Vector{String}, features::Vector{String}, strip_names::Bool, archives::Vector{String}, at::String) = new(b.bytes)
         end
         struct Holder
             wasm_files::WT.LinkedHashMap{String,Bytes}
@@ -2445,7 +2445,7 @@ function module_bytes_negatives_missed(wt::Module)::Vector{String}
             bytes::Vector{UInt8}
             Extra(m::WT.AbstractModule) = new(UInt8[])
             Extra(b::Extra, flags::Vector{String}, at::String) = new(b.bytes)
-            Extra(b::Extra, functions::Vector{String}, exports::Vector{String}, features::Vector{String}, strip_names::Bool, at::String) = new(b.bytes)
+            Extra(b::Extra, functions::Vector{String}, exports::Vector{String}, features::Vector{String}, strip_names::Bool, archives::Vector{String}, at::String) = new(b.bytes)
             Extra(b::Vector{UInt8}) = new(b)
         end
     """, f)

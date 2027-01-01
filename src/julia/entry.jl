@@ -8,6 +8,7 @@
         optimize = true,
         opt_level = :Os,
         host_modules = String[],
+        libraries = [],
         world = Base.get_world_counter(),
         trim_patches = true,
         pre_image_hooks = Function[],
@@ -25,6 +26,8 @@ Typed compile configuration for `compile(entries; config)`:
 - `optimize`: run `wasm-opt` (default `true`)
 - `opt_level`: `:Os` (default), `:Oz`, `:O2`, `:O3`
 - `host_modules`: module names allowed for foreign host imports
+- `libraries`: the C libraries to link, each the name its `ccall`s have for it and its wasm32 archive or archives,
+  `["libz" => "libz.a"]`. A library is linked into the module, and only the functions the program calls are
 - `world`: world age at which inference and trim verification run
 - `trim_patches`: enable layered `juliac --trim` overlays (default `true`)
 - `pre_image_hooks`: zero-arg hooks invoked before world capture
@@ -44,6 +47,7 @@ Typed compile configuration for `compile(entries; config)`:
     optimize::Bool
     opt_level::Symbol
     host_modules::Vector{String}
+    libraries::Vector{CLibrary}
     world::UInt
     trim_patches::Bool
     pre_image_hooks::Vector{Function}
@@ -54,7 +58,7 @@ Typed compile configuration for `compile(entries; config)`:
     trim::Symbol
     assert_types::Bool
     show_errors::Bool
-    function Config(host::Symbol, optimize::Bool, opt_level::Symbol, host_modules::Vector{String}, world::UInt, trim_patches::Bool, pre_image_hooks::Vector{Function}, exception_mode::Symbol, ir_cache::Bool, strip_names::Bool = true, unsafe_traps_never_happen::Bool = false, trim::Symbol = :safe, assert_types::Bool = false, show_errors::Bool = false)
+    function Config(host::Symbol, optimize::Bool, opt_level::Symbol, host_modules::Vector{String}, world::UInt, trim_patches::Bool, pre_image_hooks::Vector{Function}, exception_mode::Symbol, ir_cache::Bool, strip_names::Bool = true, unsafe_traps_never_happen::Bool = false, trim::Symbol = :safe, assert_types::Bool = false, show_errors::Bool = false, libraries::Vector{CLibrary} = CLibrary[])
         (host === :standalone || host === :js) ||
             reject!(ProgramError("Config.host must be :standalone or :js, got :$host"), "Config")
         (exception_mode === :values || exception_mode === :control || exception_mode === :none) ||
@@ -64,11 +68,12 @@ Typed compile configuration for `compile(entries; config)`:
         show_errors && exception_mode !== :values &&
             reject!(ProgramError("Config.show_errors needs exception_mode = :values, whose exceptions hold an error, got :$exception_mode"), "Config")
         wasm_opt_level_flag(opt_level)
-        return new(host, optimize, opt_level, host_modules, world, trim_patches, pre_image_hooks, exception_mode, ir_cache, strip_names, unsafe_traps_never_happen, trim, assert_types, show_errors)
+        return new(host, optimize, opt_level, host_modules, libraries, world, trim_patches, pre_image_hooks, exception_mode, ir_cache, strip_names, unsafe_traps_never_happen, trim, assert_types, show_errors)
     end
 end
-@quarantine pin"dart2wasm/lib/compiler_options.dart:70 WasmCompilerOptions.defaultOptions" "keyword constructor for Config with live v0.8.0 defaults, as dart provides WasmCompilerOptions.defaultOptions (dart2wasm/lib/compiler_options.dart:70 WasmCompilerOptions.defaultOptions)" WasmTarget.Config function Config(; host::Symbol = :standalone, optimize::Bool = true, opt_level::Symbol = :Os, host_modules::AbstractVector{<:AbstractString} = String[], world::UInt = Base.get_world_counter(), trim_patches::Bool = true, pre_image_hooks::AbstractVector{<:Function} = Function[], exception_mode::Symbol = :values, ir_cache::Bool = false, strip_names::Bool = true, unsafe_traps_never_happen::Bool = false, trim::Symbol = :safe, assert_types::Bool = false, show_errors::Bool = false)::Config
-    return Config(host, optimize, opt_level, String[String(m) for m in host_modules], world, trim_patches, Function[h for h in pre_image_hooks], exception_mode, ir_cache, strip_names, unsafe_traps_never_happen, trim, assert_types, show_errors)
+@quarantine pin"dart2wasm/lib/compiler_options.dart:70 WasmCompilerOptions.defaultOptions" "keyword constructor for Config with live v0.8.0 defaults, as dart provides WasmCompilerOptions.defaultOptions (dart2wasm/lib/compiler_options.dart:70 WasmCompilerOptions.defaultOptions)" WasmTarget.Config function Config(; host::Symbol = :standalone, optimize::Bool = true, opt_level::Symbol = :Os, host_modules::AbstractVector{<:AbstractString} = String[], libraries::AbstractVector = Pair{String,String}[], world::UInt = Base.get_world_counter(), trim_patches::Bool = true, pre_image_hooks::AbstractVector{<:Function} = Function[], exception_mode::Symbol = :values, ir_cache::Bool = false, strip_names::Bool = true, unsafe_traps_never_happen::Bool = false, trim::Symbol = :safe, assert_types::Bool = false, show_errors::Bool = false)::Config
+    return Config(host, optimize, opt_level, String[String(m) for m in host_modules], world, trim_patches, Function[h for h in pre_image_hooks], exception_mode, ir_cache, strip_names, unsafe_traps_never_happen, trim, assert_types, show_errors,
+                  CLibrary[CLibrary(name, files isa AbstractString ? String[files] : String[f for f in files]) for (name, files) in libraries])
 end
 
 """An entry that prints the error it ends in, as `julia script.jl` does one no code catches, and throws it on (`Config(show_errors = true)`)."""
@@ -146,7 +151,7 @@ end
     local standalone = config.host === :standalone
     foreach(e -> check_entry_holds_nothing(e, at), entries)
     config.show_errors && (entries = Entry[showing_errors(e) for e in entries])
-    local closed = check_subset(entries, at, world; standalone = standalone, host_modules = config.host_modules, trim_patches = config.trim_patches, exception_mode = config.exception_mode, ir_cache = config.ir_cache, trim = config.trim, assert_types = config.assert_types)
+    local closed = check_subset(entries, at, world; standalone = standalone, host_modules = config.host_modules, libraries = config.libraries, trim_patches = config.trim_patches, exception_mode = config.exception_mode, ir_cache = config.ir_cache, trim = config.trim, assert_types = config.assert_types)
     local bytes = compile_world(closed, at;
                          optimize = config.optimize, opt_level = config.opt_level, strip_names = config.strip_names, unsafe_traps_never_happen = config.unsafe_traps_never_happen)
     return bytes => something(closed.stops, String[])
@@ -154,8 +159,8 @@ end
 @quarantine pin"precedent(dart: pkg/dart2wasm/lib/compile.dart:216 compile)" "single-Entry shorthand delegating to compile(::AbstractVector{Entry}; config)" WasmTarget.Entry function compile(entry::Entry; config::Config = Config())::Vector{UInt8}
     return compile(Entry[entry]; config = config)
 end
-@quarantine pin"precedent(dart: pkg/dart2wasm/lib/compile.dart:216 compile)" "a Julia program is a callable, its argument types and the world its methods are read in, where dart's is a Kernel component" Core.Tuple function compile(@nospecialize(f), argtypes::Tuple; optimize::Bool = true, opt_level::Symbol = :Os, world::UInt = Base.get_world_counter(), host_modules::AbstractVector{<:AbstractString} = String[], trim_patches::Bool = true, exception_mode::Symbol = :values, ir_cache::Bool = false, strip_names::Bool = true, trim::Symbol = :safe, assert_types::Bool = false, show_errors::Bool = false)::Vector{UInt8}
-    local cfg = Config(; host = :standalone, optimize = optimize, opt_level = opt_level, host_modules = host_modules, world = world, trim_patches = trim_patches, exception_mode = exception_mode, ir_cache = ir_cache, strip_names = strip_names, trim = trim, assert_types = assert_types, show_errors = show_errors)
+@quarantine pin"precedent(dart: pkg/dart2wasm/lib/compile.dart:216 compile)" "a Julia program is a callable, its argument types and the world its methods are read in, where dart's is a Kernel component" Core.Tuple function compile(@nospecialize(f), argtypes::Tuple; optimize::Bool = true, opt_level::Symbol = :Os, world::UInt = Base.get_world_counter(), host_modules::AbstractVector{<:AbstractString} = String[], libraries::AbstractVector = Pair{String,String}[], trim_patches::Bool = true, exception_mode::Symbol = :values, ir_cache::Bool = false, strip_names::Bool = true, trim::Symbol = :safe, assert_types::Bool = false, show_errors::Bool = false)::Vector{UInt8}
+    local cfg = Config(; host = :standalone, optimize = optimize, opt_level = opt_level, host_modules = host_modules, libraries = libraries, world = world, trim_patches = trim_patches, exception_mode = exception_mode, ir_cache = ir_cache, strip_names = strip_names, trim = trim, assert_types = assert_types, show_errors = show_errors)
     return compile(Entry[Entry(f, argtypes)]; config = cfg)
 end
 

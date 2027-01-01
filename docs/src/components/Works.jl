@@ -96,6 +96,7 @@ const WORKS = (
     "The world outside" => (
         ("Standard output and standard error", BRIDGED, "test/src/standard_streams.jl"),
         ("Calling JavaScript, and being called by it", BRIDGED, "test/src/host_modules.jl"),
+        ("Calling a C library you give it, built for wasm32", NATIVE, "test/src/given_libraries.jl"),
         (("ENV", ", which starts empty"), NATIVE, "test/src/env.jl"),
         ("Weak references", BRIDGED, "test/src/finalizer.jl"),
         ("Finalizers that run when memory is reclaimed", NEVER, "test/src/finalizer.jl"),

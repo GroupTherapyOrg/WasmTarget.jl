@@ -84,6 +84,7 @@ end
 end
 @quarantine pin"julia/src/ccall.cpp:1419 emit_ccall" "a value in the C libraries' memory" Base.reinterpret @inline function c_store(a::UInt32, v::T)::Nothing where {T}
     return sizeof(T) == 8 ? c_store64(a, reinterpret(UInt64, v)) : sizeof(T) == 4 ? c_store32(a, reinterpret(UInt32, v)) :
+        sizeof(T) == 2 ? (c_store8(a, UInt32(reinterpret(UInt16, v) & 0x00ff)); c_store8(a + UInt32(1), UInt32(reinterpret(UInt16, v) >> 8))) :
         c_store8(a, UInt32(reinterpret(UInt8, v)))
 end
 @quarantine pin"julia/src/ccall.cpp:1419 emit_ccall" "a complex number in the C libraries' memory, its real part first" Base.real @inline function c_store(a::UInt32, v::Complex{T})::Nothing where {T}
@@ -91,7 +92,8 @@ end
     return c_store(a + (sizeof(T) % UInt32), imag(v))
 end
 @quarantine pin"julia/src/ccall.cpp:1419 emit_ccall" "a value of the C libraries' memory, of the type a pointer is to" Base.reinterpret @inline function c_load(as::Ptr{T}, a::UInt32)::T where {T}
-    return sizeof(T) == 8 ? reinterpret(T, c_load64(a)) : sizeof(T) == 4 ? reinterpret(T, c_load32(a)) : reinterpret(T, c_load8(a) % UInt8)
+    return sizeof(T) == 8 ? reinterpret(T, c_load64(a)) : sizeof(T) == 4 ? reinterpret(T, c_load32(a)) :
+        sizeof(T) == 2 ? reinterpret(T, (c_load8(a) | c_load8(a + UInt32(1)) << 8) % UInt16) : reinterpret(T, c_load8(a) % UInt8)
 end
 @quarantine pin"julia/src/ccall.cpp:1419 emit_ccall" "a complex number of the C libraries' memory, its real part first" Base.complex @inline function c_load(as::Ptr{Complex{T}}, a::UInt32)::Complex{T} where {T}
     return complex(c_load(Ptr{T}(as), a), c_load(Ptr{T}(as), a + (sizeof(T) % UInt32)))
@@ -135,6 +137,54 @@ end
     end
     for i in n-rem(n, step):n-1
         unsafe_store!(Ptr{UInt8}(whole), c_load8(a + (i % UInt32)) % UInt8, i + 1)
+    end
+    c_free(a)
+    return nothing
+end
+# a text, which a library reads to its NUL and does not write
+@quarantine pin"julia/src/ccall.cpp:1419 emit_ccall" "the address a library is given for a text" Base.unsafe_load @noinline function c_operand(c::COperands, k::Int, s::Cstring)::UInt32
+    local p = Ptr{UInt8}(s)
+    c.pointers[k] = Ptr{Cvoid}(p)
+    wasm_pointer_based(p) || return wasm_pointer_offset(p) % UInt32
+    local n = 0
+    while unsafe_load(p, n + 1) != 0x00
+        n += 1
+    end
+    local a = c_malloc((n + 1) % UInt32)
+    a == 0 && throw(OutOfMemoryError())
+    c.copies[k] = a
+    c_copy_in(a, p, n)
+    c_store8(a + (n % UInt32), UInt32(0))
+    return a
+end
+@quarantine pin"julia/src/ccall.cpp:1419 emit_ccall" "a text's copy, freed after the call" Base.Cstring @noinline function c_result(c::COperands, k::Int, s::Cstring)::Nothing
+    c.copies[k] == 0 || c_free(c.copies[k])
+    return nothing
+end
+# a pointer to addresses, a place a library writes one of its own in (`Ref{Ptr{Cvoid}}()`, for the handle it opens) or a list of them: each
+# is 4 bytes in its memory and 8 in Julia's. One of Julia's own memory is no address there
+@quarantine pin"julia/src/ccall.cpp:1419 emit_ccall" "how many addresses there are from a pointer on, in a list of them or in the one place of a Ref" Base.length @inline function c_addresses(p::Ptr{Ptr{T}})::Int where {T}
+    return wasm_pointer_direct(p) ? length(wasm_pointer_memory(p)) - Int(wasm_pointer_offset(p) >> 3) : 1
+end
+@quarantine pin"julia/src/ccall.cpp:1419 emit_ccall" "the address a library is given for a place that holds addresses" Core.Ptr @noinline function c_operand(c::COperands, k::Int, p::Ptr{Ptr{T}})::UInt32 where {T}
+    c.pointers[k] = Ptr{Cvoid}(p)
+    wasm_pointer_based(p) || return wasm_pointer_offset(p) % UInt32
+    local n = c_addresses(p)
+    local a = c_malloc((4 * n + 4) % UInt32)
+    a == 0 && throw(OutOfMemoryError())
+    c.copies[k] = a
+    for i in 1:n
+        local held = unsafe_load(p, i)
+        wasm_pointer_based(held) && throw(ArgumentError("an address of Julia's memory in an array a C library reads, which has a memory of its own"))
+        c_store32(a + ((4 * (i - 1)) % UInt32), UInt(held) % UInt32)
+    end
+    return a
+end
+@quarantine pin"julia/src/ccall.cpp:1419 emit_ccall" "the addresses a library wrote where a pointer points" Core.Ptr @noinline function c_result(c::COperands, k::Int, p::Ptr{Ptr{T}})::Nothing where {T}
+    local a = c.copies[k]
+    a == 0 && return nothing
+    for i in 1:c_addresses(p)
+        unsafe_store!(p, Ptr{T}(UInt(c_load32(a + ((4 * (i - 1)) % UInt32)))), i)
     end
     c_free(a)
     return nothing
