@@ -77,8 +77,8 @@ end
     @test _v_judge(t, "exc x").ok && occursin("where native Julia throws DivideError", _v_judge(t, "err trap: unreachable").why)
     @test occursin("returns, where native Julia throws DivideError", _v_judge(t, "ret i64 0000000000000001 0").why)
     @test occursin("throws a wasm exception", _v_judge(Int64(1), "exc x").why)
-    @test occursin("past its 5.0 s budget", _v_judge(Int64(1), "ret i64 0000000000000001 5001").why) &&
-          _v_judge(Int64(1), "ret i64 0000000000000001 5001").outcome === :errored   # no `_matches`: never wrong (Y2)
+    local late = _v_judge(Int64(1), string("ret i64 0000000000000001 ", round(Int, 1000 * WV.RUN_BUDGET) + 1))      # (CI's budget is a longer one)
+    @test occursin("past its $(WV.RUN_BUDGET) s budget", late.why) && late.outcome === :errored   # no `_matches`: never wrong (Y2)
     @test _v_judge(Int64(1), "ret i64 0000000000000002 0").outcome === :wrong && _v_judge(t, "exc x").outcome === :passed
     @test occursin("the runner wrote a line no raw result reads: ok 1 0.1", _v_judge(Int64(1), "ok 1 0.1").why)
     @test occursin("the judge's wire has no leaf kind for Tuple{Int64}", _v_judge((Int64(1),), "ret ref - 0").why) &&
