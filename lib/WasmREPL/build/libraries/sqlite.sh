@@ -16,4 +16,5 @@ grep -q 'if( xDel==SQLITE_STATIC ) xDel = SQLITE_TRANSIENT;' sqlite3.c
 "$work/cc" -I. -c "$here/sqlite_files.c" -o obj/files.o
 grep -ohE 'sqlite3(rtree|_fts5)?_[a-z0-9_]+' sqlite3.h | sort -u > names; echo sqlite3_version >> names
 "$here/link.sh" "$work" "$out" names obj/*.o
-sed -n '1,/^\*\//p' sqlite3.h > "${out%.wasm}.LICENSE.txt"
+sed -n '1,/^\*\//p' sqlite3.h > dedication.txt
+"$here/notice.sh" "$work" "$out" "SQLite 3.55.0" https://sqlite.org/2026/sqlite-autoconf-3550000.tar.gz "$B/dedication.txt"

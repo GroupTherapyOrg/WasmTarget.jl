@@ -9,4 +9,4 @@ printf '#!/bin/sh\n%s -DMATHLIB_STANDALONE -std=c99 -Iinclude -c "$1" -o "obj/$(
 ls src/*.c | xargs -P "$JOBS" -n 1 sh one
 nm obj/*.o | awk '$2 ~ /^[TDBC]$/ { print $3 }' | sort -u > names
 "$here/link.sh" "$work" "$out" names obj/*.o
-cp COPYING "${out%.wasm}.LICENSE.txt" 2>/dev/null || cp LICENSE* "${out%.wasm}.LICENSE.txt"
+"$here/notice.sh" "$work" "$out" "Rmath-julia 0.5.2" https://github.com/JuliaStats/Rmath-julia/archive/refs/tags/v0.5.2.tar.gz "$B/COPYING"

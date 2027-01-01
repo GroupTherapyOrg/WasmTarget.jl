@@ -22,4 +22,4 @@ ls SuiteSparse_config/*.c {AMD,CAMD,COLAMD,CCOLAMD,BTF,KLU,LDL,RBio}/Source/*.c 
 grep -ohE '\b(SuiteSparse|cholmod|umfpack|SuiteSparseQR_C|klu|btf|amd|camd|colamd|symamd|ccolamd|csymamd|ldl|RB)_[A-Za-z_0-9]*' SuiteSparse_config/SuiteSparse_config.h {AMD,CAMD,COLAMD,CCOLAMD,CHOLMOD,UMFPACK,SPQR,BTF,KLU,LDL}/Include/*.h | sort -u > names
 echo SuiteSparseQR_C >> names
 "$here/link.sh" "$work" "$out" names obj/*.o
-cp LICENSE.txt "${out%.wasm}.LICENSE.txt"
+"$here/notice.sh" "$work" "$out" "SuiteSparse 7.14.0" https://github.com/DrTimothyAldenDavis/SuiteSparse/archive/refs/tags/v7.14.0.tar.gz "$B/LICENSE.txt"

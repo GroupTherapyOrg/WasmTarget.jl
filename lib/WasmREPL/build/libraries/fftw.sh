@@ -62,4 +62,4 @@ END
 "$work/cc" -c config/threads.c -o obj/threads.o
 nm obj/*.o 2>/dev/null | awk '$2 ~ /^[TDBCRSVW]$/ && $3 ~ /^fftwf?_/ { print $3 }' | sort -u > names
 "$here/link.sh" "$work" "$out" names obj/*.o
-cat COPYRIGHT COPYING > "${out%.wasm}.LICENSE.txt"
+"$here/notice.sh" "$work" "$out" "FFTW 3.3.11" https://www.fftw.org/fftw-3.3.11.tar.gz "$B/COPYRIGHT" "$B/COPYING"
