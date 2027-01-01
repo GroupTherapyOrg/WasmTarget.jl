@@ -68,6 +68,7 @@ Writing the image needs about 10 GB of memory. [DESIGN.md](DESIGN.md) says where
 | `build/bundle.jl` | the files a site serves, in one archive; the documentation's playground takes them from a release | |
 | `build/pack.jl` | the writer's last step: the same image in half the bytes | |
 | `src/whole.jl`, `build/whole.jl` | the image's functions written ahead as WebAssembly (`compiler.wasm` beside the page) | |
+| `build/registry.jl`, `build/sources.jl`, `web/registry.mjs` | the package registry and the sources of popular packages, which the site holds beside the page | |
 | `src/files.jl`, `build/packages.jl` | files in memory, the registry, and Pkg in a page | Emscripten's MEMFS |
 | `build/matrices.jl`, `build/eigenvalues.jl` | matrix routines in Julia | reference LAPACK |
 | `src/page.jl` | what a page calls | |

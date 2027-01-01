@@ -36,7 +36,9 @@ import Pkg, Downloads, FileWatching
             local head = sub === nothing ? "" : string("/", sub)
             # (a library's package, `X_jll`, is tagged `X-v1.2.3+0`, whose `+` a URL writes as %2B)
             local version = replace(string(pkg.version), "+" => "%2B")
-            for tag in (string("v", version), string(pkg.name, "-v", version), string(chopsuffix(pkg.name, "_jll"), "-v", version), nothing)
+            # (a package in a folder of a repository has its name in its tag: `v1.2.3` alone is there another package's)
+            local plain, named = string("v", version), string(pkg.name, "-v", version)
+            for tag in (sub === nothing ? plain : named, sub === nothing ? named : plain, string(chopsuffix(pkg.name, "_jll"), "-v", version), nothing)
                 tag === nothing && sub === nothing && (tag = page_commit(string(m[1], "/", m[2]), pkg.tree_hash))
                 tag === nothing && continue
                 local at = string("gh/", m[1], "/", m[2], "@", tag)
