@@ -182,4 +182,58 @@ end
     end
     programs_match(Hashes; inputs = 1:6)
 end
+
+# a type made of a number the length of an array gives, seven of them, past what Julia splits a call by: how ForwardDiff picks how many derivatives one
+# pass carries, and what DifferentiationInterface and NonlinearSolve hold of it
+module Chunks
+struct Chunk{N} end
+@inline function Chunk(n::Int)
+    n >= 12 && return Chunk{12}()
+    n >= 8 && return Chunk{8}()
+    n >= 4 && return Chunk{4}()
+    n == 3 && return Chunk{3}()
+    n == 2 && return Chunk{2}()
+    n == 1 && return Chunk{1}()
+    return Chunk{0}()
+end
+struct Dual{T,N}; x::T; p::NTuple{N,T}; end
+struct Config{T,N,D}; seeds::NTuple{N,T}; duals::D; end
+Config(x::Vector{T}, ::Chunk{N}) where {T,N} = Config{T,N,Vector{Dual{T,N}}}(ntuple(i -> T(i), Val(N)), Vector{Dual{T,N}}(undef, length(x)))
+abstract type Prep{S} end
+struct OnePrep{S,C,D} <: Prep{S}; _sig::Val{S}; config::C; contexts::D; end
+struct Constant{T}; data::T; end
+signature(f, x, contexts::Vararg{Constant,C}; strict::Val{S}) where {C,S} = S ? Val(typeof((f, x, contexts))) : Val(Nothing)
+dual_type(::Config{T,N}) where {T,N} = Dual{T,N}
+like(::Type{D}, c::Constant) where {D} = D
+translate(::Type{D}, contexts::NTuple{C,Constant}) where {D<:Dual,C} = map(c -> similar([1.0], D), contexts)
+function prepare(strict::Val, f::F, x, contexts::Vararg{Constant,C}) where {F,C}
+    _sig = signature(f, x, contexts...; strict)
+    config = Config(x, Chunk(length(x)))
+    return OnePrep(_sig, config, translate(dual_type(config), contexts))
+end
+use(p::OnePrep{S,C,D}) where {S,C<:Config{T,N},D} where {T,N} = string(N, " ", sum(p.config.seeds), " ", length(p.config.duals), " ", length(p.contexts))
+@noinline go(f, x, p) = use(prepare(Val(true), f, x, Constant(p)))
+square(u, p) = u .* u .- p
+struct Wrapped{F}; f::F; end
+(w::Wrapped)(u, p) = w.f(u, p)
+c1(n::Int64) = go(square, collect(1.0:n), 1.0)
+c2(n::Int64) = go(Wrapped(square), collect(1.0:n), 1.0 + n)
+mutable struct Cache{F,P}; f::F; prep::P; end
+@noinline cached(f, x, p) = Cache(f, prepare(Val(true), f, x, Constant(p)))
+c3(n::Int64) = (c = cached(Wrapped(square), collect(1.0:n), 1.0 + n); use(c.prep))
+type_of(::Chunk{N}) where {N} = Dual{Float64,N}
+size1(::Type{D}) where {D} = sizeof(D)
+size2(::Type{D}) where {D<:Dual} = sizeof(D)
+size3(::Type{D}, c::NTuple{C,Any}) where {D,C} = sizeof(D) + C
+size4(::Type{D}, c::NTuple{C,Any}) where {D,C} = length(map(x -> similar([1.0], D), c))
+size5(::Type{D}, c::NTuple{C,Any}) where {D<:Dual,C} = length(map(x -> similar([1.0], D), c))
+size6(::Type{D}) where {D} = string(similar([1.0], D) isa Vector{D})
+a1(n::Int64) = string(size1(type_of(Chunk(n))))
+a2(n::Int64) = string(size2(type_of(Chunk(n))))
+a3(n::Int64) = string(size3(type_of(Chunk(n)), (n,)))
+a4(n::Int64) = string(size4(type_of(Chunk(n)), (n,)))
+a5(n::Int64) = string(size5(type_of(Chunk(n)), (n,)))
+a6(n::Int64) = size6(type_of(Chunk(n)))
+end
+@testset "a type made of one of many numbers" begin texts_match(Chunks) end
 end

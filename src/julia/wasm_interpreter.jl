@@ -1221,11 +1221,11 @@ end
 # whether a body is one Julia shares among all the types it is given, whose every call is resolved here for each type that reaches it:
 # a function of types alone, or `similar(array, S)`, which makes an array of a type worked out as the program runs. A closed
 # program's arrays are each of a type it knows
-@quarantine pin"julia/base/array.jl:372 similar" "a body Julia shares among the types it is given, called for each of them" Base.similar function called_by_types(mi::Core.MethodInstance)::Bool
-    mi.def isa Method && !isdispatchtuple(mi.specTypes) || return false
-    return joins_types(mi.def) || mi.def.module === Base && mi.def.name === nameof(similar) &&
-        any(T -> T === Type || T === DataType, (Base.unwrap_unionall(mi.specTypes)::DataType).parameters)
-end
+@quarantine pin"julia/base/array.jl:372 similar" "a body Julia shares among the types it is given, called for each of them" Base.similar called_by_types(m::Method, S::Type)::Bool =
+    !isdispatchtuple(S) && (joins_types(m) || m.module === Base && m.name === nameof(similar) &&
+        any(T -> T === Type || T === DataType, (Base.unwrap_unionall(S)::DataType).parameters))
+@quarantine pin"julia/base/array.jl:372 similar" "a body Julia shares among the types it is given, called for each of them" Core.MethodInstance called_by_types(mi::Core.MethodInstance)::Bool =
+    mi.def isa Method && called_by_types(mi.def, mi.specTypes)
 
 # `a.name === b.name`, whether two types are of one name, where only run time knows either: the types' own test, or a
 # table of the types of the one name the program names
