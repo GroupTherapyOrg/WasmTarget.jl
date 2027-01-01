@@ -134,7 +134,7 @@ function lift_object(@nospecialize(x))
     local t = lift(typeof(x))::PData
     local T = typeof(x)
     if isprimitivetype(T)
-        x isa Ptr && return PPtr(t, nothing, 0)               # (an address of the building session is none here)
+        x isa Ptr && return PPtr(t, nothing, UInt(x) < 4096 ? Int(UInt(x)) : 0)      # (an address of the building session is none here; a mark is)
         return PBits(t, UInt128(sizeof(T) == 1 ? reinterpret(UInt8, x) : sizeof(T) == 2 ? reinterpret(UInt16, x) : sizeof(T) == 4 ? reinterpret(UInt32, x) : sizeof(T) == 8 ? reinterpret(UInt64, x) : sizeof(T) == 16 ? reinterpret(UInt128, x) : error("a constant wider than 128 bits: ", T)))
     end
     if !ismutabletype(T) && fieldcount(T) == 0 && Base.issingletontype(T)

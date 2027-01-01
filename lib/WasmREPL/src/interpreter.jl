@@ -45,12 +45,17 @@ function resolve_calls!(code::Vector{Any}, m::PModule, @nospecialize(sig))::Vect
     for s in code
         s isa PObj && s.type === T_.Expr && s.f[1] === :(=) && (s = array_elems(s.f[2]::PObj)[2])
         s isa PObj || continue
-        s.type === T_.Expr && (s.f[1] === :foreigncall || s.f[1] === :foreignglobal) || continue
+        s.type === T_.Expr && (s.f[1] === :foreigncall || s.f[1] === :foreignglobal || s.f[1] === :cfunction) || continue
         local xs = s.f[2]::PObj
         local first = xs.f[1]::PRef
-        mem_set!(first.mem, first.at, foreign_name(m, array_elems(xs)[1]))
-        s.f[1] === :foreigncall || continue
-        for i in 2:3
+        s.f[1] === :cfunction || mem_set!(first.mem, first.at, foreign_name(m, array_elems(xs)[1]))
+        s.f[1] === :foreignglobal && continue
+        if s.f[1] === :cfunction                              # the function itself, which the code names by an expression
+            local q = array_elems(xs)[2]
+            q isa PObj && q.type === T_.QuoteNode && (q.f[1] isa Symbol || q.f[1] isa PObj && (q.f[1]::PObj).type === T_.Expr) &&
+                mem_set!(first.mem, first.at + 1, quoted(toplevel_eval(m, q.f[1])))
+        end
+        for i in (s.f[1] === :cfunction ? (3:4) : (2:3))      # the type of the result, and those of the arguments
             local x = array_elems(xs)[i]
             (ptype(x) || x isa PSvec) && continue
             fr === nothing && (fr = Frame(PCode(Op[], 0, Symbol[]), Any[], Any[], vars, nothing, 0, 0))
@@ -131,7 +136,7 @@ function operand(@nospecialize(s))::Op
     h === :copyast && return op(O_COPYAST, nothing, Op[operand(a[1])])
     h === :splatnew && return op(O_SPLATNEW, nothing, Op[operand(x) for x in a])
     h === :foreigncall && return foreign_op(a)
-    h === :foreignglobal && return (local f = foreign_op(Any[a[1], T_.PtrNothing, PSvec(Any[]), 0, nothing]); f.code == O_FOREIGN ? op(O_FOREIGNGLOBAL, f.x) : f)
+    h === :foreignglobal && return (local f = foreign_op(Any[a[1], T_.PtrNothing, PSvec(Any[]), 0, nothing]); (f.x::PSvec).v[1] === BY_POINTER ? operand(a[1]) : op(O_FOREIGNGLOBAL, f.x))
     if h === :cfunction                                      # its pointer points to the function itself
         local f = a[2]
         while f isa PObj && f.type === T_.QuoteNode; f = f.f[1]; end
@@ -143,6 +148,7 @@ function operand(@nospecialize(s))::Op
         h === :popaliasscope || h === :inline || h === :noinline || h === :latestworld) && return op(O_CONST, s, NO_OPS, 0, 1)
     return op(O_REFUSED, string("a page cannot run a `", h, "` expression"), Op[op(O_CONST, s)])
 end
+const BY_POINTER = Symbol("a function of this address")
 function foreign_op(a::Vector{Any})::Op
     local target = a[1]; local n = length(a[3]::PSvec)
     local name = nothing
@@ -156,7 +162,8 @@ function foreign_op(a::Vector{Any})::Op
     end
     name isa PTuple && (name = name.v[1])
     name isa String && (name = Symbol(name))
-    name isa Symbol || return op(O_REFUSED, "a page cannot call a C function through a pointer", Op[op(O_CONST, make_expr(:foreigncall, a))])
+    # a function whose address the program has: the address is the first operand
+    name isa Symbol || return op(O_FOREIGN, PSvec(Any[BY_POINTER, nothing, a[3], a[4], a[5]]), Op[op(O_CONST, a[2]); operand(target); Op[operand(x) for x in a[6:5+n]]])
     return op(O_FOREIGN, PSvec(Any[name, target, a[3], a[4], a[5]]), Op[op(O_CONST, a[2]); Op[operand(x) for x in a[6:5+n]]])
 end
 
@@ -210,7 +217,8 @@ function value(o::Op, fr::Frame)
         return copy_ast(value(o.args[1], fr))
     elseif c == O_FOREIGN
         local n = (o.x::PSvec).v[1]::Symbol; local a = values_of(o.args, fr)
-        return answer_of(foreign(n, a, fr), a[1], n)
+        local out = foreign(n, a, fr)
+        return out === NOT_OURS ? outside_call(o.x::PSvec, a) : answer_of(out, a[1], n)
     elseif c == O_TUPLE
         return PTuple(values_of(o.args, fr))
     elseif c == O_SPLATNEW
@@ -220,8 +228,8 @@ function value(o::Op, fr::Frame)
         value(o.args[1], fr)::Bool || (o.x === Symbol("##getfield##") ? err(:UndefRefError) : err(:UndefVarError, o.x, NOW, :local))
         return nothing
     end
-    c == O_CFUNCTION && return PPtr(T_.PtrNothing, o.b == 1 ? global_value((fr.method::PMethod).mod, o.x::Symbol) : value(o.args[1], fr), 0)
-    c == O_FOREIGNGLOBAL && return foreign_global((o.x::PSvec).v[1]::Symbol)
+    c == O_CFUNCTION && return PPtr(T_.PtrNothing, callback(o.b == 1 ? global_value((local m = fr.method; m isa PMethod ? m.mod : fr.home::PModule), o.x::Symbol) : value(o.args[1], fr), last(o.args).x), 0)
+    c == O_FOREIGNGLOBAL && return foreign_global(o.x::PSvec)
     err(:ErrorException, o.x isa String ? o.x : "a page cannot run this statement")
 end
 function values_of(args::Vector{Op}, fr::Frame, from::Int = 1)::Vector{Any}

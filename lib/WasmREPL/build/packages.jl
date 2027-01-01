@@ -62,10 +62,28 @@ include("loading.jl")
                     mkpath(dirname(string(path, own)))
                     write(string(path, own), bytes::Vector{UInt8})
                 end
-                isdir(path) && return true
+                isdir(path) || continue
+                page_library(pkg.name, path)
+                return true
             end
         end
         return false
+    end
+    # A library's package, `X_jll`, has a wrapper for each platform, which names the libraries of its artifact there. Where the page's site has those,
+    # the wrapper for Linux becomes the one for any platform, which JLLWrappers includes for a package with one artifact for all; what that artifact
+    # holds JLLWrappers looks for in the folder `override`, if there is one, and the page takes a library by its name alone (src/library.jl).
+    function page_library(name::String, path::String)
+        local wrappers = joinpath(path, "src", "wrappers")
+        endswith(name, "_jll") && isdir(wrappers) || return
+        local own = filter(startswith("x86_64-linux-gnu"), readdir(wrappers))
+        isempty(own) && return
+        local text = read(joinpath(wrappers, last(own)), String)
+        local libraries = [String(m[1]::SubString{String}) for m in eachmatch(r"@declare_library_product\(\s*\w+,\s*\"([^\"]+)\"", text)]
+        !isempty(libraries) && all(l -> ccall(:page_library, Any, (Any,), l)::Bool, libraries) || return
+        write(joinpath(wrappers, "any.jl"), text)
+        write(joinpath(path, "Artifacts.toml"), string("[", chopsuffix(name, "_jll"), "]\ngit-tree-sha1 = \"", "0"^40, "\"\n"))
+        mkpath(joinpath(path, "override"))
+        return
     end
     function download_source(ctx::Context, pkgs_to_install::Vector{NamedTuple{(:pkg, :urls, :path), Tuple{DownloadPkg, Set{String}, String}}},
             readonly::Bool, pidfile_stale_age::Int, done_verb::Symbol)

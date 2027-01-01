@@ -205,12 +205,13 @@ const NO_FRAME = Frame(PCode(NO_OPS, 0, Symbol[]), Any[], Any[], Any[], nothing,
 function whole_foreign(x::PSvec)
     local n = x.v[1]::Symbol; local a = whole_taken()
     try
-        return answer_of(foreign(n, a, NO_FRAME), a[1], n)
+        local out = foreign(n, a, NO_FRAME)
+        return out === NOT_OURS ? outside_call(x, a) : answer_of(out, a[1], n)
     catch e
         whole_error(e)
     end
 end
-whole_foreign_global(x::PSvec) = foreign_global(x.v[1]::Symbol)
+whole_foreign_global(x::PSvec) = foreign_global(x)
 
 # ---- a `try` in one -------------------------------------------------------------------------------------------------------------------------------
 

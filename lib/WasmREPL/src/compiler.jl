@@ -83,7 +83,8 @@ function source_of(o::Op)
     if c == O_FOREIGN || c == O_FOREIGNGLOBAL
         local f = (o.x::PSvec).v
         c == O_FOREIGNGLOBAL && return make_expr(:foreignglobal, Any[f[2]])
-        return make_expr(:foreigncall, append!(Any[f[2], source_of(o.args[1]), f[3], f[4], f[5]], sources_of(o.args[2:end])))
+        local by = f[1] === BY_POINTER
+        return make_expr(:foreigncall, append!(Any[by ? source_of(o.args[2]) : f[2], source_of(o.args[1]), f[3], f[4], f[5]], sources_of(o.args[(by ? 3 : 2):end])))
     end
     if c == O_CFUNCTION || c == O_REFUSED
         isempty(o.args) && return PObj(T_.ReturnNode, Any[UNDEF])

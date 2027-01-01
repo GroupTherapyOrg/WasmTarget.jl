@@ -69,6 +69,7 @@ slot_types(m::PMethod, mi::Core.MethodInstance) = (local ps = Any[Base.unwrap_un
 function no_function(ops::Vector{Op})::Union{Nothing,String}
     for o in ops
         o.code in (O_ENTER, O_LEAVE, O_POPEXC, O_PHIC, O_UPSILON, O_ASSIGN, O_NEWVAR, O_EXC, O_CFUNCTION, O_LATEST, O_DEFINED) && return string("operation ", o.code)
+        o.code == O_FOREIGN && length((o.x::PSvec).v) > 1 && ((o.x::PSvec).v[1] === BY_POINTER || outside((o.x::PSvec).v[2])) && return "a C library's function"
     end
     ops[1].code == O_PHI && return "a merge first"
     length(ops) > 20_000 && return "long"
@@ -130,7 +131,7 @@ function text(w::Writer, n::Node, raw::Bool = false)::String
     elseif c == O_COPYAST
         return string("copy_ast(", text(w, n.args[1]), ")")
     elseif c == O_FOREIGN
-        return string("foreign(", symbol_text((o.x::PSvec).v[1]), ", ", list(w, n.args), ", NO_FRAME)")
+        return string("foreign_here(", symbol_text((o.x::PSvec).v[1]), ", ", list(w, n.args), ", NO_FRAME)")
     elseif c == O_FOREIGNGLOBAL
         return string("foreign_global(", symbol_text((o.x::PSvec).v[1]), ")")
     elseif c == O_UNDEFCHECK

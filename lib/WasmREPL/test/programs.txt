@@ -508,3 +508,10 @@ ys = Int32[10, 20, 30]
 k(io::IO, x) = "any"; k(io::IO, x::Type) = "type"; k2(x::Core.AnyType) = 1; k2(x) = 2; via(f, xs...) = f(xs...); (sprint(show, Char), sprint(print, Int), [via(k, stdout, T) for T in Any[Int, Vector, Union{Int,String}, Union{}, Type{Int}, 3]], map(k2, (Int, Vector, 1, Union{})), Type <: Core.AnyType, Core.AnyType <: Type, typeintersect(Type, Core.AnyType) == Type, Base.infer_return_type(via, (typeof(k2), Type)), [which(k, (IO, T)).sig.parameters[3] for T in (Type, DataType, Any)] == [Type, Type, Any])
 -- 226
 (Vector{Vector{T} where T} === Vector{Vector{S} where S}, Vector{Core.AnyType} === Vector{Type}, Dict{Union{Nothing,Core.AnyType},Int} === Dict{Union{Nothing,Type},Int}, Tuple{Core.AnyType} === Tuple{Type}, Tuple{Core.AnyType} == Tuple{Type}, typeof([Type, Int]) === Vector{Type}, Ref{Tuple{Vector{T} where T}} === Ref{Tuple{Vector{S} where S}}, Ref{Type{T} where T<:Int} === Ref{Type{S} where S<:Int}, Ref{Array{T,1} where T} === Ref{Vector}, Ref{1} === Ref{1.0}, Ref{Pair{A,B} where {A,B}} === Ref{Pair{B,A} where {B,A}}, Ref{Pair{A,B} where {A,B}} === Ref{Pair{A,B} where {B,A}}, Val{Vector{T} where T<:Real}() isa Val{Vector{S} where S<:Real}, Vector{Core.AnyType}, hash(Vector{Core.AnyType}) == hash(Vector{Type}))
+-- 227
+struct Inner; x::Float64; y::NTuple{2,Int}; end; struct Outer; a::Int; t::NTuple{3,Inner}; b::Int32; c::Tuple{Inner}; end; (sizeof(Outer), [Int(fieldoffset(Outer, i)) for i in 1:4], isbitstype(Outer), (o = Outer(1, ntuple(i -> Inner(i, (i, 2i)), 3), 4, (Inner(9, (8, 7)),)); v = [o, o]; v[2].t[3].y[2] + v[1].c[1].y[2]))
+-- 228
+f = @cfunction(+, Int, (Int, Int)); g() = @cfunction(x -> x / 2, Float64, (Float64,)); (typeof(f), ccall(f, Int, (Int, Int), 1, 2), ccall(g(), Float64, (Float64,), 3.0))
+-- 229
+struct Holds; p::Ptr{Cvoid}; end
+(C_NULL, Holds(C_NULL).p, string(Ptr{Int}(5)), Ref{Any}(Ptr{Cvoid}(7)))

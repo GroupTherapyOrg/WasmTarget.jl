@@ -17,6 +17,11 @@ struct PRef; type::PData; mem::PMem; at::Int; end
 struct PPtr; type::PData; base::Any; at::Int; end
 "Memory of a C library, as the base of a page pointer into it."
 mutable struct CMemory; const p::Ptr{Cvoid}; end
+"A C library that is no part of the page (library.jl), `id` the browser's number for it; as the base of a page pointer, its memory, where a place is an address."
+mutable struct Library; const name::String; const id::Int32; const functions::Dict{Symbol,Int32}; const views::Vector{Any}; ready::Bool; end
+"What a pointer to C's function points to: one of the program's (`@cfunction`), with the types C calls it by and its place in each library; or one of a library's own."
+mutable struct Callback; const f::Any; const result::Any; const params::Vector{Any}; const places::Dict{Int32,Int}; end
+mutable struct CFunction; const name::Symbol; const lib::Union{Nothing,Library}; end
 "A value of a primitive type that the module has none of its own for: its lowest 128 bits and, of a wider one, all of them, 64 to a word, the lowest first."
 struct PBits; type::PData; bits::UInt128; words::Vector{UInt64}; end
 PBits(t::PData, u::UInt128) = PBits(t, u, NO_WORDS)
@@ -363,7 +368,7 @@ end
 struct Pointed; from::Int; to::Int; base::Any; end
 const ADDRESSES = Pointed[]
 const ADDRESS_OF = IdDict{Any,Int}()
-base_bytes(@nospecialize(b))::Int = b isa String ? ncodeunits(b) + 1 : b isa PMem ? b.n * mem_width(b) : b isa CMemory ? 1 << 20 : 8
+base_bytes(@nospecialize(b))::Int = b isa String ? ncodeunits(b) + 1 : b isa PMem ? b.n * mem_width(b) : b isa CMemory ? 1 << 20 : b isa Library ? 1 << 32 : 8
 function address(p::PPtr)::Int
     p.base === nothing && return p.at
     p.base === LAST_PLACE.base && return LAST_PLACE.from + p.at         # (a string is found by its whole text, so a search asks once)
@@ -416,8 +421,9 @@ function plain_bits(T::PData)::Bool
     for t in field_types(T); (t isa PData ? is_bits(t) : t isa PUnion && isbits_union(t)) || return false; end
     return true
 end
-"Whether an immutable type's values hold values of its own name, which are then kept by reference (jltypes.c `references_name`, `mayinlinealloc`)."
-holds_itself(T::PData)::Bool = get!(() -> (local seen = UInt[]; any(t -> holds_name(t, T.name, seen), field_types(T))), HOLDS_ITSELF, T.id)
+"Whether an immutable type's values hold values of its own name, which are then kept by reference (jltypes.c `references_name`, `mayinlinealloc`).
+A tuple in a tuple is no such case: it is of another type."
+holds_itself(T::PData)::Bool = T.name !== NAMES.Tuple && get!(() -> (local seen = UInt[]; any(t -> holds_name(t, T.name, seen), field_types(T))), HOLDS_ITSELF, T.id)
 function holds_name(@nospecialize(t), n::PName, seen::Vector{UInt})::Bool
     t isa PUnion && return holds_name(t.a, n, seen) || holds_name(t.b, n, seen)
     t isa PData || return false
@@ -518,6 +524,8 @@ function get_byte(@nospecialize(b), at::Int)::UInt8
         return byte_of(b, at, b.type)
     elseif b isa CMemory
         return unsafe_load(Ptr{UInt8}(b.p), at + 1)
+    elseif b isa Library
+        return peek(b, at, 1) % UInt8
     elseif is_prim(b) || b isa PTuple                          # a value in a Ref{Any}, read where it lies
         return byte_of(b, at, type_of(b))
     end
@@ -559,6 +567,8 @@ function set_byte!(@nospecialize(b), at::Int, u::UInt8)::Nothing
             off <= at < off + s && (b.f[i] = with_byte(b.f[i], at - off, u); return nothing)
             off += s
         end
+    elseif b isa Library
+        poke(b, at, UInt128(u), 1)
     else
         err(:ErrorException, "a pointer into nothing was written")
     end
@@ -585,12 +595,14 @@ function load(p::PPtr, T::PData, i::Int)       # i from 0, in elements
         local w = mem_width(b); local at = p.at + i * elem_width(T)
         at % w == 0 && (elem_type(b) === T || !is_bits(T)) && return mem_get(b, at ÷ w)
         b.kind > 3 && at % w == 0 && elem_width(T) == w && stored_kind(T) > 3 && return word_value(stored_kind(T), b.w[at ÷ w + 1])
+    elseif b isa Library
+        return take(b, p.at + i * elem_width(T), T)
     elseif b isa PSvec                                         # (a length, then the values)
         return b.v[(p.at + 8i) ÷ 8]
+    elseif b isa PObj && p.at == 0 && i == 0 && T.name === T_.Ptr && length(b.f) == 1 && !is_bits(field_types(b.type)[1])
+        return b.f[1] isa Undef ? PPtr(T, nothing, 0) : PPtr(T, b.f[1], 0)      # (the slot of a Ref{Any} holds an address, also of a pointer)
     elseif b isa PObj && p.at == 0 && i == 0 && length(b.f) == 1 && type_of(b.f[1]) === T
         return b.f[1]
-    elseif b isa PObj && p.at == 0 && i == 0 && T.name === T_.Ptr && length(b.f) == 1 && !is_bits(field_types(b.type)[1])
-        return b.f[1] isa Undef ? PPtr(T, nothing, 0) : PPtr(T, b.f[1], 0)      # (the slot of a Ref{Any} holds an address)
     end
     local w = elem_width(T)
     w == 1 && return of_bits(T, UInt128(get_byte(b, p.at + i)))
@@ -626,6 +638,8 @@ function store!(p::PPtr, T::PData, @nospecialize(x), i::Int)::Nothing
     elseif b isa PObj && p.at == 0 && i == 0 && length(b.f) == 1 && (b.f[1] isa Undef || type_of(b.f[1]) === T)
         b.f[1] = x
         return nothing
+    elseif b isa Library
+        return put_c(Crossing(b), p.at + i * w, x, T)
     end
     for k in 0:w-1; set_byte!(b, p.at + i * w + k, byte_of(x, k, T)); end
     return nothing

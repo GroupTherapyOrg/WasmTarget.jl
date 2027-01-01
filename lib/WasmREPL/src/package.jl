@@ -183,6 +183,7 @@ own_module(w::Writer, m::PModule)::Bool = any(x -> x === m, w.modules)
 own_methods_of(w::Writer, xs)::Vector{Any} = xs isa Vector{Any} ? Any[m for m in xs if own_module(w, (m::PMethod).mod)] : Any[]
 put_list!(w::Writer, xs::Vector{Any})::Nothing = isempty(xs) ? put_number!(w.out, 0) : put_part!(w, PART_LIST, xs)
 
+of_session(@nospecialize(b))::Bool = b isa CMemory || b isa Library || b isa CFunction      # (what a pointer may point into that the next session has not)
 function put_record!(w::Writer, @nospecialize(x))::Nothing
     local o = w.out
     if x isa Placed
@@ -220,7 +221,9 @@ function put_record!(w::Writer, @nospecialize(x))::Nothing
     elseif x isa PBits
         isempty(x.words) || throw(NotWritten("a constant wider than 128 bits"))
         put_number!(o, R_BITS); put_value!(w, x.type); for k in 0:15; push!(o, (x.bits >> 8k) % UInt8); end
-    elseif x isa PPtr; put_number!(o, R_PTR); put_value!(w, x.type); put_value!(w, x.base isa CMemory ? nothing : x.base); put_int!(o, x.base isa CMemory ? 0 : x.at)
+    elseif x isa PPtr
+        local b = x.base
+        put_number!(o, R_PTR); put_value!(w, x.type); put_value!(w, of_session(b) ? nothing : b isa Callback ? b.f : b); put_int!(o, of_session(b) ? 0 : x.at)
     elseif x isa PVar; put_number!(o, R_VAR); put_symbol!(w, x.name); put_value!(w, x.lb); put_value!(w, x.ub)
     elseif x isa PData
         put_number!(o, R_DATA); put_value!(w, x.name); put_values!(w, x.params); put_number!(o, 0)

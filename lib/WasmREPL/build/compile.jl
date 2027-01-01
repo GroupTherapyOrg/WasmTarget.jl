@@ -47,7 +47,7 @@ let file = joinpath(pkgdir(WasmTarget), "src", "functions.jl"), text = read(file
     count(condition, own) == 1 || error("WasmTarget's get_function has changed")
     Core.eval(WasmTarget.Dart2Wasm, Meta.parse(replace(own, condition => "if export_name !== nothing && (startswith(export_name, \"whole_\") || startswith(export_name, \"fast_\")) ||\n        export_name !== nothing && ")))
 end
-t = @elapsed bytes = WasmTarget.compile([Entry(Page.reserve, (Int64,)), Entry(Page.put, (Int64, Int64)), Entry(Page.boot, ()), Entry(Page.run_source, ()), Entry(Page.generate, (Int64,)), Entry(Page.nest_most, (Int64,)), Entry(Page.host_most, (Int64, Int64)), Entry(Page.run_prompt, ()), Entry(Page.compile_after, (Int64,)), Entry(Page.fast, ()), Entry(Page.keep_files, ()), Entry(Page.put_file, ()), Entry(Page.fast_words, (Int32,)), Entry(Page.fast_bytes, (Int32,)), HELPERS...,
+t = @elapsed bytes = WasmTarget.compile([Entry(Page.reserve, (Int64,)), Entry(Page.put, (Int64, Int64)), Entry(Page.boot, ()), Entry(Page.run_source, ()), Entry(Page.generate, (Int64,)), Entry(Page.nest_most, (Int64,)), Entry(Page.host_most, (Int64, Int64)), Entry(Page.run_prompt, ()), Entry(Page.compile_after, (Int64,)), Entry(Page.fast, ()), Entry(Page.called_back, (Int32,)), Entry(Page.keep_files, ()), Entry(Page.put_file, ()), Entry(Page.fast_words, (Int32,)), Entry(Page.fast_bytes, (Int32,)), HELPERS...,
     WHOLE..., Entry(Page.whole_base, (Int64,)), Entry(Page.whole_record, (Int64,))];
     config = Config(; optimize = !quick, opt_level = :O3, strip_names = !quick, host_modules = ["julia_fast"], show_errors = false))
 write(joinpath(dir, "page.wasm"), bytes)

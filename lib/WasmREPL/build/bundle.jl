@@ -2,7 +2,8 @@
 # folder is what build/compile.jl wrote. It prints the archive's hash, which a site that downloads it asks for (docs/playground.jl).
 #
 # The folder of packages has the registry (registry.jl), the sources (sources.jl) and the files (packages.mjs) of one day: a package's file is good for
-# the very versions it was made with, which that registry leads to. Without it a site writes the first two itself.
+# the very versions it was made with, which that registry leads to. Without it a site writes the first two itself. Its folder of libraries has C libraries
+# that packages call (libraries/), each downloaded as a program first calls it.
 using SHA
 const (page, image, compiler, out) = ARGS
 const packages = get(ARGS, 5, "")
@@ -17,7 +18,7 @@ mktempdir() do dir
     write(joinpath(dir, "sizes.json"), "{\"julia.image.gz\": $(filesize(joinpath(dir, "julia.image.gz")))}\n")
     # what the image holds is Julia's, and the libraries' that Julia comes with
     cp(joinpath(Sys.BINDIR, "..", "LICENSE.md"), joinpath(dir, "JULIA_LICENSE.md"))
-    isempty(packages) || for f in ("registry.gz", "sources", "packages"); cp(joinpath(packages, f), joinpath(dir, f)); end
+    isempty(packages) || for f in ("registry.gz", "sources", "packages", "libraries"); cp(joinpath(packages, f), joinpath(dir, f)); end
     for (at, _, names) in walkdir(dir), f in joinpath.(at, names)
         local bytes = read(f)
         for p in (homedir(), normpath(joinpath(@__DIR__, "..", "..", "..")), tempdir(), dirname(abspath(image)), "/private/tmp/")

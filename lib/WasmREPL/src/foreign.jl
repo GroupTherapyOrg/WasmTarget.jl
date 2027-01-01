@@ -46,7 +46,7 @@ const CATEGORIES = String["Cn", "Lu", "Ll", "Lt", "Lm", "Lo", "Mn", "Mc", "Me", 
 const NOT_IN_A_PAGE = Dict{Symbol,String}(
     :jl_spawn => "a page cannot start other programs", :uv_spawn => "a page cannot start other programs",
     :jl_get_llvmf_defn => "a page has no LLVM: its functions become WebAssembly directly", :jl_dump_method_asm => "a page has no machine code to show: its functions are WebAssembly",
-    :jl_dlopen => "a page cannot load C libraries", :jl_load_dynamic_library => "a page cannot load C libraries",
+    
     :uv_tcp_init => "a page has no sockets", :uv_getaddrinfo => "a page has no sockets", :uv_pipe_open => "a page cannot open a pipe", :jl_uv_unix_fd_is_watched => "a page cannot watch files")
 "What a C function gave, as the number its caller says it is: compiled code counts on that."
 function answer_of(@nospecialize(v), @nospecialize(rt), n::Symbol)
@@ -54,6 +54,12 @@ function answer_of(@nospecialize(v), @nospecialize(rt), n::Symbol)
     type_of(v) === rt && return v
     v isa Union{Bool,Int8,UInt8,Int16,UInt16,Int32,UInt32,Int64,UInt64} || err(:ErrorException, string("the page's C function `", n, "` gave no number"))
     return of_bits(rt, prim_bits(v))
+end
+"For code written ahead, which calls none but the page's own."
+function foreign_here(n::Symbol, a::Vector{Any}, fr::Frame)
+    local out = foreign(n, a, fr)
+    out === NOT_OURS && err(:ErrorException, string("the page has no C function `", n, "`"))
+    return out
 end
 function foreign(n::Symbol, a::Vector{Any}, fr::Frame)      # a[1] is the type of the result
     local rt = a[1]
@@ -501,6 +507,8 @@ function foreign(n::Symbol, a::Vector{Any}, fr::Frame)      # a[1] is the type o
     elseif n === :page_fetch                                   # (what the build's packages.jl calls for a download)
         local bytes = fetched(text_of(a[2]))
         return bytes === nothing ? nothing : byte_vector(make_type(T_.Array, Any[T_.prims[3], 1]), bytes)
+    elseif n === :page_library                                 # (whether the page's site has a library of this name)
+        return library(a[2]::String) !== nothing
     elseif n === :page_ahead
         return fetch_ahead(text_of(a[2]))
     elseif n === :page_index                                   # (and for a registry's index)
@@ -544,6 +552,22 @@ function foreign(n::Symbol, a::Vector{Any}, fr::Frame)      # a[1] is the type o
         return PPtr(rt::PData, list, 0)
     elseif n === :uv_free_cpu_info
         return nothing
+    elseif n === :jl_ptr_to_array
+        return array_at(a[2]::PData, as_ptr(a[3]), (a[4]::PTuple).v)
+    elseif n === :jl_dlopen || n === :jl_load_dynamic_library      # (a handle: a place in the library's memory that holds nothing)
+        local l = library(text_of(a[2]))
+        l === nothing || return PPtr(rt::PData, l, 1)
+        short_name(text_of(a[2])) in OF_THE_PAGE && return PPtr(rt::PData, "a library of the page's own", 1)
+        length(a) > 3 && !flag(a[4]) && return PPtr(rt::PData, nothing, 0)
+        err(:ErrorException, string("could not load library \"", text_of(a[2]), "\"\nthe page's site has no library of this name"))
+    elseif n === :jl_dlclose
+        return Int32(0)
+    elseif n === :jl_dlsym
+        local l = as_ptr(a[2]).base; local f = Symbol(text_of(a[3]))
+        local there = l isa Library ? library_symbol(l, f) : nothing
+        there !== nothing || !flag(a[5]) || err(:ErrorException, string("could not load symbol \"", f, "\":\n", l isa Library ? string("the library ", l.name, " has nothing of this name") : "this is no library's handle"))
+        store!(as_ptr(a[4]), T_.PtrNothing, there === nothing ? PPtr(T_.PtrNothing, nothing, 0) : there, 0)
+        return Int32(there !== nothing)
     elseif n === :jl_ptr_to_array_1d
         return array_at(a[2]::PData, as_ptr(a[3]), count_of(a[4]))
     elseif n === :jl_resolve_definition_effects_in_ir
@@ -603,7 +627,7 @@ function foreign(n::Symbol, a::Vector{Any}, fr::Frame)      # a[1] is the type o
     elseif n === :utf8proc_decompose || n === :utf8proc_decompose_custom
         local s = region(as_ptr(a[2]), count_of(a[3]))
         if n === :utf8proc_decompose_custom                  # each character through the program's function first
-            local f = as_ptr(a[7]).base; local mapped = IOBuffer()
+            local f = function_at(as_ptr(a[7])); local mapped = IOBuffer()
             for c in s; isvalid(c) ? print(mapped, Char(call(Any[f, UInt32(c), a[8]])::UInt32)) : write(mapped, c); end
             s = String(take!(mapped))
         end
@@ -643,8 +667,7 @@ function foreign(n::Symbol, a::Vector{Any}, fr::Frame)      # a[1] is the type o
     (startswith(s, "ios_") || n in STREAM_CALLS) && return stream_call(n, a)
     (startswith(s, "uv_fs_") || startswith(s, "jl_fs_") || startswith(s, "jl_uv_fs_") || startswith(s, "jl_stat_") || n in FILE_CALLS) && return file_call(n, a)
     local out = compiler_call(n, a)
-    out === NOT_OURS && err(:ErrorException, string("the page has no C function `", n, "`"))
-    return out
+    return out                                               # (`NOT_OURS`: a library's that is no part of the page, where there is one)
 end
 "Whether a memory holds numbers, which a page keeps one by one."
 code_of_held(m::PMem)::Bool = (local T = m.type.params[2]; T isa PData && is_bits(T))
@@ -746,6 +769,8 @@ function table_add!(m::PMem, @nospecialize(k), @nospecialize(v))::Nothing
 end
 "A variable of the C runtime, by its address (`cglobal`)."
 function foreign_global(n::Symbol)::PPtr
+    # (Julia's own allocator, for a library to call: to it, the library's)
+    n in (:jl_malloc, :jl_calloc, :jl_realloc, :jl_free) && return PPtr(T_.PtrNothing, get!(() -> CFunction(Symbol(String(n)[4:end]), nothing), C_FUNCTIONS, n), 0)
     local m = get!(C_GLOBALS, n) do
         local x = n === :jl_n_threads ? Any[Int32(1)] : n === :jl_n_threadpools ? Any[Int32(2)] : n === :pools ? Any[Int32(0), Int32(1)] :
             n === :jl_n_threads_per_pool ? Any[PPtr(make_type(T_.Ptr, Any[T_.prims[6]]), foreign_global(:pools).base, 0)] : n === :jl_options ? Any[OPTIONS[]] : Any[UInt64(0)]
@@ -757,6 +782,7 @@ function foreign_global(n::Symbol)::PPtr
     return PPtr(T_.PtrNothing, m, 0)
 end
 const C_GLOBALS = Dict{Symbol,PMem}()
+const C_FUNCTIONS = Dict{Symbol,CFunction}()
 "The environment, which is empty as a page starts."
 const ENVIRONMENT = Dict{String,String}()
 
@@ -782,13 +808,17 @@ function module_names(m::PModule, all::Bool, imported::Bool, usings::Bool)::Vect
     return out
 end
 "The vector whose elements a pointer leads to: the memory's own where it is one of the page, a copy of a string's bytes."
-function array_at(T::PData, p::PPtr, n::Int)::PObj
+array_at(T::PData, p::PPtr, n::Int)::PObj = array_at(T, p, Any[n])
+function array_at(T::PData, p::PPtr, dims::Vector{Any})::PObj
     local E = T.params[1]::PData
-    local m = p.base
+    local m = p.base; local n = prod(count_of(d) for d in dims; init = 1)
+    m isa Library && (local v = view_of(m, E, p.at, n); return PObj(T, Any[PRef(ref_to(v).type, v, 0), PTuple(dims)]))
     if m isa PMem && elem_type(m) === E && p.at % elem_width(E) == 0
-        return PObj(T, Any[PRef(ref_to(m).type, m, p.at ÷ elem_width(E)), PTuple(Any[n])])
+        return PObj(T, Any[PRef(ref_to(m).type, m, p.at ÷ elem_width(E)), PTuple(dims)])
     end
-    return new_vector(T, Any[load(p, E, i) for i in 0:n-1])
+    local own = new_mem(make_type(T_.Memory, Any[:not_atomic, E, T_.CPU]), n)
+    for i in 0:n-1; mem_set!(own, i, load(p, E, i)); end
+    return PObj(T, Any[PRef(ref_to(own).type, own, 0), PTuple(dims)])
 end
 "Who says what a call returns: the image, or the session that builds one."
 abstract type ReturnTypes end

@@ -639,3 +639,9 @@ seen
 ("Char", "Int64", ["type", "type", "type", "type", "type", "any"], (1, 1, 2, 1), true, true, true, Int64, true)
 -- 226
 (true, true, true, false, true, true, true, true, true, false, true, true, true, Vector{Type}, true)
+-- 227
+(112, [0, 8, 80, 88], true, 13)
+-- 228
+(Ptr{Nothing}, 3, 1.5)
+-- 229
+(Ptr{Nothing}(0x0000000000000000), Ptr{Nothing}(0x0000000000000000), "Ptr{Int64}(0x0000000000000005)", Base.RefValue{Any}(Ptr{Nothing}(0x0000000000000007)))

@@ -1,0 +1,41 @@
+-- 1
+using SparseArrays, LinearAlgebra; A = sparse([4.0 1 0; 1 3 1; 0 1 2]); round.(A \ [1.0, 2, 3]; digits = 12)
+-- 2
+using SparseArrays, LinearAlgebra; A = sparse([4.0 1 0; 0 3 1; 2 1 2]); round.(A \ [1.0, 2, 3]; digits = 12)
+-- 3
+using SparseArrays, LinearAlgebra; A = sparse([1.0 2; 3 4; 5 6]); round.(A \ [1.0, 2, 3]; digits = 12)
+-- 4
+using SparseArrays, LinearAlgebra; F = cholesky(sparse([4.0 1 0; 1 3 1; 0 1 2])); println(F.p); println(round.(Matrix(sparse(F.L)); digits = 12)); logdet(F)
+-- 5
+using SparseArrays, LinearAlgebra; cholesky(sparse([1.0 2; 2 1]))
+-- 6
+using SparseArrays, LinearAlgebra; F = lu(sparse([1.0 2 0; 3 4 1; 0 5 6])); println(F.p, F.q); round.(F \ [1, 2, 3]; digits = 12)
+-- 7
+using SparseArrays, LinearAlgebra; lu(sparse([1.0 2; 2 4]))
+-- 8
+using SparseArrays, LinearAlgebra; F = ldlt(sparse([2.0 1; 1 -3])); round.(F \ [1.0, 2.0]; digits = 12)
+-- 9
+using SparseArrays, LinearAlgebra; F = qr(sparse([1.0 0 2; 0 3 0; 4 0 5; 0 6 0])); (rank(F), round.(abs.(Vector(diag(F.R))); digits = 10))
+-- 10
+using SparseArrays, LinearAlgebra; A = sparse([2.0+im 1; 0 3-im]); round.(A \ [1.0, 2im]; digits = 12)
+-- 11
+using SparseArrays, LinearAlgebra; n = 60; I1 = sparse(1.0I, n, n); T = spdiagm(-1 => fill(-1.0, n-1), 0 => fill(2.0, n), 1 => fill(-1.0, n-1)); A = kron(T, I1) + kron(I1, T); b = ones(n^2); x = A \ b; (norm(A * x - b) < 1e-8, round(maximum(x); digits = 6))
+-- 12
+using SparseArrays, LinearAlgebra; det(sparse([4.0 1 0; 0 3 1; 2 1 2]))
+-- 13
+using Libdl, SparseArrays; h = dlopen(SparseArrays.LibSuiteSparse.libumfpack); dlsym(h, :umfpack_dl_symbolic) != C_NULL
+-- 14
+using Libdl; dlopen("libnothing_of_the_sort"; throw_error = false)
+-- 15
+using Libdl; try; dlopen("libnothing_of_the_sort"); catch e; first(split(sprint(showerror, e), "\n")); end
+-- 16
+mutable struct Sums; f::Function; seen::Vector{Int}; end
+function each_row(u::Ptr{Cvoid}, n::Cint, xs::Ptr{Ptr{UInt8}}, names::Ptr{Ptr{UInt8}})::Cint
+    s = unsafe_pointer_to_objref(u)::Sums; push!(s.seen, s.f(parse(Int, unsafe_string(unsafe_load(xs))))); Cint(0)
+end
+each = @cfunction(each_row, Cint, (Ptr{Cvoid}, Cint, Ptr{Ptr{UInt8}}, Ptr{Ptr{UInt8}}))
+s = Sums(x -> x^2, Int[]); db = Ref{Ptr{Cvoid}}(C_NULL)
+ccall((:sqlite3_open, "libsqlite3"), Cint, (Cstring, Ptr{Ptr{Cvoid}}), ":memory:", db)
+GC.@preserve s ccall((:sqlite3_exec, "libsqlite3"), Cint, (Ptr{Cvoid}, Cstring, Ptr{Cvoid}, Ptr{Cvoid}, Ptr{Cvoid}), db[], "values (3), (4), (5)", each, pointer_from_objref(s), C_NULL)
+ccall((:sqlite3_close, "libsqlite3"), Cint, (Ptr{Cvoid},), db[])
+s.seen

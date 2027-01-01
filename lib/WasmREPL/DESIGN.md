@@ -73,6 +73,24 @@ The proposal, after `jl_datatype_t` (`julia/src/julia.h:626`) and dart's modules
 
 Not tried yet. The first test is `Vector{T}` for a `T` the program picks as it runs, its fields and supertype read back and compared with native Julia's.
 
+### C libraries
+
+A package that calls C gets the real library, compiled to WebAssembly, in a memory of its own. Julia's values stay where the browser's collector sees
+them, and a `ccall` copies what its pointers lead to into that memory and back (`src/library.jl`).
+
+- **Layout.** Packages declare C's structs as they are on a 64-bit machine. So the libraries are compiled for 64-bit addresses, and Binaryen then
+  lowers the addresses to 32 bits, as Emscripten does with `MEMORY64=2`. A struct has the same bytes on both sides, and every browser runs the result.
+- **When.** The site has one file for each library and `libraries/index.json` says which. The page asks for a file as a program first calls it, so a
+  visit that calls none downloads none.
+- **Packages.** A `_jll` package has a wrapper for each platform. Where the site has its libraries, the page installs the one for Linux as the
+  wrapper for any platform, which JLLWrappers already knows. No format is added: BinaryBuilder is to have one for WebAssembly.
+- **Calls back.** `@cfunction` gives a place in the library's table of functions. An error thrown there goes through the library to the `ccall`.
+- **User data.** An object that holds Julia objects is no C data. The library is given an address for it that lies past its memory, keeps it, and hands
+  it to the callback, which gets the same object back. A library that read there would stop with an error.
+- **Opening one.** A library that a package names by an object, such as a `LazyLibrary`, is opened by Julia's own `dlopen`, with what that runs first.
+- **What cannot work.** A library that keeps a pointer to Julia's memory after the call sees a copy that is gone. What `unsafe_wrap` returns is a copy
+  too: writes to it reach the library before its next call, and what the library writes later is not seen.
+
 ## Steps
 
 Each has a number that says whether to go on.

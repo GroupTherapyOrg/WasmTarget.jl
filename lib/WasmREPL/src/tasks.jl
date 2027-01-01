@@ -116,6 +116,8 @@ function exception_stack(t::PObj, places::Bool)::PObj
     end
     return new_vector(T_.ArrayAny, out)
 end
+"The program's function that a pointer of `@cfunction` is to."
+function_at(p::PPtr) = (local b = p.base; b isa Callback ? b.f : b)
 "A libuv timer: Base's `Timer` is Julia's own over it (asyncevent.jl)."
 mutable struct Clock
     const handle::Any
@@ -151,7 +153,7 @@ function timer_call(n::Symbol, a::Vector{Any})
         clock(a[3])
     elseif n === :uv_timer_start
         local c = clock(a[2])
-        c.callback = as_ptr(a[3]).base; c.every = UInt64(count_of(a[5])); c.active = true
+        c.callback = function_at(as_ptr(a[3])); c.every = UInt64(count_of(a[5])); c.active = true
         c.due = time_ns() + UInt64(count_of(a[4])) * 0x00000000000f4240
     elseif n === :uv_timer_stop
         clock(a[2]).active = false

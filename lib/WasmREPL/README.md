@@ -34,7 +34,7 @@ ends in another digit (the page has no LAPACK), two print times or random number
 ## What does not work yet
 
 - A first visit downloads about 23 MB, compressed. This is the main thing to improve, with the time a new function takes to compile.
-- Packages that need a compiled library (a `_jll`) or run a program while they install.
+- Packages that need a C library other than those in `build/libraries`, or run a program while they install.
 - `eigen(A, B)` and `schur(A, B)` of two general matrices, `readline()`, and more than one thread.
 - A stack trace gives the line where a function of Julia's own starts, not the statement, and leaves out inlined functions.
 - CSV comes without its compiled code: that asks for a part of zlib the page does not have.
@@ -60,6 +60,7 @@ Writing the image needs about 10 GB of memory. [DESIGN.md](DESIGN.md) says where
 | `src/values.jl`, `src/modules.jl` | objects, memory, layouts, modules and bindings | `datatype.c`, `genericmemory.c`, `module.c` |
 | `src/interpreter.jl` | lowered code, dispatch | `interpreter.c`, `gf.c` |
 | `src/builtins.jl`, `src/intrinsics.jl`, `src/foreign.jl` | builtin functions, and the C functions Base calls | `builtins.c`, `runtime_intrinsics.c` |
+| `src/library.jl` | calls of C libraries that are no part of the page, each in a memory of its own | `ccall.cpp`, `runtime_ccall.cpp` |
 | `src/toplevel.jl`, `src/macros.jl` | top-level code, struct definitions, `macroexpand` | `toplevel.c`, `ast.c`, `macroexpand.scm` |
 | `src/image.jl`, `build/write.jl` | the image, read when first asked for, and what writes it | `staticdata.c` in purpose |
 | `src/optimized.jl`, `src/emit.jl` | code Julia's compiler makes in the page, and WebAssembly from it | V8's Liftoff; "Beyond Relooper" |

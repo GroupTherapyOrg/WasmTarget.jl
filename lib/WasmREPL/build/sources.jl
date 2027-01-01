@@ -7,9 +7,9 @@ module Sources
 using Pkg
 
 const PACKAGES = ["Accessors", "BenchmarkTools", "Bumper", "Chain", "Colors", "Combinatorics", "CSV", "DataFrames", "DataFramesMeta", "DataStructures",
-    "Distributions", "Example", "FillArrays", "ForwardDiff", "Graphs", "Interpolations", "IterTools", "JSON", "LaTeXStrings", "MacroTools", "Match",
+    "Distributions", "Example", "FFTW", "FillArrays", "ForwardDiff", "Graphs", "Interpolations", "IterTools", "JSON", "LaTeXStrings", "MacroTools", "Match",
     "Measurements", "MLStyle", "OffsetArrays", "Optim", "OrderedCollections", "Parameters", "Polynomials", "Primes", "ProgressMeter", "QuadGK",
-    "Reexport", "Roots", "SpecialFunctions", "StaticArrays", "StatsBase", "StructArrays", "Tables", "UnicodePlots", "Unitful"]
+    "Reexport", "Roots", "SpecialFunctions", "SQLite", "StaticArrays", "StatsBase", "StructArrays", "Tables", "UnicodePlots", "Unitful"]
 # what a page does not take (build/packages.jl has the same)
 const NOT_FROM = ("/test/", "/docs/", "/doc/", "/benchmark/", "/bench/", "/examples/", "/perf/", "/.")
 const NOT_ENDING = (".png", ".gif", ".svg", ".jpg", ".ipynb", ".yml", ".yaml")

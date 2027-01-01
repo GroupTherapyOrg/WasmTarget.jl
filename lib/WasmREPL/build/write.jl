@@ -27,6 +27,8 @@ push!(START_FILES[], "/home/web_user/.julia/registries/General/.tree_info.toml",
 Trainer.START_FILES[] = [startswith(s, "/usr/share/julia/stdlib/") && isodd(i) ? string(dirname(Sys.STDLIB), s[length("/usr/share/julia/stdlib")+1:end]) : s for (i, s) in enumerate(START_FILES[])]
 append!(empty!(LOAD_PATH), Base.DEFAULT_LOAD_PATH); append!(empty!(DEPOT_PATH), ["/home/web_user/.julia"])
 Core.eval(Sys, :(global CPU_NAME = "webassembly"; global CPU_THREADS = 1; global EFFECTIVE_CPU_THREADS = 1))   # (not the builder's)
+# the matrix library is part of the page, so nothing is to be done as another library that needs it is opened (its `dlopen` would start OpenBLAS)
+@atomic :release LinearAlgebra.libblastrampoline_jll.libblastrampoline.handle = Ptr{Cvoid}(1)
 filter!(m -> Base.moduleroot(m) !== Main, Base.Docs.modules)           # (the runtime's own help texts)
 init_types!()
 load_methods!()
@@ -88,7 +90,7 @@ function op!(o::Out, x::Op)
 end
 "A statement of optimized code, which no inference reads again: what only says something of the code is left out."
 plain(x::Op)::Op = x.code == O_PHI ? x :                      # (its operands are marked with the statement each comes from)
-    x.code == O_CONST && (x.a != 0 || x.b != 0) ? Op(O_CONST, 0, 0, x.b == 1 ? nothing : x.x, NO_OPS) : x.code == O_FOREIGN ? Op(O_FOREIGN, 0, 0, PSvec(Any[(x.x::PSvec).v[1]]), Op[plain(a) for a in x.args]) :
+    x.code == O_CONST && (x.a != 0 || x.b != 0) ? Op(O_CONST, 0, 0, x.b == 1 ? nothing : x.x, NO_OPS) : x.code == O_FOREIGN ? Op(O_FOREIGN, 0, 0, (outside((x.x::PSvec).v[2]) || (x.x::PSvec).v[1] === BY_POINTER ? PSvec(copy((x.x::PSvec).v)) : PSvec(Any[(x.x::PSvec).v[1]])), Op[plain(a) for a in x.args]) :
     Op(x.code, x.a, x.b, x.x, Op[plain(a) for a in x.args])
 include("ahead.jl")
 function code!(o::Out, c::PCode)
