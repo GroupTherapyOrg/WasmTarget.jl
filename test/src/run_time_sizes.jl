@@ -18,6 +18,8 @@ a2(n::Int64) = size_text(Any[Union{Int8,Int32}, Union{Nothing,Float64}, Union{In
 a3(n::Int64) = size_text(Any[String, Symbol, Memory{Int}][n])
 a4(n::Int64) = size_text(Any[Real, AbstractArray, Union{}][n])
 a5(n::Int64) = size_text(Any[Array, Holder, Holder{Real}][n])
+# a type with a parameter left open has a size where its layout does not turn on it
+a7(n::Int64) = join([size_text(T) for T in Any[Vector, Matrix, Ptr, Dict, Base.RefValue, Array, Tuple{Vararg{Int}}, Pair{Int}, Union{Vector,Int}][n:3n]], " ")
 a6(n::Int64) = try; string(reinterpret(reshape, NTuple{3,Float64}, zeros(n + 3, 2))); catch e; sprint(showerror, e); end
 end
 

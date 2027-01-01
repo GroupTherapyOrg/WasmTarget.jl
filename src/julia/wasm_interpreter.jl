@@ -112,7 +112,11 @@ end
     local src = kept isa String ? Core.Compiler._uncompressed_ir(ci, kept) : kept
     src isa Core.CodeInfo && src.ssavaluetypes isa Vector{Any} || return nothing
     local sp = Core.Compiler.sptypes_from_meth_instance(Core.Compiler.get_ci_mi(ci))
-    local typed(@nospecialize(a)) = Core.Compiler.widenconst(Core.Compiler.argextype(a, src, sp))
+    # (kept code has lost its arguments' types, which the signature it was inferred for says)
+    local mi = Core.Compiler.get_ci_mi(ci)
+    local given = (Base.unwrap_unionall(mi.specTypes)::DataType).parameters
+    local told(n::Int) = mi.def isa Method && mi.def.isva && n >= mi.def.nargs ? Tuple : n <= length(given) && given[n] isa Type ? given[n] : Any
+    local typed(@nospecialize(a)) = a isa Core.Argument ? told(a.n) : Core.Compiler.widenconst(Core.Compiler.argextype(a, src, sp))
     for pc in eachindex(src.code)
         local e = Meta.isexpr(src.code[pc], :(=)) ? src.code[pc].args[2] : src.code[pc]
         if Meta.isexpr(e, :new)
@@ -609,6 +613,34 @@ end
         T <: found || (answers.missed[(O, k)] = Union{get(answers.missed, (O, k), Union{}), T})
     end
     return nothing
+end
+
+# An object that no statement makes: a constant of the program, or what a call is known to answer. What its fields hold is as good as stored, and
+# where it is met beside an object the flow never saw made, only here
+@quarantine pin"pkg/vm/lib/transformations/type_flow/analysis.dart:1251 _FieldValue.setValue" "what the fields of a constant hold is among the values of each, as dart's analysis of constants adds it" Core.PartialStruct function note_object!(answers::FlowAnswers, @nospecialize(x))::Nothing
+    isempty(answers.fields) && return nothing
+    if x isa Core.Const
+        local T = typeof(x.val)
+        any(((O, _),) -> O === T, keys(answers.fields)) || return nothing
+        for k in 1:nfields(x.val)
+            isdefined(x.val, k) && note_store!(answers, T, k, Core.Typeof(getfield(x.val, k)))
+        end
+    elseif x isa Core.PartialStruct
+        # (known in part, it was made by a statement or is still made by the call, and the store is met there; a constant in it may be met only here)
+        foreach(part -> note_object!(answers, part), x.fields)
+    end
+    return nothing
+end
+@quarantine pin"julia/Compiler/src/abstractinterpretation.jl:2969 abstract_eval_special_value" "a constant written in the program, checked against the types its fields were found to hold" Core.Compiler.abstract_eval_special_value function Core.Compiler.abstract_eval_special_value(interp::WasmInterpreter, @nospecialize(e), sstate::Core.Compiler.StatementState, sv::Core.Compiler.AbsIntState)::Core.Compiler.RTEffects
+    local found = @invoke Core.Compiler.abstract_eval_special_value(interp::Core.Compiler.AbstractInterpreter, e::Any, sstate::Core.Compiler.StatementState, sv::Core.Compiler.AbsIntState)
+    interp.answers === nothing || found.rt isa Core.Const && note_object!(interp.answers, found.rt)
+    return found
+end
+@quarantine pin"julia/Compiler/src/abstractinterpretation.jl:3804 abstract_eval_basic_statement" "an object a statement is known to answer, checked against the types its fields were found to hold" Core.Compiler.abstract_eval_basic_statement function Core.Compiler.abstract_eval_basic_statement(interp::WasmInterpreter, @nospecialize(stmt), sstate::Core.Compiler.StatementState, frame::Core.Compiler.InferenceState,
+                                       result::Union{Nothing,Core.Compiler.Future{Core.Compiler.RTEffects}} = nothing)::Union{Core.Compiler.AbstractEvalBasicStatementResult,Core.Compiler.Future{Core.Compiler.RTEffects}}
+    local found = @invoke Core.Compiler.abstract_eval_basic_statement(interp::Core.Compiler.AbstractInterpreter, stmt::Any, sstate::Core.Compiler.StatementState, frame::Core.Compiler.InferenceState, result::Union{Nothing,Core.Compiler.Future{Core.Compiler.RTEffects}})
+    interp.answers === nothing || found isa Core.Compiler.AbstractEvalBasicStatementResult && (found.rt isa Core.Const || found.rt isa Core.PartialStruct) && note_object!(interp.answers, found.rt)
+    return found
 end
 
 # the function a broadcast of arguments of these types enters, where it is not Base's: one or more is a tuple whose type leaves an element open. So

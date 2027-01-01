@@ -151,6 +151,16 @@ end
 @quarantine pin"julia/src/datatype.c:2313 jl_get_field_offset" "the offsets of a type's fields, which its layout says when the program is compiled" Base.fieldoffset function field_offsets(::Type{T})::Tuple{Vararg{Int}} where {T}
     return ntuple(k -> Int(fieldoffset(T, k)), fieldcount(T))
 end
+# the size Julia's runtime gives a type with a parameter left open, such as Vector, whose layout no parameter bears on: asked when the program
+# is compiled, as its fields' offsets are. -1 of one with none (Julia 1.12 ends the process when it is asked of a Memory's)
+@quarantine pin"julia/src/builtins.c:530 jl_f_sizeof" "the size of a type whose layout does not turn on its open parameters, which its layout says when the program is compiled" Core.sizeof function open_size(::Type{T})::Int where {T}
+    Base.unwrap_unionall(T) isa DataType && !(T <: GenericMemory) || return -1
+    try
+        return Core.sizeof(T)
+    catch
+        return -1
+    end
+end
 
 # how many methods can call an `F`, `length(methods(f))`: the interpreter's answer, a constant of the program, Julia's own
 # method tables' when it is compiled
@@ -651,7 +661,7 @@ end
         join.parent = mi
         return Core.Compiler.InferenceState(result, join, cache_mode, interp)
     end
-    called === apply_args || called === enter_varargs || called === method_count || called === function_text || called === static_parameter || called === field_offsets || called === new_of_flag || called === linked_call ||
+    called === apply_args || called === enter_varargs || called === method_count || called === function_text || called === static_parameter || called === field_offsets || called === open_size || called === new_of_flag || called === linked_call ||
         return @invoke Core.Compiler.InferenceState(result::Core.Compiler.InferenceResult, cache_mode::UInt8, interp::Core.Compiler.AbstractInterpreter)
     # splat_call gives the call every type it needs; without them the method's own body, a throw, would stand for the call.
     # method_count or function_text of a value of unknown type is one of its answers, and the call one for type flow to resolve (_open_builtins!)
@@ -660,7 +670,7 @@ end
     local known = isdispatchtuple(mi.specTypes) || (called === apply_args || called === enter_varargs) && Base.isvarargtype(last(mi.specTypes.parameters)) === false &&
         isdispatchtuple(Tuple{mi.specTypes.parameters[1:3]...,Tuple{(T === Type ? DataType : T for T in fieldtypes(mi.specTypes.parameters[4]))...},mi.specTypes.parameters[5:end]...})
     # a body for any type, which no program enters: the method's own
-    called === field_offsets && !known &&
+    (called === field_offsets || called === open_size) && !known &&
         return @invoke Core.Compiler.InferenceState(result::Core.Compiler.InferenceResult, cache_mode::UInt8, interp::Core.Compiler.AbstractInterpreter)
     local settled = called !== static_parameter ? nothing : known ? static_parameter_of(mi.specTypes.parameters) : settled_parameter(mi.specTypes.parameters)
     known || called === method_count || called === function_text || called === static_parameter || error("WasmTarget: $(mi.specTypes) inferred without its types")
@@ -675,6 +685,7 @@ end
         called === apply_args ? apply_args_source(marked_signature(asked), table, interp.answers === nothing ? nothing : get(interp.answers.counted, marked_signature(asked), nothing), first_few) :
         called === enter_varargs ? enter_varargs_source(marked_signature(asked), table, first_few) :
         called === static_parameter ? constant_source(settled, Any, Any[:at, :sig, :args], true) :
+        called === open_size ? constant_source(Some(open_size(asked.parameters[1])), Int) :
         called === field_offsets ? constant_source(Some(field_offsets(asked.parameters[1])), Tuple{Vararg{Int}}) :
         called === function_text ? constant_source(known ? Some(function_text_of(asked, interp.world)) : nothing, Union{Nothing,String}) :
         constant_source(known ? Some(length(Base._methods_by_ftype(Tuple{asked,Vararg{Any}}, nothing, -1, interp.world)::Vector)) : nothing, Int)

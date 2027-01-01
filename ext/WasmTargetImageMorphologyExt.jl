@@ -22,8 +22,10 @@ WasmTarget.@wasm_overlay function ImageMorphology.component_boxes(A::AbstractArr
     mn, mx = extrema(A)
     mn == 0 || mn == 1 || throw(ArgumentError("The input labeled array should contain background label `0` as the minimum value"))
     R = CartesianIndices(A)
-    lows = ImageMorphology.OffsetArrays.OffsetArray(fill(last(R), mx + 1 - mn), mn - 1)
-    highs = ImageMorphology.OffsetArrays.OffsetArray(fill(first(R), mx + 1 - mn), mn - 1)
+    # (an unsigned label has no -1)
+    count, offset = mn == 1 ? (mx, 0) : (1 + mx, -1)
+    lows = ImageMorphology.OffsetArrays.OffsetArray(fill(last(R), count), offset)
+    highs = ImageMorphology.OffsetArrays.OffsetArray(fill(first(R), count), offset)
     for i in R
         label = A[i]
         lows[label] = min(i, lows[label])

@@ -165,6 +165,25 @@ put!(k::Kept, x) = (k.x = x; k)
 @noinline held(n) = (h = Held((n, 2n)); h.x isa Tuple{Int,Int} ? h.x[2] : -1)
 @noinline kept(n) = (k = put!(Kept("k"), (n, 3n)); k.x isa Tuple{Int,Int} ? k.x[2] : -1)
 b3(n::Int64) = string(VALUES[n], HELD[n].x, held(n))
+# and of an object no statement makes: a constant, by its name or as what a call answers
+const ONE = Held(1)
+@noinline one() = Held(1)
+@noinline one(b) = b ? Held(1) : Held("z")
+@noinline function constant(n)
+    local h = n > 0 ? ONE : Held(n == 0 ? "a" : "b")
+    return h.x isa Int ? 1 : 0
+end
+@noinline function answered(n)
+    local h = n > 0 ? one() : Held(n == 0 ? "a" : "b")
+    return h.x isa Int ? 1 : 0
+end
+@noinline function answered_of(n)
+    local h = n > 0 ? one(true) : Held(n == 0 ? "a" : "b")
+    return h.x isa Int ? 1 : 0
+end
+b5(n::Int64) = string(VALUES[n], HELD[n].x, constant(n))
+b6(n::Int64) = string(VALUES[n], HELD[n].x, answered(n))
+b7(n::Int64) = string(VALUES[n], HELD[n].x, answered_of(n))
 b4(n::Int64) = string(VALUES[n], KEPT[n].x, kept(n))
 end
 
