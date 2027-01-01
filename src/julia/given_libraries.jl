@@ -36,8 +36,12 @@ end
         local size = parse(Int, strip(String(bytes[k+48:k+57])))
         local member = bytes[k+60:min(end, k + 59 + size)]
         # (a name of more than 16 letters stands before the object, by the BSD form)
-        startswith(name, "#1/") && (member = member[parse(Int, name[4:end])+1:end])
-        name in ("/", "//", "/SYM64/") || startswith(name, "__.SYMDEF") || length(member) >= 9 && member[1:9] == codeunits("__.SYMDEF") || wasm_functions!(found, member, at)
+        if startswith(name, "#1/")
+            local long = parse(Int, name[4:end])
+            name = String(member[1:long])
+            member = member[long+1:end]
+        end
+        name in ("/", "//", "/SYM64/") || startswith(name, "__.SYMDEF") || wasm_functions!(found, member, at)
         k += 60 + size + size % 2
     end
     return nothing

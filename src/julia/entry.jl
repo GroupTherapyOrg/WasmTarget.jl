@@ -27,7 +27,9 @@ Typed compile configuration for `compile(entries; config)`:
 - `opt_level`: `:Os` (default), `:Oz`, `:O2`, `:O3`
 - `host_modules`: module names allowed for foreign host imports
 - `libraries`: the C libraries to link, each the name its `ccall`s have for it and its wasm32 archive or archives,
-  `["libz" => "libz.a"]`. A library is linked into the module, and only the functions the program calls are
+  `["libz" => "libz.a"]`. A library is linked into the module, and only the functions the program calls are.
+  C's `long` and `size_t` are 4 bytes there and 8 in Julia: an array of them is read wrongly and not caught, so the C code should
+  say `int64_t`, or the call pass an `Int32` array declared as `Ptr{Int32}`
 - `world`: world age at which inference and trim verification run
 - `trim_patches`: enable layered `juliac --trim` overlays (default `true`)
 - `pre_image_hooks`: zero-arg hooks invoked before world capture

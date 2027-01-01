@@ -37,6 +37,10 @@ int counter_close_all(counter **cs, int n) {
 }
 void counter_double(short *xs, size_t n) { for (size_t i = 0; i < n; i++) xs[i] *= 2; }
 float counter_scale(float x, long long k) { return x * (float)k; }
+const char *counter_none(void) { return 0; }
+const char *counter_find(const char *s, int c) { for (; *s; s++) if (*s == c) return s; return 0; }
+const double *counter_largest(const double *xs, long long n) { const double *m = xs; for (long long i = 1; i < n; i++) if (xs[i] > *m) m = xs + i; return m; }
+int counter_first(int n, ...) { __builtin_va_list a; __builtin_va_start(a, n); int r = __builtin_va_arg(a, int); __builtin_va_end(a); return r; }
 double counter_apply(double (*f)(double), double x) { return f(x); }
 
 // what only an operating system answers
