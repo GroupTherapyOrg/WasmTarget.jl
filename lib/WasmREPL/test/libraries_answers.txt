@@ -37,3 +37,5 @@ true
 (7.5, 2.5, "could not load symbol \"absent\":")
 -- 18
 (0, 1, 0, 0, 1, UInt8[0x1f, 0x8b, 0x08], true, true, 1104948176)
+-- 19
+(0, 1, 0, 0, 1, 0, true, true, true, 0x07)

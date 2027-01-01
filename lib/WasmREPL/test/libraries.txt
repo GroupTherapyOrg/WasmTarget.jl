@@ -65,3 +65,26 @@ c = ccall((:deflateEnd, "libz"), Cint, (Ref{Z},), z); y = stream()
 d = ccall((:inflateInit2_, "libz"), Cint, (Ref{Z}, Cint, Cstring, Cint), y, 47, version(), sizeof(Z))
 back, e = through(y, [packed[1:20], packed[21:end]], (z, how) -> ccall((:inflate, "libz"), Cint, (Ref{Z}, Cint), z, how), 20000)
 (a, b, c, d, e, packed[1:3], length(packed) < 200, back == text, Int(ccall((:crc32, "libz"), Culong, (Culong, Ptr{UInt8}, Cuint), 0, text, length(text))))
+-- 19
+mutable struct Z; in::Ptr{UInt8}; nin::Cuint; tin::Culong; out::Ptr{UInt8}; nout::Cuint; tout::Culong; msg::Ptr{UInt8}; state::Ptr{Cvoid}; alloc::Ptr{Cvoid}; free::Ptr{Cvoid}; own::Ptr{Cvoid}; kind::Cint; adler::Culong; kept::Culong; end
+const COUNT = [0, 0]
+room_of(::Ptr{Cvoid}, n::Cuint, size::Cuint)::Ptr{Cvoid} = (COUNT[1] += 1; ccall(:jl_malloc, Ptr{Cvoid}, (Csize_t,), Csize_t(n) * size))
+give_back(::Ptr{Cvoid}, p::Ptr{Cvoid})::Cvoid = (COUNT[2] += 1; ccall(:jl_free, Cvoid, (Ptr{Cvoid},), p))
+stream() = Z(C_NULL, 0, 0, C_NULL, 0, 0, C_NULL, C_NULL, @cfunction(room_of, Ptr{Cvoid}, (Ptr{Cvoid}, Cuint, Cuint)), @cfunction(give_back, Cvoid, (Ptr{Cvoid}, Ptr{Cvoid})), C_NULL, 0, 0, 0); version() = unsafe_string(ccall((:zlibVersion, "libz"), Ptr{UInt8}, ()))
+function through(z, parts, step, n)                          # one call of the library for each part, as a stream is written
+    out = UInt8[]; room = zeros(UInt8, n); r = Cint(0)
+    for (k, p) in enumerate(parts); GC.@preserve p room begin
+        z.in = pointer(p); z.nin = length(p); z.out = pointer(room); z.nout = n
+        r = step(z, k == length(parts) ? 4 : 0); append!(out, room[1:n-z.nout])
+    end; end
+    (out, r)
+end
+text = codeunits(join(("line $(i % 7) of a text" for i in 1:300), '\n')); z = stream()
+a = ccall((:deflateInit2_, "libz"), Cint, (Ref{Z}, Cint, Cint, Cint, Cint, Cint, Cstring, Cint), z, 6, 8, 31, 8, 0, version(), sizeof(Z))
+packed, b = through(z, [text[1:2000], text[2001:end]], (z, how) -> ccall((:deflate, "libz"), Cint, (Ref{Z}, Cint), z, how), 4000)
+c = ccall((:deflateEnd, "libz"), Cint, (Ref{Z},), z); y = stream()
+d = ccall((:inflateInit2_, "libz"), Cint, (Ref{Z}, Cint, Cstring, Cint), y, 47, version(), sizeof(Z))
+back, e = through(y, [packed[1:20], packed[21:end]], (z, how) -> ccall((:inflate, "libz"), Cint, (Ref{Z}, Cint), z, how), 20000)
+f = ccall((:inflateEnd, "libz"), Cint, (Ref{Z},), y)
+p = Ptr{UInt8}(Libc.malloc(4)); unsafe_store!(p, 7, 2); p = Ptr{UInt8}(Libc.realloc(p, 400)); kept = unsafe_load(p, 2); Libc.free(p)
+(a, b, c, d, e, f, back == text, COUNT[1] > 4, COUNT[1] == COUNT[2], kept)

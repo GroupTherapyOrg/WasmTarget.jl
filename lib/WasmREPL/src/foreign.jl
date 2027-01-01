@@ -462,7 +462,7 @@ function foreign(n::Symbol, a::Vector{Any}, fr::Frame)      # a[1] is the type o
         return zero_of(rt::PData)
     elseif n === :jl_check_top_level_effect || n === :jl_uv_flush || n === :jl_gc_disable_finalizers_internal || n === :jl_gc_enable_finalizers_internal ||
            n === :jl_gc_run_pending_finalizers || n === :jl_set_peek_cond || n === :jl_enter_threaded_region || n === :jl_exit_threaded_region || n === :jl_cpu_wake || n === :jl_cpu_suspend ||
-           n === :jl_sigatomic_begin || n === :jl_sigatomic_end || n === :jl_iolock_begin || n === :jl_iolock_end || n === :uv_update_time || n === :free
+           n === :jl_sigatomic_begin || n === :jl_sigatomic_end || n === :jl_iolock_begin || n === :jl_iolock_end || n === :uv_update_time
         return nothing
     elseif n === :jl_binding_resolved_p || n === :jl_boundp
         return Int32(global_defined(a[2]::PModule, a[3]::Symbol))
@@ -613,8 +613,14 @@ function foreign(n::Symbol, a::Vector{Any}, fr::Frame)      # a[1] is the type o
         return nothing
     elseif n === :jl_global_event_loop
         return PPtr(rt::PData, nothing, 0)
-    elseif n === :malloc
-        return PPtr(rt::PData, new_mem(T_.MemoryUInt8, count_of(a[2])), 0)
+    elseif n === :malloc || n === :jl_malloc
+        return allocated(rt::PData, count_of(a[2]))
+    elseif n === :calloc || n === :jl_calloc
+        return allocated(rt::PData, Base.checked_mul(count_of(a[2]), count_of(a[3])), true)
+    elseif n === :realloc || n === :jl_realloc
+        return allocated_again(rt::PData, as_ptr(a[2]), count_of(a[3]))
+    elseif n === :free || n === :jl_free
+        return freed(as_ptr(a[2]))
     elseif n === :jl_get_excstack
         return exception_stack(a[2]::PObj, flag(a[3]))
     elseif n === :jl_uncompress_argnames

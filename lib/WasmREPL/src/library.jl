@@ -413,9 +413,37 @@ function callback_place(l::Library, b::Callback)::Int
         Int(host_callback(l.id, (length(CALLBACKS) - 1) % Int32))
     end
 end
+const CALLED_FROM = Ref{Union{Nothing,Library}}(nothing)     # the library that a function of the program's is called by, as it runs
+"""
+What C's `malloc` gives: memory of the page's, or, in a function a library calls, of that library's. The library may have asked for it
+to use it itself (zlib does, of CodecZlib).
+"""
+function allocated(T::PData, n::Int, zeros::Bool = false)::PPtr
+    local l = CALLED_FROM[]
+    l === nothing && return PPtr(T, new_mem(T_.MemoryUInt8, n), 0)
+    local a = allocate(l, n)
+    zeros && for i in 0:8:n-1; poke(l, a + i, UInt128(0), min(8, n - i)); end
+    return PPtr(T, l, a)
+end
+function allocated_again(T::PData, p::PPtr, n::Int)::PPtr
+    local b = p.base
+    if b isa Library
+        host_give_long(p.at % Int32, Int32(0)); host_give_long(max(n, 8) % Int32, Int32(0))
+        host_call(library_function(b, :realloc)) == 2 || err(:OutOfMemoryError)
+        return PPtr(T, b, Int(host_low(Int32(0)) % UInt32))
+    end
+    b === nothing && return allocated(T, n)
+    local old = b::PMem; local new = new_mem(T_.MemoryUInt8, n)
+    for i in 0:min(n, old.n)-1; new.b[i+1] = old.b[i+1]; end
+    return PPtr(T, new, 0)
+end
+"C's `free`: the page's memory is collected, a library's is given back to it."
+freed(p::PPtr)::Nothing = (local b = p.base; b isa Library && p.at != 0 && release(b, p.at); nothing)
 "A library calls one (src/fast.mjs): its arguments are with the browser, which is given the result; 1 where it threw."
 function called_back(k::Int32)::Int32
     local b, l = CALLBACKS[k+1]
+    local before = CALLED_FROM[]
+    CALLED_FROM[] = l
     try
         local args = Any[b.f]
         for (i, T) in enumerate(b.params)
@@ -425,8 +453,10 @@ function called_back(k::Int32)::Int32
         local out = call(args)
         write_views(l)
         b.result === T_.Nothing || pass(passed(Crossing(l), out, b.result))
+        CALLED_FROM[] = before
         return Int32(0)
     catch e
+        CALLED_FROM[] = before
         THROWN_BACK[] = e isa PageThrow ? e : PageThrow(host_error(e))
         return Int32(1)
     end

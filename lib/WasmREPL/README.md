@@ -34,10 +34,9 @@ ends in another digit (the page has no LAPACK), two print times or random number
 ## What does not work yet
 
 - A first visit downloads about 23 MB, compressed. This is the main thing to improve, with the time a new function takes to compile.
-- Packages that need a C library other than those in `build/libraries`, or run a program while they install.
+- Packages that need a C library they do not carry and the site does not have (`build/libraries`), or run a program while they install.
 - `eigen(A, B)` and `schur(A, B)` of two general matrices, `readline()`, and more than one thread.
 - A stack trace gives the line where a function of Julia's own starts, not the statement, and leaves out inlined functions.
-- CSV comes without its compiled code: that asks for a part of zlib the page does not have.
 - Package files come from jsDelivr by version tag and are not checked against the registry's `git-tree-sha1`.
 
 ## Build and run
