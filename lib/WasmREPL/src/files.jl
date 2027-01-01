@@ -15,11 +15,14 @@ const REQUEST = Request(0, "", String[], PageFile(UInt8[], true, nothing, UInt32
 next_number()::Int = (REQUEST.made += 1)
 new_file(dir::Bool, link::Union{Nothing,String} = nothing, mode::Int = dir ? 493 : 420)::PageFile =
     PageFile(UInt8[], dir, link, (mode | (link !== nothing ? 0xa000 : dir ? 0x4000 : 0x8000)) % UInt32, time(), next_number(), 1)
+"`/dev/null`: what is written there is gone."
+const DEV_NULL = PageFile(UInt8[], false, nothing, 0x000021b6, 0.0, 0, 1)      # (a device, by its mode)
 "What a page's files are as it starts, beside its empty folders: a path, then what is in it, and so on. The `Project.toml` of each standard library."
 const START_FILES = Ref(String[])
 function start_files!()::Nothing
     isempty(FILES) || return nothing
     for p in ("/", "/tmp", "/home", "/home/web_user", "/home/web_user/.julia", "/home/web_user/.julia/registries", REGISTRY); FILES[p] = new_file(true); end
+    FILES["/dev"] = new_file(true); FILES["/dev/null"] = DEV_NULL
     local fs = START_FILES[]
     for k in 1:2:length(fs)
         local p = fs[k]
@@ -182,7 +185,7 @@ function read_file!(o::OpenFile, to::PPtr, n::Int)::Int
     o.at += k
     return k
 end
-write_byte!(o::OpenFile, u::UInt8)::Nothing = (local b = o.file.bytes; while length(b) < o.at; push!(b, 0x00); end; o.at == length(b) ? push!(b, u) : (b[o.at+1] = u); o.at += 1; nothing)
+write_byte!(o::OpenFile, u::UInt8)::Nothing = (o.file === DEV_NULL && return nothing; local b = o.file.bytes; while length(b) < o.at; push!(b, 0x00); end; o.at == length(b) ? push!(b, u) : (b[o.at+1] = u); o.at += 1; nothing)
 function write_file!(o::OpenFile, from::PPtr, n::Int)::Int
     o.appends && (o.at = length(o.file.bytes))
     for i in 1:n; write_byte!(o, get_byte(from.base, from.at + i - 1)); end

@@ -466,3 +466,41 @@ setprecision(BigFloat, 128) do; f1(n, x) = (z = BigFloat(); n === :gamma ? ccall
 a = typemax(UInt128); (BigInt(a), BigInt(typemin(Int128)), BigInt[1, a, -3], big(a) + 1, BigInt(Int128(5)), big(2)^200 % BigInt(a), convert(BigInt, 0x1ffffffffffffffff), BigInt(nextfloat(1e300)) % 1000, BigInt(a) == a)
 -- 222
 c1(p, q, n) = ccall(:memcmp, Cint, (Ptr{UInt8}, Ptr{UInt8}, Csize_t), p, q, n); c2(p) = ccall("strlen", Csize_t, (Ptr{UInt8},), p); c3(x) = (z = BigFloat(); ccall((:mpfr_sqrt, Base.MPFR.libmpfr), Int32, (Ref{BigFloat}, Ref{BigFloat}, Int32), z, x, 0); z); same(a, b) = (GC.@preserve a b r = c1(pointer(a), pointer(b), 3) == 0 ? "same" : "other"; r * "!"); P = Ptr{UInt8}; (same("abcd", "abce"), same("abc", "abd"), [same("abc", "abc") for _ in 1:5] == fill("same!", 5), Base.return_types(c1, (P, P, Int)), Base.return_types(c2, (P,)), c2(pointer("four")), Base.return_types(c3, (BigFloat,)), c3(big(4.0)), Base.infer_return_type(same, (String, String)))
+-- 223
+p = tempname(); f = open(p, "w"); a = redirect_stdout(f) do; println("to the file"); 7; end; close(f); g(x) = (println("noise ", x); x + 1); b = redirect_stdout(() -> g(1), devnull); OLD = stdout; redirect_stdout(devnull); println("nothing of this"); print(stdout, 5); c = stdout === devnull; redirect_stdout(OLD); q = tempname(); redirect_stdio(stdout = q) do; println("by path"); end; println("seen"); (a, read(p, String), b, c, read(q, String), write("/dev/null", "abc"), filesize("/dev/null"), read("/dev/null", String), isfile("/dev/null"))
+-- 224
+const MASK3 = """
+    define i64 @entry(ptr %p, i8 %d, i8 %cr, i8 %lf) #0 {
+        %x = load <64 x i8>, ptr %p, align 1
+        %d0 = insertelement <64 x i8> undef, i8 %d, i32 0
+        %dv = shufflevector <64 x i8> %d0, <64 x i8> undef, <64 x i32> zeroinitializer
+        %c0 = insertelement <64 x i8> undef, i8 %cr, i32 0
+        %cv = shufflevector <64 x i8> %c0, <64 x i8> undef, <64 x i32> zeroinitializer
+        %e1 = icmp eq <64 x i8> %x, %dv ; the commas
+        %e2 = icmp eq <64 x i8> %x, %cv
+        %o1 = or <64 x i1> %e1, %e2
+        %m = bitcast <64 x i1> %o1 to i64
+        ret i64 %m
+    }
+    attributes #0 = { alwaysinline }"""
+marks(s) = GC.@preserve s Base.llvmcall((MASK3, "entry"), UInt64, Tuple{Ptr{UInt8},UInt8,UInt8,UInt8}, pointer(s), UInt8(','), UInt8('\n'), 0x00)
+const V4 = NTuple{4,VecElement{Float32}}
+v4(x...) = map(y -> VecElement(Float32(y)), x)
+plus(a, b) = Base.llvmcall("%3 = fadd fast <4 x float> %0, %1\n%4 = fmul <4 x float> %3, <float 2.0, float 0.5, float 1.0, float 0x3FF8000000000000>\nret <4 x float> %4", V4, Tuple{V4,V4}, a, b)
+most(a, b) = Base.llvmcall("%3 = fcmp ogt <4 x float> %0, %1\n%4 = select <4 x i1> %3, <4 x float> %0, <4 x float> %1\nret <4 x float> %4", V4, Tuple{V4,V4}, a, b)
+ints(a, b) = Base.llvmcall("%3 = sdiv i32 %0, %1\n%4 = sext i32 %3 to i64\n%5 = shl nsw i64 %4, 3\n%6 = icmp slt i32 %0, 0\n%7 = zext i1 %6 to i64\n%8 = sub i64 %5, %7\nret i64 %8", Int64, Tuple{Int32,Int32}, a, b)
+half_(a) = Base.llvmcall("%2 = uitofp i16 %0 to double\n%3 = fdiv double %2, 2.0\nret double %3", Float64, Tuple{UInt16}, a)
+third(p, i) = Base.llvmcall("%3 = getelementptr inbounds i32, ptr %0, i64 %1\n%4 = load i32, ptr %3, align 4\n%5 = add i32 %4, 1\nstore i32 %5, ptr %3, align 4\nret i32 %4", Int32, Tuple{Ptr{Int32},Int64}, p, i)
+const QUOTES = """
+    define i64 @entry(i64 %m) #0 {
+        %a = insertelement <1 x i64> zeroinitializer, i64 %m, i32 0
+        %b = insertelement <1 x i64> zeroinitializer, i64 -1, i32 0
+        %r = call <2 x i64> asm sideeffect ".arch_extension aes\\0Apmull \$0.1q, \$1.1d, \$2.1d", "=w,w,w"(<1 x i64> %a, <1 x i64> %b)
+        %hi = extractelement <2 x i64> %r, i32 1
+        %lo = extractelement <2 x i64> %r, i32 0
+        %x = sub i64 %hi, %lo
+        ret i64 %x
+    }"""
+inside(m) = Base.llvmcall((QUOTES, "entry"), UInt64, Tuple{UInt64}, m)
+ys = Int32[10, 20, 30]
+(inside(0x8000000000801024), marks("a,b,c\n" * "x"^57 * ",y"), plus(v4(1, 2, 3, 4), v4(5, 6, 7, 8)), most(v4(1, 9, NaN, 4), v4(5, 6, 7, -8)), ints(Int32(-7), Int32(2)), half_(UInt16(7)), GC.@preserve(ys, third(pointer(ys), 2)), ys, [half_(UInt16(i)) for i in 1:4], Base.infer_return_type(plus, (V4, V4)))

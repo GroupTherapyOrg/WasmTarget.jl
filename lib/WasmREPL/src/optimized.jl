@@ -202,7 +202,8 @@ function add_caller!(s::PSpec, ci::PObj)::Nothing
     local cs = callers_of(s)
     if cs === NO_SPECS
         s.callers = cs = Any[]
-        local f = unwrap_all((unwrap_all(s.types)::PData).params[1])
+        local sig = unwrap_all(s.types)                      # (of several signatures at once, any function's)
+        local f = sig isa PData && !isempty(sig.params) ? unwrap_all(sig.params[1]) : nothing
         local n = f isa PData ? f.name : f isa PTypeOf && unwrap_all(f.T) isa PData ? (unwrap_all(f.T)::PData).name : NAMES.any.name
         local w = watched(n)
         w === NO_SPECS ? (WATCHED[n.id] = Any[s]) : push!(w, s)
@@ -213,7 +214,7 @@ function add_caller!(s::PSpec, ci::PObj)::Nothing
 end
 "A call of these types that no one method was found for, or `invoke` with them (gf.c jl_method_table_add_backedge)."
 function add_signature!(@nospecialize(sig), ci::PObj)::Nothing
-    add_caller!(PSpec(nothing, sig, Any[], nothing, nothing, true), ci)
+    sig isa PBottomType || add_caller!(PSpec(nothing, sig, Any[], nothing, nothing, true), ci)           # (no method takes arguments there are none of)
     return nothing
 end
 "1.14's builtins of a binding's partition, as those of its module and name."

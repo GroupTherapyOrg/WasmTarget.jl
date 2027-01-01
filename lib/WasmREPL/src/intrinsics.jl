@@ -74,6 +74,8 @@ function intrinsic(c::Int, a::Vector{Any})       # a[1] is the intrinsic itself;
         local same = values_egal(old, a[3])
         same && store!(p, E, a[4], 0)
         return replaced(E, old, same)
+    elseif c == 90
+        return llvmcall(a)
     elseif c == 91 || c == 92
         return false
     end

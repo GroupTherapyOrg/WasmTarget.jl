@@ -75,6 +75,7 @@ function note_places!(p::Image)::Nothing
         noted[i] && continue
         noted[i] = true
         local x = p.objects[i]
+        p.bytes[p.records[i]+1] == R_THERE % UInt8 && continue            # (it only names another file's)
         x isa Kept_ && (PLACED[x] = Placed(p, i))
     end
     return nothing

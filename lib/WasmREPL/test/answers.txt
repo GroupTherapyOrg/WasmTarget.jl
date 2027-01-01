@@ -630,3 +630,8 @@ StackOverflowError()
 (340282366920938463463374607431768211455, -170141183460469231731687303715884105728, BigInt[1, 340282366920938463463374607431768211455, -3], 340282366920938463463374607431768211456, 5, 4722366482869645213696, 36893488147419103231, 576, true)
 -- 222
 ("same!", "other!", true, Any[Int32], Any[UInt64], 0x0000000000000004, Any[BigFloat], 2.0, String)
+-- 223
+seen
+(7, "to the file\n", 2, true, "by path\n", 3, 0, "", false)
+-- 224
+(0xffffffffff001fc7, 0x800000000000002a, (VecElement{Float32}(12.0f0), VecElement{Float32}(4.0f0), VecElement{Float32}(10.0f0), VecElement{Float32}(18.0f0)), (VecElement{Float32}(5.0f0), VecElement{Float32}(9.0f0), VecElement{Float32}(7.0f0), VecElement{Float32}(4.0f0)), -25, 3.5, 30, Int32[10, 20, 31], [0.5, 1.0, 1.5, 2.0], NTuple{4, VecElement{Float32}})

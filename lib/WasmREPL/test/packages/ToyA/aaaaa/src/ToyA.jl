@@ -1,5 +1,6 @@
 "A toy."
 module ToyA
+met(x) = "nothing else"
 export Box, unbox, @twice
 abstract type Shape end
 "A box."
