@@ -33,7 +33,8 @@ end
 # ---- while a package is loaded from its source -----------------------------------------------------------------------------------
 
 function begin_recording!(key::String, name::String, uuid::UInt128)::Nothing
-    push!(RECORDINGS, Recording(key, name, uuid, _ids[], PModule[], PMethod[], PModule[]))
+    push!(RECORDINGS, Recording(key, name, uuid, _ids[], PModule[], PMethod[], PModule[], RESTORING[]))
+    RESTORING[] = false
     # what it makes has identities no other package's has, and no page's own
     key == "" || (_ids[] = mix(mix(text_hash(key), (uuid >> 64) % UInt), uuid % UInt) & 0x7fffffff00000000 | 0x4000000000000000)
     return nothing
@@ -41,6 +42,7 @@ end
 "Its end: its file, or nothing where it has none or `why` there can be none; then its `__init__`s."
 function end_recording!(loaded::Bool)::Union{Nothing,Vector{UInt8}}
     local x = pop!(RECORDINGS)
+    RESTORING[] = x.restoring
     local bytes = nothing
     if loaded && x.key != ""
         bytes = try
@@ -429,7 +431,9 @@ function restore_package!(p::PackageImage)::Union{Nothing,Vector{Any}}
     p.from = 0
     local modules, ready, methods = values!(r), values!(r), values!(r)
     PACKAGES[p.key] = p
+    RESTORING[] = true
     for m in methods; add_method!(m::PMethod); end
+    RESTORING[] = false
     same && restore_code!(p, Reader(p.code_from, p.image))
     forget_calls!()
     p.ready = PModule[m::PModule for m in ready]
@@ -464,7 +468,7 @@ function restore_package(key::String)::Union{Nothing,PObj}
     local modules = restore_package!(p)
     return modules === nothing ? nothing : new_vector(T_.ArrayAny, modules)
 end
-start_package(key::String)::Nothing = (local p = PACKAGES[key]; local ready = p.ready; p.ready = PModule[]; run_inits(ready))
+start_package(key::String)::Nothing = (local p = PACKAGES[key]; local ready = p.ready; p.ready = PModule[]; local outer = RESTORING[]; RESTORING[] = true; try; run_inits(ready); finally; RESTORING[] = outer; end; nothing)
 "Keep the file of the package that was loaded, or say why it has none."
 function finish_recording(loaded::Bool)::Union{Nothing,String}
     local key = last(RECORDINGS).key

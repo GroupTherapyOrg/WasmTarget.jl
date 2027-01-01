@@ -17,5 +17,5 @@ bump!() = (SEEN.n += 1)
 @generated function kind(x); string(x); end
 module Inner; using ..ToyA: Box; f(x) = Box(x + 1); const g = x -> x^2; end
 @enum Fruit apple = 1 pear
-__init__() = (STARTED[] = true)
+__init__() = (STARTED[] = true; @eval Base.zero(::Type{Count}) = Count(0))
 end

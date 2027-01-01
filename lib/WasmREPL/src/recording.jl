@@ -8,8 +8,11 @@ mutable struct Recording
     const modules::Vector{PModule}
     const methods::Vector{PMethod}
     const ready::Vector{PModule}   # those whose `__init__` waits
+    const restoring::Bool          # what `RESTORING` was
 end
 const RECORDINGS = Recording[]
+"Whether another package is being read from its file meanwhile: what that adds is its own."
+const RESTORING = Ref(false)
 "Whether the page makes files for others: then a package's own workload runs as its file is made (PrecompileTools.jl), and all it calls is compiled."
 const GENERATING = Ref(false)
 "How many workloads are running."

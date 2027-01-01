@@ -11,7 +11,10 @@ if length(ARGS) == 1                                         # each session is a
         end
     end
     mktempdir() do files
+        # (one's file is there as the others' are made)
+        session(files, "1", ["using ToyA"])
         local made = session(files, "1", ["using ToyB, ToyC; ToyB.sum(ToyB.DEFAULT)"])
+        for name in ("ToyA/aaaaa/ToyA", "ToyB/bbbbb/ToyB", "ToyC/ccccc/ToyC"); isfile(joinpath(files, "compiled", "v1.14", name * ".image")) || (global wrong += 1; println("✗ no file for ", name)); end
         made[1] == "3" || (global wrong += 1; println("✗ making the files: ", made[1]))
         # the same answers, with what the workload called compiled already and nothing compiled here
         check(files, ["using ToyC; using ToyC: ToyA; P = ToyC.Pair2; (ToyC.total([1, 2, 3]), ToyC.total(Any[1, P(1, 2), ToyA.Box(4)]), ToyC.words(P(1, 2.5)), ToyC.area(P(1, ToyA.Box(2))), ToyC.maybe(3), last(ToyC.sorted(9)))" =>
@@ -23,7 +26,7 @@ if length(ARGS) == 1                                         # each session is a
             "ToyA.unbox(b::ToyA.Box{Int}) = 100; (ToyC.area(ToyA.Box(2)), ToyC.total(Any[ToyA.Box(4)]))" => "(500, 500)"])
         # the same, changed before the package is loaded
         check(files, ["using ToyA; ToyA.unbox(b::ToyA.Box{Int}) = 100; using ToyC; (ToyC.area(ToyA.Box(2)), ToyC.total(Any[ToyA.Box(4)]), ToyC.area(2))" => "(300, 300, 6)", "@stored" => "true"])
-        check(files, ["Base.isodd(x::Int) = true; using ToyA, ToyB; (unbox(ToyB.DEFAULT), sum(ToyB.DEFAULT), ToyA.STARTED[], ToyB.COUNT === ToyA.SEEN, ToyA.Inner.g(3), ToyA.pear)" => "([1, 2], 3, true, true, 9, ToyA.pear)"])
+        check(files, ["Base.isodd(x::Int) = true; using ToyA, ToyB; (unbox(ToyB.DEFAULT), sum(ToyB.DEFAULT), ToyA.STARTED[], ToyB.COUNT === ToyA.SEEN, ToyA.Inner.g(3), ToyA.pear, zero(ToyA.Count).n)" => "([1, 2], 3, true, true, 9, ToyA.pear, 0)"])
     end
     println(wrong == 0 ? "packages' files: all as expected" : "$wrong wrong")
     exit(wrong == 0 ? 0 : 1)
