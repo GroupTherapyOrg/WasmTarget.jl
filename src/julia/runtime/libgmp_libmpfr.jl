@@ -48,6 +48,12 @@ end
     mpq_take(a1)
     return nothing
 end
+@quarantine pin"julia/base/gmp.jl:154 gmpz" "libgmp's __gmpz_2fac_ui, its own code over copies of its operands" Core.UInt32 @noinline function __gmpz_2fac_ui(a1::Ptr{BigInt}, a2::Culong)::Nothing
+    ccall((:__gmpz_2fac_ui, "julia_c"), Cvoid, (UInt32, UInt64), mpz_result(UInt32(0)), a2)
+    mpz_take(a1, UInt32(0))
+    mpz_done(a1)
+    return nothing
+end
 @quarantine pin"julia/base/gmp.jl:154 gmpz" "libgmp's __gmpz_and, its own code over copies of its operands" Core.UInt32 @noinline function __gmpz_and(a1::Ptr{BigInt}, a2::Ptr{BigInt}, a3::Ptr{BigInt})::Nothing
     ccall((:__gmpz_and, "julia_c"), Cvoid, (UInt32, UInt32, UInt32), mpz_result(UInt32(0)), mpz_operand(UInt32(1), a2), mpz_operand(UInt32(2), a3))
     mpz_take(a1, UInt32(0))
@@ -102,6 +108,12 @@ end
     mpz_done(a1)
     return nothing
 end
+@quarantine pin"julia/base/gmp.jl:154 gmpz" "libgmp's __gmpz_fib_ui, its own code over copies of its operands" Core.UInt32 @noinline function __gmpz_fib_ui(a1::Ptr{BigInt}, a2::Culong)::Nothing
+    ccall((:__gmpz_fib_ui, "julia_c"), Cvoid, (UInt32, UInt64), mpz_result(UInt32(0)), a2)
+    mpz_take(a1, UInt32(0))
+    mpz_done(a1)
+    return nothing
+end
 @quarantine pin"julia/base/gmp.jl:154 gmpz" "libgmp's __gmpz_gcd, its own code over copies of its operands" Core.UInt32 @noinline function __gmpz_gcd(a1::Ptr{BigInt}, a2::Ptr{BigInt}, a3::Ptr{BigInt})::Nothing
     ccall((:__gmpz_gcd, "julia_c"), Cvoid, (UInt32, UInt32, UInt32), mpz_result(UInt32(0)), mpz_operand(UInt32(1), a2), mpz_operand(UInt32(2), a3))
     mpz_take(a1, UInt32(0))
@@ -130,18 +142,61 @@ end
     mpz_done(a1)
     return nothing
 end
+@quarantine pin"julia/base/gmp.jl:154 gmpz" "libgmp's __gmpz_jacobi, its own code over copies of its operands" Core.UInt32 @noinline __gmpz_jacobi(a1::Ptr{BigInt}, a2::Ptr{BigInt})::Int32 =
+    ccall((:__gmpz_jacobi, "julia_c"), Int32, (UInt32, UInt32), mpz_operand(UInt32(0), a1), mpz_operand(UInt32(1), a2))
+@quarantine pin"julia/base/gmp.jl:154 gmpz" "libgmp's __gmpz_kronecker_si, its own code over copies of its operands" Core.UInt32 @noinline __gmpz_kronecker_si(a1::Ptr{BigInt}, a2::Clong)::Int32 =
+    ccall((:__gmpz_kronecker_si, "julia_c"), Int32, (UInt32, Int64), mpz_operand(UInt32(0), a1), a2)
 @quarantine pin"julia/base/gmp.jl:154 gmpz" "libgmp's __gmpz_lcm, its own code over copies of its operands" Core.UInt32 @noinline function __gmpz_lcm(a1::Ptr{BigInt}, a2::Ptr{BigInt}, a3::Ptr{BigInt})::Nothing
     ccall((:__gmpz_lcm, "julia_c"), Cvoid, (UInt32, UInt32, UInt32), mpz_result(UInt32(0)), mpz_operand(UInt32(1), a2), mpz_operand(UInt32(2), a3))
     mpz_take(a1, UInt32(0))
     mpz_done(a1)
     return nothing
 end
+@quarantine pin"julia/base/gmp.jl:154 gmpz" "libgmp's __gmpz_legendre, its own code over copies of its operands" Core.UInt32 @noinline __gmpz_legendre(a1::Ptr{BigInt}, a2::Ptr{BigInt})::Int32 =
+    ccall((:__gmpz_legendre, "julia_c"), Int32, (UInt32, UInt32), mpz_operand(UInt32(0), a1), mpz_operand(UInt32(1), a2))
+@quarantine pin"julia/base/gmp.jl:154 gmpz" "libgmp's __gmpz_lucnum_ui, its own code over copies of its operands" Core.UInt32 @noinline function __gmpz_lucnum_ui(a1::Ptr{BigInt}, a2::Culong)::Nothing
+    ccall((:__gmpz_lucnum_ui, "julia_c"), Cvoid, (UInt32, UInt64), mpz_result(UInt32(0)), a2)
+    mpz_take(a1, UInt32(0))
+    mpz_done(a1)
+    return nothing
+end
+@quarantine pin"julia/base/gmp.jl:154 gmpz" "libgmp's __gmpz_mfac_uiui, its own code over copies of its operands" Core.UInt32 @noinline function __gmpz_mfac_uiui(a1::Ptr{BigInt}, a2::Culong, a3::Culong)::Nothing
+    ccall((:__gmpz_mfac_uiui, "julia_c"), Cvoid, (UInt32, UInt64, UInt64), mpz_result(UInt32(0)), a2, a3)
+    mpz_take(a1, UInt32(0))
+    mpz_done(a1)
+    return nothing
+end
+@quarantine pin"julia/base/gmp.jl:154 gmpz" "libgmp's __gmpz_perfect_power_p, its own code over copies of its operands" Core.UInt32 @noinline __gmpz_perfect_power_p(a1::Ptr{BigInt})::Int32 =
+    ccall((:__gmpz_perfect_power_p, "julia_c"), Int32, (UInt32,), mpz_operand(UInt32(0), a1))
 @quarantine pin"julia/base/gmp.jl:154 gmpz" "libgmp's __gmpz_popcount, its own code over copies of its operands" Core.UInt32 @noinline __gmpz_popcount(a1::Ptr{BigInt})::Culong =
     ccall((:__gmpz_popcount, "julia_c"), UInt64, (UInt32,), mpz_operand(UInt32(0), a1)) % Culong
 @quarantine pin"julia/base/gmp.jl:154 gmpz" "libgmp's __gmpz_powm, its own code over copies of its operands" Core.UInt32 @noinline function __gmpz_powm(a1::Ptr{BigInt}, a2::Ptr{BigInt}, a3::Ptr{BigInt}, a4::Ptr{BigInt})::Nothing
     (gmp_siz(a4) == 0 || gmp_siz(a3) < 0 && ccall((:__gmpz_invert, "julia_c"), Int32, (UInt32, UInt32, UInt32), mpz_result(UInt32(0)), mpz_operand(UInt32(1), a2), mpz_operand(UInt32(2), a4)) == 0) && throw_divide_error()
     ccall((:__gmpz_powm, "julia_c"), Cvoid, (UInt32, UInt32, UInt32, UInt32), mpz_result(UInt32(0)), mpz_operand(UInt32(1), a2), mpz_operand(UInt32(2), a3), mpz_operand(UInt32(3), a4))
     mpz_take(a1, UInt32(0))
+    mpz_done(a1)
+    return nothing
+end
+@quarantine pin"julia/base/gmp.jl:154 gmpz" "libgmp's __gmpz_primorial_ui, its own code over copies of its operands" Core.UInt32 @noinline function __gmpz_primorial_ui(a1::Ptr{BigInt}, a2::Culong)::Nothing
+    ccall((:__gmpz_primorial_ui, "julia_c"), Cvoid, (UInt32, UInt64), mpz_result(UInt32(0)), a2)
+    mpz_take(a1, UInt32(0))
+    mpz_done(a1)
+    return nothing
+end
+@quarantine pin"julia/base/gmp.jl:154 gmpz" "libgmp's __gmpz_probab_prime_p, its own code over copies of its operands" Core.UInt32 @noinline __gmpz_probab_prime_p(a1::Ptr{BigInt}, a2::Int32)::Int32 =
+    ccall((:__gmpz_probab_prime_p, "julia_c"), Int32, (UInt32, Int32), mpz_operand(UInt32(0), a1), a2)
+@quarantine pin"julia/base/gmp.jl:154 gmpz" "libgmp's __gmpz_root, its own code over copies of its operands" Core.UInt32 @noinline function __gmpz_root(a1::Ptr{BigInt}, a2::Ptr{BigInt}, a3::Culong)::Int32
+    (a3 == 0 || gmp_siz(a2) < 0 && iseven(a3)) && throw_divide_error()
+    local r = ccall((:__gmpz_root, "julia_c"), Int32, (UInt32, UInt32, UInt64), mpz_result(UInt32(0)), mpz_operand(UInt32(1), a2), a3)
+    mpz_take(a1, UInt32(0))
+    mpz_done(a1)
+    return r
+end
+@quarantine pin"julia/base/gmp.jl:154 gmpz" "libgmp's __gmpz_rootrem, its own code over copies of its operands" Core.UInt32 @noinline function __gmpz_rootrem(a1::Ptr{BigInt}, a2::Ptr{BigInt}, a3::Ptr{BigInt}, a4::Culong)::Nothing
+    (a4 == 0 || gmp_siz(a3) < 0 && iseven(a4)) && throw_divide_error()
+    ccall((:__gmpz_rootrem, "julia_c"), Cvoid, (UInt32, UInt32, UInt32, UInt64), mpz_result(UInt32(0)), mpz_result(UInt32(1)), mpz_operand(UInt32(2), a3), a4)
+    mpz_take(a1, UInt32(0))
+    mpz_take(a2, UInt32(1))
     mpz_done(a1)
     return nothing
 end
@@ -153,6 +208,8 @@ end
     mpz_done(a1)
     return nothing
 end
+@quarantine pin"julia/base/gmp.jl:154 gmpz" "libgmp's __gmpz_si_kronecker, its own code over copies of its operands" Core.UInt32 @noinline __gmpz_si_kronecker(a1::Clong, a2::Ptr{BigInt})::Int32 =
+    ccall((:__gmpz_si_kronecker, "julia_c"), Int32, (Int64, UInt32), a1, mpz_operand(UInt32(1), a2))
 @quarantine pin"julia/base/gmp.jl:154 gmpz" "libgmp's __gmpz_sqrt, its own code over copies of its operands" Core.UInt32 @noinline function __gmpz_sqrt(a1::Ptr{BigInt}, a2::Ptr{BigInt})::Nothing
     gmp_siz(a2) < 0 && throw_divide_error()
     ccall((:__gmpz_sqrt, "julia_c"), Cvoid, (UInt32, UInt32), mpz_result(UInt32(0)), mpz_operand(UInt32(1), a2))
@@ -950,6 +1007,7 @@ end
     (:__gmpq_set_ui, Base.GMP.libgmp) => __gmpq_set_ui,
     (:__gmpq_set_z, Base.GMP.libgmp) => __gmpq_set_z,
     (:__gmpq_sub, Base.GMP.libgmp) => __gmpq_sub,
+    (:__gmpz_2fac_ui, Base.GMP.libgmp) => __gmpz_2fac_ui,
     (:__gmpz_add, Base.GMP.libgmp) => __gmpz_add,
     (:__gmpz_add_ui, Base.GMP.libgmp) => __gmpz_add_ui,
     (:__gmpz_and, Base.GMP.libgmp) => __gmpz_and,
@@ -966,6 +1024,7 @@ end
     (:__gmpz_fdiv_q, Base.GMP.libgmp) => __gmpz_fdiv_q,
     (:__gmpz_fdiv_q_2exp, Base.GMP.libgmp) => __gmpz_fdiv_q_2exp,
     (:__gmpz_fdiv_r, Base.GMP.libgmp) => __gmpz_fdiv_r,
+    (:__gmpz_fib_ui, Base.GMP.libgmp) => __gmpz_fib_ui,
     (:__gmpz_gcd, Base.GMP.libgmp) => __gmpz_gcd,
     (:__gmpz_gcdext, Base.GMP.libgmp) => __gmpz_gcdext,
     (:__gmpz_get_d, Base.GMP.libgmp) => __gmpz_get_d,
@@ -974,18 +1033,28 @@ end
     (:__gmpz_init2, Base.GMP.libgmp) => __gmpz_init2,
     (:__gmpz_invert, Base.GMP.libgmp) => __gmpz_invert,
     (:__gmpz_ior, Base.GMP.libgmp) => __gmpz_ior,
+    (:__gmpz_jacobi, Base.GMP.libgmp) => __gmpz_jacobi,
+    (:__gmpz_kronecker_si, Base.GMP.libgmp) => __gmpz_kronecker_si,
     (:__gmpz_lcm, Base.GMP.libgmp) => __gmpz_lcm,
+    (:__gmpz_legendre, Base.GMP.libgmp) => __gmpz_legendre,
     (:__gmpz_limbs_finish, Base.GMP.libgmp) => __gmpz_limbs_finish,
     (:__gmpz_limbs_write, Base.GMP.libgmp) => __gmpz_limbs_write,
+    (:__gmpz_lucnum_ui, Base.GMP.libgmp) => __gmpz_lucnum_ui,
+    (:__gmpz_mfac_uiui, Base.GMP.libgmp) => __gmpz_mfac_uiui,
     (:__gmpz_mul, Base.GMP.libgmp) => __gmpz_mul,
     (:__gmpz_mul_2exp, Base.GMP.libgmp) => __gmpz_mul_2exp,
     (:__gmpz_mul_si, Base.GMP.libgmp) => __gmpz_mul_si,
     (:__gmpz_mul_ui, Base.GMP.libgmp) => __gmpz_mul_ui,
     (:__gmpz_neg, Base.GMP.libgmp) => __gmpz_neg,
+    (:__gmpz_perfect_power_p, Base.GMP.libgmp) => __gmpz_perfect_power_p,
     (:__gmpz_popcount, Base.GMP.libgmp) => __gmpz_popcount,
     (:__gmpz_pow_ui, Base.GMP.libgmp) => __gmpz_pow_ui,
     (:__gmpz_powm, Base.GMP.libgmp) => __gmpz_powm,
+    (:__gmpz_primorial_ui, Base.GMP.libgmp) => __gmpz_primorial_ui,
+    (:__gmpz_probab_prime_p, Base.GMP.libgmp) => __gmpz_probab_prime_p,
     (:__gmpz_realloc2, Base.GMP.libgmp) => __gmpz_realloc2,
+    (:__gmpz_root, Base.GMP.libgmp) => __gmpz_root,
+    (:__gmpz_rootrem, Base.GMP.libgmp) => __gmpz_rootrem,
     (:__gmpz_scan0, Base.GMP.libgmp) => __gmpz_scan0,
     (:__gmpz_scan1, Base.GMP.libgmp) => __gmpz_scan1,
     (:__gmpz_set, Base.GMP.libgmp) => __gmpz_set,
@@ -994,6 +1063,7 @@ end
     (:__gmpz_set_str, Base.GMP.libgmp) => __gmpz_set_str,
     (:__gmpz_set_ui, Base.GMP.libgmp) => __gmpz_set_ui,
     (:__gmpz_setbit, Base.GMP.libgmp) => __gmpz_setbit,
+    (:__gmpz_si_kronecker, Base.GMP.libgmp) => __gmpz_si_kronecker,
     (:__gmpz_sizeinbase, Base.GMP.libgmp) => __gmpz_sizeinbase,
     (:__gmpz_sqrt, Base.GMP.libgmp) => __gmpz_sqrt,
     (:__gmpz_sub, Base.GMP.libgmp) => __gmpz_sub,

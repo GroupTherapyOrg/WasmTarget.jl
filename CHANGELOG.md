@@ -5,6 +5,7 @@
 ### New
 
 * NonlinearSolve picks the chunk size of its derivatives itself: `NewtonRaphson()` and `TrustRegion()` need no option. So does any code that asks ForwardDiff for a chunk size as the program runs. `solve(problem)` with no solver named is still refused.
+* Primes and Combinatorics work, big integers included: testing, listing and factoring primes, factorials, Fibonacci numbers, roots and Jacobi symbols. They use libgmp's own code, 13 functions of it that were not reachable.
 * A type made of a number or a symbol only run time knows, as `Dual{T,N}` is of an array's length, works where the program's constants say what it may be.
 
 ### Fixed

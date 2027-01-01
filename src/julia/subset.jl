@@ -607,6 +607,16 @@ the load checks `RUNTIME_PORTS()` against the runtime's files and the intrinsifi
 # the table's rows by their keys, made when one is first asked for, after the ports are defined
 @quarantine pin"julia/src/ccall.cpp:1419 emit_ccall" "the rows of the one table, looked up by the function's name" Base.OncePerProcess const PORT_ROWS_BY_KEY = Base.OncePerProcess{IdDict{Any,Any}}(() -> IdDict{Any,Any}(runtime_port_rows()))
 
+# a library as Base names it, by its file, where a package names it by the name it is loaded under, `:libgmp`; any other as it is
+@quarantine pin"julia/src/ccall.cpp:571 interpret_symbol_arg" "a library of Julia's own process, which its loader finds by either name" Base.basename function library_file(name::Core.Symbol, library::String)::String
+    (dirname(library) != "" || haskey(C_LIBRARY_PORTS, (name, library))) && return library
+    local stem(l::String) = something(match(r"^(?:lib)?[a-zA-Z_]*", basename(l))).match
+    for (own, file) in keys(C_LIBRARY_PORTS)
+        own === name && stem(file) == stem(library) && return file
+    end
+    return library
+end
+
 """
     libjulia_func(key) -> Union{Nothing,Tuple{Union{Nothing,Symbol},Tuple{Vararg{Function}}}}
 

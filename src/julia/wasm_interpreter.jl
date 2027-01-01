@@ -1340,11 +1340,12 @@ end
                 # a function of a library the program links, by the call that copies its operands (linked_call)
                 local names = target isa QuoteNode ? Any[target.value, nothing] : Any[named_library(a) for a in target.args[2:3]]
                 names[1] isa Union{Symbol,String} && (names[2] !== nothing || target isa QuoteNode) || continue
-                local (called, library) = names
+                local called, written = names
+                local library = written === nothing ? nothing : PACKAGE.library_file(Symbol(called), String(written))
                 local ported = PACKAGE.libjulia_func(library === nothing ? Symbol(called) : (Symbol(called), String(library))) !== nothing
                 local routine = ported ? nothing : linked_function(called, library)
                 # a library named by an expression, `Base.MPFR.libmpfr`, by its name
-                routine === nothing && (library === nothing || !(target.args[3] isa Expr)) && continue
+                routine === nothing && (library === nothing || !(target.args[3] isa Expr) && library == String(written)) && continue
                 body === src && (body = copy(src))
                 if routine === nothing
                     e = copy(e)

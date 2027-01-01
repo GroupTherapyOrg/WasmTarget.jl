@@ -65,6 +65,8 @@ const WORKS = (
         (("CSV: ", "groupby", " of a table read from a file"), NOT_YET, "docs/checks/refused.jl"),
         ("Bumper: every buffer, and scratch arrays in all of them", NATIVE, "test/packages/bumper.jl"),
         ("UnsafeArrays", NATIVE, "test/packages/bumper.jl"),
+        ("Primes: test, list, count and factor, of any size", NATIVE, "test/packages/number_theory.jl"),
+        ("Combinatorics: combinations, partitions, factorials, Fibonacci and Jacobi", NATIVE, "test/packages/number_theory.jl"),
         ("LinearSolve: LU, QR and GMRES", NATIVE, "test/packages/solvers.jl"),
         ("NonlinearSolve: Newton and trust region", NATIVE, "test/packages/solvers.jl"),
         (("NonlinearSolve: ", "solve(problem)", " with no solver named"), NOT_YET, PLAN),

@@ -276,6 +276,9 @@ end
     local x = e.args[1]
     Meta.isexpr(x, :tuple, 1) && (x = x.args[1])
     Meta.isexpr(x, :tuple, 2) && return Expr(:call, GlobalRef(Core, :tuple), x.args...)
+    # (both written as literals are one constant)
+    local pair = x isa QuoteNode ? x.value : x
+    pair isa Tuple{Any,Any} && return Expr(:call, GlobalRef(Core, :tuple), QuoteNode(pair[1]), QuoteNode(pair[2]))
     return x isa Union{Expr,QuoteNode} ? x : x isa Tuple ? QuoteNode(x) : nothing
 end
 @quarantine pin"julia/src/ccall.cpp:571 interpret_symbol_arg" "the name of a foreign call of Julia's own runtime, nothing for any other" Core.QuoteNode function foreign_name(e::Expr)::Union{Nothing,Symbol}
