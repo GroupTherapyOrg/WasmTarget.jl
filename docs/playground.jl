@@ -5,8 +5,8 @@
 module Playground
 using SHA, Downloads
 
-const RELEASE = "https://github.com/GroupTherapyOrg/WasmTarget.jl/releases/download/wasmrepl-0.1.0-dev.2/wasmrepl-page.tar.gz"
-const HASH = "2b2afb9a142cf686e84ad4eb7da871b92de19b679ce8cea9b9c3280a67944e88"
+const RELEASE = "https://github.com/GroupTherapyOrg/WasmTarget.jl/releases/download/wasmrepl-0.1.0-dev.3/wasmrepl-page.tar.gz"
+const HASH = "564781babbd5e2e4151ce1d9107e21558579b8e9127f67b78a559c0ce71e1773"
 
 "The folder of the playground's files, downloaded into `cache` the first time."
 function files(cache::AbstractString)
