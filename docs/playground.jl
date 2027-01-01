@@ -5,20 +5,38 @@
 module Playground
 using SHA, Downloads
 
-const RELEASE = "https://github.com/GroupTherapyOrg/WasmTarget.jl/releases/download/wasmrepl-0.1.0-dev.1/wasmrepl-page.tar.gz"
-const HASH = "d37c6ba534cc6d6bd609cd581df56bbb2d8058695d5a475f7625c6552639897a"
+const RELEASE = "https://github.com/GroupTherapyOrg/WasmTarget.jl/releases/download/wasmrepl-0.1.0-dev.2/wasmrepl-page.tar.gz"
+const HASH = "2b2afb9a142cf686e84ad4eb7da871b92de19b679ce8cea9b9c3280a67944e88"
 
 "The folder of the playground's files, downloaded into `cache` the first time."
 function files(cache::AbstractString)
     local own = get(ENV, "WASMREPL_FILES", "")
-    isempty(own) || return abspath(own)
+    isempty(own) || return with_registry(abspath(own))
     local folder = joinpath(cache, HASH[1:16])
-    isfile(joinpath(folder, "repl.mjs")) && return folder
+    isfile(joinpath(folder, "repl.mjs")) && return with_registry(folder)
     local archive = Downloads.download(RELEASE)
     local found = bytes2hex(open(sha256, archive))
     found == HASH || error("$RELEASE has the hash $found, and docs/playground.jl asks for $HASH")
     mkpath(folder)
     run(`tar -xzf $archive -C $folder`)
+    return with_registry(folder)
+end
+
+"""
+The folder, with Julia's registry of packages as it is today in one file, which the page asks once where Pkg would ask for thousands of small ones.
+Without it the page asks for those, so a server that does not answer stops no build.
+"""
+function with_registry(folder::AbstractString)
+    local writer, out = joinpath(folder, "registry.jl"), joinpath(folder, "registry.gz")
+    isfile(writer) || return folder
+    isfile(out) && time() - mtime(out) < 24 * 3600 && return folder
+    local new = out * ".new"
+    if success(pipeline(`$(Base.julia_cmd()) --startup-file=no $writer $new`; stdout, stderr))
+        mv(new, out; force = true)
+    else
+        rm(new; force = true)
+        @warn "the playground's registry file was not written"
+    end
     return folder
 end
 
