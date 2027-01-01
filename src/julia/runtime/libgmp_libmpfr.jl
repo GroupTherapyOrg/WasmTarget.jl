@@ -48,12 +48,6 @@ end
     mpq_take(a1)
     return nothing
 end
-@quarantine pin"julia/base/gmp.jl:154 gmpz" "libgmp's __gmpz_2fac_ui, its own code over copies of its operands" Core.UInt32 @noinline function __gmpz_2fac_ui(a1::Ptr{BigInt}, a2::Culong)::Nothing
-    ccall((:__gmpz_2fac_ui, "julia_c"), Cvoid, (UInt32, UInt64), mpz_result(UInt32(0)), a2)
-    mpz_take(a1, UInt32(0))
-    mpz_done(a1)
-    return nothing
-end
 @quarantine pin"julia/base/gmp.jl:154 gmpz" "libgmp's __gmpz_and, its own code over copies of its operands" Core.UInt32 @noinline function __gmpz_and(a1::Ptr{BigInt}, a2::Ptr{BigInt}, a3::Ptr{BigInt})::Nothing
     ccall((:__gmpz_and, "julia_c"), Cvoid, (UInt32, UInt32, UInt32), mpz_result(UInt32(0)), mpz_operand(UInt32(1), a2), mpz_operand(UInt32(2), a3))
     mpz_take(a1, UInt32(0))
@@ -108,12 +102,6 @@ end
     mpz_done(a1)
     return nothing
 end
-@quarantine pin"julia/base/gmp.jl:154 gmpz" "libgmp's __gmpz_fib_ui, its own code over copies of its operands" Core.UInt32 @noinline function __gmpz_fib_ui(a1::Ptr{BigInt}, a2::Culong)::Nothing
-    ccall((:__gmpz_fib_ui, "julia_c"), Cvoid, (UInt32, UInt64), mpz_result(UInt32(0)), a2)
-    mpz_take(a1, UInt32(0))
-    mpz_done(a1)
-    return nothing
-end
 @quarantine pin"julia/base/gmp.jl:154 gmpz" "libgmp's __gmpz_gcd, its own code over copies of its operands" Core.UInt32 @noinline function __gmpz_gcd(a1::Ptr{BigInt}, a2::Ptr{BigInt}, a3::Ptr{BigInt})::Nothing
     ccall((:__gmpz_gcd, "julia_c"), Cvoid, (UInt32, UInt32, UInt32), mpz_result(UInt32(0)), mpz_operand(UInt32(1), a2), mpz_operand(UInt32(2), a3))
     mpz_take(a1, UInt32(0))
@@ -154,18 +142,6 @@ end
 end
 @quarantine pin"julia/base/gmp.jl:154 gmpz" "libgmp's __gmpz_legendre, its own code over copies of its operands" Core.UInt32 @noinline __gmpz_legendre(a1::Ptr{BigInt}, a2::Ptr{BigInt})::Int32 =
     ccall((:__gmpz_legendre, "julia_c"), Int32, (UInt32, UInt32), mpz_operand(UInt32(0), a1), mpz_operand(UInt32(1), a2))
-@quarantine pin"julia/base/gmp.jl:154 gmpz" "libgmp's __gmpz_lucnum_ui, its own code over copies of its operands" Core.UInt32 @noinline function __gmpz_lucnum_ui(a1::Ptr{BigInt}, a2::Culong)::Nothing
-    ccall((:__gmpz_lucnum_ui, "julia_c"), Cvoid, (UInt32, UInt64), mpz_result(UInt32(0)), a2)
-    mpz_take(a1, UInt32(0))
-    mpz_done(a1)
-    return nothing
-end
-@quarantine pin"julia/base/gmp.jl:154 gmpz" "libgmp's __gmpz_mfac_uiui, its own code over copies of its operands" Core.UInt32 @noinline function __gmpz_mfac_uiui(a1::Ptr{BigInt}, a2::Culong, a3::Culong)::Nothing
-    ccall((:__gmpz_mfac_uiui, "julia_c"), Cvoid, (UInt32, UInt64, UInt64), mpz_result(UInt32(0)), a2, a3)
-    mpz_take(a1, UInt32(0))
-    mpz_done(a1)
-    return nothing
-end
 @quarantine pin"julia/base/gmp.jl:154 gmpz" "libgmp's __gmpz_perfect_power_p, its own code over copies of its operands" Core.UInt32 @noinline __gmpz_perfect_power_p(a1::Ptr{BigInt})::Int32 =
     ccall((:__gmpz_perfect_power_p, "julia_c"), Int32, (UInt32,), mpz_operand(UInt32(0), a1))
 @quarantine pin"julia/base/gmp.jl:154 gmpz" "libgmp's __gmpz_popcount, its own code over copies of its operands" Core.UInt32 @noinline __gmpz_popcount(a1::Ptr{BigInt})::Culong =
@@ -173,12 +149,6 @@ end
 @quarantine pin"julia/base/gmp.jl:154 gmpz" "libgmp's __gmpz_powm, its own code over copies of its operands" Core.UInt32 @noinline function __gmpz_powm(a1::Ptr{BigInt}, a2::Ptr{BigInt}, a3::Ptr{BigInt}, a4::Ptr{BigInt})::Nothing
     (gmp_siz(a4) == 0 || gmp_siz(a3) < 0 && ccall((:__gmpz_invert, "julia_c"), Int32, (UInt32, UInt32, UInt32), mpz_result(UInt32(0)), mpz_operand(UInt32(1), a2), mpz_operand(UInt32(2), a4)) == 0) && throw_divide_error()
     ccall((:__gmpz_powm, "julia_c"), Cvoid, (UInt32, UInt32, UInt32, UInt32), mpz_result(UInt32(0)), mpz_operand(UInt32(1), a2), mpz_operand(UInt32(2), a3), mpz_operand(UInt32(3), a4))
-    mpz_take(a1, UInt32(0))
-    mpz_done(a1)
-    return nothing
-end
-@quarantine pin"julia/base/gmp.jl:154 gmpz" "libgmp's __gmpz_primorial_ui, its own code over copies of its operands" Core.UInt32 @noinline function __gmpz_primorial_ui(a1::Ptr{BigInt}, a2::Culong)::Nothing
-    ccall((:__gmpz_primorial_ui, "julia_c"), Cvoid, (UInt32, UInt64), mpz_result(UInt32(0)), a2)
     mpz_take(a1, UInt32(0))
     mpz_done(a1)
     return nothing

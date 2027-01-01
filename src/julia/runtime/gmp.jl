@@ -564,6 +564,38 @@ end
     mpz_take(w, UInt32(0))
     return mpz_done(w)
 end
+# the numbers Combinatorics.jl and Primes.jl ask libgmp for, by how many bits each has at most: n/k factors under n, the golden ratio's n-th power, and
+# the primes up to n, whose product is under 2.8^n (Rosser and Schoenfeld 1962)
+@quarantine pin"julia/base/gmp.jl:154 gmpz" "libgmp's __gmpz_2fac_ui, GMP's own, a result it could not hold raising first" Core.UInt32 @noinline function __gmpz_2fac_ui(w::Ptr{BigInt}, n::Culong)::Nothing
+    mpz_fits((Float64(n) / 2 + 1) * (8 * sizeof(n) - leading_zeros(n)))
+    ccall((:__gmpz_2fac_ui, "julia_c"), Cvoid, (UInt32, UInt64), mpz_result(UInt32(0)), n)
+    mpz_take(w, UInt32(0))
+    return mpz_done(w)
+end
+@quarantine pin"julia/base/gmp.jl:154 gmpz" "libgmp's __gmpz_mfac_uiui, GMP's own, a result it could not hold raising first" Core.UInt32 @noinline function __gmpz_mfac_uiui(w::Ptr{BigInt}, n::Culong, k::Culong)::Nothing
+    mpz_fits((Float64(n) / max(k, 1) + 1) * (8 * sizeof(n) - leading_zeros(n)))
+    ccall((:__gmpz_mfac_uiui, "julia_c"), Cvoid, (UInt32, UInt64, UInt64), mpz_result(UInt32(0)), n, k)
+    mpz_take(w, UInt32(0))
+    return mpz_done(w)
+end
+@quarantine pin"julia/base/gmp.jl:154 gmpz" "libgmp's __gmpz_fib_ui, GMP's own, a result it could not hold raising first" Core.UInt32 @noinline function __gmpz_fib_ui(w::Ptr{BigInt}, n::Culong)::Nothing
+    mpz_fits(0.6943 * Float64(n))
+    ccall((:__gmpz_fib_ui, "julia_c"), Cvoid, (UInt32, UInt64), mpz_result(UInt32(0)), n)
+    mpz_take(w, UInt32(0))
+    return mpz_done(w)
+end
+@quarantine pin"julia/base/gmp.jl:154 gmpz" "libgmp's __gmpz_lucnum_ui, GMP's own, a result it could not hold raising first" Core.UInt32 @noinline function __gmpz_lucnum_ui(w::Ptr{BigInt}, n::Culong)::Nothing
+    mpz_fits(0.6943 * Float64(n) + 1)
+    ccall((:__gmpz_lucnum_ui, "julia_c"), Cvoid, (UInt32, UInt64), mpz_result(UInt32(0)), n)
+    mpz_take(w, UInt32(0))
+    return mpz_done(w)
+end
+@quarantine pin"julia/base/gmp.jl:154 gmpz" "libgmp's __gmpz_primorial_ui, GMP's own, a result it could not hold raising first" Core.UInt32 @noinline function __gmpz_primorial_ui(w::Ptr{BigInt}, n::Culong)::Nothing
+    mpz_fits(1.4855 * Float64(n))
+    ccall((:__gmpz_primorial_ui, "julia_c"), Cvoid, (UInt32, UInt64), mpz_result(UInt32(0)), n)
+    mpz_take(w, UInt32(0))
+    return mpz_done(w)
+end
 @quarantine pin"julia/base/gmp.jl:154 gmpz" "Base's MPZ.fac_ui! calls libgmp's __gmpz_fac_ui, GMP's own, a result it could not hold raising first" Core.UInt32 @noinline function __gmpz_fac_ui(w::Ptr{BigInt}, n::Culong)::Nothing
     mpz_fits(Float64(n) * max(8 * sizeof(n) - leading_zeros(n) - 2, 0))
     ccall((:__gmpz_fac_ui, "julia_c"), Cvoid, (UInt32, UInt64), mpz_result(UInt32(0)), n)

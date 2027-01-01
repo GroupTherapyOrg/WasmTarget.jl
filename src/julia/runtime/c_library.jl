@@ -52,6 +52,7 @@ end
 end
 # a C string of the library's, and the bytes of one of Julia's with its NUL
 @quarantine pin"julia/src/ccall.cpp:1419 emit_ccall" "a C string a library returns, copied out with its NUL" Base.pointer @noinline function c_string_out(a::UInt32)::Ptr{Int8}
+    a == 0 && return Ptr{Int8}(0)
     local n = 0
     while c_load8(a + (n % UInt32)) != 0
         n += 1
@@ -160,6 +161,28 @@ end
 @quarantine pin"julia/src/ccall.cpp:1419 emit_ccall" "a text's copy, freed after the call" Base.Cstring @noinline function c_result(c::COperands, k::Int, s::Cstring)::Nothing
     c.copies[k] == 0 || c_free(c.copies[k])
     return nothing
+end
+# the address a library gave, as a pointer into what the program gave it where it lies there (C's `strchr` gives a place in its own argument);
+# else `before`, what the operands before this one said
+@quarantine pin"julia/src/ccall.cpp:1419 emit_ccall" "an address a library gives lies in its copy of an operand, and is the program's own pointer there" Core.Ptr @noinline function c_given(c::COperands, k::Int, p::Ptr{T}, a::UInt32, before::Ptr{Cvoid})::Ptr{Cvoid} where {T}
+    local copy = c.copies[k]
+    copy == 0 && return before
+    local whole, n = c_whole(p)
+    return copy <= a && a - copy <= n ? Ptr{Cvoid}(whole + Int(a - copy)) : before
+end
+@quarantine pin"julia/src/ccall.cpp:1419 emit_ccall" "an address a library gives in an untyped operand" Core.Ptr @noinline c_given(c::COperands, k::Int, p::Ptr{Cvoid}, a::UInt32, before::Ptr{Cvoid})::Ptr{Cvoid} =
+    c_given(c, k, Ptr{UInt32}(p), a, before)
+@quarantine pin"julia/src/ccall.cpp:1419 emit_ccall" "an address a library gives in a text it was given" Base.Cstring @noinline function c_given(c::COperands, k::Int, s::Cstring, a::UInt32, before::Ptr{Cvoid})::Ptr{Cvoid}
+    local copy = c.copies[k]
+    (copy == 0 || a < copy) && return before
+    local p = Ptr{UInt8}(s)
+    for i in 0:Int(a - copy)-1
+        unsafe_load(p, i + 1) == 0x00 && return before
+    end
+    return Ptr{Cvoid}(p + Int(a - copy))
+end
+@quarantine pin"julia/src/ccall.cpp:1419 emit_ccall" "a list of addresses is no data of the program's that a library gives a place in" Core.Ptr function c_given(c::COperands, k::Int, p::Ptr{Ptr{T}}, a::UInt32, before::Ptr{Cvoid})::Ptr{Cvoid} where {T}
+    return before
 end
 # a pointer to addresses, a place a library writes one of its own in (`Ref{Ptr{Cvoid}}()`, for the handle it opens) or a list of them: each
 # is 4 bytes in its memory and 8 in Julia's. One of Julia's own memory is no address there
