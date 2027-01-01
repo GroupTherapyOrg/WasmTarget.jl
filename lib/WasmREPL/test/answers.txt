@@ -645,3 +645,7 @@ seen
 (Ptr{Nothing}, 3, 1.5)
 -- 229
 (Ptr{Nothing}(0x0000000000000000), Ptr{Nothing}(0x0000000000000000), "Ptr{Int64}(0x0000000000000005)", Base.RefValue{Any}(Ptr{Nothing}(0x0000000000000007)))
+-- 230
+(0x0020, 0x0020, 0x0020, 0x0020, true)
+-- 231
+(15, "Matrix{Int64}", "2-element Vector{Float64}:\n 1.0\n 2.5", Union{GlobalRef, Core.SimpleVector})

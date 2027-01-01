@@ -777,8 +777,10 @@ function type_flags(x::PData)::UInt16
     local n = filled(x.name); local whole = concrete(x)
     local out = UInt16((x.free ? 1 : 0) | (whole ? 2 : 0) | (is_bits(x) ? 8 : 0) | (n.primitive != 0 ? 0x0080 : 0))
     x.name === NAMES.Tuple && all(dispatched, x.params) && (out |= 0x0004)
-    x.flags = Int(out)                                       # (what a type that holds itself reads of itself)
     x.name === NAMES.Tuple && !all(p -> p !== BOTTOM && (p isa PVararg ? p.T !== BOTTOM : ptype(p) || p isa PVar), x.params) || (out |= 0x0020)
+    # (what a type that holds itself reads of itself: that there can be one, as Julia starts from (julia/src/datatype.c jl_compute_field_offsets). A
+    # GlobalRef holds a Binding, which holds a GlobalRef, and the first asked of is not to make the other one impossible)
+    x.flags = Int(out)
     if x === T_.String || x === T_.Symbol || x === T_.Module
         out |= MUTATION_FREE | IDENTITY_FREE
     elseif x === T_.svec

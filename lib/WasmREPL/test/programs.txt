@@ -515,3 +515,10 @@ f = @cfunction(+, Int, (Int, Int)); g() = @cfunction(x -> x / 2, Float64, (Float
 -- 229
 struct Holds; p::Ptr{Cvoid}; end
 (C_NULL, Holds(C_NULL).p, string(Ptr{Int}(5)), Ref{Any}(Ptr{Cvoid}(7)))
+-- 230
+struct Held{T}; by::T; end; mutable struct Holder; held::Held{Holder}; Holder() = new(); end
+(Holder.flags & 0x20, Held{Holder}.flags & 0x20, Core.Binding.flags & 0x20, GlobalRef.flags & 0x20, Base.infer_return_type(getindex, (Tuple{Held{Holder},Int}, Int)) === Union{Int,Held{Holder}})
+-- 231
+mutable struct Count <: IO; n::Int; end; Base.write(io::Count, b::UInt8) = (io.n += 1; 1); Base.get(::Count, ::Symbol, default) = default
+Base.infer_return_type(Base._show_type, (Count, Type)); c = Count(0); print(c, Vector{Float64})
+(c.n, string(Matrix{Int}), sprint(show, MIME("text/plain"), [1.0, 2.5]), Base.infer_return_type(getindex, (Tuple{GlobalRef,Core.SimpleVector}, Int)))
