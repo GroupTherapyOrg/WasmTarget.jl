@@ -3519,6 +3519,13 @@ end
     local t = translator(self)
     local b = code_gen.b[]
     local at = "$(julia_text(code_gen.enclosing_member)): Julia's $(nameof(f)) on $(join((julia_text(dart_type_of(self, a)) for a in args), ", "))"
+    # an operand read from a name that no module defines raises its UndefVarError as it is read, before any type is made
+    local unnamed = findfirst(a -> reads_undefined(code_gen.body, a), args)
+    if unnamed !== nothing
+        args[unnamed] isa NirGlobal && translate_expression(code_gen, args[unnamed], t.top_type[])
+        WasmBuilder.unreachable(b)
+        return t.top_type[]
+    end
     local operands = generate_static_intrinsic(self, Val(:cache_operands), args, at)
     local folds = apply_type_folds(operands)
     folds isa String && generate_static_intrinsic(self, Val(:stop_or_refuse), folds, at) && return t.top_type[]

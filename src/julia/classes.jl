@@ -259,6 +259,13 @@ end
     return Vector{Any}(Any[type_operand_values(b, a, at) for a in args])
 end
 
+# whether an operand is a read of a name that no module defines (`Tv` in a method with no `where {Tv}`), here or at the statement
+# it names: no code can give such a name a value, so the read never answers
+@quarantine pin"julia/src/rtutils.c:142 jl_undefined_var_error" "Julia raises the UndefVarError of a name no module defines as the read runs; WasmTarget asks the binding's partition at the program's world whether any code can give it a value" Base.is_some_guard function reads_undefined(b::NirBody, a::NirValue)::Bool
+    local read = a isa NirSSA ? b.stmts[a.id] : a
+    return read isa Union{NirGlobal,NirGlobalRead} && !read.binding.defined && Base.is_some_guard(Base.binding_kind(read.binding.partition))
+end
+
 # the values one operand of a run-time global read can hold, each a value compile time knows: a literal or a constant
 # binding's (nir_compile_time_operand), a PiNode's narrowed value's, or every incoming value of a PhiNode, each in turn;
 # nothing where one is a value only run time knows (an argument, a call's result)
