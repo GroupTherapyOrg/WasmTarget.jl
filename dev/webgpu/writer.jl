@@ -11,8 +11,9 @@ struct Parts; type::Any; vals::Vector{Any}; end              # a struct, tuple o
 struct InArgs; type::Any; at::Int; end                       # a part of the arguments, by its byte
 const Value = Union{String,Parts,InArgs}
 wide(T) = T === Int64 || T === UInt64
+small(T) = T === Int8 || T === UInt8 || T === Int16 || T === UInt16          # held in 32 bits, always as the number it is
 function ty(@nospecialize(T))::String
-    T === Float32 ? "f32" : T === Int32 ? "i32" : T === UInt32 ? "u32" : T === Bool ? "bool" : wide(T) ? "vec2<u32>" :
+    T === Float32 ? "f32" : T in (Int32, Int16, Int8) ? "i32" : T in (UInt32, UInt16, UInt8) ? "u32" : T === Bool ? "bool" : wide(T) ? "vec2<u32>" :
     T === Float64 ? refuse("it computes with a Float64, and WebGPU has none. Write numbers as 0.5f0 and convert with Float32(x)") :
     refuse("it computes with a value of type ", T)
 end
@@ -22,7 +23,7 @@ mutable struct Writer
     out::IOBuffer; depth::Int; n::Int
     vals::Dict{Any,Value}; types::Dict{Any,Any}
     helpers::Vector{Symbol}; group::Int; own::Int; atomic::Bool; barrier::Bool; flag::Bool
-    loops::Vector{Any}; live::Set{Any}
+    loops::Vector{Any}; live::Set{Any}; together::Set{Any}
 end
 say(w::Writer, s...) = println(w.out, "  "^w.depth, s...)
 fresh!(w, p) = string(p, w.n += 1)
@@ -40,7 +41,8 @@ function literal(w, x)::Value
     T = typeof(x)
     x isa Float32 && return isfinite(x) ? (signbit(x) ? "(-$(-x)f)" : "$(x)f") : "$(helper!(w, :jl_nonfinite))($(reinterpret(UInt32, x))u)"
     x isa Int32 && return x == typemin(Int32) ? "(-2147483647i - 1i)" : "($(x)i)"
-    x isa UInt32 && return "$(Int(x))u"
+    x isa Union{UInt32,UInt16,UInt8} && return "$(Int(x))u"
+    x isa Union{Int16,Int8} && return "($(x)i)"
     x isa Bool && return string(x)
     x isa Union{Int64,UInt64} && (u = x % UInt64; return "vec2<u32>($(Int(u % UInt32))u, $(Int((u >> 32) % UInt32))u)")
     number(T) && ty(T)
@@ -53,6 +55,7 @@ function read(w, x::InArgs)::Value
     number(T) || return x
     wide(T) && return bound!(w, "vec2<u32>(args[$k], args[$(k + 1)])")
     T === Bool && return bound!(w, "((args[$k] >> $(8 * (x.at & 3))u) & 1u) != 0u")
+    small(T) && return bound!(w, as(T, UInt32, "(args[$k] >> $(8 * (x.at & 3))u)"))
     return bound!(w, T === UInt32 ? "args[$k]" : "bitcast<$(ty(T))>(args[$k])")
 end
 read(w, x) = x
@@ -83,7 +86,18 @@ const INTRINSICS = IdDict{Any,Symbol}(getglobal(Core.Intrinsics, n) => n for n i
 const FLOATS = Dict(:add_float => "+", :sub_float => "-", :mul_float => "*", :div_float => "/", :lt_float => "<", :le_float => "<=", :eq_float => "==", :ne_float => "!=")
 const ROUNDS = Dict(:abs_float => "abs", :floor_llvm => "floor", :ceil_llvm => "ceil", :trunc_llvm => "trunc", :rint_llvm => "round", :sqrt_llvm => "sqrt")
 const WHOLES = Dict(:add_int => "+", :sub_int => "-", :mul_int => "*", :and_int => "&", :or_int => "|", :xor_int => "^")
-as(T, from, x) = from === T ? x : "bitcast<$(ty(T))>($x)"
+fit(T, x) = T === UInt8 ? "($x & 0xffu)" : T === UInt16 ? "($x & 0xffffu)" : T === Int8 ? "(($x << 24u) >> 24u)" : T === Int16 ? "(($x << 16u) >> 16u)" : x
+# a number of type F as one of T: of 32 bits from fewer, its bits (T unsigned) or its value (T signed); of fewer from more, the low bits
+function as(T, F, x)
+    T === F && return x
+    F === Bool && return as(T, UInt32, "select(0u, 1u, $x)")
+    T === Bool && return "($(as(UInt32, F, x)) != 0u)"
+    if small(F) && !small(T)
+        T === UInt32 && return F <: Unsigned ? x : "(bitcast<u32>($x) & $(sizeof(F) == 1 ? "0xffu" : "0xffffu"))"
+        return F <: Signed ? x : (s = 32 - 8 * sizeof(F); "(bitcast<i32>($x << $(s)u) >> $(s)u)")
+    end
+    return fit(T, ty(T) == ty(F) ? x : "bitcast<$(ty(T))>($x)")
+end
 low(T, x) = wide(T) ? "$x.x" : as(UInt32, T, x)
 # a shift by `s` of type S, as a u32 of at most 64
 amount(S, s) = wide(S) ? "select(64u, $s.x, $s.y == 0u)" : as(UInt32, S, s)
@@ -94,7 +108,7 @@ function shift(w, n, T, x, S, s)
         return n === :ashr_int ? "$f($x, min($a, 63u))" : "select(vec2<u32>(), $f($x, $a & 63u), $a < 64u)"
     end
     n === :ashr_int && return as(T, Int32, "($(as(Int32, T, x)) >> min($a, 31u))")
-    n === :shl_int && return "select($(ty(T))(), $x << ($a & 31u), $a < 32u)"
+    n === :shl_int && return fit(T, "select($(ty(T))(), $x << ($a & 31u), $a < 32u)")
     return as(T, UInt32, "select(0u, $(as(UInt32, T, x)) >> ($a & 31u), $a < 32u)")
 end
 function less(w, T, a, b; signed)
@@ -113,15 +127,16 @@ function divide(w, n, T, a, b)
 end
 same(w, T, a, b) = (wide(T) ? "all($a == $b)" : T === Float32 ? "(bitcast<u32>($a) == bitcast<u32>($b))" : "($a == $b)")
 function convert_whole(w, n, T, F, x)
-    F === Bool && (x = n === :sext_int ? "select(0u, 0xffffffffu, $x)" : "select(0u, 1u, $x)"; n === :sext_int || (F = UInt32); F = F === Bool ? (n = :sext_int; Int32) : F; F === Int32 && (x = "bitcast<i32>($x)"))
+    if F === Bool; x, F = n === :sext_int ? ("select(0i, -1i, $x)", Int32) : ("select(0u, 1u, $x)", UInt32); end
     if n === :trunc_int
         l = low(F, x)
         return T === Bool ? "(($l & 1u) != 0u)" : as(T, UInt32, l)
     elseif wide(T)
         wide(F) && return x
-        return n === :sext_int ? "vec2<u32>($(as(UInt32, F, x)), bitcast<u32>($(as(Int32, F, x)) >> 31u))" : "vec2<u32>($(as(UInt32, F, x)), 0u)"
+        n === :zext_int && return "vec2<u32>($(as(UInt32, F, x)), 0u)"
+        v = bound!(w, as(Int32, F, x)); return "vec2<u32>(bitcast<u32>($v), bitcast<u32>($v >> 31u))"
     end
-    return as(T, F, x)
+    return n === :zext_int ? as(T, UInt32, as(UInt32, F, x)) : as(T, Int32, as(Int32, F, x))
 end
 function intrinsic(w, n::Symbol, a, args)::Value
     s = replace(string(n), "_fast" => ""); m = Symbol(s)
@@ -132,7 +147,7 @@ function intrinsic(w, n::Symbol, a, args)::Value
         if n === :sitofp || n === :uitofp
             F === Bool && return "select(0f, 1f, $x)"
             f = n === :sitofp ? (wide(F) ? :jl_i64_to_f32 : :jl_i32_to_f32) : (wide(F) ? :jl_u64_to_f32 : :jl_u32_to_f32)
-            return "$(helper!(w, f))($(wide(F) ? x : as(UInt32, F, x)))"
+            return "$(helper!(w, f))($(wide(F) ? x : n === :sitofp ? as(UInt32, Int32, as(Int32, F, x)) : as(UInt32, F, x)))"
         end
         wide(T) && return "$(helper!(w, n === :fptosi ? :jl_f32_to_i64 : :jl_f32_to_u64))($x)"
         return as(T, n === :fptosi ? Int32 : UInt32, "$(n === :fptosi ? "i32" : "u32")($x)")
@@ -148,10 +163,10 @@ function intrinsic(w, n::Symbol, a, args)::Value
     if haskey(WHOLES, n)
         T === Bool && return n === :xor_int ? "($x != $y)" : "($x $(WHOLES[n]) $y)"
         wide(T) && n in (:add_int, :sub_int, :mul_int) && return "$(helper!(w, Symbol(:jl_i64_, s[1:3])))($x, $y)"
-        return "($x $(WHOLES[n]) $y)"
+        return fit(T, "($x $(WHOLES[n]) $y)")
     end
-    n === :not_int && return T === Bool ? "(!$x)" : "(~$x)"
-    n === :neg_int && return wide(T) ? "$(helper!(w, :jl_i64_sub))(vec2<u32>(), $x)" : T === UInt32 ? "(0u - $x)" : "(-$x)"
+    n === :not_int && return T === Bool ? "(!$x)" : fit(T, "(~$x)")
+    n === :neg_int && return wide(T) ? "$(helper!(w, :jl_i64_sub))(vec2<u32>(), $x)" : fit(T, T <: Unsigned ? "(0u - $x)" : "(-$x)")
     n === :flipsign_int && return (S = type_of(w, a[2]); "select($x, $(intrinsic(w, :neg_int, a[1:1], args[1:1])), $(wide(S) ? "bitcast<i32>($y.y) < 0i" : "$y < 0i"))")
     n === :eq_int && return T === Float32 ? "($x == $y)" : same(w, T, x, y)
     n === :ne_int && return "(!$(same(w, T, x, y)))"
@@ -165,7 +180,10 @@ function intrinsic(w, n::Symbol, a, args)::Value
     end
     if n in (:ctpop_int, :ctlz_int, :cttz_int)
         f = n === :ctpop_int ? "countOneBits" : n === :ctlz_int ? "countLeadingZeros" : "countTrailingZeros"
-        wide(T) || return "$f($x)"
+        if !wide(T)
+            k = 32 - 8 * sizeof(T); u = as(UInt32, T, x)
+            return as(T, UInt32, n === :ctlz_int ? "($f($u) - $(k)u)" : n === :cttz_int ? "min($f($u), $(8 * sizeof(T))u)" : "$f($u)")
+        end
         n === :ctpop_int && return "vec2<u32>($f($x.x) + $f($x.y), 0u)"
         h, l = n === :ctlz_int ? ("y", "x") : ("x", "y")
         return "vec2<u32>(select($f($x.$h), 32u + $f($x.$l), $x.$h == 0u), 0u)"
@@ -177,6 +195,7 @@ function intrinsic(w, n::Symbol, a, args)::Value
             p = bound!(w, "$(helper!(w, :jl_smul_wide))($(as(UInt32, T, x)), $(as(UInt32, T, y)))"); v = bound!(w, as(T, UInt32, "$p.x"))
             return Parts(R, Any[v, bound!(w, "$p.y != bitcast<u32>(bitcast<i32>($p.x) >> 31u)")])
         end
+        small(T) && refuse("it checks small whole numbers for overflow")
         add = occursin("add", s); v = bound!(w, intrinsic(w, add ? :add_int : :sub_int, a, args))
         o = startswith(s, "checked_u") ? (add ? less(w, T, v, x; signed = false) : less(w, T, x, y; signed = false)) :
             (t = wide(T) ? z -> "bitcast<i32>($z.y)" : z -> as(Int32, T, z); "((($(t(x)) ^ $(t(v))) & ($(add ? "$(t(y)) ^ $(t(v))" : "$(t(x)) ^ $(t(y))"))) < 0i)")
@@ -216,7 +235,7 @@ function call(w, f, a, T)::Union{Nothing,Value}
     any(p -> p === f, PRIMITIVES) && return primitive(w, f, a)
     f isa Core.IntrinsicFunction && return intrinsic(w, INTRINSICS[f], a, Any[i == 1 && constant(a[1]) isa Type ? "" : value(w, x) for (i, x) in enumerate(a)])
     if f === getfield
-        x = value(w, a[1]); i = constant(a[2])
+        x = value(w, a[1]); i = constant(a[2]); x isa String && refuse("it reads the part $i of a $(type_of(w, a[1]))")
         i isa Symbol && (i = Base.fieldindex(x.type, i))
         i isa Integer && return field(w, x, Int(i))
         k = value(w, a[2])::String; K = type_of(w, a[2]); n = count_fields(x)
@@ -256,20 +275,47 @@ function arguments!(w, args, vars)
     for (a, v) in zip(args, vars); v === nothing || (w.vals[(:arg, a.id)] = snapshot(w, v[1], v[2])); end
 end
 
+# --- barriers
+# WGSL lets a barrier stand only where the browser can prove that all of a group come by. Julia's kernels promise it, which the browser cannot
+# see: so at each condition that decides whether a barrier is met, one of the group answers for all (workgroupUniformLoad).
+"The ifs and loops of which all of a group must take the same way: those around a barrier, and those that leave a loop around one."
+function find_together!(out, b)
+    has(b) = (found = false; I.walk((i, c) -> (Meta.isexpr(i[:stmt], (:call, :invoke)) && I.resolve_call(c, i)[1] === group_barrier && (found = true); nothing), b); found)
+    leaves(b) = b.terminator isa Union{I.BreakOp,I.ContinueOp} || any(i -> i[:stmt] isa I.IfOp && (leaves(i[:stmt].then_region) || leaves(i[:stmt].else_region)), I.instructions(b))
+    function visit(b, held)
+        for i in I.instructions(b)
+            s = i[:stmt]
+            if s isa I.IfOp
+                (has(s.then_region) || has(s.else_region) || held && (leaves(s.then_region) || leaves(s.else_region))) && push!(out, i.ssa_idx)
+                visit(s.then_region, held); visit(s.else_region, held)
+            elseif s isa I.ControlFlowOp
+                inner_ = any(has, I.blocks(s)); inner_ && push!(out, i.ssa_idx); foreach(c -> visit(c, inner_), I.blocks(s))
+            end
+        end
+    end
+    visit(b, false); return out
+end
+function condition(w, id, c)
+    id in w.together || return c
+    say(w, "if (local_index == 0u) { group_answer = $c; }"); return bound!(w, "workgroupUniformLoad(&group_answer)")
+end
+
 function block!(w, b, yields)
     for i in I.instructions(b)
         s = i[:stmt]; id = i.ssa_idx; w.types[id] = T = widen(i[:type])
         if s isa I.IfOp
             vars = variables(w, id, T <: Tuple ? T.parameters : ())
-            say(w, "if (", value(w, s.condition), ") {"); inner(() -> block!(w, s.then_region, vars), w)
+            say(w, "if (", condition(w, id, value(w, s.condition)), ") {"); inner(() -> block!(w, s.then_region, vars), w)
             say(w, "} else {"); inner(() -> block!(w, s.else_region, vars), w); say(w, "}")
             results!(w, id, vars, T)
         elseif s isa I.LoopOp || s isa I.ForOp
             vars = variables(w, id, [a.type for a in s.body.args]); flow!(w, id, vars, s.init_values)
             if s isa I.ForOp
                 k = fresh!(w, "k"); K = widen(s.iv_arg.type); at = value(w, s.upper); by = value(w, s.step)
-                say(w, "for (var $k: $(ty(K)) = $(value(w, s.lower)); $(less(w, K, k, at; signed = K <: Signed)); $k = $(intrinsic(w, :add_int, Any[zero(K), zero(K)], Any[k, by]))) {")
-                inner(w) do; w.vals[(:arg, s.iv_arg.id)] = bound!(w, k); arguments!(w, s.body.args, vars); push!(w.loops, vars); block!(w, s.body, vars); pop!(w.loops); end
+                test = less(w, K, k, at; signed = K <: Signed); next = intrinsic(w, :add_int, Any[zero(K), zero(K)], Any[k, by]); all_ = id in w.together
+                all_ && say(w, "var $k: $(ty(K)) = $(value(w, s.lower));")
+                say(w, all_ ? "loop {" : "for (var $k: $(ty(K)) = $(value(w, s.lower)); $test; $k = $next) {")
+                inner(w) do; all_ && say(w, "if (!$(condition(w, id, test))) { break; }"); w.vals[(:arg, s.iv_arg.id)] = bound!(w, k); arguments!(w, s.body.args, vars); push!(w.loops, vars); block!(w, s.body, vars); pop!(w.loops); all_ && say(w, "continuing { $k = $next; }"); end
             else
                 say(w, "loop {"); inner(w) do; arguments!(w, s.body.args, vars); push!(w.loops, vars); block!(w, s.body, vars); pop!(w.loops); end
             end
@@ -279,7 +325,7 @@ function block!(w, b, yields)
             flow!(w, id, vars, s.init_values); say(w, "loop {")
             inner(w) do
                 arguments!(w, s.before.args, vars); push!(w.loops, vars); block!(w, s.before, nothing); c = s.before.terminator
-                flow!(w, id, outs, c.args); say(w, "if (!", value(w, c.condition), ") { break; }")
+                flow!(w, id, outs, c.args); say(w, "if (!", condition(w, id, value(w, c.condition)), ") { break; }")
                 arguments!(w, s.after.args, outs); block!(w, s.after, vars); pop!(w.loops)
             end
             say(w, "}"); results!(w, id, outs, T)
@@ -354,12 +400,16 @@ function find_live!(live, sci)
     return live
 end
 
-"The compute shader of the structured code of `f(args...)`, `T` the type of the tuple `(f, args...)` whose bytes it is given."
-function wgsl(sci, T::Type{<:Tuple})
+"The compute shader of the structured code of `f(args...)`, whose argument `rest` holds all from there on if it is not 0, `T` the type of the tuple `(f, args...)` whose bytes it is given."
+function wgsl(sci, rest::Int, T::Type{<:Tuple})
     isbitstype(T) || refuse("an argument is not plain data: ", join((P for P in T.parameters if !isbitstype(P)), ", "))
     used = Set{Any}(); I.walk((i, b) -> (s = i[:stmt]; Meta.isexpr(s, (:call, :invoke)) && push!(used, I.resolve_call(b, i)[1]); nothing), sci)
-    w = Writer(IOBuffer(), 1, 0, Dict{Any,Value}(), Dict{Any,Any}(), Symbol[], 0, 0, heap_atomic in used || heap_cas in used, group_barrier in used, false, [], find_live!(Set{Any}(), sci))
+    w = Writer(IOBuffer(), 1, 0, Dict{Any,Value}(), Dict{Any,Any}(), Symbol[], 0, 0, heap_atomic in used || heap_cas in used, group_barrier in used, false, [], find_live!(Set{Any}(), sci), find_together!(Set{Any}(), sci.entry))
     for (i, P) in enumerate(T.parameters); w.types[(:par, i)] = P; w.vals[(:par, i)] = read(w, InArgs(P, Int(fieldoffset(T, i)))); end
+    if rest > 0
+        R = Tuple{T.parameters[rest:end]...}; w.types[(:par, rest)] = R
+        w.vals[(:par, rest)] = Parts(R, Any[read(w, InArgs(T.parameters[i], Int(fieldoffset(T, i)))) for i in rest:fieldcount(T)])
+    end
     block!(w, sci.entry, nothing)
     body = String(take!(w.out)); io = IOBuffer()
     for n in w.helpers; println(io, getproperty(WGSL_PRELUDE, n).code); end
@@ -367,10 +417,11 @@ function wgsl(sci, T::Type{<:Tuple})
     println(io, "@group(0) @binding(0) var<storage, read> args: array<u32>;")
     println(io, "@group(0) @binding(1) var<storage, read_write> heap: array<$(w.atomic ? "atomic<u32>" : "u32")>;")
     w.group > 0 && println(io, "var<workgroup> group_memory: array<u32, $(w.group)>;")
+    isempty(w.together) || println(io, "var<workgroup> group_answer: bool;")
     w.own > 0 && println(io, "var<private> own_memory: array<u32, $(w.own)>;")
     # (WGSL's exchange may fail for no reason)
     heap_cas in used && println(io, "fn heap_cas(at: u32, old: u32, new_: u32) -> u32 { loop { let r = atomicCompareExchangeWeak(&heap[at], old, new_); if (r.exchanged || r.old_value != old) { return r.old_value; } } }")
-    println(io, "@compute @workgroup_size(size_x, size_y, size_z)\nfn main(@builtin(workgroup_id) group_id: vec3<u32>, @builtin(local_invocation_id) local_id: vec3<u32>, @builtin(num_workgroups) groups_id: vec3<u32>) {")
+    println(io, "@compute @workgroup_size(size_x, size_y, size_z)\nfn main(@builtin(workgroup_id) group_id: vec3<u32>, @builtin(local_invocation_id) local_id: vec3<u32>, @builtin(local_invocation_index) local_index: u32, @builtin(num_workgroups) groups_id: vec3<u32>) {")
     print(io, body, "}\n")
     return String(take!(io))
 end

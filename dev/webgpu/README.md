@@ -10,3 +10,9 @@ KernelAbstractions.jl kernels on WebGPU, without LLVM. Work in progress, not par
 - `gpu.mjs`: runs them in Chromium and compares every element
 
 Run `julia --project=<an environment with KernelAbstractions 0.10, IRStructurizer 0.8, Atomix and Adapt> run.jl`, then `node gpu.mjs` (with Playwright; `PLAYWRIGHT_FROM` is the folder it is installed in).
+
+Arrays:
+
+- `array.jl`: `WebGPUArray`, a GPUArrays.jl array type, and the KernelAbstractions backend, so broadcasting, sums, sorting and matrix products run on the GPU
+- `live.jl`, `live.mjs`: a browser's WebGPU for a native Julia, for tests
+- `arrays.jl`: 26 array operations against the same on the CPU (needs GPUArrays 13; run it with `PLAYWRIGHT_FROM` set)

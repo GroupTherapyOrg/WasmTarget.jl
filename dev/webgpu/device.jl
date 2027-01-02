@@ -59,10 +59,28 @@ struct OwnArray{T,N,D} <: OnDevice{T,N}; first::UInt32; end
 @inline Base.size(::GroupArray{T,N,D}) where {T,N,D} = D
 @inline Base.size(::OwnArray{T,N,D}) where {T,N,D} = D
 Base.IndexStyle(::Type{<:OnDevice}) = IndexLinear()
+# an array of numbers of 1 or 2 bytes has some to a word, and its `first` is a byte: the others in a word may be another work-item's
+const Small = Union{Bool,Int8,UInt8,Int16,UInt16}
+bits_of(::Type{T}) where {T} = sizeof(T) == 1 ? UInt8 : UInt16
+@inline at(a::DeviceArray{T}, i::Int) where {T<:Small} = a.first + ((i - 1) % UInt32) * (sizeof(T) % UInt32)
+@inline Base.getindex(a::DeviceArray{T}, i::Int) where {T<:Small} = (@boundscheck checkbounds(a, i); b = at(a, i); u = heap_load(b >> 2) >> ((b & 0x00000003) << 3); T === Bool ? (u & 0x00000001 != 0x00000000) : u % T)
+@inline function Base.setindex!(a::DeviceArray{T}, v, i::Int) where {T<:Small}
+    @boundscheck checkbounds(a, i)
+    b = at(a, i); s = (b & 0x00000003) << 3; x = convert(T, v)::T
+    u = T === Bool ? ifelse(x, 0x00000001, 0x00000000) : UInt32(x % bits_of(T))
+    heap_atomic(Name{:atomicAnd}(), b >> 2, ~(UInt32(typemax(bits_of(T))) << s)); heap_atomic(Name{:atomicOr}(), b >> 2, u << s)
+    return a
+end
 @inline at(a::OnDevice{T}, i::Int) where {T} = a.first + ((i - 1) % UInt32) * (words(T) % UInt32)
 for (A, load, store) in ((:DeviceArray, :heap_load, :heap_store), (:GroupArray, :group_load, :group_store), (:OwnArray, :own_load, :own_store))
     @eval @inline Base.getindex(a::$A{T}, i::Int) where {T} = (@boundscheck checkbounds(a, i); read_value($load, T, at(a, i)))
     @eval @inline Base.setindex!(a::$A{T}, v, i::Int) where {T} = (@boundscheck checkbounds(a, i); write_value($store, convert(T, v)::T, at(a, i)); a)
+end
+
+# (in a group's or a work-item's memory each has a word)
+for (A, load, store) in ((:GroupArray, :group_load, :group_store), (:OwnArray, :own_load, :own_store))
+    @eval @inline Base.getindex(a::$A{T}, i::Int) where {T<:Small} = (@boundscheck checkbounds(a, i); u = $load(at(a, i)); T === Bool ? u != 0x00000000 : u % T)
+    @eval @inline Base.setindex!(a::$A{T}, v, i::Int) where {T<:Small} = (@boundscheck checkbounds(a, i); x = convert(T, v)::T; $store(at(a, i), T === Bool ? ifelse(x, 0x00000001, 0x00000000) : UInt32(x % bits_of(T))); a)
 end
 
 # --- what KernelAbstractions and Base say there
@@ -77,6 +95,12 @@ end
 @gpu @inline KI.barrier(::KI.MemFenceFlags) = group_barrier()
 @gpu @inline KA.NDIteration.assume(::Bool) = nothing
 for (n, o) in ((:add_nowrap, :+), (:sub_nowrap, :-), (:mul_nowrap, :*)), T in (Int32, Int64); @eval @gpu @inline KA.$n(a::$T, b::$T) = $o(a, b); end
+
+# Base's goes by way of Int128, to be right where the last element is near typemax(Int)
+@gpu @inline function Base.getindex(r::StepRange{T,S}, i::Integer) where {T<:Union{Int64,UInt64},S}
+    @boundscheck 1 <= i <= length(r) || Base.throw_boundserror(r, i)
+    return ((first(r) % Int + (i % Int - 1) * (step(r) % Int)) % T)
+end
 
 for f in (:sin, :cos, :tan, :asin, :acos, :atan, :sinh, :cosh, :tanh, :asinh, :acosh, :atanh, :exp, :exp2, :log, :log2)
     @eval @gpu @inline Base.$f(x::Float32) = math1(Name{$(QuoteNode(f))}(), x)

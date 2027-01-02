@@ -13,6 +13,6 @@ function structured(@nospecialize(F::Type), @nospecialize(types::Type{<:Tuple}),
     m === nothing && refuse("there is no method ", sig)
     ir, rt = CC.typeinf_ircode(GPUInterpreter(world), m.method, m.spec_types, m.sparams, nothing)
     ir === nothing && refuse("Julia's compiler gave no code for it")
-    return I.StructuredIRCode(ir)
+    return I.StructuredIRCode(ir), m.method.isva ? Int(m.method.nargs) : 0
 end
-shader(@nospecialize(F::Type), @nospecialize(types::Type{<:Tuple}), world::UInt = Base.get_world_counter()) = wgsl(structured(F, types, world), Tuple{F,types.parameters...})
+shader(@nospecialize(F::Type), @nospecialize(types::Type{<:Tuple}), world::UInt = Base.get_world_counter()) = wgsl(structured(F, types, world)..., Tuple{F,types.parameters...})
