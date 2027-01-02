@@ -59,6 +59,9 @@ app = App(
 
 staticfiles(app, Playground.files(joinpath(isempty(CACHE) ? joinpath(@__DIR__, ".cache") : CACHE, "playground")), Playground.MOUNT)
 
+# the demos of the GPU page: compiled programs, and the scripts that run them
+staticfiles(app, joinpath(@__DIR__, "gpu"), "gpu-files")
+
 Therapy.run(app)
 
 IS_BUILD && CompilePrograms.build(app.output_dir, PROGRAM_CACHE)

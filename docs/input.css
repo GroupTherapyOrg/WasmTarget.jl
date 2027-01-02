@@ -162,6 +162,7 @@
     font-size: clamp(100%, 0.16vw + 13.8px, 110%);
     scrollbar-gutter: stable;
     scroll-behavior: smooth;
+    scroll-padding-top: 5.75rem; /* a link to a part of a page stops below the header */
     -webkit-font-smoothing: antialiased;
     -moz-osx-font-smoothing: grayscale;
   }
@@ -477,6 +478,28 @@
   .wt-live .wt-example-input input.wt-range {
     width: 5rem;
   }
+
+  /* The GPU page: a picture the GPU draws, its kernel under it, and a race of two pictures */
+  .wt-gpu-screen, .wt-race { position: relative; background: #05060f; }
+  .wt-example canvas { touch-action: pan-y; }
+  .wt-gpu-screen canvas, .wt-race canvas { display: block; width: 100%; height: auto; aspect-ratio: 3 / 2; cursor: crosshair; }
+  .wt-gpu-note { position: absolute; inset: 0; display: grid; place-items: center; padding: 1rem; text-align: center; color: #cbd5e1; font-size: 0.875rem; pointer-events: none; }
+  .wt-gpu-code .wt-code-panel > :last-child { max-height: 20rem; overflow: auto; }
+  .wt-gpu-code { border-top: 1px solid var(--hairline); }
+  .wt-race { display: grid; grid-template-columns: 1fr 1fr; gap: 1px; background: var(--hairline); }
+  .wt-race > div { background: var(--surface); }
+  .wt-race-head { display: flex; justify-content: space-between; gap: 0.5rem; padding: 0.55rem 1.1rem; font-size: 0.875rem; }
+  .wt-race-head span { color: var(--text-2); }
+  .wt-race-about { margin: 0; padding: 0.5rem 1.1rem; font-size: 0.8125rem; color: var(--text-2); }
+  .wt-race-bars { display: grid; gap: 0.5rem; padding: 0.9rem 1.1rem 1.1rem; border-top: 1px solid var(--hairline); font-size: 0.8125rem; }
+  .wt-race-times { margin: 0 0 0.2rem; display: flex; flex-wrap: wrap; align-items: baseline; gap: 0.2rem 0.8rem; color: var(--text-2); }
+  .wt-race-times strong { font-size: 1.125rem; color: var(--text); font-variant-numeric: tabular-nums; }
+  .wt-race-row { display: grid; grid-template-columns: 5rem 1fr 5rem; align-items: center; gap: 0.8rem; }
+  .wt-race-row > :last-child { text-align: right; }
+  .wt-race-track { height: 0.7rem; border-radius: 0.35rem; background: var(--nav-hover); overflow: hidden; }
+  .wt-race-bar { height: 100%; width: 0; border-radius: inherit; background: var(--text-3); transition: width 400ms; }
+  .wt-race-bar[data-kind="gpu"] { background: var(--accent); }
+  @media (max-width: 40rem) { .wt-race { grid-template-columns: 1fr; } }
 
   /* A program beside what it makes: the other half sets the height, and the code scrolls in its own */
   .wt-live {
@@ -831,13 +854,6 @@ pre.wt-pre[class*="language-"] {
 .wt-copy-inline[data-copied] .wt-copy-idle { display: none; }
 .wt-copy[data-copied] .wt-copy-done,
 .wt-copy-inline[data-copied] .wt-copy-done { display: inline; }
-
-/* Anchor scroll offsets clearing sticky header */
-h2[id],
-h3[id],
-section[id] {
-  scroll-margin-top: 5.5rem;
-}
 
 /* Long prose identifiers wrap cleanly on narrow viewports without breaking table code pills */
 #page-content :not(pre):not(td):not(th) > code {

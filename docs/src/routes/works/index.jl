@@ -1,6 +1,6 @@
 # routes/works/index.jl: one table of what works (src/components/Works.jl).
 
-() -> Div(
+() -> PageWithTOC(works_sections(), Div(
     :class => "space-y-8",
     heading("What works", "Each row links to the file that checks it, or to the plan where the work is still to do."),
     points(
@@ -15,4 +15,4 @@
     prose(
         "Packages are compiled the same way as your own code, so one that is not listed may work too. In place of ", code("combine"), ", loop over the groups that ", code("groupby"), " gives.",
     ),
-)
+))

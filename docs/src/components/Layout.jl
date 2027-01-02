@@ -5,6 +5,7 @@ const _WT_NAV_ITEMS = [
     ("playground", "Playground"),
     ("works", "What Works"),
     ("examples", "Examples"),
+    ("gpu", "GPU"),
     ("differences", "Differences"),
     ("api", "API"),
 ]
