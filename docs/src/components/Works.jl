@@ -97,7 +97,7 @@ const WORKS = (
     "The world outside" => (
         ("Standard output and standard error", BRIDGED, "test/src/standard_streams.jl"),
         ("Calling JavaScript, and being called by it", BRIDGED, "test/src/host_modules.jl"),
-        ("Calling a C library you give it, built for wasm32", NATIVE, "test/src/given_libraries.jl"),
+        (("Calling a C library you give it with ", "libraries", ", built for wasm32"), BRIDGED, "test/src/given_libraries.jl"),
         (("ENV", ", which starts empty"), NATIVE, "test/src/env.jl"),
         ("Weak references", BRIDGED, "test/src/finalizer.jl"),
         ("Finalizers that run when memory is reclaimed", NEVER, "test/src/finalizer.jl"),
@@ -105,7 +105,6 @@ const WORKS = (
         ("Starting other programs", NEVER, "docs/checks/refused.jl"),
         ("Reading from the keyboard", NOT_YET, "docs/checks/refused.jl"),
         (("redirect_stdout",), NOT_YET, "test/src/standard_streams.jl"),
-        ("A C library of your own", NOT_YET, "test/src/host_import.jl"),
     ),
 )
 

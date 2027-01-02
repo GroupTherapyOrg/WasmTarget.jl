@@ -55,7 +55,7 @@ page.on("pageerror", (error) => errors.push(String(error)));
 page.on("console", (message) => { if (message.type() === "error" && !message.text().includes("fonts.g")) errors.push(message.text()); });
 const at = (route) => page.goto(`${ORIGIN}${BASE}${route}`, { waitUntil: "load" });
 
-for (const route of ["/", "/getting-started/", "/playground/", "/works/", "/examples/", "/differences/", "/api/"]) {
+for (const route of ["/", "/getting-started/", "/playground/", "/works/", "/c-libraries/", "/examples/", "/differences/", "/api/"]) {
   await at(route);
   // a link inside the site must open a page, and one to a heading must find it
   const links = await page.$$eval("#page-content a[href], header a[href]", (all) => all.map((a) => a.href));

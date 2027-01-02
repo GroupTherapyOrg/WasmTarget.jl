@@ -36,7 +36,8 @@ const _PLAYGROUND_JS = raw"""<script data-therapy-rerun>(async function () {
     RawHtml(_PLAYGROUND_JS),
     points(
         "It is not all of Julia yet. Some programs and packages fail, are slow, or print something else than Julia on your machine does.",
-        ("Add packages written in Julia with ", code("]add"), ". 40 popular ones, DataFrames and Distributions among them, come already compiled and load in seconds. Packages that need a C library do not work yet."),
+        ("Add packages written in Julia with ", code("]add"), ". 42 popular ones, DataFrames and Distributions among them, come already compiled and load in seconds."),
+        ("Packages that call C work if the playground has the library: FFTW, SQLite, Rmath and SuiteSparse today. ", page("/c-libraries/#playground", "C libraries"), " says what happens with the others."),
         "The first visit downloads about 23 MB. After that your browser has it, with the packages you added.",
         ("It is not part of the WasmTarget package. The work is on ", ext("https://github.com/GroupTherapyOrg/WasmTarget.jl/tree/feat/julia-in-the-page/lib/WasmREPL", "its own branch"), ", and ", ext("https://github.com/GroupTherapyOrg/WasmTarget.jl/issues", "reports"), " of what goes wrong help."),
     ),

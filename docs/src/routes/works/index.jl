@@ -10,6 +10,7 @@
         (status_tag(NEVER), " A web page has no way to do it today."),
     ),
     WorksTable(),
+    prose(page("/c-libraries/", "C libraries"), " says which ones come with WasmTarget and how to use your own."),
     prose("Most of these files run the same function in native Julia and in WebAssembly and compare the two answers."),
     prose(
         "Packages are compiled the same way as your own code, so one that is not listed may work too. In place of ", code("combine"), ", loop over the groups that ", code("groupby"), " gives.",
