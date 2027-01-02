@@ -714,7 +714,7 @@ end
             (c::TrimCallMissing) => begin
                 print(io, c.record.desc, " from statement ")
                 _trim_print_stmt(io, c.record.codeinfo, c.record.sptypes, c.record.stmtidx)
-                _generator_error(io, c.record.codeinfo.code[c.record.stmtidx], e.codeinst === nothing ? Base.get_world_counter() : e.codeinst.min_world)
+                _generator_error(io, c.record.codeinfo.code[c.record.stmtidx], e.codeinst === nothing ? Base.get_world_counter() : min(Base.get_world_counter(), e.codeinst.max_world))
                 _trim_origin_provenance(io, e.codeinst, c.record.codeinfo, c.record.sptypes, c.record.stmtidx, ci_to_ir, parents)
                 _trim_frames(io, e.frames)
             end

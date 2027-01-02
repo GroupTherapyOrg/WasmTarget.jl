@@ -65,7 +65,12 @@ e4(n) = (v = ComplexF64[1+2im, 3+4im, 5, 6]; w = GC.@preserve v unsafe_wrap(Arra
 e5(n) = (x = ComplexF64[1+2im, n][1]; try; Core.getfield(3.0 + 4.0im, :re, x); catch e; e isa TypeError ? string(e.got === 1.0 + 2.0im, e.got === 1.0 + 0.0im) : "other"; end)
 e6(n) = (out = NTuple{2,Float32}[]; for l in [Segment((i, 2), (3, i)) for i in 1:n]; push!(out, l.from); end; string(out))
 e7(n) = (v = Tuple{Hollow,Float64}[(ntuple(_ -> ntuple(_ -> ntuple(_ -> (nothing, nothing, nothing), Val(3)), Val(3)), Val(3)), i) for i in 1:n]; s = 0.0; for x in v; s += x[2]; end; string(s))
+primitive type Small24 <: Enum{Int32} 24 end
+e9(n) = (v = Vector{Tuple{Small24,Small24}}(undef, n); m = Base.AtomicMemory{NTuple{3,Float64}}(undef, n); @atomic m[n] = (1.0, 2.0, n); string(length(v), @atomic(m[n])))
 e8(n) = (v = Tuple{Nothing,Int64,Val{2}}[(nothing, i, Val(2)) for i in 1:n]; s = 0; for x in v; s += x[2]; end; string(s, v))
+# (pointers into atomic memories: no programs of `n`)
+place(::Type{T}) where {T} = (m = Base.AtomicMemory{T}(undef, 3); GC.@preserve m UInt(memoryref(m, 2).ptr_or_offset) % Int64)
+locked() = place(NTuple{3,Float64}); rounded() = place(NTuple{3,Int32}); plain() = place(ComplexF64)
 end
 
 @testset "arrays of structs, their numbers side by side, against native" begin
@@ -74,6 +79,13 @@ end
     @test all(T -> W.flat_element(T, "") === nothing, (Float64, Int128, NTuple{17,Int64}, FlatPrograms.Mixed, FlatPrograms.Padded, FlatPrograms.Maybe, Tuple{}, Ptr{Int}, Tuple{Ptr{Int}},
                                                     Tuple{Int128}, Tuple{String}, Nothing, Union{Nothing,ComplexF64}, Any, Tuple{Int64,Float64}))
     texts_match(FlatPrograms)
+    # a pointer into an atomic memory of elements Julia keeps a lock or padding with is refused; into one it lays out as a plain memory it is not
+    for f in (FlatPrograms.locked, FlatPrograms.rounded)
+        e = try; W.compile(f, ()); nothing; catch x; x; end
+        @test e isa W.RejectionError && e.rejection isa W.Unquarantined && occursin("a lock or padding", sprint(showerror, e))
+    end
+    @test W.compile(FlatPrograms.plain, ()) isa Vector{UInt8}
+    @test W.few_bits(Tuple{Int64,Nothing}) && !W.few_bits(Tuple{Int64,ntuple(_ -> Nothing, 200)...})
 end
 
 end # module

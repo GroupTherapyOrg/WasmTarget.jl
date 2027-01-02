@@ -1858,7 +1858,7 @@ numbers of one Float32List, sdk/lib/_internal/wasm/common/simd.dart:120).
         local X = pop!(work)
         X isa DataType && isbitstype(X) || return nothing
         if isprimitivetype(X)
-            X <: Union{Base.BitInteger64,Base.IEEEFloat,Bool,Char,Base.Enum} && sizeof(X) <= 8 || return nothing
+            X <: Union{Base.BitInteger64,Base.IEEEFloat,Bool,Char,Base.Enum} && sizeof(X) in (1, 2, 4, 8) || return nothing
             local s = _memory_element_storage(X, at)
             storage === nothing || s === storage || return nothing
             storage = s; n += 1; bytes += sizeof(X)

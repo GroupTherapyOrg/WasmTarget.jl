@@ -7612,6 +7612,10 @@ end
     local t = translator(self)
     local isunion = 2
     local elsz = Base.datatype_layoutsize(M)
+    # An atomic memory keeps a lock before each element past 16 bytes, and rounds the smaller up to a power of two (datatype.c:511). WasmTarget's holds
+    # the elements alone (`memory_kind_known`), and Julia's address is the lock's, so nothing is read there
+    M.parameters[1] === :atomic && Base.allocatedinline(eltype(M)) && Base.datatype_arrayelem(M) != isunion && elsz != Base.aligned_sizeof(eltype(M)) &&
+        reject!(Unquarantined("src/intrinsics.jl element_address: a pointer into a $(julia_text(M)), whose elements Julia lays out with a lock or padding"), at)
     if offset_form && (Base.datatype_arrayelem(M) == isunion || elsz == 0)
         return generate_static_intrinsic(self, Val(:new_pointer), Ptr{Cvoid}, () -> WasmBuilder.ref_null(b, WasmBuilder.IR.HeapType_none), index, at)
     end

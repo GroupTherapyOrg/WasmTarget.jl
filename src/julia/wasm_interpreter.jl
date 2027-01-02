@@ -589,10 +589,10 @@ end
     T isa DataType && isbitstype(T) && !isprimitivetype(T) && sizeof(T) > 0 || return false
     local n, work = 0, Any[fieldtypes(T)...]
     while !isempty(work)
+        n + length(work) > 64 && return false
         local X = pop!(work)
         Base.issingletontype(X) && continue
         isprimitivetype(X) ? (n += 1) : append!(work, fieldtypes(X))
-        n + length(work) > 64 && return false
     end
     return 1 <= n <= 16
 end
