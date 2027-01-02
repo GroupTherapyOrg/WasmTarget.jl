@@ -119,10 +119,14 @@ function status_tag(status::AbstractString)
     return Span(:class => "wt-status" * kind, status)
 end
 
+# a group's place on the page, which the contents beside the table link to
+works_id(group::AbstractString) = replace(lowercase(group), r"[^a-z0-9]+" => "-")
+works_sections() = Tuple{String,String}[(works_id(group), group) for (group, _) in WORKS]
+
 function WorksTable()
     rows = Any[]
     for (group, items) in WORKS
-        push!(rows, Tr(:class => "wt-group", Td(:colspan => "3", group)))
+        push!(rows, Tr(:id => works_id(group), :class => "wt-group", Td(:colspan => "3", group)))
         for (what, status, test) in items
             push!(rows, Tr(Td(what_words(what)...), Td(status_tag(status)), Td(test == PLAN ? repo_file(test, "the plan") : repo_file(test))))
         end

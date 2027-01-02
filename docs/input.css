@@ -162,6 +162,7 @@
     font-size: clamp(100%, 0.16vw + 13.8px, 110%);
     scrollbar-gutter: stable;
     scroll-behavior: smooth;
+    scroll-padding-top: 5.75rem; /* a link to a part of a page stops below the header */
     -webkit-font-smoothing: antialiased;
     -moz-osx-font-smoothing: grayscale;
   }
@@ -831,13 +832,6 @@ pre.wt-pre[class*="language-"] {
 .wt-copy-inline[data-copied] .wt-copy-idle { display: none; }
 .wt-copy[data-copied] .wt-copy-done,
 .wt-copy-inline[data-copied] .wt-copy-done { display: inline; }
-
-/* Anchor scroll offsets clearing sticky header */
-h2[id],
-h3[id],
-section[id] {
-  scroll-margin-top: 5.5rem;
-}
 
 /* Long prose identifiers wrap cleanly on narrow viewports without breaking table code pills */
 #page-content :not(pre):not(td):not(th) > code {

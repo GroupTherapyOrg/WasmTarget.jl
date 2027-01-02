@@ -1,5 +1,15 @@
 # Changelog
 
+## [0.9.7](https://github.com/GroupTherapyOrg/WasmTarget.jl/compare/v0.9.6...v0.9.7) (unreleased)
+
+### Changed
+
+* An array of structs or tuples that hold only numbers, such as `Vector{ComplexF64}`, `Vector{Date}` or a vector of points, keeps its numbers side by side, as in native Julia, where it kept one object for each element (#153). This holds for elements of up to 16 numbers that are all of one kind, such as `Float64` or whole numbers of 8 bytes. Loops that compute with the fields are up to 4 times faster, and an array makes one object for the garbage collector. Moving whole elements about now copies their numbers: sorting pairs takes 1.4 times as long, and reversing an array of 16-number elements 8 times.
+
+### Fixed
+
+* When the generator of a generated function raised an error, the refusal said nothing of it. It gives the error now.
+
 ## [0.9.6](https://github.com/GroupTherapyOrg/WasmTarget.jl/compare/v0.9.5...v0.9.6) (2027-01-01)
 
 ### Changed
