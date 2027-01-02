@@ -7,14 +7,15 @@
 # which others' files may then count on, and has no such code.
 
 "What a piece of code counts on, by the list Julia's inference leaves with it: the instances it calls, its other calls by their types, and names."
-struct Edges; calls::Vector{PObj}; sigs::Vector{Any}; names::Vector{PBinding}; methods::Vector{PMethod}; end
+struct Edges; calls::Vector{PObj}; sigs::Vector{Any}; named::Vector{Any}; names::Vector{PBinding}; methods::Vector{PMethod}; end
+is_code(@nospecialize(x))::Bool = x isa PObj && (x.type === cached_type() || x.type === instance_type())
 function add_met!(out::Edges, @nospecialize(x))::Nothing
     x isa PMethod && (push!(out.methods, x); return nothing)
     x isa PObj && (x.type === cached_type() || x.type === instance_type()) && push!(out.calls, instance_in(x))
     return nothing
 end
 function edges_of(ci::PObj)::Edges
-    local out = Edges(PObj[], Any[], PBinding[], PMethod[])
+    local out = Edges(PObj[], Any[], Any[], PBinding[], PMethod[])
     local es = ci.f[CI_EDGES]
     es isa PSvec || return out
     local v, j = es.v, 1
@@ -23,7 +24,8 @@ function edges_of(ci::PObj)::Edges
         if e isa PBinding
             push!(out.names, e); j += 1
         elseif e isa Int                                     # so many methods met, for a call of these types
-            push!(out.sigs, v[j+1])
+            # (where they take all of it, a new method for the call is one for what one of them took)
+            (e <= 0 || any(k -> v[k] isa PMethod, j+2:j+1+e)) && push!(out.sigs, v[j+1])
             for k in j+2:j+1+abs(e); add_met!(out, v[k]); end
             j += 2 + abs(e)
         elseif e isa PObj && (e.type === cached_type() || e.type === instance_type())
@@ -31,7 +33,8 @@ function edges_of(ci::PObj)::Edges
         elseif e isa PObj && e.type.name.name === :PossiblyAmbiguous
             j += 1
         else                                                 # `invoke` with these types, or a call that no method was found for
-            push!(out.sigs, e); add_met!(out, v[j+1]); j += 2
+            push!(is_code(v[j+1]) ? out.named : out.sigs, e)
+            add_met!(out, v[j+1]); j += 2
         end
     end
     return out
@@ -94,7 +97,7 @@ function kept_code(w::Writer)::KeptCode
         haskey(PLACED, s) && continue
         local mine = max(whose(w, m.mod), whose(w, mi.f[MI_TYPES]))
         local es = edges_of(ci)
-        (mine == 2 || any(x -> whose(w, x.mod) == 2, es.methods) || any(x -> whose(w, x) == 2, es.sigs) || any(x -> whose(w, x.mod) == 2, es.names)) && continue
+        (mine == 2 || any(x -> whose(w, x.mod) == 2, es.methods) || any(x -> whose(w, x) == 2, es.sigs) || any(x -> whose(w, x) == 2, es.named) || any(x -> whose(w, x.mod) == 2, es.names)) && continue
         haskey(good, s) || push!(met, s)
         good[s] = (ci, es)
         (asked || mine == 1) && push!(seeds, s)
@@ -125,6 +128,18 @@ watch_id(@nospecialize(sig))::UInt = function_name(sig).id
 name_key(b::PBinding)::UInt = mix(b.mod.id, text_hash(String(b.name)))
 "Add to a list what may be its last already: a piece of code comes with all it counts on at a time."
 once!(xs::Vector{Any}, @nospecialize(x))::Nothing = (isempty(xs) || last(xs) !== x ? push!(xs, x) : nothing; nothing)
+"That the code counts on a call of these types (optimized.jl signature)."
+function note_signature!(k::KeptCode, s::PSpec, @nospecialize(sig), named::Bool)::Nothing
+    sig isa PBottomType && return nothing                    # (no method takes arguments there are none of)
+    local list = get!(() -> Any[], k.watch, watch_id(sig))
+    for t in list
+        t = t::PSpec
+        t.method === nothing && names_method(t) === named && same_type(t.types, sig) && (once!(k.callers[t], s); return nothing)
+    end
+    local t = signature(sig, named)
+    push!(list, t); k.callers[t] = Any[s]
+    return nothing
+end
 function note_edges!(k::KeptCode, s::PSpec, es::Edges)::Nothing
     for mi in es.calls
         local t = known_spec(mi)::PSpec
@@ -135,14 +150,8 @@ function note_edges!(k::KeptCode, s::PSpec, es::Edges)::Nothing
         end
         once!(k.callers[t], s)
     end
-    for sig in es.sigs
-        sig isa PBottomType && continue                      # (no method takes arguments there are none of)
-        local list = get!(() -> Any[], k.watch, watch_id(sig))
-        local i = findfirst(t -> (t::PSpec).method === nothing && same_type((t::PSpec).types, sig), list)
-        local t = i === nothing ? PSpec(nothing, sig, Any[], nothing, nothing, true) : list[i]::PSpec
-        i === nothing && (push!(list, t); k.callers[t] = Any[])
-        once!(k.callers[t], s)
-    end
+    for sig in es.sigs; note_signature!(k, s, sig, false); end
+    for sig in es.named; note_signature!(k, s, sig, true); end
     for b in es.names
         once!(get!(() -> Any[], k.names, name_key(b)), s)
         local from = resolve(b)

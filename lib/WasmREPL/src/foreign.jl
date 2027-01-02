@@ -521,6 +521,8 @@ function foreign(n::Symbol, a::Vector{Any}, fr::Frame)      # a[1] is the type o
         return start_package(a[2]::String)
     elseif n === :page_record
         return begin_recording!(a[2]::String, a[3]::String, a[4]::UInt128)
+    elseif n === :page_recording                               # (whether a package's file is being made)
+        return !isempty(RECORDINGS)
     elseif n === :page_recorded
         return finish_recording(flag(a[2]))
     elseif n === :jl_crc32c

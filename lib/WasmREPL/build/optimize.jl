@@ -128,11 +128,12 @@ function optimize!()
         m.specs === nothing && (m.specs = Any[]); push!(m.specs, spec)
         for (sig, callee) in C.ForwardToBackedgeIterator(src.edges isa Core.SimpleVector ? src.edges : Core.svec())
             callee isa Core.Binding && continue
+            local named = callee isa Core.MethodInstance     # (by `invoke`, where there are types too)
             local w = if sig === nothing
                 lift_spec(callee)
             else
                 callee isa Core.MethodInstance && (local s = lift_spec(callee); watch!(s); push!(s.callers, spec))
-                get!(() -> PSpec(nothing, lift(sig), Any[], nothing, Any[], true), WATCHERS, sig)
+                get!(() -> PSpec(nothing, lift(sig), named ? Any[:invoke] : Any[], nothing, Any[], true), WATCHERS, (sig, named))
             end
             watch!(w); push!(w.callers, spec)
         end

@@ -67,4 +67,25 @@
         end
         return loaded
     end
+    """
+    What the site has compiled with several packages loaded, for when they all are: the methods of one may make stale what another's file has (CSV's do
+    that to DataFrames' printing of tables), and no one package's file can have it then. Each row is such a file's key and name, its UUID, and
+    the name and UUID of each package it was made with, as `package:together` lists them (packages.mjs).
+    """
+    const page_together = Any[nothing]
+    function page_joined(::PkgId)
+        ccall(:page_recording, Any, ())::Bool && return nothing
+        if page_together[1] === nothing
+            local list = ccall(:page_fetch, Any, (Any,), "package:together")
+            page_together[1] = list === nothing ? Any[] : Any[split(line, ' ') for line in eachsplit(String(list::Vector{UInt8}), '\n'; keepempty = false)]
+        end
+        for (i, row) in enumerate(page_together[1])
+            all(k -> haskey(loaded_modules, PkgId(UUID(row[k+1]), row[k])), 4:2:length(row)) || continue
+            deleteat!(page_together[1], i)                   # (once: if it is not good for these versions, it will not be)
+            @lock require_lock page_restored(PkgId(UUID(row[3]), row[2]), String(row[1]), "")
+            return nothing
+        end
+        return nothing
+    end
+    push!(package_callbacks, page_joined)
 end

@@ -13,6 +13,7 @@ mktempdir() do dir
     cp(joinpath(@__DIR__, "..", "src", "fast.mjs"), joinpath(dir, "fast.mjs"))
     for f in ("repl.mjs", "repl.css", "worker.js", "registry.mjs"); cp(joinpath(WEB, f), joinpath(dir, f)); end
     for f in ("registry.jl", "sources.jl", "packages.mjs"); cp(joinpath(@__DIR__, f), joinpath(dir, f)); end         # (the site writes its registry and packages with them)
+    cp(joinpath(@__DIR__, "together"), joinpath(dir, "together"))
     cp(compiler, joinpath(dir, "compiler.wasm"))
     run(pipeline(`gzip -9 -n -c $image`, joinpath(dir, "julia.image.gz")))
     write(joinpath(dir, "sizes.json"), "{\"julia.image.gz\": $(filesize(joinpath(dir, "julia.image.gz")))}\n")

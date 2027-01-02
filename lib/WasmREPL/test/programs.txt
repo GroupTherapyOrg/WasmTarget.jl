@@ -531,3 +531,14 @@ kind(x::Any) = 4; push!(r, kept(of_int, Int), of_int(1), of_any(Any[:a]), of_any
 kind(x::String) = 5; push!(r, kept(of_int, Int), of_int("a"), of_any(Any["a"]), of_any(Any[SubString("ab", 1, 1)]))
 kind(x::Int) = 6; push!(r, kept(of_int, Int), of_int(1), of_any(Any[1]), of_any(Any[0x01]))
 r
+-- 233
+any_(x::Any) = 1; named(x) = invoke(any_, Tuple{Any}, x); whole(x::Integer) = 1; at_int(x) = invoke(whole, Tuple{Int}, x)
+struct Own; n::Int; end
+kept(f, T) = (mi = ccall(:jl_specializations_get_linfo, Ref{Core.MethodInstance}, (Any, Any, Any), which(f, (T,)), Tuple{typeof(f),T}, Core.svec()); mi.cache.max_world == typemax(UInt))
+into(v::Vector{Any}, x::Int) = (v[1] = x; push!(v, 2.5); convert(Any, v[2]))
+r = Any[Base.infer_return_type(named, (Int,)), named(1), at_int(1), into(Any[0], 3)]; Base.infer_return_type(into, (Vector{Any}, Int)); Base.infer_return_type(at_int, (Int,))
+any_(x::String) = 2; push!(r, kept(named, Int), named("a"), named(1))
+Base.convert(::Type{Own}, x::Int) = Own(x); push!(r, convert(Own, 3).n, into(Any[0], 3), Own[4][1].n)
+whole(x::Signed) = 3; push!(r, kept(at_int, Int), at_int(1), invoke(whole, Tuple{Integer}, 1))
+any_(x::Any) = 4; push!(r, kept(named, Int), named("a"), named(1))
+r

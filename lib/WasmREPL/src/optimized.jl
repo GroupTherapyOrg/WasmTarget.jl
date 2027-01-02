@@ -167,7 +167,7 @@ end
 function drop_met!(watch, @nospecialize(sig))::Nothing
     for s in watch::Vector{Any}
         s = s::PSpec
-        meet(s.types, sig) === BOTTOM && continue
+        (names_method(s) ? subtype(s.types, sig) : meet(s.types, sig) !== BOTTOM) || continue
         # (the method it calls stays the one that is called: gf.c jl_method_table_activate's `morespec`)
         s.method === nothing || !more_specific((s.method::PMethod).sig, sig) || continue
         for c in callers_of(s); drop!(c); end
@@ -218,9 +218,12 @@ function add_caller!(s::PSpec, ci::PObj)::Nothing
     push!(cs, ci)
     return nothing
 end
-"A call of these types that no one method was found for, or `invoke` with them (gf.c jl_method_table_add_backedge)."
-function add_signature!(@nospecialize(sig), ci::PObj)::Nothing
-    sig isa PBottomType || add_caller!(PSpec(nothing, sig, Any[], nothing, nothing, true), ci)           # (no method takes arguments there are none of)
+"A call of these types that no one method was found for (gf.c jl_method_table_add_backedge), or `invoke` with them."
+signature(@nospecialize(sig), named::Bool)::PSpec = PSpec(nothing, sig, named ? Any[:invoke] : Any[], nothing, nothing, true)
+"Whether these types are those of an `invoke`, whose method a new one changes only where it takes them all (gf.c _invalidate_dispatch_backedges)."
+names_method(s::PSpec)::Bool = s.method === nothing && !isempty(s.sparams)
+function add_signature!(@nospecialize(sig), ci::PObj, named::Bool)::Nothing
+    sig isa PBottomType || add_caller!(signature(sig, named), ci)         # (no method takes arguments there are none of)
     return nothing
 end
 "1.14's builtins of a binding's partition, as those of its module and name."

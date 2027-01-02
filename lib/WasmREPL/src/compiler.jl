@@ -251,11 +251,11 @@ function compiler_call(n::Symbol, a::Vector{Any})
         note_user!(b, a[3])
         return Int32(1)
     elseif n === :jl_method_instance_add_backedge
-        a[3] === nothing || add_signature!(a[3], a[4]::PObj)
+        a[3] === nothing || add_signature!(a[3], a[4]::PObj, true)
         add_caller!(spec_of(a[2]::PObj), a[4]::PObj)
         return nothing
     elseif n === :jl_method_table_add_backedge
-        add_signature!(a[2], a[3]::PObj)
+        add_signature!(a[2], a[3]::PObj, false)
         return nothing
     elseif n === :jl_add_codeinsts_to_jit
         local cis, srcs = array_elems(a[2]::PObj), array_elems(a[3]::PObj)
