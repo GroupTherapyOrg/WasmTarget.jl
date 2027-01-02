@@ -448,6 +448,7 @@ function _compile_reactant(
             trim = cfg.trim,
             assert_types = cfg.assert_types,
             show_errors = cfg.show_errors,
+            exact_muladd = cfg.exact_muladd,
         )
     end
 

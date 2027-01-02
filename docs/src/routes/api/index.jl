@@ -19,6 +19,7 @@
         ("libraries", "[]", "The C libraries to put in the file, each a name and its archive."),
         ("trim", ":safe", ":safe refuses a program with a call it cannot compile. :unsafe_warn warns, and the program stops if it gets to that call."),
         ("exception_mode", ":values", ":values keeps Julia's exceptions. :control keeps try and catch but not the exception itself. :none leaves both out, for the smallest file."),
+        ("exact_muladd", "false", "Round each muladd once, as most processors do, to get native Julia's last digits. Most math functions are then several times slower."),
         ("show_errors", "false", "Print an error the program does not catch to standard error before JavaScript gets it. Adds 20 to 400 KB."),
         ("strip_names", "true", "Leave out function names. Turn it off to read a JavaScript stack trace."),
         ("ir_cache", "false", "Keep some work between compiles in one session."),

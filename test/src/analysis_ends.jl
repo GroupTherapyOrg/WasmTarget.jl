@@ -164,7 +164,7 @@ end
 
 @testset "a method lookup is given no union of many types" begin
     # what each takes by itself is what Julia's own lookup of the few finds
-    local table = W.WasmMethodTable(Base.get_world_counter(), true)
+    local table = W.WasmMethodTable(Base.get_world_counter())
     local flow = W.TypeFlow(Base.get_world_counter(), true, W.CLibrary[], Any[], false, false, Base.IdSet{Method}())
     local lists(ts...) = Vector{Any}[collect(Any, t) for t in ts]
     for operands in (lists((typeof(length),), (Int64, String, Vector{Int64}, Tuple{Int64}, Dict{Int64,Int64}, UnitRange{Int64}, Nothing, Symbol, Set{Int64})),

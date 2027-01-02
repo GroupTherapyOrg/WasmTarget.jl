@@ -90,6 +90,7 @@ include_patch(PATCH_FILES...)
 
 # layered juliac --trim overlays in TRIM_METHOD_TABLE (D58, active when Config.trim_patches == true)
 include("julia/trim/base.jl")
+include("julia/exact/muladd.jl")
 # the programs the package image compiles (this file, at its end), defined before the checks read every definition
 import PrecompileTools
 include("julia/workload.jl")

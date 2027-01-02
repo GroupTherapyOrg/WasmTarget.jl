@@ -29,6 +29,22 @@ for it consults.
 @quarantine pin"julia/src/datatype.c:54 jl_new_method_table" "Julia replaces a Base method for one compiler by an overlay method table, its own @MethodTable" Base.Experimental.var"@MethodTable" Base.Experimental.@MethodTable METHOD_TABLE
 @quarantine pin"julia/src/datatype.c:54 jl_new_method_table" "layered trim overlay method table (src/julia/trim/), active when Config.trim_patches == true so zero Base methods are mutated (D58)" Base.Experimental.var"@MethodTable" Base.Experimental.@MethodTable TRIM_METHOD_TABLE
 @quarantine pin"julia/src/datatype.c:54 jl_new_method_table" "layered extension and user @wasm_overlay method table (ext/ and user packages), keeping METHOD_TABLE strictly src/patch/ (D57)" Base.Experimental.var"@MethodTable" Base.Experimental.@MethodTable EXT_METHOD_TABLE
+@quarantine pin"julia/src/datatype.c:54 jl_new_method_table" "layered overlay method table of the answers of a processor with fused multiply-add (src/julia/exact/), active when Config.exact_muladd == true" Base.Experimental.var"@MethodTable" Base.Experimental.@MethodTable EXACT_METHOD_TABLE
+
+"""
+    OverlayLayers(trim = true, exact = false)
+
+Which of WasmTarget's optional overlay tables a program is compiled over: `trim`, the changes of `juliac --trim` (`Config.trim_patches`), and
+`exact`, each `muladd` rounded once (`Config.exact_muladd`). Code inferred over other layers is other code (`WasmCacheOwner`).
+"""
+@quarantine pin"julia/Compiler/src/methodtable.jl:37 OverlayMethodTable" "Julia's view is over one overlay table; a program's is over the tables its Config asks for" Core.DataType struct OverlayLayers
+    trim::Bool
+    exact::Bool
+    OverlayLayers(trim::Bool = true, exact::Bool = false) = new(trim, exact)
+end
+@quarantine pin"julia/Compiler/src/methodtable.jl:73 findall" "the overlay tables of a program, the first before the next: a user's, then WasmTarget's" Core.MethodTable overlay_tables(layers::OverlayLayers)::Tuple{Core.MethodTable,Core.MethodTable,Vararg{Core.MethodTable}} =
+    layers.trim ? (layers.exact ? (EXT_METHOD_TABLE, TRIM_METHOD_TABLE, EXACT_METHOD_TABLE, METHOD_TABLE) : (EXT_METHOD_TABLE, TRIM_METHOD_TABLE, METHOD_TABLE)) :
+    layers.exact ? (EXT_METHOD_TABLE, EXACT_METHOD_TABLE, METHOD_TABLE) : (EXT_METHOD_TABLE, METHOD_TABLE)
 
 """
     FlowAnswers
@@ -68,21 +84,21 @@ end
 include("given_libraries.jl")
 
 """
-    WasmCacheOwner(trim::Bool = true)
+    WasmCacheOwner(layers = OverlayLayers())
 
-The cache owner `WasmInterpreter` caches its inferred `CodeInstance`s under: parameterized by `trim`
-so compiles with `trim_patches = true` and `trim_patches = false` never collide in Julia's integrated
+The cache owner `WasmInterpreter` caches its inferred `CodeInstance`s under: parameterized by `layers`
+so compiles over different layers never collide in Julia's integrated
 code cache, and neither ever collides with the native cache (owner `nothing`).
 
 precedent(julia: GPUCompiler.jl's GPUCompilerCacheToken, the cache_owner of its interpreter).
 """
-@quarantine pin"julia/Compiler/src/types.jl:380 NativeInterpreter" "Julia's integrated code cache is partitioned by an interpreter's cache owner (NativeInterpreter uses owner nothing; WasmInterpreter uses WasmCacheOwner(trim) to keep trim_patches=true and trim_patches=false caches strictly isolated)" Core.DataType struct WasmCacheOwner
-    trim::Bool
+@quarantine pin"julia/Compiler/src/types.jl:380 NativeInterpreter" "Julia's integrated code cache is partitioned by an interpreter's cache owner (NativeInterpreter uses owner nothing; WasmInterpreter uses WasmCacheOwner(layers) to keep the code of different layers apart)" Core.DataType struct WasmCacheOwner
+    layers::OverlayLayers
     # the assumptions code was inferred under, each its own owner, or nothing for the code every compile shares
     answers::Union{Nothing,FlowAnswers}
     # which C libraries the program is given (program_key), 0 for none, as in nearly every program
     program::UInt
-    WasmCacheOwner(trim::Bool = true, answers::Union{Nothing,FlowAnswers} = nothing, program::UInt = UInt(0)) = new(trim, answers, program)
+    WasmCacheOwner(layers::OverlayLayers = OverlayLayers(), answers::Union{Nothing,FlowAnswers} = nothing, program::UInt = UInt(0)) = new(layers, answers, program)
 end
 
 # the code an inference under FlowAnswers reads: its own, kept with the interpreter and gone with it, then the code every
@@ -151,10 +167,10 @@ end
 end
 
 """
-    WasmMethodTable(world, trim_patches = true)
+    WasmMethodTable(world, layers = OverlayLayers())
 
 The layered method table inference reads at `world`:
-`EXT_METHOD_TABLE` -> (`TRIM_METHOD_TABLE` when `trim_patches`) -> `METHOD_TABLE` -> Base's internal
+`EXT_METHOD_TABLE` -> (`TRIM_METHOD_TABLE` and `EXACT_METHOD_TABLE`, as `layers` says) -> `METHOD_TABLE` -> Base's internal
 method table, wrapped so `Core.Compiler.isoverlayed` answers `false` for concrete evaluation of
 non-overlaid Base calls (PR #125).
 
@@ -162,8 +178,8 @@ precedent(julia: Core.Compiler's MethodTableView interface, Compiler/src/methodt
 """
 @quarantine pin"julia/Compiler/src/methodtable.jl:37 OverlayMethodTable" "Julia folds a call natively only through a method table view that answers isoverlayed false; WasmMethodTable layers EXT_METHOD_TABLE, optional TRIM_METHOD_TABLE, and METHOD_TABLE over Base's internal table" Core.Compiler.MethodTableView struct WasmMethodTable <: Core.Compiler.MethodTableView
     world::UInt
-    trim_patches::Bool
-    WasmMethodTable(world::UInt, trim_patches::Bool = true) = new(world, trim_patches)
+    layers::OverlayLayers
+    WasmMethodTable(world::UInt, layers::OverlayLayers = OverlayLayers()) = new(world, layers)
 end
 
 # An overlay stands for a method of Julia's own. A method that a program or a package adds for its own types and that is more specific is
@@ -189,16 +205,16 @@ end
 # stands before every method, as a method table's overlays do in GPUCompiler
 @quarantine pin"julia/Compiler/src/methodtable.jl:73 findall" "whose an overlay is" Base.moduleroot of_wasmtarget(m::Method)::Bool = startswith(string(nameof(Base.moduleroot(m.module))), "WasmTarget")
 @quarantine pin"julia/Compiler/src/methodtable.jl:73 findall" "the methods of hidden_methods, for the world and the setting they were last asked for; a session's own, no part of a package's image, whose worlds are others" Base.OncePerProcess const HIDDEN_METHODS =
-    Base.OncePerProcess{Base.RefValue{Tuple{UInt,Bool,Vector{Pair{Method,Method}}}}}(() -> Base.RefValue{Tuple{UInt,Bool,Vector{Pair{Method,Method}}}}((UInt(0), true, Pair{Method,Method}[])))
-@quarantine pin"julia/Compiler/src/methodtable.jl:73 findall" "each overlay with a method of the program that takes some of its calls and is not less specific" Base.visit function hidden_methods(world::UInt, trim_patches::Bool)::Vector{Pair{Method,Method}}
+    Base.OncePerProcess{Base.RefValue{Tuple{UInt,OverlayLayers,Vector{Pair{Method,Method}}}}}(() -> Base.RefValue{Tuple{UInt,OverlayLayers,Vector{Pair{Method,Method}}}}((UInt(0), OverlayLayers(), Pair{Method,Method}[])))
+@quarantine pin"julia/Compiler/src/methodtable.jl:73 findall" "each overlay with a method of the program that takes some of its calls and is not less specific" Base.visit function hidden_methods(world::UInt, layers::OverlayLayers)::Vector{Pair{Method,Method}}
     local last_ = HIDDEN_METHODS()[]
-    last_[1] == world && last_[2] == trim_patches && return last_[3]
+    last_[1] == world && last_[2] == layers && return last_[3]
     local own = Dict{Symbol,Vector{Method}}()
     Base.visit(isdefined(Core, :methodtable) ? Core.methodtable : Core.GlobalMethods) do m
         m isa Method && m.primary_world <= world && of_program(m) && push!(get!(() -> Method[], own, m.name), m)
     end
     local out = Pair{Method,Method}[]
-    isempty(own) || for table in (trim_patches ? (EXT_METHOD_TABLE, TRIM_METHOD_TABLE, METHOD_TABLE) : (EXT_METHOD_TABLE, METHOD_TABLE))
+    isempty(own) || for table in overlay_tables(layers)
         Base.visit(table) do overlay
             # a package's extension of WasmTarget stands for that package's methods; a program's own overlay is what the program asks for
             of_wasmtarget(overlay) || return
@@ -208,7 +224,7 @@ end
             end
         end
     end
-    HIDDEN_METHODS()[] = (world, trim_patches, out)
+    HIDDEN_METHODS()[] = (world, layers, out)
     return out
 end
 # Julia drops the code that called what a new method replaces (gf.c jl_method_table_activate). It cannot for code inferred over WasmTarget's
@@ -216,24 +232,24 @@ end
 # Such code is dropped here, and all that was built on it, as Julia drops what counted on a global's value (base/invalidation.jl). The
 # rest, WasmTarget's image with it, stays as it is. Each world is looked at anew: a package loaded since may bring code made without them
 @quarantine pin"julia/src/gf.c:2054 jl_invalidate_code_instance" "the world and the setting last looked at, a session's own, and the lock to look under" Base.OncePerProcess const REPLACEMENTS =
-    Base.OncePerProcess{Tuple{ReentrantLock,Base.RefValue{Tuple{UInt,Bool}}}}(() -> (ReentrantLock(), Base.RefValue{Tuple{UInt,Bool}}((UInt(0), true))))
-@quarantine pin"julia/src/gf.c:2054 jl_invalidate_code_instance" "drops the code that called what a replacement now stands for" Base.visit function drop_replaced!(world::UInt, trim_patches::Bool)::Nothing
+    Base.OncePerProcess{Tuple{ReentrantLock,Base.RefValue{Tuple{UInt,OverlayLayers}}}}(() -> (ReentrantLock(), Base.RefValue{Tuple{UInt,OverlayLayers}}((UInt(0), OverlayLayers()))))
+@quarantine pin"julia/src/gf.c:2054 jl_invalidate_code_instance" "drops the code that called what a replacement now stands for" Base.visit function drop_replaced!(world::UInt, layers::OverlayLayers)::Nothing
     local guard, last_ = REPLACEMENTS()
     @lock guard begin
-        last_[] == (world, trim_patches) && return nothing
+        last_[] == (world, layers) && return nothing
         local added = Method[]
         # (WasmTarget's own were there as its code was inferred)
         Base.visit(m -> m isa Method && m.primary_world <= world && Base.moduleroot(m.module) !== PACKAGE && push!(added, m), EXT_METHOD_TABLE)
         filter!(m -> any(x -> (x::Core.MethodMatch).method === m, matches_of(m, EXT_METHOD_TABLE, world)), added)           # (not one taken away)
-        for m in added, table in (EXT_METHOD_TABLE, TRIM_METHOD_TABLE, METHOD_TABLE, nothing), x in matches_of(m, table, world)
+        for m in added, table in (EXT_METHOD_TABLE, TRIM_METHOD_TABLE, EXACT_METHOD_TABLE, METHOD_TABLE, nothing), x in matches_of(m, table, world)
             local had = (x::Core.MethodMatch).method
             had === m || drop_callers!(had, m)
         end
         isempty(added) || drop_unanswered!(added)
-        for (overlay, m) in hidden_methods(world, trim_patches)
+        for (overlay, m) in hidden_methods(world, layers)
             drop_callers!(overlay, m)
         end
-        last_[] = (world, trim_patches)
+        last_[] = (world, layers)
     end
     return nothing
 end
@@ -280,7 +296,7 @@ end
 # Julia cannot type here it compiles again after each later definition of a method, with the whole of its compiler
 @quarantine pin"julia/Compiler/src/methodtable.jl:73 findall" "the program's methods, of those an overlay takes calls of, that take some of a call's" Base.typeintersect function own_methods(@nospecialize(sig::Type), table::WasmMethodTable)::Vector{Method}
     local out = Method[]
-    for p in hidden_methods(table.world, table.trim_patches)
+    for p in hidden_methods(table.world, table.layers)
         typeintersect(sig, p.second.sig) === Union{} || holds_method(out, p.second) || push!(out, p.second)
     end
     return out
@@ -321,7 +337,7 @@ end
 end
 
 @quarantine pin"julia/Compiler/src/methodtable.jl:73 findall" "a method table view answers its matches across layered overlay tables (EXT_METHOD_TABLE -> optional TRIM_METHOD_TABLE -> METHOD_TABLE -> Base) with domination filtering" Core.Compiler.findall function Core.Compiler.findall(@nospecialize(sig::Type), table::WasmMethodTable; limit::Int = -1)::Union{Nothing,Core.Compiler.MethodLookupResult}
-    local mts = table.trim_patches ? (EXT_METHOD_TABLE, TRIM_METHOD_TABLE, METHOD_TABLE, nothing) : (EXT_METHOD_TABLE, METHOD_TABLE, nothing)
+    local mts = (overlay_tables(table.layers)..., nothing)
     local acc = Any[]
     local min_w = typemin(UInt)
     local max_w = typemax(UInt)
@@ -359,7 +375,7 @@ end
 end
 
 @quarantine pin"julia/Compiler/src/methodtable.jl:144 findsup" "a method table view answers its unique match across layered overlay tables (EXT_METHOD_TABLE -> optional TRIM_METHOD_TABLE -> METHOD_TABLE -> Base) with world-range intersection" Core.Compiler.findsup function Core.Compiler.findsup(@nospecialize(sig::Type), table::WasmMethodTable)::Tuple{Union{Nothing,Core.MethodMatch},Core.Compiler.WorldRange}
-    local mts = table.trim_patches ? (EXT_METHOD_TABLE, TRIM_METHOD_TABLE, METHOD_TABLE, nothing) : (EXT_METHOD_TABLE, METHOD_TABLE, nothing)
+    local mts = (overlay_tables(table.layers)..., nothing)
     local min_w = typemin(UInt)
     local max_w = typemax(UInt)
     for mt in mts
@@ -383,11 +399,11 @@ end
 @quarantine pin"julia/Compiler/src/inferencestate.jl:432 isoverlayed" "a method table view answers whether Julia may fold its calls natively; true keeps non-overlayed Base and @consistent_overlay folding while preventing native concrete evaluation of non-consistent overlays along both abstractinterpretation and irinterp paths" Core.Compiler.isoverlayed Core.Compiler.isoverlayed(::WasmMethodTable)::Bool = true
 
 """
-    WasmInterpreter(world; inf_params, leaves, trim_patches = true)
+    WasmInterpreter(world; inf_params, leaves, layers = OverlayLayers())
 
 Julia's `NativeInterpreter` with GPUCompiler's `GPUInterpreter`'s two changes: its method table is
-the layered `WasmMethodTable(world, trim_patches)` (cached as the native one's is), and its cache
-owner is `WasmCacheOwner(trim_patches)`; plus `leaves`, the methods WasmTarget's code generator
+the layered `WasmMethodTable(world, layers)` (cached as the native one's is), and its cache
+owner is `WasmCacheOwner(layers)`; plus `leaves`, the methods WasmTarget's code generator
 lowers at their call (src/julia/lowered.jl).
 
 precedent(julia: GPUCompiler.jl's GPUInterpreter, Core.Compiler.NativeInterpreter).
@@ -400,7 +416,7 @@ precedent(julia: GPUCompiler.jl's GPUInterpreter, Core.Compiler.NativeInterprete
     inf_params::Core.Compiler.InferenceParams
     opt_params::Core.Compiler.OptimizationParams
     leaves::Vector{Method}
-    trim_patches::Bool
+    layers::OverlayLayers
     # what an earlier type flow of this program found (FlowAnswers), and the code inferred under it
     answers::Union{Nothing,FlowAnswers}
     own::IdDict{Core.MethodInstance,Core.CodeInstance}
@@ -408,11 +424,11 @@ precedent(julia: GPUCompiler.jl's GPUInterpreter, Core.Compiler.NativeInterprete
     libraries::Vector{CLibrary}
     # (`leaves` has no default: every interpreter writes the cache they share, and one without them infers a primitive over the overlays that
     # call it, a method that only calls itself, whose answer is that it never returns)
-    WasmInterpreter(world::UInt; inf_params::Core.Compiler.InferenceParams, leaves::Vector{Method}, trim_patches::Bool = true, answers::Union{Nothing,FlowAnswers} = nothing, libraries::Vector{CLibrary} = CLibrary[]) =
-        (drop_replaced!(world, trim_patches);
-         new(world, Core.Compiler.CachedMethodTable(WasmMethodTable(world, trim_patches)),
+    WasmInterpreter(world::UInt; inf_params::Core.Compiler.InferenceParams, leaves::Vector{Method}, layers::OverlayLayers = OverlayLayers(), answers::Union{Nothing,FlowAnswers} = nothing, libraries::Vector{CLibrary} = CLibrary[]) =
+        (drop_replaced!(world, layers);
+         new(world, Core.Compiler.CachedMethodTable(WasmMethodTable(world, layers)),
              Core.Compiler.InferenceResult[], IdDict{Core.CodeInstance,Core.CodeInfo}(), inf_params,
-             Core.Compiler.OptimizationParams(), leaves, trim_patches, answers, IdDict{Core.MethodInstance,Core.CodeInstance}(), libraries))
+             Core.Compiler.OptimizationParams(), leaves, layers, answers, IdDict{Core.MethodInstance,Core.CodeInstance}(), libraries))
 end
 
 # the AbstractInterpreter interface, each answer NativeInterpreter's but the method table and the owner
@@ -422,9 +438,9 @@ end
 @quarantine pin"julia/Compiler/src/types.jl:418 get_inference_cache" "an AbstractInterpreter keeps its local inference cache" Core.Compiler.get_inference_cache Core.Compiler.get_inference_cache(interp::WasmInterpreter)::Vector{Core.Compiler.InferenceResult} = interp.inf_cache
 @quarantine pin"julia/Compiler/src/types.jl:464 codegen_cache" "an AbstractInterpreter keeps the sources it infers for codegen; Compiler.compile! reads them" Core.Compiler.codegen_cache Core.Compiler.codegen_cache(interp::WasmInterpreter)::IdDict{Core.CodeInstance,Core.CodeInfo} = interp.codegen
 @quarantine pin"julia/Compiler/src/types.jl:451 method_table" "the overlay is applied by the interpreter's method table, GPUInterpreter's method_table" Core.Compiler.method_table Core.Compiler.method_table(interp::WasmInterpreter)::Core.Compiler.CachedMethodTable{WasmMethodTable} = interp.method_table
-@quarantine pin"julia/Compiler/src/types.jl:419 cache_owner" "the overlaid code is cached under its own owner, GPUInterpreter's cache_owner, isolated by trim_patches" Core.Compiler.cache_owner Core.Compiler.cache_owner(interp::WasmInterpreter)::WasmCacheOwner = WasmCacheOwner(interp.trim_patches, interp.answers, program_key(interp.libraries))
+@quarantine pin"julia/Compiler/src/types.jl:419 cache_owner" "the overlaid code is cached under its own owner, GPUInterpreter's cache_owner, isolated by layers" Core.Compiler.cache_owner Core.Compiler.cache_owner(interp::WasmInterpreter)::WasmCacheOwner = WasmCacheOwner(interp.layers, interp.answers, program_key(interp.libraries))
 @quarantine pin"julia/Compiler/src/types.jl:495 code_cache" "an AbstractInterpreter answers the cache its code is read from: the owner's, or under FlowAnswers the layered one" Core.Compiler.code_cache function Core.Compiler.code_cache(interp::WasmInterpreter)::Union{Core.Compiler.WorldView{Core.Compiler.InternalCodeCache},Core.Compiler.WorldView{LayeredCodeCache}}
-    local shared = Core.Compiler.InternalCodeCache(WasmCacheOwner(interp.trim_patches, nothing, program_key(interp.libraries)))
+    local shared = Core.Compiler.InternalCodeCache(WasmCacheOwner(interp.layers, nothing, program_key(interp.libraries)))
     return Core.Compiler.WorldView(interp.answers === nothing ? shared : LayeredCodeCache(shared, interp.own, interp.answers::FlowAnswers), Core.Compiler.WorldRange(interp.world))
 end
 @quarantine pin"julia/Compiler/src/types.jl:489 infer_compilation_signature" "NativeInterpreter infers each call's compilation signature too, as the closed world needs" Core.Compiler.infer_compilation_signature Core.Compiler.infer_compilation_signature(::WasmInterpreter)::Bool = true
@@ -643,7 +659,7 @@ end
         types = Tuple{f isa Core.Const ? Core.Typeof(f.val) : Core.Compiler.widenconst(f),types.parameters...}
     end
     Base.has_free_typevars(types) && return own
-    local plain = WasmInterpreter(interp.world; inf_params = interp.inf_params, leaves = interp.leaves, trim_patches = interp.trim_patches, libraries = interp.libraries)
+    local plain = WasmInterpreter(interp.world; inf_params = interp.inf_params, leaves = interp.leaves, layers = interp.layers, libraries = interp.libraries)
     local mi = Core.Compiler.specialize_method(only(methods(asked_return_type)), Tuple{typeof(asked_return_type),Type{types}}, Core.svec(types))
     local ci = Core.Compiler.typeinf_ext(plain, mi, Core.Compiler.SOURCE_MODE_NOT_REQUIRED)
     ci isa Core.CodeInstance || return own
@@ -898,15 +914,15 @@ end
 # already compiled into a package image (WasmTarget compiles every body to wasm). A call the optimizer
 # left to a bare MethodInstance (`_resolve_invokes!`) is inferred and walked too, until none is left;
 # a call of a leaf (`leaves`, WasmInterpreter's) is resolved and never walked.
-@quarantine pin"julia/Compiler/src/typeinfer.jl:1534 typeinf_ext_toplevel" "the closed world is inferred by Julia's trim entry over WasmTarget's interpreter; the entry builds a NativeInterpreter" Core.Compiler.compile! function infer_closed_world(queue::Vector{Any}, world::UInt; leaves::Vector{Method} = Method[], trim_patches::Bool = true, codeinfos::Vector{Any} = Any[], queues::Union{Nothing,Base.RefValue{Union{Nothing,Tuple{Core.Compiler.CompilationQueue,Core.Compiler.CompilationQueue}}}} = nothing, answers::Union{Nothing,FlowAnswers} = nothing, libraries::Vector{CLibrary} = CLibrary[])::Vector{Any}
+@quarantine pin"julia/Compiler/src/typeinfer.jl:1534 typeinf_ext_toplevel" "the closed world is inferred by Julia's trim entry over WasmTarget's interpreter; the entry builds a NativeInterpreter" Core.Compiler.compile! function infer_closed_world(queue::Vector{Any}, world::UInt; leaves::Vector{Method} = Method[], layers::OverlayLayers = OverlayLayers(), codeinfos::Vector{Any} = Any[], queues::Union{Nothing,Base.RefValue{Union{Nothing,Tuple{Core.Compiler.CompilationQueue,Core.Compiler.CompilationQueue}}}} = nothing, answers::Union{Nothing,FlowAnswers} = nothing, libraries::Vector{CLibrary} = CLibrary[])::Vector{Any}
     local workqueue::Core.Compiler.CompilationQueue
     local invokelatest_queue::Core.Compiler.CompilationQueue
     if queues !== nothing && queues[] !== nothing
         workqueue, invokelatest_queue = something(queues[])
     else
         local inf_params = Core.Compiler.InferenceParams(; force_enable_inference = true)
-        invokelatest_queue = Core.Compiler.CompilationQueue(; interp = WasmInterpreter(Base.get_world_counter(); inf_params, leaves, trim_patches, answers, libraries))
-        workqueue = Core.Compiler.CompilationQueue(; interp = WasmInterpreter(world; inf_params, leaves, trim_patches, answers, libraries))
+        invokelatest_queue = Core.Compiler.CompilationQueue(; interp = WasmInterpreter(Base.get_world_counter(); inf_params, leaves, layers, answers, libraries))
+        workqueue = Core.Compiler.CompilationQueue(; interp = WasmInterpreter(world; inf_params, leaves, layers, answers, libraries))
         queues !== nothing && (queues[] = (workqueue, invokelatest_queue))
     end
     local walked = length(codeinfos)
@@ -922,7 +938,7 @@ end
         local from = walked + 1
         walked = length(codeinfos)
         _type_arguments!(codeinfos, from)
-        _open_builtins!(codeinfos, from, workqueue.interp.world, workqueue.interp.trim_patches, workqueue.interp.answers, libraries)
+        _open_builtins!(codeinfos, from, workqueue.interp.world, workqueue.interp.layers, workqueue.interp.answers, libraries)
         # every call of such a body is now one to resolve by the types that reach it, so none enters it
         for i in length(codeinfos)-1:-1:from
             codeinfos[i] isa Core.CodeInstance && codeinfos[i + 1] isa Core.CodeInfo && called_by_types(Core.Compiler.get_ci_mi(codeinfos[i])) && deleteat!(codeinfos, i:i+1)
@@ -1355,7 +1371,7 @@ end
 # DIRECT_INVOKELATEST), and so is `invoke_in_world(world, f, args...)`. `getfield(x, 1)` of an x inference left open reads the first field of whatever type x has, a
 # different one for each: field_at's body for that type. An exchange of a field or an element is its port's call, and so is
 # a splat whose length only run time knows
-@quarantine pin"julia/base/reflection.jl:1289 invokelatest_gr" "a closed program's latest world is its own, so a call at the latest world is a call" Core.invokelatest function _open_builtins!(codeinfos::Vector{Any}, from::Int, world::UInt, trim::Bool, answers::Union{Nothing,FlowAnswers}, libraries::Vector{CLibrary})::Nothing
+@quarantine pin"julia/base/reflection.jl:1289 invokelatest_gr" "a closed program's latest world is its own, so a call at the latest world is a call" Core.invokelatest function _open_builtins!(codeinfos::Vector{Any}, from::Int, world::UInt, layers::OverlayLayers, answers::Union{Nothing,FlowAnswers}, libraries::Vector{CLibrary})::Nothing
     for i in from:length(codeinfos)-1
         codeinfos[i] isa Core.CodeInstance && codeinfos[i + 1] isa Core.CodeInfo || continue
         local src = codeinfos[i + 1]::Core.CodeInfo
@@ -1546,7 +1562,7 @@ end
                 local sig = read === nothing ? Union{} : Core.Compiler.argtypes_to_type(Any[Core.Compiler.argextype(a, src, sp) for a in read.args])
                 read !== nothing && answers !== nothing && is_counted(answers.counted, sig) ? sized_call_of(read.args, sig, world) : read
             elseif f === Core.invoke && length(e.args) >= 3
-                invoke_call(e.args[2:end], a -> Core.Compiler.argextype(a, src, sp), trim, world, own === only(methods(invoke_within)))
+                invoke_call(e.args[2:end], a -> Core.Compiler.argextype(a, src, sp), layers, world, own === only(methods(invoke_within)))
             elseif f === Core._apply_iterate && length(e.args) >= 4
                 local call = splat_call(e.args[2:end], a -> Core.Compiler.argextype(a, src, sp), a -> a isa Core.SSAValue ? src.code[a.id] : nothing, world, S -> answers !== nothing && haskey(answers.counted, S))
                 # open even in the method made for it: no type was found, and the splat stays the verifier's error
@@ -1615,12 +1631,12 @@ end
 
 # `invoke(f, Tuple{...}, args...)` left open by an argument's type names its method all the same: the call of that method's
 # body for the arguments' static types, or where these do not say the method takes them, of invoke_within
-@quarantine pin"julia/src/builtins.c:1606 jl_f_invoke" "a call of a method named by its signature" Core.Compiler.findsup function invoke_call(args::Vector{Any}, value::Function, trim::Bool, world::UInt, checked::Bool)::Union{Expr,Nothing}
+@quarantine pin"julia/src/builtins.c:1606 jl_f_invoke" "a call of a method named by its signature" Core.Compiler.findsup function invoke_call(args::Vector{Any}, value::Function, layers::OverlayLayers, world::UInt, checked::Bool)::Union{Expr,Nothing}
     local f, given = value(args[1]), value(args[2])
     local F = f isa Core.Const ? Core.Typeof(f.val) : Core.Compiler.widenconst(f)
     local T = given isa Core.Const ? given.val : Base.isType(given) ? given.parameters[1] : nothing
     T isa DataType && T <: Tuple && (isconcretetype(F) || Base.isType(F)) || return nothing
-    local named = Core.Compiler.findsup(Tuple{F,T.parameters...}, WasmMethodTable(world, trim))[1]
+    local named = Core.Compiler.findsup(Tuple{F,T.parameters...}, WasmMethodTable(world, layers))[1]
     named === nothing && return nothing
     local sig = Tuple{F,(Core.Compiler.widenconst(value(a)) for a in args[3:end])...}
     if !(sig <: named.method.sig && sig <: Tuple{F,T.parameters...})

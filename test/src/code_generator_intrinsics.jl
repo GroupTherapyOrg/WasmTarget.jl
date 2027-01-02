@@ -246,9 +246,9 @@ end
     queue_native!("addf", bytes, Float32Cases.addf, [(x,) for x in Float32[0, -0.0, 1, -1.5, 3.0f38, Inf, NaN]])
 end
 
-# Base's muladd and fma, one rounding as natively on the FMA host (Base's emulated fma), the fused
-# answer where two roundings lose it (1 + 2^-30 times 1 - 2^-30, less 1, is -2^-60); have_fma true, as
-# that host answers; fpiseq, Float64's and Float32's isequal; bswap_int on every width Julia's bswap
+# Base's muladd and fma with Config.exact_muladd, one rounding as natively on the FMA host (Base's emulated fma), the fused
+# answer where two roundings lose it (1 + 2^-30 times 1 - 2^-30, less 1, is -2^-60); have_fma true there, as
+# that host answers, and false without it, where muladd rounds the product and the sum; fpiseq, Float64's and Float32's isequal; bswap_int on every width Julia's bswap
 # takes it, LLVM's expansion
 module FloatBitCases
 mad(x::Float64) = muladd(x, 2.0, 0.5) + 2.0^70 * muladd(1.0 + x * 2.0^-30, 1.0 - 2.0^-30, -1.0)
@@ -272,12 +272,13 @@ end
                              (C.swap, (UInt32, Int64, Int64, Int64), [(UInt32(0x12345678), Int64(0x0102030405060708), Int64(0xabcd), Int64(-2)),
                                                                      (typemax(UInt32), typemin(Int64), Int64(1), Int64(-32768)),
                                                                      (UInt32(0), Int64(-1), Int64(0xff00), Int64(0x7f01))]))
-        local bytes = W.compile(f, at; optimize = false)
+        local bytes = W.compile(f, at; optimize = false, exact_muladd = true)
         queue_native!(string(nameof(f)), bytes, f, argsets)
     end
-    # have_fma of a constant Float64 or Float32 is the native FMA host's answer, true
+    # a processor without fused multiply-add, which core wasm is: two roundings, and have_fma false
+    queue_native!("mad, two roundings", W.compile(C.mad, (Float64,); optimize = false), x -> (x * 2.0 + 0.5) + 2.0^70 * ((1.0 + x * 2.0^-30) * (1.0 - 2.0^-30) + -1.0), [(x,) for x in f64s])
     local g = ready_codegen_of(C.mad, (Float64,), [IR.NumType_f64], [IR.NumType_f64])
-    @test emitted_by(() -> D.generate_static_intrinsic(g.intrinsifier[], W.NirCall(W.NirValue[W.NirConst(Core.Const(Core.Intrinsics.have_fma)), W.NirConst(Core.Const(Float64))])), g) == ["i32.const 1"]
+    @test emitted_by(() -> D.generate_static_intrinsic(g.intrinsifier[], W.NirCall(W.NirValue[W.NirConst(Core.Const(Core.Intrinsics.have_fma)), W.NirConst(Core.Const(Float64))])), g) == ["i32.const 0"]
 end
 
 # Julia's donotdelete: its value the constant nothing, each argument with a run-time value consumed

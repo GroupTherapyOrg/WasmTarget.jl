@@ -8058,16 +8058,14 @@ end
 # Julia's have_fma(T): Julia's codegen emits julia.cpu.have_fma.f32 or .f64 for a constant Float32 or
 # Float64 (julia/src/intrinsics.cpp:1408), which its CPU-features pass lowers by the target
 # (julia/src/llvm-cpufeatures.cpp:40 always_have_fma: true on AArch64; :50 have_fma by the target's
-# features elsewhere). WasmTarget answers as the native host its differential oracle runs on, an FMA
-# host: true. Its fma is Julia's software fma, correctly rounded (src/patch/floatfuncs.jl: Base's fma
-# and muladd are fma_emulated), so the algorithms Base picks on an FMA host (Math.two_mul, hypot's
-# correctly rounded branch) compute native's bits; LLVM's WebAssembly backend would answer false and
-# round muladd twice, which differs from native in the last bit (the corpus's bit_exact_math). Any
+# features elsewhere). Core wasm has no fused multiply-add, and LLVM's WebAssembly backend answers false: the algorithms of Base
+# that ask (Math.two_mul, hypot) take their branch for such a processor. Under Config.exact_muladd it is the processor of the
+# differential's native host, true, and Base.fma and muladd are fma_emulated, which round once (src/patch/floatfuncs.jl). Any
 # other operand is Julia's runtime call, which rejects
 @parity "dart2wasm/lib/intrinsics.dart:1194 Intrinsifier.generateStaticIntrinsic" @nospecializeinfer function generate_static_intrinsic(self::Intrinsifier, ::Val{:have_fma}, @nospecialize(f::Core.Builtin), args::Vector{NirValue})::Union{WasmBuilder.IR.ValueType,Nothing}
     local T = dart_type_of(self, args[1])
     T === Type{Float64} || T === Type{Float32} || return nothing
-    WasmBuilder.i32_const(self.code_gen.b[], 1)
+    WasmBuilder.i32_const(self.code_gen.b[], translator(self).component.layers.exact ? 1 : 0)
     return WasmBuilder.IR.NumType_i32
 end
 

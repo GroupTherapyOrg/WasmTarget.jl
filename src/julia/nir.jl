@@ -1328,6 +1328,7 @@ counterpart of rust's `transmute`.
     ports::Vector{Function}
     host_modules::Vector{String}
     libraries::Vector{CLibrary}
+    layers::OverlayLayers
     exception_mode::Symbol
     ir_cache::Bool
     # each body's caller on the shortest path from an entry, found once, when a place is first named (_rejection_call_chain)
@@ -1387,7 +1388,7 @@ counterpart of rust's `transmute`.
         if world.exception_mode !== :values
             _verify_exception_mode(bodies, world.exception_mode, world.parents, at)
         end
-        return new(world.entry, world.entries, bodies, bindings.world, bindings, world.ports, world.host_modules, world.libraries, world.exception_mode, world.ir_cache,
+        return new(world.entry, world.entries, bodies, bindings.world, bindings, world.ports, world.host_modules, world.libraries, world.layers, world.exception_mode, world.ir_cache,
                    Base.RefValue{Union{Nothing,IdDict{Core.MethodInstance,Core.MethodInstance}}}(nothing), IdDict{Type,Type}(), Union{Type,Core.TypeName}[], Base.IdSet{DataType}(), world.stops)
     end
 end

@@ -41,7 +41,7 @@ end
 # the methods of Julia's that a replacement takes calls of, besides the one it stands for
 function hidden_by(table)
     local world = Base.get_world_counter()
-    local lookup = W.WasmMethodTable(world, true)
+    local lookup = W.WasmMethodTable(world)
     local chosen(sig) = (m = first(Core.Compiler._findsup(sig, nothing, world)); m === nothing ? nothing : m.method)
     local out = Pair{Method,Method}[]
     for m in Base.MethodList(table)

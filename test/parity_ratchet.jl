@@ -1043,7 +1043,7 @@ function patch_negatives_missed(wt::Module, refuses::Function, passes::Function)
     # as the load's own check infers (src/julia/parity.jl construction_check(::Val{:include_dart})): the lowered primitives, whose
     # native bodies only stand in for wasm instructions, are leaves
     local interp() = getfield(wt, :WasmInterpreter)(Base.get_world_counter(); inf_params = Core.Compiler.InferenceParams(),
-        leaves = Core.Method[p.method for p in getfield(wt, :LOWERED_PRIMITIVES)], trim_patches = false)
+        leaves = Core.Method[p.method for p in getfield(wt, :LOWERED_PRIMITIVES)], layers = getfield(wt, :OverlayLayers)(false))
     local planted(f, code) = begin
         local before = Method[]
         Base.visit(m -> push!(before, m), table)

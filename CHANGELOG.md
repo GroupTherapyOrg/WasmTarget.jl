@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+### Changed
+
+* `muladd(x, y, z)` is `x * y + z` now, each step rounded, as LLVM does it for WebAssembly. `exp`, `sin` and most of Julia's other math is several times faster, and a result can differ from native Julia's in the last digit. Compile with `exact_muladd = true` for the answers of before. Proposed by Beforerr (#151).
+
 ### Fixed
 
 * A method added with `@wasm_overlay` did not reach code compiled before it, in the session or in WasmTarget's own image, such as the `muladd`s inside `exp`. Found and first fixed by Beforerr (#150).
