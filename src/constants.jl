@@ -1030,7 +1030,7 @@ A field Julia holds no value in (`#undef`) holds the null, its set flag false wh
             # (formal(dev/formal/ConstantImageIds.tla) AgreesWithEgal, its Broken variant CopyOwnKey)
             if field.name == "data"
                 make_array_of(self.constants, storage,
-                    NirConst[NirConst(Core.Const(isassigned(v, k) ? v[k] : nothing)) for k in eachindex(v)]; owner = ConstantOwner(key_object, field.name)).c.val
+                    memory_slots(v, at); owner = ConstantOwner(key_object, field.name)).c.val
             elseif field.name == "data#isSet"
                 make_array_of(self.constants, storage, NirConst[NirConst(Core.Const(Int32(isassigned(v, k)))) for k in eachindex(v)];
                     owner = ConstantOwner(key_object, field.name)).c.val
