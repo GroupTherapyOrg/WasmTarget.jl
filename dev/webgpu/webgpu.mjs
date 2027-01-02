@@ -14,7 +14,7 @@ export async function makeWebGPU(given = {}) {
     if (!adapter) throw new Error('this browser has no WebGPU');
     device = await adapter.requestDevice({ requiredFeatures: FEATURES.filter((f) => adapter.features.has(f)), requiredLimits: Object.fromEntries(LIMITS.map((n) => [n, adapter.limits[n]])) });
   }
-  const U = GPUBufferUsage, errors = [], pipelines = new Map(), count = { runs: 0, pipelines: 0, written: 0, read: 0 };
+  const U = GPUBufferUsage, errors = [], pipelines = new Map(), count = { runs: 0, pipelines: 0, written: 0, read: 0, reads: 0 };
   device.addEventListener('uncapturederror', (e) => errors.push(e.error.message));
   device.lost.then((l) => { if (l.reason !== 'destroyed') errors.push('the GPU was lost: ' + l.message); });
   const layout = device.createBindGroupLayout({ entries: [
@@ -22,7 +22,7 @@ export async function makeWebGPU(given = {}) {
     { binding: 1, visibility: GPUShaderStage.COMPUTE, buffer: { type: 'storage' } }] });
   const whole = device.createPipelineLayout({ bindGroupLayouts: [layout] });
   const STEP = device.limits.minStorageBufferOffsetAlignment, ROOM = 1 << 20, MOST = 16384;   // arguments of many runs in one buffer
-  const args = device.createBuffer({ size: ROOM, usage: U.STORAGE | U.COPY_DST });
+  const given_ = new Uint32Array(ROOM / 4), args = device.createBuffer({ size: ROOM, usage: U.STORAGE | U.COPY_DST });
   let heap = null, group = null, at = 0, encoder = null, pass = null;
   // what the program hands over, a word at a time
   let words = new Uint32Array(1 << 16), n = 0;
@@ -36,7 +36,7 @@ export async function makeWebGPU(given = {}) {
     const w = { querySet: clock.set, endOfPassWriteIndex: 1 }; if (clock.first) { w.beginningOfPassWriteIndex = 0; clock.first = false; } return enc().beginComputePass({ timestampWrites: w });
   };
   const endPass = () => { if (pass) { pass.end(); pass = null; } };
-  const flush = () => { endPass(); if (encoder) { device.queue.submit([encoder.finish()]); encoder = null; } at = 0; };
+  const flush = () => { endPass(); if (at) device.queue.writeBuffer(args, 0, given_, 0, at / 4); if (encoder) { device.queue.submit([encoder.finish()]); encoder = null; } at = 0; };
   const enc = () => encoder ??= device.createCommandEncoder();
   const bind = () => { group = device.createBindGroup({ layout, entries: [{ binding: 0, resource: { buffer: args, size: MOST } }, { binding: 1, resource: { buffer: heap } }] }); };
 
@@ -71,7 +71,7 @@ export async function makeWebGPU(given = {}) {
     run(key, x, y, z) {
       const size = 4 * n; if (size > MOST) throw new Error('the arguments of a kernel take ' + size + ' bytes; the most is ' + MOST);
       if (at + MOST > ROOM) flush();
-      device.queue.writeBuffer(args, at, words, 0, n);
+      given_.set(words.subarray(0, n), at / 4);
       pass ??= beginPass();
       pass.setPipeline(pipelines.get(key)); pass.setBindGroup(0, group, [at]); pass.dispatchWorkgroups(x, y, z);
       at += Math.ceil(size / STEP) * STEP; count.runs++;
@@ -83,14 +83,17 @@ export async function makeWebGPU(given = {}) {
       p.setPipeline(screen.pipeline); p.setBindGroup(0, device.createBindGroup({ layout: screen.pipeline.getBindGroupLayout(0), entries: [{ binding: 0, resource: { buffer: screen.size } }, { binding: 1, resource: { buffer: heap } }] }));
       p.draw(3); p.end(); flush();
     },
-    read: null, get(i) { return got[i]; },
+    read: null, get(i) { return got[i]; }, flag() { return flag; },
   };
+  // Reading: the words, and with them the heap's first, where a kernel leaves word of an error. (the small reads of a solver's sums use one buffer again and again)
+  const LITTLE = 1024, readable = (size) => device.createBuffer({ size, usage: U.MAP_READ | U.COPY_DST }); let little = null, flag = 0;
   async function read(from, k) {
-    const b = device.createBuffer({ size: 4 * k, usage: U.MAP_READ | U.COPY_DST });
-    endPass(); enc().copyBufferToBuffer(heap, 4 * from, b, 0, 4 * k); flush();
-    let here = false; const mapped = b.mapAsync(GPUMapMode.READ).then(() => { here = true; });
+    const size = 4 * (k + 1), small = size <= LITTLE, b = small ? little ?? readable(LITTLE) : readable(size); if (small) little = null;
+    endPass(); enc().copyBufferToBuffer(heap, 4 * from, b, 4, 4 * k); enc().copyBufferToBuffer(heap, 0, b, 0, 4); flush();
+    let here = false; const mapped = b.mapAsync(GPUMapMode.READ, 0, size).then(() => { here = true; });
     const nudge = () => { if (!here) { device.queue.submit([]); setTimeout(nudge, 1); } }; setTimeout(nudge, 2);   // (Firefox looks for answers when something is submitted, else every 100 ms)
-    await mapped; got = new Uint32Array(b.getMappedRange().slice(0)); b.destroy(); count.read += 4 * k;
+    await mapped; const all = new Uint32Array(b.getMappedRange(0, size).slice(0)); flag = all[0]; got = all.subarray(1); count.read += 4 * k; count.reads++;
+    if (small && !little) { b.unmap(); little = b; } else b.destroy();
     if (errors.length) throw new Error('WebGPU: ' + errors.splice(0).join('\n'));
   }
   imports.read = new WebAssembly.Suspending(read);

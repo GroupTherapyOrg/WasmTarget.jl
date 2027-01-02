@@ -14,6 +14,8 @@ function read_heap(::Page, at::Int, n::Int)
     ccall((:read, "webgpu"), Cvoid, (Int32, Int32), at % Int32, n % Int32)
     return UInt32[ccall((:get, "webgpu"), UInt32, (Int32,), (i - 1) % Int32) for i in 1:n]
 end
+# (the word kernels leave errors in comes with every read)
+check_errors!(x::Page) = (ccall((:flag, "webgpu"), Int32, ()) == 0 && return; write_heap(x, 0, UInt32[0]); throw(KernelError()))
 # the shader of a kernel and its key: constants of the code that launches it, made when that is compiled (as WebGPU.jl's `kernel_info`)
 function kernel_code_generator(world::UInt, source, self, G, TT)
     @nospecialize

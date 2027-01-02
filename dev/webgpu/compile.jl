@@ -1,7 +1,8 @@
 # Julia's compiler over the GPU's method table, and the shader of a kernel as a constant of the code that launches it
 const CC = Core.Compiler
-struct GPUInterpreter <: CC.AbstractInterpreter; world::UInt; cache::Vector{CC.InferenceResult}; end
-GPUInterpreter(world::UInt) = GPUInterpreter(world, CC.InferenceResult[])
+const InferenceCache = isdefined(CC, :InferenceCache) ? CC.InferenceCache : Vector{CC.InferenceResult}      # (Julia 1.14 has a type for it)
+struct GPUInterpreter <: CC.AbstractInterpreter; world::UInt; cache::InferenceCache; end
+GPUInterpreter(world::UInt) = GPUInterpreter(world, InferenceCache())
 CC.InferenceParams(::GPUInterpreter) = CC.InferenceParams(; aggressive_constant_propagation = true)
 CC.OptimizationParams(::GPUInterpreter) = CC.OptimizationParams(; inline_cost_threshold = 100_000, inline_nonleaf_penalty = 0)
 CC.get_inference_world(i::GPUInterpreter) = i.world; CC.get_inference_cache(i::GPUInterpreter) = i.cache

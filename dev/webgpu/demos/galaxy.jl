@@ -1,14 +1,18 @@
 # gravity between every pair of bodies: a group reads them in tiles into its own memory, and light is added up with atomics
 struct Body; x::Float32; y::Float32; z::Float32; mass::Float32; end
-@kernel function gather!(body, n, seed)
-    i = @index(Global); u = shake(i % UInt32 + seed)
-    r = 0.03f0 + 0.97f0 * unit(u); t = 6.2831855f0 * unit(shake(u)); k = i % 2 == 0 ? 1f0 : -1f0
-    @inbounds body[i] = Body(0.62f0 * k + 0.62f0 * r * cos(t), 0.16f0 * k + 0.62f0 * r * sin(t), 0.07f0 * (unit(shake(u + 0x1)) - 0.5f0), (0.6f0 + 0.8f0 * unit(shake(u + 0x2))) / Float32(n))
+# two discs of stars, each around a heavy middle: `side` is 1 or -1, and `within` the mass inside a distance from the middle
+@inline side(i) = i % 2 == 0 ? 1f0 : -1f0
+@inline within(r) = 0.5f0 * (0.7f0 * r^3 / (r^2 + 0.0064f0)^1.5f0 + 0.3f0 * min(1f0, (r / 0.62f0)^1.5f0))
+@kernel function gather!(body, n)
+    i = @index(Global); k = side(i); u = shake(i % UInt32 + 0x7); a = unit(u); t = 6.2831855f0 * unit(shake(u)); z = unit(shake(u + 0x1)) + unit(shake(u + 0x2)) - 1f0
+    r = 0.62f0 * (0.03f0 + 0.97f0 * a * sqrt(a)); t += 5.5f0 * r * k + (unit(shake(u + 0x3)) < 0.5f0 ? 0f0 : 3.1415927f0) - 0.65f0 * sin(2f0 * t)
+    @inbounds body[i] = i <= 2 ? Body(0.75f0 * k, 0.3f0 * k, 0f0, 0.35f0) :
+        Body(0.75f0 * k + r * cos(t), 0.3f0 * k + r * sin(t) * 0.94f0, 0.03f0 * z + 0.34f0 * k * r * sin(t), 0.3f0 / Float32(n))
 end
 @kernel function spin!(speed, @Const(body))
-    i = @index(Global); @inbounds b = body[i]; k = i % 2 == 0 ? 1f0 : -1f0
-    x = b.x - 0.62f0 * k; y = b.y - 0.16f0 * k; r = sqrt(x * x + y * y) + 1f-3; v = sqrt(0.5f0 * r / (0.62f0 * (r + 0.04f0)))
-    @inbounds speed[i] = (-v * y / r, v * x / r - 0.22f0 * k, 0f0)
+    i = @index(Global); @inbounds b = body[i]; k = side(i); x = b.x - 0.75f0 * k; y = (b.y - 0.3f0 * k) / 0.94f0; r = sqrt(x * x + y * y) + 1f-4
+    v = i <= 2 ? 0f0 : sqrt(within(r) / r); vx = -v * y / r; vy = v * x / r
+    @inbounds speed[i] = (vx - 0.34f0 * k, 0.94f0 * vy + 0.12f0 * k, 0.34f0 * k * vy)
 end
 @kernel function pull!(speed, @Const(body), n::Int32, dt::Float32, soft::Float32)
     I = @index(Global, Linear); l = @index(Local, Linear)
@@ -57,12 +61,12 @@ const G = Ref{Galaxy}()
 function start(w::Int32, h::Int32, n::Int32)::Nothing
     n = Int(n) ÷ 64 * 64
     g = G[] = Galaxy(n, WebGPUVector{Body}(undef, n), WebGPUVector{V3}(undef, n), fill!(WebGPUVector{UInt32}(undef, 3 * Int(w) * Int(h)), 0x0), WebGPUMatrix{UInt32}(undef, Int(w), Int(h)), 0f0, 0.9f0)
-    gather!(GPU_, 64)(g.body, n, 0x00000007; ndrange = n); spin!(GPU_, 64)(g.speed, g.body; ndrange = n); return nothing
+    gather!(GPU_, 64)(g.body, n; ndrange = n); spin!(GPU_, 64)(g.speed, g.body; ndrange = n); return nothing
 end
 function frame(steps::Float32, speed::Float32, zoom::Float32)::Nothing
     g = G[]; w, h = size(g.image); dt = 0.004f0 * speed
     for _ in 1:unsafe_trunc(Int32, steps)
-        pull!(GPU_, 64)(g.speed, g.body, g.n % Int32, dt, 6f-4; ndrange = g.n); move!(GPU_, 64)(g.body, g.speed, dt; ndrange = g.n)
+        pull!(GPU_, 64)(g.speed, g.body, g.n % Int32, dt, 1.5f-3; ndrange = g.n); move!(GPU_, 64)(g.body, g.speed, dt; ndrange = g.n)
     end
     shine!(GPU_, 64)(g.light, g.body, g.speed, w % Int32, h % Int32, g.turn, g.tilt, zoom; ndrange = g.n)
     develop!(GPU_, 64)(g.image, g.light, 40f0 / Float32(g.n); ndrange = length(g.image)); draw(g.image); return nothing
