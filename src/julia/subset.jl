@@ -367,7 +367,7 @@ end
 # `this_world`, check_subset's, the world the closed world was inferred at (ClosedWorld.world).
 @quarantine pin"precedent(julia: Compiler/src/verifytrim.jl:300 get_verify_typeinf_trim)" "Julia's trim verifier resolves a callee among native CodeInstances alone; the closed world's are WasmTarget's" Core.Compiler.TrimVerifier.verify_codeinstance! function _verify_trim(codeinfos::Vector{Any}, this_world::UInt, at::String, trim_patches::Bool = true, libraries::Vector{CLibrary} = CLibrary[]; from::Int = 1, inspected::Base.IdSet{Core.CodeInstance} = Base.IdSet{Core.CodeInstance}(), caches::IdDict{Core.MethodInstance,Core.CodeInstance} = IdDict{Core.MethodInstance,Core.CodeInstance}(), errors::Core.Compiler.TrimVerifier.ErrorList = Core.Compiler.TrimVerifier.ErrorList(), parents::Core.Compiler.TrimVerifier.ParentMap = Core.Compiler.TrimVerifier.ParentMap(), verified::Base.IdSet{Core.CodeInstance} = Base.IdSet{Core.CodeInstance}())::Tuple{Core.Compiler.TrimVerifier.ErrorList,Core.Compiler.TrimVerifier.ParentMap}
     local interp = Core.Compiler.NativeInterpreter(this_world)
-    local program = program_key(this_world, trim_patches, libraries)
+    local program = program_key(libraries)
     for i in from:length(codeinfos)
         local item = codeinfos[i]
         item isa Core.CodeInstance || continue
@@ -1105,7 +1105,7 @@ end
 # becomes `Expr(:invoke, ci, args...)`.
 @quarantine pin"julia/Compiler/src/ssair/inlining.jl:526 ir_inline_unionsplit!" "rewrites each resolved must-throw call in a copy of its CodeInfo to Core.throw_methoderror (zero matches, as inlining.jl:610 emits) or to an :invoke of its inferred CodeInstance" Core.CodeInfo function _rewrite_must_throw_calls!(codeinfos::Vector{Any}, world::UInt, trim_patches::Bool = true, libraries::Vector{CLibrary} = CLibrary[])::Nothing
     local table = WasmMethodTable(world, trim_patches)
-    local program = program_key(world, trim_patches, libraries)
+    local program = program_key(libraries)
     local caches = IdDict{Core.MethodInstance,Core.CodeInstance}()
     for item in codeinfos
         item isa Core.CodeInstance || continue
