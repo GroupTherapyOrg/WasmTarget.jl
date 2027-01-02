@@ -255,3 +255,11 @@ end
         throw(ErrorException(string("Type ", inner.name.name, " does not have a definite size.")))
     return Int(Base.datatype_layoutsize(T))
 end
+
+# Whether a function has a method for some types: Base asks as the program runs, in one body for every function and every tuple of types. A
+# module's methods are known when it is compiled, and inference answers where it knows both (tfuncs.jl:3171 _hasmethod_tfunc): Base's body,
+# compiled for each
+@quarantine pin"julia/base/reflection.jl:1027 hasmethod" "Base's hasmethod asks for the method as the program runs; a module's methods are known when it is compiled" Base.hasmethod @overlay METHOD_TABLE function Base.hasmethod(f::F, t::Type{T})::Bool where {F,T<:Tuple}
+    @inline
+    return Core._hasmethod(Base.signature_type(f, t))
+end

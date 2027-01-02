@@ -48,7 +48,7 @@ const FLOAT_GUARD = ("exp_f64", "expm1_f64", "acos_f64", "asin_f64", "sinh_f64",
     local cs = [c for c in last(group) if c[1] in FLOAT_GUARD]
     @test sort!([c[1] for c in cs]) == sort!(collect(FLOAT_GUARD))
     # each case's own modules and, for a tuple's answer, a reader per leaf type, its facts read one by one
-    local cases = reduce(vcat, (first(Main.WTChild.answer_cases("bit_exact_math/$(c[1])", WasmTarget.compile, c[2], Tuple(c[3:end])))
+    local cases = reduce(vcat, (first(Main.WTChild.answer_cases("bit_exact_math/$(c[1])", (a...; k...) -> WasmTarget.compile(a...; exact_muladd = true, k...), c[2], Tuple(c[3:end])))
                                 for c in cs))
     for r in Main.WTChild.run_cases(cases)
         @test (r.label => r.why) == (r.label => "")

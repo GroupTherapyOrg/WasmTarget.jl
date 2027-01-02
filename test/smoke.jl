@@ -137,6 +137,8 @@ end
     end
 end
 # (spec v14 V3)
+# the cases that compare the last digit of math native Julia rounds once
+_exact(label)::Bool = startswith(label, "bit_exact_math/")
 function _ladder(label, f, args, world::UInt)::Tuple{Symbol,Union{String,Vector{WTVerdict.RunCase}}}
     if !isempty(SMOKE_COMPILED)
         local s = get(_SHAPES, label, nothing)
@@ -146,7 +148,7 @@ function _ladder(label, f, args, world::UInt)::Tuple{Symbol,Union{String,Vector{
         dwhy === nothing || return (:errored, dwhy)
     end
     try
-        WasmTarget.compile(f, Tuple(map(typeof, args)); world)
+        WasmTarget.compile(f, Tuple(map(typeof, args)); world, exact_muladd = _exact(label))
     catch e
         e isa WasmTarget.RejectionError || return (:errored, _smoke_error_text(e))
         local r = e.rejection
@@ -191,7 +193,7 @@ _compile_key(argtypes, kw) = string(WTOracle._key(argtypes), get(kw, :optimize, 
 function _recording_compile(f, argtypes; kw...)
     local key = _compile_key(argtypes, kw)
     try
-        local bytes = WasmTarget.compile(f, argtypes; world = _COMPILE_WORLD[], kw...)
+        local bytes = WasmTarget.compile(f, argtypes; world = _COMPILE_WORLD[], exact_muladd = _exact(_LABEL[]), kw...)
         _rec("module", _LABEL[], key, Base64.base64encode(bytes))
         _MODULE_AT[bytes] = length(_MODULE_AT)
         return bytes

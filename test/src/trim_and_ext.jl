@@ -189,7 +189,7 @@ const TC = TrimCases
 
 @testset "trim_patches, EXT_METHOD_TABLE, stdlib extensions, and code provenance" begin
     # 1. Layered method table & cache isolation + zero world-age bump + zero Base mutation
-    @test W.WasmCacheOwner(true) !== W.WasmCacheOwner(false)
+    @test allunique(W.WasmCacheOwner(W.OverlayLayers(t, e)) for t in (true, false) for e in (true, false))
     @test only(methods(Base.depwarn, (Any, Any))).module === Base
     local w0 = Base.get_world_counter()
     local dep_raw = W.compile(Entry(TC.dep_fn, (Int64,)); config = Config(; optimize = false, trim_patches = true))

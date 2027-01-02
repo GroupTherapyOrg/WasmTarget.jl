@@ -87,7 +87,7 @@ end
     @test_throws UndefKeywordError W.WasmInterpreter(Base.get_world_counter(); inf_params = Core.Compiler.InferenceParams())
     W.compile(After.first_one, (Int64,))
     local world = Base.get_world_counter()
-    local owner = W.WasmInterpreterPackage.WasmCacheOwner(true)
+    local owner = W.WasmInterpreterPackage.WasmCacheOwner()
     for p in W.LOWERED_PRIMITIVES, mi in Base.specializations(p.method)
         local ci = isdefined(mi, :cache) ? mi.cache : nothing
         while ci !== nothing

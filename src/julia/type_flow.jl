@@ -220,7 +220,7 @@ is for each of a family of types (flow_family);
 """
 @quarantine pin"pkg/vm/lib/transformations/type_flow/analysis.dart:2008 TypeFlowAnalysis" "dart's TypeFlowAnalysis holds the values of fields and invocations between passes; Julia differs: its bodies are inferred CodeInfos, whose concrete statement types are the answer already" Core.MethodInstance mutable struct TypeFlow
     world::UInt
-    trim_patches::Bool
+    layers::OverlayLayers
     libraries::Vector{CLibrary}
     slots::Dict{FlowSlot,FlowSet}
     results::Dict{Union{Tuple{Core.MethodInstance,Int},Tuple{Core.CodeInstance,Int,Int}},FlowSet}
@@ -283,7 +283,7 @@ is for each of a family of types (flow_family);
     holders::Base.IdSet{DataType}
     values::Dict{Tuple{Core.MethodInstance,Int},FlowSet}
     families::Vector{Pair{Type,FlowSet}}
-    TypeFlow(world::UInt, trim_patches::Bool, libraries::Vector{CLibrary}, entries::Vector{Any}, apart::Bool, stopping::Bool, general::Base.IdSet{Method}) = new(world, trim_patches, libraries, Dict{FlowSlot,FlowSet}(),
+    TypeFlow(world::UInt, layers::OverlayLayers, libraries::Vector{CLibrary}, entries::Vector{Any}, apart::Bool, stopping::Bool, general::Base.IdSet{Method}) = new(world, layers, libraries, Dict{FlowSlot,FlowSet}(),
         Dict{Union{Tuple{Core.MethodInstance,Int},Tuple{Core.CodeInstance,Int,Int}},FlowSet}(), Dict{Tuple{Core.MethodInstance,Int,Int},FlowSet}(), Set{Union{Tuple{Core.MethodInstance,Int},Tuple{Core.MethodInstance,Int,Int},FlowSlot}}(), Base.IdSet{Any}(), Base.IdSet{Core.MethodInstance}(), Pair{Type,String}[], Base.IdSet{Type}(), nothing, false, IdDict{Union{Type,Core.MethodInstance,Method},String}(), flow_given(entries),
         IdDict{FlowSet,Base.IdSet{FlowNode}}(), Base.IdSet{FlowNode}(), true, Base.IdSet{FlowNode}(), nothing, Set{Tuple{Core.MethodInstance,Int,Int}}(), apart, false, Base.IdSet{Any}(), stopping, Dict{Int,FlowSet}(), Dict{Int,Vector{DataType}}(),
         IdDict{FlowSet,String}(), Dict{Symbol,String}(), "", String[], IdDict{Method,Int}(), general, IdDict{Method,Dict{Int,IdDict{DataType,Bool}}}(), Dict{Int,Pair{FlowSet,String}}(), nothing, BitSet(),
@@ -2454,14 +2454,14 @@ end
     local held = Vector{Any}[Any[T for T in types if T <: Tuple && !(T <: UnknownFlow)] for types in operands[2:end]]
     entered === tuple_hash ? !isempty(held[1]) && operands[3] == Any[UInt] || (return nothing) : any(isempty, held) && return nothing
     any(types -> length(types) > MAX_TUPLE_TYPES || any(T -> !isconcretetype(T), types), held) || return nothing
-    local own = Core.Compiler.findall(Tuple{F,Tuple,entered === tuple_hash ? UInt : Tuple}, WasmMethodTable(flow.world, flow.trim_patches); limit = typemax(Int32) % Int)
+    local own = Core.Compiler.findall(Tuple{F,Tuple,entered === tuple_hash ? UInt : Tuple}, WasmMethodTable(flow.world, flow.layers); limit = typemax(Int32) % Int)
     return own !== nothing && all(m -> m.method.module === Base, own.matches) ? entered : nothing
 end
 
 # the method each combination of an open call's operand types dispatches to, and the types of an operand the case is one body for,
 # where they are several; a combination no method takes is left out, Julia's MethodError at run time
 @quarantine pin"julia/src/gf.c:4207 jl_apply_generic" "the method a call's run-time types select, over the program's overlaid method table" Base.Iterators.product function flow_cases(flow::TypeFlow, ci::Core.CodeInstance, src::Core.CodeInfo, sp::Vector{Core.Compiler.VarState}, e::Expr, pc::Int)::Vector{Tuple{DataType,Core.MethodInstance,Dict{Int,FlowSet}}}
-    local table = WasmMethodTable(flow.world, flow.trim_patches)
+    local table = WasmMethodTable(flow.world, flow.layers)
     local out = Tuple{DataType,Core.MethodInstance,Dict{Int,FlowSet}}[]
     local operands = Vector{Any}[]
     # (an operand may ask of another call's cases, by a value a type is made of: this call's own are kept apart until all are known)
@@ -2606,7 +2606,7 @@ end
 # one pass over the closed world: what each statement stores, passes and returns; the methods its open calls reach. A body is walked
 # once, and again when a set it read has grown
 @quarantine pin"pkg/vm/lib/transformations/type_flow/analysis.dart:1835 _WorkList" "a pass of the analysis over every body, repeated until no slot grows, dart's work list" Core.ReturnNode function flow_pass!(flow::TypeFlow, codeinfos::Vector{Any})::Vector{Any}
-    local table = WasmMethodTable(flow.world, flow.trim_patches)
+    local table = WasmMethodTable(flow.world, flow.layers)
     local met = Any[]
     # the raisers whose value something reads
     local raised = Tuple{Core.MethodInstance,Int,Symbol}[(flow_raiser(flow, path, name), k, kind) for (path, name, k, kind) in GENERATED_RAISERS if (flow_raiser(flow, path, name), k, 0) in flow.asked]
@@ -2979,7 +2979,7 @@ a type its arguments' number is part of, or in which, or in a method it hands th
 then called for each number of arguments (counted_args_source). Where `counted` has them all, the splats into tuples. Beside each, whether it is its answer's type that turns on the number.
 """
 @quarantine pin"julia/src/gf.c:4207 jl_apply_generic" "the splats whose calls Julia compiles for each number of arguments they meet" Core.Compiler.singleton_type function counted_splats(flow::TypeFlow, codeinfos::Vector{Any}, counted::IdDict{Type,Bool})::IdDict{Type,Bool}
-    local table = WasmMethodTable(flow.world, flow.trim_patches)
+    local table = WasmMethodTable(flow.world, flow.layers)
     local bodies = Dict{Core.MethodInstance,Tuple{Core.CodeInstance,Core.CodeInfo}}()
     for (_, ci, src) in flow_bodies(codeinfos)
         bodies[Core.Compiler.get_ci_mi(ci)] = (ci, src)
@@ -3073,7 +3073,7 @@ What a finished analysis found where inference answered `Any`: what each open ca
 element or field holds. Nothing where no answer is narrower than `Any`.
 """
 @quarantine pin"pkg/vm/lib/transformations/type_flow/transformer.dart:564 AnnotateKernel._setInferredType" "the types the analysis found, kept for the later phase" Base.push! function flow_answers(flow::TypeFlow, codeinfos::Vector{Any}, counted::IdDict{Type,Bool})::Union{FlowAnswers,Nothing}
-    local table = WasmMethodTable(flow.world, flow.trim_patches)
+    local table = WasmMethodTable(flow.world, flow.layers)
     local answers = FlowAnswers(counted)
     for (_, ci, src) in flow_bodies(codeinfos)
         push!(answers.bodies, Core.Compiler.get_ci_mi(ci))
@@ -3115,7 +3115,7 @@ the assumptions: its first step that would is a call or a write this check has s
 @quarantine pin"julia/src/subtype.c:2348 jl_subtype" "the assumptions of the second inference are checked against its own analysis; Julia differs: dart's analysis and its later phases read one program, never inferred again" Core.Compiler.sptypes_from_meth_instance function answers_hold(answers::FlowAnswers, flow::TypeFlow, codeinfos::Vector{Any})::Bool
     # an analysis that lost a value found nothing to check them against
     flow.lost === nothing || return false
-    local table = WasmMethodTable(flow.world, flow.trim_patches)
+    local table = WasmMethodTable(flow.world, flow.layers)
     for (_, ci, src) in flow_bodies(codeinfos)
         local sp = Core.Compiler.sptypes_from_meth_instance(Core.Compiler.get_ci_mi(ci))
         for pc in eachindex(src.code)
@@ -3498,7 +3498,7 @@ Julia's own batch_inline! over a copy of the body. Answers why each call that en
 """
 @quarantine pin"julia/Compiler/src/ssair/inlining.jl:526 ir_inline_unionsplit!" "an open call split over its run-time types by Julia's inliner itself, its cases the flow analysis's" Core.Compiler.batch_inline! function rewrite_open_calls!(flow::TypeFlow, codeinfos::Vector{Any}, assert_types::Bool)::Vector{String}
     local stops = String[]
-    local table = WasmMethodTable(flow.world, flow.trim_patches)
+    local table = WasmMethodTable(flow.world, flow.layers)
     # a body no call reaches is none of the program's, as dart's tree shaker leaves it out
     flow.rested && deleteat!(codeinfos, sort!(Int[k for (i, ci, _) in flow_bodies(codeinfos) if flow_unreached(flow, Core.Compiler.get_ci_mi(ci)) for k in (i, i + 1)]))
     local caches = IdDict{Core.MethodInstance,Core.CodeInstance}()
@@ -3510,7 +3510,7 @@ Julia's own batch_inline! over a copy of the body. Answers why each call that en
         haskey(caches, target) ? caches[target] :
         called_by_types(target) ? reject!(Unquarantined("src/julia/type_flow.jl rewrite_open_calls!: a call of $(target.def.name) in $(flow_text(flow, caller.def)), whose answer turns on types only run time knows"), flow_text(flow, caller)) :
         reject!(Internal("src/julia/type_flow.jl rewrite_open_calls!: $(flow_text(flow, target)), which no pass reached"), flow_text(flow, caller))
-    local interp = WasmInterpreter(flow.world; inf_params = Core.Compiler.InferenceParams(; force_enable_inference = true), leaves = Core.Method[p.method for p in LOWERED_PRIMITIVES], trim_patches = flow.trim_patches, libraries = flow.libraries)
+    local interp = WasmInterpreter(flow.world; inf_params = Core.Compiler.InferenceParams(; force_enable_inference = true), leaves = Core.Method[p.method for p in LOWERED_PRIMITIVES], layers = flow.layers, libraries = flow.libraries)
     for (i, ci, src) in flow_bodies(codeinfos)
         local mi = Core.Compiler.get_ci_mi(ci)
         local sp = Core.Compiler.sptypes_from_meth_instance(mi)

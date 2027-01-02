@@ -74,7 +74,7 @@ end
 """
     compile_pair(f, argtypes::Tuple; world, check_opt=true, stats=STATS) -> (plain, opt)
 
-Compile `f` for `argtypes` at `world` with `optimize=false` and (when `check_opt`)
+Compile `f` for `argtypes` at `world`, `muladd` in one rounding as on the machine it is compared with, with `optimize=false` and (when `check_opt`)
 `optimize=true`, caching by `(f, argtypes, world, check_opt)`.
 """
 function compile_pair(@nospecialize(f), argtypes::Tuple;
@@ -84,8 +84,8 @@ function compile_pair(@nospecialize(f), argtypes::Tuple;
     key = (f, argtypes, world, check_opt)
     cached = get(_MOD_CACHE, key, nothing)
     cached !== nothing && return cached
-    plain = WasmTarget.compile(f, argtypes; optimize = false, world = world)
-    opt = check_opt ? WasmTarget.compile(f, argtypes; optimize = true, world = world) : UInt8[]
+    plain = WasmTarget.compile(f, argtypes; optimize = false, exact_muladd = true, world = world)
+    opt = check_opt ? WasmTarget.compile(f, argtypes; optimize = true, exact_muladd = true, world = world) : UInt8[]
     # If wasm-opt produced identical bytes, WTVerdict skips running the duplicate.
     pair = (plain, opt == plain ? UInt8[] : opt)
     _MOD_CACHE[key] = pair
@@ -99,7 +99,7 @@ function _make_cached_compile(world::UInt, stats::FuzzStats)
         key = (g, argtypes, optimize, world)
         cached = get(_SINGLE_CACHE, key, nothing)
         cached !== nothing && return cached
-        bytes = WasmTarget.compile(g, argtypes; optimize = optimize, world = world)
+        bytes = WasmTarget.compile(g, argtypes; optimize = optimize, exact_muladd = true, world = world)
         _SINGLE_CACHE[key] = bytes
         stats.programs_compiled += 1
         return bytes

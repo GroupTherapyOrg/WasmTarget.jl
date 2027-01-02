@@ -723,7 +723,7 @@ end
         return @invoke Core.Compiler.InferenceState(result::Core.Compiler.InferenceResult, cache_mode::UInt8, interp::Core.Compiler.AbstractInterpreter)
     local asked = mi.specTypes.parameters[2]
     local first_few = called === apply_args || called === enter_varargs ? fieldcount(mi.specTypes.parameters[4]) : 0
-    local table = WasmMethodTable(interp.world, interp.trim_patches)
+    local table = WasmMethodTable(interp.world, interp.layers)
     local source = called === linked_call ? linked_call_source(asked.parameters[1], (mi.specTypes.parameters[k].parameters[1] for k in 3:4)..., PACKAGE) :
         called === new_of_flag ? new_of_flag_source((mi.specTypes.parameters[k].parameters[1] for k in 3:4)..., length(mi.specTypes.parameters) - 4) :
         called === apply_args ? apply_args_source(marked_signature(asked), table, interp.answers === nothing ? nothing : get(interp.answers.counted, marked_signature(asked), nothing), first_few) :

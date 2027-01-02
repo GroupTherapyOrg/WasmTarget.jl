@@ -9,6 +9,12 @@
 
 @quarantine pin"julia/src/datatype.c:54 jl_new_method_table" "the layered trim overlay method table (src/julia/trim/), active when Config.trim_patches == true so zero Base methods are mutated (D58)" WasmInterpreterPackage.TRIM_METHOD_TABLE const TRIM_METHOD_TABLE = WasmInterpreterPackage.TRIM_METHOD_TABLE
 
+@quarantine pin"julia/src/datatype.c:54 jl_new_method_table" "the layered overlay method table of muladd rounded once (src/julia/exact/), active when Config.exact_muladd == true" WasmInterpreterPackage.EXACT_METHOD_TABLE const EXACT_METHOD_TABLE = WasmInterpreterPackage.EXACT_METHOD_TABLE
+
+@quarantine pin"julia/Compiler/src/methodtable.jl:37 OverlayMethodTable" "which optional overlay tables a program is compiled over, from its Config" WasmInterpreterPackage.OverlayLayers const OverlayLayers = WasmInterpreterPackage.OverlayLayers
+
+@quarantine pin"julia/Compiler/src/methodtable.jl:37 OverlayMethodTable" "the overlay tables of those layers, in their order" WasmInterpreterPackage.overlay_tables const overlay_tables = WasmInterpreterPackage.overlay_tables
+
 """
     EXT_METHOD_TABLE
 

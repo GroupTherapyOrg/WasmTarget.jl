@@ -1,7 +1,8 @@
 # OrdinaryDiffEq: a stepper for smooth problems, one for stiff ones, and an event
 module OdePrograms
 using OrdinaryDiffEqTsit5, OrdinaryDiffEqRosenbrock
-r(x) = round(x; sigdigits = 5)
+# (the solver takes its second step from the first one's error estimate, which is rounding noise: native's own 5th digit moves with the last bit of an input)
+r(x) = round(x; sigdigits = 3)
 lorenz!(du, u, p, t) = (du[1] = 10.0(u[2] - u[1]); du[2] = u[1] * (28.0 - u[3]) - u[2]; du[3] = u[1] * u[2] - 8 / 3 * u[3]; nothing)
 decay!(du, u, p, t) = (du[1] = -p * u[1]; nothing)
 g1(n::Int64) = (s = solve(ODEProblem(lorenz!, [1.0, 0, 0], (0.0, 0.5)), Tsit5()); string(r(s.u[end][1]), " ", r(s(0.25)[2])))

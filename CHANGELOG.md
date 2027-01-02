@@ -1,10 +1,16 @@
 # Changelog
 
-## Unreleased
+## [0.9.6](https://github.com/GroupTherapyOrg/WasmTarget.jl/compare/v0.9.5...v0.9.6) (2027-01-01)
+
+### Changed
+
+* `muladd(x, y, z)` is `x * y + z` now, each step rounded, as LLVM does it for WebAssembly. `exp`, `sin` and most of Julia's other math is several times faster, and a result can differ from native Julia's in the last digits, or by more where nearly equal numbers cancel. `Core.Intrinsics.have_fma` is `false` to match. Compile with `exact_muladd = true` for the answers of before. Proposed by Beforerr (#151).
 
 ### Fixed
 
 * A method added with `@wasm_overlay` did not reach code compiled before it, in the session or in WasmTarget's own image, such as the `muladd`s inside `exp`. Found and first fixed by Beforerr (#150).
+* `hasmethod(f, Tuple{...})` was refused. It answers from the methods known when the program is compiled, as WaterLily.jl asks.
+* A function with a docstring inside another function was refused, as the kernels KernelAbstractions' `@kernel` makes are.
 
 ## [0.9.5](https://github.com/GroupTherapyOrg/WasmTarget.jl/compare/v0.9.4...v0.9.5) (2027-01-01)
 
