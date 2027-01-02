@@ -135,7 +135,7 @@ function text(w::Writer, n::Node, raw::Bool = false)::String
     elseif c == O_FOREIGNGLOBAL
         return string("foreign_global(", symbol_text((o.x::PSvec).v[1]), ")")
     elseif c == O_UNDEFCHECK
-        return string("(", as(w, n.args[1], Bool), " ? nothing : ", o.x === Symbol("##getfield##") ? "err(:UndefRefError)" : string("err(:UndefVarError, ", symbol_text(o.x), ", NOW, :local)"), ")")
+        return string("(", as(w, n.args[1], Bool), " ? nothing : ", o.x === Symbol("##getfield##") ? "err(:UndefRefError)" : string("err(:UndefVarError, ", symbol_text(o.x), ", now(), :local)"), ")")
     end
     return string("err(:ErrorException, ", repr(o.x isa String ? o.x : "a page cannot run this statement"), ")")
 end

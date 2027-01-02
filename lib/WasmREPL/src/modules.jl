@@ -30,7 +30,7 @@ function resolve(b::PBinding)::PBinding
 end
 binding_value(b::PBinding) = (b.kind == GLOBAL || b.kind == CONST ? b : resolve(b)).value
 global_value(m::PModule, n::Symbol) = (local b = binding(m, n); local v = binding_value(b); v isa Undef ? undef_var(b) : v)
-undef_var(b::PBinding) = err(:UndefVarError, b.name, NOW, b.mod)
+undef_var(b::PBinding) = err(:UndefVarError, b.name, now(), b.mod)
 global_defined(m::PModule, n::Symbol)::Bool = !(binding_value(binding(m, n)) isa Undef)
 function set_global!(m::PModule, n::Symbol, @nospecialize(v))
     local b = binding(m, n)
@@ -94,6 +94,7 @@ end
 "Drop the code that counted on what a name was (module.c jl_invalidate_binding_refs)."
 function rebound!(b::PBinding)::Nothing
     rebound_outside!(b)
+    WORLD[] += 1
     local users = b.users
     users === nothing && return nothing
     b.users = nothing

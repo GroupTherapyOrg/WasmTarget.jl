@@ -184,7 +184,7 @@ function value(o::Op, fr::Frame)
         return @inbounds fr.ssa[o.a]
     elseif c == O_SLOT
         local v = @inbounds fr.slots[o.a]
-        v isa Undef && err(:UndefVarError, fr.code.names[o.a], NOW, :local)
+        v isa Undef && err(:UndefVarError, fr.code.names[o.a], now(), :local)
         return v
     elseif c == O_CONST
         return o.x
@@ -205,7 +205,7 @@ function value(o::Op, fr::Frame)
         return new_object(popfirst!(a), a)
     elseif c == O_SPARAM
         local v = fr.sparams[o.a]
-        v isa PVar && fr.method !== nothing && err(:UndefVarError, v.name, NOW, :static_parameter)      # (a method being defined has its variables)
+        v isa PVar && fr.method !== nothing && err(:UndefVarError, v.name, now(), :static_parameter)      # (a method being defined has its variables)
         return v
     elseif c == O_DEFINED
         return !(fr.slots[o.a] isa Undef)
@@ -225,7 +225,7 @@ function value(o::Op, fr::Frame)
         local a = values_of(o.args, fr)
         return new_object(a[1], copy((a[2]::PTuple).v))
     elseif c == O_UNDEFCHECK
-        value(o.args[1], fr)::Bool || (o.x === Symbol("##getfield##") ? err(:UndefRefError) : err(:UndefVarError, o.x, NOW, :local))
+        value(o.args[1], fr)::Bool || (o.x === Symbol("##getfield##") ? err(:UndefRefError) : err(:UndefVarError, o.x, now(), :local))
         return nothing
     end
     c == O_CFUNCTION && return PPtr(T_.PtrNothing, callback(o.b == 1 ? global_value((local m = fr.method; m isa PMethod ? m.mod : fr.home::PModule), o.x::Symbol) : value(o.args[1], fr), last(o.args).x), 0)
@@ -589,7 +589,7 @@ function dispatch(a::Vector{Any})::Cached
     COUNTS[1] += 1
     local ts = Any[call_type(x) for x in a]
     local found = find_method(ts)
-    found === nothing && err(:MethodError, a[1], PTuple(a[2:end]), NOW)
+    found === nothing && err(:MethodError, a[1], PTuple(a[2:end]), now())
     local c = Cached(ts, found.method, found.sparams, find_spec(found.method, ts), 0)
     push!(get!(() -> Cached[], CALLS, h), c)
     return c
@@ -669,10 +669,14 @@ end
 function add_method!(m::PMethod, table::PObj)::PMethod
     m.external = table
     local ms = (table.f[F_OWN]::PSvec).v
+    WORLD[] += 1
+    # what Julia's own functions walk (`length` of a table): an entry for each definition, the newest first (typemap.c `jl_typemap_alloc`)
+    table.f[1] = PObj(global_value(ROOT.Core, :TypeMapEntry)::PData, Any[table.f[1], m.sig, nothing, PSvec(Any[]), now(), typemax(UInt64), m, false, false, is_va(m)])
     for i in eachindex(ms); same_type((ms[i]::PMethod).sig, m.sig) && return ms[i] = m; end
     push!(ms, m)
     return m
 end
+is_va(m::PMethod)::Bool = (local ps = (unwrap_all(m.sig)::PData).params; !isempty(ps) && last(ps) isa PVararg)
 find_method(ts::Vector{Any})::Union{Nothing,Found} = find_method(ts, nothing)
 function find_method(ts::Vector{Any}, @nospecialize(table))::Union{Nothing,Found}
     local tt = tuple_type(copy(ts))
@@ -768,7 +772,7 @@ function generated_as(m::PMethod, h::UInt, ts::Vector{Any}, sparams::Vector{Any}
     local outer = EXPANDING[]
     EXPANDING[] = true
     local out = try
-        in_world(false, append!(append!(Any[m.generator, NOW, m], sparams), given))
+        in_world(false, append!(append!(Any[m.generator, now(), m], sparams), given))
     finally
         EXPANDING[] = outer
     end

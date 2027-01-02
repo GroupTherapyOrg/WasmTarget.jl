@@ -48,7 +48,7 @@ function global_of(b0::PBinding)
 end
 function sparam_of(sp::Vector{Any}, i::Int)
     local v = sp[i]
-    v isa PVar && err(:UndefVarError, v.name, NOW, :static_parameter)
+    v isa PVar && err(:UndefVarError, v.name, now(), :static_parameter)
     return v
 end
 "A field of an object of a known type, which has it; and one that may not be set."

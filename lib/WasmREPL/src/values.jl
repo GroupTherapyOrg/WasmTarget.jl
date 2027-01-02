@@ -112,7 +112,9 @@ struct Answer
     flags::Vector{Any}
     facts::Vector{Any}             # slotflags, nargs, propagate_inbounds, has_fcall, nospecializeinfer, isva, inlining, constprop, purity, inlining_cost
 end
-const NOW = UInt64(2)                                       # the page's world: 1 is the one Julia starts in, which its compiler asks about
+"The world a program is in, as Julia counts them: another with each definition that can change what code means. 1 is the one Julia starts in, which its
+compiler asks about."
+now()::UInt64 = WORLD[] % UInt64 + UInt64(1)
 mutable struct Frame
     const code::PCode
     const slots::Vector{Any}
@@ -771,7 +773,7 @@ function record_field(@nospecialize(x), n::Symbol)
         n === :globalref && return PObj(T_.GlobalRef, Any[x.mod, x.name, x])
         n === :flags && return UInt8((x.exported ? 1 : 0) | (x.public ? 2 : 0))
         n === :value && return binding_value(x)
-        n === :partitions && return partition(x, NOW)
+        n === :partitions && return partition(x, now())
     elseif x isa PMethod
         n === :name && return x.name
         n === :module && return x.mod

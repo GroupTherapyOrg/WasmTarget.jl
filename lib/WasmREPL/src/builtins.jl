@@ -199,7 +199,7 @@ function builtin(c::Int, a::Vector{Any})
     elseif c == 68
         return has_free(x)
     elseif c == 69
-        err(:MethodError, x, PTuple(a[3:end]), NOW)
+        err(:MethodError, x, PTuple(a[3:end]), now())
     elseif c == 70
         return new_task(x)
     elseif c == 71
@@ -267,7 +267,7 @@ function invoke_as(a::Vector{Any})
     local ft = call_type(f)
     local ts = pushfirst!(copy((unwrap_all(how)::PData).params), ft)
     local found = find_method(ts)
-    found === nothing && err(:MethodError, f, how, NOW)
+    found === nothing && err(:MethodError, f, how, now())
     local ok, env = subtype_env(tuple_type(Any[call_type(y) for y in args]), found.method.sig)
     ok || type_error(:invoke, how, PTuple(args[2:end]))
     return enter_method(found.method, args, env)

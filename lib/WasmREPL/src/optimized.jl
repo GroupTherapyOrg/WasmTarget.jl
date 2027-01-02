@@ -130,7 +130,7 @@ function drop!(s::PSpec)::Nothing
     if s.method !== nothing                                  # what was inferred of the instance goes with it
         local mi = find_instance(s.method::PMethod, s.types)
         local c = mi === nothing ? nothing : mi.f[MI_CACHE]
-        while c isa PObj; c.f[CI_MAX]::UInt64 == typemax(UInt64) && (c.f[CI_MAX] = NOW - UInt64(1)); c = c.f[CI_NEXT]; end
+        while c isa PObj; c.f[CI_MAX]::UInt64 == typemax(UInt64) && (c.f[CI_MAX] = now() - UInt64(1)); c = c.f[CI_NEXT]; end
     end
     for c in callers_of(s); drop!(c); end
     return nothing
@@ -138,7 +138,7 @@ end
 "The same for an answer of the page's own inference (gf.c invalidate_code_instance)."
 function drop!(ci::PObj)::Nothing
     ci.f[CI_MAX]::UInt64 == typemax(UInt64) || return nothing
-    ci.f[CI_MAX] = NOW - UInt64(1)
+    ci.f[CI_MAX] = now() - UInt64(1)
     local s = known_spec(instance_in(ci))
     s === nothing || drop!(s)
     return nothing
@@ -293,7 +293,7 @@ function compile_call!(c::Cached)::Union{Nothing,PSpec}
     COMPILING[] = true
     try
         local mi = instance_for_call(tuple_type(copy(c.types)))
-        mi === nothing || in_world(true, Any[global_value(global_value(ROOT.Base, :Compiler)::PModule, :typeinf_ext_toplevel), mi, NOW, 0x01])
+        mi === nothing || in_world(true, Any[global_value(global_value(ROOT.Base, :Compiler)::PModule, :typeinf_ext_toplevel), mi, now(), 0x01])
     catch e
         e isa PageThrow || rethrow()
         resize!(STACK, depth); resize!(EXCEPTIONS, caught); NESTED[] = nested; to_depth!(deep)

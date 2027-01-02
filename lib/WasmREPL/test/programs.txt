@@ -548,7 +548,7 @@ Base.Experimental.@overlay Own g(x::Int) = 2
 Base.Experimental.@overlay Own function sin(x::Float32); cos(x); end
 T = Base.Compiler.OverlayMethodTable(Base.get_world_counter(), Own); found(t...) = Base.Compiler.findsup(Tuple{t...}, T)[1].method
 m = found(typeof(sin), Float32)
-r = Any[string(Own), g(1), sin(0f0), found(typeof(g), Int).sig, found(typeof(g), String).sig, m.external_mt === Own, isdefined(which(sin, (Float32,)), :external_mt)]
+r = Any[string(Own), g(1), sin(0f0), found(typeof(g), Int).sig.parameters[2], found(typeof(g), String).sig.parameters[2], length(Own), m.external_mt === Own, isdefined(which(sin, (Float32,)), :external_mt)]
 Base.Experimental.@overlay Own g(x::Int) = 3
 push!(r, length(Base.Compiler.findall(Tuple{typeof(g),Integer}, T)), length(methods(g)), length(Base._methods_by_ftype(Tuple{typeof(g),Any}, Own, -1, Base.get_world_counter())))
 -- 235
@@ -567,3 +567,9 @@ join([string(T, " ", at(T)) for W in own for T in (W, Tuple{Int8,W}, Tuple{Int8,
 struct Tg; x::Union{Missing,Int16}; y::Int8; z::Union{Nothing,Float32}; end
 a = [Tg(3, 4, 1.5f0), Tg(missing, 5, nothing)]; r = Ref(a[1])
 Any[a, a[2].y, reinterpret(Int64, Float64[1.5]), sizeof(a), GC.@preserve(r, unsafe_load(Ptr{UInt8}(pointer_from_objref(r)), 3)), isbitstype(Tg), Base.allocatedinline(Tg), fieldoffset(Tg, 3), try fieldoffset(Vector, 9) catch e; typeof(e) end]
+-- 237
+w() = Base.get_world_counter(); seen = Bool[]; a = w(); const K = 2f0
+push!(seen, w() > a); a = w(); const K = 3f0; push!(seen, w() > a); a = w()
+h(u) = K * u; push!(seen, w() > a); a = w(); h(1); push!(seen, w() == a, w() == Base.tls_world_age())
+ir(f) = Base.Compiler.typeinf_ircode(Base.Compiler.NativeInterpreter(), which(f, (Float32,)), Tuple{typeof(f),Float32}, Core.svec(), nothing)[2]
+k(x) = h(x) + 1; r = Any[k(1), ir(h)]; h(u) = "text"; push!(r, ir(h), Base.infer_return_type(h, (Int,)), try k(1) catch e; typeof(e) end, seen)

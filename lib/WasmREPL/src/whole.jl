@@ -121,7 +121,7 @@ whole_f32(@nospecialize(x::Value))::Float32 = x::Float32
 whole_f64(@nospecialize(x::Value))::Float64 = x::Float64
 whole_test(@nospecialize(x::Value))::Int32 = (x isa Bool || type_error(:if, T_.prims[1], x); Int32(x))
 whole_global(b::PBinding) = global_of(b)
-whole_undefined(@nospecialize(n::Value))::Nothing = n === Symbol("##getfield##") ? err(:UndefRefError) : err(:UndefVarError, n, NOW, :local)
+whole_undefined(@nospecialize(n::Value))::Nothing = n === Symbol("##getfield##") ? err(:UndefRefError) : err(:UndefVarError, n, now(), :local)
 whole_refused(s::String)::Nothing = err(:ErrorException, s)
 
 whole_egal(@nospecialize(x::Value), @nospecialize(y::Value))::Int32 = Int32(values_egal(x, y))

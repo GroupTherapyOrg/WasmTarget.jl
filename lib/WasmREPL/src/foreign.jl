@@ -76,7 +76,7 @@ function foreign(n::Symbol, a::Vector{Any}, fr::Frame)      # a[1] is the type o
     elseif n === :jl_static_show
         return UInt64(call(Any[base(:write), PAGE_OUT[], call(Any[base(:repr), a[3]])])::Int)
     elseif n === :jl_lower
-        return call(global_value(ROOT.JuliaLowering, :_core_lowering_hook), a[2], a[3], NOW, false, a[6] isa PObj ? a[6] : PObj(T_.LineNumberNode, Any[0, :none]))
+        return call(global_value(ROOT.JuliaLowering, :_core_lowering_hook), a[2], a[3], now(), false, a[6] isa PObj ? a[6] : PObj(T_.LineNumberNode, Any[0, :none]))
     elseif n === :jl_stored_inline
         return Int32(bits_inside(a[2]) || held_inline(a[2]))
     elseif n === :jl_islayout_inline
@@ -473,7 +473,7 @@ function foreign(n::Symbol, a::Vector{Any}, fr::Frame)      # a[1] is the type o
     elseif n === :jl_binding_resolved_p || n === :jl_boundp
         return Int32(global_defined(a[2]::PModule, a[3]::Symbol))
     elseif n === :jl_get_world_counter || n === :jl_get_tls_world_age
-        return NOW
+        return now()
     elseif n === :jl_is_in_pure_context || n === :jl_generating_output || n === :jl_is_debugbuild || n === :jl_is_assertsbuild
         n === :jl_generating_output && generating() && return Int32(1)
         return rt === T_.prims[1] ? false : n === :jl_is_assertsbuild || n === :jl_is_in_pure_context ? Int8(0) : Int32(0)
