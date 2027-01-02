@@ -16,3 +16,9 @@ Arrays:
 - `array.jl`: `WebGPUArray`, a GPUArrays.jl array type, and the KernelAbstractions backend, so broadcasting, sums, sorting and matrix products run on the GPU
 - `live.jl`, `live.mjs`: a browser's WebGPU for a native Julia, for tests
 - `arrays.jl`: 26 array operations against the same on the CPU (needs GPUArrays 13; run it with `PLAYWRIGHT_FROM` set)
+
+Compiled programs:
+
+- `host.jl`, `webgpu.mjs`: what a program compiled by WasmTarget asks of the browser's GPU. The shaders are made when the program is compiled and are constants in it
+- `wt.jl`, `page.mjs`: compile KernelAbstractions programs and run them in headless Chromium (`page.mjs` needs `julia_host.mjs` and `julia_task.mjs` beside it: `WasmTarget.write_host_files`)
+- `gpuarrays_suite.jl`: GPUArrays.jl's own test suite on `WebGPUArray`

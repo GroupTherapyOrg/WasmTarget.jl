@@ -50,7 +50,7 @@ function literal(w, x)::Value
     isbits(x) && return Parts(T, Any[literal(w, getfield(x, k)) for k in 1:fieldcount(T)])
     return Parts(T, [])                                      # (a string of an error's text and the like: refused where it is used)
 end
-function read(w, x::InArgs)::Value
+function read_arg(w, x::InArgs)::Value
     T, k = x.type, x.at >> 2
     number(T) || return x
     wide(T) && return bound!(w, "vec2<u32>(args[$k], args[$(k + 1)])")
@@ -58,9 +58,9 @@ function read(w, x::InArgs)::Value
     small(T) && return bound!(w, as(T, UInt32, "(args[$k] >> $(8 * (x.at & 3))u)"))
     return bound!(w, T === UInt32 ? "args[$k]" : "bitcast<$(ty(T))>(args[$k])")
 end
-read(w, x) = x
+read_arg(w, x) = x
 field(w, x::Parts, i::Int)::Value = i <= length(x.vals) ? x.vals[i] : refuse("it reads part $i of a value of type ", x.type)
-field(w, x::InArgs, i::Int)::Value = read(w, InArgs(fieldtype(x.type, i), x.at + Int(fieldoffset(x.type, i))))
+field(w, x::InArgs, i::Int)::Value = read_arg(w, InArgs(fieldtype(x.type, i), x.at + Int(fieldoffset(x.type, i))))
 field(w, x::String, i::Int)::Value = refuse("it reads a part of a number")
 count_fields(x::Parts) = length(x.vals); count_fields(x::InArgs) = fieldcount(x.type)
 kind(x::Parts, i) = fieldtype(x.type, i); kind(x::InArgs, i) = fieldtype(x.type, i)
@@ -405,10 +405,10 @@ function wgsl(sci, rest::Int, T::Type{<:Tuple})
     isbitstype(T) || refuse("an argument is not plain data: ", join((P for P in T.parameters if !isbitstype(P)), ", "))
     used = Set{Any}(); I.walk((i, b) -> (s = i[:stmt]; Meta.isexpr(s, (:call, :invoke)) && push!(used, I.resolve_call(b, i)[1]); nothing), sci)
     w = Writer(IOBuffer(), 1, 0, Dict{Any,Value}(), Dict{Any,Any}(), Symbol[], 0, 0, heap_atomic in used || heap_cas in used, group_barrier in used, false, [], find_live!(Set{Any}(), sci), find_together!(Set{Any}(), sci.entry))
-    for (i, P) in enumerate(T.parameters); w.types[(:par, i)] = P; w.vals[(:par, i)] = read(w, InArgs(P, Int(fieldoffset(T, i)))); end
+    for (i, P) in enumerate(T.parameters); w.types[(:par, i)] = P; w.vals[(:par, i)] = read_arg(w, InArgs(P, Int(fieldoffset(T, i)))); end
     if rest > 0
         R = Tuple{T.parameters[rest:end]...}; w.types[(:par, rest)] = R
-        w.vals[(:par, rest)] = Parts(R, Any[read(w, InArgs(T.parameters[i], Int(fieldoffset(T, i)))) for i in rest:fieldcount(T)])
+        w.vals[(:par, rest)] = Parts(R, Any[read_arg(w, InArgs(T.parameters[i], Int(fieldoffset(T, i)))) for i in rest:fieldcount(T)])
     end
     block!(w, sci.entry, nothing)
     body = String(take!(w.out)); io = IOBuffer()
