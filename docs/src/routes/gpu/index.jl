@@ -26,15 +26,18 @@
                 :class => "wt-table-wrap",
                 Table(
                     :class => "wt-table",
-                    Thead(Tr(Th("Cells"), Th("One step on the CPU"), Th("One step on the GPU"), Th(""))),
+                    Thead(Tr(Th("Cells"), Th("Browser"), Th("One step on the CPU"), Th("One step on the GPU"), Th(""))),
                     Tbody(
-                        Tr(Td("25,000"), Td("4.4 ms"), Td("4.9 ms"), Td("About the same")),
-                        Tr(Td("98,000 (shown above)"), Td("18 ms"), Td("7.4 ms"), Td("GPU 2.4 times faster")),
-                        Tr(Td("393,000"), Td("72 ms"), Td("12 ms"), Td("GPU 5.9 times faster")),
+                        Tr(Td("25,000"), Td("Chromium"), Td("4.5 ms"), Td("3.6 ms"), Td("GPU 1.2 times faster")),
+                        Tr(Td(""), Td("Firefox"), Td("6.9 ms"), Td("9.8 ms"), Td("CPU 1.4 times faster")),
+                        Tr(Td("98,000 (shown above)"), Td("Chromium"), Td("18 ms"), Td("4.6 ms"), Td("GPU 3.9 times faster")),
+                        Tr(Td(""), Td("Firefox"), Td("28 ms"), Td("12 ms"), Td("GPU 2.4 times faster")),
+                        Tr(Td("393,000"), Td("Chromium"), Td("72 ms"), Td("11 ms"), Td("GPU 6.9 times faster")),
+                        Tr(Td(""), Td("Firefox"), Td("113 ms"), Td("22 ms"), Td("GPU 5.2 times faster")),
                     ),
                 ),
             ),
-            P(:class => "wt-race-about", "Timed in Chromium on an Apple M4, with the circle still. The CPU side uses one thread. One small function of WaterLily's pressure solver is rewritten so that it can be compiled ahead of time."),
+            P(:class => "wt-race-about", "Timed on an Apple M4, with the circle still. The CPU side uses one thread. Two functions of WaterLily's pressure solver are rewritten for the page. One lets it be compiled ahead of time. The other reads fewer numbers back from the GPU, and gives the same result."),
         ),) : ())...,
         section(
             "path", "Where it is going",
