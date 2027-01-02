@@ -66,10 +66,15 @@ Base.show(io::IO, ::MIME"image/png", b::Box) = print(io, b.n)
 asked(n::Int64) = Int64(showable(MIME("image/png"), Box(n)))
 end
 
-# a replacement added after a first compile, whose code holds the body it replaces
+# replacements added after a first compile, whose code holds what they stand for
 module Late
 @inline place(n::Int64) = n
 asked(n::Int64) = place(n) + 10
+outer(n::Int64) = asked(n) + 1000
+beside(n::Int64) = n + 5
+far(n::Int64) = Int64(hypot(Float64(3n), Float64(4n)))         # (by code of WasmTarget's image)
+function none end
+unanswered(n::Int64) = try; none(n); catch; 7; end
 end
 
 # a replacement the program chooses (@wasm_overlay) stands before its own method and before WasmTarget's, for the calls it takes
@@ -95,12 +100,43 @@ end
 end
 
 @testset "a replacement added after a compile reaches the code compiled before it" begin
-    for (add, answer) in ((false, 11), (true, 111))
-        add && Core.eval(Late, :($W.@wasm_overlay place(n::Int64) = n + 100))
-        local (plain, optimized) = Main.WTVerdict._modules(W.compile, Late.asked, (Int64(1),))
-        local r = only(Main.WTChild.run_cases([Main.WTChild.RunCase("Late/$add", plain, (Int64(1),), Int64(answer); optimized)]))
-        @test r.ok || (@info r.label r.why; false)
+    local answers(f, n, answer) = begin
+        local (plain, optimized) = Main.WTVerdict._modules(W.compile, f, (Int64(1),))
+        local r = only(Main.WTChild.run_cases([Main.WTChild.RunCase("$f($n)", plain, (Int64(n),), Int64(answer); optimized)]))
+        r.ok || (@info r.label r.why; false)
     end
+    # the code a compile would take for the function now, by whose it is
+    local held(f, ours) = [ci for mi in Base.specializations(only(methods(f))) if isdefined(mi, :cache) for ci in cached(mi) if (ci.owner isa W.WasmCacheOwner) == ours && ci.max_world == typemax(UInt)]
+    local cached(mi) = (out = [mi.cache]; while isdefined(out[end], :next); push!(out, out[end].next); end; out)
+    local replace_(body) = Core.eval(Late, :($W.@wasm_overlay $body))
+    local take_away(sig) = Base.delete_method(only(Base._methods_by_ftype(sig, W.EXT_METHOD_TABLE, -1, Base.get_world_counter())).method)
+
+    @test answers(Late.outer, 1, 1011) && answers(Late.beside, 1, 6)
+    Late.outer(1)
+    local kept = held(Late.beside, true)
+    @test !isempty(kept) && !isempty(held(Late.outer, true)) && !isempty(held(Late.outer, false))
+    replace_(:(place(n::Int64) = n + 100))
+    @test answers(Late.outer, 1, 1111) && answers(Late.asked, 1, 111)
+    # what does not call it stays, and so does what Julia compiled for itself
+    @test held(Late.beside, true) == kept && !isempty(held(Late.outer, false)) && Late.outer(1) == 1011
+    # one added in its place, and then both taken away (Julia 1.12 and newer go back to the one before)
+    replace_(:(place(n::Int64) = n + 200))
+    @test answers(Late.outer, 1, 1211)
+    for answer in (1111, 1011)
+        take_away(Tuple{typeof(Late.place),Int64})
+        @test answers(Late.outer, 1, answer)
+    end
+
+    @test answers(Late.far, 1, 5)
+    replace_(:(Base.Math._hypot(x::Float64, y::Float64) = x + y))
+    @test answers(Late.far, 1, 7)
+    take_away(Tuple{typeof(Base.Math._hypot),Float64,Float64})
+    @test answers(Late.far, 1, 5)
+
+    # a call that no method took
+    @test answers(Late.unanswered, 1, 7)
+    replace_(:(none(n::Int64) = n + 300))
+    @test answers(Late.unanswered, 1, 301)
 end
 
 @testset "a program's own methods stand before an overlay" begin

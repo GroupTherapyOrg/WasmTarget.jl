@@ -4,7 +4,7 @@
 
 ### Fixed
 
-* A method added with `@wasm_overlay` did not reach code compiled before it, such as the `muladd`s inside `exp`.
+* A method added with `@wasm_overlay` did not reach code compiled before it, in the session or in WasmTarget's own image, such as the `muladd`s inside `exp`. Found and first fixed by Beforerr (#150).
 
 ## [0.9.5](https://github.com/GroupTherapyOrg/WasmTarget.jl/compare/v0.9.4...v0.9.5) (2027-01-01)
 

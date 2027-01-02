@@ -80,7 +80,7 @@ precedent(julia: GPUCompiler.jl's GPUCompilerCacheToken, the cache_owner of its 
     trim::Bool
     # the assumptions code was inferred under, each its own owner, or nothing for the code every compile shares
     answers::Union{Nothing,FlowAnswers}
-    # which methods of the program stand before an overlay and which overlays it adds (hidden_key), 0 where none does, as in nearly every program
+    # which C libraries the program is given (program_key), 0 for none, as in nearly every program
     program::UInt
     WasmCacheOwner(trim::Bool = true, answers::Union{Nothing,FlowAnswers} = nothing, program::UInt = UInt(0)) = new(trim, answers, program)
 end
@@ -211,15 +211,66 @@ end
     HIDDEN_METHODS()[] = (world, trim_patches, out)
     return out
 end
-# Adding a method to an overlay table discards no code inferred before it, where Julia's own table discards the callers
-@quarantine pin"julia/Compiler/src/methodtable.jl:73 findall" "the code of a program whose own methods stand before an overlay, or that adds overlays, is cached apart" Base.objectid function hidden_key(world::UInt, trim_patches::Bool)::UInt
-    local chosen = Method[p.second for p in hidden_methods(world, trim_patches)]
-    Base.visit(m -> m isa Method && m.primary_world <= world && !of_wasmtarget(m) && push!(chosen, m), EXT_METHOD_TABLE)
-    return foldl((h, m) -> hash(objectid(m), h), chosen; init = UInt(0))
+# Julia drops the code that called what a new method replaces (gf.c jl_method_table_activate). It cannot for code inferred over WasmTarget's
+# tables: a method of EXT_METHOD_TABLE takes calls from one of another table, and so does a program's own method that stands before an overlay.
+# Such code is dropped here, and all that was built on it, as Julia drops what counted on a global's value (base/invalidation.jl). The
+# rest, WasmTarget's image with it, stays as it is
+@quarantine pin"julia/src/gf.c:2054 jl_invalidate_code_instance" "the methods whose calls were taken from others already, a session's own, with the world and the setting last looked at" Base.OncePerProcess const REPLACEMENTS =
+    Base.OncePerProcess{Tuple{Base.RefValue{Tuple{UInt,Bool}},Set{Tuple{Method,Union{Nothing,Method}}}}}(() -> (Base.RefValue{Tuple{UInt,Bool}}((UInt(0), true)), Set{Tuple{Method,Union{Nothing,Method}}}()))
+@quarantine pin"julia/src/gf.c:2054 jl_invalidate_code_instance" "drops the code that called what a replacement now stands for" Base.visit function drop_replaced!(world::UInt, trim_patches::Bool)::Nothing
+    local last_, done = REPLACEMENTS()
+    last_[] == (world, trim_patches) && return nothing
+    Base.visit(EXT_METHOD_TABLE) do m
+        # (WasmTarget's own were there as its code was inferred)
+        m isa Method && m.primary_world <= world && !((m, nothing) in done) && Base.moduleroot(m.module) !== PACKAGE || return
+        push!(done, (m, nothing))
+        for table in (EXT_METHOD_TABLE, TRIM_METHOD_TABLE, METHOD_TABLE, nothing)
+            for x in (Core.Compiler._findall(m.sig, table, world, -1)::Core.Compiler.MethodLookupResult).matches
+                local had = (x::Core.MethodMatch).method
+                had === m || drop_callers!(had, m)
+            end
+        end
+        drop_unanswered!(m)
+    end
+    for (overlay, m) in hidden_methods(world, trim_patches)
+        (m, overlay) in done && continue
+        push!(done, (m, overlay))
+        drop_callers!(overlay, m)
+    end
+    last_[] = (world, trim_patches)
+    return nothing
 end
-# and that of one given C libraries, whose foreign calls are calls of their functions
-@quarantine pin"julia/Compiler/src/types.jl:419 cache_owner" "the code of a program that links libraries of its own is cached apart" Base.hash program_key(world::UInt, trim_patches::Bool, libraries::Vector{CLibrary})::UInt =
-    foldl((h, l) -> hash(l.name, hash(l.functions, h)), libraries; init = hidden_key(world, trim_patches))
+@quarantine pin"julia/src/gf.c:2054 jl_invalidate_code_instance" "the code that called `had` with arguments `m` takes" Base.specializations function drop_callers!(had::Method, m::Method)::Nothing
+    for mi in Base.specializations(had)
+        typeintersect(mi.specTypes, m.sig) === Union{} && continue
+        isdefined(mi, :backedges) && drop_each!(copy(mi.backedges), m)           # (dropping takes them off the list)
+    end
+    return nothing
+end
+@quarantine pin"julia/src/gf.c:2317 jl_method_table_add_backedge" "the code with a call no method took, which Julia lists by the function's name" Base.typename function drop_unanswered!(m::Method)::Nothing
+    local calls = (isdefined(Core, :methodtable) ? Core.methodtable : Core.GlobalMethods).backedges
+    local f = Base.unwrap_unionall((Base.unwrap_unionall(m.sig)::DataType).parameters[1])
+    local name = f isa DataType && !Base.isType(f) && f !== typeof(Core.kwcall) ? Base.typename(f) : nothing
+    for i in 1:2:length(calls)-1
+        isassigned(calls, i) && isassigned(calls, i + 1) && (name === nothing || calls[i] === name) || continue
+        local listed = calls[i+1]
+        listed isa Vector{Any} || continue
+        drop_each!(Any[listed[k+1] for k in 1:2:length(listed)-1 if typeintersect(listed[k], m.sig) !== Union{}], m)
+    end
+    return nothing
+end
+@quarantine pin"julia/src/gf.c:2054 jl_invalidate_code_instance" "drops WasmTarget's code among some callers, but what was inferred with `m` there" Core.Compiler.get_ci_mi function drop_each!(callers::Vector, m::Method)::Nothing
+    for i in eachindex(callers)
+        local ci = isassigned(callers, i) ? callers[i] : nothing
+        ci isa Core.CodeInstance && ci.owner isa WasmCacheOwner && (@atomic :monotonic ci.max_world) == typemax(UInt) || continue
+        any(e -> (e isa Core.CodeInstance ? Core.Compiler.get_ci_mi(e).def : e isa Core.MethodInstance ? e.def : nothing) === m, @atomic :monotonic ci.edges) && continue
+        ccall(:jl_invalidate_code_instance, Cvoid, (Any, UInt), ci, max(m.primary_world, @atomic :monotonic ci.min_world) - 1)
+    end
+    return nothing
+end
+# the code of a program that is given C libraries is cached apart: its foreign calls are calls of their functions
+@quarantine pin"julia/Compiler/src/types.jl:419 cache_owner" "the code of a program that links libraries of its own is cached apart" Base.hash program_key(libraries::Vector{CLibrary})::UInt =
+    foldl((h, l) -> hash(l.name, hash(l.functions, h)), libraries; init = UInt(0))
 
 @quarantine pin"julia/Compiler/src/methodtable.jl:73 findall" "whether a method is an overlay a program or a package adds" Core.isdefined of_others(m::Method)::Bool = isdefined(m, :external_mt) && !of_wasmtarget(m)
 # The program's own methods that take some of a call's values. Loops over typed arrays, and no variable both captured and assigned: what
@@ -355,9 +406,10 @@ precedent(julia: GPUCompiler.jl's GPUInterpreter, Core.Compiler.NativeInterprete
     # (`leaves` has no default: every interpreter writes the cache they share, and one without them infers a primitive over the overlays that
     # call it, a method that only calls itself, whose answer is that it never returns)
     WasmInterpreter(world::UInt; inf_params::Core.Compiler.InferenceParams, leaves::Vector{Method}, trim_patches::Bool = true, answers::Union{Nothing,FlowAnswers} = nothing, libraries::Vector{CLibrary} = CLibrary[]) =
-        new(world, Core.Compiler.CachedMethodTable(WasmMethodTable(world, trim_patches)),
-            Core.Compiler.InferenceResult[], IdDict{Core.CodeInstance,Core.CodeInfo}(), inf_params,
-            Core.Compiler.OptimizationParams(), leaves, trim_patches, answers, IdDict{Core.MethodInstance,Core.CodeInstance}(), libraries)
+        (drop_replaced!(world, trim_patches);
+         new(world, Core.Compiler.CachedMethodTable(WasmMethodTable(world, trim_patches)),
+             Core.Compiler.InferenceResult[], IdDict{Core.CodeInstance,Core.CodeInfo}(), inf_params,
+             Core.Compiler.OptimizationParams(), leaves, trim_patches, answers, IdDict{Core.MethodInstance,Core.CodeInstance}(), libraries))
 end
 
 # the AbstractInterpreter interface, each answer NativeInterpreter's but the method table and the owner
@@ -367,9 +419,9 @@ end
 @quarantine pin"julia/Compiler/src/types.jl:418 get_inference_cache" "an AbstractInterpreter keeps its local inference cache" Core.Compiler.get_inference_cache Core.Compiler.get_inference_cache(interp::WasmInterpreter)::Vector{Core.Compiler.InferenceResult} = interp.inf_cache
 @quarantine pin"julia/Compiler/src/types.jl:464 codegen_cache" "an AbstractInterpreter keeps the sources it infers for codegen; Compiler.compile! reads them" Core.Compiler.codegen_cache Core.Compiler.codegen_cache(interp::WasmInterpreter)::IdDict{Core.CodeInstance,Core.CodeInfo} = interp.codegen
 @quarantine pin"julia/Compiler/src/types.jl:451 method_table" "the overlay is applied by the interpreter's method table, GPUInterpreter's method_table" Core.Compiler.method_table Core.Compiler.method_table(interp::WasmInterpreter)::Core.Compiler.CachedMethodTable{WasmMethodTable} = interp.method_table
-@quarantine pin"julia/Compiler/src/types.jl:419 cache_owner" "the overlaid code is cached under its own owner, GPUInterpreter's cache_owner, isolated by trim_patches" Core.Compiler.cache_owner Core.Compiler.cache_owner(interp::WasmInterpreter)::WasmCacheOwner = WasmCacheOwner(interp.trim_patches, interp.answers, program_key(interp.world, interp.trim_patches, interp.libraries))
+@quarantine pin"julia/Compiler/src/types.jl:419 cache_owner" "the overlaid code is cached under its own owner, GPUInterpreter's cache_owner, isolated by trim_patches" Core.Compiler.cache_owner Core.Compiler.cache_owner(interp::WasmInterpreter)::WasmCacheOwner = WasmCacheOwner(interp.trim_patches, interp.answers, program_key(interp.libraries))
 @quarantine pin"julia/Compiler/src/types.jl:495 code_cache" "an AbstractInterpreter answers the cache its code is read from: the owner's, or under FlowAnswers the layered one" Core.Compiler.code_cache function Core.Compiler.code_cache(interp::WasmInterpreter)::Union{Core.Compiler.WorldView{Core.Compiler.InternalCodeCache},Core.Compiler.WorldView{LayeredCodeCache}}
-    local shared = Core.Compiler.InternalCodeCache(WasmCacheOwner(interp.trim_patches, nothing, program_key(interp.world, interp.trim_patches, interp.libraries)))
+    local shared = Core.Compiler.InternalCodeCache(WasmCacheOwner(interp.trim_patches, nothing, program_key(interp.libraries)))
     return Core.Compiler.WorldView(interp.answers === nothing ? shared : LayeredCodeCache(shared, interp.own, interp.answers::FlowAnswers), Core.Compiler.WorldRange(interp.world))
 end
 @quarantine pin"julia/Compiler/src/types.jl:489 infer_compilation_signature" "NativeInterpreter infers each call's compilation signature too, as the closed world needs" Core.Compiler.infer_compilation_signature Core.Compiler.infer_compilation_signature(::WasmInterpreter)::Bool = true
