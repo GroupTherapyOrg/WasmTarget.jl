@@ -33,4 +33,8 @@ include("writer.jl")
 include("compile.jl")
 include("array.jl")
 include("page.jl")
+
+# what a session has on its GPU begins with it, whatever this package's file was made with
+__init__() = (empty!(HEAP.free); HEAP.words = 0; empty!(SHADERS); empty!(PIPELINES); nothing)
+include("workload.jl")
 end

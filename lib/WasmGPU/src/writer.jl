@@ -16,10 +16,15 @@ struct InArgs; type::Any; at::Int; end                       # a part of the arg
 struct Wider; narrow::String; once::Bool; end
 struct Exactly; x::Float64; end                              # a constant that is no Float32
 const Value = Union{String,Parts,InArgs,Wider,Exactly}
-wide(T) = T === Int64 || T === UInt64
-small(T) = T === Int8 || T === UInt8 || T === Int16 || T === UInt16          # held in 32 bits, always as the number it is
-function ty(@nospecialize(T))::String
-    T === Float32 ? "f32" : T in (Int32, Int16, Int8) ? "i32" : T in (UInt32, UInt16, UInt8, Char) ? "u32" : T === Bool ? "bool" : wide(T) ? "vec2<u32>" :
+# A primitive type that is no number, such as a character or a value of an @enum, is held as the unsigned number of its bits. (A pointer and a float of
+# another size are not: what is done with those is not done with their bits.)
+held(@nospecialize(T)) = T isa DataType && isprimitivetype(T) && !(T <: Union{Integer,AbstractFloat,Ptr}) && sizeof(T) in (1, 2, 4, 8) ?
+    (UInt8, UInt16, Nothing, UInt32, Nothing, Nothing, Nothing, UInt64)[sizeof(T)] : T
+wide(T) = (T = held(T); T === Int64 || T === UInt64)
+small(T) = (T = held(T); T === Int8 || T === UInt8 || T === Int16 || T === UInt16)          # held in 32 bits, always as the number it is
+function ty(@nospecialize(given))::String
+    T = held(given)
+    T === Float32 ? "f32" : T in (Int32, Int16, Int8) ? "i32" : T in (UInt32, UInt16, UInt8) ? "u32" : T === Bool ? "bool" : wide(T) ? "vec2<u32>" :
     T === Float64 ? refuse("it computes with a Float64, and WebGPU has none. Write numbers as 0.5f0 and convert with Float32(x)") :
     refuse("it computes with a value of type ", T)
 end
@@ -48,14 +53,14 @@ function literal(w, x)::Value
     T = typeof(x)
     x isa Float32 && return isfinite(x) && x !== -0f0 ? (signbit(x) ? "(-$(-x)f)" : "$(x)f") : "$(helper!(w, :jl_nonfinite))($(reinterpret(UInt32, x))u)"
     x isa Int32 && return x == typemin(Int32) ? "(-2147483647i - 1i)" : "($(x)i)"
-    x isa Char && return "$(Int(reinterpret(UInt32, x)))u"
+    held(T) === T || return literal(w, reinterpret(held(T), x))
     x isa Union{UInt32,UInt16,UInt8} && return "$(Int(x))u"
     x isa Union{Int16,Int8} && return "($(x)i)"
     x isa Bool && return string(x)
     x isa Union{Int64,UInt64} && (u = x % UInt64; return "vec2<u32>($(Int(u % UInt32))u, $(Int((u >> 32) % UInt32))u)")
     x isa Float64 && return Float64(Float32(x)) === x ? Wider(literal(w, Float32(x))::String, false) : Exactly(x)
     number(T) && ty(T)
-    x isa Union{Type,Function,Symbol,Module,Nothing} && return Parts(T, [])
+    (x isa Union{Type,Symbol,Module} || Base.issingletontype(T)) && return Parts(T, [])
     isbits(x) && return Parts(T, Any[literal(w, getfield(x, k)) for k in 1:fieldcount(T)])
     return Parts(T, [])                                      # (a string of an error's text and the like: refused where it is used)
 end
@@ -68,7 +73,7 @@ function read_arg(w, x::InArgs)::Value
     return bound!(w, T === UInt32 ? "args[$k]" : "bitcast<$(ty(T))>(args[$k])")
 end
 read_arg(w, x) = x
-field(w, x::Parts, i::Int)::Value = i <= length(x.vals) ? x.vals[i] : refuse("it reads part $i of a value of type ", x.type)
+field(w, x::Parts, i::Int)::Value = 1 <= i <= length(x.vals) ? x.vals[i] : refuse("it reads part $i of a value of type ", x.type)
 field(w, x::InArgs, i::Int)::Value = read_arg(w, InArgs(fieldtype(x.type, i), x.at + Int(fieldoffset(x.type, i))))
 field(w, x::String, i::Int)::Value = refuse("it reads a part of a number")
 count_fields(x::Parts) = length(x.vals); count_fields(x::InArgs) = fieldcount(x.type)
@@ -107,9 +112,10 @@ const INTRINSICS = IdDict{Any,Symbol}(getglobal(Core.Intrinsics, n) => n for n i
 const FLOATS = Dict(:add_float => "+", :sub_float => "-", :mul_float => "*", :div_float => "/", :lt_float => "<", :le_float => "<=", :eq_float => "==", :ne_float => "!=")
 const ROUNDS = Dict(:abs_float => "abs", :floor_llvm => "floor", :ceil_llvm => "ceil", :trunc_llvm => "trunc", :rint_llvm => "round", :sqrt_llvm => "sqrt")
 const WHOLES = Dict(:add_int => "+", :sub_int => "-", :mul_int => "*", :and_int => "&", :or_int => "|", :xor_int => "^")
-fit(T, x) = T === UInt8 ? "($x & 0xffu)" : T === UInt16 ? "($x & 0xffffu)" : T === Int8 ? "(($x << 24u) >> 24u)" : T === Int16 ? "(($x << 16u) >> 16u)" : x
+fit(T, x) = (T = held(T); T === UInt8 ? "($x & 0xffu)" : T === UInt16 ? "($x & 0xffffu)" : T === Int8 ? "(($x << 24u) >> 24u)" : T === Int16 ? "(($x << 16u) >> 16u)" : x)
 # a number of type F as one of T: of 32 bits from fewer, its bits (T unsigned) or its value (T signed); of fewer from more, the low bits
 function as(T, F, x)
+    T, F = held(T), held(F)
     T === F && return x
     F === Bool && return as(T, UInt32, "select(0u, 1u, $x)")
     T === Bool && return "($(as(UInt32, F, x)) != 0u)"
@@ -163,15 +169,18 @@ const NO_FLOAT64 = "it computes with a Float64, and WebGPU has none. Write numbe
 "An operation on Float64s, where Float32 gives the same answer."
 function in_float64(w, m::Symbol, args)::Value
     x = args[1]; y = length(args) > 1 ? args[2] : nothing
+    tiny(c) = 0 < abs(c.x) < floatmin(Float32)               # (a GPU may take a Float32 this small for zero)
     if m in (:lt_float, :le_float, :eq_float, :ne_float)
         x isa Wider && !x.once && y isa Wider && !y.once && return "($(x.narrow) $(FLOATS[m]) $(y.narrow))"
         if y isa Exactly && x isa Wider && !x.once           # no Float32 lies between the constant and its neighbours
             isnan(y.x) && return m === :ne_float ? "true" : "false"
             m in (:eq_float, :ne_float) && return m === :ne_float ? "true" : "false"
+            tiny(y) && return y.x > 0 ? "($(x.narrow) <= 0f)" : "($(x.narrow) < 0f)"
             return "($(x.narrow) <= $(literal(w, Float32(y.x, RoundDown))))"
         elseif x isa Exactly && y isa Wider && !y.once
             isnan(x.x) && return m === :ne_float ? "true" : "false"
             m in (:eq_float, :ne_float) && return m === :ne_float ? "true" : "false"
+            tiny(x) && return x.x > 0 ? "($(y.narrow) > 0f)" : "($(y.narrow) >= 0f)"
             return "($(y.narrow) >= $(literal(w, Float32(x.x, RoundUp))))"
         end
     elseif m in (:add_float, :sub_float, :mul_float, :div_float)
@@ -190,7 +199,7 @@ function intrinsic(w, n::Symbol, a, args)::Value
         x = args[2]; constant(a[1]) === Float32 && x isa Union{Wider,Exactly} || refuse(NO_FLOAT64); return x isa Wider ? x.narrow : literal(w, Float32(x.x))
     elseif n !== :have_fma && any(x -> x isa Union{Wider,Exactly}, args); return in_float64(w, m, args); end
     if n in (:bitcast, :sitofp, :uitofp, :fptosi, :fptoui, :trunc_int, :sext_int, :zext_int, :fptrunc, :fpext)
-        T, F = constant(a[1]), type_of(w, a[2]); x = args[2]; ty(T); ty(F)
+        T, F = held(constant(a[1])), held(type_of(w, a[2])); x = args[2]; ty(T); ty(F)
         n === :bitcast && return (wide(T) != wide(F) || T === Bool) && T !== F ? refuse("it reads a ", F, " as a ", T) : wide(T) ? x : as(T, F, x)
         n in (:trunc_int, :sext_int, :zext_int) && return convert_whole(w, n, T, F, x)
         if n === :sitofp || n === :uitofp
@@ -202,7 +211,7 @@ function intrinsic(w, n::Symbol, a, args)::Value
         return as(T, n === :fptosi ? Int32 : UInt32, "$(n === :fptosi ? "i32" : "u32")($x)")
     end
     n === :have_fma && return "false"
-    T = type_of(w, a[1]); ty(T); x = args[1]; y = length(args) > 1 ? args[2] : ""
+    T = held(type_of(w, a[1])); ty(T); x = args[1]; y = length(args) > 1 ? args[2] : ""
     haskey(FLOATS, m) && return "($x $(FLOATS[m]) $y)"
     haskey(ROUNDS, m) && return "$(ROUNDS[m])($x)"
     m === :neg_float && return "(-$x)"
@@ -211,7 +220,8 @@ function intrinsic(w, n::Symbol, a, args)::Value
         nan = helper!(w, :jl_isnan); u(z) = "bitcast<u32>($z)"
         return "select(select($(f == "min" ? "min" : "max")($x, $y), bitcast<f32>($(u(x)) $(f == "min" ? "|" : "&") $(u(y))), $x == $y), select($y, $x, $nan($x)), $nan($x) || $nan($y))"
     end
-    m in (:muladd_float, :fma_float) && return "fma($x, $y, $(args[3]))"
+    m === :fma_float && refuse(typeof(NO_FMA).parameters[1])
+    m === :muladd_float && return "fma($x, $y, $(args[3]))"
     n === :fpiseq && return same(w, T, x, y)
     n === :copysign_float && return "bitcast<f32>((bitcast<u32>($x) & 0x7fffffffu) | (bitcast<u32>($y) & 0x80000000u))"
     if haskey(WHOLES, n)
@@ -222,14 +232,18 @@ function intrinsic(w, n::Symbol, a, args)::Value
     n === :not_int && return T === Bool ? "(!$x)" : fit(T, "(~$x)")
     n === :neg_int && return wide(T) ? "$(helper!(w, :jl_i64_sub))(vec2<u32>(), $x)" : fit(T, T <: Unsigned ? "(0u - $x)" : "(-$x)")
     n === :flipsign_int && return (S = type_of(w, a[2]); "select($x, $(intrinsic(w, :neg_int, a[1:1], args[1:1])), $(wide(S) ? "bitcast<i32>($y.y) < 0i" : "$y < 0i"))")
-    n === :eq_int && return T === Float32 ? "($x == $y)" : same(w, T, x, y)
+    n === :eq_int && return same(w, T, x, y)
     n === :ne_int && return "(!$(same(w, T, x, y)))"
     n in (:slt_int, :ult_int) && return less(w, T, x, y; signed = n === :slt_int)
     n in (:sle_int, :ule_int) && return "(!$(less(w, T, y, x; signed = n === :sle_int)))"
     n in (:shl_int, :lshr_int, :ashr_int) && return shift(w, n, T, x, type_of(w, a[2]), y)
     if occursin(r"^(checked_)?[su](div|rem)_int$", s)
         d = constant(a[2])
-        startswith(s, "checked") && !(d isa Integer && d != 0) && (say(w, "if ($(same(w, T, y, "$(ty(T))()"))) {"); w.depth += 1; failed!(w); w.depth -= 1; say(w, "}"))
+        if startswith(s, "checked")
+            bad = d isa Integer && d != 0 ? String[] : [same(w, T, y, "$(ty(T))()")]
+            occursin("sdiv", s) && !(d isa Integer && d != -1) && push!(bad, "($(same(w, T, x, literal(w, typemin(T)))) && $(same(w, T, y, literal(w, T(-1)))))")
+            isempty(bad) || fail_if!(w, join(bad, " || "))
+        end
         return divide(w, s, T, x, y)
     end
     if n in (:ctpop_int, :ctlz_int, :cttz_int)
@@ -244,12 +258,14 @@ function intrinsic(w, n::Symbol, a, args)::Value
     end
     if n in (:checked_sadd_int, :checked_ssub_int, :checked_uadd_int, :checked_usub_int, :checked_smul_int)
         R = Tuple{T,Bool}
+        if small(T)                                          # (the answer in 32 bits is exact: it fits, or it does not)
+            v = bound!(w, "($x $(occursin("mul", s) ? "*" : occursin("add", s) ? "+" : "-") $y)"); return Parts(R, Any[bound!(w, fit(T, v)), bound!(w, "$(fit(T, v)) != $v")])
+        end
         if n === :checked_smul_int
             wide(T) && refuse("it multiplies 64-bit numbers with a check for overflow")
             p = bound!(w, "$(helper!(w, :jl_smul_wide))($(as(UInt32, T, x)), $(as(UInt32, T, y)))"); v = bound!(w, as(T, UInt32, "$p.x"))
             return Parts(R, Any[v, bound!(w, "$p.y != bitcast<u32>(bitcast<i32>($p.x) >> 31u)")])
         end
-        small(T) && refuse("it checks small whole numbers for overflow")
         add = occursin("add", s); v = bound!(w, intrinsic(w, add ? :add_int : :sub_int, a, args))
         o = startswith(s, "checked_u") ? (add ? less(w, T, v, x; signed = false) : less(w, T, x, y; signed = false)) :
             (t = wide(T) ? z -> "bitcast<i32>($z.y)" : z -> as(Int32, T, z); "((($(t(x)) ^ $(t(v))) & ($(add ? "$(t(y)) ^ $(t(v))" : "$(t(x)) ^ $(t(y))"))) < 0i)")
@@ -262,21 +278,25 @@ end
 function failed!(w)                                          # as on every other GPU: the error is seen when the array is read
     w.flag = true
     say(w, w.atomic ? "atomicStore(&heap[0], 1u);" : "heap[0] = 1u;")
-    w.barrier || say(w, "return;")                           # (a barrier must be reached by all of a group, or by none)
+    say(w, w.barrier ? "failed = true;" : "return;")         # (a barrier must be reached by all of a group, or by none)
 end
+fail_if!(w, c) = (say(w, "if (", c, ") {"); w.depth += 1; failed!(w); w.depth -= 1; say(w, "}"))
+# beside a barrier a work-item that failed goes on, and writes nothing more that another can see
+writes!(w, s) = (say(w, w.barrier ? "if (!failed) { $s }" : s); nothing)
+written!(w, e, otherwise = "0u") = w.barrier ? (v = fresh!(w, "v"); say(w, "var $v = $otherwise;"); writes!(w, "$v = $e;"); v) : e
 heap(w, at) = w.atomic ? "atomicLoad(&heap[$at])" : "heap[$at]"
 function primitive(w, f, a)::Union{Nothing,Value}
     v(i) = value(w, a[i])::String
     name(i) = string(typeof(constant(a[i])).parameters[1])
     f === heap_load && return heap(w, v(1))
-    f === heap_store && return (say(w, w.atomic ? "atomicStore(&heap[$(v(1))], $(v(2)));" : "heap[$(v(1))] = $(v(2));"); nothing)
-    f === heap_atomic && return "$(name(1))(&heap[$(v(2))], $(v(3)))"
-    f === heap_cas && return "heap_cas($(v(1)), $(v(2)), $(v(3)))"
+    f === heap_store && return writes!(w, w.atomic ? "atomicStore(&heap[$(v(1))], $(v(2)));" : "heap[$(v(1))] = $(v(2));")
+    f === heap_atomic && return written!(w, "$(name(1))(&heap[$(v(2))], $(v(3)))")
+    f === heap_cas && return written!(w, "heap_cas($(v(1)), $(v(2)), $(v(3)))", v(2))      # (as if it was exchanged, so that what tries again ends)
     f === group_memory && (at = w.group; w.group += typeof(constant(a[1])).parameters[1]; return "$(at)u")
     f === own_memory && (at = w.own; w.own += typeof(constant(a[1])).parameters[1]; return "$(at)u")
     f === group_load && return "group_memory[$(v(1))]"
     f === own_load && return "own_memory[$(v(1))]"
-    f === group_store && return (say(w, "group_memory[$(v(1))] = $(v(2));"); nothing)
+    f === group_store && return writes!(w, "group_memory[$(v(1))] = $(v(2));")
     f === own_store && return (say(w, "own_memory[$(v(1))] = $(v(2));"); nothing)
     f === group_barrier && return (say(w, "workgroupBarrier(); storageBarrier();"); nothing)
     f === math1 && return "$(name(1))($(v(2)))"
@@ -294,6 +314,8 @@ function call(w, f, a, T)::Union{Nothing,Value}
         i isa Integer && return field(w, x, Int(i))
         k = value(w, a[2])::String; K = type_of(w, a[2]); n = count_fields(x)
         (n > 0 && allequal(kind(x, j) for j in 1:n)) || refuse("it picks a field by a number known only as it runs")
+        length(a) > 2 && value(w, a[3]) == "false" ||
+            fail_if!(w, "!($(less(w, K, literal(w, zero(K)), k; signed = true)) && $(less(w, K, k, literal(w, K(n + 1)); signed = true)))")
         out = field(w, x, 1)
         for j in 2:n; here = bound!(w, same(w, K, k, literal(w, convert(K, j)))); out = each((P, p, q) -> bound!(w, "select($p, $q, $here)"), w, kind(x, 1), out, field(w, x, j)); end
         return out
@@ -387,6 +409,7 @@ function block!(w, b, yields)
         elseif Meta.isexpr(s, (:call, :invoke)) && T === Union{}
             g, given = I.resolve_call(b, i)
             g === Core.throw_methoderror && refuse("it calls ", constant(given[1]), "(", join(("::$(type_of(w, x))" for x in given[2:end]), ", "), "), for which there is no method")
+            g === cannot && refuse(typeof(constant(given[1])).parameters[1])
             failed!(w); w.barrier || return
         elseif !(id in w.live); continue
         else
@@ -394,6 +417,8 @@ function block!(w, b, yields)
             elseif Meta.isexpr(s, :new); Parts(T, Any[value(w, x) for x in s.args[2:end]])
             elseif Meta.isexpr(s, :boundscheck); isempty(s.args) || s.args[1] ? "true" : "false"      # (false in an @inbounds block)
             elseif s isa Core.PiNode; value(w, s.val)
+            elseif Meta.isexpr(s, :throw_undef_if_not); (fail_if!(w, "!($(value(w, s.args[2])))"); nothing)
+            elseif Meta.isexpr(s, :foreigncall); refuse("it calls the C function ", s.args[1])
             elseif s isa Expr; refuse("it has the expression ", s.head)
             else value(w, s) end
             e === nothing && continue
@@ -410,6 +435,7 @@ function block!(w, b, yields)
 end
 
 # --- what is used: everything that writes, and what it needs (so nothing an error's message alone would need, or Julia kept for a debugger)
+known(@nospecialize(x)) = !(x isa Union{Core.SSAValue,I.BlockArgument,Core.Argument})
 function find_live!(live, sci)
     defs = Dict{Any,Any}(); roots = Any[]
     edge!(key, vals) = for (i, x) in enumerate(vals); push!(get!(defs, (key, i), Any[]), x); end
@@ -431,10 +457,14 @@ function find_live!(live, sci)
                 T = widen(i[:type])
                 if Meta.isexpr(s, (:call, :invoke))
                     f, a = I.resolve_call(b, i); own = a[1:end]; a = collect(Any, a)
-                    defs[id] = f === getfield && a[1] isa Core.SSAValue && !(a[2] isa Core.SSAValue) ? Any[(:part, a[1].id, constant(a[2]))] : a
+                    defs[id] = f === getfield && a[1] isa Core.SSAValue && known(a[2]) ? Any[(:part, a[1].id, constant(a[2]))] : a
+                    fails = f === getfield ? !known(a[2]) : f isa Core.IntrinsicFunction && occursin(r"^checked_[su](div|rem)", string(INTRINSICS[f])) && !(known(a[2]) && !(constant(a[2]) in (0, -1)))
+                    fails && push!(roots, Core.SSAValue(id))         # (the error is seen, whether its answer is used or not)
                     f isa Core.IntrinsicFunction || f isa Core.Builtin || any(p -> p === f, READS) || T === Union{} || T <: Exception || push!(roots, Core.SSAValue(id))
                 elseif Meta.isexpr(s, :new); defs[id] = s.args[2:end]
                 elseif s isa Core.PiNode; defs[id] = Any[s.val]
+                elseif Meta.isexpr(s, :throw_undef_if_not); defs[id] = Any[s.args[2]]; push!(roots, Core.SSAValue(id))
+                elseif Meta.isexpr(s, :foreigncall); defs[id] = Any[]; push!(roots, Core.SSAValue(id))
                 elseif s isa Expr; defs[id] = Any[]
                 else defs[id] = Any[s] end
             end
@@ -485,6 +515,7 @@ function wgsl(sci, rest::Int, given::Type{<:Tuple})
     println(io, "@group(0) @binding(1) var<storage, read_write> heap: array<$(w.atomic ? "atomic<u32>" : "u32")>;")
     w.group > 0 && println(io, "var<workgroup> group_memory: array<u32, $(w.group)>;")
     isempty(w.together) || println(io, "var<workgroup> group_answer: bool;")
+    w.barrier && println(io, "var<private> failed: bool = false;")
     w.own > 0 && println(io, "var<private> own_memory: array<u32, $(w.own)>;")
     # (WGSL's exchange may fail for no reason)
     heap_cas in used && println(io, "fn heap_cas(at: u32, old: u32, new_: u32) -> u32 { loop { let r = atomicCompareExchangeWeak(&heap[at], old, new_); if (r.exchanged || r.old_value != old) { return r.old_value; } } }")
