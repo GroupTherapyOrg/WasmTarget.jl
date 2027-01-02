@@ -331,7 +331,10 @@ function block!(w, b, yields)
             end
             say(w, "}"); results!(w, id, outs, T)
         elseif s isa I.ControlFlowOp; refuse("it has a try block")
-        elseif Meta.isexpr(s, (:call, :invoke)) && T === Union{}; failed!(w); w.barrier || return
+        elseif Meta.isexpr(s, (:call, :invoke)) && T === Union{}
+            g, given = I.resolve_call(b, i)
+            g === Core.throw_methoderror && refuse("it calls ", constant(given[1]), "(", join(("::$(type_of(w, x))" for x in given[2:end]), ", "), "), for which there is no method")
+            failed!(w); w.barrier || return
         elseif !(id in w.live); continue
         else
             e = if Meta.isexpr(s, (:call, :invoke)); f, a = I.resolve_call(b, i); call(w, f, collect(Any, a), T)
@@ -402,11 +405,12 @@ function find_live!(live, sci)
 end
 
 "The compute shader of the structured code of `f(args...)`, whose argument `rest` holds all from there on if it is not 0, `T` the type of the tuple `(f, args...)` whose bytes it is given."
-function wgsl(sci, rest::Int, T::Type{<:Tuple})
+function wgsl(sci, rest::Int, given::Type{<:Tuple})
+    T = Tuple{(P <: Type ? Nothing : P for P in given.parameters)...}      # (a type among the arguments takes no bytes)
     isbitstype(T) || refuse("an argument is not plain data: ", join((P for P in T.parameters if !isbitstype(P)), ", "))
     used = Set{Any}(); I.walk((i, b) -> (s = i[:stmt]; Meta.isexpr(s, (:call, :invoke)) && push!(used, I.resolve_call(b, i)[1]); nothing), sci)
     w = Writer(IOBuffer(), 1, 0, Dict{Any,Value}(), Dict{Any,Any}(), Symbol[], 0, 0, heap_atomic in used || heap_cas in used, group_barrier in used, false, [], find_live!(Set{Any}(), sci), find_together!(Set{Any}(), sci.entry))
-    for (i, P) in enumerate(T.parameters); w.types[(:par, i)] = P; w.vals[(:par, i)] = read_arg(w, InArgs(P, Int(fieldoffset(T, i)))); end
+    for (i, P) in enumerate(T.parameters); w.types[(:par, i)] = given.parameters[i]; w.vals[(:par, i)] = read_arg(w, InArgs(P, Int(fieldoffset(T, i)))); end
     if rest > 0
         R = Tuple{T.parameters[rest:end]...}; w.types[(:par, rest)] = R
         w.vals[(:par, rest)] = Parts(R, Any[read_arg(w, InArgs(T.parameters[i], Int(fieldoffset(T, i)))) for i in rest:fieldcount(T)])

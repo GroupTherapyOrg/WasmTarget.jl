@@ -117,6 +117,13 @@ for (n, o) in ((:add_nowrap, :+), (:sub_nowrap, :-), (:mul_nowrap, :*)), T in (I
     return ((first(r) % Int + (i % Int - 1) * (step(r) % Int)) % T)
 end
 
+# its last element without the case of a length past typemax(Int)
+@gpu @inline function Base.steprange_last(start::T, step::T, stop::T) where {T<:Union{Int64,Int32}}
+    step == 0 && throw(ArgumentError("step cannot be zero"))
+    stop == start && return stop
+    (step > 0) != (stop > start) && return step > 0 ? start - oneunit(T) : start + oneunit(T)
+    return stop > start ? stop - (stop - start) % step : stop + (start - stop) % -step
+end
 # and a division by a number known before, by way of its inverse and Int128
 @gpu @inline Base.div(a::Int64, b::Base.MultiplicativeInverses.SignedMultiplicativeInverse{Int64}) = div(a, b.divisor)
 @gpu @inline Base.div(a::UInt64, b::Base.MultiplicativeInverses.UnsignedMultiplicativeInverse{UInt64}) = div(a, b.divisor)
@@ -128,6 +135,19 @@ end
 @gpu @inline Base.atan(y::Float32, x::Float32) = math2(Name{:atan2}(), y, x)
 @gpu @inline Base.sincos(x::Float32) = (math1(Name{:sin}(), x), math1(Name{:cos}(), x))
 @gpu @inline Base.:^(x::Float32, y::Float32) = math2(Name{:pow}(), x, y)
+# (a whole power: Base's goes by way of Float64)
+@gpu @inline function Base.:^(x::Float32, n::Integer)
+    k = abs(n % Int32) % UInt32; b = n < 0 ? 1f0 / x : x; r = 1f0
+    while k != 0x00000000; (k & 0x00000001) != 0x00000000 && (r *= b); b *= b; k >>= 0x00000001; end
+    return r
+end
+@generated function times(x::Float32, ::Val{p}) where {p}
+    parts = Any[:x]; out = Any[]; k = p                      # by squares, the product written out
+    while k > 0; isodd(k) && push!(out, last(parts)); k >>= 1; k > 0 && (s = Symbol(:s, k); push!(parts, s)); end
+    names = filter(q -> q !== :x, parts); before_ = [:x; names]
+    return Expr(:block, Expr(:meta, :inline), (:($q = $(before_[j]) * $(before_[j])) for (j, q) in enumerate(names))..., length(out) == 1 ? out[1] : Expr(:call, :*, out...))
+end
+@gpu @inline Base.literal_pow(::typeof(^), x::Float32, ::Val{p}) where {p} = p isa Int && 0 < p <= 64 ? times(x, Val(p)) : x^p
 @gpu @inline Base.log10(x::Float32) = math1(Name{:log2}(), x) * 0.3010299956639812f0
 @gpu @inline Base.expm1(x::Float32) = abs(x) < 1f-2 ? x * (1f0 + x * (0.5f0 + x * 0.16666667f0)) : math1(Name{:exp}(), x) - 1f0
 @gpu @inline Base.log1p(x::Float32) = abs(x) < 1f-2 ? x * (1f0 - x * (0.5f0 - x * 0.33333334f0)) : math1(Name{:log}(), 1f0 + x)
@@ -170,3 +190,8 @@ const Ref_ = Atomix.Internal.IndexableRef
 end
 @gpu @inline Atomix.get(r::Ref_{<:DeviceArray{T}}, ::Atomix.Internal.Ordering) where {T} = reinterpret(T, heap_load(word_of(r)))
 @gpu @inline Atomix.set!(r::Ref_{<:DeviceArray{T}}, v, ::Atomix.Internal.Ordering) where {T} = (heap_store(word_of(r), reinterpret(UInt32, convert(T, v)::T)); nothing)
+
+# Base's own `@atomic a[i] += x`
+@gpu @inline Base.modifyindex_atomic!(a::DeviceArray, order::Symbol, op::F, x, I::Integer...) where {F} = Atomix.modify!(Ref_(a, I), op, x, Atomix.Internal.seq_cst)
+@gpu @inline Base.getindex_atomic(a::DeviceArray, order::Symbol, I::Integer...) = Atomix.get(Ref_(a, I), Atomix.Internal.seq_cst)
+@gpu @inline Base.setindex_atomic!(a::DeviceArray, order::Symbol, x, I::Integer...) = Atomix.set!(Ref_(a, I), x, Atomix.Internal.seq_cst)

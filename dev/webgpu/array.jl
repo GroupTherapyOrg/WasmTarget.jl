@@ -190,10 +190,13 @@ function KI.kernel_function(b::WebGPUBackend, f::F, ::Type{TT} = Tuple{}; name =
 end
 function KI.launch(k::KI.Kernel{WebGPUBackend,Program{F,G,TT}}, groups::Dims{3}, items::Dims{3}, args::Tuple) where {F,G,TT}
     any(iszero, groups) && return nothing
-    given = (Adapt.adapt(ToDevice(), k.kern.f), map(a -> Adapt.adapt(ToDevice(), a), args)...)
+    given = (Adapt.adapt(ToDevice(), k.kern.f), map(a -> no_type(Adapt.adapt(ToDevice(), a)), args)...)
     run_kernel(executor(), G, TT, argument_words(given), items, groups)
     return nothing
 end
+# (a type among the arguments is known when the shader is made, and takes no bytes)
+no_type(@nospecialize(::Type)) = nothing
+no_type(x) = x
 "The bytes of a kernel's arguments, as words, by the layout of the tuple."
 function argument_words(x::T) where {T<:Tuple}
     isbitstype(T) || throw(NotForTheGPU("an argument is not plain data, in " * string(T)))
