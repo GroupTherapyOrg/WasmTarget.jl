@@ -1,22 +1,20 @@
 # routes/gpu/index.jl: kernels of Julia on the GPU of the page's visitor: where the work is, a race with the processor, and the demos.
 
 () -> begin
-    lily = isfile(joinpath(GPU_FILES, "waterlily.wasm"))     # (left out of the page until its module is made)
     path = GpuPath(
         ("Works now", "Your own GPU functions", ("You write them with KernelAbstractions.jl, and WasmTarget compiles them. Every demo here is made this way. You can also type one in the ", page("/playground/", "playground"), " and run it there.",)),
         ("In progress", "GPU arrays", ("Things like ", code("a .+ b"), ", ", code("sum(a)"), " and ", code("sort(a)"), " without writing a GPU function yourself.",)),
         ("Next", "The first release", ("It comes with WasmTarget 0.9.7.",)),
-        ("After that", "More of Julia's GPU packages", (lily ? "WaterLily.jl already runs, above. Oceananigans.jl, which simulates oceans, is the next one to try." : "WaterLily.jl, which simulates fluids, comes first. Oceananigans.jl, which simulates oceans, is next.",)),
+        ("After that", "More of Julia's GPU packages", ("WaterLily.jl and the shallow water of Oceananigans.jl already run here. The rest of Oceananigans needs a Fourier transform on the GPU, which we have yet to write.",)),
     )
-    sections = Tuple{String,String}[(lily ? [("waterlily", "WaterLily.jl")] : [])..., ("path", "Where it is going"), ("two-ways", "Ahead of time or in the playground"), ("race", "CPU and GPU, side by side"), ("learn", "A neural network"), ("galaxy", "Two galaxies"), ("fluid", "A fluid"), ("swarm", "A million particles"), ("light", "Glass, metal and light"), ("use", "In your own code")]
+    sections = Tuple{String,String}[("waterlily", "WaterLily.jl"), ("oceananigans", "Oceananigans.jl"), ("path", "Where it is going"), ("two-ways", "Ahead of time or in the playground"), ("race", "CPU and GPU, side by side"), ("learn", "A neural network"), ("galaxy", "Two galaxies"), ("fluid", "A fluid"), ("swarm", "A million particles"), ("light", "Glass, metal and light"), ("use", "In your own code")]
     body = Div(
-        :class => "space-y-12", Symbol("data-gpu-files") => docs_href("/gpu-files/"),
+        :class => "space-y-12", Symbol("data-gpu-files") => docs_href("/" * Main.GpuDemos.MOUNT * "/"),
         Div(
             :class => "space-y-3",
             Div(:class => "flex flex-wrap items-center gap-3", H1(:class => "wt-display text-3xl sm:text-4xl", "GPU"), Span(:class => "wt-dev", "In development")),
             P(:class => "wt-lede", "Write Julia, and it runs on the GPU of whoever opens your page. They install nothing."),
         ),
-        (lily ? (
         section(
             "waterlily", "WaterLily.jl",
             prose(ext("https://github.com/WaterLily-jl/WaterLily.jl", "WaterLily.jl"), " is a Julia package that simulates fluids. Here its solver runs on your GPU. Water flows past a circle and breaks into swirls: blue ones turn one way, orange ones the other. Drag to move the circle."),
@@ -38,7 +36,26 @@
                 ),
             ),
             P(:class => "wt-race-about", "Timed on an Apple M4, with the circle still. The CPU side uses one thread, and both sides use the same solver settings. Three functions of WaterLily are rewritten for the page: one so that it can be compiled ahead of time, and two so that the page rarely has to wait for a number from the GPU. The length of a time step is set once per picture."),
-        ),) : ())...,
+        ),
+        section(
+            "oceananigans", "Oceananigans.jl",
+            prose(ext("https://github.com/CliMA/Oceananigans.jl", "Oceananigans.jl"), " is a Julia package for simulating oceans. Here are two currents in shallow water on a turning planet, one flowing each way. They start to wobble, and the wobbles roll up into eddies. Drag to stir the water."),
+            GpuExample("oceananigans"; size = 384, fixed = ("0.015",), about = "Oceananigans.jl on the GPU", controls = (("Speed", "0", "20", "1", "8", false), ("Color", "1", "8", "0.5", "3", false)), buttons = (("Start again", "0.015,8,3"),), code = gpu_code("oceananigans", "\"Water 10 deep", "@kernel function stir!")),
+            prose("One time step of these 98,000 cells, on the same Apple M4:"),
+            Div(
+                :class => "wt-table-wrap",
+                Table(
+                    :class => "wt-table",
+                    Thead(Tr(Th("Where it ran"), Th("One step"), Th(""))),
+                    Tbody(
+                        Tr(Td("Julia on the computer, one CPU core"), Td("12.6 ms"), Td("")),
+                        Tr(Td("Julia on the computer, four CPU cores"), Td("3.5 ms"), Td("3.6 times faster")),
+                        Tr(Td("This page, on the GPU"), Td("0.45 ms"), Td("28 times faster")),
+                    ),
+                ),
+            ),
+            P(:class => "wt-race-about", "The same in Chromium and Firefox. This is the shallow water model of Oceananigans, from a version that is not released yet. Its setup ran when the demo was compiled, so the number of cells is fixed. One constant is changed from Float64 to Float32. After 20 steps the page and the computer agree to seven digits."),
+        ),
         section(
             "path", "Where it is going",
             prose("WasmTarget compiles Julia to run in a browser. Until now that meant the CPU. Now it can use the GPU as well, straight from Julia, with no server. Your data stays on the GPU until you ask for it."),

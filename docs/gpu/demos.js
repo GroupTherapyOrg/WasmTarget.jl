@@ -38,11 +38,12 @@ async function demo(card) {
     // a program that reads from the GPU as it goes: each frame is waited for, and what it took is all of it, GPU and program
     if ('reads' in card.dataset) {
       // The steps of a frame are as many as asked for, as long as they fit in 30 ms, so that a slow browser shows slower water and not fewer pictures.
-      let steps = 0, took = 0, each = 0, done = 0;
+      let steps = 0, took = 0, each = 0, done = 0, ready = false;
       while (going && card.isConnected) {
         if (took < 15) await new Promise(requestAnimationFrame);
         const t = performance.now(), [most, ...others] = values(card), k = Math.max(1, Math.min(most, each ? Math.floor(30 / each) : 1));
         try { await d.gpu.call(d.x.frame, k, ...others); } catch (e) { stats.textContent = String(e.message || e); return; }
+        if (!ready) { ready = true; since = performance.now(); continue; }      // (the first picture waits for its shaders to be made, which says nothing of the speed)
         took = performance.now() - t; each = each ? 0.8 * each + 0.2 * took / k : took / k; cpu += took; n++; done += k; steps += k;
         const now = performance.now();
         if (now - since > 800) { card.stats = { fps: 1000 * n / (now - since), step: cpu / done, steps }; stats.textContent = Math.round(1000 * done / (now - since)) + ' time steps a second'; aside.textContent = say(cpu / done) + ' ms per step'; n = cpu = done = 0; since = now; }
