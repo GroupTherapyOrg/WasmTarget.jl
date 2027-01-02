@@ -2437,6 +2437,39 @@ function (Base's getproperty among them, left unresolved) passes each argument a
 end
 
 """
+    nir_bytes_read(b, k) -> Union{Nothing,Vector{UnitRange{Int}}}
+
+The bytes of statement `k`'s value, a struct or tuple of bits, that the body reads: where every use of it is a
+`getfield` of a field the code names, here or past a phi node of its type, those fields' places in Julia's layout (and of a field that is a struct
+itself, its own that are read); `nothing` where any use takes the value whole. A load of the value then needs those
+bytes alone, as LLVM rewrites a load of an aggregate that only an extractvalue uses to a load of that part.
+"""
+@quarantine pin"precedent(llvm: llvm/lib/Transforms/InstCombine/InstructionCombining.cpp:4756 InstCombinerImpl::visitExtractValueInst)" "Julia leaves it to LLVM to load only the fields of an element that are used; Binaryen and V8 keep each array.get, which may trap" Core.getfield function nir_bytes_read(b::NirBody, k::Int)::Union{Nothing,Vector{UnitRange{Int}}}
+    local out = UnitRange{Int}[]
+    local work = Tuple{Int,DataType,Int}[(k, b.types[k]::DataType, 0)]
+    local seen = Set{Tuple{Int,Int}}()
+    while !isempty(work)
+        local (v, T, offset) = pop!(work)
+        (v, offset) in seen && continue
+        push!(seen, (v, offset))
+        for (j, st) in enumerate(b.stmts)
+            any(op -> op isa NirSSA && op.id == v, nir_operands(st)) || continue
+            # the same value where paths meet (a loop's element) or its type is narrowed
+            (st isa NirPhi || st isa NirPi) && b.types[j] === T && (push!(work, (j, T, offset)); continue)
+            st isa NirCall && length(st.args) >= 3 && st.args[2] isa NirSSA && st.args[2].id == v && st.args[3] isa NirConst && nir_callee(st) === Core.getfield &&
+                count(op -> op isa NirSSA && op.id == v, st.args) == 1 || return nothing
+            local name = st.args[3].c.val
+            local i = name isa Int ? name : name isa Symbol ? Base.fieldindex(T, name, false) : 0
+            1 <= i <= fieldcount(T) || return nothing
+            local F = fieldtype(T, i)::DataType
+            local at = offset + Int(fieldoffset(T, i))
+            isprimitivetype(F) || b.types[j] !== F ? push!(out, at:at + sizeof(F) - 1) : push!(work, (j, F, at))
+        end
+    end
+    return out
+end
+
+"""
     nir_value_operands(st) -> Vector{NirValue}
 
 The operands of a NIR statement that are values of the program, dart's expressions: its operands

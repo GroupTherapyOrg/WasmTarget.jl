@@ -1119,6 +1119,7 @@ end
         t === Memory{UInt8} && _meet_value!(out, seen, String, at)
         local e = _memory_element_storage(t.parameters[2], at)
         e isa Union && _meet_value!(out, seen, e, at)
+        flat_element(t.parameters[2], at) === nothing || _meet_value!(out, seen, t.parameters[2], at)   # (a read makes one)
     elseif t <: Core.GenericMemoryRef
         # a memory reference holds its offset and its memory (_memoryref_instance_fields)
         for f in class_instance_fields(t, at)
@@ -1797,7 +1798,8 @@ reference to its class (the top type for `Any`), null an element no write has se
 
 Reshaped: `T` — an element type Julia stores inline as a union of bits types (`Union{Nothing,Int}`,
 allocatedinline, its selector bytes after the data, genericmemory.c `jl_genericmemory_typetagdata`)
-is stored boxed, its answers the same, as is an inline struct of bits, whose class a box holds.
+is stored boxed, its answers the same, as is an inline struct of bits whose numbers are not of one storage
+class; where they are, the array holds the numbers themselves (`flat_element`).
 
 Reshaped: a 128-bit primitive element (`Int128`, `UInt128`, a `primitive type P 128`) — Julia stores it
 inline, 16 bytes (julia/src/genericmemory.c:95 `elsz`, its layout's size), which LLVM's wasm target
@@ -1826,7 +1828,60 @@ the 16 bytes does: no write through one element reaches another.
         !(T <: AbstractFloat) && n == 8 && return WasmI64
         reject!(Unquarantined("src/julia/classes.jl _memory_element_storage: the primitive element type $T, $n bytes, with no wasm storage class"), at)
     end
-    return Union{T,Nothing}
+    local flat = flat_element(T, at)
+    return flat === nothing ? Union{T,Nothing} : flat[1]
+end
+
+"""
+    flat_element(T, at) -> Union{Nothing,Tuple{Type,Int}}
+
+Where an element of type `T` is a struct or tuple of bits whose numbers are all of one wasm storage class
+(`ComplexF64`, `NTuple{3,Float32}`, an `SVector{2,Int}`, an `RGB` of bytes), that class and how many numbers
+there are: a `Memory{T}` holds them side by side in one wasm array of numbers, as Julia's own layout has them
+(julia/src/datatype.c:531, a memory's elements inline), so element `i` from 0 begins at slot `i * n`. No object
+is held per element: a read makes the immutable struct of its `n` numbers and a write stores them, which no
+program tells from Julia's load and store of the same bytes. A pointer to such an element points into an array
+of numbers, as natively. `nothing` for any other `T`: a wasm array holds one storage class, so a struct of
+several (`Tuple{Int64,Float64}`), one holding an isbits union, whose selector is no number, a pointer, a 128-bit
+integer or a reference to the host, and one of more than 16 numbers, whose every read would make an
+object of them all, is held by reference.
+
+precedent(julia: an element is its bytes in the memory; dart: NaiveFloat32x4List keeps each Float32x4 as four
+numbers of one Float32List, sdk/lib/_internal/wasm/common/simd.dart:120).
+"""
+@quarantine pin"julia/src/datatype.c:511 jl_get_genericmemory_layout" "julia/src/datatype.c:531 lays a memory's elements of bits inline, one after another; a wasm array has one storage class, so the elements whose numbers share one are laid out so" Base.isbitstype function flat_element(@nospecialize(T), at::String)::Union{Nothing,Tuple{Type,Int}}
+    T isa DataType && isbitstype(T) && !isprimitivetype(T) && sizeof(T) > 0 && !managed_pointer(T) || return nothing
+    local storage, n, bytes, looked = nothing, 0, 0, 0
+    local work = Any[T]
+    while !isempty(work)
+        (looked += 1) > 64 && return nothing               # (fields of no size, nested, may be any number)
+        local X = pop!(work)
+        X isa DataType && isbitstype(X) || return nothing
+        if isprimitivetype(X)
+            X <: Union{Base.BitInteger64,Base.IEEEFloat,Bool,Char,Base.Enum} && sizeof(X) in (1, 2, 4, 8) || return nothing
+            local s = _memory_element_storage(X, at)
+            storage === nothing || s === storage || return nothing
+            storage = s; n += 1; bytes += sizeof(X)
+            n > 16 && return nothing
+        else
+            append!(work, fieldtypes(X))
+        end
+    end
+    return bytes == sizeof(T) ? (storage::Type, n) : nothing
+end
+
+"The slots of its memory's wasm array an element of type `T` takes: its numbers where they are held side by side (`flat_element`), else one."
+@quarantine pin"julia/src/cgutils.cpp:3292 emit_genericmemoryelsize" "julia/src/cgutils.cpp:3292 emit_genericmemoryelsize, the size of a memory's element, counted in the slots of its wasm array" Base.allocatedinline memory_stride(@nospecialize(T), at::String)::Int =
+    (local flat = Base.allocatedinline(T) ? flat_element(T, at) : nothing; flat === nothing ? 1 : flat[2])
+
+"The constants a memory's data array holds (`_memory_instance_fields`): each element, `nothing` where it is #undef, or each of its numbers (`flat_element`)."
+@quarantine pin"julia/src/staticdata.c:1485 jl_write_values" "a memory's elements in an image, its bytes or its references, here the values of its wasm array's slots" Base.isassigned function memory_slots(v::GenericMemory, at::String)::Vector{NirConst}
+    flat_element(eltype(v), at) === nothing &&
+        return NirConst[NirConst(Core.Const(isassigned(v, k) ? v[k] : nothing)) for k in eachindex(v)]
+    local out = NirConst[]
+    local add(@nospecialize(x)) = isprimitivetype(typeof(x)) ? push!(out, NirConst(Core.Const(x))) : foreach(i -> add(getfield(x, i)), 1:nfields(x))
+    foreach(add, v)
+    return out
 end
 
 # whether a memory's or a reference's kind is one of Julia's two, in the CPU's address space. An atomic memory's elements

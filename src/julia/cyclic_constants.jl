@@ -116,7 +116,7 @@ end
             if field.name == "data"
                 get!(array_cache, (key_ckey, field.name)) do
                     Dart2Wasm.make_array_of(translator.constants[], storage,
-                        NirConst[NirConst(Core.Const(isassigned(v, k) ? v[k] : nothing)) for k in eachindex(v)];
+                        memory_slots(v, at);
                         owner = ConstantOwner(key_object, field.name)).c.val::WasmArrayLiteral
                 end
             else
@@ -326,7 +326,7 @@ end
                     if field.name == "data"
                         get!(array_cache, (key_ckey, field.name)) do
                             Dart2Wasm.make_array_of(constants, storage,
-                                NirConst[NirConst(Core.Const(isassigned(v, k) ? v[k] : nothing)) for k in eachindex(v)];
+                                memory_slots(v, at);
                                 owner = ConstantOwner(key_object, field.name)).c.val::WasmArrayLiteral
                         end
                     elseif field.name == "data#isSet"

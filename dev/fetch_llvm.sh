@@ -36,6 +36,7 @@ printf '%s\n' llvm/lib/Target/WebAssembly/ \
   llvm/lib/Support/APInt.cpp llvm/include/llvm/ADT/APInt.h llvm/include/llvm/ADT/StringExtras.h \
   llvm/include/llvm/IR/IRBuilder.h llvm/include/llvm/IR/ConstantFolder.h \
   llvm/lib/Transforms/InstCombine/InstCombineAndOrXor.cpp llvm/lib/Analysis/InstructionSimplify.cpp \
+  llvm/lib/Transforms/InstCombine/InstructionCombining.cpp \
   llvm/lib/Transforms/Scalar/SimplifyCFGPass.cpp llvm/lib/Transforms/Utils/Local.cpp \
   llvm/lib/Analysis/ValueTracking.cpp llvm/include/llvm/Support/KnownBits.h llvm/lib/Support/KnownBits.cpp \
   > .git/info/sparse-checkout
