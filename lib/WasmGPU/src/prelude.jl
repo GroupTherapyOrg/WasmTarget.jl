@@ -8,6 +8,8 @@ struct Helper
 end
 
 const WGSL_PRELUDE = (
+# (a GPU may divide by multiplying with 1/y, which is 0 to it past 2^126: WGSL promises no division there)
+jl_div = Helper([], "fn jl_div(x: f32, y: f32) -> f32 { if (abs(y) > 0x1p126f) { return (x * 0.25f) / (y * 0.25f); } return x / y; }"),
 jl_nonfinite = Helper([], "fn jl_nonfinite(bits: u32) -> f32 { return bitcast<f32>(bits); }"),
 # the class of `x` as the bit of `llvm.is.fpclass`: signaling NaN, quiet NaN, then -inf, -normal,
 # -subnormal, -0, +0, +subnormal, +normal, +inf

@@ -30,3 +30,8 @@ function structured(@nospecialize(F::Type), @nospecialize(types::Type{<:Tuple}),
     return I.StructuredIRCode(ir), m.method.isva ? Int(m.method.nargs) : 0
 end
 shader(@nospecialize(F::Type), @nospecialize(types::Type{<:Tuple}), world::UInt = Base.get_world_counter()) = wgsl(structured(F, types, world)..., Tuple{F,types.parameters...})
+"What Julia's compiler keeps for the kernel, which it ends when anything the kernel uses changes."
+function kept_code(@nospecialize(F::Type), @nospecialize(types::Type{<:Tuple}), world::UInt)
+    m = CC.findsup(Tuple{F,types.parameters...}, CC.OverlayMethodTable(world, GPU))[1]
+    return CC.typeinf_ext(GPUInterpreter(world), CC.specialize_method(m), CC.SOURCE_MODE_ABI)::Core.CodeInstance
+end

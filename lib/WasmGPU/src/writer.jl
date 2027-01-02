@@ -184,7 +184,7 @@ function in_float64(w, m::Symbol, args)::Value
             return "($(y.narrow) >= $(literal(w, Float32(x.x, RoundUp))))"
         end
     elseif m in (:add_float, :sub_float, :mul_float, :div_float)
-        x isa Wider && !x.once && y isa Wider && !y.once && return Wider(bound!(w, "($(x.narrow) $(FLOATS[m]) $(y.narrow))"), true)
+        x isa Wider && !x.once && y isa Wider && !y.once && return Wider(bound!(w, m === :div_float ? "$(helper!(w, :jl_div))($(x.narrow), $(y.narrow))" : "($(x.narrow) $(FLOATS[m]) $(y.narrow))"), true)
     elseif m === :sqrt_llvm; x isa Wider && !x.once && return Wider(bound!(w, "sqrt($(x.narrow))"), true)
     elseif m === :neg_float; x isa Wider && return Wider("(-$(x.narrow))", x.once)
     elseif m === :abs_float; x isa Wider && return Wider("abs($(x.narrow))", x.once)
@@ -198,6 +198,7 @@ function intrinsic(w, n::Symbol, a, args)::Value
     elseif n === :fptrunc
         x = args[2]; constant(a[1]) === Float32 && x isa Union{Wider,Exactly} || refuse(NO_FLOAT64); return x isa Wider ? x.narrow : literal(w, Float32(x.x))
     elseif n !== :have_fma && any(x -> x isa Union{Wider,Exactly}, args); return in_float64(w, m, args); end
+    if n === :div_float && type_of(w, a[1]) === Float32 && !((y = constant(a[2])) isa Float32 && abs(y) <= 0x1p126); return "$(helper!(w, :jl_div))($(args[1]), $(args[2]))"; end
     if n in (:bitcast, :sitofp, :uitofp, :fptosi, :fptoui, :trunc_int, :sext_int, :zext_int, :fptrunc, :fpext)
         T, F = held(constant(a[1])), held(type_of(w, a[2])); x = args[2]; ty(T); ty(F)
         n === :bitcast && return (wide(T) != wide(F) || T === Bool) && T !== F ? refuse("it reads a ", F, " as a ", T) : wide(T) ? x : as(T, F, x)

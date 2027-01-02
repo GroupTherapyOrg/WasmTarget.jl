@@ -10,15 +10,15 @@ function read_heap(::Page, at::Int, n::Int)
 end
 failed() = error(unsafe_string(ccall((:gpu_message, "webgpu"), Ptr{UInt8}, ())))
 
-# The shaders made, each with the world it was last right in. In a later one a method or a constant it uses may be another: it is written again, and a
-# text the GPU has is not given to it twice.
-mutable struct Shader; pipeline::Int32; world::UInt; end
+# The shaders made, each with the code Julia's compiler keeps for its kernel. Julia ends that code when a method or a constant it uses is another, as
+# it does for a program's own, and then the shader is written again. (GPUCompiler.jl keeps its kernels in the same way.)
+mutable struct Shader; pipeline::Int32; kept::Union{Nothing,Core.CodeInstance}; end
 const SHADERS = Dict{Any,Shader}()                           # by kernel, arguments and size of a group
 const PIPELINES = Dict{Tuple{String,Dims{3}},Int32}()
 function run_kernel(::Page, @nospecialize(G), @nospecialize(TT), args::Vector{UInt32}, items::Dims{3}, groups::Dims{3})
-    world = Base.get_world_counter(); s = get!(() -> Shader(0, 0), SHADERS, (G, TT, items))
-    if s.world != world
-        code = shader(G, TT, world); s.pipeline = get!(() -> pipeline(code, items), PIPELINES, (code, items)); s.world = world
+    world = Base.get_world_counter(); s = get!(() -> Shader(0, nothing), SHADERS, (G, TT, items)); kept = s.kept
+    if kept === nothing || kept.max_world < world
+        code = shader(G, TT, world); s.pipeline = get!(() -> pipeline(code, items), PIPELINES, (code, items)); s.kept = kept_code(G, TT, world)
     end
     ccall((:gpu_run, "webgpu"), Int32, (Int32, Ptr{UInt32}, Int32, Int32, Int32, Int32), s.pipeline, args, length(args), groups[1], groups[2], groups[3]) == 0 || failed()
     return nothing
