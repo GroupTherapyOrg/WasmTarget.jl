@@ -3,12 +3,12 @@
 () -> begin
     lily = isfile(joinpath(GPU_FILES, "waterlily.wasm"))     # (left out of the page until its module is made)
     path = GpuPath(
-        ("Works now", "Your own GPU functions", ("You write them with KernelAbstractions.jl, and WasmTarget compiles them. Every demo here is made this way.",)),
+        ("Works now", "Your own GPU functions", ("You write them with KernelAbstractions.jl, and WasmTarget compiles them. Every demo here is made this way. You can also type one in the ", page("/playground/", "playground"), " and run it there.",)),
         ("In progress", "GPU arrays", ("Things like ", code("a .+ b"), ", ", code("sum(a)"), " and ", code("sort(a)"), " without writing a GPU function yourself.",)),
-        ("Next", "The first release", ("It comes with WasmTarget 0.9.7. The playground gets the GPU too, so you can write a GPU function in the page and run it.",)),
+        ("Next", "The first release", ("It comes with WasmTarget 0.9.7.",)),
         ("After that", "More of Julia's GPU packages", (lily ? "WaterLily.jl already runs, above. Oceananigans.jl, which simulates oceans, is the next one to try." : "WaterLily.jl, which simulates fluids, comes first. Oceananigans.jl, which simulates oceans, is next.",)),
     )
-    sections = Tuple{String,String}[(lily ? [("waterlily", "WaterLily.jl")] : [])..., ("path", "Where it is going"), ("two-ways", "Ahead of time or in the playground"), ("race", "CPU and GPU, side by side"), ("galaxy", "Two galaxies"), ("fluid", "A fluid"), ("swarm", "A million particles"), ("light", "Glass, metal and light"), ("use", "In your own code")]
+    sections = Tuple{String,String}[(lily ? [("waterlily", "WaterLily.jl")] : [])..., ("path", "Where it is going"), ("two-ways", "Ahead of time or in the playground"), ("race", "CPU and GPU, side by side"), ("learn", "A neural network"), ("galaxy", "Two galaxies"), ("fluid", "A fluid"), ("swarm", "A million particles"), ("light", "Glass, metal and light"), ("use", "In your own code")]
     body = Div(
         :class => "space-y-12", Symbol("data-gpu-files") => docs_href("/gpu-files/"),
         Div(
@@ -28,12 +28,12 @@
                     :class => "wt-table",
                     Thead(Tr(Th("Cells"), Th("Browser"), Th("One step on the CPU"), Th("One step on the GPU"), Th(""))),
                     Tbody(
-                        Tr(Td("25,000"), Td("Chromium"), Td("4.4 ms"), Td("1.2 ms"), Td("GPU 3.8 times faster")),
-                        Tr(Td(""), Td("Firefox"), Td("7.6 ms"), Td("1.6 ms"), Td("GPU 4.6 times faster")),
-                        Tr(Td("98,000 (shown above)"), Td("Chromium"), Td("18 ms"), Td("2.6 ms"), Td("GPU 6.8 times faster")),
-                        Tr(Td(""), Td("Firefox"), Td("28 ms"), Td("3.0 ms"), Td("GPU 9.4 times faster")),
-                        Tr(Td("393,000"), Td("Chromium"), Td("73 ms"), Td("9.1 ms"), Td("GPU 8 times faster")),
-                        Tr(Td(""), Td("Firefox"), Td("113 ms"), Td("8.8 ms"), Td("GPU 13 times faster")),
+                        Tr(Td("25,000"), Td("Chromium"), Td("4.4 ms"), Td("0.8 ms"), Td("GPU 5.6 times faster")),
+                        Tr(Td(""), Td("Firefox"), Td("6.9 ms"), Td("1.0 ms"), Td("GPU 7 times faster")),
+                        Tr(Td("98,000 (shown above)"), Td("Chromium"), Td("18 ms"), Td("1.2 ms"), Td("GPU 15 times faster")),
+                        Tr(Td(""), Td("Firefox"), Td("27 ms"), Td("1.5 ms"), Td("GPU 18 times faster")),
+                        Tr(Td("393,000"), Td("Chromium"), Td("73 ms"), Td("4.5 ms"), Td("GPU 16 times faster")),
+                        Tr(Td(""), Td("Firefox"), Td("108 ms"), Td("4.6 ms"), Td("GPU 23 times faster")),
                     ),
                 ),
             ),
@@ -56,9 +56,9 @@
                         Tr(Td("What you do"), Td("Compile a program on your computer and publish the file"), Td("Type Julia in the page")),
                         Tr(Td("What a visitor downloads"), Td("Your program. The demos here take 0.1 to 0.9 MB, compressed"), Td("Julia itself, and the packages you load")),
                         Tr(Td("When your code is compiled"), Td("Before you publish"), Td("In the page, the first time it runs")),
-                        Tr(Td("Speed on the GPU"), Td("Full speed"), Td("Meant to be the same: the GPU gets the same code")),
+                        Tr(Td("Speed on the GPU"), Td("Full speed"), Td("The same once it runs. The first run waits a few seconds for its code to be made")),
                         Tr(Td("Good for"), Td("An app or a figure for readers"), Td("Trying things, teaching")),
-                        Tr(Td("Today"), Td("Works: every demo on this page"), Td("Not yet. It is the next step")),
+                        Tr(Td("Today"), Td("Works: every demo on this page"), Td("Works for your own functions and for ", code("sum"), ", ", code("maximum"), ", ", code("sort"), " and ", code("A * B"), ". Start with \"The GPU\" at the top of the ", page("/playground/", "playground"))),
                     ),
                 ),
             ),
@@ -67,6 +67,11 @@
             "race", "CPU and GPU, side by side",
             prose("The same simulation twice: two chemicals spread and react, and patterns grow. Both sides start together and run as fast as they can. Draw on either picture to add more."),
             GpuRace(),
+        ),
+        section(
+            "learn", "A neural network learns a picture",
+            prose("The left half is a picture. The right half is what a small neural network, trained on your GPU as you watch, thinks the picture is. It is told where a point is and has to say its color. It starts from nothing. Draw on the left, and it learns that too."),
+            GpuExample("learn"; size = 128, controls = (("Steps", "0", "16", "1", "4", false), ("Learning rate", "0.5", "10", "0.5", "4", false)), buttons = (("Forget everything", "4,4"),), code = gpu_code("learn", "function learn!", "# the picture to learn")),
         ),
         section(
             "galaxy", "Two galaxies",
