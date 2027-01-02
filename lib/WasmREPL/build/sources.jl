@@ -15,6 +15,17 @@ const NOT_FROM = ("/test/", "/docs/", "/doc/", "/benchmark/", "/bench/", "/examp
 const NOT_ENDING = (".png", ".gif", ".svg", ".jpg", ".ipynb", ".yml", ".yaml")
 wanted(name::String, size::Int) = occursin(r"^/LICEN[CS]E"i, name) || !any(d -> startswith(name, d), NOT_FROM) && !any(x -> endswith(name, x), NOT_ENDING) && (!endswith(name, ".md") || endswith(name, "/README.md")) && size < 4_000_000
 
+# Packages that a page cannot load as they are: the files in the folder `instead` stand in for theirs, and what then has no use is left out.
+# (registry.jl leaves out the same packages from what these two depend on)
+const INSTEAD = Dict("KernelAbstractions" => "/src/pocl/", "LLVM" => "/src/", "GPUCompiler" => "/src/", "UnsafeAtomics" => "/src/generator.jl")
+function stand_ins!(files::Vector{Pair{String,String}}, name::String)
+    haskey(INSTEAD, name) || return files
+    local ours = first(files_of(joinpath(@__DIR__, "instead", name)))
+    for (f, _) in ours; any(p -> first(p) == f, files) || error("$name has no $f any more, which build/instead has one for"); end
+    filter!(p -> !startswith(first(p), INSTEAD[name]) && !any(o -> first(o) == first(p), ours), files)
+    return sort!(append!(files, ours))
+end
+
 function text_of(io::IO, s::AbstractString)
     print(io, '"')
     for c in s
@@ -49,7 +60,7 @@ function home(uuid::Base.UUID)::Union{Nothing,Tuple{String,String}}
     end
     return nothing
 end
-function write_sources(out::String, packages::Vector{String})
+function write_sources(out::String, packages::Vector{String}, own = ())
     Core.eval(Pkg.Operations, :(download_artifacts(args...; kwargs...) = nothing))       # (a page has no use for a machine's libraries)
     local index, added = Dict{String,Vector{Tuple{String,String}}}(), String[]
     for p in packages
@@ -70,11 +81,19 @@ function write_sources(out::String, packages::Vector{String})
             (file, folder) in get!(() -> Tuple{String,String}[], index, key) && continue
             local files, whole = files_of(d.source)
             whole && !isempty(files) || continue
+            stand_ins!(files, d.name)
             open(joinpath(out, file), "w") do io
                 print(io, "{"); for (k, (name, text)) in enumerate(files); k > 1 && print(io, ","); text_of(io, name); print(io, ":"); text_of(io, text); end; print(io, "}")
             end
             push!(index[key], (file, folder))
         end
+    end
+    for (folder, repo, subdir) in own                          # (this repository's, which Pkg need not find anywhere)
+        local project = Pkg.TOML.parsefile(joinpath(folder, "Project.toml"))
+        local file, text = string(project["name"], "-", project["version"], ".json"), IOBuffer()
+        print(text, "{"); for (k, (name, t)) in enumerate(first(files_of(folder))); k > 1 && print(text, ","); text_of(text, name); print(text, ":"); text_of(text, t); end; print(text, "}")
+        write(joinpath(out, file), take!(text))
+        index[string(repo, "@", project["name"], "-v", project["version"])] = [(file, string("/", subdir))]
     end
     filter!(p -> !isempty(last(p)), index)
     open(joinpath(out, "index.json"), "w") do io
@@ -94,6 +113,8 @@ if abspath(PROGRAM_FILE) == @__FILE__()
         end
     else
         mkpath(ARGS[1])
-        println(join(Sources.write_sources(abspath(ARGS[1]), length(ARGS) > 1 ? ARGS[2:end] : Sources.PACKAGES), " packages, "), " bytes")
+        # (a folder among the packages is one of this repository's, `../WasmGPU`)
+        local named, own = filter(!isdir, ARGS[2:end]), [(abspath(d), "GroupTherapyOrg/WasmTarget.jl", string("lib/", basename(abspath(d)))) for d in ARGS[2:end] if isdir(d)]
+        println(join(Sources.write_sources(abspath(ARGS[1]), isempty(named) ? Sources.PACKAGES : named, own), " packages, "), " bytes")
     end
 end

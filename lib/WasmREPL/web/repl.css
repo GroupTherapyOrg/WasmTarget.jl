@@ -66,3 +66,6 @@
 @keyframes jr-sweep { from { transform: translateX(-100%); } to { transform: translateX(340%); } }
 @media (max-width: 40rem) { .jr-keys { display: none; } .jr-tries { flex-wrap: nowrap; overflow-x: auto; } .jr-tries > * { flex: none; } }
 @media (prefers-reduced-motion: reduce) { .jr *, .jr *::before { animation-duration: 4s !important; transition: none !important; } .jr-line i { animation: none !important; width: 100% !important; } }
+
+/* a picture drawn on the GPU */
+.jr-picture { display: block; max-width: 100%; height: auto; margin: .5rem 0; border-radius: .4rem; }
