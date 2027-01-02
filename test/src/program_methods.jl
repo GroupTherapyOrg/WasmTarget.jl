@@ -75,6 +75,29 @@ beside(n::Int64) = n + 5
 far(n::Int64) = Int64(hypot(Float64(3n), Float64(4n)))         # (by code of WasmTarget's image)
 function none end
 unanswered(n::Int64) = try; none(n); catch; 7; end
+# calls of every kind, each with the replacement that takes it and what it then answers
+struct Made; n::Int64; Made(n::Int64) = new(n); Made(s::String, n::Int64) = new(n + 600); end
+struct Scale; by::Int64; end
+(s::Scale)(n::Int64) = s.by * n
+@noinline some(n::Int64) = n
+@noinline some(s::String) = 1
+@noinline wide(n::Int64) = n
+@noinline named(n::Int64; more::Int64 = 1) = n + more
+@noinline picked(n::Integer) = n
+@noinline each_(n::Int64) = n
+@noinline held(f::F, n::Int64) where {F} = f(n)
+@noinline given(n::Int64) = n
+const KINDS = [
+    (:run_time, n -> sum(x -> some(x), Any[n, n, "a"]), :(some(n::Int64) = n + 100), 203),
+    (:splat, n -> some((n,)...), :(some(n::Int64) = n + 200), 201),
+    (:wider, n -> wide(n), :(wide(n) = 300), 300),
+    (:named, n -> named(n; more = 2), :(named(n::Int64; more::Int64 = 1) = n + more + 400), 403),
+    (:invoke, n -> invoke(picked, Tuple{Integer}, n), :(picked(n::Integer) = n + 500), 501),
+    (:constructor, n -> Made(n).n, :(Made(n::Int64) = Made("", n)), 601),
+    (:callable, n -> Scale(3)(n), :((s::Scale)(n::Int64) = 700), 700),
+    (:broadcast, n -> sum(each_.([n, n])), :(each_(n::Int64) = n + 800), 1602),
+    (:handed_on, n -> held(given, n), :(given(n::Int64) = n + 900), 901),
+]
 end
 
 # a replacement the program chooses (@wasm_overlay) stands before its own method and before WasmTarget's, for the calls it takes
@@ -132,6 +155,14 @@ end
     @test answers(Late.far, 1, 7)
     take_away(Tuple{typeof(Base.Math._hypot),Float64,Float64})
     @test answers(Late.far, 1, 5)
+
+    for (kind, f, body, after) in Late.KINDS
+        @testset "$kind" begin
+            @test answers(f, 1, kind === :splat ? 101 : Base.invokelatest(f, 1))
+            replace_(body)
+            @test answers(f, 1, after)
+        end
+    end
 
     # a call that no method took
     @test answers(Late.unanswered, 1, 7)
