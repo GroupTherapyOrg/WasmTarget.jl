@@ -55,13 +55,17 @@ What real kernels ran into, and what became of it. Each line is something to sup
 
 ## From packages
 
-- WaterLily.jl 1.13.0 runs compiled ahead of time, in Chromium, with a circle that can be dragged. On an Apple M4 a step takes 4.9, 7.4 and 12.2 ms for 25,000, 98,000 and 393,000 cells. The same simulation compiled for the processor, one thread, takes 4.4, 18.0 and 72.4 ms (`lily_cpu.jl`, `lily_both.mjs`). From a desktop session its speeds were within 1.1e-6 of the processor's after 80 steps. What it took:
+- WaterLily.jl 1.13.0 runs compiled ahead of time, in Chromium, with a circle that can be dragged. On an Apple M4 a step takes 3.6, 4.6 and 10.6 ms for 25,000, 98,000 and 393,000 cells (in Firefox 9.8, 11.6 and 21.8). The same simulation compiled for the processor, one thread, takes 4.5, 18.0 and 72.4 ms (in Firefox 6.9, 27.6 and 112.5) (`lily_cpu.jl`, `lily_both.mjs`). From a desktop session its speeds were within 1.1e-6 of the processor's after 80 steps. What it took:
   - `hasmethod` of types known when compiled, and functions with a docstring inside a function: in WasmTarget now
   - a simulation whose type is known: `demos/waterlily.jl` uses the constructors that take the arrays. The same numbers as the usual one, bit for bit
   - `restrictML` with the number of dimensions in the type. [ ] WaterLily could take this: `ntuple(f, Val(n))` where it has `ntuple(f, n)`
   - `WaterLily.workgroup(::WebGPUBackend) = ()`
 - [x] A kernel's error word comes with every read, where it was a second read: WaterLily's step went from 10.1 to 6.8 ms
-- [ ] WaterLily still waits for about 9 reads a step, its solver's sums. Several sums could come in one read
+- [x] WaterLily waited for 9 reads a step, its solver's sums. `demos/waterlily.jl` has its own `solver!` that leaves sums on the GPU (`reduced` in `fixed.jl`) and reads 3 times, with the same numbers to the last bit. In Chromium 7.8 to 4.4 ms a step, in Firefox 17 to 9 ms
+- [x] Firefox answers a read after 100 ms unless something is submitted meanwhile. Ask at once and then every millisecond: 1.1 ms a read. (from 23 to 17 ms a step) A tight loop of messages instead of timers makes it 200 ms
+- [ ] Reading less should not need a solver of our own: a sum that stays on the GPU until it is asked for, for any package
+- [ ] WaterLily's step is 286 dispatches, many of them on its smallest grids. What does one cost in each browser?
+- [ ] Time every demo in Firefox too, not only in Chromium
 - [ ] Warn when a program keeps an object of unknown type in a global, and name the global: every error after that one only follows from it
 - [ ] Firefox answers `onSubmittedWorkDone` late, about every 100 ms. Time with timestamp queries, and never wait for it in a loop
 

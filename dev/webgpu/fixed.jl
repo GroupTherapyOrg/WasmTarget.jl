@@ -15,6 +15,12 @@ function AK.mapreduce_whole(f::F, op::OP, src, b::WebGPUBackend, alg, ::Type{A};
     return convert(A, whole(f, op, src, b, B, items, init, seed, commutative))::A
 end
 function whole(f::F, op::OP, src, b::WebGPUBackend, B::Val, items::Val, init, seed, commutative::Bool) where {F,OP}
+    last = whole_there(f, op, src, b, B, items, seed, commutative); x = Array(last)[1]; KI.unsafe_free!(last)
+    return AK.finish(op, init, nothing, 0, x)
+end
+"The reduction as an array of one element, which stays on the GPU: for a kernel to go on with, or to read with others at once."
+reduced(f::F, op::OP, src, seed) where {F,OP} = whole_there(f, op, src, WebGPUBackend(), reduce_sizes(typeof(seed), typeof(seed))..., seed, true)
+function whole_there(f::F, op::OP, src, b::WebGPUBackend, B::Val, items::Val, seed, commutative::Bool) where {F,OP}
     commutative || throw(ArgumentError("`$op` needs its elements in order, which a reduction on the GPU does not keep"))
     from = AK.mapreduce_1d_view(src); n = length(src); blocks = AK.mapreduce_1d_blocks(n, unval(B), unval(items), 256)
     last = WebGPUArray{typeof(seed),1}(undef, (1,))
@@ -24,8 +30,7 @@ function whole(f::F, op::OP, src, b::WebGPUBackend, B::Val, items::Val, init, se
         reduce_pass!(b, B, items, from, parts, f, op, seed, blocks); reduce_pass!(b, B, Val(16), parts, last, AK.PartialInputs(), op, seed, 1)
         KI.unsafe_free!(parts)
     end
-    x = Array(last)[1]; KI.unsafe_free!(last)
-    return AK.finish(op, init, nothing, 0, x)
+    return last
 end
 reduce_pass!(b, ::Val{B}, items::Val, src, dst, f::F, op::OP, seed, blocks::Int) where {B,F,OP} =
     (AK.mapreduce_1d_kernel!(b, B)(src, dst, f, op, seed, AK.Unfinished(), blocks, Val(B), items, Val(0); ndrange = (B * blocks,)); nothing)

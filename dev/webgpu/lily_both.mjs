@@ -1,6 +1,6 @@
 // WaterLily in the page, the processor and the GPU one after the other: ms a step at three sizes
-import { createRequire } from 'node:module'; const { chromium } = createRequire(process.env.PLAYWRIGHT_FROM)('playwright');
-const b = await chromium.launch({ args: ['--enable-unsafe-webgpu', '--use-angle=metal'] }), p = await b.newPage();
+import { createRequire } from 'node:module'; const { chromium, firefox } = createRequire(process.env.PLAYWRIGHT_FROM)('playwright');
+const b = process.argv[2] === 'firefox' ? await firefox.launch({ headless: false, firefoxUserPrefs: { 'dom.webgpu.enabled': true, 'javascript.options.wasm_js_promise_integration': true } }) : await chromium.launch({ args: ['--enable-unsafe-webgpu', '--use-angle=metal'] }), p = await b.newPage();
 p.on('pageerror', (e) => console.log('error:', String(e.stack).slice(0, 900))); await p.goto('http://localhost:4197/WasmTarget.jl/gpu-files/demos.js');
 for (const z of [4, 2, 1]) console.log(JSON.stringify(await p.evaluate(async (z) => {
   const canvas = document.createElement('canvas'), { makeWebGPU } = await import('./webgpu.mjs'), { makeJuliaHost } = await import('./julia_host.mjs'), said = { cells: (768 / z) * (512 / z) };

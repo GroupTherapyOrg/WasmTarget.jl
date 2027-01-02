@@ -91,7 +91,7 @@ export async function makeWebGPU(given = {}) {
     const size = 4 * (k + 1), small = size <= LITTLE, b = small ? little ?? readable(LITTLE) : readable(size); if (small) little = null;
     endPass(); enc().copyBufferToBuffer(heap, 4 * from, b, 4, 4 * k); enc().copyBufferToBuffer(heap, 0, b, 0, 4); flush();
     let here = false; const mapped = b.mapAsync(GPUMapMode.READ, 0, size).then(() => { here = true; });
-    const nudge = () => { if (!here) { device.queue.submit([]); setTimeout(nudge, 1); } }; setTimeout(nudge, 2);   // (Firefox looks for answers when something is submitted, else every 100 ms)
+    const nudge = () => { if (!here) { device.queue.submit([]); setTimeout(nudge, 1); } }; setTimeout(nudge, 0);   // (Firefox looks for answers when something is submitted, else every 100 ms)
     await mapped; const all = new Uint32Array(b.getMappedRange(0, size).slice(0)); flag = all[0]; got = all.subarray(1); count.read += 4 * k; count.reads++;
     if (small && !little) { b.unmap(); little = b; } else b.destroy();
     if (errors.length) throw new Error('WebGPU: ' + errors.splice(0).join('\n'));
