@@ -214,58 +214,61 @@ end
 # Julia drops the code that called what a new method replaces (gf.c jl_method_table_activate). It cannot for code inferred over WasmTarget's
 # tables: a method of EXT_METHOD_TABLE takes calls from one of another table, and so does a program's own method that stands before an overlay.
 # Such code is dropped here, and all that was built on it, as Julia drops what counted on a global's value (base/invalidation.jl). The
-# rest, WasmTarget's image with it, stays as it is
-@quarantine pin"julia/src/gf.c:2054 jl_invalidate_code_instance" "the methods whose calls were taken from others already, a session's own, with the world and the setting last looked at" Base.OncePerProcess const REPLACEMENTS =
-    Base.OncePerProcess{Tuple{Base.RefValue{Tuple{UInt,Bool}},Set{Tuple{Method,Union{Nothing,Method}}}}}(() -> (Base.RefValue{Tuple{UInt,Bool}}((UInt(0), true)), Set{Tuple{Method,Union{Nothing,Method}}}()))
+# rest, WasmTarget's image with it, stays as it is. Each world is looked at anew: a package loaded since may bring code made without them
+@quarantine pin"julia/src/gf.c:2054 jl_invalidate_code_instance" "the world and the setting last looked at, a session's own, and the lock to look under" Base.OncePerProcess const REPLACEMENTS =
+    Base.OncePerProcess{Tuple{ReentrantLock,Base.RefValue{Tuple{UInt,Bool}}}}(() -> (ReentrantLock(), Base.RefValue{Tuple{UInt,Bool}}((UInt(0), true))))
 @quarantine pin"julia/src/gf.c:2054 jl_invalidate_code_instance" "drops the code that called what a replacement now stands for" Base.visit function drop_replaced!(world::UInt, trim_patches::Bool)::Nothing
-    local last_, done = REPLACEMENTS()
-    last_[] == (world, trim_patches) && return nothing
-    Base.visit(EXT_METHOD_TABLE) do m
+    local guard, last_ = REPLACEMENTS()
+    @lock guard begin
+        last_[] == (world, trim_patches) && return nothing
+        local added = Method[]
         # (WasmTarget's own were there as its code was inferred)
-        m isa Method && m.primary_world <= world && !((m, nothing) in done) && Base.moduleroot(m.module) !== PACKAGE || return
-        push!(done, (m, nothing))
-        for table in (EXT_METHOD_TABLE, TRIM_METHOD_TABLE, METHOD_TABLE, nothing)
-            for x in (Core.Compiler._findall(m.sig, table, world, -1)::Core.Compiler.MethodLookupResult).matches
-                local had = (x::Core.MethodMatch).method
-                had === m || drop_callers!(had, m)
-            end
+        Base.visit(m -> m isa Method && m.primary_world <= world && Base.moduleroot(m.module) !== PACKAGE && push!(added, m), EXT_METHOD_TABLE)
+        filter!(m -> any(x -> (x::Core.MethodMatch).method === m, matches_of(m, EXT_METHOD_TABLE, world)), added)           # (not one taken away)
+        for m in added, table in (EXT_METHOD_TABLE, TRIM_METHOD_TABLE, METHOD_TABLE, nothing), x in matches_of(m, table, world)
+            local had = (x::Core.MethodMatch).method
+            had === m || drop_callers!(had, m)
         end
-        drop_unanswered!(m)
+        isempty(added) || drop_unanswered!(added)
+        for (overlay, m) in hidden_methods(world, trim_patches)
+            drop_callers!(overlay, m)
+        end
+        last_[] = (world, trim_patches)
     end
-    for (overlay, m) in hidden_methods(world, trim_patches)
-        (m, overlay) in done && continue
-        push!(done, (m, overlay))
-        drop_callers!(overlay, m)
-    end
-    last_[] = (world, trim_patches)
     return nothing
 end
+@quarantine pin"julia/Compiler/src/methodtable.jl:73 findall" "the methods of a table that take some of a method's calls" Core.Compiler._findall matches_of(m::Method, table::Union{Nothing,Core.MethodTable}, world::UInt)::Vector{Any} =
+    (Core.Compiler._findall(m.sig, table, world, -1)::Core.Compiler.MethodLookupResult).matches
 @quarantine pin"julia/src/gf.c:2054 jl_invalidate_code_instance" "the code that called `had` with arguments `m` takes" Base.specializations function drop_callers!(had::Method, m::Method)::Nothing
     for mi in Base.specializations(had)
-        typeintersect(mi.specTypes, m.sig) === Union{} && continue
-        isdefined(mi, :backedges) && drop_each!(copy(mi.backedges), m)           # (dropping takes them off the list)
+        isdefined(mi, :backedges) || continue
+        local callers = copy(mi.backedges)                       # (dropping takes them off the list)
+        any(i -> isassigned(callers, i) && cached_by_wasmtarget(callers[i]), eachindex(callers)) && typeintersect(mi.specTypes, m.sig) !== Union{} || continue
+        for i in eachindex(callers); isassigned(callers, i) && drop_caller!(callers[i], m); end
     end
     return nothing
 end
-@quarantine pin"julia/src/gf.c:2317 jl_method_table_add_backedge" "the code with a call no method took, which Julia lists by the function's name" Base.typename function drop_unanswered!(m::Method)::Nothing
-    local calls = (isdefined(Core, :methodtable) ? Core.methodtable : Core.GlobalMethods).backedges
-    local f = Base.unwrap_unionall((Base.unwrap_unionall(m.sig)::DataType).parameters[1])
-    local name = f isa DataType && !Base.isType(f) && f !== typeof(Core.kwcall) ? Base.typename(f) : nothing
-    for i in 1:2:length(calls)-1
-        isassigned(calls, i) && isassigned(calls, i + 1) && (name === nothing || calls[i] === name) || continue
-        local listed = calls[i+1]
+@quarantine pin"julia/src/gf.c:2317 jl_method_table_add_backedge" "the code with a call no method took, which Julia lists by the function's name, each call before its caller" Core.isdefined function drop_unanswered!(added::Vector{Method})::Nothing
+    local calls = copy((isdefined(Core, :methodtable) ? Core.methodtable : Core.GlobalMethods).backedges)
+    for i in eachindex(calls)
+        local listed = isassigned(calls, i) ? calls[i] : nothing
         listed isa Vector{Any} || continue
-        drop_each!(Any[listed[k+1] for k in 1:2:length(listed)-1 if typeintersect(listed[k], m.sig) !== Union{}], m)
+        listed = copy(listed)
+        for k in 2:2:length(listed)
+            isassigned(listed, k) && isassigned(listed, k - 1) && cached_by_wasmtarget(listed[k]) || continue
+            for m in added
+                typeintersect(listed[k-1], m.sig) === Union{} || drop_caller!(listed[k], m)
+            end
+        end
     end
     return nothing
 end
-@quarantine pin"julia/src/gf.c:2054 jl_invalidate_code_instance" "drops WasmTarget's code among some callers, but what was inferred with `m` there" Core.Compiler.get_ci_mi function drop_each!(callers::Vector, m::Method)::Nothing
-    for i in eachindex(callers)
-        local ci = isassigned(callers, i) ? callers[i] : nothing
-        ci isa Core.CodeInstance && ci.owner isa WasmCacheOwner && (@atomic :monotonic ci.max_world) == typemax(UInt) || continue
-        any(e -> (e isa Core.CodeInstance ? Core.Compiler.get_ci_mi(e).def : e isa Core.MethodInstance ? e.def : nothing) === m, @atomic :monotonic ci.edges) && continue
-        ccall(:jl_invalidate_code_instance, Cvoid, (Any, UInt), ci, max(m.primary_world, @atomic :monotonic ci.min_world) - 1)
-    end
+@quarantine pin"julia/Compiler/src/types.jl:419 cache_owner" "whether code is WasmTarget's and is good in the newest world" Core.isa cached_by_wasmtarget(@nospecialize(x))::Bool =
+    x isa Core.CodeInstance && x.owner isa WasmCacheOwner && (@atomic :monotonic x.max_world) == typemax(UInt)
+@quarantine pin"julia/src/gf.c:2054 jl_invalidate_code_instance" "drops a caller of WasmTarget's, but one that was inferred with `m` there" Core.Compiler.get_ci_mi function drop_caller!(@nospecialize(ci), m::Method)::Nothing
+    cached_by_wasmtarget(ci) || return nothing
+    any(e -> (e isa Core.CodeInstance ? Core.Compiler.get_ci_mi(e).def : e isa Core.MethodInstance ? e.def : nothing) === m, @atomic :monotonic ci.edges) && return nothing
+    ccall(:jl_invalidate_code_instance, Cvoid, (Any, UInt), ci, max(m.primary_world, @atomic :monotonic ci.min_world) - 1)
     return nothing
 end
 # the code of a program that is given C libraries is cached apart: its foreign calls are calls of their functions

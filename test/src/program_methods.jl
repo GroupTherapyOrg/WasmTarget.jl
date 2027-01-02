@@ -164,6 +164,16 @@ end
         end
     end
 
+    # a compile in the world before a replacement leaves code the next one is not to take
+    replace_(:(beside(n::Int64) = n + 1000))
+    Core.eval(Late, :(above(n::Int64) = beside(n) + 1))
+    @test answers(Late.above, 1, 1002)
+    take_away(Tuple{typeof(Late.beside),Int64})
+    local world = Base.get_world_counter()
+    replace_(:(beside(n::Int64) = n + 2000))
+    Base.invokelatest(W.compile, Late.above, (Int64,); world)
+    @test answers(Late.above, 1, 2002)
+
     # a call that no method took
     @test answers(Late.unanswered, 1, 7)
     replace_(:(none(n::Int64) = n + 300))
