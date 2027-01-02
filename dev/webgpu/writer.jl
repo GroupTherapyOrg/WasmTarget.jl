@@ -392,7 +392,7 @@ function block!(w, b, yields)
         else
             e = if Meta.isexpr(s, (:call, :invoke)); f, a = I.resolve_call(b, i); call(w, f, collect(Any, a), T)
             elseif Meta.isexpr(s, :new); Parts(T, Any[value(w, x) for x in s.args[2:end]])
-            elseif Meta.isexpr(s, :boundscheck); "true"
+            elseif Meta.isexpr(s, :boundscheck); isempty(s.args) || s.args[1] ? "true" : "false"      # (false in an @inbounds block)
             elseif s isa Core.PiNode; value(w, s.val)
             elseif s isa Expr; refuse("it has the expression ", s.head)
             else value(w, s) end

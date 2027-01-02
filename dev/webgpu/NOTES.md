@@ -71,6 +71,12 @@ What real kernels ran into, and what became of it. Each line is something to sup
 - [ ] Warn when a program keeps an object of unknown type in a global, and name the global: every error after that one only follows from it
 - [ ] Firefox answers `onSubmittedWorkDone` late, about every 100 ms. Time with timestamp queries, and never wait for it in a loop
 
+- [x] `@inbounds` did nothing: the writer wrote `true` for every `Expr(:boundscheck)`, where Julia's optimizer had already put `false`. Without the checks a step of WaterLily takes 0.8, 1.2 and 4.5 ms in Chromium and 1.0, 1.5 and 4.6 in Firefox (from 1.2, 2.6, 7.9 and 1.4, 2.7, 7.8), with the same sum and the same picture. A training step of `demos/learn.jl` went from 4 ms to under 1
+- [x] A generated function runs in the world it was defined in, so a kernel's `const` defined later was "not a constant" there. The writer reads each global as it is in the kernel's own world (`globals_at!`)
+- [ ] A kernel refused in a compiled program says only "unresolved invoke". It should give the writer's own sentence, as the prompt does
+- [ ] Two shaders of one formula can round differently, since the browser's shader compiler may reorder floats. A chaotic simulation then parts after some seconds, as it does between two processors
+- `demos/learn.jl`: a neural network, its gradient and Adam with arrays, 99 runs a picture at 4 steps
+
 ## The playground
 
 Kernels typed in the page compile there and run on its GPU, in Chromium and Firefox (not released yet).
