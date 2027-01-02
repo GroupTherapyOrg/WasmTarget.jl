@@ -21,7 +21,8 @@ function frame(dt::Float32, steps::Float32, scale::Float32)::Nothing
     turning!(GPU_, 64)(PICTURE[], uh, vh, h, z, scale; ndrange = size(PICTURE[])); draw(PICTURE[]); return nothing
 end
 function touch_(x::Float32, y::Float32, dx::Float32, dy::Float32)::Nothing
-    m = SEA[]; W, H = size(PICTURE[]); z = Float32(W ÷ N); stir!(GPU_, 64)(m.solution.uh.data, m.solution.vh.data, x / z, (H - y) / z, clamp(dx, -20f0, 20f0) / 5, clamp(-dy, -20f0, 20f0) / 5; ndrange = (N, M)); return nothing
+    m = SEA[]; W, H = size(PICTURE[]); z = Float32(W ÷ N); q = 2f0 / max(hypot(dx, dy), 12f0)            # (at most twice as fast as the jets)
+    uh, vh, h = map(f -> f.data, m.solution); stir!(GPU_, 64)(uh, vh, h, x / z, (H - y) / z, q * dx, -q * dy; ndrange = (N, M)); return nothing
 end
 now_(k::Int32)::Float64 = k == 1 ? Float64(SEA[].clock.time) : Float64(sum(abs2, SEA[].solution.uh.data.parent))
 # The program starts with nothing on its GPU. (Arrays of the setup above that are no longer used give their place back when they are collected.)

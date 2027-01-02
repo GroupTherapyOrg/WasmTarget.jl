@@ -180,7 +180,7 @@ KI.supports_float64(::WebGPUBackend) = false
 KI.supports_atomics(::WebGPUBackend) = true
 KI.max_work_group_size(::WebGPUBackend) = 256
 KI.max_work_group_dims(::WebGPUBackend) = (256, 256, 64)     # what every WebGPU has
-KI.max_num_groups(::WebGPUBackend) = (65535, 65535, 65535)
+KI.max_num_groups(::WebGPUBackend) = (n = Int(typemax(Int32)); (n, n, n))      # (`KI.launch` splits them)
 KI.max_work_group_size(::KI.Kernel{WebGPUBackend}) = 256
 KI.launch_configuration(::KI.Kernel{WebGPUBackend}; nitems = nothing, max_work_group_size::Integer = typemax(Int)) = (; workgroupsize = min(64, Int(max_work_group_size)))
 KI.argconvert(::WebGPUBackend, x) = Adapt.adapt(ToDevice(), x)
@@ -194,16 +194,25 @@ function KI.launch(k::KI.Kernel{WebGPUBackend,Program{F,G,TT}}, groups::Dims{3},
     any(iszero, groups) && return nothing
     HEAP.words == 0 && give_words!(HEAP, take_words!(HEAP, 1), 1)                     # (a kernel may come before any array)
     given = (Adapt.adapt(ToDevice(), k.kern.f), map(a -> no_type(Adapt.adapt(ToDevice(), a)), args)...)
-    run_kernel(executor(), G, TT, argument_words(given), items, groups)
+    words = argument_words(given, groups); n = length(words) - 6
+    for z in 0:MOST_GROUPS:groups[3]-1, y in 0:MOST_GROUPS:groups[2]-1, x in 0:MOST_GROUPS:groups[1]-1
+        words[n+1] = x % UInt32; words[n+2] = y % UInt32; words[n+3] = z % UInt32
+        run_kernel(executor(), G, TT, words, items, min.(groups .- (x, y, z), MOST_GROUPS))
+    end
     return nothing
 end
+# WebGPU starts at most so many groups at once in each dimension. A launch of more takes several dispatches, each told how many groups come before its
+# own, as with Vulkan's vkCmdDispatchBase.
+const MOST_GROUPS = 65535
 # (a type among the arguments is known when the shader is made, and takes no bytes)
 no_type(@nospecialize(::Type)) = nothing
 no_type(x) = x
-"The bytes of a kernel's arguments, as words, by the layout of the tuple."
-function argument_words(x::T) where {T<:Tuple}
+"The bytes of a kernel's arguments, as words, by the layout of the tuple, and after them the groups before the dispatch's own and the groups of all."
+function argument_words(x::T, groups::Dims{3}) where {T<:Tuple}
     isbitstype(T) || throw(NotForTheGPU("an argument is not plain data, in " * string(T)))
-    w = zeros(UInt32, max(4, cld(sizeof(T), 4))); put_bytes!(w, 0, x); return w
+    n = cld(sizeof(T), 4); w = zeros(UInt32, n + 6); put_bytes!(w, 0, x)
+    for d in 1:3; w[n+3+d] = groups[d] % UInt32; end
+    return w
 end
 
 # --- random numbers of any type

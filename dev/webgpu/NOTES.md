@@ -106,6 +106,20 @@ Each claim became a kernel in `faults.jl`, run on the GPU and compared with plai
 - WGSL lets a shader compiler assume there is no NaN or infinity. Comparisons with them are as good as the browser's compiler
 - GPUArrays' suite: 5267 tests pass and 113 fail (4849 and 433 before). What is left: whole numbers divided into Float64, arrays with `missing`, and the last digits of `norm` at the edges of Float32
 
+## Found by people using it
+
+- [x] Whole powers of Float32 by a number known at run time, and `x^2` under `@fastmath`, were wrong from `13d3a34c` to here: a check for large exponents was true of all of them. The moving circle of the WaterLily demo blew up. `faults.jl` has eight kinds of integers now
+- [x] A launch of more than 65,535 groups in a dimension is split, as Vulkan's vkCmdDispatchBase does
+- [x] The ocean blew up when it was stirred hard: the mouse now drags water toward its own speed, which has a limit
+- Every demo is used roughly for 20 seconds in two browsers before it is released (`rough.mjs`), and the playground's example as a person would use it, with scrolling (`prompt_use.mjs`)
+
+## FFTL.jl
+
+Its transforms are KernelAbstractions kernels, and run as they are once it knows a group's most work-items and memory (`fftl.jl`).
+
+- [x] `fft`, `ifft`, `rfft`, `irfft`, DCT-II and DCT-III, one to three dimensions, along a dimension, up to 2^20 numbers and with primes: 25 of 25 agree with the CPU to single precision (`fft.jl`)
+- [ ] Ahead of time: it writes its kernels with `eval` when a plan is made
+
 ## The playground
 
 Kernels typed in the page compile there and run on its GPU, in Chromium and Firefox, since the preview 0.1.0-dev.8.
@@ -121,6 +135,7 @@ Kernels typed in the page compile there and run on its GPU, in Chromium and Fire
 - Times in Firefox on an Apple M4, with other work beside it: loading the packages 2.6 s, the first sum of a million numbers 13.5 s (its shaders and its code were made then), 100 more 1.2 s in all. In Chromium the first takes 4.4 s and 100 more 0.7 to 0.9 s
 - [x] The package's file is made with a GPU that runs nothing (`build/null_gpu.mjs`), so the code of a first sum is in it: 4.3 s in Firefox and 2.2 s in Chromium. The file is 2.3 MB to download
 - [ ] The first wait: keep the shaders of GPUArrays' own kernels in the package file
-- [ ] Every new definition makes each shader be written again, 1.1 s at the next sum. Keep a kernel's shader until something it calls changes, as GPUCompiler does
+- [x] A kernel's shader is kept until something it calls changes, as GPUCompiler does
+- [x] `animate(f, image)`: a picture that goes on under a free prompt. The page calls a function pointer for each frame. In Firefox it stopped for about a second every six: a worker whose queue is empty for a moment has all its memory collected five seconds later, which is 700 MB with Julia's. So the next frame is asked for before one is drawn, and nothing is read back from the GPU in a frame, since Firefox waits for a read in a loop that counts as idle (`MOZ_LOG=WorkerPrivate:4` shows both). One pause is left, after a line is done
 - [ ] A lost GPU (a device reset) needs the page to be loaded again
 - [ ] Safari

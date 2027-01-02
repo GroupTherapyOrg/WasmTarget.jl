@@ -8,9 +8,10 @@ function jets(arch, n, m)
     u(x, y) = sech(y + 5)^2 * (1 + wave(x, 1)) - sech(y - 5)^2 * (1 + wave(x, 2))
     set!(model, uh = (x, y) -> u(x, y) * h(x, y), h = h); return model
 end
-@kernel function stir!(uh, vh, x::Float32, y::Float32, dx::Float32, dy::Float32)
-    i, j = @index(Global, NTuple); g = 4f0 * exp(-((i - x)^2 + (j - y)^2) / 40f0)
-    @inbounds uh[i, j, 1] += g * dx; @inbounds vh[i, j, 1] += g * dy
+# the mouse drags the water along: near it, the water takes on part of the speed (u, v), so it is never faster than what drags it
+@kernel function stir!(uh, vh, @Const(h), x::Float32, y::Float32, u::Float32, v::Float32)
+    i, j = @index(Global, NTuple); g = 0.4f0 * exp(-((i - x)^2 + (j - y)^2) / 60f0)
+    @inbounds uh[i, j, 1] += g * (u * h[i, j, 1] - uh[i, j, 1]); @inbounds vh[i, j, 1] += g * (v * h[i, j, 1] - vh[i, j, 1])
 end
 # how fast the water turns, blue one way and orange the other
 @kernel function turning!(image, @Const(uh), @Const(vh), @Const(h), z::Int32, scale::Float32)

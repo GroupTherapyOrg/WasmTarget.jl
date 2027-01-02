@@ -2,7 +2,7 @@
 include("live.jl"); draw(a) = (LASTIMAGE[] = a; nothing); const LASTIMAGE = Ref{Any}(); include("demos/common.jl")
 if haskey(ENV, "CHECK")
     @eval function KI.launch(k::KI.Kernel{WebGPUBackend,Program{F,G,TT}}, groups::Dims{3}, items::Dims{3}, args::Tuple) where {F,G,TT}
-        given = (Adapt.adapt(ToDevice(), k.kern.f), map(a -> no_type(Adapt.adapt(ToDevice(), a)), args)...); run_kernel(executor(), G, TT, argument_words(given), items, groups)
+        given = (Adapt.adapt(ToDevice(), k.kern.f), map(a -> no_type(Adapt.adapt(ToDevice(), a)), args)...); run_kernel(executor(), G, TT, argument_words(given, groups), items, groups)
         if read_heap(executor(), 0, 1)[1] != 0
             println("ERROR in ", k.kern.f, " ", items, groups); l = split(sprint(show, MIME"text/plain"(), structured(G, TT, Base.get_world_counter())[1]), '\n')
             println.(unique(first.(strip.(l[findall(x -> occursin("::Union{}", x), l)], Ref(collect(" │├└"))), 200))); exit(1)

@@ -93,4 +93,38 @@ for n in (1, 2, 100, 5000, 300_000)
     v = [M2(rand(UInt32, 4)...) for _ in 1:n]; one_ = M2(1, 0, 0, 1)
     got = reduce(mat, WebGPUArray(v); init = one_); want = reduce(mat, v; init = one_); ok = got === want; ok || (FAILS[] += 1); println(ok ? "✓ " : "✗ ", "the product of ", n, " matrices in their order")
 end
+# more groups than one dispatch may have: 65,535 in each dimension
+@kernel function numbered!(out); i = @index(Global); g = @index(Group); l = @index(Local); @inbounds out[i] = (i % Int32, g % Int32, l % Int32); end
+for (n, group) in ((65535, 1), (65536, 1), (200_001, 1), (300_007, 3))
+    check("$n work-items in groups of $group", numbered!, [(Int32(i), Int32(cld(i, group)), Int32(mod1(i, group))) for i in 1:n], fill((Int32(0), Int32(0), Int32(0)), n); n, group)
+end
+@kernel function summed!(out, @Const(x))
+    i = @index(Global); l = @index(Local); t = @localmem Int32 (2,); @inbounds t[l] = x[i]
+    @synchronize
+    @inbounds out[i] = t[1] + t[2]
+end
+let n = 2 * 140_000, x = Int32.(1:n) .% Int32(1000); check("140,000 groups with a barrier", summed!, [x[2cld(i, 2)-1] + x[2cld(i, 2)] for i in 1:n], zeros(Int32, n), x; n, group = 2); end
+plain!(a) = (g = KI.get_group_id(); m = KI.get_num_groups(); @inbounds a[g.x + (g.y - 1) * m.x + (g.z - 1) * m.x * m.y] = (g.x + 100003 * g.y + 300007 * g.z) % Int32; nothing)
+for groups in ((70_000, 3, 2), (3, 70_000, 1), (2, 2, 65_537))
+    a = WebGPUArray(zeros(Int32, prod(groups))); KI.launch(KI.kernel_function(B, plain!, Tuple{typeof(Adapt.adapt(ToDevice(), a))}), groups, (1, 1, 1), (a,))
+    want = [(x + 100003y + 300007z) % Int32 for x in 1:groups[1], y in 1:groups[2], z in 1:groups[3]]; ok = Array(a) == vec(want); ok || (FAILS[] += 1); println(ok ? "✓ " : "✗ ", groups, " groups")
+end
+# whole powers: written out, in a variable, of each kind of integer, and by @fastmath
+@kernel function power!(out, @Const(x), @Const(n)); i = @index(Global); @inbounds out[i] = x[i]^n[i]; end
+@kernel function power_fast!(out, @Const(x), @Const(n)); i = @index(Global); @inbounds @fastmath out[i] = x[i]^n[i]; end
+@kernel function squares!(out, @Const(x)); i = @index(Global); @inbounds out[i] = @fastmath(x[i]^2) + x[i]^3 + @fastmath(x[i]^-1); end
+# (by products of 32-bit floats, so the last digits may differ: within a part in 100,000 here)
+function powers(name, k, want, x, n...)
+    out = WebGPUArray(zeros(Float32, length(x))); k(B, 64)(out, WebGPUArray(x), map(WebGPUArray, n)...; ndrange = length(x)); got = Array(out)
+    bad = findall(.!isapprox.(got, want; rtol = 1f-5, atol = 1f-36)); isempty(bad) || (FAILS[] += 1); println(isempty(bad) ? "✓ " : "✗ ", name, (": $(x[j])^$(isempty(n) ? "" : n[1][j]) got $(got[j]), want $(want[j])" for j in first(bad, 3))...)
+end
+let bases = Float32[0.5, 2, 3, -1.5, 1, -1, 1.0001, -0.999, 0], more = Float32[1, -1, 1, -1]
+    for I in (Int8, Int16, Int32, Int64, UInt8, UInt16, UInt32, UInt64)
+        ns = I[n for n in (-7, -3, -2, -1, 0, 1, 2, 3, 5, 10, 31, 64, 100) if I <: Signed || n >= 0]
+        x = Float32[b for b in bases for n in ns]; n = I[n for b in bases for n in ns]
+        if sizeof(I) == 8; append!(x, more); append!(n, I[typemax(Int64), typemax(Int64), 2147483648, 2147483649]); end
+        for (w, k) in (("", power!), (" with @fastmath", power_fast!)); powers("powers of $I$w", k, Float32.(Float64.(x) .^ n), x, n); end
+    end
+    b = filter(!iszero, bases); powers("powers written out", squares!, b .^ 2 .+ b .^ 3 .+ 1 ./ b, b)
+end
 println(FAILS[], " differ"); exit(FAILS[] > 0)

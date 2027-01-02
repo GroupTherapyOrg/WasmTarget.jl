@@ -154,7 +154,7 @@ end
 @gpu @inline function Base.:^(x::Float32, n::Integer)
     b = n < 0 ? 1f0 / x : x; r = 1f0; k = (n < 0 ? zero(n) - n : n) % UInt32
     # (past 2^31 any number but 1 and -1 is long 0 or Inf: only whether the power is even still counts)
-    sizeof(n) > 4 && (n >= 0x80000000 || n <= -0x80000000 % Int64) && (k = 0x80000000 | (k & 0x00000001))
+    sizeof(n) > 4 && !(-2147483648 < n < 2147483648) && (k = 0x80000000 | (k & 0x00000001))
     while k != 0x00000000; (k & 0x00000001) != 0x00000000 && (r *= b); b *= b; k >>= 0x00000001; end
     return r
 end
