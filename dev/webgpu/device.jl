@@ -24,17 +24,19 @@ const PRIMITIVES = (heap_load, heap_store, heap_atomic, heap_cas, group_memory, 
 const READS = (heap_load, group_load, own_load, place, math1, math2, group_memory, own_memory)
 
 # --- values in words of 32 bits
+"Whether a number of 1 or 2 bytes is a part of `T`: then an array of them is counted in bytes."
+has_small(@nospecialize(T)) = isprimitivetype(T) ? sizeof(T) < 4 : any(has_small, fieldtypes(T))
 # (a number of fewer than 32 bits has a word of its own there: `words`, and where the `k`th part of a type begins)
-words_of(@nospecialize(T)) = isprimitivetype(T) ? (sizeof(T) + 3) >> 2 : sum(words_of, fieldtypes(T); init = 0)
+# Where no part is that small, a type is laid out as Julia lays it out, with its gaps.
+words_of(@nospecialize(T)) = isprimitivetype(T) ? (sizeof(T) + 3) >> 2 : has_small(T) ? sum(words_of, fieldtypes(T); init = 0) : sizeof(T) >> 2
 @generated words(::Type{T}) where {T} = words_of(T)
-before(@nospecialize(T), k::Int) = sum(words_of(fieldtype(T, j)) for j in 1:k-1; init = 0)
+before(@nospecialize(T), k::Int) = !has_small(T) ? Int(fieldoffset(T, k)) >> 2 : sum(words_of(fieldtype(T, j)) for j in 1:k-1; init = 0)
 "Whether a value of type `T` is made of numbers a GPU has: of at most 8 bytes, without Float64 and Float16."
 function storable(@nospecialize(T))::Bool
     T isa DataType && isbitstype(T) || return false
     return isprimitivetype(T) ? sizeof(T) <= 8 && T !== Float64 && T !== Float16 : all(storable, fieldtypes(T))
 end
-"Whether a number of 1 or 2 bytes is a part of `T`: then an array of them is counted in bytes."
-has_small(@nospecialize(T)) = isprimitivetype(T) ? sizeof(T) < 4 : any(has_small, fieldtypes(T))
+@generated can_store(::Type{T}) where {T} = storable(T)       # (known when compiled)
 @generated in_bytes(::Type{T}) where {T} = has_small(T)
 @generated function read_value(load::L, ::Type{T}, at::UInt32) where {L,T}
     part(P, o) = !isprimitivetype(P) ? Expr(:new, P, (part(fieldtype(P, k), o + before(P, k)) for k in 1:fieldcount(P))...) :
@@ -158,6 +160,18 @@ end
 @gpu @inline Base.isfinite(x::Float32) = reinterpret(UInt32, x) & 0x7f800000 != 0x7f800000
 @gpu @inline Base.isnan(x::Float32) = reinterpret(UInt32, x) & 0x7fffffff > 0x7f800000
 @gpu @inline Base.isinf(x::Float32) = reinterpret(UInt32, x) & 0x7fffffff == 0x7f800000
+# a whole number of 32 bits beside a Float32, exactly: Base asks Float64, this is what it does for 64 bits
+for T in (Int32, UInt32)
+    top = Float32(typemax(T)); none = :(unsafe_trunc($T, f))
+    @eval begin
+        @gpu @inline Base.:(==)(x::Float32, y::$T) = (f = Float32(y); (x == f) & (f != $top) & (y == $none))
+        @gpu @inline Base.:(==)(y::$T, x::Float32) = x == y
+        @gpu @inline Base.:<(x::$T, y::Float32) = (f = Float32(x); (f < y) | ((f == y) & ((f == $top) | (x < $none))))
+        @gpu @inline Base.:<=(x::$T, y::Float32) = (f = Float32(x); (f < y) | ((f == y) & ((f == $top) | (x <= $none))))
+        @gpu @inline Base.:<(x::Float32, y::$T) = (f = Float32(y); (x < f) | ((x == f) & (f < $top) & ($none < y)))
+        @gpu @inline Base.:<=(x::Float32, y::$T) = (f = Float32(y); (x < f) | ((x == f) & (f < $top) & ($none <= y)))
+    end
+end
 @gpu @inline Base.max(x::Float32, y::Float32) = ifelse(isnan(x) | (x > y), x, y)
 @gpu @inline Base.min(x::Float32, y::Float32) = ifelse(isnan(x) | (x < y), x, y)
 for f in (:sin, :cos, :tan, :exp, :exp2, :log, :log2, :tanh, :sinh, :cosh, :atan, :asin, :acos, :sqrt)

@@ -1,0 +1,3 @@
+using WasmTarget; include("demos/race_cpu.jl"); const E = WasmTarget.Entry; const F = Float32
+t = @elapsed b = WasmTarget.compile([E(start, (Int32, Int32, Int32)), E(frame, (F, F, F)), E(touch_, (F, F, F, F)), E(show_, ()), E(total, (Int32,))]; config = WasmTarget.Config(host_modules = ["screen"])); write("out/race_cpu.wasm", b); println("race_cpu: ", length(b), " bytes, ", round(t, digits = 1), " s")
+start(Int32(768), Int32(512), Int32(0)); frame(1f0, 0.037f0, 0.06f0); println("native: ", 1000 * @elapsed(frame(16f0, 0.037f0, 0.06f0)), " ms for 16 steps; ", total(Int32(1)), " ", total(Int32(2)))

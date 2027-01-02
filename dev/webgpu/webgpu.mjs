@@ -4,6 +4,7 @@
 //   const gpu = await makeWebGPU();
 //   const { instance } = await WebAssembly.instantiate(bytes, { ...imports, webgpu: gpu.imports }, { builtins: ['js-string'] });
 //   const result = await gpu.call(instance.exports.main, ...args);
+const FEATURES = ['timestamp-query'];
 const LIMITS = ['maxComputeWorkgroupStorageSize', 'maxStorageBufferBindingSize', 'maxBufferSize'];
 
 export async function makeWebGPU(given = {}) {
@@ -11,7 +12,7 @@ export async function makeWebGPU(given = {}) {
   if (!device) {
     const adapter = await globalThis.navigator?.gpu?.requestAdapter({ powerPreference: 'high-performance' });
     if (!adapter) throw new Error('this browser has no WebGPU');
-    device = await adapter.requestDevice({ requiredLimits: Object.fromEntries(LIMITS.map((n) => [n, adapter.limits[n]])) });
+    device = await adapter.requestDevice({ requiredFeatures: FEATURES.filter((f) => adapter.features.has(f)), requiredLimits: Object.fromEntries(LIMITS.map((n) => [n, adapter.limits[n]])) });
   }
   const U = GPUBufferUsage, errors = [], pipelines = new Map(), count = { runs: 0, pipelines: 0, written: 0, read: 0 };
   device.addEventListener('uncapturederror', (e) => errors.push(e.error.message));
@@ -28,6 +29,12 @@ export async function makeWebGPU(given = {}) {
   const grow = (k) => { if (k > words.length) { const w = new Uint32Array(Math.max(k, 2 * words.length)); w.set(words); words = w; } };
   let got = new Uint32Array(0), gotF = new Float32Array(0);
 
+  // The GPU's own clock, for whoever asks with `time`: a browser may say that work is done long after it is (Firefox looks every 100 ms).
+  const clock = device.features.has('timestamp-query') ? { set: device.createQuerySet({ type: 'timestamp', count: 2 }), at: device.createBuffer({ size: 16, usage: U.QUERY_RESOLVE | U.COPY_SRC }), on: false, first: true } : null;
+  const beginPass = () => {
+    if (!clock?.on) return enc().beginComputePass();
+    const w = { querySet: clock.set, endOfPassWriteIndex: 1 }; if (clock.first) { w.beginningOfPassWriteIndex = 0; clock.first = false; } return enc().beginComputePass({ timestampWrites: w });
+  };
   const endPass = () => { if (pass) { pass.end(); pass = null; } };
   const flush = () => { endPass(); if (encoder) { device.queue.submit([encoder.finish()]); encoder = null; } at = 0; };
   const enc = () => encoder ??= device.createCommandEncoder();
@@ -65,7 +72,7 @@ export async function makeWebGPU(given = {}) {
       const size = 4 * n; if (size > MOST) throw new Error('the arguments of a kernel take ' + size + ' bytes; the most is ' + MOST);
       if (at + MOST > ROOM) flush();
       device.queue.writeBuffer(args, at, words, 0, n);
-      pass ??= enc().beginComputePass();
+      pass ??= beginPass();
       pass.setPipeline(pipelines.get(key)); pass.setBindGroup(0, group, [at]); pass.dispatchWorkgroups(x, y, z);
       at += Math.ceil(size / STEP) * STEP; count.runs++;
     },
@@ -81,7 +88,9 @@ export async function makeWebGPU(given = {}) {
   async function read(from, k) {
     const b = device.createBuffer({ size: 4 * k, usage: U.MAP_READ | U.COPY_DST });
     endPass(); enc().copyBufferToBuffer(heap, 4 * from, b, 0, 4 * k); flush();
-    await b.mapAsync(GPUMapMode.READ); got = new Uint32Array(b.getMappedRange().slice(0)); b.destroy(); count.read += 4 * k;
+    let here = false; const mapped = b.mapAsync(GPUMapMode.READ).then(() => { here = true; });
+    const nudge = () => { if (!here) { device.queue.submit([]); setTimeout(nudge, 1); } }; setTimeout(nudge, 2);   // (Firefox looks for answers when something is submitted, else every 100 ms)
+    await mapped; got = new Uint32Array(b.getMappedRange().slice(0)); b.destroy(); count.read += 4 * k;
     if (errors.length) throw new Error('WebGPU: ' + errors.splice(0).join('\n'));
   }
   imports.read = new WebAssembly.Suspending(read);
@@ -89,6 +98,14 @@ export async function makeWebGPU(given = {}) {
     imports, device, count,
     call(f, ...a) { return WebAssembly.promising(f)(...a).then((r) => { flush(); return r; }, (e) => { flush(); throw e; }); },
     flush, done: () => { flush(); return device.queue.onSubmittedWorkDone(); },
+    // Runs `f`, which starts kernels and returns at once, and answers how many ms the GPU had for them: a promise, to go on without. null where
+    // the GPU has no clock.
+    time(f) {
+      if (!clock || clock.on) { f(); return null; }
+      flush(); clock.on = clock.first = true; f(); clock.on = false; endPass(); if (clock.first) return null;
+      const b = device.createBuffer({ size: 16, usage: U.MAP_READ | U.COPY_DST }), e = enc(); e.resolveQuerySet(clock.set, 0, 2, clock.at, 0); e.copyBufferToBuffer(clock.at, 0, b, 0, 16); flush();
+      return b.mapAsync(GPUMapMode.READ).then(() => { const [x, y] = new BigUint64Array(b.getMappedRange().slice(0)); b.destroy(); return Number(y - x) / 1e6; });
+    },
     heap: () => heap,
   };
 }

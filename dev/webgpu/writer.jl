@@ -3,13 +3,19 @@
 # A struct or tuple is never written: it is taken apart into its numbers (`Parts`), and the kernel's arguments are read where they are used.
 
 "What a kernel does that a GPU cannot, or that is not written yet."
-struct NotForTheGPU <: Exception; why::String; end
-Base.showerror(io::IO, e::NotForTheGPU) = print(io, "this kernel cannot run on the GPU: ", e.why)
+struct NotForTheGPU <: Exception; why::String; place::String; end
+NotForTheGPU(why::String) = NotForTheGPU(why, "")
+Base.showerror(io::IO, e::NotForTheGPU) = print(io, "this kernel cannot run on the GPU: ", e.why, e.place)
 refuse(s...) = throw(NotForTheGPU(string(s...)))
 
 struct Parts; type::Any; vals::Vector{Any}; end              # a struct, tuple or singleton, as its fields
 struct InArgs; type::Any; at::Int; end                       # a part of the arguments, by its byte
-const Value = Union{String,Parts,InArgs}
+# A Float64 that WebGPU does not have but that Float32 answers for. `once` false: it is a Float32 made wider, or a constant that is one. `once` true: one
+# operation on two of those, which rounded to Float32 is that operation in Float32 (Figueroa 1995: 53 bits are more than 2 * 24 + 1),
+# for / and sqrt as far as the GPU's own are right: WGSL allows them an error in the last place or two.
+struct Wider; narrow::String; once::Bool; end
+struct Exactly; x::Float64; end                              # a constant that is no Float32
+const Value = Union{String,Parts,InArgs,Wider,Exactly}
 wide(T) = T === Int64 || T === UInt64
 small(T) = T === Int8 || T === UInt8 || T === Int16 || T === UInt16          # held in 32 bits, always as the number it is
 function ty(@nospecialize(T))::String
@@ -24,6 +30,7 @@ mutable struct Writer
     vals::Dict{Any,Value}; types::Dict{Any,Any}
     helpers::Vector{Symbol}; group::Int; own::Int; atomic::Bool; barrier::Bool; flag::Bool
     loops::Vector{Any}; live::Set{Any}; together::Set{Any}
+    at::Int                                                  # the statement being written, for its line in the source
 end
 say(w::Writer, s...) = println(w.out, "  "^w.depth, s...)
 fresh!(w, p) = string(p, w.n += 1)
@@ -39,13 +46,14 @@ end
 # --- constants, arguments, and the parts of a value
 function literal(w, x)::Value
     T = typeof(x)
-    x isa Float32 && return isfinite(x) ? (signbit(x) ? "(-$(-x)f)" : "$(x)f") : "$(helper!(w, :jl_nonfinite))($(reinterpret(UInt32, x))u)"
+    x isa Float32 && return isfinite(x) && x !== -0f0 ? (signbit(x) ? "(-$(-x)f)" : "$(x)f") : "$(helper!(w, :jl_nonfinite))($(reinterpret(UInt32, x))u)"
     x isa Int32 && return x == typemin(Int32) ? "(-2147483647i - 1i)" : "($(x)i)"
     x isa Char && return "$(Int(reinterpret(UInt32, x)))u"
     x isa Union{UInt32,UInt16,UInt8} && return "$(Int(x))u"
     x isa Union{Int16,Int8} && return "($(x)i)"
     x isa Bool && return string(x)
     x isa Union{Int64,UInt64} && (u = x % UInt64; return "vec2<u32>($(Int(u % UInt32))u, $(Int((u >> 32) % UInt32))u)")
+    x isa Float64 && return Float64(Float32(x)) === x ? Wider(literal(w, Float32(x))::String, false) : Exactly(x)
     number(T) && ty(T)
     x isa Union{Type,Function,Symbol,Module,Nothing} && return Parts(T, [])
     isbits(x) && return Parts(T, Any[literal(w, getfield(x, k)) for k in 1:fieldcount(T)])
@@ -67,7 +75,7 @@ count_fields(x::Parts) = length(x.vals); count_fields(x::InArgs) = fieldcount(x.
 kind(x::Parts, i) = fieldtype(x.type, i); kind(x::InArgs, i) = fieldtype(x.type, i)
 # the same over every number of values of one shape
 function each(f, w, T, xs...)::Value
-    number(T) && return f(T, xs...)
+    number(T) && (T === Float64 && refuse(NO_FLOAT64); return f(T, xs...))
     return Parts(T, Any[each(f, w, fieldtype(T, k), (field(w, x, k) for x in xs)...) for k in 1:shape(T)])
 end
 shape(@nospecialize(T)) = T isa DataType && isconcretetype(T) && (isbitstype(T) || Base.issingletontype(T)) ? fieldcount(T) :
@@ -139,8 +147,36 @@ function convert_whole(w, n, T, F, x)
     end
     return n === :zext_int ? as(T, UInt32, as(UInt32, F, x)) : as(T, Int32, as(Int32, F, x))
 end
+const NO_FLOAT64 = "it computes with a Float64, and WebGPU has none. Write numbers as 0.5f0 and convert with Float32(x)"
+"An operation on Float64s, where Float32 gives the same answer."
+function in_float64(w, m::Symbol, args)::Value
+    x = args[1]; y = length(args) > 1 ? args[2] : nothing
+    if m in (:lt_float, :le_float, :eq_float, :ne_float)
+        x isa Wider && !x.once && y isa Wider && !y.once && return "($(x.narrow) $(FLOATS[m]) $(y.narrow))"
+        if y isa Exactly && x isa Wider && !x.once           # no Float32 lies between the constant and its neighbours
+            isnan(y.x) && return m === :ne_float ? "true" : "false"
+            m in (:eq_float, :ne_float) && return m === :ne_float ? "true" : "false"
+            return "($(x.narrow) <= $(literal(w, Float32(y.x, RoundDown))))"
+        elseif x isa Exactly && y isa Wider && !y.once
+            isnan(x.x) && return m === :ne_float ? "true" : "false"
+            m in (:eq_float, :ne_float) && return m === :ne_float ? "true" : "false"
+            return "($(y.narrow) >= $(literal(w, Float32(x.x, RoundUp))))"
+        end
+    elseif m in (:add_float, :sub_float, :mul_float, :div_float)
+        x isa Wider && !x.once && y isa Wider && !y.once && return Wider(bound!(w, "($(x.narrow) $(FLOATS[m]) $(y.narrow))"), true)
+    elseif m === :sqrt_llvm; x isa Wider && !x.once && return Wider(bound!(w, "sqrt($(x.narrow))"), true)
+    elseif m === :neg_float; x isa Wider && return Wider("(-$(x.narrow))", x.once)
+    elseif m === :abs_float; x isa Wider && return Wider("abs($(x.narrow))", x.once)
+    elseif m in (:floor_llvm, :ceil_llvm, :trunc_llvm, :rint_llvm); x isa Wider && !x.once && return Wider("$(ROUNDS[m])($(x.narrow))", false)
+    end
+    refuse(NO_FLOAT64)
+end
 function intrinsic(w, n::Symbol, a, args)::Value
     s = replace(string(n), "_fast" => ""); m = Symbol(s)
+    if n === :fpext; (constant(a[1]) === Float64 && type_of(w, a[2]) === Float32) || refuse(NO_FLOAT64); return Wider(args[2], false)
+    elseif n === :fptrunc
+        x = args[2]; constant(a[1]) === Float32 && x isa Union{Wider,Exactly} || refuse(NO_FLOAT64); return x isa Wider ? x.narrow : literal(w, Float32(x.x))
+    elseif n !== :have_fma && any(x -> x isa Union{Wider,Exactly}, args); return in_float64(w, m, args); end
     if n in (:bitcast, :sitofp, :uitofp, :fptosi, :fptoui, :trunc_int, :sext_int, :zext_int, :fptrunc, :fpext)
         T, F = constant(a[1]), type_of(w, a[2]); x = args[2]; ty(T); ty(F)
         n === :bitcast && return (wide(T) != wide(F) || T === Bool) && T !== F ? refuse("it reads a ", F, " as a ", T) : wide(T) ? x : as(T, F, x)
@@ -158,6 +194,11 @@ function intrinsic(w, n::Symbol, a, args)::Value
     haskey(FLOATS, m) && return "($x $(FLOATS[m]) $y)"
     haskey(ROUNDS, m) && return "$(ROUNDS[m])($x)"
     m === :neg_float && return "(-$x)"
+    if m in (:min_float, :max_float)
+        f = m === :min_float ? "min" : "max"; n !== m && return "$f($x, $y)"                      # (the fast ones leave NaN open)
+        nan = helper!(w, :jl_isnan); u(z) = "bitcast<u32>($z)"
+        return "select(select($(f == "min" ? "min" : "max")($x, $y), bitcast<f32>($(u(x)) $(f == "min" ? "|" : "&") $(u(y))), $x == $y), select($y, $x, $nan($x)), $nan($x) || $nan($y))"
+    end
     m in (:muladd_float, :fma_float) && return "fma($x, $y, $(args[3]))"
     n === :fpiseq && return same(w, T, x, y)
     n === :copysign_float && return "bitcast<f32>((bitcast<u32>($x) & 0x7fffffffu) | (bitcast<u32>($y) & 0x80000000u))"
@@ -303,7 +344,7 @@ end
 
 function block!(w, b, yields)
     for i in I.instructions(b)
-        s = i[:stmt]; id = i.ssa_idx; w.types[id] = T = widen(i[:type])
+        s = i[:stmt]; id = w.at = i.ssa_idx; w.types[id] = T = widen(i[:type])
         if s isa I.IfOp
             vars = variables(w, id, T <: Tuple ? T.parameters : ())
             say(w, "if (", condition(w, id, value(w, s.condition)), ") {"); inner(() -> block!(w, s.then_region, vars), w)
@@ -404,18 +445,27 @@ function find_live!(live, sci)
     return live
 end
 
+"Where in the source a statement comes from: the calls that lead to it, the kernel's own line first."
+function source_place(sci, id::Int)::String
+    calls = I.source_location(sci, id); isempty(calls) && return ""
+    name(m) = m isa Method ? string(m.name) : m isa Core.MethodInstance ? string(m.def.name) : string(m)
+    calls = [c for c in calls if c.line > 0 && !startswith(name(c.method), "macro expansion")]; isempty(calls) && return ""
+    shown = length(calls) > 6 ? [calls[1:3]; calls[end-2:end]] : calls
+    return join(("\n  $(k == 1 ? "in" : "called from there:") $(replace(name(c.method), r"^gpu_" => "")), $(basename(string(c.file))):$(c.line)" for (k, c) in enumerate(shown)))
+end
 "The compute shader of the structured code of `f(args...)`, whose argument `rest` holds all from there on if it is not 0, `T` the type of the tuple `(f, args...)` whose bytes it is given."
 function wgsl(sci, rest::Int, given::Type{<:Tuple})
     T = Tuple{(P <: Type ? Nothing : P for P in given.parameters)...}      # (a type among the arguments takes no bytes)
     isbitstype(T) || refuse("an argument is not plain data: ", join((P for P in T.parameters if !isbitstype(P)), ", "))
     used = Set{Any}(); I.walk((i, b) -> (s = i[:stmt]; Meta.isexpr(s, (:call, :invoke)) && push!(used, I.resolve_call(b, i)[1]); nothing), sci)
-    w = Writer(IOBuffer(), 1, 0, Dict{Any,Value}(), Dict{Any,Any}(), Symbol[], 0, 0, heap_atomic in used || heap_cas in used, group_barrier in used, false, [], find_live!(Set{Any}(), sci), find_together!(Set{Any}(), sci.entry))
+    w = Writer(IOBuffer(), 1, 0, Dict{Any,Value}(), Dict{Any,Any}(), Symbol[], 0, 0, heap_atomic in used || heap_cas in used, group_barrier in used, false, [], find_live!(Set{Any}(), sci), find_together!(Set{Any}(), sci.entry), 0)
     for (i, P) in enumerate(T.parameters); w.types[(:par, i)] = given.parameters[i]; w.vals[(:par, i)] = read_arg(w, InArgs(P, Int(fieldoffset(T, i)))); end
     if rest > 0
         R = Tuple{T.parameters[rest:end]...}; w.types[(:par, rest)] = R
         w.vals[(:par, rest)] = Parts(R, Any[read_arg(w, InArgs(T.parameters[i], Int(fieldoffset(T, i)))) for i in rest:fieldcount(T)])
     end
-    block!(w, sci.entry, nothing)
+    try; block!(w, sci.entry, nothing)
+    catch e; rethrow(e isa NotForTheGPU && isempty(e.place) ? NotForTheGPU(e.why, source_place(sci, w.at)) : e); end
     body = String(take!(w.out)); io = IOBuffer()
     for n in w.helpers; println(io, getproperty(WGSL_PRELUDE, n).code); end
     println(io, "override size_x: u32 = 1u; override size_y: u32 = 1u; override size_z: u32 = 1u;")

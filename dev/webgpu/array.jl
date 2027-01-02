@@ -44,7 +44,7 @@ mutable struct WebGPUArray{T,N} <: AbstractGPUArray{T,N}
     WebGPUArray{T,N}(data::DataRef, offset::Int, dims::Dims{N}) where {T,N} = (element_ok(T); own!(new{T,N}(data, offset, dims)))
 end
 own!(a::WebGPUArray) = finalizer(GPUArrays.unsafe_free!, a)
-element_ok(T) = storable(T) || throw(ArgumentError("a WebGPUArray holds Float32, Bool, whole numbers of up to 64 bits, and structs and tuples of them, not $T" *
+element_ok(T) = can_store(T) || throw(ArgumentError("a WebGPUArray holds Float32, Bool, whole numbers of up to 64 bits, and structs and tuples of them, not $T" *
     (T === Float64 ? ": WebGPU has no 64-bit floats. Use Float32.(x)" : "")))
 WebGPUArray{T,N}(::UndefInitializer, dims::NTuple{N,Integer}) where {T,N} = WebGPUArray{T,N}(undef, map(Int, dims))
 WebGPUArray{T,N}(::UndefInitializer, dims::Vararg{Integer,N}) where {T,N} = WebGPUArray{T,N}(undef, map(Int, dims))

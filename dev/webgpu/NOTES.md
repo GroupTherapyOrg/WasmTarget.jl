@@ -16,6 +16,15 @@ What real kernels ran into, and what became of it. Each line is something to sup
 | A type as an argument, such as `Float32` | known when the shader is made, takes no bytes |
 | `Symmetric`, `LowerTriangular`, which hold a `Char` | a `Char` is a UInt32 |
 
+| `x < 0.5`, `Float32(0.5 * x)`: a Float64 constant beside a Float32, common in code written for CUDA | a comparison, or one operation rounded to Float32 at once, gives the same answer in Float32 and is done there. Longer Float64 arithmetic is refused |
+| An Int32 compared with a Float32, which Base does in Float64 | compared exactly, as Base does for 64 bits |
+| A tuple such as `(Float32, Int64)` in an array, which Julia lays out with a gap | the GPU's side keeps the gap too. It read the wrong word before, so `findmin` was wrong |
+
+## To say in the docs
+
+- Division and `sqrt` of a Float32 can differ from the processor in the last digit, as WGSL allows.
+- Numbers below about 1.2e-38 become 0. `norm` of a vector with values near 1e38 is 0 for that reason: its scale is such a number.
+
 ## Refused when the program is compiled, with a message
 
 - Float64 and Float16, and what to write instead
@@ -25,7 +34,10 @@ What real kernels ran into, and what became of it. Each line is something to sup
 
 ## To do
 
-- [ ] Say the line of the kernel in each refusal. Now it names the call, not the place.
+- [x] The line of the kernel in each refusal, and the calls that lead to it
+- [ ] `reduce` with a function of one's own is refused, for it may need its elements in order. CUDA.jl accepts it
+- [ ] `unique` keeps NaNs whose bits differ
+- [ ] Longer Float64 arithmetic as Float32, as an opt-in, for packages written for CUDA
 - [ ] `@atomic` on `@localmem` arrays
 - [ ] Atomics on Int64, and on numbers of 1 and 2 bytes
 - [ ] An error in a kernel says only that there was one. Keep which kernel, and which kind of error.
@@ -40,3 +52,19 @@ What real kernels ran into, and what became of it. Each line is something to sup
 - [ ] KernelAbstractions' `CPU()` in a compiled program
 - [ ] The module of the first demo is 776 KB: find what is in it
 - [ ] Safari and Firefox
+
+## From packages
+
+- WaterLily.jl 1.13.0 runs unchanged on the browser's GPU when driven from a desktop session: 80 steps, within 1.1e-6 of the processor's speeds. Compiled ahead of time it needs:
+  - [x] `hasmethod(f, Tuple{...})` of types known when compiled (an overlay in `wtdemo.jl`; it belongs in WasmTarget)
+  - [x] a simulation whose type is known: `Flow(...)::GPUFlow` in `demos/waterlily.jl`
+  - [ ] the kernel launch in its `BC!`, where the analysis loses the type of `(; ndrange)`
+- [ ] Warn when a program keeps an object of unknown type in a global, and name the global: every error after that one only follows from it
+- [ ] Firefox answers `onSubmittedWorkDone` late, about every 100 ms. Time with timestamp queries, and never wait for it in a loop
+
+## The playground
+
+- [ ] `webgpu` as a library of the page, got as a program first calls it, as the C libraries are
+- [ ] the shader writer as a package of the page, so that a kernel typed there is compiled there
+- [ ] the draw call shows a canvas under the prompt
+- [ ] a ready-made "GPU" example
