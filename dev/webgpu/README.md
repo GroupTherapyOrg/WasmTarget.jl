@@ -1,12 +1,12 @@
-# Julia functions as WebGPU shaders, a first try
+# Kernels on WebGPU
 
-`wgsl.jl` writes the WGSL of a Julia function of `Float32`s from Julia's own typed, optimized code. IRStructurizer.jl makes nested loops and
-branches of its jumps, and the rest is one line of WGSL for each statement. There is no LLVM.
+KernelAbstractions.jl kernels on WebGPU, without LLVM. Work in progress, not part of the package yet.
 
-* `try.jl` writes five shaders, with native Julia's answers to compare with. It needs IRStructurizer.jl.
-* `run.mjs` runs them on the GPU in Chromium and compares. Set `PLAYWRIGHT_FROM` to a folder that has Playwright, with a slash at its end.
+- `device.jl`: what a kernel can use on the GPU (arrays, shared and private memory, atomics, `Float32` math)
+- `compile.jl`: Julia's compiler over those methods, nested by IRStructurizer.jl
+- `writer.jl`: that code written as WGSL, WebGPU's language
+- `prelude.jl`: 64-bit whole numbers in WGSL, from WebGPU.jl (MIT, `LICENSE-WebGPU.jl`)
+- `kernels.jl`, `fake.jl`, `run.jl`: kernels, a backend that only records its launches, and the program that writes them to `out/` with the CPU's answers
+- `gpu.mjs`: runs them in Chromium and compares every element
 
-It knows `Float32`, `Int32`, `UInt32`, `Bool` and the `Int64` of loop counters, and refuses anything else by name. Answers can differ from native
-Julia's in the last digit, where the GPU's compiler fuses a product and a sum.
-
-`prelude.jl` is from [WebGPU.jl](https://github.com/JuliaAPlavin/WebGPU.jl) (`src/compiler/prelude.jl`), under the license in `LICENSE-WebGPU.jl`.
+Run `julia --project=<an environment with KernelAbstractions 0.10, IRStructurizer 0.8, Atomix and Adapt> run.jl`, then `node gpu.mjs` (with Playwright; `PLAYWRIGHT_FROM` is the folder it is installed in).
