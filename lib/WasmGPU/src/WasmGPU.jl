@@ -25,7 +25,7 @@ const I = IRStructurizer
 using GPUArrays: DataRef
 using GPUArraysCore: AbstractGPUArrayStyle
 using Adapt: WrappedArray
-export WebGPUBackend, WebGPUArray, WebGPUVector, WebGPUMatrix, show_image, rgb
+export WebGPUBackend, WebGPUArray, WebGPUVector, WebGPUMatrix, show_image, animate, rgb
 
 include("prelude.jl")
 include("device.jl")

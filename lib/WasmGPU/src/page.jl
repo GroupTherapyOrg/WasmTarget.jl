@@ -38,3 +38,28 @@ Show a matrix of colors (`rgb(r, g, b)`) that is on the GPU under the prompt. Ca
 an animation.
 """
 show_image(a::WebGPUMatrix{UInt32}) = (ccall((:gpu_draw, "webgpu"), Int32, (Int32, Int32, Int32), byte_at(a, 1) ÷ 4, size(a, 1), size(a, 2)) == 0 || failed(); nothing)
+
+# A picture that goes on when its line is done: the page calls `next_frame` while the picture can be seen and Julia has nothing else to do. It has it as a
+# C library has a function it is given, so a frame has no source text to read.
+const LIVE = Ref{Any}(nothing)
+set_live(f::Ptr{Cvoid}) = ccall((:gpu_live, "webgpu"), Cvoid, (Ptr{Cvoid},), f)
+"What the page calls for a frame. An error ends the animation, and is said under the picture."
+function next_frame(x::Float32, y::Float32, t::Float32)
+    LIVE[] === nothing && return nothing
+    try; (f, image) = LIVE[]; Base.invokelatest(f, x, y, t); show_image(image)
+    catch e; animate(); s = "ERROR: " * sprint(showerror, e); ccall((:gpu_said, "webgpu"), Cvoid, (Ptr{UInt8}, Int32), s, sizeof(s)); end
+    return nothing
+end
+"""
+    animate(image) do x, y, t
+        # change `image`
+    end
+
+Draw a matrix of colors (`rgb(r, g, b)`) that is on the GPU under the prompt, again and again. `x` and `y` are where the mouse is over it, from 0 to 1,
+and `t` is the time in seconds. The prompt stays free: a function that is defined anew is the next frame's. Another `animate` takes its place, and
+`animate()` ends it.
+"""
+function animate(f, image::WebGPUMatrix{UInt32})
+    LIVE[] = (f, image); f(0.5f0, 0.5f0, 0f0); show_image(image); set_live(@cfunction(next_frame, Cvoid, (Float32, Float32, Float32))); return nothing
+end
+animate() = (LIVE[] = nothing; set_live(C_NULL))

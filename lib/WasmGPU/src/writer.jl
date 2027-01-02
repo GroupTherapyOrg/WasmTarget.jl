@@ -520,7 +520,9 @@ function wgsl(sci, rest::Int, given::Type{<:Tuple})
     w.own > 0 && println(io, "var<private> own_memory: array<u32, $(w.own)>;")
     # (WGSL's exchange may fail for no reason)
     heap_cas in used && println(io, "fn heap_cas(at: u32, old: u32, new_: u32) -> u32 { loop { let r = atomicCompareExchangeWeak(&heap[at], old, new_); if (r.exchanged || r.old_value != old) { return r.old_value; } } }")
-    println(io, "@compute @workgroup_size(size_x, size_y, size_z)\nfn main(@builtin(workgroup_id) group_id: vec3<u32>, @builtin(local_invocation_id) local_id: vec3<u32>, @builtin(local_invocation_index) local_index: u32, @builtin(num_workgroups) groups_id: vec3<u32>) {")
+    println(io, "@compute @workgroup_size(size_x, size_y, size_z)\nfn main(@builtin(workgroup_id) here: vec3<u32>, @builtin(local_invocation_id) local_id: vec3<u32>, @builtin(local_invocation_index) local_index: u32) {")
+    # A launch may take several dispatches (`KI.launch`): after the arguments come the groups before this one, and the groups of all
+    at = cld(sizeof(T), 4); println(io, "let group_id = here + vec3<u32>(args[$at], args[$(at + 1)], args[$(at + 2)]); let groups_id = vec3<u32>(args[$(at + 3)], args[$(at + 4)], args[$(at + 5)]);")
     print(io, body, "}\n")
     return String(take!(io))
 end

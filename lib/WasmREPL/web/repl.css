@@ -68,4 +68,4 @@
 @media (prefers-reduced-motion: reduce) { .jr *, .jr *::before { animation-duration: 4s !important; transition: none !important; } .jr-line i { animation: none !important; width: 100% !important; } }
 
 /* a picture drawn on the GPU */
-.jr-picture { display: block; max-width: 100%; height: auto; margin: .5rem 0; border-radius: .4rem; }
+.jr-picture { display: block; max-width: 100%; max-height: min(26rem, 55vh); height: auto; touch-action: pan-y; margin: .5rem 0; border-radius: .4rem; }

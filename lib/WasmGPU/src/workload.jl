@@ -16,5 +16,6 @@ const HAS_GPU = try; resize_heap(Page(), 1 << 18); true; catch; false; end
         Array(a .* 2 .+ 1); a .= sqrt.(a); sum(a); sum(a .^ 2 .+ 1); maximum(a); Array(b * b); fill!(a, 1f0)
         picture = WebGPUArray{UInt32}(undef, 2, 2)
         warm!(WebGPUBackend(), 64)(picture, b, 1f0; ndrange = size(picture)); show_image(picture)
+        animate((x, y, t) -> warm!(WebGPUBackend())(picture, b, x + t; ndrange = size(picture)), picture); next_frame(0.1f0, 0.2f0, 0.3f0); animate()
     end
 end
