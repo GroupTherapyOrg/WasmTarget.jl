@@ -17,6 +17,7 @@ using WasmMakie # draws the plot of an example, in a canvas Therapy gives it
 
 include("compile_programs.jl")
 include("playground.jl")
+include("gpu_demos.jl")
 
 # Preserve relative THERAPY_CACHE_DIR (e.g. ".therapy-cache" from CI actions)
 # before switching cwd into docs/, so actions/cache restores and saves the exact dir.
@@ -58,6 +59,9 @@ app = App(
 )
 
 staticfiles(app, Playground.files(joinpath(isempty(CACHE) ? joinpath(@__DIR__, ".cache") : CACHE, "playground")), Playground.MOUNT)
+
+# the demos of the GPU page: compiled programs, and the scripts that run them
+staticfiles(app, GpuDemos.files(joinpath(isempty(CACHE) ? joinpath(@__DIR__, ".cache") : CACHE, "gpu-demos")), GpuDemos.MOUNT)
 
 Therapy.run(app)
 

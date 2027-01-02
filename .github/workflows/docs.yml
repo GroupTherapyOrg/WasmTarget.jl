@@ -48,7 +48,7 @@ jobs:
 
       - name: Verify every page and example was built
         run: |
-          for page in index getting-started/index playground/index works/index examples/index differences/index api/index; do
+          for page in index getting-started/index playground/index gpu/index works/index examples/index differences/index api/index; do
             test -s "docs/dist/$page.html"
           done
           for program in shapes tasks dates regex bignum matrix parser lorenz table; do
