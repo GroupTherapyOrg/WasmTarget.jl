@@ -64,7 +64,9 @@ What real kernels ran into, and what became of it. Each line is something to sup
 - [x] WaterLily waited for 9 reads a step, its solver's sums. `demos/waterlily.jl` has its own `solver!` that leaves sums on the GPU (`reduced` in `fixed.jl`) and reads 3 times, with the same numbers to the last bit. In Chromium 7.8 to 4.4 ms a step, in Firefox 17 to 9 ms
 - [x] Firefox answers a read after 100 ms unless something is submitted meanwhile. Ask at once and then every millisecond: 1.1 ms a read. (from 23 to 17 ms a step) A tight loop of messages instead of timers makes it 200 ms
 - [ ] Reading less should not need a solver of our own: a sum that stays on the GPU until it is asked for, for any package
-- [ ] WaterLily's step is 286 dispatches, many of them on its smallest grids. What does one cost in each browser?
+- [x] In Firefox 13 of the 14 ms of a WaterLily step were waiting, for 286 dispatches handed over in three parts. Handing them over took 0.2 ms. With `itmx = 1` (one cycle had always been enough), `maxlevels = 3` and the length of a step read once for each picture, a step is 174 dispatches and a picture waits once: 3.0 ms in Firefox, 2.6 in Chromium, for 98,000 cells. On the processor these settings gave the same wake, with what is left unsolved at 0.0012 (WaterLily's own limit is 0.002)
+- The newest timings, GPU and one thread of the processor, in ms a step: Chromium 1.2 and 4.4, 2.6 and 18, 9.1 and 73; Firefox 1.6 and 7.6, 3.0 and 28, 8.8 and 113. Those above are from before
+- [ ] A dispatch costs about 15 microseconds however small it is. Several small loops in one dispatch?
 - [ ] Time every demo in Firefox too, not only in Chromium
 - [ ] Warn when a program keeps an object of unknown type in a global, and name the global: every error after that one only follows from it
 - [ ] Firefox answers `onSubmittedWorkDone` late, about every 100 ms. Time with timestamp queries, and never wait for it in a loop
