@@ -49,6 +49,17 @@ end
     @test only(Main.WTChild.run_cases([Main.WTChild.RunCase("asks_there", W.compile(asks_there, (Int64,)), (3,), Main.WTChild.native_answer(identity, (4,)))])).ok
 end
 
+# GPU kernels are made so: the code of a call is written by a generator, which refuses what it cannot write
+@generated picked(::Val{N}) where {N} = N < 3 ? :(N) : error("`picked` has $N, and the most is 2")
+picks_two(n::Int64) = picked(Val(2)) + n
+picks_five(n::Int64) = picked(Val(5)) + n
+
+@testset "a generator's own error is in the refusal" begin
+    @test !isempty(W.compile(picks_two, (Int64,)))
+    local said = try; W.compile(picks_five, (Int64,)); ""; catch e; sprint(showerror, e); end
+    @test occursin("The generated function `picked` raised an error as its code was made:\n  `picked` has 5, and the most is 2", said)
+end
+
 @testset "a documented function inside another" begin
     # (the hint is still there in what Julia's optimizer leaves)
     @test any(s -> Meta.isexpr(s, :meta), only(code_typed(Documented.d1, (Int64,)))[1].code)
