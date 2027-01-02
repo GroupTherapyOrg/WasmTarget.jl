@@ -1,12 +1,12 @@
-# playground.jl: the files of the playground, Julia itself compiled to WebAssembly. They are 69 MB, so they are not in the repository:
+# playground.jl: the files of the playground, Julia itself compiled to WebAssembly. They are 79 MB, so they are not in the repository:
 # lib/WasmREPL builds them, a release holds them, and the site takes the ones whose hash is written here.
 #
 # A folder in WASMREPL_FILES is used in their place, to look at files that are not released.
 module Playground
 using SHA, Downloads
 
-const RELEASE = "https://github.com/GroupTherapyOrg/WasmTarget.jl/releases/download/wasmrepl-0.1.0-dev.6/wasmrepl-page.tar.gz"
-const HASH = "c824d9689a219968cc7f834d9140f9e8f5dd5ecc5c9717766c4dd27fc558a0ee"
+const RELEASE = "https://github.com/GroupTherapyOrg/WasmTarget.jl/releases/download/wasmrepl-0.1.0-dev.8/wasmrepl-page.tar.gz"
+const HASH = "c88f51b8edfaa9e0d4db85670ea00a3a90c5cad96091862fdf7adc73f615715e"
 
 "The folder of the playground's files, downloaded into `cache` the first time."
 function files(cache::AbstractString)
