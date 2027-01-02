@@ -87,9 +87,10 @@ mutable struct PMethod
     specs::Any                     # its PSpecs, or what gives them
     facts::PSvec                   # what its code says of it (src/compiler.jl)
     const instances::Vector{Any}   # its `MethodInstance`s
+    external::Any                  # the table it is in, where that is not the one of all methods (foreign.jl)
 end
 PMethod(name::Symbol, m::PModule, @nospecialize(sig), nargs::Int, isva::Bool, nparams::Int, file::Symbol, line::Int, @nospecialize(code), @nospecialize(gen), had::Dict{UInt,Any}, facts::PSvec) =
-    PMethod(name, m, sig, nargs, isva, nparams, file, line, code, gen, had, nothing, facts, Any[])
+    PMethod(name, m, sig, nargs, isva, nparams, file, line, code, gen, had, nothing, facts, Any[], nothing)
 "Julia's optimized code of a method for some types of its arguments (`Core.CodeInstance`), and who was optimized counting on it."
 mutable struct PSpec
     const method::Union{Nothing,PMethod}     # or nothing: only a call's types, that some code was optimized by
@@ -402,7 +403,7 @@ function pointed(T::PData, a::Int)::PPtr
     return PPtr(T, nothing, a)
 end
 elem_type(m::PMem) = m.type.params[2]
-elem_width(@nospecialize(T))::Int = T isa PData ? (local w = bit_width(T); w > 0 ? bytes_of(w) : T === NAMES.any || filled(T.name).abstract || filled(T.name).mutable || holds_itself(T) ? 8 : size_of(T)) : T isa PUnion && isbits_union(T) ? maximum(elem_width, union_parts(T)) : 8
+elem_width(@nospecialize(T))::Int = T isa PData ? (local w = bit_width(T); w > 0 ? bytes_of(w) : T === NAMES.any || !(is_bits(T) || held_inline(T)) ? 8 : size_of(T)) : T isa PUnion && isbits_union(T) ? maximum(elem_width, union_parts(T)) : 8
 has_values(m::PMem)::Bool = isempty(m.b) && isempty(m.w)
 mem_width(m::PMem)::Int = m.kind > 3 ? WIDTHS[m.kind] >> 3 : isempty(m.b) && m.n > 0 ? elem_width(elem_type(m)) : 1
 isbits_union(u::PUnion)::Bool = (for p in union_parts(u); p isa PData && is_bits(p) || return false; end; true)
@@ -415,32 +416,66 @@ function is_bits(T::PData)::Bool
 end
 function plain_bits(T::PData)::Bool
     concrete(T) || return false
-    T.name === NAMES.Tuple || !filled(T.name).mutable || return false
+    may_inline(T.name) || return false
     (T === T_.String || T === T_.Symbol || T === T_.Module || T === T_.svec || T.name === T_.Memory || T === KINDS.DataType || T === KINDS.Union || T === KINDS.UnionAll) && return false
     T.name.primitive > 0 && return true
     for t in field_types(T); (t isa PData ? is_bits(t) : t isa PUnion && isbits_union(t)) || return false; end
     return true
 end
-"Whether an immutable type's values hold values of its own name, which are then kept by reference (jltypes.c `references_name`, `mayinlinealloc`).
-A tuple in a tuple is no such case: it is of another type."
-holds_itself(T::PData)::Bool = T.name !== NAMES.Tuple && get!(() -> (local seen = UInt[]; any(t -> holds_name(t, T.name, seen), field_types(T))), HOLDS_ITSELF, T.id)
-function holds_name(@nospecialize(t), n::PName, seen::Vector{UInt})::Bool
-    t isa PUnion && return holds_name(t.a, n, seen) || holds_name(t.b, n, seen)
-    t isa PData || return false
-    t !== NAMES.any || return false
-    t.name === n && return true
-    (filled(t.name).abstract || filled(t.name).mutable || t.name.primitive > 0 || t.id in seen) && return false
-    push!(seen, t.id)
-    return any(x -> holds_name(x, n, seen), field_types(t))
+"Julia's `isbitstype`: plain bits with no union inside, whose kind is no bits of its value."
+all_bits(T::PData)::Bool = is_bits(T) && all(t -> t isa PData && all_bits(t), T.name.primitive > 0 ? NO_VALUES : field_types(T))
+"Whether an immutable type's values may lie inside what holds them (`jl_typename_t.mayinlinealloc`). Julia decides it once, as the type is defined
+(builtins.c `jl_f__typebody`): not where a field or the supertype can refer to the type itself, and not for some of its own types (jltypes.c)."
+function may_inline(n::PName)::Bool
+    get!(MAY_INLINE, n.id) do
+        filled(n)
+        (n.abstract || n.mutable) && return false
+        (n === NAMES.Tuple || n === NAMES.NamedTuple || n.primitive > 0) && return true
+        n.mod === ROOT.Core && n.name in (:Union, :UnionAll, :Intersect, :TypeEq, :TypeEgal, :TypeofVararg, :GlobalRef, :DebugInfo) && return false
+        isempty(n.types) || !refers_to(n.super, n, false, true) || return false
+        return !any(t -> refers_to(t, n, true, true), n.types)
+    end
 end
-const HOLDS_ITSELF = Dict{UInt,Bool}()
+const MAY_INLINE = Dict{UInt,Bool}()
+"builtins.c `references_name`: whether a field of type `x` may refer to the type named `n`, which has no layout yet."
+function refers_to(@nospecialize(x), n::PName, layout::Bool, free::Bool)::Bool
+    free && !has_free(x) && (free = false)
+    while x isa PAll
+        (refers_to(x.var.lb, n, false, free) || refers_to(x.var.ub, n, false, free)) && return true
+        x = x.body
+    end
+    x isa PUnion && return refers_to(x.a, n, layout, free) || refers_to(x.b, n, layout, free)
+    x isa PVararg && return refers_to(x.T, n, layout, free) || refers_to(x.N, n, layout, free)
+    x isa PTypeOf && return refers_to(x.T, n, true, free)    # (`Type` is abstract: it has no layout)
+    x isa PData || return false
+    layout && x.name === n && return true
+    layout = x.name === n || x.name === T_.Memory || !one_layout(x.name)
+    layout || (layout = free && any(t -> !(t isa PVar) && has_free(t), x.name.types))
+    return any(t -> refers_to(t, n, layout, free), x.params)
+end
+"jltypes.c `jl_has_fixed_layout`, of a type's wrapper: whether its values lie the same way whatever its parameters are."
+one_layout(n::PName)::Bool = (filled(n); n.primitive > 0 || !(n.abstract || n === NAMES.Tuple || n === NAMES.NamedTuple) && !any(t -> by_parameters(t, nothing), n.types))
+"jltypes.c `layout_uses_free_typevars`."
+function by_parameters(@nospecialize(x), bound::Union{Nothing,Bound})::Bool
+    x isa PVar && return !bound_in(x, bound)
+    x isa PAll && return by_parameters(x.body, Bound(x.var, bound))
+    x isa PUnion && return by_parameters(x.a, bound) || by_parameters(x.b, bound)
+    x isa PVararg && return by_parameters(x.N, bound) || by_parameters(x.T, bound)
+    x isa PData && !concrete(x) && may_inline(x.name) && !one_layout(x.name) || return false
+    x.name === NAMES.Tuple && return true
+    return any(t -> by_parameters(t, bound), x.name === NAMES.NamedTuple ? x.params : field_types(x))
+end
 "Whether a value of this type is plain bits where it is held."
 bits_inside(@nospecialize(t))::Bool = t isa PData ? is_bits(t) : t isa PUnion && isbits_union(t)
 "Whether a value of this type lies inside what holds it, though it refers to others."
-held_inline(@nospecialize(t))::Bool = t isa PData && !is_bits(t) && concrete(t) && !filled(t.name).mutable && !holds_itself(t) &&
+held_inline(@nospecialize(t))::Bool = t isa PData && !is_bits(t) && concrete(t) && may_inline(t.name) && all_set(t) &&
     !(t === T_.String || t === T_.Symbol || t === T_.Module || t === T_.svec || t.name === T_.Memory || t === KINDS.DataType || t === KINDS.Union || t === KINDS.UnionAll)
+"Whether every field of a value is set as it is made: one that may not be is kept by reference (datatype.c jl_datatype_isinlinealloc)."
+all_set(T::PData)::Bool = T.name === NAMES.Tuple || T.name === NAMES.NamedTuple || T.name.ninit >= length(T.name.types)
 "How many references a value of this type holds, those of the values inside it among them."
 references(T::PData)::Int = (local n = 0; for t in field_types(T); bits_inside(t) || (n += held_inline(t) ? references(t::PData) : 1); end; n)
+"Whether a field of this type has a byte after it, which says of which type of a union its value is."
+has_tag(@nospecialize(t))::Bool = t isa PUnion && isbits_union(t)
 function size_of(T::PData)::Int       # with C's padding (datatype.c jl_compute_field_offsets)
     local w = bit_width(T)
     w > 0 && return bytes_of(w)
@@ -448,13 +483,14 @@ function size_of(T::PData)::Int       # with C's padding (datatype.c jl_compute_
     for t in field_types(T)
         local s = elem_width(t); local a = align_of(t)
         al = max(al, a)
-        at = (at + a - 1) ÷ a * a + s + (t isa PUnion && isbits_union(t) ? 1 : 0)
+        at = (at + a - 1) ÷ a * a + s + has_tag(t)
     end
     return (at + al - 1) ÷ al * al
 end
-align_of(@nospecialize(t))::Int = t isa PData ? (local w = bit_width(t); w > 0 ? min(nextpow(2, cld(w, 8)), 16) : is_bits(t) ? maximum(align_of, field_types(t); init = 1) : 8) : t isa PUnion && isbits_union(t) ? maximum(align_of, union_parts(t)) : 8
+align_of(@nospecialize(t))::Int = t isa PData ? (local w = bit_width(t); w > 0 ? min(nextpow(2, cld(w, 8)), 16) : is_bits(t) || held_inline(t) ? maximum(align_of, field_types(t); init = 1) : 8) : t isa PUnion && isbits_union(t) ? maximum(align_of, union_parts(t)) : 8
 
 const LAYOUTS = Dict{UInt,PMem}()
+has_layout(x::PData)::Bool = concrete(x) || x.name === T_.Memory || one_layout(x.name)
 "What `DataType.layout` points at (julia.h jl_datatype_layout_t): the header, then each field's size and place, in 32 bits each."
 function layout_of(T::PData)::PMem
     get!(LAYOUTS, T.id) do
@@ -465,7 +501,7 @@ function layout_of(T::PData)::PMem
         local ts = array || T.name.primitive > 0 || T === T_.String || T === T_.Symbol || T === T_.Module || T === T_.svec ? Any[] : field_types(T)
         local size, align = array ? (elem_width(E), align_of(E)) : (T === T_.String || T === T_.Symbol || T === T_.svec || T === T_.Module ? 8 : size_of(T), maximum(align_of, ts; init = isempty(ts) && T.name.primitive > 0 ? align_of(T) : 1))
         local boxed = isempty(ts) ? 0 : references(T)
-        local filled_ = sum(t -> elem_width(t) + (t isa PUnion && isbits_union(t) ? 1 : 0), ts; init = 0)
+        local filled_ = sum(t -> elem_width(t) + has_tag(t), ts; init = 0)
         local padding = !isempty(ts) && (filled_ < size || any(t -> t isa PData && is_bits(t) && layout_of(t).b[17+2] & 0x01 == 0x01, ts))
         local flags = (padding ? 1 : 0) | 2 << 1 | (array ? (inline ? 0 : union ? 2 : 1) << 3 : 0) | (is_bits(T) && !padding ? 1 << 7 : 0)
         append!(u8, u32(size)); append!(u8, u32(length(ts))); append!(u8, u32(array ? 1 : boxed)); append!(u8, u32(0xffffffff)); append!(u8, u16(align)); append!(u8, u16(flags))
@@ -542,7 +578,8 @@ function byte_of(@nospecialize(x), at::Int, @nospecialize(T))::UInt8
         local a, s = align_of(t), elem_width(t)
         off = (off + a - 1) ÷ a * a
         off <= at < off + s && return byte_of(y, at - off, t)
-        off += s
+        at == off + s && has_tag(t) && return ((findfirst(p -> type_of(y) === p, union_parts(t))::Int) - 1) % UInt8
+        off += s + has_tag(t)
     end
     return 0x00
 end
@@ -565,7 +602,7 @@ function set_byte!(@nospecialize(b), at::Int, u::UInt8)::Nothing
             local a, s = align_of(t), elem_width(t)
             off = (off + a - 1) ÷ a * a
             off <= at < off + s && (b.f[i] = with_byte(b.f[i], at - off, u); return nothing)
-            off += s
+            off += s + has_tag(t)
         end
     elseif b isa Library
         poke(b, at, UInt128(u), 1)
@@ -624,7 +661,8 @@ function from_bytes(bytes::Vector{UInt8}, from::Int, T::PData)
     local at = 0; local vs = Any[]
     for t in field_types(T)
         local a = align_of(t); at = (at + a - 1) ÷ a * a
-        push!(vs, from_bytes(bytes, from + at, t::PData)); at += elem_width(t)
+        local s = elem_width(t)
+        push!(vs, from_bytes(bytes, from + at, (has_tag(t) ? union_parts(t)[bytes[from+at+s+1]+1] : t)::PData)); at += s + has_tag(t)
     end
     return T.name === NAMES.Tuple ? PTuple(vs, T) : T.instance === nothing ? PObj(T, vs) : T.instance
 end
@@ -696,7 +734,7 @@ function record_field(@nospecialize(x), n::Symbol)
         n === :instance && return instance_of(x)
         n === :hash && return hash_type(x) % Int32
         n === :flags && return type_flags(x)
-        n === :layout && return PPtr(T_.PtrNothing, concrete(x) || x.name === T_.Memory ? layout_of(x) : nothing, 0)
+        n === :layout && return PPtr(T_.PtrNothing, has_layout(x) ? layout_of(x) : nothing, 0)
     elseif x isa PName
         n === :name && return x.name
         n === :module && return x.mod
@@ -760,6 +798,7 @@ function record_field(@nospecialize(x), n::Symbol)
         n === :recursion_relation && return (local r = x.facts.v[F_RECURSION]; r === nothing ? UNDEF : r)
         n === :generator && return x.generator === nothing ? UNDEF : x.generator
         n === :interferences && return new_mem(T_.MemoryAny, 0)
+        n === :external_mt && return x.external === nothing ? UNDEF : x.external
     end
     return UNDEF
 end
@@ -775,7 +814,7 @@ end
 function type_flags(x::PData)::UInt16
     x.flags >= 0 && return UInt16(x.flags)
     local n = filled(x.name); local whole = concrete(x)
-    local out = UInt16((x.free ? 1 : 0) | (whole ? 2 : 0) | (is_bits(x) ? 8 : 0) | (n.primitive != 0 ? 0x0080 : 0))
+    local out = UInt16((x.free ? 1 : 0) | (whole ? 2 : 0) | (all_bits(x) ? 8 : 0) | (n.primitive != 0 ? 0x0080 : 0))
     x.name === NAMES.Tuple && all(dispatched, x.params) && (out |= 0x0004)
     x.name === NAMES.Tuple && !all(p -> p !== BOTTOM && (p isa PVararg ? p.T !== BOTTOM : ptype(p) || p isa PVar), x.params) || (out |= 0x0020)
     # (what a type that holds itself reads of itself: that there can be one, as Julia starts from (julia/src/datatype.c jl_compute_field_offsets). A
@@ -839,7 +878,7 @@ function instance_of(T::PData)
     T === KINDS.TypeofBottom && return BOTTOM
     T.instance === nothing || return T.instance
     T === T_.Nothing && return nothing
-    concrete(T) && T.name !== T_.Memory && !filled(T.name).mutable && !holds_itself(T) && T.name.primitive == 0 && !(T === T_.String || T === T_.Symbol || T === T_.Module || T === T_.svec) || return UNDEF
+    concrete(T) && T.name !== T_.Memory && may_inline(T.name) && T.name.primitive == 0 && !(T === T_.String || T === T_.Symbol || T === T_.Module || T === T_.svec) || return UNDEF
     local fs = Any[]                                         # (the one value of a type whose fields' types have one value each)
     for t in field_types(T)
         t isa PData || return UNDEF

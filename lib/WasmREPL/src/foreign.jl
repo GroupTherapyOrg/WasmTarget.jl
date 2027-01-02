@@ -106,12 +106,16 @@ function foreign(n::Symbol, a::Vector{Any}, fr::Frame)      # a[1] is the type o
     elseif n === :jl_gf_invoke_lookup_worlds
         local ts = unwrap_all(a[2])
         ts isa PData || return nothing
-        local found = find_method(ts.params)
+        local found = find_method(ts.params, a[3])
         return found === nothing ? nothing : PObj(T_.MethodMatch, Any[a[2], PSvec(copy(found.sparams)), found.method, true])
     elseif n === :jl_test_failure_breakpoint || n === :jl_set_precompile_field_replace
         return nothing
-    elseif n === :jl_method_get_table                        # (the one of all methods, which has no object here)
-        return nothing
+    elseif n === :jl_method_get_table                        # (the one of all methods has no object here)
+        return (a[2]::PMethod).external
+    elseif n === :jl_new_method_table                         # one of a package's own (datatype.c)
+        return PObj(global_value(ROOT.Core, :MethodTable)::PData, Any[nothing, UNDEF, a[2], a[3], new_mem(T_.MemoryAny, 0), PSvec(Any[])])
+    elseif n === :jl_image_coverage_config || n === :jl_sysimage_coverage_config
+        return 0x00
     elseif n === :jl_types_struct_equiv
         return Int32(same_type(a[2], a[3]))
     elseif n === :jl_nth_pointer_isdefined
@@ -126,7 +130,7 @@ function foreign(n::Symbol, a::Vector{Any}, fr::Frame)      # a[1] is the type o
         end
         return nothing
     elseif n === :jl_matching_methods
-        return matching_methods(a[2], count_of(a[4]), flag(a[5]), as_ptr(a[9]))
+        return matching_methods(a[2], a[3], count_of(a[4]), flag(a[5]), as_ptr(a[9]))
     elseif n === :jl_call_in_typeinf_world
         local args = Any[load(as_ptr(a[2]), NAMES.any, i) for i in 0:count_of(a[3])-1]
         local f = args[1]
@@ -361,7 +365,9 @@ function foreign(n::Symbol, a::Vector{Any}, fr::Frame)      # a[1] is the type o
     elseif n === :jl_get_fieldtypes
         return PSvec(field_types(a[2]::PData))
     elseif n === :jl_get_field_offset
-        return UInt64(offset_of(a[2]::PData, count_of(a[3])))
+        local T, i = a[2]::PData, count_of(a[3])
+        has_layout(T) && 1 <= i <= length(field_types(T)) || bounds(T, i)
+        return UInt64(offset_of(T, i))
     elseif n === :jl_get_nth_field_checked
         return get_field(a[2], count_of(a[3]) + 1)
     elseif n === :jl_set_nth_field
@@ -412,7 +418,7 @@ function foreign(n::Symbol, a::Vector{Any}, fr::Frame)      # a[1] is the type o
         b = b.kind == GUARD || b.kind == IMPORT ? resolve(b) : b
         return PPtr(rt::PData, b.kind == GUARD ? nothing : b.mod, 0)
     elseif n === :jl_method_def
-        return define_method!(a[5]::PModule, a[2]::PSvec, a[4]::PObj)
+        return define_method!(a[5]::PModule, a[2]::PSvec, a[4]::PObj, a[3])
     elseif n === :jl_macroexpand
         return macroexpand(a[2], a[3]::PModule, flag(a[4]), flag(a[5]), flag(a[6]))
     elseif n === :jl_copy_code_info
@@ -689,7 +695,7 @@ function offset_of(T::PData, i::Int)::Int
         local s = elem_width(t); local al = align_of(t)
         at = (at + al - 1) ÷ al * al
         k == i && return at
-        at += s
+        at += s + has_tag(t)
     end
     return at
 end
@@ -895,16 +901,16 @@ function met_with_env(@nospecialize(x), @nospecialize(y))::PSvec
 end
 
 "The methods a call of these types may reach, the most specific first (gf.c ml_matches)."
-function matching_methods(@nospecialize(tt), limit::Int, ambiguous::Bool, told::Union{Nothing,PPtr})
+function matching_methods(@nospecialize(tt), @nospecialize(table), limit::Int, ambiguous::Bool, told::Union{Nothing,PPtr})
     local found = PMethod[]
     local seen = unwrap_all(tt)
     seen isa PData || return new_vector(T_.ArrayAny, Any[])
     seen.name === NAMES.Tuple && !isempty(seen.params) && seen.params[1] !== BOTTOM || return new_vector(T_.ArrayAny, Any[])
-    if any_callee(seen.params[1])                             # (more of them than any limit, but for a few odd questions; the answer is then less sharp, not wrong)
+    if own_table(table) === nothing && any_callee(seen.params[1])                             # (more of them than any limit, but for a few odd questions; the answer is then less sharp, not wrong)
         limit >= 0 && return nothing
         err(:ErrorException, "a page cannot list the methods of every function of a type")
     end
-    for ms in candidates(seen.params[1]), m_ in ms
+    for ms in method_lists(seen.params[1], table), m_ in ms
         local m = m_::PMethod
         m in found && continue
         meet(tt, m.sig) isa PBottomType || push!(found, m)

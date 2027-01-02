@@ -655,10 +655,29 @@ function may_match(ts::Vector{Any}, m::PMethod)::Bool
 end
 "A method, and what its static parameters are."
 struct Found; method::PMethod; sparams::Vector{Any}; end
-function find_method(ts::Vector{Any})::Union{Nothing,Found}
+# A method table of a package's own (`Base.Experimental.@MethodTable`): an object that holds its methods, which only who asks for it by name is told of, as a
+# compiler for GPUs does for what replaces Base's functions there.
+own_table(@nospecialize(x))::Union{Nothing,PObj} = x isa PObj && x.type.name.name === :MethodTable && x.f[F_OWN] isa PSvec ? x : nothing
+const F_OWN = 6                                               # (`contributors`, which only the C runtime reads)
+function method_lists(@nospecialize(f), @nospecialize(table))::Vector{Vector{Any}}
+    local own = own_table(table)
+    own === nothing && return candidates(f)
+    local ms = (own.f[F_OWN]::PSvec).v
+    for m in ms; (m::PMethod).external = own; end             # (a table read from a package's file has its methods tell of it as they are first asked for)
+    return Vector{Any}[ms]
+end
+function add_method!(m::PMethod, table::PObj)::PMethod
+    m.external = table
+    local ms = (table.f[F_OWN]::PSvec).v
+    for i in eachindex(ms); same_type((ms[i]::PMethod).sig, m.sig) && return ms[i] = m; end
+    push!(ms, m)
+    return m
+end
+find_method(ts::Vector{Any})::Union{Nothing,Found} = find_method(ts, nothing)
+function find_method(ts::Vector{Any}, @nospecialize(table))::Union{Nothing,Found}
     local tt = tuple_type(copy(ts))
     local best::Union{Nothing,Found} = nothing; local rivals = PMethod[]
-    for ms in candidates(ts[1]), m_ in ms
+    for ms in method_lists(ts[1], table), m_ in ms
         local m = m_::PMethod
         may_match(ts, m) || continue
         local ok, e = subtype_env(tt, m.sig)

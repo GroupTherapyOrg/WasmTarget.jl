@@ -542,3 +542,28 @@ Base.convert(::Type{Own}, x::Int) = Own(x); push!(r, convert(Own, 3).n, into(Any
 whole(x::Signed) = 3; push!(r, kept(at_int, Int), at_int(1), invoke(whole, Tuple{Integer}, 1))
 any_(x::Any) = 4; push!(r, kept(named, Int), named("a"), named(1))
 r
+-- 234
+g(x) = 1; Base.Experimental.@MethodTable(Own)
+Base.Experimental.@overlay Own g(x::Int) = 2
+Base.Experimental.@overlay Own function sin(x::Float32); cos(x); end
+T = Base.Compiler.OverlayMethodTable(Base.get_world_counter(), Own); found(t...) = Base.Compiler.findsup(Tuple{t...}, T)[1].method
+m = found(typeof(sin), Float32)
+r = Any[string(Own), g(1), sin(0f0), found(typeof(g), Int).sig, found(typeof(g), String).sig, m.external_mt === Own, isdefined(which(sin, (Float32,)), :external_mt)]
+Base.Experimental.@overlay Own g(x::Int) = 3
+push!(r, length(Base.Compiler.findall(Tuple{typeof(g),Integer}, T)), length(methods(g)), length(Base._methods_by_ftype(Tuple{typeof(g),Any}, Own, -1, Base.get_world_counter())))
+-- 235
+struct G0 end; struct A1{F,T}; f::F; x::T; end; struct A3{S,X,F,T}; s::S; x::X; f::F; args::T; end; struct R{T}; x::T; end
+struct S1; x::Union{S1,Nothing}; end; struct S2; x::Vector{S2}; end; struct S3; x::Ref{S3}; y::Int; end; struct S4{T}; x::T; y::Union{Nothing,S4{T}}; end
+struct S5{T}; x::T; n::Int; end; struct S6; x::S5{S5{Int}}; end; struct S7; x::Ptr{S7}; end; struct S8{T}; x::Tuple{T,Int}; end;
+abstract type U{T} end; struct S10 <: U{S10}; x::Int; end; struct S11{T} <: U{T}; x::T; end; struct S12; x::S11{Int}; f::Function; end; struct S13; a::Int; b::Any; S13() = new(1); end
+mutable struct M1{T}; x::T; end; struct S14; x::M1{S14}; end; mutable struct M2{T}; n::Int; end; struct S15; x::M2{S15}; end; struct S16{N}; x::NTuple{N,S5{Int}}; end; struct S17; x::NTuple{2,S10}; y::Int8; end
+struct S18; x::Union{Missing,Int}; y::Int8; end; struct S19{T}; x::Union{T,Nothing}; end; struct S20{T} <: AbstractVector{T}; x::Vector{T}; end; struct S21; x::S20{S21}; end
+struct S22; x::Dict{Symbol,S22}; end; struct S23{T}; x::S5{S5{T}}; end; struct S24; x::Base.RefValue{Any}; s::String; y::Symbol; end
+q(f) = try f() catch; "none" end
+at(T) = (q(() -> sizeof(T)), Base.allocatedinline(T), q(() -> Base.datatype_alignment(T)), q(() -> ntuple(i -> Int(fieldoffset(T, i)), fieldcount(T))), isbitstype(T), q(() -> Base.datatype_pointerfree(T)), q(() -> Base.datatype_npointers(T)))
+own = Any[S1, S2, S3, S4{Int}, S4{Any}, S5{S5{Int8}}, S5{S5{S5{Any}}}, S6, S7, S8{Int8}, S8{S8{Int8}}, S10, S11{S11{Int8}}, S12, S13, S14, S15, S16{3}, S16{0}, S17, S18, S19{Int}, S19{S19{Int8}}, S20{Int}, S21, S22, S23{Int8}, S23{Any}, S24]
+join([string(T, " ", at(T)) for W in own for T in (W, Tuple{Int8,W}, Tuple{Int8,Union{W,Nothing}}, A3{G0,Nothing,W,Tuple{A3{G0,Nothing,Int8,Tuple{W}},Int64}})], "\n")
+-- 236
+struct Tg; x::Union{Missing,Int16}; y::Int8; z::Union{Nothing,Float32}; end
+a = [Tg(3, 4, 1.5f0), Tg(missing, 5, nothing)]; r = Ref(a[1])
+Any[a, a[2].y, reinterpret(Int64, Float64[1.5]), sizeof(a), GC.@preserve(r, unsafe_load(Ptr{UInt8}(pointer_from_objref(r)), 3)), isbitstype(Tg), Base.allocatedinline(Tg), fieldoffset(Tg, 3), try fieldoffset(Vector, 9) catch e; typeof(e) end]

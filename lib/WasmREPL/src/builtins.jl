@@ -20,9 +20,9 @@ function valid_parameter(@nospecialize(x))::Bool
     x isa PTuple && return all(valid_element, x.v)
     local T = type_of(x)
     T isa PData && T.name === NAMES.NamedTuple && return all(valid_element, x.f)
-    return T isa PData && is_bits(T)
+    return T isa PData && all_bits(T)
 end
-valid_element(@nospecialize(x))::Bool = x isa Symbol || x isa PTuple && valid_parameter(x) || (local T = type_of(x); T isa PData && is_bits(T))
+valid_element(@nospecialize(x))::Bool = x isa Symbol || x isa PTuple && valid_parameter(x) || (local T = type_of(x); T isa PData && all_bits(T))
 function apply_type(@nospecialize(t), ps::Vector{Any})
     if t === KINDS.Union
         return make_union(ps)
@@ -366,7 +366,7 @@ function defining(c::Int, a::Vector{Any})
         return length(a) > 3 ? a[4] : nothing
     elseif c == 44
         length(a) == 3 && return declare_function!(module_of(x), a[3]::Symbol)
-        return define_method!(module_of(x), a[4]::PSvec, a[5]::PObj)
+        return define_method!(module_of(x), a[4]::PSvec, a[5]::PObj, a[3])
     elseif c == 45
         local n = new_type_name(module_of(x), a[3]::Symbol, a[4]::PSvec)
         n.abstract = true
@@ -469,7 +469,7 @@ function declare_function!(m::PModule, name::Symbol)
     return f
 end
 symbols(xs::Vector{Any})::Vector{Symbol} = Symbol[x::Symbol for x in xs]
-function define_method!(m::PModule, data::PSvec, code::PObj)::PMethod
+function define_method!(m::PModule, data::PSvec, code::PObj, @nospecialize(table))::PMethod
     local types, sparams, loc = (data.v[1]::PSvec).v, (data.v[2]::PSvec).v, data.v[3]::PObj
     local sig = wrap_all(PVar[v::PVar for v in sparams], tuple_type(copy(types)))
     for t in types
@@ -489,6 +489,8 @@ function define_method!(m::PModule, data::PSvec, code::PObj)::PMethod
         length(xs) == 2 && xs[1] === :generated && (generator = toplevel_eval(m, xs[2]))
         length(xs) == 1 && xs[1] === :generated_only && (code_ = Any[PObj(T_.ReturnNode, Any[UNDEF])])
     end
-    return add_method!(PMethod(name, m, sig, length(types), last(types) isa PVararg, length(sparams), file isa Symbol ? file : :none, loc.f[1]::Int,
-        Body(resolve_calls!(code_, m, sig), names, code.f[2]), generator, Dict{UInt,Any}(), facts_of(code, length(types))))
+    local made_ = PMethod(name, m, sig, length(types), last(types) isa PVararg, length(sparams), file isa Symbol ? file : :none, loc.f[1]::Int,
+        Body(resolve_calls!(code_, m, sig), names, code.f[2]), generator, Dict{UInt,Any}(), facts_of(code, length(types)))
+    local own = own_table(table)
+    return own === nothing ? add_method!(made_) : add_method!(made_, own)
 end
