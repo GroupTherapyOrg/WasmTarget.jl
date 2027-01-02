@@ -798,9 +798,9 @@ end
 @quarantine pin"julia/Compiler/src/tfuncs.jl:2759 builtin_tfunction" "an untyped read returns what the program's type flow found stored, dart's inferred type of a field" Core.Compiler.builtin_tfunction function Core.Compiler.builtin_tfunction(interp::WasmInterpreter, @nospecialize(f), argtypes::Vector{Any},
                                           sv::Union{Core.Compiler.AbsIntState,Nothing})::Any
     local rt = @invoke Core.Compiler.builtin_tfunction(interp::Core.Compiler.AbstractInterpreter, f::Any, argtypes::Vector{Any}, sv::Union{Core.Compiler.AbsIntState,Nothing})
-    # the program's processor, and not the one that compiles: known here, so no function that asks is evaluated natively for its answer
+    # the program's processor, and not the one that compiles. Of a Float16 it has none: Base's fma of one rounds to Float32 first
     f === Core.Intrinsics.have_fma && length(argtypes) == 1 && argtypes[1] isa Core.Const && argtypes[1].val in (Float16, Float32, Float64) &&
-        return Core.Const(interp.layers.exact)
+        return Core.Const(interp.layers.exact && argtypes[1].val !== Float16)
     # Julia 1.13 answers a constant memory's address, which is one of the process that compiles and no constant of the program
     f === Core.getfield && rt isa Core.Const && rt.val isa Ptr && Core.Compiler.widenconst(argtypes[1]) <: GenericMemory && return typeof(rt.val)
     interp.answers !== nothing && f === Core.setfield! && length(argtypes) >= 3 &&
@@ -866,6 +866,17 @@ end
     return Core.Compiler.CallMeta(Core.Const(match.method), Union{}, Core.Compiler.EFFECTS_TOTAL, Core.Compiler.VirtualMethodMatchInfo(Core.Compiler.InvokeCallInfo(nothing, match, nothing, sig)))
 end
 
+# Whether a function has a method: one in place of Base's that takes more types than Base's own do (a Threads.Atomic of any type) gives it none. One
+# the program adds with `@wasm_overlay` does, for a call finds it
+@quarantine pin"julia/Compiler/src/tfuncs.jl:3171 _hasmethod_tfunc" "Julia looks in the interpreter's methods; WasmTarget's own stand for Base's, and are none the program has" Core.Compiler._hasmethod_tfunc function Core.Compiler._hasmethod_tfunc(interp::WasmInterpreter, argtypes::Vector{Any}, sv::Core.Compiler.AbsIntState)::Core.Compiler.CallMeta
+    local r = @invoke Core.Compiler._hasmethod_tfunc(interp::Core.Compiler.AbstractInterpreter, argtypes::Vector{Any}, sv::Core.Compiler.AbsIntState)
+    r.rt === Core.Const(true) || return r
+    local found = (r.info::Core.Compiler.VirtualMethodMatchInfo).info::Core.Compiler.InvokeCallInfo
+    local m = found.match.method
+    (!isdefined(m, :external_mt) || m.external_mt === EXT_METHOD_TABLE || Core.Compiler._findsup(found.atype, nothing, Core.Compiler.get_inference_world(interp))[1] !== nothing) && return r
+    return Core.Compiler.CallMeta(Core.Const(false), r.exct, r.effects, r.info)
+end
+
 # whether a value is a constant of the program (known_constant, src/julia/wasm_array.jl) is what inference holds of it; and
 # where a log record was made is a path the program writes, which its module names by the file alone (src/patch/logging.jl): the
 # name is a constant of the program, so the path, one of the machine that compiles, is not in the module
@@ -881,6 +892,13 @@ end
     if f === Base.which
         local answer = which_answer(argtypes, Core.Compiler.get_inference_world(interp))
         answer === nothing || return Core.Compiler.Future{Core.Compiler.CallMeta}(answer)
+    end
+    # have_fma is this program's answer, as an overlay method's is, so no function that asks is evaluated on the machine that compiles: not even one
+    # declared to answer the same for the same arguments (Math.two_mul, `@assume_effects :consistent`)
+    if f === Core.Intrinsics.have_fma && length(argtypes) == 2
+        local rt = Core.Compiler.builtin_tfunction(interp, f, argtypes[2:2], sv)
+        rt isa Core.Const && return Core.Compiler.Future{Core.Compiler.CallMeta}(Core.Compiler.CallMeta(rt, Union{},
+            Core.Compiler.Effects(Core.Compiler.EFFECTS_TOTAL; nonoverlayed = Core.Compiler.ALWAYS_FALSE), Core.Compiler.NoCallInfo()))
     end
     if f === Core._typeof_captured_variable && length(argtypes) == 2
         local T = captured_type(argtypes[2])
