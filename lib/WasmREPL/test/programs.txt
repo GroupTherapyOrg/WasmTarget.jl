@@ -522,3 +522,12 @@ struct Held{T}; by::T; end; mutable struct Holder; held::Held{Holder}; Holder() 
 mutable struct Count <: IO; n::Int; end; Base.write(io::Count, b::UInt8) = (io.n += 1; 1); Base.get(::Count, ::Symbol, default) = default
 Base.infer_return_type(Base._show_type, (Count, Type)); c = Count(0); print(c, Vector{Float64})
 (c.n, string(Matrix{Int}), sprint(show, MIME("text/plain"), [1.0, 2.5]), Base.infer_return_type(getindex, (Tuple{GlobalRef,Core.SimpleVector}, Int)))
+-- 232
+kind(x::Int) = 1; kind(x::AbstractString) = 2; of_int(x) = kind(x) + 10; of_any(x) = kind(x[1]) + 20
+kept(f, T) = (mi = ccall(:jl_specializations_get_linfo, Ref{Core.MethodInstance}, (Any, Any, Any), which(f, (T,)), Tuple{typeof(f),T}, Core.svec()); mi.cache.max_world == typemax(UInt))
+r = Any[Base.infer_return_type(of_int, (Int,)), of_int(1), of_any(Any[1]), of_any(Any["a"])]
+kind(x::Integer) = 3; push!(r, kept(of_int, Int), of_int(1), of_int(0x01), of_any(Any[0x01]))
+kind(x::Any) = 4; push!(r, kept(of_int, Int), of_int(1), of_any(Any[:a]), of_any(Any["a"]))
+kind(x::String) = 5; push!(r, kept(of_int, Int), of_int("a"), of_any(Any["a"]), of_any(Any[SubString("ab", 1, 1)]))
+kind(x::Int) = 6; push!(r, kept(of_int, Int), of_int(1), of_any(Any[1]), of_any(Any[0x01]))
+r

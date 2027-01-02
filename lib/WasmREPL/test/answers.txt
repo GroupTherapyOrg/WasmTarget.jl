@@ -649,3 +649,5 @@ seen
 (0x0020, 0x0020, 0x0020, 0x0020, true)
 -- 231
 (15, "Matrix{Int64}", "2-element Vector{Float64}:\n 1.0\n 2.5", Union{GlobalRef, Core.SimpleVector})
+-- 232
+Any[Int64, 11, 21, 22, true, 11, 13, 23, true, 11, 24, 22, true, 15, 25, 22, false, 16, 26, 23]

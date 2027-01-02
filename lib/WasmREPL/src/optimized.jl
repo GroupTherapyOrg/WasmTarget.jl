@@ -157,7 +157,7 @@ function drop_specs!(@nospecialize(f), @nospecialize(sig))::Nothing
     isempty(WATCHED) && return nothing
     local n = f isa PData ? f.name : f isa PTypeOf && unwrap_all(f.T) isa PData ? (unwrap_all(f.T)::PData).name : nothing
     if n === nothing || n.abstract && f isa PData            # a method of many functions
-        for k in collect(keys(WATCHED)); drop_met!(WATCHED[k] isa Lazy ? (WATCHED[k] = fill_specs(WATCHED[k])) : WATCHED[k], sig); end
+        for k in collect(keys(WATCHED)); drop_met!((WATCHED[k] isa Lazy ? (WATCHED[k] = fill_specs(WATCHED[k])) : WATCHED[k])::Vector{Any}, sig); end
     else
         drop_met!(watched(n), sig)
         drop_met!(watched(NAMES.any.name), sig)              # (calls of what no name says)
@@ -168,6 +168,8 @@ function drop_met!(watch, @nospecialize(sig))::Nothing
     for s in watch::Vector{Any}
         s = s::PSpec
         meet(s.types, sig) === BOTTOM && continue
+        # (the method it calls stays the one that is called: gf.c jl_method_table_activate's `morespec`)
+        s.method === nothing || !more_specific((s.method::PMethod).sig, sig) || continue
         for c in callers_of(s); drop!(c); end
         s.callers = nothing
     end
