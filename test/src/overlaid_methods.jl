@@ -40,7 +40,7 @@ a9(n::Int64)::Float64 = sum(maximum(abs, zeros(n, 2); dims = 1))
 end
 
 @testset "a replacement answers for every method of Julia's it takes calls of" begin
-    for table in (W.METHOD_TABLE, W.TRIM_METHOD_TABLE), (m, hidden) in hidden_by(table)
+    for table in (W.METHOD_TABLE, W.TRIM_METHOD_TABLE, W.EXACT_METHOD_TABLE), (m, hidden) in hidden_by(table)
         of_atomics(hidden) || haskey(ANSWERED, m.name) || @info "a method of Julia's is hidden" m hidden
         @test of_atomics(hidden) || haskey(ANSWERED, m.name) && hidden.sig != Tuple{typeof(Base.mapreduce_empty),typeof(abs),typeof(max),Any}
     end

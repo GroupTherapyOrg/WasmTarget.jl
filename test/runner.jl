@@ -34,7 +34,7 @@ using ..WTVerdict: RUN_BUDGET
 
 const ROOT = dirname(@__DIR__)
 const NODE_START = 30.0
-# WasmTarget answers have_fma(Float64) true and rounds muladd and fma once, as native Julia does on an FMA host, and the
+# With Config.exact_muladd WasmTarget answers have_fma(Float64) true and rounds muladd once, as native Julia does on an FMA host, and the
 # differential reads Julia's math kernels bit for bit against native (test/smoke_corpus.jl's bit_exact_math). On a host
 # without FMA, native Julia takes the kernels' other branches (have_fma in expm1), and every such case would read as
 # WasmTarget's wrong answer: refused here, located, once (A84S6)

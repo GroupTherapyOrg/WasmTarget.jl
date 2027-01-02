@@ -8,7 +8,7 @@
 # overlays of Base in its method table).
 
 @quarantine pin"julia/base/floatfuncs.jl:357 fma" "julia/base/floatfuncs.jl:357 fma takes the hardware's fma where have_fma holds, else fma_emulated; the wasm target has no fused multiply-add, so Base's emulation" Base.fma @consistent_overlay METHOD_TABLE (Base.fma(x::T, y::T, z::T)::T) where {T<:Base.IEEEFloat} =
-    Base.fma_emulated(x, y, z)
+    x isa Float16 ? Core.Intrinsics.fma_float(x, y, z) : Base.fma_emulated(x, y, z)
 
 @quarantine pin"julia/base/float.jl:500 muladd" "julia/base/float.jl:500 muladd is muladd_float, which LLVM's WebAssembly backend lowers to a product and a sum; native's fold of it and its run may round otherwise, so it is an overlay, its answer not native's at every site" Base.muladd @overlay METHOD_TABLE (Base.muladd(x::T, y::T, z::T)::T) where {T<:Base.IEEEFloat} =
     Core.Intrinsics.add_float(Core.Intrinsics.mul_float(x, y), z)

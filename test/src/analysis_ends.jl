@@ -156,7 +156,7 @@ end
     end
     @test occursin("of values of 70 types ($(W.MAX_GATHERED_TYPES) at most)", said)
     local world = W.check_subset(Grows.g1, (Int64,), "g1", Base.get_world_counter())
-    local flow = W.TypeFlow(Base.get_world_counter(), true, W.CLibrary[], Any[], false, false, Base.IdSet{Method}())
+    local flow = W.TypeFlow(Base.get_world_counter(), W.OverlayLayers(), W.CLibrary[], Any[], false, false, Base.IdSet{Method}())
     flow.walks = W.MAX_WALKS
     @test !W.resolve_open_calls!(flow, copy(world.codeinfos), met -> nothing)
     @test occursin("whose types still grew after $(W.MAX_WALKS) readings", something(flow.lost, ""))
@@ -165,7 +165,7 @@ end
 @testset "a method lookup is given no union of many types" begin
     # what each takes by itself is what Julia's own lookup of the few finds
     local table = W.WasmMethodTable(Base.get_world_counter())
-    local flow = W.TypeFlow(Base.get_world_counter(), true, W.CLibrary[], Any[], false, false, Base.IdSet{Method}())
+    local flow = W.TypeFlow(Base.get_world_counter(), W.OverlayLayers(), W.CLibrary[], Any[], false, false, Base.IdSet{Method}())
     local lists(ts...) = Vector{Any}[collect(Any, t) for t in ts]
     for operands in (lists((typeof(length),), (Int64, String, Vector{Int64}, Tuple{Int64}, Dict{Int64,Int64}, UnitRange{Int64}, Nothing, Symbol, Set{Int64})),
                      lists((typeof(==),), (Int64, String, Missing), (Int64, Float64, String, Char, Bool, Nothing, Missing, Symbol, UInt8, Int32)))

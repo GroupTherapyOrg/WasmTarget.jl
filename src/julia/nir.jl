@@ -1214,6 +1214,8 @@ end
         h === :pop_exception && return NirPopException(ops(st.args))
         h === :the_exception && return NirTheException(ops(st.args))
         h === :loopinfo && return NirLoopInfo(ops(st.args))
+        # a hint the optimizer left in place, which Julia's codegen passes over (julia/src/codegen.cpp:6180)
+        h === :meta && return NirNothing()
         h === :throw_undef_if_not && return NirThrowUndefIfNot(ops(st.args))
         h === :cfunction && return NirCFunction(ops(st.args))
         if h === :invoke_modify

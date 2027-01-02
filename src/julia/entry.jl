@@ -45,7 +45,8 @@ Typed compile configuration for `compile(entries; config)`:
 - `show_errors`: print an error no entry catches to standard error, `ERROR: ` and Julia's message, before it goes on to the host as a
   `WebAssembly.Exception` (default `false`: the code that writes messages adds 20 to 400 KB)
 - `exact_muladd`: round each `muladd` once, as a processor with fused multiply-add does (default `false`). WebAssembly has no such instruction, so
-  this is several times slower in `exp`, `sin` and most of Julia's other math. Without it a result can differ from native Julia's in the last digit
+  this is several times slower in `exp`, `sin` and most of Julia's other math. Without it a result can differ from native
+  Julia's in the last digits, and `Core.Intrinsics.have_fma` answers `false`
 """
 @quarantine pin"dart2wasm/lib/compiler_options.dart:35 WasmCompilerOptions" "typed user-facing compile options carried into ClosedWorld and Dart2Wasm.compile, as dart's WasmCompilerOptions holds compiler configuration (dart2wasm/lib/compiler_options.dart:35 WasmCompilerOptions); exception_mode follows formal(dev/formal/ExceptionMode.tla) ValuesExact, ControlNoPayload, TrapPreserved, NoneNoCatch, NoExcStackOutsideValues, NoEHInNone" Core.Symbol struct Config
     host::Symbol
