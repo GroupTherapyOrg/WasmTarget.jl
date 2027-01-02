@@ -11,7 +11,7 @@ function flow_past(body, n, m, diameter, wake; Re = 250, U = 1f0)
     μ₀ = ones_on(gpu, Float32, (cells..., 2)); BC!(μ₀, (0f0, 0f0), false, ())
     flow = Flow(u, copyto!(vector(), u), vector(), scalar(), scalar(), vector(), μ₀, zeros_on(gpu, Float32, (cells..., 2, 2)), inflow, U * diameter / Re, nothing, false, (), quick)
     measure!(flow, body; ϵ = 1f0)
-    return Simulation(U, diameter, 1f0, flow, body, MultiLevelPoisson(flow.p, flow.μ₀, flow.σ), Clock(0.25f0))
+    return Simulation(U, diameter, 1f0, flow, body, MultiLevelPoisson(flow.p, flow.μ₀, flow.σ; maxlevels = 3), Clock(0.25f0))
 end
 function circle(n, m; Re = 250)
     radius, center = Float32(m / 20), SA[n / 4f0, m / 2f0]
@@ -38,6 +38,9 @@ function WaterLily.solver!(ml::MultiLevelPoisson{Float32,<:WebGPUArray}; tol = 2
     WaterLily.@inside p.r[I] = ifelse(p.iD[I] == 0, 0f0, p.z[I] - WaterLily.mult(I, p.L, p.D, p.x))
     total = reduced(identity, +, p.r, 0f0); rows = reduced(x -> Int32(x != 0), +, p.iD, Int32(0)); cells = WaterLily.inside(p.r)
     even!(GPU_)(view(p.r, cells), view(p.iD, cells), total, rows; ndrange = size(cells))
+    if itmx == 1                                             # (with one cycle there is nothing to decide, and nothing to read)
+        WaterLily.Vcycle!(ml); WaterLily.smooth!(p); foreach(KI.unsafe_free!, (total, rows)); WaterLily.perBC!(p.x, p.perdir); push!(ml.n, 1); return nothing
+    end
     both = WebGPUVector{Tuple{Float32,Float32}}(undef, 2); before = norms(p.r); keep!(GPU_)(both, before, Int32(1); ndrange = 1); r₁ = 0f0
     while n < itmx
         WaterLily.Vcycle!(ml; ω); WaterLily.smooth!(p; ω); after = norms(p.r); keep!(GPU_)(both, after, Int32(2); ndrange = 1)
@@ -46,6 +49,13 @@ function WaterLily.solver!(ml::MultiLevelPoisson{Float32,<:WebGPUArray}; tol = 2
         r₁ < small && now[2] < tol && break
     end
     foreach(KI.unsafe_free!, (total, rows, before)); KI.unsafe_free!(both); WaterLily.perBC!(p.x, p.perdir); push!(ml.n, n); return nothing
+end
+# How long a step may be is read from the GPU once for each picture, a tenth shorter for the steps that go by it before the next.
+const HELD = Ref(0f0); const HOLD = Ref(false)
+function WaterLily.CFL(a::Flow{2,Float32,<:WebGPUArray}; Δt_max = 10)
+    HOLD[] && return HELD[]
+    fill!(a.σ, 0); WaterLily.@inside a.σ[I] = WaterLily.flux_out(I, a.u)
+    return HELD[] = 0.9f0 * min(Float32(Δt_max), inv(maximum(a.σ) + 5a.ν))
 end
 # the picture: how fast the flow turns, blue one way and orange the other, and the circle
 @kernel function swirls!(image, @Const(u), z::Int32, scale::Float32, center::SVector{2,Float32}, radius::Float32)
@@ -61,17 +71,18 @@ const SIM = Ref{Base.promote_op(circle, Int, Int)}(); const PICTURE = Ref{WebGPU
 const HERE, THERE = Ref(SA[0f0, 0f0]), Ref(SA[0f0, 0f0]); const MOVING = Ref(false)
 function start(w::Int32, h::Int32, n::Int32)::Nothing
     SIM[] = circle(Int(w) ÷ Int(Z[]), Int(h) ÷ Int(Z[]); Re = Int(n)); PICTURE[] = WebGPUMatrix{UInt32}(undef, Int(w), Int(h))
-    HERE[] = THERE[] = SA[w / 4f0, h / 2f0] / Z[]; MOVING[] = false; return nothing
+    HERE[] = THERE[] = SA[w / 4f0, h / 2f0] / Z[]; MOVING[] = false; HELD[] = 0f0; return nothing
 end
 # a step, in which the circle goes towards the pointer, at most 1.5 times as fast as the water
 function step_to!(s, there)
     Δ = there - HERE[]; far = √sum(abs2, Δ); dt = s.clock.Δt
-    far < 0.01f0 && !MOVING[] && return sim_step!(s; remeasure = false)
+    poisson_kwargs = (; itmx = s.clock.it < 5 ? 32 : 1)        # (one cycle has always been enough, but for the first steps)
+    far < 0.01f0 && !MOVING[] && return sim_step!(s; remeasure = false, poisson_kwargs)
     speed = Δ * min(1.5f0 / max(far, 1f-6), 1 / dt); s.body = disc(s.L / 2, HERE[], speed, WaterLily.time(s))
-    sim_step!(s; remeasure = true); HERE[] += speed * dt; MOVING[] = far >= 0.01f0; return nothing
+    sim_step!(s; remeasure = true, poisson_kwargs); HERE[] += speed * dt; MOVING[] = far >= 0.01f0; return nothing
 end
 function frame(steps::Float32, scale::Float32, c::Float32)::Nothing
-    s = SIM[]; for _ in 1:unsafe_trunc(Int32, steps); step_to!(s, THERE[]); end
+    s = SIM[]; n = unsafe_trunc(Int32, steps); for k in 1:n; HOLD[] = k < n && HELD[] > 0; step_to!(s, THERE[]); end
     swirls!(GPU_, 64)(PICTURE[], s.flow.u, Z[], scale, HERE[], s.L / 2; ndrange = size(PICTURE[])); draw(PICTURE[]); return nothing
 end
 function touch_(x::Float32, y::Float32, dx::Float32, dy::Float32)::Nothing

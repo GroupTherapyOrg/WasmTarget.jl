@@ -20,7 +20,7 @@
         section(
             "waterlily", "WaterLily.jl",
             prose(ext("https://github.com/WaterLily-jl/WaterLily.jl", "WaterLily.jl"), " is a Julia package that simulates fluids. Here its solver runs on your GPU. Water flows past a circle and breaks into swirls: blue ones turn one way, orange ones the other. Drag to move the circle."),
-            GpuExample("waterlily"; size = 250, reads = true, about = "WaterLily.jl on the GPU", controls = (("Speed", "1", "6", "1", "2", false), ("Color", "1", "20", "1", "8", false)), code = gpu_code("waterlily", "using WaterLily", "WaterLily.workgroup(")),
+            GpuExample("waterlily"; size = 250, reads = true, about = "WaterLily.jl on the GPU", controls = (("Speed", "1", "10", "1", "4", false), ("Color", "1", "20", "1", "8", false)), code = gpu_code("waterlily", "using WaterLily", "WaterLily.workgroup(")),
             prose("We also compiled the same simulation for the CPU. The more cells it has, the more the GPU helps:"),
             Div(
                 :class => "wt-table-wrap",
@@ -28,16 +28,16 @@
                     :class => "wt-table",
                     Thead(Tr(Th("Cells"), Th("Browser"), Th("One step on the CPU"), Th("One step on the GPU"), Th(""))),
                     Tbody(
-                        Tr(Td("25,000"), Td("Chromium"), Td("4.5 ms"), Td("3.6 ms"), Td("GPU 1.2 times faster")),
-                        Tr(Td(""), Td("Firefox"), Td("6.9 ms"), Td("9.8 ms"), Td("CPU 1.4 times faster")),
-                        Tr(Td("98,000 (shown above)"), Td("Chromium"), Td("18 ms"), Td("4.6 ms"), Td("GPU 3.9 times faster")),
-                        Tr(Td(""), Td("Firefox"), Td("28 ms"), Td("12 ms"), Td("GPU 2.4 times faster")),
-                        Tr(Td("393,000"), Td("Chromium"), Td("72 ms"), Td("11 ms"), Td("GPU 6.9 times faster")),
-                        Tr(Td(""), Td("Firefox"), Td("113 ms"), Td("22 ms"), Td("GPU 5.2 times faster")),
+                        Tr(Td("25,000"), Td("Chromium"), Td("4.4 ms"), Td("1.2 ms"), Td("GPU 3.8 times faster")),
+                        Tr(Td(""), Td("Firefox"), Td("7.6 ms"), Td("1.6 ms"), Td("GPU 4.6 times faster")),
+                        Tr(Td("98,000 (shown above)"), Td("Chromium"), Td("18 ms"), Td("2.6 ms"), Td("GPU 6.8 times faster")),
+                        Tr(Td(""), Td("Firefox"), Td("28 ms"), Td("3.0 ms"), Td("GPU 9.4 times faster")),
+                        Tr(Td("393,000"), Td("Chromium"), Td("73 ms"), Td("9.1 ms"), Td("GPU 8 times faster")),
+                        Tr(Td(""), Td("Firefox"), Td("113 ms"), Td("8.8 ms"), Td("GPU 13 times faster")),
                     ),
                 ),
             ),
-            P(:class => "wt-race-about", "Timed on an Apple M4, with the circle still. The CPU side uses one thread. Two functions of WaterLily's pressure solver are rewritten for the page. One lets it be compiled ahead of time. The other reads fewer numbers back from the GPU, and gives the same result."),
+            P(:class => "wt-race-about", "Timed on an Apple M4, with the circle still. The CPU side uses one thread, and both sides use the same solver settings. Three functions of WaterLily are rewritten for the page: one so that it can be compiled ahead of time, and two so that the page rarely has to wait for a number from the GPU. The length of a time step is set once per picture."),
         ),) : ())...,
         section(
             "path", "Where it is going",
