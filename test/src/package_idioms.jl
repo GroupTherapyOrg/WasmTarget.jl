@@ -26,7 +26,8 @@ end
 # A method of WasmTarget's in place of Base's takes more types than Base's do, and Base has none for these
 module Wider
 w1(n::Int64) = hasmethod(Base.with_output_color, Tuple{Int64,Symbol,IO}) + 2hasmethod(Base.with_output_color, Tuple{Function,Symbol,IO}) + n
-w2(n::Int64) = hasmethod(getindex, Tuple{Threads.Atomic{Base.Threads.AtomicTypes}}) + 2hasmethod(getindex, Tuple{Threads.Atomic{Int}}) + n
+const ANY_ATOMIC = Tuple{Threads.Atomic{Union{Int,Float32}}}
+w2(n::Int64) = hasmethod(getindex, ANY_ATOMIC) + 2hasmethod(getindex, Tuple{Threads.Atomic{Int}}) + n
 w3(n::Int64) = hasmethod(Base.show_function, Tuple{IO,typeof(sin),Bool,Any}) + n
 end
 # one the program adds for WebAssembly alone is there
