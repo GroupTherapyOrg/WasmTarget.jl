@@ -102,7 +102,8 @@ with(libraries) = (f, types) -> W.compile(f, types; libraries)
     end
 end
 
-# (native Julia would compute for minutes, or end: the answer is what its GMP raises where it has no memory)
+# (native Julia would compute for minutes, or end: the answer is what its GMP raises where it has no memory. A Windows `unsigned long` does not hold
+# the number: InexactError, as in Julia)
 too_large(f, n::Int...) = try; f(n...); 0; catch e; e isa OutOfMemoryError ? 1 : 2; end
 const GMP = Base.GMP.libgmp
 fib(n::Int) = (z = BigInt(); ccall((:__gmpz_fib_ui, GMP), Cvoid, (Ref{BigInt}, Culong), z, n); z)
@@ -113,7 +114,7 @@ primes_to(n::Int) = (z = BigInt(); ccall((:__gmpz_primorial_ui, GMP), Cvoid, (Re
 raised(n::Int64) = Int64(10000too_large(fib, n) + 1000too_large(lucas, n) + 100too_large(twice, n) + 10too_large(by, n, 3) + too_large(primes_to, n))
 @testset "a number libgmp has no room for raises OutOfMemoryError" begin
     local (plain, optimized) = Main.WTVerdict._modules(W.compile, raised, (Int64(1),))
-    for r in Main.WTChild.run_cases([Main.WTChild.RunCase("raised($n)", plain, (n,), Main.WTChild.native_answer(n -> n < 1000 ? 0 : 11111, (n,)); optimized) for n in (Int64(40), Int64(2)^40)])
+    for r in Main.WTChild.run_cases([Main.WTChild.RunCase("raised($n)", plain, (n,), Main.WTChild.native_answer(n -> n < 1000 ? 0 : Culong === UInt32 ? 22222 : 11111, (n,)); optimized) for n in (Int64(40), Int64(2)^40)])
         @test r.ok || (@info r.label r.why; false)
     end
 end
