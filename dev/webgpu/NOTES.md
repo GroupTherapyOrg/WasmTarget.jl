@@ -73,7 +73,18 @@ What real kernels ran into, and what became of it. Each line is something to sup
 
 ## The playground
 
-- [ ] `webgpu` as a library of the page, got as a program first calls it, as the C libraries are
-- [ ] the shader writer as a package of the page, so that a kernel typed there is compiled there
-- [ ] the draw call shows a canvas under the prompt
-- [ ] a ready-made "GPU" example
+Kernels typed in the page compile there and run on its GPU, in Chromium and Firefox (not released yet).
+
+- [x] `webgpu` as a library of the page, got as a program first calls it, as the C libraries are
+- [x] the shader writer as a package of the page (`lib/WasmGPU`), so that a kernel typed there is compiled there
+- [x] the draw call shows a picture under the prompt, and a loop of them is an animation
+- [x] a ready-made "The GPU" example
+- [x] A kernel reads a constant made at the prompt. A global that is not constant is refused, with the way to write it
+- [x] The page's world counter never moved, so a changed constant or helper kept its old shader
+- [x] Firefox forgets a canvas's settings each time its picture is taken (`transferToImageBitmap`): configure before every picture. That costs 0.01 ms
+- `i / w` of two integers is a Float64, which WGSL does not have. Write `3.6f0 * i / w`. The refusal says so
+- Times in Firefox on an Apple M4, with other work beside it: loading the packages 2.6 s, the first sum of a million numbers 13.5 s (its shaders and its code are made then), 100 more 1.2 s in all. In Chromium the first takes 4.4 s and 100 more 0.7 to 0.9 s
+- [ ] The first wait: keep the shaders of GPUArrays' own kernels in the package file
+- [ ] Every new definition makes each shader be written again, 1.1 s at the next sum. Keep a kernel's shader until something it calls changes, as GPUCompiler does
+- [ ] A lost GPU (a device reset) needs the page to be loaded again
+- [ ] Safari

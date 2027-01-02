@@ -82,12 +82,24 @@ shape(@nospecialize(T)) = T isa DataType && isconcretetype(T) && (isbitstype(T) 
     T === Union{} ? 0 : refuse("it has a value whose type is ", T, ", which is known only as it runs or lives on the heap")
 
 value(w, x)::Value = x isa Core.SSAValue ? w.vals[x.id] : x isa I.BlockArgument ? w.vals[(:arg, x.id)] : x isa Core.Argument ? w.vals[(:par, x.n)] :
-    x isa I.Undef ? zero_of(w, x.type) : x isa GlobalRef ? literal(w, getglobal(x.mod, x.name)) : x isa QuoteNode ? literal(w, x.value) : literal(w, x)
+    x isa I.Undef ? zero_of(w, x.type) : literal(w, constant(x))
 zero_of(w, T) = each((P, ) -> "$(ty(P))()", w, T)
 type_of(w, @nospecialize(x)) = x isa Core.SSAValue ? w.types[x.id] : x isa I.BlockArgument ? widen(x.type) : x isa Core.Argument ? w.types[(:par, x.n)] :
-    x isa I.Undef ? widen(x.type) : x isa GlobalRef ? typeof(getglobal(x.mod, x.name)) : x isa QuoteNode ? typeof(x.value) : typeof(x)
+    x isa I.Undef ? widen(x.type) : typeof(constant(x))
 widen(@nospecialize(T)) = Core.Compiler.widenconst(T)
-constant(x) = x isa QuoteNode ? x.value : x isa GlobalRef ? getglobal(x.mod, x.name) : x
+# A global's value is read as the shader is written, so it has to be a constant. Julia 1.14's optimized code has what the global is in a world in place of
+# its name, a `BindingPartition`.
+function constant(@nospecialize(x))
+    x isa QuoteNode && return x.value
+    if x isa GlobalRef; isconst(x.mod, x.name) && return getglobal(x.mod, x.name); not_constant(x.name); end
+    if x isa Core.BindingPartition
+        CC.is_defined_const_binding(CC.binding_kind(x)) && return CC.partition_restriction(x)
+        b = x; while b isa Core.BindingPartition; b = b.next; end
+        not_constant(b isa Core.Binding ? b.globalref.name : :global)
+    end
+    return x
+end
+not_constant(name) = refuse("it reads the global `", name, "`, which is not a constant. Give it to the kernel as an argument, or define it with `const`")
 
 # --- arithmetic
 const INTRINSICS = IdDict{Any,Symbol}(getglobal(Core.Intrinsics, n) => n for n in names(Core.Intrinsics; all = true) if
