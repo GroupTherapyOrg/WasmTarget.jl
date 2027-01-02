@@ -1851,13 +1851,14 @@ numbers of one Float32List, sdk/lib/_internal/wasm/common/simd.dart:120).
 """
 @quarantine pin"julia/src/datatype.c:511 jl_get_genericmemory_layout" "julia/src/datatype.c:531 lays a memory's elements of bits inline, one after another; a wasm array has one storage class, so the elements whose numbers share one are laid out so" Base.isbitstype function flat_element(@nospecialize(T), at::String)::Union{Nothing,Tuple{Type,Int}}
     T isa DataType && isbitstype(T) && !isprimitivetype(T) && sizeof(T) > 0 && !managed_pointer(T) || return nothing
-    local storage, n, bytes = nothing, 0, 0
+    local storage, n, bytes, looked = nothing, 0, 0, 0
     local work = Any[T]
     while !isempty(work)
+        (looked += 1) > 64 && return nothing               # (fields of no size, nested, may be any number)
         local X = pop!(work)
         X isa DataType && isbitstype(X) || return nothing
         if isprimitivetype(X)
-            X <: Union{Base.BitInteger64,Base.IEEEFloat,Bool,Char,Base.Enum} || return nothing
+            X <: Union{Base.BitInteger64,Base.IEEEFloat,Bool,Char,Base.Enum} && sizeof(X) <= 8 || return nothing
             local s = _memory_element_storage(X, at)
             storage === nothing || s === storage || return nothing
             storage = s; n += 1; bytes += sizeof(X)

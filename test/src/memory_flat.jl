@@ -51,6 +51,21 @@ d4(n) = (v = NTuple{2,Float64}[]; for i in 1:n; push!(v, (i, i)); pushfirst!(v, 
 d5(n) = (v = [ntuple(j -> i + j, Val(16)) for i in 1:n]; w = [ntuple(j -> i - j, Val(17)) for i in 1:n]; s = 0; for x in v; s += x[16] * x[1]; end; for x in w; s -= x[17]; end; string(s, v[n][7], w[n][9], v == reverse(v)))
 d6(n) = (v = ComplexF64[1, 2im, 3]; g = (x for x in v); string(collect(g), map(abs2, v), v .* n, real.(v), tuple(v...), findfirst(==(2im), v), accumulate(+, v)))
 d7(n) = (v = [SubString("ab", 1, 1)]; m = Memory{ComplexF64}(undef, n); m .= 2; r = memoryref(m, n); r[] = r[] + 1im; string(m, v, unique(ComplexF64[1, 1, n])))
+# what an outside review asked of (e1: Base takes no overlap where the copy begins within the last element, and native Julia's answer shows it)
+struct Pair2; a::Int64; b::Int64; end
+Base.convert(::Type{Int64}, p::Pair2) = p.a + p.b
+struct Flags; a::Bool; b::Bool; end
+@enum Big128::Int128 first_ = 1 second_ = 2
+struct Segment; from::NTuple{2,Float32}; to::NTuple{2,Float32}; end
+const Hollow = NTuple{3,NTuple{3,NTuple{3,NTuple{3,Nothing}}}}
+e1(n) = (m = Memory{Int64}(undef, 6); m .= (10, 1, 20, 2, 30, n); GC.@preserve m (w = unsafe_wrap(Memory{Pair2}, Ptr{Pair2}(pointer(m)), 3); unsafe_copyto!(m, 4, w, 1, 2)); string(collect(m)))
+e2(n) = (u = UInt8[0x02, n]; f = GC.@preserve u unsafe_load(Ptr{Flags}(pointer(u))); g = reinterpret(Flags, UInt8[n, 0x04])[1]; string(f.a === false, f.b === true, f, g))
+e3(n) = (v = Tuple{Big128,Big128}[(first_, second_), (second_, first_)]; string(Int(v[n][1]), Int(v[n][2])))
+e4(n) = (v = ComplexF64[1+2im, 3+4im, 5, 6]; w = GC.@preserve v unsafe_wrap(Array, pointer(v), (2, min(n, 2))); string(w, w[2, 1]))
+e5(n) = (x = ComplexF64[1+2im, n][1]; try; Core.getfield(3.0 + 4.0im, :re, x); catch e; e isa TypeError ? string(e.got === 1.0 + 2.0im, e.got === 1.0 + 0.0im) : "other"; end)
+e6(n) = (out = NTuple{2,Float32}[]; for l in [Segment((i, 2), (3, i)) for i in 1:n]; push!(out, l.from); end; string(out))
+e7(n) = (v = Tuple{Hollow,Float64}[(ntuple(_ -> ntuple(_ -> ntuple(_ -> (nothing, nothing, nothing), Val(3)), Val(3)), Val(3)), i) for i in 1:n]; s = 0.0; for x in v; s += x[2]; end; string(s))
+e8(n) = (v = Tuple{Nothing,Int64,Val{2}}[(nothing, i, Val(2)) for i in 1:n]; s = 0; for x in v; s += x[2]; end; string(s, v))
 end
 
 @testset "arrays of structs, their numbers side by side, against native" begin

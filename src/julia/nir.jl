@@ -2456,7 +2456,7 @@ bytes alone, as LLVM rewrites a load of an aggregate that only an extractvalue u
             any(op -> op isa NirSSA && op.id == v, nir_operands(st)) || continue
             # the same value where paths meet (a loop's element) or its type is narrowed
             (st isa NirPhi || st isa NirPi) && b.types[j] === T && (push!(work, (j, T, offset)); continue)
-            st isa NirCall && length(st.args) >= 3 && st.args[2] isa NirSSA && st.args[3] isa NirConst && nir_callee(st) === Core.getfield &&
+            st isa NirCall && length(st.args) >= 3 && st.args[2] isa NirSSA && st.args[2].id == v && st.args[3] isa NirConst && nir_callee(st) === Core.getfield &&
                 count(op -> op isa NirSSA && op.id == v, st.args) == 1 || return nothing
             local name = st.args[3].c.val
             local i = name isa Int ? name : name isa Symbol ? Base.fieldindex(T, name, false) : 0

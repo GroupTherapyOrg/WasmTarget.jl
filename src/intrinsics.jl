@@ -1420,6 +1420,8 @@ end
         local cap = add_local(code_gen, WasmBuilder.IR.NumType_i64)
         WasmBuilder.local_get(b, data)
         WasmBuilder.array_len(b)
+        local held = memory_stride(eltype(M), at)
+        held == 1 || (WasmBuilder.i32_const(b, held); WasmBuilder.i32_div_u(b))
         WasmBuilder.i64_extend_i32_u(b)
         WasmBuilder.local_set(b, cap)
         WasmBuilder.local_get(b, elem_off)
@@ -3683,7 +3685,8 @@ end
     if op === :overlaps
         # whether dest's element doffs lies among src's n from soffs: their data arrays one array (ref.eq,
         # dart's identical(_data, other._data), typed_data.dart:1243, which setRange asks as destBuffer ==
-        # fromBuffer, typed_data.dart:1969) and soffs <= doffs <= soffs + n - 1
+        # fromBuffer, typed_data.dart:1969) and soffs <= doffs <= soffs + n - 1 (as Base
+        # asks: where the last element begins, not where it ends, which an element of src larger than dest's tells apart)
         local params = Base.unwrap_unionall(target.specTypes).parameters
         local data_of(k::Int, arg::NirValue) = begin
             local M = params[k]
@@ -6460,6 +6463,8 @@ end
             WasmBuilder.local_get(b, slot)
             offset == 0 || (WasmBuilder.i32_const(b, offset ÷ sizeof(X)); WasmBuilder.i32_add(b))
             read_int_array(self, array_type; unsigned = !(X <: Signed))
+            # (a byte written as another type may be no Bool: its low bit is, as Julia's typed_load truncates it to an i1)
+            X === Bool && (WasmBuilder.i32_const(b, 1); WasmBuilder.i32_and(b))
         elseif sizeof(X) == 0
             instantiate_constant(t.constants[], b, NirConst(Core.Const(X.instance)), translate_type(t, X))
         else

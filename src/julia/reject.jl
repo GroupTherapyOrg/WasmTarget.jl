@@ -688,14 +688,14 @@ end
 
 # what the generator of a @generated function said, where it raised and so left the call with no code: Julia's inference catches the error and
 # says nothing of it, and the call is then only one it could not resolve
-@quarantine pin"julia/Compiler/src/utilities.jl:83 get_staged" "the error of a generator, which Julia's inference catches and ignores" Core.Compiler.call_get_staged function _generator_error(io::IO, @nospecialize(st))::Nothing
+@quarantine pin"julia/Compiler/src/utilities.jl:83 get_staged" "the error of a generator, which Julia's inference catches and ignores" Core.Compiler.call_get_staged function _generator_error(io::IO, @nospecialize(st), world::UInt)::Nothing
     st isa Core.PiNode && (st = st.val)
     st isa Expr && st.head === :(=) && (st = st.args[2])
     Meta.isexpr(st, :invoke) || return nothing
     local mi = st.args[1] isa Core.CodeInstance ? Core.Compiler.get_ci_mi(st.args[1]) : st.args[1]
     mi isa Core.MethodInstance && mi.def isa Method && isdefined(mi.def, :generator) && Base.may_invoke_generator(mi) || return nothing
     try
-        Core.Compiler.call_get_staged(mi, Base.get_world_counter(), nothing)
+        Core.Compiler.call_get_staged(mi, world, nothing)
     catch e
         print(io, "\nThe generated function `", mi.def.name, "` raised an error as its code was made:\n  ", replace(first(sprint(showerror, e), 2000), "\n" => "\n  "))
     end
@@ -714,7 +714,7 @@ end
             (c::TrimCallMissing) => begin
                 print(io, c.record.desc, " from statement ")
                 _trim_print_stmt(io, c.record.codeinfo, c.record.sptypes, c.record.stmtidx)
-                _generator_error(io, c.record.codeinfo.code[c.record.stmtidx])
+                _generator_error(io, c.record.codeinfo.code[c.record.stmtidx], e.codeinst === nothing ? Base.get_world_counter() : e.codeinst.min_world)
                 _trim_origin_provenance(io, e.codeinst, c.record.codeinfo, c.record.sptypes, c.record.stmtidx, ci_to_ir, parents)
                 _trim_frames(io, e.frames)
             end

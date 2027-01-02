@@ -548,7 +548,7 @@ any was. Julia's pass then carries those fields through the phi nodes in the ele
         for use in Core.Compiler.userefs(st)
             local v = use[]
             v isa Core.SSAValue || continue
-            st isa Core.PhiNode ? push!(get!(() -> Int[], onward, v.id), k) : field || push!(whole, v.id)
+            st isa Core.PhiNode ? push!(get!(() -> Int[], onward, v.id), k) : field && st.args[2] === v || push!(whole, v.id)
         end
     end
     local function by_fields(k::Int)::Bool
@@ -563,13 +563,16 @@ any was. Julia's pass then carries those fields through the phi nodes in the ele
         return true
     end
     local function rebuilt(v::Core.SSAValue, @nospecialize(T), read::Core.SSAValue)::Core.SSAValue
+        local put(@nospecialize(st), @nospecialize(F)) =
+            Core.Compiler.insert_node!(ir, read, Core.Compiler.removable_if_unused(Core.Compiler.NewInstruction(st, F)), true)
         local fields = Any[]
         for i in 1:fieldcount(T)
             local F = fieldtype(T, i)
-            local x = Core.Compiler.insert_node!(ir, read, Core.Compiler.NewInstruction(Expr(:call, GlobalRef(Core, :getfield), v, i, false), F), true)
+            Base.issingletontype(F) && (push!(fields, QuoteNode(F.instance)); continue)
+            local x = put(Expr(:call, GlobalRef(Core, :getfield), v, i, false), F)
             push!(fields, isprimitivetype(F) ? x : rebuilt(x, F, read))
         end
-        return Core.Compiler.insert_node!(ir, read, Core.Compiler.NewInstruction(Expr(:new, T, fields...), T), true)
+        return put(T <: Tuple ? Expr(:call, GlobalRef(Core, :tuple), fields...) : Expr(:new, T, fields...), T)
     end
     local made = Dict{Core.SSAValue,Core.SSAValue}()
     for (k, j) in links
@@ -583,13 +586,23 @@ end
 
 # whether `T` is a struct or tuple of bits with at most 16 numbers in it (its fields and theirs)
 @quarantine pin"julia/Compiler/src/ssair/passes.jl:402 lift_leaves" "the elements elements_apart! writes as their fields: of a type with many, writing them out costs more than it saves" Base.isbitstype function few_bits(@nospecialize(T))::Bool
-    local numbers(@nospecialize(X)) = isprimitivetype(X) ? 1 : sum(numbers, fieldtypes(X); init = 0)
-    return T isa DataType && isbitstype(T) && !isprimitivetype(T) && 1 <= numbers(T) <= 16
+    T isa DataType && isbitstype(T) && !isprimitivetype(T) && sizeof(T) > 0 || return false
+    local n, work = 0, Any[fieldtypes(T)...]
+    while !isempty(work)
+        local X = pop!(work)
+        Base.issingletontype(X) && continue
+        isprimitivetype(X) ? (n += 1) : append!(work, fieldtypes(X))
+        n + length(work) > 64 && return false
+    end
+    return 1 <= n <= 16
 end
 
 @quarantine pin"julia/Compiler/src/ssair/passes.jl:1257 sroa_pass!" "Julia's pass, once more where a loop carries an element whole (elements_apart!)" Core.Compiler.sroa_pass! function Core.Compiler.sroa_pass!(ir::Core.Compiler.IRCode, inlining::Core.Compiler.InliningState{WasmInterpreter})::Core.Compiler.IRCode
     ir = @invoke Core.Compiler.sroa_pass!(ir::Core.Compiler.IRCode, inlining::Union{Nothing,Core.Compiler.InliningState})
+    # (the nodes a pass inserts are in no order before compact!, which Julia runs before this pass)
+    length(ir.new_nodes.stmts) == 0 || (ir = Core.Compiler.compact!(ir))
     elements_apart!(ir) || return ir
+    ir = Core.Compiler.compact!(ir)
     return @invoke Core.Compiler.sroa_pass!(ir::Core.Compiler.IRCode, inlining::Union{Nothing,Core.Compiler.InliningState})
 end
 
