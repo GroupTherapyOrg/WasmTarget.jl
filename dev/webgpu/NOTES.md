@@ -79,6 +79,7 @@ What real kernels ran into, and what became of it. Each line is something to sup
 
 ## Oceananigans.jl
 - [x] Its shallow water runs on the GPU, natively driven and compiled into a page (`wtocean.jl`, 3.6 MB). After 200 steps of 384 × 256 cells with one jet the sum of uh² is 677265.125 in the browser and 677265.06 on a native CPU
+- A step of 384 x 256 cells takes 0.45 ms in Chromium and Firefox, 12.6 ms natively on one core of an Apple M4 and 3.5 ms on four
 - It needs the branch of its pull request 5799 (KernelAbstractions 0.10), and an extension as short as its one for Metal (`ocean_ext.jl`)
 - [x] The writer took no value of an `@enum` (`Advection.Bias`). A primitive type that is no number is held as its bits now
 - The model writes `1/2 * g * h^2`, a Float64, which no GPU without Float64 runs. `ocean_ext.jl` has it in Float32
@@ -94,10 +95,16 @@ Each claim became a kernel in `faults.jl`, run on the GPU and compared with plai
 - [x] Checked arithmetic of 8 and 16 bit integers, `typemin ÷ -1`, ranges and tuples out of bounds
 - [x] A copy into part of a word kept nothing of the rest
 - [x] A work-item that had failed wrote after a barrier
-- [x] `fma`, and `@atomic` of 8, 16 and 64 bit numbers, are refused with the reason: WGSL has neither
+- [x] `fma` of Float32 is worked out with integers and rounds once, since WGSL may round twice (`device.jl`). The same as the processor's in 400 million cases natively, and in 200,000 on the GPU. `randn` needs it
+- [x] `x / y` was 0 for `y` above 2^126: a GPU multiplies with 1/y, and WGSL promises nothing there. `norm` of very large numbers answered 0
+- [x] Reductions whose operator minds the order (a product of matrices, `findmax` by a function) use AcceleratedKernels' ordered kernel. A program holds that kernel only where the operator's type says so
+- [x] `memory_location` gave every array the same base, so GPUArrays took any two wrapped arrays for one memory and refused to reduce one into the other
+- [x] `rand` of any type: the count of a work-item is in its own memory, where GPUArrays has a pointer
+- `@atomic` of 8, 16 and 64 bit numbers, and `fma` of Float16, are refused with the reason
+- [ ] A pass that asks for more workgroup memory than the GPU gives (AcceleratedKernels' scan of 32-byte structs) says so in the browser's words
 - A square root or logarithm of a negative number is NaN, as with CUDA.jl, where Julia on a processor throws
 - WGSL lets a shader compiler assume there is no NaN or infinity. Comparisons with them are as good as the browser's compiler
-- GPUArrays' suite: 5164 tests pass and 194 fail (4849 and 433 before)
+- GPUArrays' suite: 5267 tests pass and 113 fail (4849 and 433 before). What is left: whole numbers divided into Float64, arrays with `missing`, and the last digits of `norm` at the edges of Float32
 
 ## The playground
 

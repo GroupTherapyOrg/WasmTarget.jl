@@ -62,7 +62,7 @@ const WebGPUMatrix{T} = WebGPUArray{T,2}
 const AnyWebGPUArray{T,N} = Union{WebGPUArray{T,N},WrappedArray{T,N,WebGPUArray,WebGPUArray{T,N}}}
 
 GPUArrays.storage(a::WebGPUArray) = a.data
-GPUArrays.memory_location(a::WebGPUArray) = (UInt(0), 4 * a.data[][1] + a.offset)
+GPUArrays.memory_location(a::WebGPUArray) = (UInt(4 * a.data[][1]), a.offset)    # (where its own memory begins, for an array in a wrapper is known by that alone)
 # (an array of smaller numbers can begin within a word: views of `Bool` only)
 GPUArrays.derive(::Type{T}, a::WebGPUArray, dims::Dims{N}, offset::Int) where {T,N} =
     WebGPUArray{T,N}(copy(a.data), a.offset + offset * sizeof(T), dims)
@@ -205,3 +205,25 @@ function argument_words(x::T) where {T<:Tuple}
     isbitstype(T) || throw(NotForTheGPU("an argument is not plain data, in " * string(T)))
     w = zeros(UInt32, max(4, cld(sizeof(T), 4))); put_bytes!(w, 0, x); return w
 end
+
+# --- random numbers of any type
+# GPUArrays keeps a work-item's count in a `Ref` and hands on a pointer to it, which a shader does not have: this keeps it in the work-item's own memory.
+import Random
+struct ItemRNG{C} <: Random.AbstractRNG; seed::UInt64; counter::UInt64; items::UInt64; count::C; end
+@inline Random.rng_native_52(::ItemRNG) = UInt64
+for T in (UInt64, UInt128, Int128)
+    @eval @inline function Random.rand(rng::ItemRNG, ::Random.SamplerType{$T})
+        sc = @inbounds(rng.count[1]) + rng.items
+        @inbounds rng.count[1] = sc
+        first(GPUArrays.philox_to_vals($T, GPUArrays.philox4x32_10(sc, rng.counter, rng.seed)...))
+    end
+end
+@inline Random.rand(rng::ItemRNG, ::Random.SamplerType{T}) where {T<:Union{Bool,Base.BitInteger}} = rand(rng, Random.SamplerType{UInt64}()) % T
+@kernel function item_rand!(seed::UInt64, counter::UInt64, A::AbstractArray{T}) where {T}
+    i = @index(Global, Linear); count = @private UInt64 (1,)
+    if i <= length(A)
+        @inbounds count[1] = i % UInt64
+        @inbounds A[i] = rand(ItemRNG(seed, counter, length(A) % UInt64, count), T)
+    end
+end
+GPUArrays.rand_generic_kernel!(b::WebGPUBackend) = item_rand!(b)

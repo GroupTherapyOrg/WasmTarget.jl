@@ -11,8 +11,11 @@ include("host.jl"); include("draw.jl")
 @eval sea() = $CODE
 @eval const SEA = Ref{$(typeof(LOOKED_AT))}()
 const PICTURE = Ref{WebGPUMatrix{UInt32}}()
-start(w::Int32, h::Int32, n::Int32)::Nothing = (SEA[] = sea(); PICTURE[] = WebGPUMatrix{UInt32}(undef, Int(w), Int(h)); nothing)
-function frame(steps::Float32, scale::Float32, dt::Float32)::Nothing
+const FIRST = Ref{Vector{typeof(LOOKED_AT.solution.uh.data.parent)}}()          # the sea as it was, to begin again from
+waters(m) = [f.data.parent for f in (m.solution.uh, m.solution.vh, m.solution.h)]
+start(w::Int32, h::Int32, n::Int32)::Nothing = (SEA[] = sea(); FIRST[] = map(copy, waters(SEA[])); PICTURE[] = WebGPUMatrix{UInt32}(undef, Int(w), Int(h)); nothing)
+again()::Nothing = (foreach(copyto!, waters(SEA[]), FIRST[]); nothing)
+function frame(dt::Float32, steps::Float32, scale::Float32)::Nothing
     m = SEA[]; for _ in 1:unsafe_trunc(Int32, steps); time_step!(m, dt); end
     uh, vh, h = map(f -> f.data, m.solution); z = (size(PICTURE[], 1) ÷ N) % Int32
     turning!(GPU_, 64)(PICTURE[], uh, vh, h, z, scale; ndrange = size(PICTURE[])); draw(PICTURE[]); return nothing
@@ -24,5 +27,5 @@ now_(k::Int32)::Float64 = k == 1 ? Float64(SEA[].clock.time) : Float64(sum(abs2,
 # The program starts with nothing on its GPU. (Arrays of the setup above that are no longer used give their place back when they are collected.)
 LOOKED_AT = nothing; GC.gc(); GC.gc(); empty!(HEAP.free); HEAP.words = 0
 const E = WasmTarget.Entry; const F = Float32
-try; t = @elapsed b = WasmTarget.compile([E(start, (Int32, Int32, Int32)), E(frame, (F, F, F)), E(touch_, (F, F, F, F)), E(now_, (Int32,))]; config = WasmTarget.Config(host_modules = ["webgpu"], show_errors = haskey(ENV, "SHOW"))); write("out/oceananigans.wasm", b); println("oceananigans: ", length(b), " bytes, ", round(t, digits = 1), " s")
+try; t = @elapsed b = WasmTarget.compile([E(start, (Int32, Int32, Int32)), E(frame, (F, F, F)), E(touch_, (F, F, F, F)), E(now_, (Int32,)), E(again, ())]; config = WasmTarget.Config(host_modules = ["webgpu"], show_errors = haskey(ENV, "SHOW"))); write("out/oceananigans.wasm", b); println("oceananigans: ", length(b), " bytes, ", round(t, digits = 1), " s")
 catch e; println("refused: ", first(sprint(showerror, e), 7000)); end

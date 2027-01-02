@@ -20,7 +20,7 @@ unknown(::Type{T}) where {T} = Base.inferencebarrier(nothing)::T
 @noinline math2(f::Name, x::Float32, y::Float32)::Float32 = unknown(Float32)
 # what a kernel cannot do, said as its shader is written
 @noinline cannot(::Name{why}) where {why} = throw(Base.inferencebarrier(ArgumentError(string(why))))
-const NO_FMA = Name{Symbol("it calls fma, which rounds once, and WebGPU does not promise that. muladd may round twice")}()
+const NO_FMA = Name{Symbol("it calls fma of 16-bit floats, which WebGPU does not have. muladd may round twice")}()
 @generated no_atomic(::Type{T}) where {T} = Expr(:block, Expr(:meta, :inline), :(cannot($(Name{Symbol("it changes a ", T, " with @atomic, and WebGPU can do that to numbers of 32 bits only")}()))))
 const PRIMITIVES = (heap_load, heap_store, heap_atomic, heap_cas, group_memory, group_load, group_store, own_memory, own_load, own_store,
                     group_barrier, place, math1, math2)
@@ -179,7 +179,64 @@ end
     a = max(abs(x), abs(y)); b = min(abs(x), abs(y)); r = b / a
     return isinf(x) | isinf(y) ? Inf32 : a == 0f0 ? 0f0 : a * Base.Math.sqrt_llvm(1f0 + r * r)
 end
-@gpu @inline Base.fma(::Float32, ::Float32, ::Float32) = cannot(NO_FMA)
+# fma of Float32 with integers alone. WGSL's own may round twice, so a kernel works it out: the product of two 24-bit numbers is exact in 48 bits,
+# the sum keeps whether anything fell off its end, and is rounded once, to even. (The steps are Berkeley SoftFloat's f32_mulAdd.)
+
+"The number as `m * 2^e` with `m` of 24 bits. (Zero has no such `m`: it gets 0, and an exponent below all others.)"
+@inline function apart32(x::Float32)
+    local u = reinterpret(UInt32, x) & 0x7fffffff
+    local e = Int32(u >> 23)
+    local m = u & 0x007fffff
+    e == Int32(0) || return (m | 0x00800000, e - Int32(150))
+    m == 0x00000000 && return (m, Int32(-400))
+    local s = (leading_zeros(m) % Int32) - Int32(8)
+    return (m << (s % UInt32), Int32(-149) - s)
+end
+
+"`v >> n`, with the last bit set if any bit that fell off was."
+@inline function shifted(v::UInt64, n::Int32)
+    n <= Int32(0) && return v
+    n > Int32(63) && return UInt64(v != UInt64(0))
+    local k = n % UInt32
+    return (v >> k) | UInt64(v << (UInt32(64) - k) != UInt64(0))
+end
+
+@gpu function Base.fma(a::Float32, b::Float32, c::Float32)
+    local ua = reinterpret(UInt32, a); local ub = reinterpret(UInt32, b); local uc = reinterpret(UInt32, c)
+    local big = 0x7f800000
+    # (an infinity or a NaN is in the answer of plain arithmetic too, and so is the sign of a zero product; but a finite product may not pass for one)
+    (uc & big) == big && (ua & big) != big && (ub & big) != big && return c
+    if (ua & big) == big || (ub & big) == big || (ua << 1) == 0x00000000 || (ub << 1) == 0x00000000
+        return a * b + c
+    end
+    local (ma, ea) = apart32(a); local (mb, eb) = apart32(b); local (mc, ec) = apart32(c)
+    local p = (UInt64(ma) * UInt64(mb)) << 14                 # 2^60 <= p < 2^62
+    local q = UInt64(mc) << 38                                # 2^61 <= q < 2^62, or 0
+    local ep = ea + eb - Int32(14); local eq = ec - Int32(38)
+    local e = max(ep, eq)
+    p = shifted(p, e - ep); q = shifted(q, e - eq)
+    local sp = (ua ⊻ ub) & 0x80000000; local sc = uc & 0x80000000
+    local v = p + q; local sign = sp
+    if sp != sc
+        p == q && return 0.0f0
+        if p > q; v = p - q; else; v = q - p; sign = sc; end
+    end
+    # 24 bits are kept, or fewer where the answer is below the least normal number
+    local s = Int32(40) - (leading_zeros(v) % Int32)
+    s = max(s, Int32(-149) - e)
+    local r = if s <= Int32(0)
+        v << ((-s) % UInt32)
+    elseif s > Int32(63)
+        UInt64(0)
+    else
+        local k = s % UInt32
+        local kept = v >> k; local rest = v << (UInt32(64) - k); local half = UInt64(1) << 63
+        kept + UInt64(rest > half || (rest == half && (kept & UInt64(1)) != UInt64(0)))
+    end
+    local top = e + s + Int32(149)                            # (r's own highest bit adds 1 to the exponent, and a carry one more)
+    top >= Int32(254) && return reinterpret(Float32, sign | big)
+    return reinterpret(Float32, sign | ((top % UInt32) << 23) + (r % UInt32))
+end
 @gpu @inline Base.isfinite(x::Float32) = reinterpret(UInt32, x) & 0x7f800000 != 0x7f800000
 @gpu @inline Base.isnan(x::Float32) = reinterpret(UInt32, x) & 0x7fffffff > 0x7f800000
 @gpu @inline Base.isinf(x::Float32) = reinterpret(UInt32, x) & 0x7fffffff == 0x7f800000

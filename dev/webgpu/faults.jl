@@ -1,6 +1,6 @@
 # What an outside review of the shader writer said would differ from Julia: each kernel on the GPU beside the answer of Julia itself.
 # PLAYWRIGHT_FROM=… julia faults.jl
-include("live.jl")
+include("live.jl"); using Random, LinearAlgebra
 const B = WebGPUBackend(); const FAILS = Ref(0)
 # run `k` with arrays; `want` is the first argument after it, or :error, or :refused
 function check(name, k, want, args...; n = 1, group = 64)
@@ -72,9 +72,25 @@ check("a loop before a barrier", loop_then_barrier!, Float32[3, 5, 1, 0], zeros(
 const PRED = >(0.5f0); @kernel function use_fix2!(out, x); i = @index(Global); out[i] = PRED(x[i]); end
 check("a function that holds a number", use_fix2!, [true, false], zeros(Bool, 2), Float32[0.7, 0.2]; n = 2)
 @kernel function do_fma!(out, a); i = @index(Global); out[i] = fma(a[i], a[i], a[i]); end
-check("fma", do_fma!, :refused, zeros(Float32, 1), Float32[2])
+@kernel function do_fma3!(out, a, b, c); i = @index(Global); out[i] = reinterpret(UInt32, fma(a[i], b[i], c[i])); end
+let n = 200_000, r = Xoshiro(3)     # (numbers and answers that are not subnormal, which a shader compiler may take for 0)
+    a, b = (randn(r, Float32, n) .* 2f0 .^ rand(r, -30:30, n) for _ in 1:2); c = Float32[i % 3 == 0 ? nextfloat(-(a[i] * b[i]), rand(r, -3:3)) : i % 3 == 1 ? a[i] * b[i] * 2f0^rand(r, -50:50) : randn(r, Float32) for i in 1:n]
+    for (x, y, z) in ((a, b, c), (Float32[1f30, -1f30, 1f30, 2], Float32[1f30, 1f30, 1f30, 3], Float32[-Inf, Inf, 1, 4]))
+        got = WebGPUArray(zeros(UInt32, length(x))); do_fma3!(B)(got, WebGPUArray.((x, y, z))...; ndrange = length(x))
+        bad = count(Array(got) .!= reinterpret.(UInt32, fma.(x, y, z))); bad == 0 || (FAILS[] += 1); println(bad == 0 ? "✓ " : "✗ ", "fma of ", length(x), ", ", bad, " unlike the processor's")
+    end
+end
 for f in (() -> copyto!(WebGPUArray(zeros(Float32, 9)), 5, zeros(Float32, 9), 5, -2), () -> WebGPUArray{Float32}(undef, -5)); r = try; f(); :nothing_; catch e; e isa ArgumentError ? :refused : e; end
     r === :refused || (FAILS[] += 1); println(r === :refused ? "✓ " : "✗ ", "a negative length: ", r); end
 @kernel function small_atomic!(a); i = @index(Global); Atomix.@atomic a[1] += one(eltype(a)); end
 check("an atomic sum of Int16", small_atomic!, :refused, Int16[0]); check("an atomic sum of Int64", small_atomic!, :refused, Int64[0]); check("an atomic sum of Int32", small_atomic!, Int32[4], Int32[0]; n = 4)
+for v in (Float32[floatmax(Float32) / 2, floatmax(Float32) / 2], Float32[floatmax(Float32) / 2, 0.3f0], Float32[3, 4]), p in (1, 1.5, 2, 3, Inf)
+    got = norm(WebGPUArray(v), p); want = norm(v, p); ok = isapprox(got, want; rtol = 1f-5); ok || (FAILS[] += 1); println(ok ? "✓ " : "✗ ", "norm ", p, " of ", v, ": ", got, " and ", want)
+end
+struct M2; a::UInt32; b::UInt32; c::UInt32; d::UInt32; end      # (a product that minds its order)
+mat(x, y) = M2(x.a * y.a + x.b * y.c, x.a * y.b + x.b * y.d, x.c * y.a + x.d * y.c, x.c * y.b + x.d * y.d)
+for n in (1, 2, 100, 5000, 300_000)
+    v = [M2(rand(UInt32, 4)...) for _ in 1:n]; one_ = M2(1, 0, 0, 1)
+    got = reduce(mat, WebGPUArray(v); init = one_); want = reduce(mat, v; init = one_); ok = got === want; ok || (FAILS[] += 1); println(ok ? "✓ " : "✗ ", "the product of ", n, " matrices in their order")
+end
 println(FAILS[], " differ"); exit(FAILS[] > 0)
