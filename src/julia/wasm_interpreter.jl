@@ -524,6 +524,75 @@ end
     return nothing
 end
 
+"""
+    elements_apart!(ir) -> Bool
+
+Write each element of bits a loop carries as its fields, `new(T, getfield(v, 1), ...)` of the element `v` a memoryrefget
+reads, where a phi node takes it and the body reads only fields of it from there (`for q in v; s += q[1]; end`), and say whether
+any was. Julia's pass then carries those fields through the phi nodes in the element's place, and the rest are never read.
+"""
+@quarantine pin"julia/Compiler/src/ssair/passes.jl:402 lift_leaves" "Julia's pass carries the fields of a new or a tuple through phi nodes, and leaves a load of a struct whole for LLVM's SROA to split; wasm has no such pass" Core.Compiler.insert_node! function elements_apart!(ir::Core.Compiler.IRCode)::Bool
+    local at(k) = ir[Core.SSAValue(k)]
+    local reads(x) = x isa Core.SSAValue && x.id <= length(ir.stmts) && Core.Compiler.is_known_call(at(x.id)[:stmt], Core.memoryrefget, ir) &&
+        few_bits(Core.Compiler.widenconst(at(x.id)[:type]))
+    local links = Tuple{Int,Int}[]                     # a phi node and its edge that takes an element
+    for k in 1:length(ir.stmts)
+        local phi = at(k)[:stmt]
+        phi isa Core.PhiNode && append!(links, ((k, j) for j in eachindex(phi.values) if isassigned(phi.values, j) && reads(phi.values[j])))
+    end
+    isempty(links) && return false
+    local whole, onward = BitSet(), Dict{Int,Vector{Int}}()   # the values used other than by their fields, and the phi nodes each goes to
+    for k in 1:length(ir.stmts)
+        local st = at(k)[:stmt]
+        local field = Core.Compiler.is_known_call(st, Core.getfield, ir) && length(st.args) >= 3 && st.args[3] isa Union{Int,QuoteNode}
+        for use in Core.Compiler.userefs(st)
+            local v = use[]
+            v isa Core.SSAValue || continue
+            st isa Core.PhiNode ? push!(get!(() -> Int[], onward, v.id), k) : field || push!(whole, v.id)
+        end
+    end
+    local function by_fields(k::Int)::Bool
+        local seen, work = BitSet(k), [k]
+        while !isempty(work)
+            local v = pop!(work)
+            v in whole && return false
+            for to in get(onward, v, Int[])
+                to in seen || (push!(seen, to); push!(work, to))
+            end
+        end
+        return true
+    end
+    local function rebuilt(v::Core.SSAValue, @nospecialize(T), read::Core.SSAValue)::Core.SSAValue
+        local fields = Any[]
+        for i in 1:fieldcount(T)
+            local F = fieldtype(T, i)
+            local x = Core.Compiler.insert_node!(ir, read, Core.Compiler.NewInstruction(Expr(:call, GlobalRef(Core, :getfield), v, i, false), F), true)
+            push!(fields, isprimitivetype(F) ? x : rebuilt(x, F, read))
+        end
+        return Core.Compiler.insert_node!(ir, read, Core.Compiler.NewInstruction(Expr(:new, T, fields...), T), true)
+    end
+    local made = Dict{Core.SSAValue,Core.SSAValue}()
+    for (k, j) in links
+        by_fields(k) || continue
+        local values = (at(k)[:stmt]::Core.PhiNode).values
+        local v = values[j]::Core.SSAValue
+        values[j] = get!(() -> rebuilt(v, Core.Compiler.widenconst(at(v.id)[:type]), v), made, v)
+    end
+    return !isempty(made)
+end
+
+# whether `T` is a struct or tuple of bits with at most 16 numbers in it (its fields and theirs)
+@quarantine pin"julia/Compiler/src/ssair/passes.jl:402 lift_leaves" "the elements elements_apart! writes as their fields: of a type with many, writing them out costs more than it saves" Base.isbitstype function few_bits(@nospecialize(T))::Bool
+    local numbers(@nospecialize(X)) = isprimitivetype(X) ? 1 : sum(numbers, fieldtypes(X); init = 0)
+    return T isa DataType && isbitstype(T) && !isprimitivetype(T) && 1 <= numbers(T) <= 16
+end
+
+@quarantine pin"julia/Compiler/src/ssair/passes.jl:1257 sroa_pass!" "Julia's pass, once more where a loop carries an element whole (elements_apart!)" Core.Compiler.sroa_pass! function Core.Compiler.sroa_pass!(ir::Core.Compiler.IRCode, inlining::Core.Compiler.InliningState{WasmInterpreter})::Core.Compiler.IRCode
+    ir = @invoke Core.Compiler.sroa_pass!(ir::Core.Compiler.IRCode, inlining::Union{Nothing,Core.Compiler.InliningState})
+    elements_apart!(ir) || return ir
+    return @invoke Core.Compiler.sroa_pass!(ir::Core.Compiler.IRCode, inlining::Union{Nothing,Core.Compiler.InliningState})
+end
+
 # A leaf of the closed world: a method WasmTarget's code generator lowers at its call, so no body of it is
 # compiled into wasm and nothing its native body reaches belongs in the closed world. This interpreter
 # treats its call as Julia's inference treats a call it does not walk into, a builtin (abstract_call_builtin,
