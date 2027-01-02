@@ -16,10 +16,15 @@ struct InArgs; type::Any; at::Int; end                       # a part of the arg
 struct Wider; narrow::String; once::Bool; end
 struct Exactly; x::Float64; end                              # a constant that is no Float32
 const Value = Union{String,Parts,InArgs,Wider,Exactly}
-wide(T) = T === Int64 || T === UInt64
-small(T) = T === Int8 || T === UInt8 || T === Int16 || T === UInt16          # held in 32 bits, always as the number it is
-function ty(@nospecialize(T))::String
-    T === Float32 ? "f32" : T in (Int32, Int16, Int8) ? "i32" : T in (UInt32, UInt16, UInt8, Char) ? "u32" : T === Bool ? "bool" : wide(T) ? "vec2<u32>" :
+# A primitive type that is no number, such as a character or a value of an @enum, is held as the unsigned number of its bits. (A pointer and a float of
+# another size are not: what is done with those is not done with their bits.)
+held(@nospecialize(T)) = T isa DataType && isprimitivetype(T) && !(T <: Union{Integer,AbstractFloat,Ptr}) && sizeof(T) in (1, 2, 4, 8) ?
+    (UInt8, UInt16, Nothing, UInt32, Nothing, Nothing, Nothing, UInt64)[sizeof(T)] : T
+wide(T) = (T = held(T); T === Int64 || T === UInt64)
+small(T) = (T = held(T); T === Int8 || T === UInt8 || T === Int16 || T === UInt16)          # held in 32 bits, always as the number it is
+function ty(@nospecialize(given))::String
+    T = held(given)
+    T === Float32 ? "f32" : T in (Int32, Int16, Int8) ? "i32" : T in (UInt32, UInt16, UInt8) ? "u32" : T === Bool ? "bool" : wide(T) ? "vec2<u32>" :
     T === Float64 ? refuse("it computes with a Float64, and WebGPU has none. Write numbers as 0.5f0 and convert with Float32(x)") :
     refuse("it computes with a value of type ", T)
 end
@@ -48,7 +53,7 @@ function literal(w, x)::Value
     T = typeof(x)
     x isa Float32 && return isfinite(x) && x !== -0f0 ? (signbit(x) ? "(-$(-x)f)" : "$(x)f") : "$(helper!(w, :jl_nonfinite))($(reinterpret(UInt32, x))u)"
     x isa Int32 && return x == typemin(Int32) ? "(-2147483647i - 1i)" : "($(x)i)"
-    x isa Char && return "$(Int(reinterpret(UInt32, x)))u"
+    held(T) === T || return literal(w, reinterpret(held(T), x))
     x isa Union{UInt32,UInt16,UInt8} && return "$(Int(x))u"
     x isa Union{Int16,Int8} && return "($(x)i)"
     x isa Bool && return string(x)
@@ -107,9 +112,10 @@ const INTRINSICS = IdDict{Any,Symbol}(getglobal(Core.Intrinsics, n) => n for n i
 const FLOATS = Dict(:add_float => "+", :sub_float => "-", :mul_float => "*", :div_float => "/", :lt_float => "<", :le_float => "<=", :eq_float => "==", :ne_float => "!=")
 const ROUNDS = Dict(:abs_float => "abs", :floor_llvm => "floor", :ceil_llvm => "ceil", :trunc_llvm => "trunc", :rint_llvm => "round", :sqrt_llvm => "sqrt")
 const WHOLES = Dict(:add_int => "+", :sub_int => "-", :mul_int => "*", :and_int => "&", :or_int => "|", :xor_int => "^")
-fit(T, x) = T === UInt8 ? "($x & 0xffu)" : T === UInt16 ? "($x & 0xffffu)" : T === Int8 ? "(($x << 24u) >> 24u)" : T === Int16 ? "(($x << 16u) >> 16u)" : x
+fit(T, x) = (T = held(T); T === UInt8 ? "($x & 0xffu)" : T === UInt16 ? "($x & 0xffffu)" : T === Int8 ? "(($x << 24u) >> 24u)" : T === Int16 ? "(($x << 16u) >> 16u)" : x)
 # a number of type F as one of T: of 32 bits from fewer, its bits (T unsigned) or its value (T signed); of fewer from more, the low bits
 function as(T, F, x)
+    T, F = held(T), held(F)
     T === F && return x
     F === Bool && return as(T, UInt32, "select(0u, 1u, $x)")
     T === Bool && return "($(as(UInt32, F, x)) != 0u)"
@@ -190,7 +196,7 @@ function intrinsic(w, n::Symbol, a, args)::Value
         x = args[2]; constant(a[1]) === Float32 && x isa Union{Wider,Exactly} || refuse(NO_FLOAT64); return x isa Wider ? x.narrow : literal(w, Float32(x.x))
     elseif n !== :have_fma && any(x -> x isa Union{Wider,Exactly}, args); return in_float64(w, m, args); end
     if n in (:bitcast, :sitofp, :uitofp, :fptosi, :fptoui, :trunc_int, :sext_int, :zext_int, :fptrunc, :fpext)
-        T, F = constant(a[1]), type_of(w, a[2]); x = args[2]; ty(T); ty(F)
+        T, F = held(constant(a[1])), held(type_of(w, a[2])); x = args[2]; ty(T); ty(F)
         n === :bitcast && return (wide(T) != wide(F) || T === Bool) && T !== F ? refuse("it reads a ", F, " as a ", T) : wide(T) ? x : as(T, F, x)
         n in (:trunc_int, :sext_int, :zext_int) && return convert_whole(w, n, T, F, x)
         if n === :sitofp || n === :uitofp
@@ -202,7 +208,7 @@ function intrinsic(w, n::Symbol, a, args)::Value
         return as(T, n === :fptosi ? Int32 : UInt32, "$(n === :fptosi ? "i32" : "u32")($x)")
     end
     n === :have_fma && return "false"
-    T = type_of(w, a[1]); ty(T); x = args[1]; y = length(args) > 1 ? args[2] : ""
+    T = held(type_of(w, a[1])); ty(T); x = args[1]; y = length(args) > 1 ? args[2] : ""
     haskey(FLOATS, m) && return "($x $(FLOATS[m]) $y)"
     haskey(ROUNDS, m) && return "$(ROUNDS[m])($x)"
     m === :neg_float && return "(-$x)"

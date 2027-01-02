@@ -77,6 +77,15 @@ What real kernels ran into, and what became of it. Each line is something to sup
 - [ ] Two shaders of one formula can round differently, since the browser's shader compiler may reorder floats. A chaotic simulation then parts after some seconds, as it does between two processors
 - `demos/learn.jl`: a neural network, its gradient and Adam with arrays, 99 runs a picture at 4 steps
 
+## Oceananigans.jl
+- [x] Its shallow water runs on the GPU, natively driven and compiled into a page (`wtocean.jl`, 3.6 MB). After 200 steps of 384 × 256 cells with one jet the sum of uh² is 677265.125 in the browser and 677265.06 on a native CPU
+- It needs the branch of its pull request 5799 (KernelAbstractions 0.10), and an extension as short as its one for Metal (`ocean_ext.jl`)
+- [x] The writer took no value of an `@enum` (`Advection.Bias`). A primitive type that is no number is held as its bits now
+- The model writes `1/2 * g * h^2`, a Float64, which no GPU without Float64 runs. `ocean_ext.jl` has it in Float32
+- Its setup decides types as it runs, which a compiled program cannot. `rebuild.jl` runs the setup when the program is compiled, and writes the code that builds the same model: one grid size for each file
+- [ ] Its other models solve for the pressure with an FFT, so they need one written as kernels
+- Arrays thrown away while a program is compiled give their place back when they are collected, so `HEAP` has to be emptied after a collection
+
 ## The playground
 
 Kernels typed in the page compile there and run on its GPU, in Chromium and Firefox (not released yet).
