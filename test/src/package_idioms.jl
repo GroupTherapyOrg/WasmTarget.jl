@@ -23,6 +23,18 @@ a4(n::Int64) = Float64(hasmethod(sin, Tuple{Float64})) + 2Float64(hasmethod(Plai
 a5(n::Int64) = Float64(hasmethod(Scaled, Tuple{Int})) + 2Float64(hasmethod(Scaled, Tuple{})) + 4Float64(hasmethod(one_arg, Tuple{Any})) + n
 end
 
+# A method of WasmTarget's in place of Base's takes more types than Base's do, and Base has none for these
+module Wider
+w1(n::Int64) = hasmethod(Base.with_output_color, Tuple{Int64,Symbol,IO}) + 2hasmethod(Base.with_output_color, Tuple{Function,Symbol,IO}) + n
+const ANY_ATOMIC = Tuple{Threads.Atomic{Union{Int,Float32}}}
+w2(n::Int64) = hasmethod(getindex, ANY_ATOMIC) + 2hasmethod(getindex, Tuple{Threads.Atomic{Int}}) + n
+w3(n::Int64) = hasmethod(Base.show_function, Tuple{IO,typeof(sin),Bool,Any}) + n
+end
+# one the program adds for WebAssembly alone is there
+function only_there end
+W.@wasm_overlay only_there(x::Int64) = x + 1
+asks_there(n::Int64) = Int64(hasmethod(only_there, Tuple{Int64})) + 2Int64(hasmethod(only_there, Tuple{String})) + n
+
 module Documented
 macro documented(ex)
     return esc(:(Core.@__doc__ $ex))
@@ -33,6 +45,8 @@ end
 
 @testset "hasmethod of types known when compiled" begin
     programs_match(Asked)
+    programs_match(Wider)
+    @test only(Main.WTChild.run_cases([Main.WTChild.RunCase("asks_there", W.compile(asks_there, (Int64,)), (3,), Main.WTChild.native_answer(identity, (4,)))])).ok
 end
 
 @testset "a documented function inside another" begin

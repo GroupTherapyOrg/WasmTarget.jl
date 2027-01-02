@@ -259,6 +259,12 @@ half(bits::Int64, k::Int64) = reinterpret(Float16, (bits >> (16k)) % UInt16)
 fma16(bits::Int64) = Float64(fma(half(bits, 0), half(bits, 1), half(bits, 2)))
 iseq(x::Float64, y::Float64) = isequal(x, y)
 iseq32(x::Float32, y::Float32) = isequal(x, y)
+half(bits::Int64, k::Int64) = reinterpret(Float16, (bits >> 16k) % UInt16)
+mad16(bits::Int64) = Float64(muladd(half(bits, 0), half(bits, 1), half(bits, 2)))
+# whether a processor fuses is asked in functions declared consistent, by constants and by values: one answer, the program's
+Base.@assume_effects :consistent @noinline asks(x::Float64) = Core.Intrinsics.have_fma(Float64) ? x + 1.0 : x + 2.0
+asks_twice(x::Float64) = asks(1.0) + 100asks(x)
+parts_twice(x::Float64, y::Float64) = (Base.Math.two_mul(1.1125369955659697e-308, 1.5000000149011614)[2] == Base.Math.two_mul(x, y)[2]) + 0.0
 # the 16-bit operands made inside (the runner passes no 16-bit argument): z's low bits, w's wrapped
 swap(x::UInt32, y::Int64, z::Int64, w::Int64) = (UInt64(bswap(x)) ⊻ reinterpret(UInt64, bswap(y))) +
     UInt64(bswap(z % UInt16)) + UInt64(reinterpret(UInt16, bswap(w % Int16))) + (bswap(w % Int16) < 0 ? UInt64(1) << 40 : UInt64(0))
@@ -283,7 +289,12 @@ end
     local halves = [(packed(Float16.(x)...),) for x in ((1, 2, 3), (-0.12225, -2.045, 979.5), (-1603, -1.418, -0.003832), (0.01082, -0.722, -22), (Inf, 0, 1), (6.0e-8, 0.5, 6.0e-8))]
     for exact in (false, true)
         queue_native!("fma16, exact_muladd = $exact", W.compile(C.fma16, (Int64,); optimize = false, exact_muladd = exact), C.fma16, halves)
+        queue_native!("asks_twice, exact_muladd = $exact", W.compile(C.asks_twice, (Float64,); exact_muladd = exact), exact ? x -> 2.0 + 100(x + 1.0) : x -> 3.0 + 100(x + 2.0), [(4.0,)])
+        queue_native!("parts_twice, exact_muladd = $exact", W.compile(C.parts_twice, (Float64, Float64); exact_muladd = exact), (x, y) -> 1.0, [(1.1125369955659697e-308, 1.5000000149011614)])
     end
+    # a Float16's muladd rounds once, in BigFloat's answer too
+    queue_native!("mad16", W.compile(C.mad16, (Int64,); optimize = false, exact_muladd = true),
+                  bits -> Float64(Float16(BigFloat(C.half(bits, 0)) * BigFloat(C.half(bits, 1)) + BigFloat(C.half(bits, 2)))), halves[1:4])
     # a processor without fused multiply-add, which core wasm is: two roundings, and have_fma false
     queue_native!("mad, two roundings", W.compile(C.mad, (Float64,); optimize = false), x -> (x * 2.0 + 0.5) + 2.0^70 * ((1.0 + x * 2.0^-30) * (1.0 - 2.0^-30) + -1.0), [(x,) for x in f64s])
     local g = ready_codegen_of(C.mad, (Float64,), [IR.NumType_f64], [IR.NumType_f64])
