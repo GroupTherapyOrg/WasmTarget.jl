@@ -276,6 +276,9 @@ end
     local x = e.args[1]
     Meta.isexpr(x, :tuple, 1) && (x = x.args[1])
     Meta.isexpr(x, :tuple, 2) && return Expr(:call, GlobalRef(Core, :tuple), x.args...)
+    # (both written as literals are one constant)
+    local pair = x isa QuoteNode ? x.value : x
+    pair isa Tuple{Any,Any} && return Expr(:call, GlobalRef(Core, :tuple), QuoteNode(pair[1]), QuoteNode(pair[2]))
     return x isa Union{Expr,QuoteNode} ? x : x isa Tuple ? QuoteNode(x) : nothing
 end
 @quarantine pin"julia/src/ccall.cpp:571 interpret_symbol_arg" "the name of a foreign call of Julia's own runtime, nothing for any other" Core.QuoteNode function foreign_name(e::Expr)::Union{Nothing,Symbol}
@@ -295,15 +298,43 @@ end
     end
     return x isa Union{Symbol,String,Module,Function} ? x : nothing
 end
+# whether an operand of a foreign call is a `@cfunction`, through what Julia writes around it
+@quarantine pin"julia/src/ccall.cpp:1419 emit_ccall" "a function of Julia's that a foreign call is given, found where the code shows it" Base.unsafe_convert function is_cfunction(@nospecialize(x), src::Core.CodeInfo)::Bool
+    for _ in 1:20
+        if x isa Core.SlotNumber                              # (a variable, by the one place that sets it)
+            local at = findall(s -> Meta.isexpr(s, :(=)) && s.args[1] == x, src.code)
+            length(at) == 1 || return false
+            x = src.code[only(at)].args[2]
+        elseif x isa Core.SSAValue
+            x = src.code[x.id]
+            Meta.isexpr(x, :(=)) && (x = x.args[2])
+        elseif Meta.isexpr(x, :call, 3) && library_operand(x.args[1]) in (Base.cconvert, Base.unsafe_convert)
+            x = x.args[3]
+        else
+            return Meta.isexpr(x, :cfunction)
+        end
+    end
+    return false
+end
 @quarantine pin"julia/src/method.c:695 jl_code_for_staged" "an expression over linked_call's arguments, as its body" Base.generated_body_to_codeinfo function linked_body(body::Expr)::Core.CodeInfo
     local source = Base.generated_body_to_codeinfo(Expr(:lambda, Any[:linked_call, :f, :r, :declared, :args], Expr(:var"scope-block", body)), @__MODULE__, true)
     # the call's types read, as Julia reads them in a body a generated function gives (julia/src/method.c:743)
     ccall(:jl_resolve_definition_effects_in_ir, Cvoid, (Any, Any, Any, Ptr{Cvoid}, Cint), source.code, @__MODULE__, Core.svec(), C_NULL, 1)
     return source
 end
-@quarantine pin"julia/src/ccall.cpp:1419 emit_ccall" "the body of a call of a linked library's function" Core.GlobalRef function linked_call_source(name::Symbol, R::Type, A::DataType, runtime::Module)::Core.CodeInfo
+# what a pointer given to a library may be to: numbers, characters and the library's own addresses, each of one size on both sides. A
+# struct's fields lie elsewhere in 32-bit C where one is a pointer or a long, and no declaration of Julia's says which are
+@quarantine pin"julia/src/ccall.cpp:1419 emit_ccall" "the values that are the same bytes in Julia's memory and a 32-bit library's" Base.isprimitivetype function check_crosses(T::Type, P::Type, name::Symbol)::Nothing
+    T in (Cstring, Cwstring) && error("WasmTarget: $name takes a $P, whose texts' addresses are 4 bytes in a C library's memory and 8 in Julia's. Declare it a Ptr{Ptr{UInt8}}")
+    T === Nothing || T === Cvoid || T <: Ptr || T <: Complex{<:Union{Float32,Float64}} || isprimitivetype(T) && sizeof(T) in (1, 2, 4, 8) ||
+        error("WasmTarget: $name takes a $P, and only numbers, text and the library's own addresses cross to a C library's memory")
+    return nothing
+end
+@quarantine pin"julia/src/ccall.cpp:1419 emit_ccall" "the body of a call of a linked library's function" Core.GlobalRef function linked_call_source(linked::Union{Symbol,Tuple{Symbol,Symbol}}, R::Type, A::DataType, runtime::Module)::Core.CodeInfo
+    local given = linked isa Tuple
+    local name = given ? linked[1] : linked
     # a function of zlib's that takes a stream has a port of its own (src/julia/runtime/zlib.jl)
-    name in runtime.ZLIB_STREAM_FUNCTIONS && return linked_body(Expr(:block, Expr(:return,
+    !given && name in runtime.ZLIB_STREAM_FUNCTIONS && return linked_body(Expr(:block, Expr(:return,
         Expr(:call, GlobalRef(runtime, :zlib_port), Val(name), (T <: Ref{<:Any} && !(T <: Ptr{UInt8}) ? :(Ptr{Cvoid}(args[$k])) : T === Cstring ? :(Ptr{UInt8}(args[$k])) : :(args[$k]) for (k, T) in enumerate(A.parameters))...))))
     local of_c(T::Type) = T <: Ptr || T <: Ref || T === Cstring ? UInt32 : T
     # a struct is passed and returned by its address in the library's memory, as clang does for wasm32
@@ -311,10 +342,11 @@ end
     local letter(T::Type) = by_address(T) ? "i" : T === Float64 ? "d" : T === Float32 ? "f" : sizeof(T) == 8 ? "l" : "i"
     local body, after = Expr(:block), Expr(:block)
     local types, values = Any[], Any[]
-    local takes, gives = split(LINKED_FUNCTIONS[name], '>')
+    local takes, gives = split(given ? String(linked[2]) : LINKED_FUNCTIONS[name], '>')
     # Fortran, whose names end so, passes every argument by its address: a number beside them is the length of a text, which C's
     # LAPACK does not take
-    local fortran = endswith(String(name), "_")
+    local fortran = !given && endswith(String(name), "_")
+    given && foreach(T -> T <: Union{Ptr,Ref} && check_crosses(eltype(T), T, name), A.parameters)
     any(T -> of_c(T) !== T, A.parameters) && push!(body.args, :(operands = $(GlobalRef(runtime, :COperands))($(length(A.parameters)))))
     if by_address(R)
         push!(body.args, :(given = $(GlobalRef(runtime, :c_struct))($(GlobalRef(Base, :zero))($R))))
@@ -340,6 +372,10 @@ end
             end
         else
             local a = Symbol(:a, k)
+            # a library's own data never lies so low, where the numbers of a program's `@cfunction`s are
+            given && T <: Ptr{Nothing} && push!(body.args, :($(GlobalRef(runtime, :wasm_pointer_based))(args[$k]) ||
+                $(GlobalRef(Base, :(-)))($(GlobalRef(runtime, :wasm_pointer_offset))(args[$k]), 1) % UInt < 0x3ff &&
+                $(GlobalRef(Core, :throw))($(ArgumentError("$name was given a function of Julia's (`@cfunction`), which a library cannot call back yet")))))
             push!(body.args, :($a = $(GlobalRef(runtime, :c_operand))(operands, $k, args[$k])))
             push!(after.args, :($(GlobalRef(runtime, :c_result))(operands, $k, args[$k])))
             push!(values, a)
@@ -351,8 +387,16 @@ end
     join(letter.(types)) == takes && (R === Nothing || (by_address(R) ? "" : letter(result)) == gives) ||
         error("WasmTarget: $name called as a function of $(A.parameters...) giving $R, where the library's own takes and gives $takes>$gives")
     push!(body.args, :(answer = $(Expr(:call, :ccall, Expr(:tuple, QuoteNode(name), "julia_c"), result, Expr(:tuple, types...), values...))))
+    local gives_address = given && (R === Cstring || R <: Ptr)
+    if gives_address
+        push!(body.args, :(place = $(GlobalRef(Core, :bitcast))(Ptr{Cvoid}, $(UInt(0)))))
+        for (k, T) in enumerate(A.parameters)
+            (T <: Ptr || T <: Ref && !by_address(T) || T === Cstring) && push!(body.args, :(place = $(GlobalRef(runtime, :c_given))(operands, $k, args[$k], answer, place)))
+        end
+    end
     append!(body.args, after.args)
-    (fortran || startswith(String(name), "cblas_")) && push!(body.args, :($(GlobalRef(runtime, :c_blas_refusal))()))
+    gives_address && push!(body.args, Expr(:if, :($(GlobalRef(runtime, :wasm_pointer_based))(place)), :(return $R(place))))
+    (fortran || !given && startswith(String(name), "cblas_")) && push!(body.args, :($(GlobalRef(runtime, :c_blas_refusal))()))
     by_address(R) && push!(body.args, :(answer = $(GlobalRef(runtime, :c_struct_out))(Ptr{$R}(0), given)))
     # a text of the library's is copied out, another address of its memory stays a number
     push!(body.args, :(return $(R === Nothing ? nothing : R in (Cstring, Ptr{UInt8}, Ptr{Int8}) ? :($R($(GlobalRef(runtime, :c_string_out))(answer))) :

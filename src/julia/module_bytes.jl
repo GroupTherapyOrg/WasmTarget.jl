@@ -8,7 +8,7 @@
 """
     ModuleBytes(module_)
     ModuleBytes(input, flags, at)
-    ModuleBytes(input, functions, exports, features, strip_names, at)
+    ModuleBytes(input, functions, exports, features, strip_names, archives, at)
 
 A wasm module's bytes, made in one of three ways alone: the serializer's encoding of a built module
 (`module_`, an `IR.Module`, each of its Instructions its builder's verified emission, K7.1), wasm-opt's
@@ -32,8 +32,8 @@ constructor, so the struct's three inner constructors are its only methods, chec
     ModuleBytes(input::ModuleBytes, flags::Vector{String}, at::String) = new(run_wasm_opt(input.bytes, flags, at))
     # the linker's: the program with the C functions it imports merged in (src/julia/wasm_link.jl), which wasm-merge and
     # wasm-metadce validate on the way in and out
-    ModuleBytes(input::ModuleBytes, functions::Vector{String}, exports::Vector{String}, features::Vector{String}, strip_names::Bool, at::String) =
-        new(run_wasm_link(input.bytes, functions, exports, features, strip_names, at))
+    ModuleBytes(input::ModuleBytes, functions::Vector{String}, exports::Vector{String}, features::Vector{String}, strip_names::Bool, archives::Vector{String}, at::String) =
+        new(run_wasm_link(input.bytes, functions, exports, features, strip_names, archives, at))
 end
 
 """
@@ -41,12 +41,12 @@ end
 
 The faults of the bytes' newtype `T` (`ModuleBytes`): `T` has exactly its three constructor methods, all
 defined in `file`, the serializer's taking an `AbstractModule`, wasm-opt's taking a `T`, the flags and
-the location, and the linker's a `T`, its C functions, exports and features; and each of `holders`, a type and its field, holds `LinkedHashMap{String,T}`.
+the location, and the linker's a `T`, its C functions, exports and features and the archives it was given; and each of `holders`, a type and its field, holds `LinkedHashMap{String,T}`.
 """
 @quarantine pin"pkg/dart2wasm/lib/compile.dart:711 _runOptPhase" "the bytes the codegen and opt phases hold are made by the serializer or by wasm-opt alone (pkg/dart2wasm/lib/compile.dart:711 _runOptPhase replaces each module with wasm-opt's output); Julia differs: it has no private constructor, so the load reads the newtype's method table and its holders' field types" Base.methods function module_bytes_faults(T::DataType, file::String, holders::Vector{Tuple{DataType,Symbol}})::Vector{String}
     local out = String[]
     local want = Set{Any}([Tuple{Type{T},AbstractModule}, Tuple{Type{T},T,Vector{String},String},
-                          Tuple{Type{T},T,Vector{String},Vector{String},Vector{String},Bool,String}])
+                          Tuple{Type{T},T,Vector{String},Vector{String},Vector{String},Bool,Vector{String},String}])
     local ms = collect(methods(T))
     length(ms) == 3 || push!(out, "$(nameof(T)) has $(length(ms)) constructor methods, where its three are the serializer's, wasm-opt's and the linker's")
     for m in ms

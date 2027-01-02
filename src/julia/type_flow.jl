@@ -221,6 +221,7 @@ is for each of a family of types (flow_family);
 @quarantine pin"pkg/vm/lib/transformations/type_flow/analysis.dart:2008 TypeFlowAnalysis" "dart's TypeFlowAnalysis holds the values of fields and invocations between passes; Julia differs: its bodies are inferred CodeInfos, whose concrete statement types are the answer already" Core.MethodInstance mutable struct TypeFlow
     world::UInt
     trim_patches::Bool
+    libraries::Vector{CLibrary}
     slots::Dict{FlowSlot,FlowSet}
     results::Dict{Union{Tuple{Core.MethodInstance,Int},Tuple{Core.CodeInstance,Int,Int}},FlowSet}
     params::Dict{Tuple{Core.MethodInstance,Int,Int},FlowSet}
@@ -282,7 +283,7 @@ is for each of a family of types (flow_family);
     holders::Base.IdSet{DataType}
     values::Dict{Tuple{Core.MethodInstance,Int},FlowSet}
     families::Vector{Pair{Type,FlowSet}}
-    TypeFlow(world::UInt, trim_patches::Bool, entries::Vector{Any}, apart::Bool, stopping::Bool, general::Base.IdSet{Method}) = new(world, trim_patches, Dict{FlowSlot,FlowSet}(),
+    TypeFlow(world::UInt, trim_patches::Bool, libraries::Vector{CLibrary}, entries::Vector{Any}, apart::Bool, stopping::Bool, general::Base.IdSet{Method}) = new(world, trim_patches, libraries, Dict{FlowSlot,FlowSet}(),
         Dict{Union{Tuple{Core.MethodInstance,Int},Tuple{Core.CodeInstance,Int,Int}},FlowSet}(), Dict{Tuple{Core.MethodInstance,Int,Int},FlowSet}(), Set{Union{Tuple{Core.MethodInstance,Int},Tuple{Core.MethodInstance,Int,Int},FlowSlot}}(), Base.IdSet{Any}(), Base.IdSet{Core.MethodInstance}(), Pair{Type,String}[], Base.IdSet{Type}(), nothing, false, IdDict{Union{Type,Core.MethodInstance,Method},String}(), flow_given(entries),
         IdDict{FlowSet,Base.IdSet{FlowNode}}(), Base.IdSet{FlowNode}(), true, Base.IdSet{FlowNode}(), nothing, Set{Tuple{Core.MethodInstance,Int,Int}}(), apart, false, Base.IdSet{Any}(), stopping, Dict{Int,FlowSet}(), Dict{Int,Vector{DataType}}(),
         IdDict{FlowSet,String}(), Dict{Symbol,String}(), "", String[], IdDict{Method,Int}(), general, IdDict{Method,Dict{Int,IdDict{DataType,Bool}}}(), Dict{Int,Pair{FlowSet,String}}(), nothing, BitSet(),
@@ -3509,7 +3510,7 @@ Julia's own batch_inline! over a copy of the body. Answers why each call that en
         haskey(caches, target) ? caches[target] :
         called_by_types(target) ? reject!(Unquarantined("src/julia/type_flow.jl rewrite_open_calls!: a call of $(target.def.name) in $(flow_text(flow, caller.def)), whose answer turns on types only run time knows"), flow_text(flow, caller)) :
         reject!(Internal("src/julia/type_flow.jl rewrite_open_calls!: $(flow_text(flow, target)), which no pass reached"), flow_text(flow, caller))
-    local interp = WasmInterpreter(flow.world; inf_params = Core.Compiler.InferenceParams(; force_enable_inference = true), leaves = Core.Method[p.method for p in LOWERED_PRIMITIVES], trim_patches = flow.trim_patches)
+    local interp = WasmInterpreter(flow.world; inf_params = Core.Compiler.InferenceParams(; force_enable_inference = true), leaves = Core.Method[p.method for p in LOWERED_PRIMITIVES], trim_patches = flow.trim_patches, libraries = flow.libraries)
     for (i, ci, src) in flow_bodies(codeinfos)
         local mi = Core.Compiler.get_ci_mi(ci)
         local sp = Core.Compiler.sptypes_from_meth_instance(mi)

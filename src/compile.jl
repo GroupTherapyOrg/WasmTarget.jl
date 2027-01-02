@@ -328,7 +328,7 @@ held by the file name dart writes it to (io_util.dart's writeJsRuntime and write
         local functions = unique!(String[i.name for i in WasmBuilder.imports(module_).functions if i.module_ == WASM_LIBRARY])
         wasm_files[module_metadata.module_name] = isempty(functions) ? module_bytes :
             ModuleBytes(module_bytes, functions, String[e.name for e in WasmBuilder.exports(module_).exported],
-                        push!(filter(startswith("--enable-"), _binaryen_flags()), "--enable-multimemory"), options.strip_wasm, at)
+                        push!(filter(startswith("--enable-"), _binaryen_flags()), "--enable-multimemory"), options.strip_wasm, String[f for l in tfa_success.component.libraries for f in l.files], at)
     end
     local js_files = LinkedHashMap{String,String}()
     if !options.translator_options.standalone

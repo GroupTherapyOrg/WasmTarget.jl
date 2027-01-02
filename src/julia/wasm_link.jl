@@ -28,12 +28,12 @@ tool's text.
 end
 
 """
-    run_wasm_link(bytes, functions, exports, features, strip_names, at) -> Vector{UInt8}
+    run_wasm_link(bytes, functions, exports, features, strip_names, given, at) -> Vector{UInt8}
 
-The module `bytes` with the C `functions` it imports from WASM_LIBRARY linked into it: lld over src/lib/julia_c.o, wasm-merge, then
+The module `bytes` with the C `functions` it imports from WASM_LIBRARY linked into it: lld over src/lib/julia_c.o and the archives the program was `given` (Config.libraries), wasm-merge, then
 wasm-metadce with the program's own `exports` as its roots, so none of the library's exports stays.
 """
-@quarantine pin"dart2wasm/lib/io_util.dart:133 CompilerPhaseInputOutputManager.runWasmOpt" "Julia's own lld and Binaryen's linker run over a program and the C functions it calls, as dart2wasm runs wasm-opt; dart2wasm links no library, its programs calling none" Base.mktempdir function run_wasm_link(bytes::Vector{UInt8}, functions::Vector{String}, exports::Vector{String}, features::Vector{String}, strip_names::Bool, at::String)::Vector{UInt8}
+@quarantine pin"dart2wasm/lib/io_util.dart:133 CompilerPhaseInputOutputManager.runWasmOpt" "Julia's own lld and Binaryen's linker run over a program and the C functions it calls, as dart2wasm runs wasm-opt; dart2wasm links no library, its programs calling none" Base.mktempdir function run_wasm_link(bytes::Vector{UInt8}, functions::Vector{String}, exports::Vector{String}, features::Vector{String}, strip_names::Bool, given::Vector{String}, at::String)::Vector{UInt8}
     # wasm-metadce's graph is read without escapes (its own note), so a name that needs one has no spelling in it
     for e in exports
         any(c -> c == '"' || c == '\\' || iscntrl(c), e) &&
@@ -47,11 +47,16 @@ wasm-metadce with the program's own `exports` as its roots, so none of the libra
         local graph = joinpath(dir, "graph.json"); local linked = joinpath(dir, "linked.wasm")
         write(program, bytes)
         # the C stack first, so one that overflows leaves the memory and traps
-        local link = `$(Base.Linking.lld()) -flavor wasm --no-entry --gc-sections $(strip_names ? "--strip-all" : "--strip-debug") --stack-first -z stack-size=1048576 $(String["--export=$f" for f in functions]) $object $archives -o $library`
+        local link = `$(Base.Linking.lld()) -flavor wasm --no-entry --gc-sections $(strip_names ? "--strip-all" : "--strip-debug") --stack-first -z stack-size=1048576 $(String["--export=$f" for f in functions]) $object $given $archives -o $library`
         local err = IOBuffer()
         local proc = run(pipeline(ignorestatus(link); stdin = devnull, stdout = err, stderr = err))
         proc.exitcode == 0 ||
             reject!(InvalidModule("src/julia/wasm_link.jl: lld failed with exit code $(proc.exitcode):\n$(String(take!(err)))"), at)
+        # the module asks nothing more of its host for its libraries: one made for WASI prints, reads files or asks the time by calls of these
+        local asked = String[]
+        isempty(given) || wasm_functions!(Dict{Symbol,String}(), read(library), "the linked libraries", asked)
+        isempty(asked) ||
+            reject!(ProgramError("src/julia/wasm_link.jl: the libraries given call $(join(unique!(sort!(asked)), ", ")), which an operating system answers and a page has none"), at)
         run_binaryen("wasm-merge", `$program program $library $WASM_LIBRARY $features $names --skip-export-conflicts -o $merged`, merged, at)
         write(graph, "[", join(("{\"name\": \"export $k\", \"root\": true, \"export\": \"$e\"}" for (k, e) in enumerate(exports)), ",\n "), "]\n")
         run_binaryen("wasm-metadce", `$merged $features $names -f $graph -o $linked`, linked, at)

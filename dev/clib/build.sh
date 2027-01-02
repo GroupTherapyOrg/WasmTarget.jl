@@ -71,8 +71,9 @@ gmp mpz_ "$work"/gmp-src/mpz/*.c
 gmp mpq_ $(ls "$work"/gmp-src/mpq/*.c | grep -v "/\(inp_str\|out_str\).c")
 gmp printf_ $(ls "$work"/gmp-src/printf/*.c | grep -v "/\(repl-vsnprintf\|obprintf\|obvprintf\|obprntffuns\).c")
 gmp mpf_ $(ls "$work"/gmp-src/mpf/*.c | grep -v "/\(inp_str\|out_str\|dump\).c")
-for f in compat errno extract-dbl invalid mp_bpl mp_clz_tab mp_dv_tab mp_minv_tab mp_get_fns mp_set_fns version primesieve tal-reent; do echo "$work/gmp-src/$f.c"; done > "$work/gmp-top"
+for f in compat errno extract-dbl invalid mp_bpl mp_clz_tab mp_dv_tab mp_minv_tab mp_get_fns mp_set_fns version primesieve nextprime tal-reent; do echo "$work/gmp-src/$f.c"; done > "$work/gmp-top"
 gmp gmp_ $(cat "$work/gmp-top")
+gmp rand_ "$work"/gmp-src/rand/*.c                           # (mpz_probab_prime_p takes its bases from them, the same each time)
 rm -f "$O"/mpz_{inp_raw,inp_str,out_raw,out_str}.o
 
 # MPFR 4.2.2 over that GMP

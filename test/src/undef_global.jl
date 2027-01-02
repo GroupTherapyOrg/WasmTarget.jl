@@ -48,6 +48,19 @@ function iobuffer_read_before_write(x::Int64)::Int64
         return _ug_error(e, :_ug_io_read)
     end
 end
+# a type named with a name that nothing defines (`lu!` of a sparse factor writes `Symbolic{Tv, Ti}` in a method with no
+# `where {Tv, Ti}`), on a path the program may never take
+struct Held{T}
+    x::T
+end
+function type_of_no_name(x::Int64)::Int64
+    try
+        x > 1 && return Held{_ug_no_such_type}(x).x
+        return x + 7
+    catch e
+        return _ug_error(e, :_ug_no_such_type)
+    end
+end
 end
 
 const UC = UndefGlobalCases
@@ -55,14 +68,14 @@ const UC = UndefGlobalCases
 @testset "a global declared with no value: UndefVarError before its first write" begin
     local cases = Main.WTChild.RunCase[]
     for (f, xs) in ((UC.read_before_write, (1, 2)), (UC.write_then_read, (1, 2)), (UC.iobuffer_written, (1, 2)),
-                    (UC.iobuffer_read_before_write, (1,)))
+                    (UC.iobuffer_read_before_write, (1,)), (UC.type_of_no_name, (1, 2)))
         local (p, o) = Main.WTVerdict._modules(WasmTarget.compile, f, (Int64(1),))
         for x in xs
             push!(cases, Main.WTChild.RunCase("undef_global/$(nameof(f))($x)", p, (Int64(x),), Main.WTChild.native_answer(f, (Int64(x),)); optimized = o))
         end
     end
     # native's answers: UndefVarError of the binding's name in its module before a write, the value after one
-    @test [c.native for c in cases] == [-11, -11, 4, 7, 3049, 3050, -11]
+    @test [c.native for c in cases] == [-11, -11, 4, 7, 3049, 3050, -11, 8, -11]
     for r in Main.WTChild.run_cases(cases)
         @test r.ok || (@info r.label r.why; false)
     end

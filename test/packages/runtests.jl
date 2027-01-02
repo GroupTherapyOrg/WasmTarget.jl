@@ -9,6 +9,8 @@ include(joinpath(@__DIR__, "..", "programs.jl"))
 # the folder of the environment asked for: this one, or test/images, whose packages need an older Interpolations
 const FOLDER = dirname(Base.active_project())
 const GROUPS = sort!([first(splitext(f)) for f in readdir(FOLDER) if endswith(f, ".jl") && f != basename(@__FILE__)])
+# (a group that is given a library WasmTarget does not ship runs where it was built)
+haskey(ENV, "WASMTARGET_SUITESPARSE") || (@info "sparse_solvers is left out: build SuiteSparse (dev/clib/suitesparse.sh) and name it in WASMTARGET_SUITESPARSE"; filter!(!=("sparse_solvers"), GROUPS))
 const CHOSEN = isempty(ARGS) ? GROUPS : ARGS
 issubset(CHOSEN, GROUPS) || error("no such group: $(join(setdiff(CHOSEN, GROUPS), ", ")); the groups are $(join(GROUPS, ", "))")
 @testset "packages" begin

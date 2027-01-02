@@ -1,14 +1,18 @@
 # Changelog
 
-## Unreleased
+## [0.9.5](https://github.com/GroupTherapyOrg/WasmTarget.jl/compare/v0.9.4...v0.9.5) (2027-01-01)
 
 ### New
 
+* Link a C library of your own: `compile(f, types; libraries = ["libz" => "libz.a"])`. Any archive built for wasm32 will do, and it needs no list beside it: its functions and their types are read from the archive. Structs passed by pointer, functions of Julia's for the library to call, functions with C's `...`, and libraries that need an operating system, are refused by name. Arrays of C's `long` or `size_t` are not caught: they are 4 bytes there and 8 in Julia, so write `int64_t` in the C code or pass an `Int32` array declared as `Ptr{Int32}`. Nor is a library that keeps a pointer to an array and reads it in a later call, as its copy is gone by then.
+* Sparse LU works with SuiteSparse given: `lu(A) \ b`, `lu!`, `det` and the factors, real and complex, by SparseArrays' own code. `dev/clib/suitesparse.sh` builds the library; WasmTarget does not ship it, as UMFPACK is under the GPL.
 * NonlinearSolve picks the chunk size of its derivatives itself: `NewtonRaphson()` and `TrustRegion()` need no option. So does any code that asks ForwardDiff for a chunk size as the program runs. `solve(problem)` with no solver named is still refused.
+* Primes and Combinatorics work, big integers included: testing, listing and factoring primes, factorials, Fibonacci numbers, roots and Jacobi symbols. They use libgmp's own code, 13 functions of it that were not reachable. A result too large for the page raises `OutOfMemoryError`.
 * A type made of a number or a symbol only run time knows, as `Dual{T,N}` is of an array's length, works where the program's constants say what it may be.
 
 ### Fixed
 
+* A type named with a name that nothing defines, on a path the program may not take, was refused. It raises Julia's `UndefVarError` when reached.
 * `similar(array, T)` was refused where `T` is one of more than four types.
 
 ## [0.9.4](https://github.com/GroupTherapyOrg/WasmTarget.jl/compare/v0.9.3...v0.9.4) (2026-12-31)

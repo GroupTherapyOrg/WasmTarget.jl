@@ -4,6 +4,12 @@ using Base.Experimental: @consistent_overlay
 using SparseArrays
 using WasmTarget
 
+# what SparseArrays does before the first call of SuiteSparse: it checks the version of the library this process loaded and gives it Julia's
+# allocator. A module's library is the one it was linked with, and has a memory and an allocator of its own
+@static if isdefined(SparseArrays, :LibSuiteSparse) && isdefined(SparseArrays.LibSuiteSparse, :init_suitesparse)
+    @consistent_overlay WasmTarget.EXT_METHOD_TABLE (::typeof(SparseArrays.LibSuiteSparse.init_suitesparse))() = nothing
+end
+
 # SparseArrays.sparse and sparse! leave `combine` untyped, causing Julia's specialization heuristic to widen
 # `combine` (e.g. `+`) to `::Function` and fail trim verification. Specializing `combine::F` in
 # WasmTarget.EXT_METHOD_TABLE keeps CSC assembly 100% concrete without mutating SparseArrays.

@@ -7,6 +7,7 @@
         ("options", "Options"),
         ("host", "The host file"),
         ("javascript", "Call JavaScript"),
+        ("libraries", "Link a C library"),
         ("reactant", "Models with Reactant"),
         ("overlay", "Replace a method"),
         ("more", "Everything else"),
@@ -15,6 +16,7 @@
         ("optimize", "true", "Make the file smaller and faster with wasm-opt. Turn it off to compile sooner."),
         ("opt_level", ":Os", ":Os and :Oz for a small file, :O2 and :O3 for a fast one."),
         ("host_modules", "String[]", "The names of the JavaScript modules the program calls."),
+        ("libraries", "[]", "The C libraries to put in the file, each a name and its archive."),
         ("trim", ":safe", ":safe refuses a program with a call it cannot compile. :unsafe_warn warns, and the program stops if it gets to that call."),
         ("exception_mode", ":values", ":values keeps Julia's exceptions. :control keeps try and catch but not the exception itself. :none leaves both out, for the smallest file."),
         ("show_errors", "false", "Print an error the program does not catch to standard error before JavaScript gets it. Adds 20 to 400 KB."),
@@ -81,6 +83,23 @@ WasmTarget.compile(
             ),
             CodePanel("greet.jl", "", file("greet.jl"); lang = "julia"),
             CodePanel("greet.mjs", "", file("greet.mjs"); lang = "javascript"),
+        ),
+        section(
+            "libraries", "Link a C library",
+            prose(
+                "A ", code("ccall"), " of a C library works when you give ", code("compile"), " the library built for wasm32. The name is the one in the ", code("ccall"),
+                ", so a package that calls ", code("libz"), " needs no change.",
+            ),
+            CodeBlock("""checksum(x::Int64) = ccall((:crc32, "libz"), Culong, (Culong, Ptr{UInt8}, Cuint), 0, UInt8[x], 1)
+
+WasmTarget.compile(checksum, (Int64,); libraries = ["libz" => "libz.a"])"""; lang = "julia"),
+            points(
+                ("The library is linked into the file, and only the functions the program calls are kept."),
+                ("It has its own memory. Arrays and text are copied there for a call and back after it, so a call with a large array costs a copy."),
+                ("It can keep what it opens and give Julia a handle, as ", code("Ptr{Cvoid}"), "."),
+                ("A pointer to a struct is refused, and so is a library that needs an operating system. The message names the function."),
+                ("Give several archives as a list: ", code("\"libfoo\" => [\"libfoo.a\", \"libc.a\"]"), "."),
+            ),
         ),
         section(
             "reactant", "Models with Reactant",

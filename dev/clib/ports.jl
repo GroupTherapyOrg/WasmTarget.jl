@@ -58,9 +58,22 @@ let B = Ptr{BigFloat}, m = Int32
     foreach(f -> get!(calls, f, (Int32, Type[B, B, B, m])), (:mpfr_beta, :mpfr_gamma_inc))
     get!(calls, :mpfr_lgamma, (Int32, Type[B, Ptr{Int32}, B, m]))
 end
+# the functions of libgmp that Combinatorics.jl (its src/factorials.jl and numbers.jl) and IntegerMathUtils.jl, which Primes.jl asks, call, with the
+# signature gmp.h declares each by, whose `unsigned long` is a Culong
+let B = Ptr{BigInt}
+    foreach(f -> get!(calls, Symbol(:__gmpz_, f), (Nothing, Type[B, UInt64])), (Symbol("2fac_ui"), :fib_ui, :lucnum_ui, :primorial_ui))
+    get!(calls, :__gmpz_mfac_uiui, (Nothing, Type[B, UInt64, UInt64]))
+    foreach(f -> get!(calls, Symbol(:__gmpz_, f), (Int32, Type[B, B])), (:jacobi, :legendre))
+    get!(calls, :__gmpz_kronecker_si, (Int32, Type[B, Int64]))
+    get!(calls, :__gmpz_si_kronecker, (Int32, Type[Int64, B]))
+    get!(calls, :__gmpz_perfect_power_p, (Int32, Type[B]))
+    get!(calls, :__gmpz_probab_prime_p, (Int32, Type[B, Int32]))
+    get!(calls, :__gmpz_root, (Int32, Type[B, B, UInt64]))
+    get!(calls, :__gmpz_rootrem, (Nothing, Type[B, B, B, UInt64]))
+end
 
 # how many of its first numbers a function writes
-const WRITES = Dict(:__gmpz_tdiv_qr => 2, :__gmpz_gcdext => 3, :mpfr_sin_cos => 2, :mpfr_modf => 2)
+const WRITES = Dict(:__gmpz_tdiv_qr => 2, :__gmpz_gcdext => 3, :mpfr_sin_cos => 2, :mpfr_modf => 2, :__gmpz_root => 1, :__gmpz_rootrem => 2)
 const Z, Q, F = Ptr{BigInt}, Ptr{Base.GMP.MPQ._MPQ}, Ptr{BigFloat}
 writes(f, rt, args) = get(WRITES, f) do
     s = string(f)
@@ -73,6 +86,8 @@ const VOID = Set([:mpfr_nextabove, :mpfr_nextbelow])
 # where GMP raises a division by zero (gmp-6.3.0/errno.c __gmp_divide_by_zero, and __gmp_sqrt_of_negative, both the one signal),
 # which Julia's signal handler makes a DivideError: the operands it raises for, tested before the call
 const RAISES = Dict{Symbol,String}(:__gmpz_sqrt => "gmp_siz(a2) < 0", :__gmpq_div => "gmp_siz(gmp_num(a3)) == 0",
+    # (and an even root of a negative number, or the 0th root)
+    :__gmpz_root => "a3 == 0 || gmp_siz(a2) < 0 && iseven(a3)", :__gmpz_rootrem => "a4 == 0 || gmp_siz(a3) < 0 && iseven(a4)",
     :__gmpz_powm => "gmp_siz(a4) == 0 || gmp_siz(a3) < 0 && ccall((:__gmpz_invert, \"julia_c\"), Int32, (UInt32, UInt32, UInt32), mpz_result(UInt32(0)), mpz_operand(UInt32(1), a2), mpz_operand(UInt32(2), a4)) == 0",
     (Symbol("__gmpz_", d, "div_", r) => "gmp_siz(a$(r == "qr" ? 4 : 3)) == 0" for d in "tfc" for r in ("q", "r", "qr"))...)
 jl(T) = T === Z ? "Ptr{BigInt}" : T === F ? "Ptr{BigFloat}" : T === Q ? "Ptr{Base.GMP.MPQ._MPQ}" : T === Nothing ? "Nothing" : T === Ptr{Int32} ? "Ptr{Int32}" : string(T)

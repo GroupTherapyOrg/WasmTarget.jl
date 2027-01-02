@@ -158,6 +158,17 @@ The method table [`@wasm_overlay`](@ref) and the package extensions write to: it
 @quarantine pin"julia/src/datatype.c:2313 jl_get_field_offset" "the offsets of a type's fields, which its layout says when the program is compiled" WasmInterpreterPackage.field_offsets const field_offsets = WasmInterpreterPackage.field_offsets
 @quarantine pin"julia/src/builtins.c:530 jl_f_sizeof" "the size of a type with a parameter left open, which its layout says when the program is compiled" WasmInterpreterPackage.open_size const open_size = WasmInterpreterPackage.open_size
 @quarantine pin"julia/src/datatype.c:1627 jl_new_structv" "an object of a type a Bool of the running program chooses" WasmInterpreterPackage.new_of_flag const new_of_flag = WasmInterpreterPackage.new_of_flag
+@quarantine pin"julia/src/ccall.cpp:1419 emit_ccall" "a C library a program was given to link" WasmInterpreterPackage.CLibrary const CLibrary = WasmInterpreterPackage.CLibrary
+@quarantine pin"julia/src/ccall.cpp:571 interpret_symbol_arg" "a library's name, whatever its file's is" WasmInterpreterPackage.library_stem const library_stem = WasmInterpreterPackage.library_stem
+@quarantine pin"julia/base/linking.jl:43 lld_path" "the functions a wasm object defines and asks for" WasmInterpreterPackage.wasm_functions! const wasm_functions! = WasmInterpreterPackage.wasm_functions!
+@quarantine pin"julia/base/linking.jl:43 lld_path" "the functions an archive of wasm objects defines" WasmInterpreterPackage.object_functions! const object_functions! = WasmInterpreterPackage.object_functions!
+@quarantine pin"julia/base/linking.jl:43 lld_path" "the functions of an object's symbol table" WasmInterpreterPackage.symbol_functions! const symbol_functions! = WasmInterpreterPackage.symbol_functions!
+@quarantine pin"julia/base/linking.jl:43 lld_path" "a number of a wasm object" WasmInterpreterPackage.leb_u const leb_u = WasmInterpreterPackage.leb_u
+@quarantine pin"julia/base/linking.jl:43 lld_path" "a name of a wasm object" WasmInterpreterPackage.leb_name const leb_name = WasmInterpreterPackage.leb_name
+@quarantine pin"julia/base/linking.jl:43 lld_path" "the types a function of a wasm object takes or gives" WasmInterpreterPackage.wasm_letters const wasm_letters = WasmInterpreterPackage.wasm_letters
+@quarantine pin"julia/src/ccall.cpp:1419 emit_ccall" "a function of a library the program was given" WasmInterpreterPackage.given_function const given_function = WasmInterpreterPackage.given_function
+@quarantine pin"julia/src/ccall.cpp:1419 emit_ccall" "what a pointer given to a library may be to" WasmInterpreterPackage.check_crosses const check_crosses = WasmInterpreterPackage.check_crosses
+@quarantine pin"julia/Compiler/src/types.jl:419 cache_owner" "what the code of a program is cached under" WasmInterpreterPackage.program_key const program_key = WasmInterpreterPackage.program_key
 @quarantine pin"julia/src/ccall.cpp:1419 emit_ccall" "a call of a linked library's function" WasmInterpreterPackage.linked_call const linked_call = WasmInterpreterPackage.linked_call
 @quarantine pin"julia/src/ccall.cpp:1419 emit_ccall" "the functions of a linked library, and the wasm type of each" WasmInterpreterPackage.LINKED_FUNCTIONS const LINKED_FUNCTIONS = WasmInterpreterPackage.LINKED_FUNCTIONS
 @quarantine pin"julia/src/ccall.cpp:1419 emit_ccall" "a linked library's function by the name Julia calls it" WasmInterpreterPackage.linked_function const linked_function = WasmInterpreterPackage.linked_function
@@ -165,6 +176,7 @@ The method table [`@wasm_overlay`](@ref) and the package extensions write to: it
 @quarantine pin"julia/src/ccall.cpp:571 interpret_symbol_arg" "a foreign call names its function in two forms, by Julia's version" WasmInterpreterPackage.foreign_target const foreign_target = WasmInterpreterPackage.foreign_target
 @quarantine pin"julia/src/ccall.cpp:571 interpret_symbol_arg" "the name of a foreign call of Julia's own runtime" WasmInterpreterPackage.foreign_name const foreign_name = WasmInterpreterPackage.foreign_name
 @quarantine pin"julia/src/ccall.cpp:571 interpret_symbol_arg" "the library of a foreign call Julia computes when the call is first made" WasmInterpreterPackage.library_operand const library_operand = WasmInterpreterPackage.library_operand
+@quarantine pin"julia/src/ccall.cpp:1419 emit_ccall" "a function of Julia's that a foreign call is given, found where the code shows it" WasmInterpreterPackage.is_cfunction const is_cfunction = WasmInterpreterPackage.is_cfunction
 @quarantine pin"julia/src/method.c:695 jl_code_for_staged" "an expression as the body of a call of a linked library's function" WasmInterpreterPackage.linked_body const linked_body = WasmInterpreterPackage.linked_body
 @quarantine pin"julia/src/ccall.cpp:1419 emit_ccall" "the body of a call of a linked library's function" WasmInterpreterPackage.linked_call_source const linked_call_source = WasmInterpreterPackage.linked_call_source
 @quarantine pin"julia/src/datatype.c:1627 jl_new_structv" "one `new` of each of two types" WasmInterpreterPackage.new_of_flag_source const new_of_flag_source = WasmInterpreterPackage.new_of_flag_source
