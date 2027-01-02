@@ -19,7 +19,7 @@ function take_words!(h::Heap, n::Int)::Int
             size == n ? deleteat!(h.free, i) : (h.free[i] = (at + n, size - n))
             return at
         end
-        old = h.words; h.words = max(2 * old, old + n + STEP, 1 << 18); resize_heap(executor(), h.words)
+        old = h.words; new = max(2 * old, old + n + STEP, 1 << 18); resize_heap(executor(), new); h.words = new
         give_words!(h, max(old, STEP), h.words - max(old, STEP))
     end
 end
@@ -37,11 +37,12 @@ mutable struct WebGPUArray{T,N} <: AbstractGPUArray{T,N}
     offset::Int                                              # in bytes (a reinterpreted part may begin within an element)
     dims::Dims{N}
     function WebGPUArray{T,N}(::UndefInitializer, dims::Dims{N}) where {T,N}
-        element_ok(T)
+        element_ok(T); all(>=(0), dims) || throw(ArgumentError("an array of the size $dims"))
         n = cld(prod(dims) * sizeof(T), 4)
         return own!(new{T,N}(DataRef(((at, k),) -> give_words!(HEAP, at, k), (take_words!(HEAP, n), n)), 0, dims))
     end
-    WebGPUArray{T,N}(data::DataRef, offset::Int, dims::Dims{N}) where {T,N} = (element_ok(T); own!(new{T,N}(data, offset, dims)))
+    WebGPUArray{T,N}(data::DataRef, offset::Int, dims::Dims{N}) where {T,N} =
+        (element_ok(T); offset % min(4, Base.datatype_alignment(T)) == 0 || throw(ArgumentError("a part of an array that begins at byte $offset cannot be read as $T")); own!(new{T,N}(data, offset, dims)))
 end
 own!(a::WebGPUArray) = finalizer(GPUArrays.unsafe_free!, a)
 element_ok(T) = can_store(T) || throw(ArgumentError("a WebGPUArray holds Float32, Bool, whole numbers of up to 64 bits, and structs and tuples of them, not $T" *
@@ -51,7 +52,7 @@ WebGPUArray{T,N}(::UndefInitializer, dims::Vararg{Integer,N}) where {T,N} = WebG
 WebGPUArray{T}(::UndefInitializer, dims::NTuple{N,Integer}) where {T,N} = WebGPUArray{T,N}(undef, map(Int, dims))
 WebGPUArray{T}(::UndefInitializer, dims::Vararg{Integer,N}) where {T,N} = WebGPUArray{T,N}(undef, map(Int, dims))
 WebGPUArray{T,1}() where {T} = WebGPUArray{T,1}(undef, (0,))
-WebGPUArray{T,N}(x::AbstractArray{<:Any,N}) where {T,N} = copyto!(WebGPUArray{T,N}(undef, size(x)), convert(Array{T}, x))
+WebGPUArray{T,N}(x::AbstractArray{<:Any,N}) where {T,N} = (a = WebGPUArray{T,N}(undef, size(x)); isempty(a) || write_heap(executor(), a.data[][1], to_words(convert(Array{T}, x), 1, length(x))); a)
 WebGPUArray{T}(x::AbstractArray{<:Any,N}) where {T,N} = WebGPUArray{T,N}(x)
 WebGPUArray(x::AbstractArray{T,N}) where {T,N} = WebGPUArray{T,N}(x)
 WebGPUArray{T,N}(x::WebGPUArray{T,N}) where {T,N} = x
@@ -104,13 +105,14 @@ end
     return part(T, 0)
 end
 function in_bounds(d, i, s, j, n)
+    n < 0 && throw(ArgumentError("a copy of $n elements"))
     checkbounds(d, i); checkbounds(d, i + n - 1); checkbounds(s, j); checkbounds(s, j + n - 1)
 end
-whole_words(a::WebGPUArray{T}, i, n) where {T} = byte_at(a, i) % 4 == 0 && (n * sizeof(T) % 4 == 0 || i + n - 1 == length(a) && a.data[][2] * 4 >= a.offset + (i - 1 + n) * sizeof(T) + 3 - (n * sizeof(T) - 1) % 4)
+whole_words(a::WebGPUArray{T}, i, n) where {T} = byte_at(a, i) % 4 == 0 && n * sizeof(T) % 4 == 0      # (the others in a last word are another array's)
 function Base.copyto!(d::WebGPUArray{T}, i::Integer, s::Array{T}, j::Integer, n::Integer) where {T}
     n == 0 && return d; in_bounds(d, i, s, j, n)
     if whole_words(d, i, n); write_heap(executor(), byte_at(d, i) ÷ 4, to_words(s, Int(j), Int(n)))
-    else copyto!(d, i, WebGPUArray(s[j:j+n-1]), 1, n); end
+    else; t = WebGPUArray(s[j:j+n-1]); copyto!(d, i, t, 1, n); GPUArrays.unsafe_free!(t); end
     return d
 end
 function Base.copyto!(d::Array{T}, i::Integer, s::WebGPUArray{T}, j::Integer, n::Integer) where {T}
@@ -124,7 +126,7 @@ end
 function Base.copyto!(d::WebGPUArray{T}, i::Integer, s::WebGPUArray{T}, j::Integer, n::Integer) where {T}
     n == 0 && return d; in_bounds(d, i, s, j, n)
     if d.data[] === s.data[] && abs(byte_at(d, i) - byte_at(s, j)) < n * sizeof(T)        # the parts overlap
-        t = WebGPUArray{T,1}(undef, (Int(n),)); copyto!(t, 1, s, j, n); return copyto!(d, i, t, 1, n)
+        t = WebGPUArray{T,1}(undef, (Int(n),)); copyto!(t, 1, s, j, n); copyto!(d, i, t, 1, n); GPUArrays.unsafe_free!(t); return d
     end
     copy_part!(WebGPUBackend())(d, Int(i) - 1, s, Int(j) - 1; ndrange = Int(n))
     return d
@@ -190,6 +192,7 @@ function KI.kernel_function(b::WebGPUBackend, f::F, ::Type{TT} = Tuple{}; name =
 end
 function KI.launch(k::KI.Kernel{WebGPUBackend,Program{F,G,TT}}, groups::Dims{3}, items::Dims{3}, args::Tuple) where {F,G,TT}
     any(iszero, groups) && return nothing
+    HEAP.words == 0 && give_words!(HEAP, take_words!(HEAP, 1), 1)                     # (a kernel may come before any array)
     given = (Adapt.adapt(ToDevice(), k.kern.f), map(a -> no_type(Adapt.adapt(ToDevice(), a)), args)...)
     run_kernel(executor(), G, TT, argument_words(given), items, groups)
     return nothing

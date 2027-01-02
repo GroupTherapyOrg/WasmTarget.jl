@@ -18,6 +18,10 @@ unknown(::Type{T}) where {T} = Base.inferencebarrier(nothing)::T
 @noinline place(what::Name)::UInt32 = unknown(UInt32)
 @noinline math1(f::Name, x::Float32)::Float32 = unknown(Float32)
 @noinline math2(f::Name, x::Float32, y::Float32)::Float32 = unknown(Float32)
+# what a kernel cannot do, said as its shader is written
+@noinline cannot(::Name{why}) where {why} = throw(Base.inferencebarrier(ArgumentError(string(why))))
+const NO_FMA = Name{Symbol("it calls fma, which rounds once, and WebGPU does not promise that. muladd may round twice")}()
+@generated no_atomic(::Type{T}) where {T} = Expr(:block, Expr(:meta, :inline), :(cannot($(Name{Symbol("it changes a ", T, " with @atomic, and WebGPU can do that to numbers of 32 bits only")}()))))
 const PRIMITIVES = (heap_load, heap_store, heap_atomic, heap_cas, group_memory, group_load, group_store, own_memory, own_load, own_store,
                     group_barrier, place, math1, math2)
 # those that only read: one whose answer nobody uses is left out
@@ -124,7 +128,7 @@ end
     step == 0 && throw(ArgumentError("step cannot be zero"))
     stop == start && return stop
     (step > 0) != (stop > start) && return step > 0 ? start - oneunit(T) : start + oneunit(T)
-    return stop > start ? stop - (stop - start) % step : stop + (start - stop) % -step
+    return stop > start ? stop - (unsigned(stop - start) % unsigned(step)) % T : stop + (unsigned(start - stop) % unsigned(-step)) % T
 end
 # and a division by a number known before, by way of its inverse and Int128
 @gpu @inline Base.div(a::Int64, b::Base.MultiplicativeInverses.SignedMultiplicativeInverse{Int64}) = div(a, b.divisor)
@@ -136,10 +140,21 @@ end
 @gpu @inline Base.sqrt(x::Float32) = Base.Math.sqrt_llvm(x)
 @gpu @inline Base.atan(y::Float32, x::Float32) = math2(Name{:atan2}(), y, x)
 @gpu @inline Base.sincos(x::Float32) = (math1(Name{:sin}(), x), math1(Name{:cos}(), x))
-@gpu @inline Base.:^(x::Float32, y::Float32) = math2(Name{:pow}(), x, y)
+# WGSL leaves open what `pow` is for a number below zero, and for zero. (Julia raises an error for a broken power of one below zero. It is NaN here, as
+# with CUDA.jl, and so are sqrt and log of it.)
+@gpu @inline function Base.:^(x::Float32, y::Float32)
+    a = abs(x); r = a == 0f0 ? ifelse(y > 0f0, 0f0, Inf32) : math2(Name{:pow}(), a, y)
+    if reinterpret(UInt32, x) >> 31 != 0x00000000            # (-0.0 too)
+        half = 0.5f0 * y; whole = floor(y) == y
+        r = floor(half) != half && whole ? -r : ifelse(whole | (a == 0f0), r, NaN32)
+    end
+    return ifelse((y == 0f0) | (x == 1f0), 1f0, r)
+end
 # (a whole power: Base's goes by way of Float64)
 @gpu @inline function Base.:^(x::Float32, n::Integer)
-    k = abs(n % Int32) % UInt32; b = n < 0 ? 1f0 / x : x; r = 1f0
+    b = n < 0 ? 1f0 / x : x; r = 1f0; k = (n < 0 ? zero(n) - n : n) % UInt32
+    # (past 2^31 any number but 1 and -1 is long 0 or Inf: only whether the power is even still counts)
+    sizeof(n) > 4 && (n >= 0x80000000 || n <= -0x80000000 % Int64) && (k = 0x80000000 | (k & 0x00000001))
     while k != 0x00000000; (k & 0x00000001) != 0x00000000 && (r *= b); b *= b; k >>= 0x00000001; end
     return r
 end
@@ -154,9 +169,17 @@ end
 @gpu @inline Base.expm1(x::Float32) = abs(x) < 1f-2 ? x * (1f0 + x * (0.5f0 + x * 0.16666667f0)) : math1(Name{:exp}(), x) - 1f0
 @gpu @inline Base.log1p(x::Float32) = abs(x) < 1f-2 ? x * (1f0 - x * (0.5f0 - x * 0.33333334f0)) : math1(Name{:log}(), 1f0 + x)
 @gpu @inline Base.cbrt(x::Float32) = copysign(x == 0f0 ? 0f0 : math2(Name{:pow}(), abs(x), 0.33333334f0), x)
-@gpu @inline Base.sinpi(x::Float32) = math1(Name{:sin}(), 3.1415927f0 * (x - 2f0 * floor(0.5f0 * x)))
-@gpu @inline Base.cospi(x::Float32) = math1(Name{:cos}(), 3.1415927f0 * (x - 2f0 * floor(0.5f0 * x)))
-@gpu @inline Base.hypot(x::Float32, y::Float32) = (a = max(abs(x), abs(y)); b = min(abs(x), abs(y)); a == 0f0 ? 0f0 : (r = b / a; a * Base.Math.sqrt_llvm(1f0 + r * r)))
+# (by a part of a turn between -1/2 and 1/2 quarters, where the zeros are exact)
+@gpu @inline function Base.sinpi(x::Float32)
+    r = x - 2f0 * round(0.5f0 * x); a = abs(r)
+    return copysign(math1(Name{:sin}(), 3.1415927f0 * ifelse(a > 0.5f0, 1f0 - a, a)), ifelse(r == 0f0, x, r))
+end
+@gpu @inline Base.cospi(x::Float32) = math1(Name{:sin}(), 3.1415927f0 * (0.5f0 - abs(x - 2f0 * round(0.5f0 * x))))
+@gpu @inline function Base.hypot(x::Float32, y::Float32)
+    a = max(abs(x), abs(y)); b = min(abs(x), abs(y)); r = b / a
+    return isinf(x) | isinf(y) ? Inf32 : a == 0f0 ? 0f0 : a * Base.Math.sqrt_llvm(1f0 + r * r)
+end
+@gpu @inline Base.fma(::Float32, ::Float32, ::Float32) = cannot(NO_FMA)
 @gpu @inline Base.isfinite(x::Float32) = reinterpret(UInt32, x) & 0x7f800000 != 0x7f800000
 @gpu @inline Base.isnan(x::Float32) = reinterpret(UInt32, x) & 0x7fffffff > 0x7f800000
 @gpu @inline Base.isinf(x::Float32) = reinterpret(UInt32, x) & 0x7fffffff == 0x7f800000
@@ -172,8 +195,9 @@ for T in (Int32, UInt32)
         @gpu @inline Base.:<=(x::Float32, y::$T) = (f = Float32(y); (x < f) | ((x == f) & (f < $top) & ($none <= y)))
     end
 end
-@gpu @inline Base.max(x::Float32, y::Float32) = ifelse(isnan(x) | (x > y), x, y)
-@gpu @inline Base.min(x::Float32, y::Float32) = ifelse(isnan(x) | (x < y), x, y)
+# (of 0.0 and -0.0 the one with the sign that Julia gives)
+@gpu @inline Base.max(x::Float32, y::Float32) = ifelse(x == y, reinterpret(Float32, reinterpret(UInt32, x) & reinterpret(UInt32, y)), ifelse(isnan(x) | (x > y), x, y))
+@gpu @inline Base.min(x::Float32, y::Float32) = ifelse(x == y, reinterpret(Float32, reinterpret(UInt32, x) | reinterpret(UInt32, y)), ifelse(isnan(x) | (x < y), x, y))
 for f in (:sin, :cos, :tan, :exp, :exp2, :log, :log2, :tanh, :sinh, :cosh, :atan, :asin, :acos, :sqrt)
     isdefined(Base.FastMath, Symbol(f, :_fast)) && @eval @gpu @inline Base.FastMath.$(Symbol(f, :_fast))(x::Float32) = $f(x)
 end
@@ -188,6 +212,7 @@ for (f, n) in ((:+, :atomicAdd), (:-, :atomicSub), (:&, :atomicAnd), (:|, :atomi
 end
 # what WGSL has no atomic for, a Float32 sum among them: read, compute, and put it back if nobody was faster
 @inline function atomic_word(op::F, ::Type{T}, at::UInt32, x) where {F,T}
+    sizeof(T) == 4 || no_atomic(T)
     old = heap_load(at)
     while true
         new = reinterpret(UInt32, convert(T, op(reinterpret(T, old), x))::T)

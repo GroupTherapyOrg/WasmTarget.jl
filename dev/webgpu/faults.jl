@@ -1,0 +1,80 @@
+# What an outside review of the shader writer said would differ from Julia: each kernel on the GPU beside the answer of Julia itself.
+# PLAYWRIGHT_FROM=… julia faults.jl
+include("live.jl")
+const B = WebGPUBackend(); const FAILS = Ref(0)
+# run `k` with arrays; `want` is the first argument after it, or :error, or :refused
+function check(name, k, want, args...; n = 1, group = 64)
+    got = try
+        on = map(a -> a isa Array ? WebGPUArray(a) : a, args); k(B, group)(on...; ndrange = n); Array(on[1])
+    catch e; e isa KernelError ? :error : (m = first(split(sprint(showerror, e), '\n')); occursin("cannot run on the GPU", m) || occursin("ArgumentError", m) ? (occursin(r"loop|fma", name) && println("   ", m, sprint(showerror, e)[1:min(end,300)]); :refused) : "crashed: " * first(m, 160)); end
+    ok = want isa Symbol ? got === want : got isa Array && size(got) == size(want) && all(map((a, b) -> a isa Float32 ? (reinterpret(UInt32, a) == reinterpret(UInt32, b) || isnan(a) && isnan(b) || b != 0 && abs(a - b) <= 4eps(b)) : a === b, got, want))
+    ok || (FAILS[] += 1); println(ok ? "✓ " : "✗ ", name, ok ? "" : ": got $(repr(got)), want $(repr(want))")
+end
+@kernel function oob_with_barrier!(b, a, idx); i = @index(Global); a[idx] = 0x00000000; @synchronize(); b[i] = 0x00000001; end
+let b = WebGPUArray(zeros(UInt32, 4)), a = WebGPUArray(fill(0x00000007, 16)), c = WebGPUArray(fill(0x00000009, 16))
+    got = try; oob_with_barrier!(B, 4)(b, a, 17; ndrange = 4); Array(c); catch e; e; end; r = try; Array(c); catch e; e; end
+    ok = got isa KernelError && r == fill(0x00000009, 16); ok || (FAILS[] += 1); println(ok ? "✓ " : "✗ ", "out of bounds beside a barrier: ", ok ? "" : "$got $(repr(r))")
+end
+let p = WebGPUArray(UInt8[1:8;]), v = GPUArrays.derive(UInt8, p, (5,), 0)
+    copyto!(v, 1, UInt8[10, 20, 30, 40, 50], 1, 5); ok = Array(p) == UInt8[10, 20, 30, 40, 50, 6, 7, 8]; ok || (FAILS[] += 1); println(ok ? "✓ " : "✗ ", "a copy into part of a word")
+    r = try; Array(GPUArrays.derive(UInt32, GPUArrays.derive(UInt8, p, (4,), 1), (1,), 0)); catch e; e isa ArgumentError ? :refused : e; end
+    ok = r === :refused || r == [0x0601320a]; ok || (FAILS[] += 1); println(ok ? "✓ " : "✗ ", "a view that begins within a word: ", r)
+end
+@kernel function early_break!(out, a)
+    i = @index(Global); res = -1f0; k = 1
+    while k <= 10; if a[k] > 5f0; res = a[k]; break; end; k += 1; end
+    out[i] = res
+end
+check("a loop left early", early_break!, Float32[7], zeros(Float32, 1), Float32[1, 2, 7, 3, 9, 1, 1, 1, 1, 1])
+@kernel function break_two!(out, a)
+    i = @index(Global); s = 0f0; k = 1; hit = 0
+    while true; k > 10 && break; x = a[k]; if x > 6f0; hit = k; s *= 2f0; break; end; x < 0f0 && (k += 2; continue); s += x; k += 1; end
+    out[i] = s + 100f0 * hit
+end
+check("a loop with several ways out", break_two!, Float32[508], zeros(Float32, 1), Float32[1, -2, 7, 3, 9, 1, 1, 1, 1, 1])
+@kernel function oob_tuple!(out, idx); t = (10f0, 20f0, 30f0); out[1] = t[idx]; end
+check("t[0]", oob_tuple!, :error, zeros(Float32, 1), 0); check("t[99]", oob_tuple!, :error, zeros(Float32, 1), 99); check("t[2]", oob_tuple!, Float32[20], zeros(Float32, 1), 2)
+@kernel function loop_tuple!(out); t = (10f0, 20f0, 30f0); s = 0f0; j = 1; for _ in 1:3; s += t[j]; j = 4 - j; end; out[1] = s; end
+check("a tuple by a loop's variable", loop_tuple!, Float32[50], zeros(Float32, 1))
+@kernel function smul!(out, a, b); i = @index(Global); out[i] = Base.checked_mul(a[i], b[i]); end
+@kernel function smulo!(out, a, b); i = @index(Global); (v, o) = Base.mul_with_overflow(a[i], b[i]); out[i] = v; out[i + 1] = o % eltype(out); end
+@kernel function saddo!(out, a, b); i = @index(Global); (v, o) = Base.add_with_overflow(a[i], b[i]); (w, p) = Base.sub_with_overflow(a[i], b[i]); out[1] = v; out[2] = o % eltype(out); out[3] = w; out[4] = p % eltype(out); end
+for T in (Int8, Int16, UInt8, Int32, UInt32), (x, y) in ((20, 10), (-100, 3), (7, 9), (100, 100), (typemax(T) ÷ 2, 3))
+    (T <: Unsigned && x < 0) && continue
+    a, b = T(x % T), T(y); v, o = Base.add_with_overflow(a, b); w, p = Base.sub_with_overflow(a, b)
+    check("$T $a ± $b", saddo!, T[v, o, w, p], zeros(T, 4), T[a], T[b])
+    T === UInt8 || T === UInt32 || (r = Base.mul_with_overflow(a, b); check("$T $a * $b", smulo!, T[r...], zeros(T, 2), T[a], T[b]); check("checked $T $a * $b", smul!, r[2] ? :error : T[r[1]], zeros(T, 1), T[a], T[b]))
+end
+@kernel function div!(out, a, b); i = @index(Global); out[i] = div(a[i], b[i]); end
+for T in (Int8, Int16, Int32, Int64); check("$T typemin ÷ -1", div!, :error, zeros(T, 1), T[typemin(T)], T[-1]); check("$T typemin ÷ 2", div!, T[typemin(T) ÷ 2], zeros(T, 1), T[typemin(T)], T[2]); end
+@kernel function pow!(out, x, y); i = @index(Global); out[i] = x[i]^y[i]; end
+let x = Float32[-2, -2, 0, 0, 3, -0.0, -8, 1, 2, -1], y = Float32[3, 2, 0, -1, 0.5, 3, -1, 1000, -3, 7]; check("x ^ y", pow!, x .^ y, zero(x), x, y; n = 10); end
+check("x ^ 2^32", pow!, Float32[Inf, 0, 1, -1, 1], zeros(Float32, 5), Float32[2, 0.5, 1, -1, -1], Int64[1 << 32, 1 << 32, 1 << 40, 1 << 32 + 1, 1 << 32]; n = 5)
+check("x ^ 0xffffffff", pow!, Float32[Inf, -1, 0], zeros(Float32, 3), Float32[2, -1, 0.5], fill(0xffffffff, 3); n = 3)
+check("x ^ small", pow!, Float32[8, 0.125, 1, 4], zeros(Float32, 4), Float32[2, 2, 5, -2], Int32[3, -3, 0, 2]; n = 4)
+@kernel function minmax!(out, x, y); i = @index(Global); out[2i-1] = min(x[i], y[i]); out[2i] = max(x[i], y[i]); end
+let x = Float32[-0.0, 0.0, 1, NaN, 2, -Inf], y = Float32[0.0, -0.0, NaN, 1, 3, Inf]; check("min and max", minmax!, collect(Iterators.flatten(zip(min.(x, y), max.(x, y)))), zeros(Float32, 12), x, y; n = 6); end
+@kernel function hyp!(out, x, y); i = @index(Global); out[i] = hypot(x[i], y[i]); end
+let x = Float32[Inf, Inf, NaN, 3, 0, 1f30], y = Float32[Inf, NaN, -Inf, 4, 0, 1f30]; check("hypot", hyp!, hypot.(x, y), zero(x), x, y; n = 6); end
+@kernel function trigpi!(out, x); i = @index(Global); out[2i-1] = sinpi(x[i]); out[2i] = cospi(x[i]); end
+let x = Float32[1, 0.5, -0.0, 0, -1, 2, 1.5, 0.25, -0.75, 101.5]; check("sinpi and cospi", trigpi!, collect(Iterators.flatten(zip(sinpi.(x), cospi.(x)))), zeros(Float32, 20), x; n = 10); end
+@kernel function range_last!(out, a, s, b); out[1] = last(a:s:b); end
+check("the last of a long range", range_last!, Int32[last(Int32(-2_000_000_000):Int32(3):Int32(1_000_000_000))], zeros(Int32, 1), Int32(-2_000_000_000), Int32(3), Int32(1_000_000_000))
+check("and of one that falls", range_last!, Int32[last(Int32(2_000_000_000):Int32(-7):Int32(-1_000_000_000))], zeros(Int32, 1), Int32(2_000_000_000), Int32(-7), Int32(-1_000_000_000))
+@kernel function tiny!(out, x); i = @index(Global); out[i] = (x[i] < -1e-40) | (1e-40 < x[i]); end
+check("beside a tiny constant", tiny!, [false, true, true, false], zeros(Bool, 4), Float32[0, 1, -1, -0.0]; n = 4)
+@kernel function undef!(out, a); i = @index(Global); local x::Float32; if a[i] > 0f0; x = a[i]; end; out[i] = x; end
+check("a variable with no value", undef!, :error, zeros(Float32, 1), Float32[-1]); check("and with one", undef!, Float32[2], zeros(Float32, 1), Float32[2])
+@kernel function unused_div!(out, a); i = @index(Global); div(Int32(7), a[i]); out[i] = 1f0; end
+check("an unused division by zero", unused_div!, :error, zeros(Float32, 1), Int32[0])
+@kernel function loop_then_barrier!(out, a); i = @index(Global); k = 0; while a[i] > k; k += 1; end; @synchronize(); out[i] = k; end
+check("a loop before a barrier", loop_then_barrier!, Float32[3, 5, 1, 0], zeros(Float32, 4), Float32[3, 5, 1, 0]; n = 4, group = 4)
+const PRED = >(0.5f0); @kernel function use_fix2!(out, x); i = @index(Global); out[i] = PRED(x[i]); end
+check("a function that holds a number", use_fix2!, [true, false], zeros(Bool, 2), Float32[0.7, 0.2]; n = 2)
+@kernel function do_fma!(out, a); i = @index(Global); out[i] = fma(a[i], a[i], a[i]); end
+check("fma", do_fma!, :refused, zeros(Float32, 1), Float32[2])
+for f in (() -> copyto!(WebGPUArray(zeros(Float32, 9)), 5, zeros(Float32, 9), 5, -2), () -> WebGPUArray{Float32}(undef, -5)); r = try; f(); :nothing_; catch e; e isa ArgumentError ? :refused : e; end
+    r === :refused || (FAILS[] += 1); println(r === :refused ? "✓ " : "✗ ", "a negative length: ", r); end
+@kernel function small_atomic!(a); i = @index(Global); Atomix.@atomic a[1] += one(eltype(a)); end
+check("an atomic sum of Int16", small_atomic!, :refused, Int16[0]); check("an atomic sum of Int64", small_atomic!, :refused, Int64[0]); check("an atomic sum of Int32", small_atomic!, Int32[4], Int32[0]; n = 4)
+println(FAILS[], " differ"); exit(FAILS[] > 0)

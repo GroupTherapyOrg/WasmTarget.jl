@@ -86,9 +86,22 @@ What real kernels ran into, and what became of it. Each line is something to sup
 - [ ] Its other models solve for the pressure with an FFT, so they need one written as kernels
 - Arrays thrown away while a program is compiled give their place back when they are collected, so `HEAP` has to be emptied after a collection
 
+## The first outside review of the shader writer
+
+Each claim became a kernel in `faults.jl`, run on the GPU and compared with plain Julia. 48 comparisons differed before the fixes, and none does now.
+
+- [x] Powers of numbers below zero, `min` and `max` of 0 and -0, `hypot` of infinities, `sinpi` and `cospi` of whole numbers
+- [x] Checked arithmetic of 8 and 16 bit integers, `typemin ÷ -1`, ranges and tuples out of bounds
+- [x] A copy into part of a word kept nothing of the rest
+- [x] A work-item that had failed wrote after a barrier
+- [x] `fma`, and `@atomic` of 8, 16 and 64 bit numbers, are refused with the reason: WGSL has neither
+- A square root or logarithm of a negative number is NaN, as with CUDA.jl, where Julia on a processor throws
+- WGSL lets a shader compiler assume there is no NaN or infinity. Comparisons with them are as good as the browser's compiler
+- GPUArrays' suite: 5164 tests pass and 194 fail (4849 and 433 before)
+
 ## The playground
 
-Kernels typed in the page compile there and run on its GPU, in Chromium and Firefox (not released yet).
+Kernels typed in the page compile there and run on its GPU, in Chromium and Firefox, since the preview 0.1.0-dev.8.
 
 - [x] `webgpu` as a library of the page, got as a program first calls it, as the C libraries are
 - [x] the shader writer as a package of the page (`lib/WasmGPU`), so that a kernel typed there is compiled there
@@ -98,7 +111,8 @@ Kernels typed in the page compile there and run on its GPU, in Chromium and Fire
 - [x] The page's world counter never moved, so a changed constant or helper kept its old shader
 - [x] Firefox forgets a canvas's settings each time its picture is taken (`transferToImageBitmap`): configure before every picture. That costs 0.01 ms
 - `i / w` of two integers is a Float64, which WGSL does not have. Write `3.6f0 * i / w`. The refusal says so
-- Times in Firefox on an Apple M4, with other work beside it: loading the packages 2.6 s, the first sum of a million numbers 13.5 s (its shaders and its code are made then), 100 more 1.2 s in all. In Chromium the first takes 4.4 s and 100 more 0.7 to 0.9 s
+- Times in Firefox on an Apple M4, with other work beside it: loading the packages 2.6 s, the first sum of a million numbers 13.5 s (its shaders and its code were made then), 100 more 1.2 s in all. In Chromium the first takes 4.4 s and 100 more 0.7 to 0.9 s
+- [x] The package's file is made with a GPU that runs nothing (`build/null_gpu.mjs`), so the code of a first sum is in it: 4.3 s in Firefox and 2.2 s in Chromium. The file is 2.3 MB to download
 - [ ] The first wait: keep the shaders of GPUArrays' own kernels in the package file
 - [ ] Every new definition makes each shader be written again, 1.1 s at the next sum. Keep a kernel's shader until something it calls changes, as GPUCompiler does
 - [ ] A lost GPU (a device reset) needs the page to be loaded again
