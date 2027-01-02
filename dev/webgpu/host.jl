@@ -35,3 +35,6 @@ function run_kernel(::Page, ::Type{G}, ::Type{TT}, args::Vector{UInt32}, items::
     put_words(args); ccall((:run, "webgpu"), Cvoid, (Int32, Int32, Int32, Int32), key, groups[1] % Int32, groups[2] % Int32, groups[3] % Int32)
     return nothing
 end
+
+# a program in a page is not at a prompt (GPUArraysCore asks before it refuses or warns of scalar indexing)
+WasmTarget.@wasm_overlay Base.isinteractive() = false

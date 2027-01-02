@@ -1,0 +1,12 @@
+<!doctype html><meta charset="utf-8"><title>demo</title><style>body{margin:0;background:#0a0d1f}canvas{width:768px;height:512px;display:block}</style><canvas id="c"></canvas>
+<script type="module">
+import { makeWebGPU } from './webgpu.mjs'; import { makeJuliaHost } from './julia_host.mjs';
+try {
+  const canvas = document.getElementById('c'), gpu = await makeWebGPU({ canvas }), mod = await WebAssembly.compileStreaming(fetch('demo.wasm'), { builtins: ['js-string'] }), host = makeJuliaHost(mod);
+  const inst = await WebAssembly.instantiate(mod, { ...host.imports, webgpu: gpu.imports }); host.bind(inst); const x = inst.exports;
+  await gpu.call(x.start, 768, 512); const ms = []; let n = 0, cpu = 0;
+  for (; n < 300; n++) { await new Promise(requestAnimationFrame); const t = performance.now(); x.frame(16, 0.037, 0.06); cpu += performance.now() - t; }
+  const t = performance.now(); for (let i = 0; i < 20; i++) x.frame(16, 0.037, 0.06); await gpu.done();
+  window.result = { frames: n, cpuMs: (cpu / n).toFixed(3), gpuMsPerFrame: ((performance.now() - t) / 20).toFixed(2), a: await gpu.call(x.total, 1), b: await gpu.call(x.total, 2), count: gpu.count };
+} catch (e) { window.result = { error: String(e.stack ?? e).slice(0, 900) }; }
+</script>

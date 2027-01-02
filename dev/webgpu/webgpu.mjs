@@ -33,6 +33,17 @@ export async function makeWebGPU(given = {}) {
   const enc = () => encoder ??= device.createCommandEncoder();
   const bind = () => { group = device.createBindGroup({ layout, entries: [{ binding: 0, resource: { buffer: args, size: MOST } }, { binding: 1, resource: { buffer: heap } }] }); };
 
+  let screen = null;
+  if (given.canvas) {
+    const context = given.canvas.getContext('webgpu'), format = navigator.gpu.getPreferredCanvasFormat(); context.configure({ device, format });
+    const module = device.createShaderModule({ code: `
+@group(0) @binding(0) var<uniform> size: vec4<u32>;
+@group(0) @binding(1) var<storage, read> heap: array<u32>;
+@vertex fn corner(@builtin(vertex_index) i: u32) -> @builtin(position) vec4<f32> { return vec4<f32>(f32(i & 1u) * 4.0 - 1.0, f32(i >> 1u) * 4.0 - 1.0, 0.0, 1.0); }
+@fragment fn colour(@builtin(position) p: vec4<f32>) -> @location(0) vec4<f32> { return unpack4x8unorm(heap[size.x + u32(p.x) + u32(p.y) * size.y]); }` });
+    screen = { context, size: device.createBuffer({ size: 16, usage: U.UNIFORM | U.COPY_DST }), pipeline: device.createRenderPipeline({ layout: 'auto', vertex: { module, entryPoint: 'corner' }, fragment: { module, entryPoint: 'colour', targets: [{ format }] } }) };
+  }
+
   const imports = {
     resize(k) {                                            // the heap has k words; what it held stays
       flush();
@@ -57,6 +68,13 @@ export async function makeWebGPU(given = {}) {
       pass ??= enc().beginComputePass();
       pass.setPipeline(pipelines.get(key)); pass.setBindGroup(0, group, [at]); pass.dispatchWorkgroups(x, y, z);
       at += Math.ceil(size / STEP) * STEP; count.runs++;
+    },
+    draw(from, w, h) {                                     // w × h words 0xAABBGGRR of the heap, on the canvas
+      if (!screen) throw new Error('makeWebGPU({ canvas }) says where to draw');
+      endPass(); device.queue.writeBuffer(screen.size, 0, new Uint32Array([from, w, h, 0])); if (given.canvas.width !== w) given.canvas.width = w; if (given.canvas.height !== h) given.canvas.height = h;
+      const p = enc().beginRenderPass({ colorAttachments: [{ view: screen.context.getCurrentTexture().createView(), loadOp: 'clear', storeOp: 'store' }] });
+      p.setPipeline(screen.pipeline); p.setBindGroup(0, device.createBindGroup({ layout: screen.pipeline.getBindGroupLayout(0), entries: [{ binding: 0, resource: { buffer: screen.size } }, { binding: 1, resource: { buffer: heap } }] }));
+      p.draw(3); p.end(); flush();
     },
     read: null, get(i) { return got[i]; },
   };

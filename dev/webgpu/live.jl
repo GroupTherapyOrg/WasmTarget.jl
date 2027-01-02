@@ -2,7 +2,7 @@
 using KernelAbstractions, IRStructurizer, Atomix, Adapt, GPUArrays, GPUArraysCore, Base64
 import KernelInterface as KI; const KA = KernelAbstractions; const I = IRStructurizer
 using GPUArrays: DataRef; using GPUArraysCore: AbstractGPUArrayStyle; using Adapt: WrappedArray
-for f in ("prelude", "device", "writer", "compile", "array"); include(f * ".jl"); end
+for f in ("prelude", "device", "writer", "compile", "array", "fixed"); include(f * ".jl"); end
 struct Browser <: Executor; io::Base.Process; end
 function ask(b::Browser, s::String)
     println(b.io, s); flush(b.io); r = readline(b.io); startswith(r, 'E') && error("WebGPU: " * r[2:end]); return r[2:end]

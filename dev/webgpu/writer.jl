@@ -13,7 +13,7 @@ const Value = Union{String,Parts,InArgs}
 wide(T) = T === Int64 || T === UInt64
 small(T) = T === Int8 || T === UInt8 || T === Int16 || T === UInt16          # held in 32 bits, always as the number it is
 function ty(@nospecialize(T))::String
-    T === Float32 ? "f32" : T in (Int32, Int16, Int8) ? "i32" : T in (UInt32, UInt16, UInt8) ? "u32" : T === Bool ? "bool" : wide(T) ? "vec2<u32>" :
+    T === Float32 ? "f32" : T in (Int32, Int16, Int8) ? "i32" : T in (UInt32, UInt16, UInt8, Char) ? "u32" : T === Bool ? "bool" : wide(T) ? "vec2<u32>" :
     T === Float64 ? refuse("it computes with a Float64, and WebGPU has none. Write numbers as 0.5f0 and convert with Float32(x)") :
     refuse("it computes with a value of type ", T)
 end
@@ -41,6 +41,7 @@ function literal(w, x)::Value
     T = typeof(x)
     x isa Float32 && return isfinite(x) ? (signbit(x) ? "(-$(-x)f)" : "$(x)f") : "$(helper!(w, :jl_nonfinite))($(reinterpret(UInt32, x))u)"
     x isa Int32 && return x == typemin(Int32) ? "(-2147483647i - 1i)" : "($(x)i)"
+    x isa Char && return "$(Int(reinterpret(UInt32, x)))u"
     x isa Union{UInt32,UInt16,UInt8} && return "$(Int(x))u"
     x isa Union{Int16,Int8} && return "($(x)i)"
     x isa Bool && return string(x)

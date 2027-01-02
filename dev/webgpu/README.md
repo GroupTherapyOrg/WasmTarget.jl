@@ -22,3 +22,5 @@ Compiled programs:
 - `host.jl`, `webgpu.mjs`: what a program compiled by WasmTarget asks of the browser's GPU. The shaders are made when the program is compiled and are constants in it
 - `wt.jl`, `page.mjs`: compile KernelAbstractions programs and run them in headless Chromium (`page.mjs` needs `julia_host.mjs` and `julia_task.mjs` beside it: `WasmTarget.write_host_files`)
 - `gpuarrays_suite.jl`: GPUArrays.jl's own test suite on `WebGPUArray`
+- `fixed.jl`: AcceleratedKernels.jl's reduction with the size of a block fixed, since a compiled program has only the shaders made with it
+- `demo.jl`, `demo.html`, `draw.jl`, `shot.mjs`: a reaction and diffusion, 16 steps a frame, drawn from the GPU's memory: `julia wt.jl demo`, then `node shot.mjs`

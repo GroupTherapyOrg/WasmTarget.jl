@@ -34,7 +34,7 @@ end
 "An array on the GPU. `WebGPUArray(x)` copies `x` there, `Array(a)` copies it back."
 mutable struct WebGPUArray{T,N} <: AbstractGPUArray{T,N}
     data::DataRef{Tuple{Int,Int}}                            # its first word and how many, shared by the views of it
-    offset::Int                                              # in elements
+    offset::Int                                              # in bytes (a reinterpreted part may begin within an element)
     dims::Dims{N}
     function WebGPUArray{T,N}(::UndefInitializer, dims::Dims{N}) where {T,N}
         element_ok(T)
@@ -44,7 +44,7 @@ mutable struct WebGPUArray{T,N} <: AbstractGPUArray{T,N}
     WebGPUArray{T,N}(data::DataRef, offset::Int, dims::Dims{N}) where {T,N} = (element_ok(T); own!(new{T,N}(data, offset, dims)))
 end
 own!(a::WebGPUArray) = finalizer(GPUArrays.unsafe_free!, a)
-element_ok(T) = T <: Small || storable(T) || throw(ArgumentError("a WebGPUArray holds Float32, Bool, whole numbers of up to 64 bits, and structs and tuples of numbers of 4 and 8 bytes, not $T" *
+element_ok(T) = storable(T) || throw(ArgumentError("a WebGPUArray holds Float32, Bool, whole numbers of up to 64 bits, and structs and tuples of them, not $T" *
     (T === Float64 ? ": WebGPU has no 64-bit floats. Use Float32.(x)" : "")))
 WebGPUArray{T,N}(::UndefInitializer, dims::NTuple{N,Integer}) where {T,N} = WebGPUArray{T,N}(undef, map(Int, dims))
 WebGPUArray{T,N}(::UndefInitializer, dims::Vararg{Integer,N}) where {T,N} = WebGPUArray{T,N}(undef, map(Int, dims))
@@ -61,10 +61,10 @@ const WebGPUMatrix{T} = WebGPUArray{T,2}
 const AnyWebGPUArray{T,N} = Union{WebGPUArray{T,N},WrappedArray{T,N,WebGPUArray,WebGPUArray{T,N}}}
 
 GPUArrays.storage(a::WebGPUArray) = a.data
-GPUArrays.memory_location(a::WebGPUArray{T}) where {T} = (UInt(0), 4 * a.data[][1] + a.offset * sizeof(T))
+GPUArrays.memory_location(a::WebGPUArray) = (UInt(0), 4 * a.data[][1] + a.offset)
 # (an array of smaller numbers can begin within a word: views of `Bool` only)
-GPUArrays.derive(::Type{T}, a::WebGPUArray{S}, dims::Dims{N}, offset::Int) where {T,S,N} =
-    WebGPUArray{T,N}(copy(a.data), a.offset * sizeof(S) ÷ sizeof(T) + offset, dims)
+GPUArrays.derive(::Type{T}, a::WebGPUArray, dims::Dims{N}, offset::Int) where {T,N} =
+    WebGPUArray{T,N}(copy(a.data), a.offset + offset * sizeof(T), dims)
 Base.size(a::WebGPUArray) = a.dims
 Base.elsize(::Type{<:WebGPUArray{T}}) where {T} = sizeof(T)
 Base.sizeof(a::WebGPUArray{T}) where {T} = sizeof(T) * length(a)
@@ -73,16 +73,40 @@ Base.similar(::WebGPUArray{T}, dims::Dims{N}) where {T,N} = WebGPUArray{T,N}(und
 Base.similar(::WebGPUArray, ::Type{T}, dims::Dims{N}) where {T,N} = WebGPUArray{T,N}(undef, dims)
 Base.copy(a::WebGPUArray) = copyto!(similar(a), a)
 Base.unsafe_convert(::Type{Ptr{T}}, ::WebGPUArray{T}) where {T} = error("an array on the GPU has no address in the program's memory")
-byte_at(a::WebGPUArray{T}, i) where {T} = 4 * a.data[][1] + (a.offset + Int(i) - 1) * sizeof(T)
+byte_at(a::WebGPUArray{T}, i) where {T} = 4 * a.data[][1] + a.offset + (Int(i) - 1) * sizeof(T)
 
 # --- to the GPU, back, and there
-to_words(x::Array{T}, i::Int, n::Int) where {T} = collect(reinterpret(UInt32, x[i:i+n-1]))
-to_words(x::Array{T}, i::Int, n::Int) where {T<:Small} = (k = 4 ÷ sizeof(T); v = zeros(T, k * cld(n, k)); copyto!(v, 1, x, i, n); collect(reinterpret(UInt32, v)))
-from_words(::Type{T}, w::Vector{UInt32}, n::Int) where {T} = collect(reinterpret(T, w))
+function to_words(x::Array{T}, i::Int, n::Int) where {T}
+    isprimitivetype(T) && sizeof(T) >= 4 && return collect(reinterpret(UInt32, x[i:i+n-1]))
+    w = zeros(UInt32, cld(n * sizeof(T), 4)); for k in 0:n-1; put_bytes!(w, k * sizeof(T), x[i+k]); end; return w
+end
+"`n` values from the byte `o` of the words `w`, into `d` from `i` on."
+function from_words!(d::Array{T}, i::Int, w::Vector{UInt32}, o::Int, n::Int) where {T}
+    if isprimitivetype(T) && sizeof(T) >= 4; copyto!(d, i, reinterpret(T, w), 1, n)
+    else; for k in 0:n-1; d[i+k] = take_bytes(T, w, o + k * sizeof(T)); end; end
+    return d
+end
+# structs and tuples, a number at a time by the layout of their type
+@generated function put_bytes!(w::Vector{UInt32}, o::Int, x::T) where {T}
+    out = Any[]
+    function part(P, k, e)
+        if !isprimitivetype(P); foreach(j -> part(fieldtype(P, j), k + Int(fieldoffset(P, j)), :(getfield($e, $j))), 1:fieldcount(P))
+        elseif sizeof(P) == 8; push!(out, :(let u = reinterpret(UInt64, $e), a = o + $k; w[a >> 2 + 1] = u % UInt32; w[a >> 2 + 2] = (u >> 32) % UInt32; end))
+        elseif sizeof(P) == 4; push!(out, :(w[(o + $k) >> 2 + 1] = reinterpret(UInt32, $e)))
+        else push!(out, :(let a = o + $k; w[a >> 2 + 1] |= bits($e) << (8 * (a & 3)); end)) end
+    end
+    part(T, 0, :x); return Expr(:block, out..., :(return nothing))
+end
+@generated function take_bytes(::Type{T}, w::Vector{UInt32}, o::Int) where {T}
+    part(P, k) = !isprimitivetype(P) ? Expr(:new, P, (part(fieldtype(P, j), k + Int(fieldoffset(P, j))) for j in 1:fieldcount(P))...) :
+        sizeof(P) == 8 ? :(reinterpret($P, UInt64(w[(o + $k) >> 2 + 1]) | UInt64(w[(o + $k) >> 2 + 2]) << 32)) :
+        sizeof(P) == 4 ? :(reinterpret($P, w[(o + $k) >> 2 + 1])) : :(from_bits($P, w[(o + $k) >> 2 + 1] >> (8 * ((o + $k) & 3))))
+    return part(T, 0)
+end
 function in_bounds(d, i, s, j, n)
     checkbounds(d, i); checkbounds(d, i + n - 1); checkbounds(s, j); checkbounds(s, j + n - 1)
 end
-whole_words(a::WebGPUArray{T}, i, n) where {T} = byte_at(a, i) % 4 == 0 && (n * sizeof(T) % 4 == 0 || i + n - 1 == length(a) && a.data[][2] * 4 >= (a.offset + i - 1 + n) * sizeof(T) + 3 - (n * sizeof(T) - 1) % 4)
+whole_words(a::WebGPUArray{T}, i, n) where {T} = byte_at(a, i) % 4 == 0 && (n * sizeof(T) % 4 == 0 || i + n - 1 == length(a) && a.data[][2] * 4 >= a.offset + (i - 1 + n) * sizeof(T) + 3 - (n * sizeof(T) - 1) % 4)
 function Base.copyto!(d::WebGPUArray{T}, i::Integer, s::Array{T}, j::Integer, n::Integer) where {T}
     n == 0 && return d; in_bounds(d, i, s, j, n)
     if whole_words(d, i, n); write_heap(executor(), byte_at(d, i) ÷ 4, to_words(s, Int(j), Int(n)))
@@ -93,8 +117,7 @@ function Base.copyto!(d::Array{T}, i::Integer, s::WebGPUArray{T}, j::Integer, n:
     n == 0 && return d; in_bounds(d, i, s, j, n)
     b = byte_at(s, j); first_ = b ÷ 4; last_ = (b + n * sizeof(T) - 1) ÷ 4
     w = read_heap(executor(), first_, last_ - first_ + 1); check_errors!(executor())
-    if T <: Small; v = from_words(T, w, 0); copyto!(d, i, v, b % 4 ÷ sizeof(T) + 1, n)
-    else copyto!(d, i, from_words(T, w, Int(n)), 1, n); end
+    from_words!(d, Int(i), w, b % 4, Int(n))
     return d
 end
 @kernel function copy_part!(d, i, @Const(s), j); k = @index(Global); @inbounds d[i+k] = s[j+k]; end
@@ -139,7 +162,7 @@ Adapt.adapt_structure(to::ToDevice, r::Base.RefValue{<:Union{DataType,Type}}) = 
 struct Make{T}; end
 (::Make{T})(x...) where {T} = T(x...)
 Adapt.adapt_structure(to::ToDevice, b::Base.Broadcast.Broadcasted{S,<:Any,Type{T}}) where {S,T} = Base.Broadcast.Broadcasted{S}(Make{T}(), Adapt.adapt(to, b.args), b.axes)
-Adapt.adapt_storage(::ToDevice, a::WebGPUArray{T,N}) where {T,N} = DeviceArray{T,N}((T <: Small ? byte_at(a, 1) : byte_at(a, 1) ÷ 4) % UInt32, map(d -> d % UInt32, a.dims))
+Adapt.adapt_storage(::ToDevice, a::WebGPUArray{T,N}) where {T,N} = DeviceArray{T,N}((in_bytes(T) ? byte_at(a, 1) : byte_at(a, 1) ÷ 4) % UInt32, map(d -> d % UInt32, a.dims))
 Adapt.adapt_storage(::WebGPUBackend, x::AbstractArray) = Adapt.adapt(WebGPUArray, x)
 Adapt.adapt_storage(::WebGPUBackend, x::WebGPUArray) = x
 Adapt.adapt_storage(::Type{WebGPUArray}, x::AbstractArray) = isbits(x) ? x : WebGPUArray(x)
@@ -172,14 +195,7 @@ function KI.launch(k::KI.Kernel{WebGPUBackend,Program{F,G,TT}}, groups::Dims{3},
     return nothing
 end
 "The bytes of a kernel's arguments, as words, by the layout of the tuple."
-@generated function argument_words(x::T) where {T<:Tuple}
-    out = Any[:(w = zeros(UInt32, $(max(4, cld(sizeof(T), 4)))))]
-    function part(P, o, e)
-        if !isprimitivetype(P); foreach(k -> part(fieldtype(P, k), o + Int(fieldoffset(P, k)), :(getfield($e, $k))), 1:fieldcount(P))
-        elseif sizeof(P) == 8; push!(out, :(let u = reinterpret(UInt64, $e); w[$(o ÷ 4 + 1)] = u % UInt32; w[$(o ÷ 4 + 2)] = (u >> 32) % UInt32; end))
-        else U = (UInt8, UInt16, UInt32, UInt32)[sizeof(P)]; push!(out, :(w[$(o ÷ 4 + 1)] |= UInt32(reinterpret($U, $e)) << $(8 * (o % 4)))); end
-    end
-    isbitstype(T) || return :(throw(NotForTheGPU("an argument is not plain data: $($(join((string(P) for P in T.parameters if !isbitstype(P)), ", ")))")))
-    part(T, 0, :x); push!(out, :(return w))
-    return Expr(:block, out...)
+function argument_words(x::T) where {T<:Tuple}
+    isbitstype(T) || throw(NotForTheGPU("an argument is not plain data, in " * string(T)))
+    w = zeros(UInt32, max(4, cld(sizeof(T), 4))); put_bytes!(w, 0, x); return w
 end

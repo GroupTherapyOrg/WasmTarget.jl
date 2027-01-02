@@ -24,29 +24,56 @@ const PRIMITIVES = (heap_load, heap_store, heap_atomic, heap_cas, group_memory, 
 const READS = (heap_load, group_load, own_load, place, math1, math2, group_memory, own_memory)
 
 # --- values in words of 32 bits
-words(::Type{T}) where {T} = (sizeof(T) + 3) >> 2
-"Whether a value of type `T` is made of numbers a GPU has: of 4 or 8 bytes, without Float64."
+# (a number of fewer than 32 bits has a word of its own there: `words`, and where the `k`th part of a type begins)
+words_of(@nospecialize(T)) = isprimitivetype(T) ? (sizeof(T) + 3) >> 2 : sum(words_of, fieldtypes(T); init = 0)
+@generated words(::Type{T}) where {T} = words_of(T)
+before(@nospecialize(T), k::Int) = sum(words_of(fieldtype(T, j)) for j in 1:k-1; init = 0)
+"Whether a value of type `T` is made of numbers a GPU has: of at most 8 bytes, without Float64 and Float16."
 function storable(@nospecialize(T))::Bool
     T isa DataType && isbitstype(T) || return false
-    return isprimitivetype(T) ? (sizeof(T) in (4, 8) && T !== Float64) : all(storable, fieldtypes(T))
+    return isprimitivetype(T) ? sizeof(T) <= 8 && T !== Float64 && T !== Float16 : all(storable, fieldtypes(T))
 end
+"Whether a number of 1 or 2 bytes is a part of `T`: then an array of them is counted in bytes."
+has_small(@nospecialize(T)) = isprimitivetype(T) ? sizeof(T) < 4 : any(has_small, fieldtypes(T))
+@generated in_bytes(::Type{T}) where {T} = has_small(T)
 @generated function read_value(load::L, ::Type{T}, at::UInt32) where {L,T}
-    part(P, o) = isprimitivetype(P) ? (sizeof(P) == 4 ? :(reinterpret($P, load(at + $(UInt32(o >> 2))))) :
-            :(reinterpret($P, UInt64(load(at + $(UInt32(o >> 2)))) | (UInt64(load(at + $(UInt32((o >> 2) + 1)))) << 32)))) :
-        Expr(:new, P, (part(fieldtype(P, k), o + Int(fieldoffset(P, k))) for k in 1:fieldcount(P))...)
+    part(P, o) = !isprimitivetype(P) ? Expr(:new, P, (part(fieldtype(P, k), o + before(P, k)) for k in 1:fieldcount(P))...) :
+        sizeof(P) < 4 ? :(from_bits($P, load(at + $(UInt32(o))))) : sizeof(P) == 4 ? :(reinterpret($P, load(at + $(UInt32(o))))) :
+        :(reinterpret($P, UInt64(load(at + $(UInt32(o)))) | (UInt64(load(at + $(UInt32(o + 1)))) << 32)))
     storable(T) || return :(throw(ArgumentError("a GPU array cannot hold this type")))
     return Expr(:block, Expr(:meta, :inline), part(T, 0))
 end
 @generated function write_value(store::S, x::T, at::UInt32) where {S,T}
     out = Any[Expr(:meta, :inline)]
     function part(P, o, e)
-        if !isprimitivetype(P); foreach(k -> part(fieldtype(P, k), o + Int(fieldoffset(P, k)), :(getfield($e, $k))), 1:fieldcount(P))
-        elseif sizeof(P) == 4; push!(out, :(store(at + $(UInt32(o >> 2)), reinterpret(UInt32, $e))))
-        else push!(out, :(let u = reinterpret(UInt64, $e); store(at + $(UInt32(o >> 2)), u % UInt32); store(at + $(UInt32((o >> 2) + 1)), (u >> 32) % UInt32); end)) end
+        if !isprimitivetype(P); foreach(k -> part(fieldtype(P, k), o + before(P, k), :(getfield($e, $k))), 1:fieldcount(P))
+        elseif sizeof(P) < 4; push!(out, :(store(at + $(UInt32(o)), bits($e))))
+        elseif sizeof(P) == 4; push!(out, :(store(at + $(UInt32(o)), reinterpret(UInt32, $e))))
+        else push!(out, :(let u = reinterpret(UInt64, $e); store(at + $(UInt32(o)), u % UInt32); store(at + $(UInt32(o + 1)), (u >> 32) % UInt32); end)) end
     end
     storable(T) || return :(throw(ArgumentError("a GPU array cannot hold this type")))
     part(T, 0, :x); push!(out, :(return nothing))
     return Expr(:block, out...)
+end
+# the same where parts have 1 or 2 bytes, `at` a byte of the heap: the others in a word may be another work-item's
+@inline bits(x::T) where {T} = T === Bool ? ifelse(x, 0x00000001, 0x00000000) : sizeof(T) == 1 ? UInt32(reinterpret(UInt8, x)) : UInt32(reinterpret(UInt16, x))
+@inline from_bits(::Type{T}, u::UInt32) where {T} = T === Bool ? (u & 0x00000001 != 0x00000000) : sizeof(T) == 1 ? reinterpret(T, u % UInt8) : reinterpret(T, u % UInt16)
+@inline heap_part(::Type{T}, b::UInt32) where {T} = from_bits(T, heap_load(b >> 2) >> ((b & 0x00000003) << 3))
+@inline function heap_part!(x::T, b::UInt32) where {T}
+    s = (b & 0x00000003) << 3
+    heap_atomic(Name{:atomicAnd}(), b >> 2, ~((sizeof(T) == 1 ? 0x000000ff : 0x0000ffff) << s)); heap_atomic(Name{:atomicOr}(), b >> 2, bits(x) << s)
+    return nothing
+end
+@generated function read_bytes(::Type{T}, at::UInt32) where {T}
+    part(P, o) = !isprimitivetype(P) ? Expr(:new, P, (part(fieldtype(P, k), o + Int(fieldoffset(P, k))) for k in 1:fieldcount(P))...) :
+        sizeof(P) < 4 ? :(heap_part($P, at + $(UInt32(o)))) : :(read_value(heap_load, $P, (at + $(UInt32(o))) >> 2))
+    return Expr(:block, Expr(:meta, :inline), part(T, 0))
+end
+@generated function write_bytes(x::T, at::UInt32) where {T}
+    out = Any[Expr(:meta, :inline)]
+    part(P, o, e) = !isprimitivetype(P) ? foreach(k -> part(fieldtype(P, k), o + Int(fieldoffset(P, k)), :(getfield($e, $k))), 1:fieldcount(P)) :
+        push!(out, sizeof(P) < 4 ? :(heap_part!($e, at + $(UInt32(o)))) : :(write_value(heap_store, $e, (at + $(UInt32(o))) >> 2)))
+    part(T, 0, :x); push!(out, :(return nothing)); return Expr(:block, out...)
 end
 
 # --- arrays
@@ -59,28 +86,16 @@ struct OwnArray{T,N,D} <: OnDevice{T,N}; first::UInt32; end
 @inline Base.size(::GroupArray{T,N,D}) where {T,N,D} = D
 @inline Base.size(::OwnArray{T,N,D}) where {T,N,D} = D
 Base.IndexStyle(::Type{<:OnDevice}) = IndexLinear()
-# an array of numbers of 1 or 2 bytes has some to a word, and its `first` is a byte: the others in a word may be another work-item's
 const Small = Union{Bool,Int8,UInt8,Int16,UInt16}
-bits_of(::Type{T}) where {T} = sizeof(T) == 1 ? UInt8 : UInt16
-@inline at(a::DeviceArray{T}, i::Int) where {T<:Small} = a.first + ((i - 1) % UInt32) * (sizeof(T) % UInt32)
-@inline Base.getindex(a::DeviceArray{T}, i::Int) where {T<:Small} = (@boundscheck checkbounds(a, i); b = at(a, i); u = heap_load(b >> 2) >> ((b & 0x00000003) << 3); T === Bool ? (u & 0x00000001 != 0x00000000) : u % T)
-@inline function Base.setindex!(a::DeviceArray{T}, v, i::Int) where {T<:Small}
-    @boundscheck checkbounds(a, i)
-    b = at(a, i); s = (b & 0x00000003) << 3; x = convert(T, v)::T
-    u = T === Bool ? ifelse(x, 0x00000001, 0x00000000) : UInt32(x % bits_of(T))
-    heap_atomic(Name{:atomicAnd}(), b >> 2, ~(UInt32(typemax(bits_of(T))) << s)); heap_atomic(Name{:atomicOr}(), b >> 2, u << s)
-    return a
-end
+# (`first` is a byte where a part of an element has less than a word)
+@inline byte_of(a::DeviceArray{T}, i::Int) where {T} = a.first + ((i - 1) % UInt32) * (sizeof(T) % UInt32)
+@inline Base.getindex(a::DeviceArray{T}, i::Int) where {T} = (@boundscheck checkbounds(a, i); in_bytes(T) ? read_bytes(T, byte_of(a, i)) : read_value(heap_load, T, at(a, i)))
+@inline Base.setindex!(a::DeviceArray{T}, v, i::Int) where {T} = (@boundscheck checkbounds(a, i); x = convert(T, v)::T; in_bytes(T) ? write_bytes(x, byte_of(a, i)) : write_value(heap_store, x, at(a, i)); a)
 @inline at(a::OnDevice{T}, i::Int) where {T} = a.first + ((i - 1) % UInt32) * (words(T) % UInt32)
-for (A, load, store) in ((:DeviceArray, :heap_load, :heap_store), (:GroupArray, :group_load, :group_store), (:OwnArray, :own_load, :own_store))
+# in a group's or a work-item's memory each number has words of its own
+for (A, load, store) in ((:GroupArray, :group_load, :group_store), (:OwnArray, :own_load, :own_store))
     @eval @inline Base.getindex(a::$A{T}, i::Int) where {T} = (@boundscheck checkbounds(a, i); read_value($load, T, at(a, i)))
     @eval @inline Base.setindex!(a::$A{T}, v, i::Int) where {T} = (@boundscheck checkbounds(a, i); write_value($store, convert(T, v)::T, at(a, i)); a)
-end
-
-# (in a group's or a work-item's memory each has a word)
-for (A, load, store) in ((:GroupArray, :group_load, :group_store), (:OwnArray, :own_load, :own_store))
-    @eval @inline Base.getindex(a::$A{T}, i::Int) where {T<:Small} = (@boundscheck checkbounds(a, i); u = $load(at(a, i)); T === Bool ? u != 0x00000000 : u % T)
-    @eval @inline Base.setindex!(a::$A{T}, v, i::Int) where {T<:Small} = (@boundscheck checkbounds(a, i); x = convert(T, v)::T; $store(at(a, i), T === Bool ? ifelse(x, 0x00000001, 0x00000000) : UInt32(x % bits_of(T))); a)
 end
 
 # --- what KernelAbstractions and Base say there
@@ -101,6 +116,10 @@ for (n, o) in ((:add_nowrap, :+), (:sub_nowrap, :-), (:mul_nowrap, :*)), T in (I
     @boundscheck 1 <= i <= length(r) || Base.throw_boundserror(r, i)
     return ((first(r) % Int + (i % Int - 1) * (step(r) % Int)) % T)
 end
+
+# and a division by a number known before, by way of its inverse and Int128
+@gpu @inline Base.div(a::Int64, b::Base.MultiplicativeInverses.SignedMultiplicativeInverse{Int64}) = div(a, b.divisor)
+@gpu @inline Base.div(a::UInt64, b::Base.MultiplicativeInverses.UnsignedMultiplicativeInverse{UInt64}) = div(a, b.divisor)
 
 for f in (:sin, :cos, :tan, :asin, :acos, :atan, :sinh, :cosh, :tanh, :asinh, :acosh, :atanh, :exp, :exp2, :log, :log2)
     @eval @gpu @inline Base.$f(x::Float32) = math1(Name{$(QuoteNode(f))}(), x)
