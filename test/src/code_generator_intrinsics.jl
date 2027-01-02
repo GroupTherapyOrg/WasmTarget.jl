@@ -254,6 +254,9 @@ module FloatBitCases
 mad(x::Float64) = muladd(x, 2.0, 0.5) + 2.0^70 * muladd(1.0 + x * 2.0^-30, 1.0 - 2.0^-30, -1.0)
 mad32(x::Float32) = muladd(x, 4.0f0, -1.25f0)
 fma32(x::Float32) = fma(x, 0.1f0, -0.3f0)
+# three Float16 in an Int64's low bits. Julia 1.12 and 1.13 round through Float32, 1.14 once: 980, 2272 and -22 there, 979.5, 2274 and -22.02 here
+half(bits::Int64, k::Int64) = reinterpret(Float16, (bits >> (16k)) % UInt16)
+fma16(bits::Int64) = Float64(fma(half(bits, 0), half(bits, 1), half(bits, 2)))
 iseq(x::Float64, y::Float64) = isequal(x, y)
 iseq32(x::Float32, y::Float32) = isequal(x, y)
 # the 16-bit operands made inside (the runner passes no 16-bit argument): z's low bits, w's wrapped
@@ -274,6 +277,12 @@ end
                                                                      (UInt32(0), Int64(-1), Int64(0xff00), Int64(0x7f01))]))
         local bytes = W.compile(f, at; optimize = false, exact_muladd = true)
         queue_native!(string(nameof(f)), bytes, f, argsets)
+    end
+    # Float16's fma is Base's own code, so it answers as the Julia that compiles it, whatever muladd does
+    local packed(a, b, c) = Int64(reinterpret(UInt16, a)) | Int64(reinterpret(UInt16, b)) << 16 | Int64(reinterpret(UInt16, c)) << 32
+    local halves = [(packed(Float16.(x)...),) for x in ((1, 2, 3), (-0.12225, -2.045, 979.5), (-1603, -1.418, -0.003832), (0.01082, -0.722, -22), (Inf, 0, 1), (6.0e-8, 0.5, 6.0e-8))]
+    for exact in (false, true)
+        queue_native!("fma16, exact_muladd = $exact", W.compile(C.fma16, (Int64,); optimize = false, exact_muladd = exact), C.fma16, halves)
     end
     # a processor without fused multiply-add, which core wasm is: two roundings, and have_fma false
     queue_native!("mad, two roundings", W.compile(C.mad, (Float64,); optimize = false), x -> (x * 2.0 + 0.5) + 2.0^70 * ((1.0 + x * 2.0^-30) * (1.0 - 2.0^-30) + -1.0), [(x,) for x in f64s])
